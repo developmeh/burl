@@ -121,6 +121,30 @@ private def ppapp_halves(db : Burl::Database) : Int64
 end
 
 describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
+  it "says what a web server can read as soon as an https address is typed, and at no other address" do
+    with_ppapp do |app, _, _, _|
+      app.ppapp_type!("https://burl.example.com", "")
+      app.person_server_warning.should eq("The web server at burl.example.com can read and change what passes, the code included. " \
+                                          "burl cannot check the computer behind it.")
+      {"", "https:/", "http://burl.example.com", "burl.example.com"}.each do |other|
+        app.ppapp_type!(other, "482913")
+        app.person_server_warning.should be_nil
+      end
+    end
+  end
+
+  it "asks a web server at its own port, and a burl at 7373 when none is typed" do
+    with_ppapp do |app, _, _, _|
+      {"https://burl.example.com"      => "https://burl.example.com",
+       "https://burl.example.com:8443" => "https://burl.example.com:8443",
+       "192.168.1.40"                  => "http://192.168.1.40:7373",
+       "http://192.168.1.40"           => "http://192.168.1.40:7373"}.each do |typed, asked|
+        app.ppapp_type!(typed, "482913")
+        app.person_target.not_nil![0].should eq(asked)
+      end
+    end
+  end
+
   it "pairs by the code, shows lenovo's root, and each Allow writes that side's record only" do
     with_ppapp do |app, agent, store, db|
       dana = ppapp_key(agent, "dana-mbp")

@@ -1,0 +1,9 @@
+# Plan 2622, CH8 (REVIEW 2916): an https:// address typed in Add a person.
+# The Serve panel's warning is drawn under it, above Pair; nothing was asked.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage type
+identity person_error ""
+region_count panel.identity.pair_addr_field 1
+region_count panel.identity.pair_web_server 1

@@ -163,6 +163,20 @@ fun main() {
     check("a card: both", Notebooks.cardNote(Notebooks.Pairing.PAIRED, "15:51", 1, 2), "1 answer and 2 remarks wait")
     check("a card with none waiting is unchanged", Notebooks.cardNote(Notebooks.Pairing.PAIRED, "15:51", 0), "synced 15:51")
 
+    // Plan 2622, CH8 (REVIEW 2916): an https:// address, in the desk's words.
+    val withCode = "The web server at burl.example.com can read and change what passes, the code included. " +
+        "burl cannot check the computer behind it."
+    for (typed in listOf("https://burl.example.com", "HTTPS://burl.example.com:8443/n/burl/", " https://burl.example.com/ "))
+        check("a code to <$typed> is warned of", Notebooks.webServerWarning(typed, true), withCode)
+    check("a signature leaves out the code", Notebooks.webServerWarning("https://burl.example.com", false),
+        "The web server at burl.example.com can read and change what passes.")
+    check("an IPv6 host keeps its brackets", Notebooks.webServerWarning("https://[fd00::1]:8443", false),
+        "The web server at [fd00::1] can read and change what passes.")
+    for (typed in listOf("", "https:/", "https://", "http://burl.example.com", "burl.example.com", "192.168.1.44:7373"))
+        check("no warning at <$typed>", Notebooks.webServerWarning(typed, true), null)
+    check("an https address keeps its scheme in the field", Notebooks.inField("https://burl.example.com/"), "https://burl.example.com")
+    check("any other is shown as on its card", Notebooks.inField("http://192.168.1.44:7373/"), "192.168.1.44:7373")
+
     if (failures > 0) {
         println("$failures check(s) failed")
         kotlin.system.exitProcess(1)
