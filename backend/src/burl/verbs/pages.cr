@@ -33,9 +33,10 @@ module Burl
       def initialize(@header : Array(String), @last : Int32, @few : Array(String), @firsts : Set(String))
       end
 
-      # Whether a row's first cell is the task `text`.
+      # Whether a row's first cell is the task `text`, as a cell spells it: a
+      # pipe in it is `\|` there.
       def holds?(text : String) : Bool
-        @firsts.includes?(text)
+        @firsts.includes?(BurlMd::TableSource.escape(text))
       end
 
       # The line of a new last row. Raises `BurlMd::Error` for cells the
