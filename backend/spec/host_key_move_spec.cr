@@ -636,6 +636,35 @@ private def hk4_older_record!(store : String, dir : String) : Nil
   File.write(File.join(store, Burl::PhoneEngine::PAIRINGS_DIR, key.file_name), older.to_json)
 end
 
+describe "a paired phone at a home whose old key was made again (plan 2622, CH3)" do
+  # The phone names home by the old key it kept, in its first signed request,
+  # so home does not take that request, whatever new key the record holds.
+  # A phone on the channel names home by the new key and gets past this.
+  it "is not let in by its signature, and its record stays as it is" do
+    hk4_env do |app|
+      phone = hk4_signer("Galaxy S24")
+      home = hk4_signer("nixos")
+      hk4_home(home) do |host, gate, _db, active, url|
+        host.host_statement = Burl::Serve::HostStatement::Held.new(home.root.fingerprint,
+          Burl::Serve::HostStatement.make(home, host.host_key.pair, Time.utc.to_unix))
+        hk4_pair(host, gate, home, url, active, app, app, phone)
+        hk4_sync(url, active, app, app, phone, home.root)
+        paired = hk4_record(app, app)
+        kept = paired.hosts.first
+        kept.new_fingerprint.should eq(host.host_key.pair.fingerprint)
+        # The key home had when the phone paired, as the phone keeps it.
+        before = Burl::PhoneEngine::PairedHost.new(Burl::Serve::HostKey.generate.fingerprint, kept.address,
+          kept.new_fingerprint, kept.root, kept.made_at)
+        Burl::PhoneEngine.keep_record!(app, paired.with_hosts([before]))
+        text = hk4_record(app, app).to_json
+        refused = expect_raises(Burl::Serve::Client::Refused) { hk4_sync(url, active, app, app, phone, home.root) }
+        refused.status.should eq(401)
+        hk4_record(app, app).to_json.should eq(text)
+      end
+    end
+  end
+end
+
 describe "a pairing record an older build wrote (plan 2622, HK4)" do
   it "learns the home's new key, with its root, at a home whose /host carries the root's statement" do
     hk4_env do |app|
