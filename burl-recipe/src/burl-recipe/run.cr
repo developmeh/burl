@@ -494,6 +494,9 @@ module BurlRecipe
     private def read_set(step : Step) : Value
       return read_find(step) if step.signature.name == Find::FIND
       return read_cut(step) if Find::CUTS.has_key?(step.signature.name)
+      if Made.step?(step.signature.name)
+        return Made.value(step.signature.name, step.slots.map { |slot, token| slot_value(slot, token) })
+      end
       values = {} of String => Value
       patterns = {} of String => Filled
       step.slots.each do |slot, token|
@@ -739,7 +742,7 @@ module BurlRecipe
         JSON::Any.new(bound.item_labels.map { |label| JSON::Any.new(label) })
         # A cell is text by now: one written under a step was filled when the
         # step was read (`#rows_of`), and one read from a note never is.
-      in Row  then JSON::Any.new(bound.cells.transform_values { |cell| JSON::Any.new(cell) })
+      in Row  then bound.to_json_any
       in Rows then JSON::Any.new(bound.items.map { |item| JSON::Any.new(item.cells.transform_values { |cell| JSON::Any.new(cell) }) })
       end
     end

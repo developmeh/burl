@@ -102,6 +102,7 @@ module Burl
           "gives #{bound.noun}: #{bound.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}"
         when BurlRecipe::Row  then "gives a row: #{bound.key}"
         when BurlRecipe::Task then "gives a task: #{bound.text}"
+        when String           then "gives #{bound}"
         else                       "reads, writing nothing"
         end
       end

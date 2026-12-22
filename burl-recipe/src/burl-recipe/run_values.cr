@@ -36,6 +36,7 @@ module BurlRecipe
       found = Fields.read(base, ref.field, @host)
       return found unless found.nil?
       if base.is_a?(Row)
+        raise Refused.new("#{ref.name} has no column #{ref.field}; its cells have no names") unless base.named
         raise Refused.new("#{ref.name} has no column #{ref.field}; its columns are #{base.cells.keys.join(", ")}")
       end
       raise Refused.new("#{ref.name} has no #{ref.field}")

@@ -1,6 +1,7 @@
 require "json"
 require "todotxt"
 require "./set_value"
+require "./made"
 
 module BurlRecipe
   # One todo.txt task as a recipe holds it (ADR-0064, ruling 6's `task`):
@@ -67,6 +68,7 @@ module BurlRecipe
   #     Notes of {x: note}, or {x: notes}, then its filters
   #     Decompose {x: tasks}, and once for each other list kind
   #     Destructure {r: row}, or {t: task}
+  #     Count and Declare, which `Made` holds
   #
   # They write nothing. Each gives tasks, rows, files, notes, a row or a
   # task's parts to bind with `as`, so a later step acts on them.
@@ -105,7 +107,7 @@ module BurlRecipe
     DESTRUCTURES     = {DESTRUCTURE, DESTRUCTURE_TASK}
     NOTES            = "notes.of"
     NOTE_STATUSES    = {"archived", "live"}
-    READERS          = [TASKS, ROWS, FIND_TABLE, ATTACHMENTS, NOTES, DESTRUCTURE, DESTRUCTURE_TASK] + Find::STEPS + DECOMPOSE.values
+    READERS          = [TASKS, ROWS, FIND_TABLE, ATTACHMENTS, NOTES, DESTRUCTURE, DESTRUCTURE_TASK] + Find::STEPS + DECOMPOSE.values + Made::NAMES
     DATE             = /\A\d{4}-\d\d-\d\d\s+/
     PRIORITY         = /\A\([A-Z]\)\s+/
 
@@ -165,7 +167,7 @@ module BurlRecipe
       ] + Find.signatures + notes_of + [
         Signature.new("Destructure {r: row}", DESTRUCTURE, Kind::Row, Origin::BuiltIn),
         Signature.new("Destructure {t: task}", DESTRUCTURE_TASK, Kind::Task, Origin::BuiltIn),
-      ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) }
+      ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) } + Made.signatures
     end
 
     # `Tasks of`, for a note and for a list, its filters read after it
@@ -204,7 +206,7 @@ module BurlRecipe
     def self.doc(name : String) : String?
       name = DESTRUCTURE if name == DESTRUCTURE_TASK
       return "Names the first items of a list, and the rest." if DECOMPOSE.values.includes?(name)
-      DOCS[name]? || Find::DOCS[name]?
+      DOCS[name]? || Find::DOCS[name]? || Made.doc(name)
     end
 
     # The task on todo.txt line `raw` of note `note`, or nil for a blank

@@ -7,11 +7,23 @@ module BurlRecipe
   # runs.
   # `note` and `id` are the note and the line the row was read from; a row
   # typed under a step or declared has neither.
-  record Row, cells : Hash(String, String), note : Int64? = nil, id : String? = nil do
+  #
+  # A row that is not `named` has cells with a place and no name, as
+  # `Declare` makes them: it goes into a table from the left. Its keys are
+  # the places, from "1".
+  record Row, cells : Hash(String, String), note : Int64? = nil, id : String? = nil, named : Bool = true do
     # The row's value in `column`, the first column by default: what tells
     # one row from another (ruling 7), and how the run panel labels it.
     def key(column : String? = nil) : String
       column ? cells[column]? || "" : cells.first_value? || ""
+    end
+
+    # The row as a verb is given it: an object of its cells by name, or a
+    # list of them when they have none. Their text was filled where the row
+    # was read or made, and is not read again.
+    def to_json_any : JSON::Any
+      return JSON::Any.new(cells.values.map { |cell| JSON::Any.new(cell) }) unless named
+      JSON::Any.new(cells.transform_values { |cell| JSON::Any.new(cell) })
     end
   end
 

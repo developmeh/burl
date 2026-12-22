@@ -55,7 +55,7 @@ module BurlRecipe
         return value.note if name == "note"
         TaskSets.part(value, name) if TaskSets::PARTS.includes?(name)
       when Row
-        value.cells[name]?
+        value.cells[name]? if value.named
       when HeadingItem, LineItem, CodeItem, Run::Attached
         held(value, name) || host.try(&.field(value, name))
       when Int64
