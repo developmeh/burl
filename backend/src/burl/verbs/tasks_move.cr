@@ -51,6 +51,10 @@ module Burl
         SPEC
       end
 
+      def lines_only? : Bool
+        true
+      end
+
       def run(notes : Notes, args : Args) : Done
         done = nil.as(Done?)
         notes.atomically do
@@ -98,9 +102,8 @@ module Burl
       # Both notes' rows after the move, or nil when the task is already in
       # the target. Raises when the task's line is no longer in its note.
       private def plan(notes : Notes, task : BurlRecipe::Task, from : Int64, to : Int64) : {Array({String?, String}), Array({String?, String})}?
+        return nil if from == to || LineRuns.task?(notes, to, task.text)
         target = LineRuns.of(notes, to)
-        return nil if from == to
-        return nil if target.any? { |(_, text)| BurlRecipe::TaskSets.task(to, text).try(&.text) == task.text }
         rows = LineRuns.of(notes, from)
         at = rows.index { |(_, text)| text == task.line }
         unless at

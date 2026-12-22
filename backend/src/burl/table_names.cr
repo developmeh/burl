@@ -66,9 +66,10 @@ module Burl
       Finding.new(Status::Found, name, index, heading)
     end
 
-    # A note's lines as `find` takes them.
+    # A note's lines as `find` takes them: in a list call, as its steps left
+    # them.
     def self.lines_of(notes : Notes, id : Int64) : Array({String?, String})
-      notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
+      Verbs::LineRuns.of(notes, id)
     end
 
     # The reason a step cannot use what `finding` found, in the words the

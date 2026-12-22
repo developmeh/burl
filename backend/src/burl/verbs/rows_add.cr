@@ -49,6 +49,10 @@ module Burl
         SPEC
       end
 
+      def lines_only? : Bool
+        true
+      end
+
       def run(notes : Notes, args : Args) : Done
         done = nil.as(Done?)
         notes.atomically do
@@ -98,22 +102,15 @@ module Burl
       end
 
       private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : Array({String?, String})?
-        lines = LineRuns.of(notes, to)
-        table = TableRows.table(lines, which) || raise NotThere.new("#{notes.find(to).try(&.title)} has no table")
-        # A cell spells a pipe `\|`.
-        spelled = BurlMd::TableSource.escape(task.text)
-        return nil if table.rows.any? { |row| BurlRecipe::TaskSets.text(row.cell(0) || "") == spelled }
+        table = LineRuns.table_end(notes, to, which) || raise NotThere.new("#{notes.find(to).try(&.title)} has no table")
+        return nil if table.holds?(task.text)
         cells = table.header.map_with_index do |name, i|
           next task.text if i.zero?
           name.compare("date", case_insensitive: true) == 0 ? day : ""
         end
-        TableRows.add(lines, which, cells).lines
+        LineRuns.of(notes, to).insert(table.last + 1, {nil.as(String?), table.row(cells)})
       rescue ex : BurlMd::Error
         raise Refused.new(ex.message || "the row could not be written")
-      end
-
-      private def rows_of(notes : Notes, id : Int64) : Array({String?, String})
-        notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
       end
     end
   end

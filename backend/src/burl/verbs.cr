@@ -260,6 +260,13 @@ module Burl
         false
       end
 
+      # Whether this step only reads and changes lines, all through
+      # `LineRuns`, so that a list call can keep them in memory (`Pages`).
+      # Without it the call writes what waits first: slower, never wrong.
+      def lines_only? : Bool
+        false
+      end
+
       def call(notes : Notes, args : Args) : Int64
         run(notes, args).note
       end
@@ -348,6 +355,7 @@ module Burl
 end
 
 require "./verbs/line_runs"
+require "./verbs/pages"
 require "./verbs/note_retitle"
 require "./verbs/note_archive"
 require "./verbs/task_move"

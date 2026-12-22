@@ -49,6 +49,15 @@ module BurlRecipe
       abstract def undo(verb : String, undo : JSON::Any) : Nil
       abstract def check!(wrote : JSON::Any) : Nil
       abstract def atomically(& : ->) : Nil
+
+      # Runs a call that goes through a list, all of it or none: in one write
+      # window, as `#atomically`. A host may keep what its steps change and
+      # write it once at the end, as long as each step reads what the ones
+      # before it did.
+      def listed(& : ->) : Nil
+        atomically { yield }
+      end
+
       # The slot a built-in names as what `as x` binds, or nil.
       abstract def result_slot(verb : String) : String?
       abstract def resolve(ref : BurlMd::WikiLinks::Ref) : Int64?

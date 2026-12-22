@@ -1,0 +1,195 @@
+require "burl-recipe"
+require "../notes"
+require "../table_rows"
+require "./line_runs"
+
+module Burl
+  module Verbs
+    # Where a row goes in a table, and what its first column holds: what
+    # `Add a row` asks of a note, without reading the table again for each.
+    class TableEnd
+      alias Line = LineRuns::Line
+
+      getter header : Array(String)
+
+      # The table's last line in the note.
+      getter last : Int32
+
+      # Table `which` of `lines`, or nil when they hold fewer.
+      def self.of(lines : Array(Line), which : Int32) : TableEnd?
+        table = TableRows.table(lines, which) || return nil
+        foot = table.last_line
+        few = {table.line, table.line + 1, foot}.to_a.uniq!.map { |n| lines[n][1] }
+        new(table.header, foot, few, table.rows.map { |row| first(row) }.to_set)
+      end
+
+      # What `#holds?` looks for in a row: its first cell, read as a task.
+      def self.first(row : BurlMd::Row) : String
+        BurlRecipe::TaskSets.text(row.cell(0) || "")
+      end
+
+      # `few` is the table with its last row alone, which is all a new row's
+      # text is made from.
+      def initialize(@header : Array(String), @last : Int32, @few : Array(String), @firsts : Set(String))
+      end
+
+      # Whether a row's first cell is the task `text`.
+      def holds?(text : String) : Bool
+        @firsts.includes?(text)
+      end
+
+      # The line of a new last row. Raises `BurlMd::Error` for cells the
+      # table has no columns for.
+      def row(cells : Array(String)) : String
+        body = @few.join('\n')
+        BurlMd.add_row(body, BurlMd.tables(body)[0], cells).text
+      end
+
+      # Takes `text`, the line now under the last one, as the last row.
+      # False when it is no row of this table.
+      def grow(text : String) : Bool
+        few = [@few[0], @few[1], text]
+        added = BurlMd.tables(few.join('\n'))[0]?.try(&.rows[0]?) || return false
+        @few = few
+        @last += 1
+        @firsts << TableEnd.first(added)
+        true
+      end
+    end
+
+    # The notes a list call works on, as lines in memory (plan 430; note 2897
+    # unit 3). Its steps read and change these, and each note is written once,
+    # when the list ends. Reading, hashing and writing the whole note for each
+    # item is what made twice the items take four times as long.
+    #
+    # `LineRuns` asks here for a note's lines and writes them here, so a step
+    # that goes through it needs to know nothing of this. **A step that does
+    # anything else has the pages written first** (`#land`,
+    # `VerbForward#lines_only?`), and so finds the file as it would be.
+    class Pages
+      alias Line = LineRuns::Line
+
+      # One note: its lines as the file has them, and as the list left them.
+      private class Page
+        getter read : Array(Line)
+        getter lines : Array(Line)
+        # How many lines are each task, by its text: built when first asked,
+        # and kept as lines come and go.
+        @tasks : Hash(String, Int32)? = nil
+        @ends = {} of Int32 => TableEnd
+
+        def initialize(@id : Int64, @read : Array(Line))
+          @lines = @read
+        end
+
+        def task?(text : String) : Bool
+          tasks = @tasks ||= {} of String => Int32
+          if tasks.empty?
+            @lines.each { |(_, line)| count(tasks, line, 1) }
+          end
+          (tasks[text]? || 0) > 0
+        end
+
+        def table_end(which : Int32) : TableEnd?
+          @ends[which]? || TableEnd.of(@lines, which).try { |found| @ends[which] = found }
+        end
+
+        def lines=(after : Array(Line)) : Array(Line)
+          before, @lines = @lines, after
+          most = Math.min(before.size, after.size)
+          top = (0...most).find { |i| before[i] != after[i] } || most
+          foot = (0...most - top).find { |i| before[-1 - i] != after[-1 - i] } || most - top
+          went, came = before[top...before.size - foot], after[top...after.size - foot]
+          if tasks = @tasks
+            went.each { |(_, line)| count(tasks, line, -1) }
+            came.each { |(_, line)| count(tasks, line, 1) }
+          end
+          # A row under a table's last one leaves that table known, and no
+          # other: the ones under it have moved.
+          if went.empty? && came.size == 1
+            @ends.select! { |_, table| top == table.last + 1 && table.grow(came[0][1]) }
+          elsif !went.empty? || !came.empty?
+            @ends.clear
+          end
+          after
+        end
+
+        private def count(tasks : Hash(String, Int32), line : String, by : Int32) : Nil
+          text = BurlRecipe::TaskSets.task(@id, line).try(&.text) || return
+          tasks[text] = (tasks[text]? || 0) + by
+        end
+      end
+
+      @open = {} of Int64 => Page
+      # What each step since the last landing gave as its undo, still empty.
+      @waiting = [] of Hash(String, JSON::Any)
+
+      def initialize(@notes : Notes)
+      end
+
+      # Note `id`'s lines as the list has them now, the caller's to change.
+      def lines(id : Int64) : Array(Line)
+        page(id).lines.dup
+      end
+
+      # The same, or nil for a note no step has asked for: a read of many
+      # notes takes the others from the file.
+      def lines?(id : Int64) : Array(Line)?
+        @open[id]?.try(&.lines)
+      end
+
+      def task?(id : Int64, text : String) : Bool
+        page(id).task?(text)
+      end
+
+      def table_end(id : Int64, which : Int32) : TableEnd?
+        page(id).table_end(which)
+      end
+
+      # Takes each note's lines as a step leaves them. A new line gets its id
+      # here, and is written under it.
+      #
+      # The undo is empty until the pages are written: then the last step
+      # since the landing before holds it for all of them, since nothing but
+      # lines changed between, and an undo goes from the last step back.
+      def write(note : Int64, books : Array({Int64, Array(Line), Array(Line)})) : Done
+        books.each { |id, _, after| page(id).lines = after.map { |(own, text)| {(own || Blocks.new_stable_id).as(String?), text} } }
+        none = {} of String => JSON::Any
+        undo = {"wrote" => JSON::Any.new(none), "data" => JSON::Any.new({"lines" => JSON::Any.new([] of JSON::Any)})}
+        @waiting << undo
+        Done.new(note, JSON::Any.new(undo))
+      end
+
+      # Writes each changed note once, and forgets the pages: what is asked
+      # after this is read from the file.
+      def land : Nil
+        books = @open.compact_map { |id, page| {id, page.read, page.lines} unless page.read == page.lines }
+        @open = {} of Int64 => Page
+        waiting, @waiting = @waiting, [] of Hash(String, JSON::Any)
+        return if books.empty?
+        waiting.last.merge!(LineRuns.write_now(@notes, books[0][0], books).undo.as_h)
+      end
+
+      private def page(id : Int64) : Page
+        @open[id] ||= Page.new(id, LineRuns.read(@notes, id))
+      end
+    end
+  end
+
+  class Notes
+    # The pages of the list call that is running, or nil.
+    getter pages : Verbs::Pages? = nil
+
+    # Runs the block with every note's lines kept in memory, and writes the
+    # changed notes once at its end. When it raises nothing is written. **It
+    # is called inside a write window**, which keeps every other writer out
+    # while the pages are ahead of the file.
+    def paging(&) : Nil
+      pages = @pages = Verbs::Pages.new(self)
+      yield
+      pages.land
+    ensure
+      @pages = nil
+    end
+  end
+end

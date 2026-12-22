@@ -202,6 +202,8 @@ private class OiChangingHost < Burl::Recipe::Run::VerbsHost
 
   def run(verb : String, args : JSON::Any) : BurlRecipe::Done
     if verb == "tasks.move_one" && (@moves += 1) == @at
+      # Written past the run's steps, so what they left is written first.
+      notes.pages.try(&.land)
       lines = notes.find(@inbox).not_nil!.body.split('\n')
       index = lines.index!(&.starts_with?("Pay the rent"))
       lines[index] = "Pay the rent +home due:2026-12-31"

@@ -74,9 +74,10 @@ module Burl
 
       # How many of the recipe's own steps wrote: a step that calls a verb
       # note counts once any step in it has, finished or not. `landing`
-      # counts the step now being written too.
+      # counts the step now being written too. A list call is counted when it
+      # is done, by what its steps wrote.
       def steps_written(landing : Bool = false) : Int32
-        current = landing ? next_index : nil
+        current = landing && !host.as(VerbsHost).listed? ? next_index : nil
         records.each_with_index.count { |record, i| i == current || record.leaves.any?(&.outcome.written?) }
       end
 
@@ -124,7 +125,35 @@ module Burl
         end
 
         def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
-          forward(verb).preview(@notes, given(args))
+          settled(verb).preview(@notes, given(args))
+        end
+
+        # Whether a list call is running, and whether a step in it wrote.
+        getter? listed : Bool = false
+        @list_wrote = false
+
+        # A list call: its steps work on the notes' lines in memory, and each
+        # note is written once, at its end (`Verbs::Pages`). So is the count
+        # a scheduled run keeps (`landing`). A list inside a list is part of
+        # the one around it.
+        def listed(& : ->) : Nil
+          return yield if listed?
+          begin
+            @listed = true
+            @list_wrote = false
+            @notes.atomically do |conn|
+              @notes.paging { yield }
+              @landing.try(&.call(conn)) if @list_wrote
+            end
+          ensure
+            @listed = false
+          end
+        end
+
+        # The verb, with a list call's pages written first when it does more
+        # than change lines.
+        private def settled(verb : String) : Verbs::VerbForward
+          forward(verb).tap { |found| @notes.pages.try(&.land) unless found.lines_only? }
         end
 
         # What each writing step does in its own write before it commits
@@ -133,6 +162,7 @@ module Burl
         property landing : Proc(DB::Connection, Nil)? = nil
 
         def run(verb : String, args : JSON::Any) : BurlRecipe::Done
+          return settled(verb).run(@notes, given(args)).tap { @list_wrote = true } if listed?
           landing = @landing || return forward(verb).run(@notes, given(args))
           return counted_after(verb, args, landing) if forward(verb).own_window?
           @notes.atomically do |conn|
@@ -271,13 +301,18 @@ module Burl
         # What a recipe's conditions read (slice RL6): a note's text, its
         # tasks counted as the task lists count them, and its children.
         def note_text(note : Int64) : {String, String}?
-          @notes.find(note).try { |n| {n.format, n.body} }
+          @notes.find(note).try { |n| {n.format, body_now(n)} }
+        end
+
+        # A note's text: in a list call, as its steps left it.
+        private def body_now(note : Note) : String
+          @notes.pages.try(&.lines?(note.id)).try { |lines| Blocks.join(lines.map(&.[1])) } || note.body
         end
 
         def task_counts(note : Int64) : {Int32, Int32}?
           found = @notes.find(note) || return nil
           return nil unless Tasks.reads?(found.format)
-          tasks = Tasks.of_body(found.id, found.title, found.body, found.format)
+          tasks = Tasks.of_body(found.id, found.title, body_now(found), found.format)
           done = tasks.count(&.done)
           {tasks.size - done, done}
         end

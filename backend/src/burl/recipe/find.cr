@@ -167,19 +167,29 @@ module Burl
         # Each of `notes`, in order, with its lines: two queries for all of
         # them. Raises `Refused` for a note that is gone.
         private def look(notes : Array(Int64)) : Array(Looked)
-          wanted = notes.to_json
+          wanted = notes
           found = {} of Int64 => Looked
-          @notes.session.query(<<-SQL, wanted) do |rs|
+          @notes.session.query(<<-SQL, wanted.to_json) do |rs|
             SELECT id, title, format FROM notes WHERE id IN (SELECT value FROM json_each(?))
             SQL
             rs.each { id = rs.read(Int64); found[id] = Looked.new(id, rs.read(String), rs.read(String)) }
+          end
+          # A list call's notes are ahead of the file (`Verbs::Pages`).
+          @notes.pages.try do |pages|
+            notes = notes.reject do |id|
+              page = pages.lines?(id) || next false
+              looked = found[id]? || next true
+              next true unless looked.lines.empty?
+              page.each { |(own, text)| looked.ids << (own || ""); looked.lines << text }
+              true
+            end
           end
           @notes.blocks.of(notes).each do |block|
             looked = found[block.note_id]? || next
             looked.ids << block.stable_id
             looked.lines << block.text
           end
-          notes.map { |id| found[id]? || raise BurlRecipe::Refused.new("No note with id #{id}") }
+          wanted.map { |id| found[id]? || raise BurlRecipe::Refused.new("No note with id #{id}") }
         end
 
         # A query as the note's format reads it (SPEC 2): markdown's types and

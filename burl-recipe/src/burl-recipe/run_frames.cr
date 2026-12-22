@@ -239,7 +239,7 @@ module BurlRecipe
       depth = @frames.size
       @listing += 1
       begin
-        @host.atomically do
+        @host.listed do
           run_call(record)
           raise ListFailed.new if record.outcome.failed?
         end

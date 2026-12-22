@@ -33,10 +33,18 @@ module Burl
       # window.** What it left is read back when every note is written, since
       # a write can also change a line elsewhere, as a recipe's that names a
       # table by its heading.
+      #
+      # In a list call the lines are kept in memory, and written at its end
+      # (`Pages`).
       def self.write(notes : Notes, note : Int64, books : Array({Int64, Array(Line), Array(Line)})) : Done
+        notes.pages.try(&.write(note, books)) || write_now(notes, note, books)
+      end
+
+      # `.write`, to the file.
+      def self.write_now(notes : Notes, note : Int64, books : Array({Int64, Array(Line), Array(Line)})) : Done
         books.each { |id, _, after| notes.set_body_lines(id, after) }
         kept = books.map do |id, before, _|
-          now = of(notes, id)
+          now = read(notes, id)
           runs = parts(before, now).map do |_, went, a, came|
             {"line" => a, "went" => went.map(&.to_a), "came" => came.map(&.[0])}
           end
@@ -64,9 +72,31 @@ module Burl
         end
       end
 
-      # A note's lines with their ids.
+      # A note's lines with their ids: in a list call, as its steps left them.
       def self.of(notes : Notes, id : Int64) : Array(Line)
+        notes.pages.try(&.lines(id)) || read(notes, id)
+      end
+
+      # A note's lines as the file has them.
+      def self.read(notes : Notes, id : Int64) : Array(Line)
         notes.blocks.of(id).map { |block| {block.stable_id.as(String?), block.text} }
+      end
+
+      # Whether a line of note `id` is the task `text`.
+      def self.task?(notes : Notes, id : Int64, text : String) : Bool
+        if pages = notes.pages
+          return pages.task?(id, text)
+        end
+        read(notes, id).any? { |(_, line)| BurlRecipe::TaskSets.task(id, line).try(&.text) == text }
+      end
+
+      # Where a row goes in table `which` of note `id`, or nil when the note
+      # has no such table.
+      def self.table_end(notes : Notes, id : Int64, which : Int32) : TableEnd?
+        if pages = notes.pages
+          return pages.table_end(id, which)
+        end
+        TableEnd.of(read(notes, id), which)
       end
 
       # From the last run to the first, so the place of each still holds.

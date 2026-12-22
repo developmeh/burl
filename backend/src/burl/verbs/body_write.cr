@@ -21,6 +21,10 @@ module Burl
       # Plans the write and writes nothing. Raises `Refused`.
       abstract def plan(notes : Notes, args : Args) : Plan
 
+      def lines_only? : Bool
+        true
+      end
+
       def run(notes : Notes, args : Args) : Done
         done = nil.as(Done?)
         notes.atomically do
