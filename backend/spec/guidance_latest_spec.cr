@@ -311,3 +311,127 @@ describe "a signed save of the lines a note's guidance already holds" do
     end
   end
 end
+
+private def glatest_settled(db : Burl::Database, note : Burl::Note) : Burl::Guidance::Settled
+  Burl::Guidance.new(db.db, writer: nil).settled(note.id)
+end
+
+# What a copy for a phone carries (note 2912, GUIDANCESYNC): each level's
+# text in force, or the one last in force here while a change waits.
+describe "the guidance last in force" do
+  it "is the text in force when nothing waits, and nothing when no note has any" do
+    with_glatest_home do |db, lenovo, note|
+      glatest_settled(db, note).should eq(Burl::Guidance::Settled.new(nil, Burl::Guidance::Carried::Current, true))
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_settled(db, note).should eq(Burl::Guidance::Settled.new("Lanes never push.", Burl::Guidance::Carried::Current, true))
+    end
+  end
+
+  it "is the signed text while an unsigned change waits, and the pressed one when the press came later" do
+    with_glatest_home do |db, lenovo, note|
+      glatest_signed_write(db, lenovo, note, ["B, signed."])
+      glatest_unsigned_write(db, note, ["A2, pressed."])
+      glatest_settled(db, note).text.should eq("B, signed.")
+      Burl::Guidance.new(db.db, writer: nil).accept!(note.id)
+      glatest_unsigned_write(db, note, ["C, waiting."])
+      glatest_complete?(db, note).should be_false
+      glatest_settled(db, note).should eq(
+        Burl::Guidance::Settled.new("A2, pressed.", Burl::Guidance::Carried::LastAccepted, true))
+      # Signed after the press, then changed again.
+      glatest_signed_write(db, lenovo, note, ["D, signed."])
+      glatest_unsigned_write(db, note, ["E, waiting."])
+      glatest_settled(db, note).text.should eq("D, signed.")
+    end
+  end
+
+  # Any linked writer can sign a change with a key nobody here trusts. It
+  # waits like any other, and must not empty every copy.
+  it "skips a waiting change signed by a key that never counted here" do
+    with_glatest_home do |db, lenovo, note, _mac, dana|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_unsigned_write(db, note, ["Lanes push."])
+      glatest_row(db, dana, note, glatest_hash(db, note), 2_i64)
+      glatest_complete?(db, note).should be_false
+      glatest_settled(db, note).should eq(
+        Burl::Guidance::Settled.new("Lanes never push.", Burl::Guidance::Carried::LastAccepted, true))
+    end
+  end
+
+  # REVIEW 2559 item 3: ending a key does not bring back the text before it.
+  it "is withheld when the latest text's signer was ended since" do
+    with_glatest_home do |db, lenovo, note, mac|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_signed_write(db, mac, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_settled(db, note).carried.current?.should be_true
+      Burl::Identity::Link.revoke_key!(db.db, lenovo, mac.fingerprint)
+      glatest_settled(db, note).should eq(Burl::Guidance::Settled.new(nil, Burl::Guidance::Carried::Withheld, true))
+    end
+  end
+
+  it "is withheld when two signed texts share the highest counter" do
+    with_glatest_home do |db, lenovo, note, mac|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      other = OpenSSL::Digest.new("SHA256").update("the other machine's text").final.hexstring
+      glatest_row(db, mac, note, other, 1_i64)
+      glatest_settled(db, note).carried.withheld?.should be_true
+    end
+  end
+
+  it "is withheld when a press and a signature from before the counter name different texts" do
+    with_glatest_home do |db, lenovo, note|
+      Burl::Guidance.new(db.db, writer: nil).set(note.id, ["Lanes never push."])
+      hash = glatest_hash(db, note)
+      glatest_row(db, lenovo, note, hash, 0_i64,
+        Burl::GuidanceWrites.statement(note.stable_id, Burl::Merkle.bin(hash), "lenovo", "ui", "lenovo", lenovo.fingerprint))
+      glatest_unsigned_write(db, note, ["Lanes push."])
+      glatest_settled(db, note).text.should eq("Lanes never push.") # the control: the signature alone
+      other = OpenSSL::Digest.new("SHA256").update("a text pressed long ago").final
+      db.db.exec "INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash) VALUES (?, ?, ?)",
+        note.stable_id, Burl::DeviceId.current, other
+      glatest_settled(db, note).carried.withheld?.should be_true
+    end
+  end
+
+  it "is withheld when this file no longer holds the text" do
+    with_glatest_home do |db, lenovo, note|
+      gone = OpenSSL::Digest.new("SHA256").update("a text this file never stored").final.hexstring
+      glatest_unsigned_write(db, note, ["Lanes push."])
+      glatest_row(db, lenovo, note, gone, 1_i64)
+      glatest_settled(db, note).carried.withheld?.should be_true
+    end
+  end
+
+  it "withholds every level when one above was never accepted" do
+    with_glatest_home do |db, lenovo, note|
+      child = Burl::Notes.new(db.db, writer: nil).create(note.id, "Lane", body: "")
+      glatest_signed_write(db, lenovo, child, ["Ask first."])
+      glatest_settled(db, child).text.should eq("Ask first.")
+      glatest_unsigned_write(db, note, ["Never merge."])
+      glatest_settled(db, child).should eq(Burl::Guidance::Settled.new(nil, Burl::Guidance::Carried::Withheld, true))
+      # Once accepted, both, outermost first.
+      Burl::Guidance.new(db.db, writer: nil).accept!(note.id)
+      glatest_settled(db, child).text.should eq("Never merge.\n\nAsk first.")
+      glatest_settled(db, child).text.should eq(Burl::Guidance.new(db.db, writer: nil).cascade(child.id).text)
+    end
+  end
+
+  it "keeps a removed text until the removal is accepted, and then has none" do
+    with_glatest_home do |db, lenovo, note|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_unsigned_write(db, note, [] of String)
+      glatest_settled(db, note).should eq(
+        Burl::Guidance::Settled.new("Lanes never push.", Burl::Guidance::Carried::LastAccepted, true))
+      Burl::Guidance.new(db.db, writer: nil).accept_removal!(note.id).should be_true
+      glatest_settled(db, note).should eq(Burl::Guidance::Settled.new(nil, Burl::Guidance::Carried::Current, true))
+    end
+  end
+
+  it "keeps the text, and says so, when guidance is turned off for the file" do
+    with_glatest_home do |db, lenovo, note|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      Burl::FileSettings.new(db.db, db.merkle).set!("guidance_enable", "false")
+      glatest_settled(db, note).should eq(Burl::Guidance::Settled.new("Lanes never push.", Burl::Guidance::Carried::Current, false))
+      glatest_settled(db, note).words.should eq("off")
+    end
+  end
+end
