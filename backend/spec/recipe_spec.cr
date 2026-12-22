@@ -455,12 +455,16 @@ describe Burl::Recipe::Complete do
     all = offers.select(&.signature.origin.built_in?).map(&.signature.name)
     built = all.reject { |n| BurlRecipe::TaskSets.reader?(n) }
     all.first(built.size).should eq(built)
-    # A family is one row, in the place of its first member the search
-    # gives: Clear stands where table.clear_cell does.
+    # A family is one row, in the place of its best-ranked member, and shows
+    # that member: "re" is in the word before and not in Add text's other
+    # wordings, so Add text ... before stands for them. So the two lists are
+    # compared by family, and not by the member the row shows.
     signatures = recipe_vocab(verbs).library.signatures
     searched = Burl::Verbs.matching("Re").compact_map { |m| signatures.find { |s| s.origin.built_in? && s.name == m.verb.verb_spec.name } }
-    rows = searched.map { |s| Burl::Recipe::Complete.family(s).try(&.shown) || s.name }.uniq!
-    built.should eq(rows.select { |n| built.includes?(n) })
+    row = ->(s : BurlRecipe::Signature) { Burl::Recipe::Complete.family(s).try(&.key) || s.name }
+    shown = built.map { |n| row.call(signatures.find! { |s| s.origin.built_in? && s.name == n }) }
+    shown.should eq(searched.map { |s| row.call(s) }.uniq!.select { |key| shown.includes?(key) })
+    built.should contain("text.add_before")
     built.should contain("note.retitle")
   end
 
