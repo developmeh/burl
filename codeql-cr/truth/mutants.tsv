@@ -37,10 +37,10 @@ stop-tests-variable	lib/LocalFlow.qll	    testGuards(n, keyOf(n))	    none()	pat
 stop-any-call-tests	lib/SecuritySinks.qll	  isTestName(result.getName()) and	  any() and	path/inline_join flawed: name.empty? would count as a test	-
 stop-prepared-receiver	lib/SecuritySinks.qll	  not c.getObj().(Ast::Call).getName() = ["prepare", "build"]	  any()	fixed/sql/prepare_lowercase and fixed/sql/build_value (bound values read as SQL)	-
 runs-needs-receiver	lib/SecuritySinks.qll	  exists(c.getObj()) and	  any() and	SqlInterpolation fixture (exec with no receiver is passed over)	-
-test-arg	lib/SecuritySinks.qll	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj() or v = result.getArgs(_))	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj())	remote/cookies fixed: THEMES.includes?(theme) has the value as an argument	-
+test-arg	lib/SecuritySinks.qll	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj() or v = result.getArgs(_)) and	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj()) and	remote/cookies fixed: THEMES.includes?(theme) has the value as an argument	-
 guard-raise	lib/SecuritySinks.qll	    s.(Ast::Call).getName() = "raise" and not exists(s.(Ast::Call).getObj())	    none()	every fixed path twin that raises before its use	-
-guard-before	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g, use)	    branchStops(branchOf(g))	path/check_after_use flawed (the check after the read would count)	-
-guard-stop	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g, use)	    endsBefore(g, use)	path/test_ignored flawed (a test that only picks a log line would count)	-
+guard-before	lib/SecuritySinks.qll	    endsBefore(g, use) and	    any() and	path/check_after_use flawed (the check after the read would count)	-
+guard-stop	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and	    any() and	path/test_ignored flawed (a test that only picks a log line would count)	-
 guard-branch	lib/SecuritySinks.qll	    use = branchOf(g).getAChild*()	    none()	path/checked_branch fixed (the read inside the matching branch)	-
 guard-same-method	lib/SecuritySinks.qll	    sameScope(g, use)	    any()	path/unused_check flawed (a check in another method would count)	-
 shell-sh-c	lib/SecuritySinks.qll	    ["sh", "bash", "zsh", "dash", "/bin/sh", "/bin/bash"] and	    ["NOPE"] and	shell/sh_c_argument flawed (taint)	-

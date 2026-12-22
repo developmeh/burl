@@ -11,6 +11,9 @@
 #     exactly one line of its file (an edit above it moved the line);
 #   - a .cr file under flawed/ or fixed/ that no row names;
 #   - a case file that names the project this set was written in;
+#   - a mutants.tsv row without six columns, or whose `before` line is not
+#     on exactly one line of its library file, or equals its `after` line (an
+#     edit to the library moved it, and the mutant would change nothing);
 #   - a method of ql/test/security/*/test.cr named missed... or
 #     false_positive... that fixture-misses.tsv does not list, or a listed
 #     method that is gone, or a listed truth case cases.tsv does not hold.
@@ -99,8 +102,25 @@ while IFS=: read -r path _ text; do
   [ -n "${listed["$fixture $method"]:-}" ] || fail "$fixture: def $method is not in fixture-misses.tsv"
 done < <(grep -nE '^[[:space:]]*(private )?def (self\.)?(handle_)?(missed|false_positive)[A-Za-z_?]*' "$fixtures"/*/test.cr)
 
+# Every mutant still names one line of the library. mutants.sh refuses such
+# a row too, but only when that row is run, and a run of some ids never
+# reads the others.
+ql=$(dirname "$truth")/ql
+n=0
+while IFS= read -r row; do
+  n=$((n + 1))
+  [ "$n" -eq 1 ] && continue
+  IFS=$'\t' read -r -a m <<<"$row"
+  where="mutants.tsv row $n"
+  [ "${#m[@]}" -eq 6 ] || { fail "$where: ${#m[@]} columns, not 6"; continue; }
+  [ -f "$ql/${m[1]}" ] || { fail "$where (${m[0]}): no file ql/${m[1]}"; continue; }
+  got=$(grep -cxF -- "${m[2]}" "$ql/${m[1]}" || true)
+  [ "$got" = 1 ] || fail "$where (${m[0]}): its line is on $got lines of ql/${m[1]}, not one"
+  [ "${m[2]}" != "${m[3]}" ] || fail "$where (${m[0]}): the line and its replacement are the same"
+done <"$truth/mutants.tsv"
+
 if [ "$bad" -ne 0 ]; then
   echo "check-manifest: REFUSED" >&2
   exit 1
 fi
-echo "check-manifest: $(($(wc -l <"$truth/cases.tsv") - 1)) rows, every case file named, every fixture miss counted"
+echo "check-manifest: $(($(wc -l <"$truth/cases.tsv") - 1)) rows, every case file named, every fixture miss counted, $(($(wc -l <"$truth/mutants.tsv") - 1)) mutants each on one line"
