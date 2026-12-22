@@ -2413,6 +2413,12 @@ module Burl
     #
     # Nil only when the note is gone, the same answer `#find` gives.
     def find_with_hash(id : Int64) : {Note, String?}?
+      # Inside a write window (`#atomically`) the reads are already of one
+      # state, the window's own, and SQLite begins no second transaction.
+      if (window = @db).is_a?(DB::Connection)
+        note = find(id, on: window) || return nil
+        return {note, @merkle.hash_of(id, on: window)}
+      end
       found = nil.as({Note, String?}?)
       @db.transaction do |tx|
         conn = tx.connection
