@@ -108,6 +108,38 @@ describe "Move tasks to a heading" do
       fails: "Board has the question \"Ship it?\", and a recipe does not change a question").should eq body
   end
 
+  # Predicted: every note of the step is checked before any is written, so a
+  # step stopped for one leaves the others too. A ticked task from another
+  # note would answer the question here, and a box nested under an option is a
+  # task whose going would change the question it is in (security-coordinator, 2026-12-22).
+  it "leaves both notes as they were when it is stopped for one" do
+    asks = "## Ship it? {single}\n\n- [ ] Yes\n  - [ ] Tell Ana\n- [ ] No"
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      from = notes.create(nil, "From", format: "markdown", body: "- [x] Yes\n- [ ] Stay").id
+      plan = notes.create(nil, "Plan", format: "markdown", body: "#{asks}\n\n## Next").id
+      lines = {from, plan}.map { |id| tp_lines(notes, id) }
+      stopped = "Plan has the question \"Ship it?\", and a recipe does not change a question"
+
+      into = tp_run(notes, %(  Find task like "Yes" in [[From]] as y\n  Move y to heading like "Ship*" in [[Plan]]))
+      into.run!
+      into.records.compact_map(&.reason).should eq [stopped]
+      {from, plan}.map { |id| notes.find(id).not_nil!.body }.should eq({"- [x] Yes\n- [ ] Stay", "#{asks}\n\n## Next"})
+
+      out_of = tp_run(notes, %(  Find task like "Tell*" in [[Plan]] as nested\n  Move nested before task like "Stay" in [[From]]))
+      out_of.run!
+      out_of.records.compact_map(&.reason).should eq [stopped]
+      {from, plan}.map { |id| notes.find(id).not_nil!.body }.should eq({"- [x] Yes\n- [ ] Stay", "#{asks}\n\n## Next"})
+      {from, plan}.map { |id| tp_lines(notes, id) }.should eq lines
+
+      # An option is an answer and no task, so nothing is found to move.
+      option = tp_run(notes, %(  Find task like "No" in [[Plan]] as none\n  Move none before task like "Stay" in [[From]]))
+      option.run!
+      option.records.compact_map(&.reason).should be_empty
+      {from, plan}.map { |id| tp_lines(notes, id) }.should eq lines
+    end
+  end
+
   it "stops for a place that is no heading, and for a note of the other kind" do
     tp_board(%(  Find task like "Pay*" in [[Board]] as p\n  Move p to task like "Paint" in [[Board]]),
       fails: "Tasks go to a heading. To put them beside a task, say before").should eq TP_BOARD
