@@ -501,15 +501,22 @@ module Burl
           # chose, so it is never read; it draws as an unreadable picture
           # (D2, burl-coordinator, 2026-12-01).
           return nil if attachment.origin
-          path = attachment.external_path
-          return nil unless path && File.exists?(path)
-          return nil if File.size(path) > TextureCache::MAX_SOURCE_BYTES
-          # A link row can name the notebook itself (written by another
-          # program, or the link's target since replaced). Not read:
-          # closing the descriptor would drop SQLite's SHARED lock on it.
-          return nil if Burl::Database.held_by_this_process?(path)
-          File.open(path) { |f| f.getb_to_end }
+          attachment.external_path.try { |path| read_linked_picture(path) }
         end
+      end
+
+      # The bytes at a link's `path`, or nil when it cannot be opened or
+      # read. A body is laid out in a frame, where nothing else answers it.
+      private def read_linked_picture(path : String) : Bytes?
+        return nil unless File.exists?(path)
+        return nil if File.size(path) > TextureCache::MAX_SOURCE_BYTES
+        # A link row can name the notebook itself (written by another
+        # program, or the link's target since replaced). Not read:
+        # closing the descriptor would drop SQLite's SHARED lock on it.
+        return nil if Burl::Database.held_by_this_process?(path)
+        File.open(path) { |f| f.getb_to_end }
+      rescue IO::Error | ArgumentError # ArgumentError: a zero byte in the path
+        nil
       end
 
       # The empty rows an image reserves under itself.
