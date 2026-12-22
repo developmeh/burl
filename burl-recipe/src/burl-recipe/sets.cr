@@ -5,7 +5,9 @@ module BurlRecipe
   # One row: its cells by field, in the order the fields are written. A
   # cell is text (ADR-0064, ruling 10), filled as a quote is when the step
   # runs.
-  record Row, cells : Hash(String, String) do
+  # `note` and `id` are the note and the line the row was read from; a row
+  # typed under a step or declared has neither.
+  record Row, cells : Hash(String, String), note : Int64? = nil, id : String? = nil do
     # The row's value in `column`, the first column by default: what tells
     # one row from another (ruling 7), and how the run panel labels it.
     def key(column : String? = nil) : String

@@ -37,13 +37,13 @@ module Burl
             found = {} of Int32 => BurlRecipe::Task
             case format
             when Tasks::FORMAT
-              lines.each_with_index { |raw, n| BurlRecipe::TaskSets.task(id, raw).try { |task| found[n] = task } }
+              lines.each_with_index { |raw, n| BurlRecipe::TaskSets.task(id, raw, ids[n]).try { |task| found[n] = task } }
             when Tasks::MARKDOWN_FORMAT
               MarkdownTasks.scan(lines.join('\n')).each do |item|
                 said = item.after_sentinel.lstrip
                 said = "x #{said}" if item.checked && !said.starts_with?("x ")
                 depth = item.parent_line.try { |over| found[over]?.try(&.depth.succ) } || 0
-                BurlRecipe::TaskSets.checkbox(id, lines[item.line], said, depth).try { |task| found[item.line] = task }
+                BurlRecipe::TaskSets.checkbox(id, lines[item.line], said, depth, ids[item.line]).try { |task| found[item.line] = task }
               end
             end
             found
@@ -79,7 +79,7 @@ module Burl
         private def items(looked : Looked, found : Array(BurlMd::Thing), type : String) : BurlRecipe::Run::Value
           case type
           when "table"
-            found.compact_map { |thing| looked.tables[thing.line]? }.map { |table| table_as_rows(table) }
+            found.compact_map { |thing| looked.tables[thing.line]? }.map { |table| table_as_rows(table, looked) }
               .reduce { |all, rows| BurlRecipe::Run.joined(all, rows).as(BurlRecipe::Rows) }
           when "code"
             BurlRecipe::Codes.new(found.map { |t| BurlRecipe::CodeItem.new(looked.id, looked.ids[t.line], t.language, t.text) })
@@ -105,7 +105,7 @@ module Burl
           note, type, name = held(value)
           looked = look(note)
           at = if value.is_a?(BurlRecipe::Task)
-                 looked.lines.index(value.line)
+                 value.id.try { |line_id| looked.ids.index(line_id) } || looked.lines.index(value.line)
                else
                  looked.ids.index(held_line(value))
                end

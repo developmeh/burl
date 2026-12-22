@@ -110,9 +110,10 @@ module Burl
       # The reading steps (`BurlRecipe::TaskSets`), after every step that
       # changes notes, each once by its first signature: `Tasks of {x:
       # note}` for its 54, `Decompose {x: tasks}` for its four (RL8 unit
-      # 5c, which 5b's step list joined).
+      # 5c, which 5b's step list joined), and `First of {x: tasks}` for the
+      # forms with a number too.
       private def self.reader_offers(library : BurlRecipe::Vocabulary, q : String) : Array(Offer)
-        library.signatures.select { |s| s.origin.built_in? && BurlRecipe::TaskSets.reader?(s.name) }.uniq!(&.label)
+        library.signatures.select { |s| s.origin.built_in? && BurlRecipe::TaskSets.reader?(s.name) }.uniq!(&.label).uniq!(&.name)
           .compact_map { |s| d = reader_doc(s); rank(s, d, q).try { |r| {r, s, d} } }
           .sort_by! { |r, s, _| {r, s.label} }
           .map { |_, s, d| Offer.new(s, d) }

@@ -243,21 +243,23 @@ module Burl
           lines = TableNames.lines_of(@notes, note)
           finding = TableNames.find(lines, table)
           TableNames.reason(finding, found.title).try { |reason| raise Verbs::Refused.new(reason) }
-          table_as_rows(BurlMd.tables(lines.map(&.[1]).join('\n'))[finding.index])
+          looked = look(note)
+          table_as_rows(looked.tables.values[finding.index], looked)
         end
 
         # The first table of a markdown note: its header as the columns,
         # each row's cells by column. Table grammar is markdown's, so a
         # note of another format has none.
         private def rows(found : Note) : BurlRecipe::Rows
-          table = (found.format == "markdown" ? BurlMd.tables(@notes.blocks.text_of(found.id)).first? : nil) ||
+          looked = look(found.id)
+          table = (looked.markdown? ? looked.tables.first_value? : nil) ||
                   raise Verbs::Refused.new("#{found.title} has no table")
-          table_as_rows(table)
+          table_as_rows(table, looked)
         end
 
-        private def table_as_rows(table : BurlMd::Table) : BurlRecipe::Rows
+        private def table_as_rows(table : BurlMd::Table, looked : Looked) : BurlRecipe::Rows
           items = table.rows.map do |row|
-            BurlRecipe::Row.new(table.header.each_with_index.to_h { |name, i| {name, row.cell(i) || ""} })
+            BurlRecipe::Row.new(table.header.each_with_index.to_h { |name, i| {name, row.cell(i) || ""} }, looked.id, looked.ids[row.line]?)
           end
           BurlRecipe::Rows.new(table.header, items)
         end

@@ -9,7 +9,7 @@ module BurlRecipe
   # the note it is in; its line as written there, by which a verb finds it
   # again; how deep it is indented; and whether it is done. A markdown
   # note's checkbox has `todo` too, the todo.txt line it says.
-  record Task, text : String, note : Int64, line : String, depth : Int32 = 0, done : Bool = false, todo : String? = nil do
+  record Task, text : String, note : Int64, line : String, depth : Int32 = 0, done : Bool = false, todo : String? = nil, id : String? = nil do
     # The task as a todo.txt line, whatever its note's format.
     def said : String
       todo || line
@@ -24,6 +24,7 @@ module BurlRecipe
         fields["todo"] = JSON::Any.new(said)
         fields["depth"] = JSON::Any.new(depth.to_i64)
       end
+      id.try { |line_id| fields["id"] = JSON::Any.new(line_id) }
       JSON::Any.new(fields)
     end
 
@@ -33,10 +34,11 @@ module BurlRecipe
       text = value["text"]?.try(&.as_s?) || return nil
       note = value["note"]?.try(&.as_s?).try(&.to_i64?) || return nil
       line = value["line"]?.try(&.as_s?) || return nil
+      id = value["id"]?.try(&.as_s?)
       if todo = value["todo"]?.try(&.as_s?)
-        return TaskSets.checkbox(note, line, todo, value["depth"]?.try(&.as_i?) || 0)
+        return TaskSets.checkbox(note, line, todo, value["depth"]?.try(&.as_i?) || 0, id)
       end
-      TaskSets.task(note, line) || Task.new(text, note, line)
+      TaskSets.task(note, line, id) || Task.new(text, note, line, id: id)
     end
   end
 
@@ -206,18 +208,19 @@ module BurlRecipe
     end
 
     # The task on todo.txt line `raw` of note `note`, or nil for a blank
-    # line, which is no task.
-    def self.task(note : Int64, raw : String) : Task?
+    # line, which is no task. `id` is the line's own, so a step finds the
+    # task after an earlier one changed its words.
+    def self.task(note : Int64, raw : String, id : String? = nil) : Task?
       stripped = raw.lstrip
       return nil if stripped.strip.empty?
       done = stripped.starts_with?("x ")
-      Task.new(text(stripped), note, raw, raw.size - stripped.size, done)
+      Task.new(text(stripped), note, raw, raw.size - stripped.size, done, id: id)
     end
 
     # The task a markdown note's checkbox line `raw` is, which says the
     # todo.txt line `todo`, `depth` checkboxes deep.
-    def self.checkbox(note : Int64, raw : String, todo : String, depth : Int32) : Task?
-      task(note, todo).try(&.copy_with(line: raw, depth: depth, todo: todo))
+    def self.checkbox(note : Int64, raw : String, todo : String, depth : Int32, id : String? = nil) : Task?
+      task(note, todo, id).try(&.copy_with(line: raw, depth: depth, todo: todo))
     end
 
     # What tells one task from another (ruling 7): the line with its

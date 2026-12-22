@@ -101,7 +101,7 @@ module BurlRecipe
       when Rows
         other = b.as(Rows)
         columns = a.columns | other.columns
-        Rows.new(columns, (a.items + other.items).map { |row| Row.new(columns.to_h { |name| {name, row.cells[name]? || ""} }) })
+        Rows.new(columns, (a.items + other.items).map { |row| row.copy_with(cells: columns.to_h { |name| {name, row.cells[name]? || ""} }) })
       when Tasks       then Tasks.new(a.items + b.as(Tasks).items)
       when Notes       then Notes.new(a.items + b.as(Notes).items)
       when Attachments then Attachments.new(a.items + b.as(Attachments).items)
