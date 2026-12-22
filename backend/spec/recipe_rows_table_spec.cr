@@ -156,4 +156,37 @@ describe "Burl::Recipe::TableRefs.bind, a recipe's table names pinned (plan 430,
       Burl::Recipe::TableRefs.bind(notes, %(Recipe: R\n  Rows of [[Calls log]] with table "Filed calls" as f)).should be_nil
     end
   end
+
+  # Predicted: a name retyped in front of its id, so that the quote is not
+  # the saved one, is bound again by what was typed: to the heading it now
+  # names, or left with no id when it names none. Before, the old id stayed
+  # and the step read the old table under the new name.
+  it "binds a retyped name again, and drops the old id when it names nothing" do
+    with_test_db do |db|
+      notes, log = rt_notes(db)
+      filed = notes.blocks.of(log.id).find!(&.text.== "## Filed calls {table}").stable_id
+      empty = notes.blocks.of(log.id).find!(&.text.== "## Empty {table}").stable_id
+      step = ->(quote : String) { %(Recipe: R\n  Rows of [[Calls log]] with table "#{quote}" as f) }
+      saved = step.call("Filed calls::#{filed}")
+      Burl::Recipe::TableRefs.bind(notes, step.call("empty::#{filed}"), saved: saved).should eq step.call("empty::#{empty}")
+      Burl::Recipe::TableRefs.bind(notes, step.call("Filed ca::#{filed}"), saved: saved).should eq step.call("Filed ca")
+      Burl::Recipe::TableRefs.bind(notes, step.call("filed CALLS::#{filed}"), saved: saved).should be_nil # the same name (Q4)
+    end
+  end
+
+  # Predicted: a quote as it was saved is no retyping, though its heading
+  # has another name since (RL9b rewrites it), and with no saved text a
+  # pinned name stays. An id no heading has stays too while its name finds
+  # nothing, so a heading made again under the name can take it (AC 2).
+  it "leaves a pinned name nobody retyped" do
+    with_test_db do |db|
+      notes, log = rt_notes(db)
+      filed = notes.blocks.of(log.id).find!(&.text.== "## Filed calls {table}").stable_id
+      old = %(Recipe: R\n  Rows of [[Calls log]] with table "Old name::#{filed}" as f)
+      Burl::Recipe::TableRefs.bind(notes, old, saved: old).should be_nil
+      Burl::Recipe::TableRefs.bind(notes, old).should be_nil
+      gone = %(Recipe: R\n  Rows of [[Calls log]] with table "Old name::#{"0" * 32}" as f)
+      Burl::Recipe::TableRefs.bind(notes, gone, saved: "Recipe: R").should be_nil
+    end
+  end
 end

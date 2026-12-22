@@ -39,6 +39,29 @@ class Burl::UI::App
     @body_autosaver.edited
   end
 
+  # A click that lands on column `col` of row `row`, then the keys: the
+  # caret kept out of hidden ids as `#position_body_cursor` keeps it.
+  def r9_click!(row : Int32, col : Int32) : Nil
+    @body_editor.move_to(atomic_pos(RaylibWidgets::TextEditor::Pos.new(row, col), nil))
+  end
+
+  def r9_type!(text : String) : Nil
+    @body_editor.insert_text(text)
+    @body_autosaver.edited
+  end
+
+  # An arrow key, with the frame's correction after it.
+  def r9_arrow!(by : Int32) : Nil
+    before = @body_editor.cursors.map(&.cursor)
+    at = @body_editor.cursor
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(at.row, at.col + by))
+    snap_caret_out_of_link!(before)
+  end
+
+  def r9_col : Int32
+    @body_editor.cursor.col
+  end
+
   # Text added at the end of the buffer, as typing there would.
   def r9_append!(text : String) : Nil
     last = @body_editor.line_count - 1
@@ -140,6 +163,75 @@ describe "RL9a: pinning a table name is no undo step (REVIEW 2792 Q3)" do
       app.r9_buffer.should eq "Recipe: Calls this week"
       app.r9_flush!
       notes.find(recipe.id).not_nil!.body.should eq "Recipe: Calls this week"
+    end
+  end
+end
+
+# The app on a recipe pinned to Filed calls, in the editor; yields the app,
+# the notes, the recipe, the id, and the column its `::` starts at on row 1.
+private def r9_editing(&) : Nil
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    log = notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
+    heading = notes.blocks.of(log.id).first.stable_id
+    recipe = notes.create(nil, "Calls this week", format: "recipe",
+      body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed))
+    db.save
+    app = Burl::UI::App.new(notes, db)
+    app.r9_window!
+    app.r9_select!(recipe.id)
+    app.run_script("edit-body")
+    at = app.r9_buffer.lines[1].index!("::#{heading}\"")
+    yield app, notes, recipe, heading, at
+  end
+end
+
+describe "RL9a: a pinned table name edited in the step (plan 430, for 1.85)" do
+  # Predicted: a click at the end of the name lands before the hidden id,
+  # not after it, so what is typed joins the name and the id stays hidden.
+  # Saved, the name finds no heading and the id is gone.
+  it "types at the end of the name, before the hidden id" do
+    r9_editing do |app, notes, recipe, id, at|
+      app.r9_click!(1, at + 34)
+      app.r9_col.should eq at
+      app.r9_type!("s")
+      line = app.r9_buffer.lines[1]
+      line.should contain %("Filed callss::#{id}")
+      Burl::UI::BodyDisplay.visible(line, Burl::UI::BodyDisplay.runs(line)).should contain %("Filed callss" as)
+      app.r9_flush!
+      notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed callss" as filed)
+      app.r9_buffer.should eq notes.find(recipe.id).not_nil!.body
+    end
+  end
+
+  # Predicted: Backspace at the end of the name takes its last letter, and
+  # typing it again gives the name its id back on the save.
+  it "takes a letter of the name with Backspace, never of the id" do
+    r9_editing do |app, notes, recipe, id, at|
+      app.r9_click!(1, at + 34)
+      app.run_script("editor-delete-backward")
+      app.r9_buffer.lines[1].should contain %("Filed call::#{id}")
+      app.r9_flush!
+      app.r9_buffer.lines[1].should contain %("Filed call" as)
+      app.r9_type!("s")
+      app.r9_flush!
+      notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed calls::#{id}")
+    end
+  end
+
+  # Predicted: Right from the end of the name passes the id and the quote
+  # in one press, Left from there comes back in one, and Backspace behind
+  # the quote takes the id with it, so none is left on screen.
+  it "passes the id with an arrow, and takes it with its closing quote" do
+    r9_editing do |app, _, _, _, at|
+      app.r9_click!(1, at)
+      app.r9_arrow!(1)
+      app.r9_col.should eq at + 35
+      app.r9_arrow!(-1)
+      app.r9_col.should eq at
+      app.r9_arrow!(1)
+      app.run_script("editor-delete-backward")
+      app.r9_buffer.lines[1].should contain %(with table "Filed calls as filed)
     end
   end
 end
