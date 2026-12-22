@@ -57,6 +57,11 @@ module Burl
           nil
         end
 
+        # The 0-based line the character at `index` is on.
+        def row_of(index : Int32) : Int32
+          (0...{index, @size}.min).count { |i| self[i] == '\n' }
+        end
+
         # The whole line the character at `index` is on, without its newline.
         def line_at(index : Int32) : String
           return "" unless 0 <= index < @size

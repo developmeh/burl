@@ -96,7 +96,8 @@ module Burl
                     open = result.open
                     code_spans(code, size, result.tokens)
                   end
-          link_code_runs(spans, raw[i]? || code)
+          spans = link_code_runs(spans, raw[i]? || code)
+          recipe ? mark_fence_line(spans, raw[i]? || code, i, node.source_start, source) : spans
         end
       end
 
@@ -173,6 +174,17 @@ module Burl
         ranges = refs.map do |ref|
           {BodyDisplay.visible_col(runs, ref.start), BodyDisplay.visible_col(runs, ref.end_index), ref}
         end
+        cut_spans(spans, ranges) do |piece, ref|
+          dangling = ref.is_a?(Burl::WikiLinks::Ref) && dangling_link?(ref)
+          piece.copy_with(color: dangling ? Palette.link_dangling : Palette.link, link: ref)
+        end
+      end
+
+      # `spans` cut where each of `ranges` starts and stops, in drawn
+      # columns, with every piece inside a range changed by the block.
+      private def cut_spans(spans : Array(StyledSpan), ranges : Array({Int32, Int32, T}),
+                            & : StyledSpan, T -> StyledSpan) : Array(StyledSpan) forall T
+        return spans if ranges.empty?
         out = [] of StyledSpan
         at = 0
         spans.each do |span|
@@ -189,9 +201,7 @@ module Burl
             next if b <= a
             piece = span.copy_with(text: span.text[(a - from)...(b - from)])
             if hit = ranges.find { |(ra, rb, _)| a >= ra && b <= rb }
-              ref = hit[2]
-              dangling = ref.is_a?(Burl::WikiLinks::Ref) && dangling_link?(ref)
-              piece = piece.copy_with(color: dangling ? Palette.link_dangling : Palette.link, link: ref)
+              piece = yield piece, hit[2]
             end
             out << piece
           end

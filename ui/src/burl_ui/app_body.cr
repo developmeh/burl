@@ -9,6 +9,7 @@ require "./body_tokens"
 require "./app_recipe_lint"
 require "./app_verb_links"
 require "./app_recipe_names"
+require "./app_recipe_fence_reading"
 require "./app_recipe_complete"
 require "./app_table_pins"
 require "./app_recipe_run"
@@ -772,7 +773,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String, UInt64, Bool, String, Int64?}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String, UInt64, Bool, String, Int64?, String?}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -3544,6 +3545,7 @@ module Burl
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
         if structured = structured_body_lines
+          read_name_frame!
           # Plan 285 N1: a re-layout keeps the reading caret's row, before
           # anything below places a row (app_caret_relayout.cr).
           keep_read_caret_across_relayout!
@@ -4161,7 +4163,7 @@ module Burl
                @embed_generation, embed_writes_key, note_find_reveal_key,
                changes_view?, @seen_generation, svg_generation, table_views_key, board_drag_key,
                reading_remarks_key, todo_marks_digest, todo_gutter?, reading_conflicts_key,
-               history_view_key}
+               history_view_key, recipe_fence_key}
         # `svg_generation` moves when an SVG's raster lands off the frame
         # (app_svg_jobs.cr), and nothing else here moves with it. Plan
         # 1009's `table_views_key` moves with a table's sort or filter,
@@ -4210,7 +4212,7 @@ module Burl
                       seen_view_lines { |t| markdown_lines(t) }
                     else
                       arm_reading_remarks!(text, body_line_ids)
-                      produced = markdown_lines(text)
+                      produced = with_fence_marks { markdown_lines(text) }
                       disarm_reading_remarks!(produced)
                       produced
                     end

@@ -79,9 +79,9 @@ module Burl
 
       # Whether the body draws verb words in the verb ink: always in a
       # recipe note, and in a markdown note only while editing, which is
-      # the only view that draws a fence's lines as source (the reading
-      # view is the structured renderer, which marks nothing in a fence,
-      # plan 430 backlog (i)).
+      # the only view that draws a fence's lines as source. The reading
+      # view marks a fence's verb words itself
+      # (app_recipe_fence_reading.cr).
       def verb_runs_shown? : Bool
         @body_format == Burl::Recipe::FORMAT || (@body_format == "markdown" && editing_body?)
       end
@@ -147,13 +147,17 @@ module Burl
                                  text : String, x : Int32, y : Int32,
                                  color : Raylib::Color, face : Fonts::Face, kind : Symbol?) : Nil
         return unless kind == :verb
-        w = measure_text(text, @settings.font_size, face)
-        LinkRule.dots(x, w).each do |(dx, dw)|
-          Raylib.draw_rectangle(dx, y + {@settings.font_size, ROW_HEIGHT - 2}.min, dw, 1, color)
-        end
         at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
         # `@verb_runs` is the frame's own here: `#frame_verb_runs` read it.
         return unless verb = verb_in(@verb_runs, at.row, at.col)
+        rule_verb_words(verb, x, y, measure_text(text, @settings.font_size, face), color)
+      end
+
+      # The dotted rule under a run of a verb's words, and its record.
+      private def rule_verb_words(verb : VerbTarget, x : Int32, y : Int32, w : Int32, color : Raylib::Color) : Nil
+        LinkRule.dots(x, w).each do |(dx, dw)|
+          Raylib.draw_rectangle(dx, y + {@settings.font_size, ROW_HEIGHT - 2}.min, dw, 1, color)
+        end
         @drawn_body_verbs << DrawnLink.new(target: verb_label(verb), x: x, y: y, w: w, h: ROW_HEIGHT)
       end
 
@@ -214,12 +218,13 @@ module Burl
         end
       end
 
-      # The verb note under the pointer in the source-drawn body, or nil.
-      # A body drawn by the structured renderer (a markdown note's reading
-      # view) draws no verb words, so there is none to find.
+      # The verb note under the pointer, or nil. A markdown note's reading
+      # view marks a fence's verb words in the pieces it draws.
       def verb_note_at_point(px : Int32, py : Int32) : VerbTarget?
-        return nil if structured_body_lines
         return nil unless in_body_pane?(px, py)
+        if lines = structured_body_lines
+          return recipe_fence_note? ? fence_verb_at(lines, px, py) : nil
+        end
         return nil unless pos = body_position_at(px, py)
         verb_note_at(pos.row, pos.col)
       end

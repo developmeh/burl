@@ -67,7 +67,7 @@ module Burl
       def recipe_name_places : Array(BurlRecipe::Names::Place)
         id = @body_note_id
         format = @body_format || ""
-        return [] of BurlRecipe::Names::Place unless id && verb_runs_shown?
+        return [] of BurlRecipe::Names::Place unless id && (format == Burl::Recipe::FORMAT || recipe_fence_note?)
         text = @body_editor.text
         key = {id, text.hash, format, recipe_inputs(id)}
         return @name_places if key == @name_places_key
@@ -130,7 +130,12 @@ module Burl
         at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
         places = @name_frame.rows[at.row]? || return
         place = BurlRecipe::Names.at(places, at.row + 1, at.col) || return
-        w = measure_text(text, @settings.font_size, face)
+        ground_name(place, x, y, measure_text(text, @settings.font_size, face), color)
+      end
+
+      # Keeps the box of a name about to be drawn, and lights its ground
+      # when it is a use of the current name.
+      private def ground_name(place : BurlRecipe::Names::Place, x : Int32, y : Int32, w : Int32, color : Raylib::Color) : Nil
         @name_boxes << NameBox.new(x, y, w, ROW_HEIGHT, place)
         return unless @name_frame.lit.includes?(place)
         lit = "#{place.line}:#{place.start}"
@@ -143,8 +148,8 @@ module Burl
       # One frame of `seconds`: starts a pass when one is due, and tells one
       # that has started to give way when something else is waiting.
       def recipe_names_tick!(seconds : Float64) : Nil
-        key = names_key
-        return @name_clock.leave if key.nil? || recipe_name_places.empty?
+        return @name_clock.leave if recipe_name_places.empty?
+        key = names_key || return @name_clock.leave
         return unless @name_clock.tick(key, seconds, quiet: !@jobs.others?(NAMES_JOB), running: recipe_run_going?)
         path, text, format, day, clock = @db.path, @body_editor.text, @body_format || "", recipe_run_day, @name_clock
         places = recipe_name_places
@@ -294,10 +299,19 @@ module Burl
       # The first marked line of the name's block at or above the step that
       # sets it: the pass stops there.
       private def recipe_marked_above(place : BurlRecipe::Names::Place) : Int32?
-        @recipe_lint_all.compact_map do |row, issues|
+        recipe_issues_by_row.compact_map do |row, issues|
           line = row + 1
           line if line >= place.block && line <= place.bound && issues.any? { |issue| !issue.info }
         end.min?
+      end
+
+      # The marked lines. A fence that is read shows no marks, so they are
+      # found for the card alone, which is kept until the note changes.
+      private def recipe_issues_by_row : Hash(Int32, Array(Burl::Recipe::Issue))
+        id = @body_note_id
+        return @recipe_lint_all if id.nil? || recipe_lint_shown?
+        text = @body_editor.text
+        recipe_marks(text, @body_format || "", recipe_vocabulary(id, text), id).group_by { |issue| issue.line - 1 }
       end
 
       # The card's lines as the manifest gives them.
@@ -313,7 +327,8 @@ module Burl
         @drawn_name_card = [] of String
         place = recipe_name_shown || return
         box = @name_boxes.find(&.place.== place) || return
-        anchor = recipe_hover_anchor(place.line - 1) || return
+        bottom = structured_body_lines ? box.y + ROW_HEIGHT : recipe_hover_anchor(place.line - 1).try(&.[1])
+        return unless bottom
         card = recipe_name_card_for(place)
         @drawn_name_card = recipe_name_card_lines(card)
         size = @settings.font_size
@@ -322,7 +337,6 @@ module Burl
                  card.footer.max_of? { |line| measure_text(line, MENU_FONT_SIZE) } || 0}.max
         w = (inner + 2 * LINK_PICKER_PAD).clamp(RC_MIN_W, {@body_pane_width - 2, RC_MIN_W}.max)
         h = ROW_HEIGHT + (card.rows.size + card.footer.size) * RC_DOC_ROW + 3 * LINK_PICKER_PAD + 4
-        bottom = anchor[1]
         y = bottom + LINK_PICKER_GAP
         y = box.y - h - LINK_PICKER_GAP if y + h > content_h
         y = y.clamp(0, {content_h - h, 0}.max)

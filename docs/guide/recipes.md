@@ -25,7 +25,7 @@ A step may start with `Given`, `When`, `Then` or `And`; burl reads the step afte
 
 While you type, burl marks every line that would not run, with its reason: a name no earlier step set, a value of the wrong kind, or a line that matches no step. It also offers the steps that fit what you have typed.
 
-A ```` ```recipe ```` fence in a markdown note holds steps too. burl marks its lines the same way and draws its text and links in the same colors, but only a recipe note has the run bar. The colors of names and of your own verbs, and the card with a name's value, show in a fence while you edit the note.
+A ```` ```recipe ```` fence in a markdown note holds steps too. burl marks its lines the same way and draws its text and links in the same colors, but only a recipe note has the run bar. Names, the words of your own verbs and the card with a name's value work there as in a recipe note, whether you read or edit the note. Lines that would not run are marked only while you edit it.
 
 To see what a step already written does, rest the pointer on its line for a second. A card opens under it with the step's pattern, where it comes from, and the same description the list of steps shows. For a step that calls one of your verb notes, the card has a link that opens the note. On a line no step reads, the card shows the step burl's mark suggests, and on a line two verbs read, it shows both. To swap a written step for another, put the caret on its line and press Ctrl+Space, on macOS too: the list of steps opens with the line's own step first, and Enter puts the one you choose in its place. Ctrl+Z brings the old line back.
 
@@ -499,7 +499,7 @@ It also marks a step that calls a verb note when the call cannot run:
 | nests more than 16 verbs deep | `Verbs nest 17 deep from here (...); the limit is 16.` |
 | calls a verb note that has marks of its own | `Tidy has 1 problem, so this step cannot run.` |
 
-In a recipe note, and in a recipe fence while you edit it, a step that calls a verb note draws the verb's own words, such as `Tidy` and `for` in `Tidy [[Inbox]] for "home"`, in their own color with a dotted underline. Built-in steps keep the usual color. To open the verb note, click those words in the reading view, or put the caret on them while editing and press Ctrl/Cmd+Enter. Alt+Left comes back.
+In a recipe note, and in a recipe fence in another note, a step that calls a verb note draws the verb's own words, such as `Tidy` and `for` in `Tidy [[Inbox]] for "home"`, in their own color with a dotted underline. Built-in steps keep the usual color. To open the verb note, click those words in the reading view, or put the caret on them while editing and press Ctrl/Cmd+Enter. Alt+Left comes back.
 
 The context pane lists the calls under TASKS. **CALLS** lists the verb notes a note calls, then the built-in steps it uses, dimmed and marked `(built-in)`. **USED BY** lists the recipes and verb notes that call the open note. Click a row to open that note. In a markdown note, **CALLS - this fence** lists the steps and links of the recipe fence the caret is in while you edit. A step that would not run is in no list; its mark says why.
 

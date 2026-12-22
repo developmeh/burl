@@ -128,11 +128,12 @@ module Burl
       private def tick_recipe_hover : Nil
         pointer = author_card_pointer
         row = pointer.try { |(x, y)| recipe_hover_row_at(x, y) }
-        dismiss = !row.nil? && tree_tooltip_dismissed?
+        over = !row.nil? || !!pointer.try { |(x, y)| fence_pointer?(x, y) }
+        dismiss = over && tree_tooltip_dismissed?
         close_recipe_name_card! if tree_tooltip_dismissed?
-        place = row && pointer ? recipe_name_under(pointer[0], pointer[1]) : nil
+        place = over && pointer ? recipe_name_under(pointer[0], pointer[1]) : nil
         recipe_pointer_tick!(row, place, frame_seconds, dismiss)
-        if row && @recipe_hover_waited > 0
+        if over && @recipe_hover_waited > 0
           recipe_pointer_tick!(row, place, @recipe_hover_waited, false)
           @recipe_hover_waited = 0.0
         end

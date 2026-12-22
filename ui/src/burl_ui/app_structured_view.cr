@@ -349,7 +349,11 @@ module Burl
         under : Bool = false,
         cite : Int32? = nil,
         # A todo.txt pair whose date is not one (app_bad_dates.cr).
-        bad_date : BadDateSpot? = nil
+        bad_date : BadDateSpot? = nil,
+        # A name or a verb's words in a recipe fence
+        # (app_recipe_fence_reading.cr). Set on code alone, whose lines never
+        # wrap, so the wrap does not carry it.
+        recipe : RecipePiece? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -583,6 +587,7 @@ module Burl
             next if under_painted && under_fill?(span)
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
+            draw_recipe_piece(placed)
             draw_text(span.text, placed.x, placed.y + span.dy, span.size, span.color, span.face)
             draw_bad_date_span(placed)
             # Strikethrough (#86), drawn after the glyphs and in their
