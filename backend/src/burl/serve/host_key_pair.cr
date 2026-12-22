@@ -4,6 +4,7 @@ require "openssl_ext/pkey/ed25519"
 require "../identity"
 require "../key_mode"
 require "../paths"
+require "./home_channel"
 require "./host_key_file"
 
 module Burl
@@ -51,6 +52,12 @@ module Burl
 
       def self.generate : HostKeyPair
         new(OpenSSL::PKey::Ed25519.generate.raw_private_key)
+      end
+
+      # What a listener needs to answer on the channel under this key
+      # (`HomeChannel`). The secret half stays in here.
+      def channel_context : OpenSSL::SSL::Context::Server
+        HomeChannel.server_context(OpenSSL::PKey::Ed25519.from_raw_private_key(@seed))
       end
 
       def fingerprint : String

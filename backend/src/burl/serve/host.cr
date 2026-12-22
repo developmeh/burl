@@ -405,7 +405,7 @@ module Burl
         # signature, for home's "Admitted without a code" rows. In memory:
         # "never" after a restart means never since this serve began.
         @signed_seen = {} of String => Time
-        @server = TimedServer.new(@read_timeout, ->(context : HTTP::Server::Context) { call(context); nil })
+        @server = TimedServer.new(@read_timeout, @host_key.pair, ->(context : HTTP::Server::Context) { call(context); nil })
       end
 
       getter mount : String
@@ -1022,11 +1022,14 @@ module Burl
       # only `.render_index`/`.render_page`, the two entry points this
       # correction adds nothing to replace, are gone.
       # `Authorization: Bearer <token>`, or nil. Only the `Bearer` scheme;
-      # anything else in that header is not this server's to read.
+      # anything else in that header is not this server's to read. An import
+      # link carries this computer's key after a `?`, and a burl that does
+      # not know that sends the whole of it as the token. A token is letters,
+      # digits, `-`, `_` and `.` (`ImportToken#mint`), so it never holds a `?`.
       private def bearer_token(context : HTTP::Server::Context) : String?
         scheme, _, value = (context.request.headers["Authorization"]? || "").partition(' ')
         return nil unless scheme == "Bearer"
-        value.strip.presence
+        value.strip.partition('?')[0].presence # rule:linkkey
       end
 
       # One attachment's original bytes, named by their own SHA-256

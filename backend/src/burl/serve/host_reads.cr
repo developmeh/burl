@@ -19,6 +19,9 @@ module Burl
       # The address is the request's own `Host` header: the one address
       # this browser demonstrably reached this server by. Absent or
       # malformed, the mint is refused rather than guessed.
+      #
+      # `?key=` is this computer's public host key in hex, for the burl that
+      # opens the link to check who answers (plan 2622).
       private def serve_import_link(context : HTTP::Server::Context) : Nil
         # A `burl://import/` link names a host and port and no path, so
         # under a mount it would open the router's root, not this notebook.
@@ -26,7 +29,7 @@ module Burl
         authority = import_authority(context.request.headers["Host"]?)
         return refuse(context, 400, "no usable Host header, so there is no address to put in a link") unless authority
         context.response.status_code = 302
-        context.response.headers["Location"] = "burl://import/#{authority}/#{@import_tokens.mint}"
+        context.response.headers["Location"] = "burl://import/#{authority}/#{@import_tokens.mint}?key=#{@host_key.pair.public_key.hexstring}"
         context.response.headers["Cache-Control"] = "no-store"
         log("302 #{Web::IMPORT_LINK_ROUTE} -> token minted (#{@import_tokens.outstanding} outstanding)")
       end

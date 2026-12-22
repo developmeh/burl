@@ -101,10 +101,16 @@ module Burl
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
         return {Signed::Refused, nil} unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.statement(context.request.method, context.request.resource,
-          body_sha256, @host_key.fingerprint, nonce)
+          body_sha256, asked_as(context), nonce)
         verdict, signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
         @signed_seen[signer] = Time.utc if verdict.admitted? && signer
         {verdict, signer}
+      end
+
+      # The fingerprint a signed request must name this computer by: over the
+      # channel the host key that proved it, otherwise the older one.
+      private def asked_as(context : HTTP::Server::Context) : String
+        HomeChannel.carries?(context) ? @host_key.pair.fingerprint : @host_key.fingerprint # rule:channelname
       end
 
       # `#admit`, answered for a route with nothing more to say: true when
@@ -183,7 +189,7 @@ module Burl
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
         return Signed::Refused unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.head_statement(context.request.method, context.request.resource,
-          content_length, @host_key.fingerprint, nonce)
+          content_length, asked_as(context), nonce)
         verdict, signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER)
         return verdict unless verdict.admitted? && signer
         {signer, nonce}
@@ -195,7 +201,7 @@ module Burl
       private def signed_body_admit?(context : HTTP::Server::Context, signer : String, nonce : String,
                                      body_sha256 : String) : Bool
         statement = SignedRequest.statement(context.request.method, context.request.resource,
-          body_sha256, @host_key.fingerprint, nonce)
+          body_sha256, asked_as(context), nonce)
         verdict, by = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
         return false unless verdict.admitted? && by == signer
         @signed_seen[signer] = Time.utc

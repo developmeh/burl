@@ -48,7 +48,7 @@ module Burl
         service.start
         # Every accepted socket's reads are bound, as a single host's are
         # (`Serve::TimedServer`, READTIMEOUT).
-        server = Serve::TimedServer.new(read_timeout, ->(context : HTTP::Server::Context) { hosts.call(context); nil })
+        server = Serve::TimedServer.new(read_timeout, hosts.host_key.pair, ->(context : HTTP::Server::Context) { hosts.call(context); nil })
         address = begin
           server.bind_tcp(bind, port)
         rescue ex : Socket::BindError
