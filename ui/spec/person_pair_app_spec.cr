@@ -263,7 +263,7 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
         host.person_pairing?.should be_false
         app.person_stage.none?.should be_true
         # Show a code did not start this Serve, so Close leaves it serving.
-        HTTP::Client.get("#{host.base_url}/").status_code.should eq(200)
+        OnChannel.get("#{host.base_url}/").status_code.should eq(200)
       end
     end
   end
@@ -284,7 +284,7 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
       host = app.ppapp_person_host.not_nil!
       host.pairing_only?.should be_true
       code = host.person_code.not_nil!
-      HTTP::Client.get("#{host.base_url}/burl", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code}).status_code.should eq(409)
+      OnChannel.get("#{host.base_url}/burl", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code}).status_code.should eq(409)
       other = Burl::Serve::Client.person_home(host.base_url, code)
       Burl::Serve::Client.person_request(host.base_url, code, store.signer(dana), other)
       app.person_card.not_nil!.root.fingerprint.should eq(dana.fingerprint)
@@ -297,7 +297,7 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
       app.ppapp_person_host.should be_nil
       app.ppapp_serve_state.should eq(before)
       host.person_code.should be_nil
-      expect_raises(Socket::ConnectError) { HTTP::Client.get("#{url}/") }
+      expect_raises(Socket::ConnectError) { OnChannel.get("#{url}/") }
     end
   end
 

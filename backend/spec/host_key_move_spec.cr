@@ -485,24 +485,9 @@ private def hk4_second(signer : Burl::Identity::DeviceSigner, from : Burl::Datab
   end
 end
 
-# Passes every request on to `upstream`, and drops the new key, its version
-# and the statement from /host's answer: the second computer as an older
-# build serves it.
-private def hk4_older_front(upstream : String, &)
-  server = HTTP::Server.new do |context|
-    answer = HTTP::Client.exec(context.request.method, "#{upstream}#{context.request.resource}",
-      headers: context.request.headers, body: context.request.body.try(&.gets_to_end))
-    context.response.status_code = answer.status_code
-    framing = {"content-length", "transfer-encoding"}
-    answer.headers.each do |name, values|
-      context.response.headers[name] = values unless framing.includes?(name.downcase)
-    end
-    body = answer.body
-    if context.request.path == "/host" && answer.success?
-      body = JSON.parse(body).as_h.reject("host_public_key", "host_key_version", "statement").to_json
-    end
-    context.response.print(body)
-  end
+# The second computer as an older build serves it: with no channel.
+private def hk4_older_front(&)
+  server = StandIn.older { |context| context.response.status_code = 404 }
   address = server.bind_tcp("127.0.0.2", 0)
   spawn { server.listen }
   Fiber.yield
@@ -530,7 +515,7 @@ describe "a phone's second computer under the root it paired (plan 2622, HK4, qu
           connected = Burl::PhoneEngine.connect(laptop.base_url, laptop_gate.code, app, phone, app)
           connected.kept.should_not be_nil
           connected.problem.should be_nil
-          hk4_record(app, app).hosts.map(&.host_fingerprint).sort.should eq([host.host_key.fingerprint, laptop.host_key.fingerprint].sort)
+          hk4_record(app, app).hosts.map(&.host_fingerprint).sort.should eq([host.host_key.pair.fingerprint, laptop.host_key.pair.fingerprint].sort)
           hk4_sync(url, active, app, app, phone, home.root)
           hk4_sync(laptop.base_url, active, app, app, phone, home.root)
         end
@@ -548,16 +533,15 @@ describe "a phone's second computer under the root it paired (plan 2622, HK4, qu
           name = Burl::Serve::Client.identify(laptop.base_url, laptop_gate.code).name || fail "no computer name"
           connected = Burl::PhoneEngine.connect(laptop.base_url, laptop_gate.code, app, phone, app)
           connected.problem.should eq(Burl::PhoneEngine.not_signed(name, "nixos"))
-          hk4_record(app, app).hosts.map(&.host_fingerprint).should eq([host.host_key.fingerprint])
+          hk4_record(app, app).hosts.map(&.host_fingerprint).should eq([host.host_key.pair.fingerprint])
           expect_raises(Burl::PhoneEngine::Refused) { Burl::PhoneEngine.credential(app, app, phone, laptop.base_url) }
         end
       end
     end
   end
 
-  # The add stops there, and pins and pulls nothing (plan 2622, HK6c, Q5):
-  # a computer met for the first time that offers no new key is never
-  # pinned by code, and this one's sentence is HK4's.
+  # The add stops there, and pins and pulls nothing (plan 2622, HK6c, Q5).
+  # Whose computer it is stays unknown, so the sentence is an add's.
   it "does not join a second computer that offers no new key, and stops the add with update burl there" do
     hk4_env do |app|
       phone = hk4_signer("Galaxy S24")
@@ -567,17 +551,14 @@ describe "a phone's second computer under the root it paired (plan 2622, HK4, qu
         hk4_second(home, db) do |laptop, laptop_gate|
           laptop.host_statement = Burl::Serve::HostStatement::Held.new(home.root.fingerprint,
             Burl::Serve::HostStatement.make(home, laptop.host_key.pair, Time.utc.to_unix))
-          hk4_older_front(laptop.base_url) do |front|
-            older = Burl::Serve::Client.identify(front, laptop_gate.code)
-            older.public_key.should be_nil
-            name = older.name || fail "no computer name"
+          hk4_older_front do |front|
             kept = {Burl::Serve::KnownHosts.path, Burl::Serve::KnownHostKeys.path}.map { |f| File.exists?(f) ? File.read(f) : nil }
             connected = Burl::PhoneEngine.connect(front, laptop_gate.code, app, phone, app)
-            connected.stop.should eq(Burl::PhoneEngine.update_to_join(name))
+            connected.stop.should eq("Update burl on 127.0.0.2, then add it again.")
             connected.problem.should be_nil
             Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should be_nil
             {Burl::Serve::KnownHosts.path, Burl::Serve::KnownHostKeys.path}.map { |f| File.exists?(f) ? File.read(f) : nil }.should eq(kept)
-            hk4_record(app, app).hosts.map(&.host_fingerprint).should eq([host.host_key.fingerprint])
+            hk4_record(app, app).hosts.map(&.host_fingerprint).should eq([host.host_key.pair.fingerprint])
           end
         end
       end
@@ -597,7 +578,7 @@ describe "a phone's second computer under the root it paired (plan 2622, HK4, qu
           name = Burl::Serve::Client.identify(laptop.base_url, laptop_gate.code).name || fail "no computer name"
           connected = Burl::PhoneEngine.connect(laptop.base_url, laptop_gate.code, app, phone, app)
           connected.problem.should eq(Burl::PhoneEngine.not_signed(name, "nixos"))
-          hk4_record(app, app).hosts.map(&.host_fingerprint).should eq([host.host_key.fingerprint])
+          hk4_record(app, app).hosts.map(&.host_fingerprint).should eq([host.host_key.pair.fingerprint])
         end
       end
     end
@@ -615,8 +596,8 @@ describe "a phone's second computer under the root it paired (plan 2622, HK4, qu
           Burl::PhoneEngine.connect(laptop.base_url, laptop_gate.code, app, phone, app)
           for_home = Burl::PhoneEngine.credential(app, app, phone, url)
           for_laptop = Burl::PhoneEngine.credential(app, app, phone, laptop.base_url)
-          for_home.host_fingerprint.should eq(host.host_key.fingerprint)
-          for_laptop.host_fingerprint.should eq(laptop.host_key.fingerprint)
+          for_home.host_fingerprint.should eq(host.host_key.pair.fingerprint)
+          for_laptop.host_fingerprint.should eq(laptop.host_key.pair.fingerprint)
           before = laptop.signed_seen(phone.root.fingerprint)
           expect_raises(ArgumentError) { Burl::Serve::Client.identify(laptop.base_url, for_home) }
           laptop.signed_seen(phone.root.fingerprint).should eq(before)
@@ -638,10 +619,9 @@ private def hk4_older_record!(store : String, dir : String) : Nil
 end
 
 describe "a paired phone at a home whose old key was made again (plan 2622, CH3)" do
-  # The phone names home by the old key it kept, in its first signed request,
-  # so home does not take that request, whatever new key the record holds.
-  # A phone on the channel names home by the new key and gets past this.
-  it "is not let in by its signature, and its record stays as it is" do
+  # The phone names home by the key that answered on the channel, and knows
+  # it by the new key its record holds (plan 2622, CH7).
+  it "syncs, and its record stays as it is" do
     hk4_env do |app|
       phone = hk4_signer("Galaxy S24")
       home = hk4_signer("nixos")
@@ -658,8 +638,7 @@ describe "a paired phone at a home whose old key was made again (plan 2622, CH3)
           kept.new_fingerprint, kept.root, kept.made_at)
         Burl::PhoneEngine.keep_record!(app, paired.with_hosts([before]))
         text = hk4_record(app, app).to_json
-        refused = expect_raises(Burl::Serve::Client::Refused) { hk4_sync(url, active, app, app, phone, home.root) }
-        refused.status.should eq(401)
+        hk4_sync(url, active, app, app, phone, home.root)
         hk4_record(app, app).to_json.should eq(text)
       end
     end
@@ -704,7 +683,7 @@ describe "a pairing record an older build wrote (plan 2622, HK4)" do
     end
   end
 
-  it "still stops when the old key does not match" do
+  it "still stops when the old key does not match and home's root signed for no new one" do
     hk4_env do |app|
       phone = hk4_signer("Galaxy S24")
       home = hk4_signer("nixos")
@@ -714,7 +693,11 @@ describe "a pairing record an older build wrote (plan 2622, HK4)" do
         paired = hk4_record(app, app)
         changed = paired.to_json.sub(paired.host_fingerprint, Burl::Serve::HostKey.generate.fingerprint)
         File.write(File.join(app, Burl::PhoneEngine::PAIRINGS_DIR, Burl::PhoneEngine::Key.new(paired.home_fingerprint, paired.notebook).file_name), changed)
-        expect_raises(Burl::Serve::Client::Error) { hk4_sync(url, active, app, app, phone, home.root) }
+        other = Burl::Serve::HostStatement.make(hk4_signer("nixos"), host.host_key.pair, Time.utc.to_unix)
+        {nil, Burl::Serve::HostStatement::Held.new(home.root.fingerprint, other)}.each do |said|
+          host.host_statement = said
+          expect_raises(Burl::Serve::Client::OtherHost) { hk4_sync(url, active, app, app, phone, home.root) }
+        end
       end
     end
   end
@@ -726,7 +709,7 @@ describe "the CLI at a home it pinned before the new key (plan 2622, HK4)" do
       home = hk4_signer("nixos")
       hk4_home(home) do |host, gate, _db, _active, url|
         name = Burl::Serve::Client.identify(url, gate.code).name || fail "no home name"
-        Burl::Serve::KnownHosts.check!(url, host.host_key.fingerprint)
+        Burl::Serve::KnownHosts.check!(url, host.host_key.pair.fingerprint)
         File.delete?(Burl::Serve::KnownHostKeys.path)
         stdout = IO::Memory.new
         Burl::CLI.run(["roots", url, "--code=#{gate.code}"], stdout, IO::Memory.new).should eq(0)

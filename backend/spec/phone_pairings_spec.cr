@@ -382,7 +382,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
         plink_add(home, app, first, phone)
       end
       kept = Burl::PhoneEngine.pairings(app).first
-      kept.host_fingerprint.should eq(host_key.fingerprint)
+      kept.host_fingerprint.should eq(host_key.pair.fingerprint)
 
       plink_impostor(port, host_key, notebook) do |base_url|
         base_url.should eq(kept.address)
@@ -401,7 +401,7 @@ end
 # A host on `port` that answers GET /nonce and GET /host as a home does,
 # proving `key` and naming `notebook`, and checks no signature.
 private def plink_impostor(port : Int32, key : Burl::Serve::HostKey, notebook : String, new_key : Bool = true, &)
-  server = HTTP::Server.new do |context|
+  answer = ->(context : HTTP::Server::Context) do
     request = context.request
     if new_key
       Burl::Serve::ReplySignature.when_asked(context, key)
@@ -413,13 +413,15 @@ private def plink_impostor(port : Int32, key : Burl::Serve::HostKey, notebook : 
       context.response.print Random::Secure.hex(16)
     when "/host"
       context.response.content_type = "application/json"
-      answer = {"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook} of String => Int32 | String
-      answer["host_public_key"] = Base64.strict_encode(key.pair.public_key) if new_key
-      context.response.print(answer.to_json)
+      said = {"v" => 1, "name" => "nixos", "notebook" => notebook} of String => Int32 | String
+      said[new_key ? "host_public_key" : "key"] = new_key ? Base64.strict_encode(key.pair.public_key) : key.hex
+      context.response.print(said.to_json)
     else
       context.response.status_code = 404
     end
+    nil
   end
+  server = new_key ? StandIn.on_channel(key.pair, &answer) : StandIn.older(&answer)
   bound = server.bind_tcp("127.0.0.1", port)
   spawn { server.listen }
   Fiber.yield
@@ -518,7 +520,7 @@ describe "Burl::PhoneEngine.move_address (plan 247 change-address, REVIEW 1744)"
       plink_home(plink_signer("nixos")) do |home|
         plink_add(home, app, dir, phone)
         before = Burl::PhoneEngine.paired(dir, app).not_nil!
-        server = HTTP::Server.new do |context|
+        server = StandIn.on_channel(home.host.host_key.pair) do |context|
           context.response.status_code = 403
           context.response.headers[Burl::Serve::Host::REFUSAL_HEADER] = Burl::Serve::Host::REFUSED_STOPPED
           context.response.print "this phone was stopped"

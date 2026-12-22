@@ -59,11 +59,13 @@ private class Hk6cStandIn
   getter paths = [] of String
   getter posts = 0
 
-  def initialize(@signer : Burl::Identity::DeviceSigner, @new_key : Bool = false, @pairing : Bool = true, @ip : String = "127.0.0.1",
+  @server : HTTP::Server
+
+  def initialize(@signer : Burl::Identity::DeviceSigner, @new_key : Bool = false, @ip : String = "127.0.0.1",
                  @post_refused : Bool = false)
     @root = @signer.root.as(Burl::Identity::Root)
     @notebook = "0123456789abcdef0123456789abcdef"
-    @server = HTTP::Server.new { |context| answer(context) }
+    @server = @new_key ? StandIn.on_channel(@key.pair) { |context| answer(context) } : StandIn.older { |context| answer(context) }
   end
 
   def listen(&)
@@ -94,12 +96,6 @@ private class Hk6cStandIn
       end
       context.response.print(host.to_json)
     when {"GET", "/pair"}
-      unless @pairing
-        context.response.status_code = 409
-        context.response.content_type = "text/plain"
-        context.response.print("identity is off on this machine, so nothing can pair with it")
-        return
-      end
       sent = Burl::Serve::HostStatement.make(@signer, @key.pair, 1_800_000_000_i64) if @new_key
       context.response.print({fingerprint: @root.fingerprint, public_key: Base64.strict_encode(@root.public_key),
                               name: @root.name, notebook: @notebook, check: true, ask: "token",
@@ -157,9 +153,9 @@ private def hk6c_home(signer : Burl::Identity::DeviceSigner, &)
   end
 end
 
-private HK6C_ADD  = "Update burl on nixos, then add it again."
-private HK6C_PAIR = "Update burl on nixos, then pair again."
-private HK6C_SYNC = "Update burl on nixos, then sync again. Nothing was sent or fetched."
+private HK6C_ADD  = "Update burl on 127.0.0.1, then add it again."
+private HK6C_PAIR = "Update burl on 127.0.0.1, then pair again."
+private HK6C_SYNC = "Update burl on 127.0.0.2, then sync again. Nothing was sent or fetched."
 
 describe "an add from a computer never met that offers no new key (plan 2622, HK6c, F5a)" do
   it "stops with Paul's sentence, with a key or without one, and pins and pulls nothing" do
@@ -173,21 +169,10 @@ describe "an add from a computer never met that offers no new key (plan 2622, HK
           connected.kept.should be_nil
           connected.problem.should be_nil
         end
-        home.paths.should eq(["GET /host", "GET /pair"])
+        home.paths.should be_empty
         home.posts.should eq(0)
         hk6c_pin.should be_nil
       end
-    end
-  end
-
-  it "stops the same at one that cannot pair (409)" do
-    hk6c_env do |app|
-      home = Hk6cStandIn.new(hk6c_signer("nixos"), pairing: false)
-      home.listen do |url|
-        Burl::PhoneEngine.connect(url, HK6C_CODE, app, hk6c_signer("Galaxy S24"), app).stop.should eq(HK6C_ADD)
-      end
-      home.paths.should eq(["GET /host", "GET /pair"])
-      hk6c_pin.should be_nil
     end
   end
 
@@ -204,18 +189,18 @@ describe "an add from a computer never met that offers no new key (plan 2622, HK
   end
 end
 
-describe "an add with a key at a computer pinned before that offers no new key (plan 2622, HK6c, Q3 and R1)" do
-  it "asks for no word and sends no request, and says the pair sentence for after the pull" do
+describe "an add with a key at a computer pinned before that has no channel (plan 2622, CH7)" do
+  it "stops the add the same, and keeps the pin" do
     hk6c_env do |app|
       home = Hk6cStandIn.new(hk6c_signer("nixos"))
       home.listen do |url|
         Burl::Serve::KnownHosts.check!(url, home.key.fingerprint)
         connected = Burl::PhoneEngine.connect(url, HK6C_CODE, app, hk6c_signer("Galaxy S24"), app)
-        connected.stop.should be_nil
+        connected.stop.should eq(HK6C_ADD)
         connected.checking.should be_nil
-        connected.problem.should eq(HK6C_PAIR)
+        connected.problem.should be_nil
       end
-      home.posts.should eq(0)
+      home.paths.should be_empty
       hk6c_pin.should eq(home.key.fingerprint)
     end
   end
@@ -231,7 +216,7 @@ describe "Pair at a computer that offers no new key (plan 2622, HK6c, F5b)" do
           Burl::Serve::KnownHosts.check!(url, home.key.fingerprint)
         end
       end
-      home.paths.should eq(["GET /host", "GET /host"])
+      home.paths.should be_empty
     end
   end
 end
@@ -248,7 +233,7 @@ describe "the phone's offer, first pull and sync by code at a computer never met
         end
         File.exists?(path).should be_false
       end
-      home.paths.should eq(["GET /host", "GET /host"])
+      home.paths.should be_empty
       hk6c_pin.should be_nil
     end
   end
@@ -269,21 +254,21 @@ describe "the phone's offer, first pull and sync by code at a computer never met
             engine.close
           end
         end
-        older.paths.should eq(["GET /host"])
+        older.paths.should be_empty
         hk6c_pin("127.0.0.2").should be_nil
       end
     end
   end
 
-  it "meets one pinned before as before, with the old key (R1)" do
+  it "stops the same at one pinned before" do
     hk6c_env do |_app|
       home = Hk6cStandIn.new(hk6c_signer("nixos"))
       home.listen do |url|
         Burl::Serve::KnownHosts.check!(url, home.key.fingerprint)
-        offer = Burl::PhoneEngine.offer(url, HK6C_CODE)
-        offer.fingerprint.should eq(home.key.fingerprint)
-        offer.key_fingerprint.should be_nil
+        expect_raises(Burl::Serve::Client::OlderHome, HK6C_ADD) { Burl::PhoneEngine.offer(url, HK6C_CODE) }
       end
+      home.paths.should be_empty
+      hk6c_pin.should eq(home.key.fingerprint)
     end
   end
 end

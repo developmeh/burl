@@ -316,7 +316,7 @@ describe "serve's POST /receive over a home holding a note burl cannot read" do
       spawn { host.listen }
       Fiber.yield
       begin
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: bytes)
         response.status_code.should eq(409)
         response.body.should contain("the drain was refused: #{ua_sentence(other.id, "Other")} (")

@@ -32,7 +32,7 @@ end
 describe "Serve's /host names the machine, for code-holders only (plan 1507, DROID-SCREENS)" do
   it "puts the machine's name in /host's body, and the client reads it" do
     with_named_host do |host, gate|
-      raw = HTTP::Client.get("#{host.base_url}/host",
+      raw = OnChannel.get("#{host.base_url}/host",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       raw.status_code.should eq(200)
       JSON.parse(raw.body)["name"].as_s.should eq(HOST_NAME_SPEC_NAME)
@@ -48,7 +48,7 @@ describe "Serve's /host names the machine, for code-holders only (plan 1507, DRO
       Burl::Serve::Host::ROUTES.each do |route|
         path = route.gsub(/:\w+/, "0" * 64)
         method = Burl::Serve::Host::NON_GET_ROUTES.includes?(route) ? "POST" : "GET"
-        answer = HTTP::Client.exec(method, "#{host.base_url}#{path}")
+        answer = OnChannel.exec(method, "#{host.base_url}#{path}")
         answer.body.includes?(HOST_NAME_SPEC_NAME).should be_false, "#{method} #{route} said the name without a code"
         answer.headers.each do |key, values|
           values.join.includes?(HOST_NAME_SPEC_NAME).should be_false, "#{method} #{route}'s #{key} header said the name"
@@ -61,7 +61,7 @@ describe "Serve's /host names the machine, for code-holders only (plan 1507, DRO
   # code finds the name, so a probe that could not see it would fail here.
   it "finds the name by that same probe once the code is sent" do
     with_named_host do |host, gate|
-      answer = HTTP::Client.exec("GET", "#{host.base_url}/host",
+      answer = OnChannel.exec("GET", "#{host.base_url}/host",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       answer.body.includes?(HOST_NAME_SPEC_NAME).should be_true
     end

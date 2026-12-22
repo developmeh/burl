@@ -99,8 +99,8 @@ end
 # A server that passes every check #323 built and then answers `/file/`
 # with bytes that are not the bytes asked for.
 #
-# It holds a real `HostKey`, so `/host` is honest and every `X-Burl-Host-
-# Proof` it returns verifies: a client pins it, believes it is the
+# It holds a real `HostKey`, so its channel and `/host` are honest and every
+# signature it returns verifies: a client pins it, believes it is the
 # machine it connected to, and is **right** about that. `Burl::Serve::
 # Host` is incapable of the last step -- it answers out of its own
 # `sqlar` and `file_chunks`, so what it sends always hashes to what was
@@ -115,8 +115,10 @@ private def with_two_faced_host(body : Bytes, &)
   key = Burl::Serve::HostKey.generate
   server = TCPServer.new("127.0.0.1", 0)
   spawn do
-    while (socket = server.accept?)
+    while (tcp = server.accept?)
+      socket = nil
       begin
+        socket = StandIn.accept(tcp, key.pair)
         request_line = socket.gets
         nonce = nil.as(String?)
         while (line = socket.gets)
@@ -125,10 +127,11 @@ private def with_two_faced_host(body : Bytes, &)
           nonce = value.strip if name.compare(Burl::Serve::Host::NONCE_HEADER, true).zero?
         end
         path = (request_line || "").split(' ')[1]? || "/"
-        proof = nonce ? "#{Burl::Serve::Host::PROOF_HEADER}: #{key.proof(nonce)}\r\n" : ""
+        signed = nonce ? key.pair.sign_reply("GET", path, 200, nonce) : ""
+        proof = nonce ? "#{Burl::Serve::Host::HOST_SIGNATURE_HEADER}: #{signed}\r\n" : ""
 
         if path == "/host"
-          payload = {"v" => 1, "key" => key.hex}.to_json
+          payload = {"v" => 1, "host_public_key" => Base64.strict_encode(key.pair.public_key)}.to_json
           socket << "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n#{proof}" \
                     "Content-Length: #{payload.bytesize}\r\nConnection: close\r\n\r\n"
           socket << payload
@@ -141,7 +144,7 @@ private def with_two_faced_host(body : Bytes, &)
       rescue
         # A client that hung up first; not this example's subject.
       ensure
-        socket.close rescue nil
+        socket ? (socket.close rescue nil) : tcp.close
       end
     end
   end
@@ -455,7 +458,7 @@ describe Burl::Serve::Rehydrate do
     it "refuses a by-hash fetch with no code" do
       with_rehydration do |world|
         hash = with_light(world[:light]) { |copy| Burl::Serve::Rehydrate.plan(copy).first.content_hash }
-        response = HTTP::Client.get("#{world[:host].base_url}/file/#{hash}")
+        response = OnChannel.get("#{world[:host].base_url}/file/#{hash}")
         response.status_code.should eq(401)
       end
     end
@@ -467,7 +470,7 @@ describe Burl::Serve::Rehydrate do
       # could never have matched.
       with_rehydration do |world|
         %w[nope ../../etc/passwd 0000000000000000000000000000000000000000000000000000000000000ZZZ].each do |bad|
-          response = HTTP::Client.get("#{world[:host].base_url}/file/#{bad}",
+          response = OnChannel.get("#{world[:host].base_url}/file/#{bad}",
             headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => world[:gate].code})
           response.status_code.should eq(400)
         end
@@ -477,7 +480,7 @@ describe Burl::Serve::Rehydrate do
     it "answers 404 for a hash it holds nothing under, which is an answer and not a failure" do
       with_rehydration do |world|
         stranger = Digest::SHA256.hexdigest("nothing in this database")
-        response = HTTP::Client.get("#{world[:host].base_url}/file/#{stranger}",
+        response = OnChannel.get("#{world[:host].base_url}/file/#{stranger}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => world[:gate].code})
         response.status_code.should eq(404)
 
@@ -525,7 +528,7 @@ describe Burl::Serve::Rehydrate do
         Burl::Attachments.new(world[:db].db).add_shortcut(world[:note].id, outside)
 
         hash = Digest::SHA256.hexdigest(File.read(outside))
-        response = HTTP::Client.get("#{world[:host].base_url}/file/#{hash}",
+        response = OnChannel.get("#{world[:host].base_url}/file/#{hash}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => world[:gate].code})
         response.status_code.should eq(404)
       end
@@ -566,7 +569,7 @@ describe Burl::Serve::Rehydrate do
         Burl::Serve::Client.blob?(url, code, Digest::SHA256.hexdigest(after)).should eq(after)
 
         # And the old hash is gone, not answered with the new bytes.
-        stale = HTTP::Client.get("#{url}/file/#{Digest::SHA256.hexdigest(before)}",
+        stale = OnChannel.get("#{url}/file/#{Digest::SHA256.hexdigest(before)}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
         stale.status_code.should eq(404)
       end
@@ -755,7 +758,7 @@ end
 private def blob_get(world, hash : String, extra : Hash(String, String)? = nil)
   headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => world[:gate].code}
   extra.try &.each { |name, value| headers[name] = value }
-  HTTP::Client.get("#{world[:host].base_url}#{Burl::Serve::Host::FILE_PREFIX}#{hash}",
+  OnChannel.get("#{world[:host].base_url}#{Burl::Serve::Host::FILE_PREFIX}#{hash}",
     headers: headers)
 end
 

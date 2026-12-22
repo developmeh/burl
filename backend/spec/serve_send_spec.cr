@@ -320,14 +320,15 @@ end
 # A listener that does one thing to the first connection, then stops.
 # `handle` gets the accepted socket. It runs in its own fiber, as a
 # host's handler would.
-private def send_raw_listener(handle : TCPSocket ->, address : String = "127.0.0.1", &)
+private def send_raw_listener(handle : OpenSSL::SSL::Socket::Server ->, address : String = "127.0.0.1", &)
   server = TCPServer.new(address, 0)
   spawn do
-    if client = server.accept?
+    if tcp = server.accept?
       begin
+        client = StandIn.accept(tcp, Burl::Serve::HostKeyPair.generate)
         handle.call(client)
       ensure
-        client.close rescue nil
+        client ? (client.close rescue nil) : tcp.close
       end
     end
   end
@@ -341,7 +342,7 @@ private def send_raw_listener(handle : TCPSocket ->, address : String = "127.0.0
 end
 
 # Reads a request's head, and returns its Content-Length.
-private def send_read_head(socket : TCPSocket) : Int64
+private def send_read_head(socket : OpenSSL::SSL::Socket::Server) : Int64
   length = 0_i64
   while line = socket.gets
     break if line.strip.empty?
@@ -369,7 +370,7 @@ describe "Burl::Serve::Client.send: which side of the upload a failure fell on (
   # 8 MB unread, the close is a reset, and the client's write fails.
   it "is Interrupted, never 'may have merged', when the connection closes before the whole file went" do
     send_body(8_000_000) do |file|
-      send_raw_listener(->(socket : TCPSocket) { send_read_head(socket); nil }) do |url|
+      send_raw_listener(->(socket : OpenSSL::SSL::Socket::Server) { send_read_head(socket); nil }) do |url|
         expect_raises(Burl::Serve::Client::Interrupted, "nothing was merged there") do
           Burl::Serve::Client.send(url, "123456", file)
         end
@@ -382,7 +383,7 @@ describe "Burl::Serve::Client.send: which side of the upload a failure fell on (
   it "is Dropped, saying the host may have merged it, when the whole file went and no answer came" do
     send_body(64 * 1024) do |file|
       read = Channel(Int64).new(1)
-      reader = ->(socket : TCPSocket) do
+      reader = ->(socket : OpenSSL::SSL::Socket::Server) do
         length = send_read_head(socket)
         got = IO.copy(socket, File.open(File::NULL, "w"), length)
         read.send(got.to_i64)
@@ -403,7 +404,7 @@ describe "Burl::Serve::Client.send: which side of the upload a failure fell on (
   # answer has to win over the failed write when it can be read.
   it "passes on an answer the host wrote before reading the body" do
     send_body(1024) do |file|
-      early = ->(socket : TCPSocket) do
+      early = ->(socket : OpenSSL::SSL::Socket::Server) do
         send_read_head(socket)
         socket << "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 35\r\nConnection: close\r\n\r\nreceiving is disabled on this host\n"
         socket.flush
@@ -432,7 +433,7 @@ describe "Burl::Serve::Client.send to an IPv6 literal (burl-support's G1)" do
     end
     pending!("no IPv6 loopback in this environment") unless ipv6
 
-    answer = ->(socket : TCPSocket) do
+    answer = ->(socket : OpenSSL::SSL::Socket::Server) do
       length = send_read_head(socket)
       IO.copy(socket, File.open(File::NULL, "w"), length)
       body = %({"nothing_to_do":true,"detail":"already here"})
@@ -457,7 +458,7 @@ describe "Burl::Serve::Client.send's progress and refusal detail (plan 412 F3-P2
   it "reports progress up to the file's size, and the host still receives every byte" do
     send_body(200_000) do |file|
       read = Channel(Int64).new(1)
-      answer = ->(socket : TCPSocket) do
+      answer = ->(socket : OpenSSL::SSL::Socket::Server) do
         length = send_read_head(socket)
         got = IO.copy(socket, File.open(File::NULL, "w"), length)
         read.send(got.to_i64)
@@ -481,7 +482,7 @@ describe "Burl::Serve::Client.send's progress and refusal detail (plan 412 F3-P2
 
   it "keeps the host's sentence on its own in Refused#detail" do
     send_body(1024) do |file|
-      early = ->(socket : TCPSocket) do
+      early = ->(socket : OpenSSL::SSL::Socket::Server) do
         send_read_head(socket)
         socket << "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 35\r\nConnection: close\r\n\r\nreceiving is disabled on this host\n"
         socket.flush

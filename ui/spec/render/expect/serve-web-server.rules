@@ -1,0 +1,7 @@
+# Plan 2622, CH8 (REVIEW 2916): an https:// address, no key kept for it. The
+# warning is drawn in two lines under the code field, and nothing was asked.
+mode Serve
+field_text https://burl.example.com
+pull_error none
+region_count panel.serve.web-server 2
+region_count panel.serve.field_text 1

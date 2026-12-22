@@ -48,16 +48,18 @@ private class PinaftHome
   getter codes = 0
   getter posts = 0
 
+  @server : HTTP::Server
+
   def initialize(@signer : Burl::Identity::DeviceSigner, @checks : Bool = true, @pairing : Bool = true,
                  @titles_refused : String? = nil)
     @key = Burl::Serve::HostKey.generate
     @notebook = "0123456789abcdef0123456789abcdef"
     @asker = ""
-    @server = HTTP::Server.new { |context| answer(context) }
+    @server = StandIn.on_channel(@key.pair) { |context| answer(context) }
   end
 
   def host_fingerprint : String
-    Burl::Serve::HostKey.fingerprint_of(@key.key)
+    @key.pair.fingerprint
   end
 
   def listen(&)
@@ -83,7 +85,7 @@ private class PinaftHome
     case {request.method, request.path}
     when {"GET", "/host"}
       sign(context, "GET", "/host", 200)
-      context.response.print({v: 1, key: @key.hex, host_public_key: Base64.strict_encode(@key.pair.public_key),
+      context.response.print({v: 1, host_public_key: Base64.strict_encode(@key.pair.public_key),
                               name: "nixos", notebook: @notebook}.to_json)
     when {"GET", "/pair"}
       unless @pairing

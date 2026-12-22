@@ -49,14 +49,14 @@ end
 
 private def subf_send_bytes(host : Burl::Serve::Host, gate : Burl::Serve::Gate, body : String | Bytes) : Int32
   digest = Digest::SHA256.hexdigest(body)
-  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{digest}",
+  OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{digest}",
     headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: body).status_code
 end
 
 # An admitted /sync/up whose body is not an upload: the host sweeps, then
 # answers 400.
 private def subf_sweep(host : Burl::Serve::Host, gate : Burl::Serve::Gate) : Nil
-  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_ROUTE}",
+  OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_ROUTE}",
     headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: "{}").status_code.should eq(400)
 end
 
@@ -249,7 +249,7 @@ describe "bytes sent ahead of an upload (plan 2638, SP1)" do
             held = home.merkle.roots.map(&.hash).uniq
             subf_serve(home, spool) do |second, second_gate|
               body = Burl::SyncExchange.up(sender, held).to_json
-              response = HTTP::Client.post("#{second.base_url}#{Burl::Serve::Host::SYNC_UP_ROUTE}",
+              response = OnChannel.post("#{second.base_url}#{Burl::Serve::Host::SYNC_UP_ROUTE}",
                 headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => second_gate.code}, body: body)
               response.status_code.should eq(409)
               JSON.parse(response.body)["lacking"].as_a.map(&.as_s).should eq([Burl::Attachments.content_digest(bytes)])
@@ -350,7 +350,7 @@ describe "the body of an upload (plan 2638, SP1)" do
     subf_with_host do |host, gate, _home, spool|
       subf_send_bytes(host, gate, "bytes sent ahead").should eq(204)
       subf_body_files(host).should be_empty
-      HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{"a" * 64}",
+      OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{"a" * 64}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: "not those bytes").status_code.should eq(400)
       subf_body_files(host).should be_empty
       subf_sweep(host, gate)

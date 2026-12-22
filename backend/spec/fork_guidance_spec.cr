@@ -324,13 +324,13 @@ describe "a phone's routes while home's guidance waits" do
           Fiber.yield
           begin
             headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-            made = HTTP::Client.post("#{host.base_url}#{route}?note=#{plan.stable_id}", headers: headers)
+            made = OnChannel.post("#{host.base_url}#{route}?note=#{plan.stable_id}", headers: headers)
             made.status_code.should eq(200)
             log.to_s.should contain("guidance last accepted")
 
             Burl::Fork.write!(home, plan.id, path, SERVED)
             have = opened(path) { |copy, _, _| Burl::Fork::Fresh.of_copy(copy) }
-            HTTP::Client.get("#{host.base_url}#{Burl::Serve::Host::FRESH_ROUTE}?note=#{plan.stable_id}&have=#{have}", headers: headers)
+            OnChannel.get("#{host.base_url}#{Burl::Serve::Host::FRESH_ROUTE}?note=#{plan.stable_id}&have=#{have}", headers: headers)
               .status_code.should eq(204)
           ensure
             host.close
@@ -355,7 +355,7 @@ describe "a phone's routes while home's guidance waits" do
           spawn { host.listen }
           Fiber.yield
           begin
-            HTTP::Client.post("#{host.base_url}/fork?note=#{plan.stable_id}",
+            OnChannel.post("#{host.base_url}/fork?note=#{plan.stable_id}",
               headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}).status_code.should eq(200)
             File.read("#{path}.asked").should contain("--last-accepted=true")
             log.to_s.should contain("building here")

@@ -18,6 +18,8 @@ class PairRig
   getter caller : Burl::Identity::Store
   getter paths = {} of String => String
 
+  @server : HTTP::Server
+
   # `held` names the notebooks whose file already holds the phone's root,
   # linked with nobody: a key a notebook knows and does not link.
   def initialize(@dir : String, @agent : IdentitySpecAgent, names : Array(String), held : Array(String) = [] of String)
@@ -59,7 +61,8 @@ class PairRig
     socket = Burl::Router::SocketPath.default
     @service = Burl::Router::Service.new(Burl::Router::Settings.new, @hosts, socket, log: nil)
     @control = Burl::Router::Control::Client.new(socket, 2.seconds)
-    @server = HTTP::Server.new { |context| @hosts.call(context) }
+    hosts = @hosts
+    @server = StandIn.on_channel(hosts.host_key.pair) { |context| hosts.call(context) }
     @base = ""
   end
 
@@ -94,7 +97,7 @@ class PairRig
 
   # The phone's signed read of `name`: its status code and its refusal kind.
   def signed_roots(name : String, root : Burl::Identity::Root = @phone) : {Int32, String?}
-    credential = Burl::Serve::Client::Signed.new(@agent.store.signer(root), @hosts.host_fingerprint)
+    credential = Burl::Serve::Client::Signed.new(@agent.store.signer(root), @hosts.host_key.pair.fingerprint)
     Burl::Serve::Client.roots(url(name), credential)
     {200, nil}
   rescue ex : Burl::Serve::Client::Refused

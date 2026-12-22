@@ -127,7 +127,7 @@ private def ssk_serve!(app : Burl::UI::App, db : Burl::Database,
 end
 
 private def ssk_pair_json(host : Burl::Serve::Host) : JSON::Any
-  response = HTTP::Client.get("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}",
+  response = OnChannel.get("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}",
     headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => host.gate.code})
   response.status_code.should eq(200)
   JSON.parse(response.body)

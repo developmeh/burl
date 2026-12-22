@@ -38,6 +38,8 @@ private class Router
   getter control : Burl::Router::Control::Client
   getter base : String
 
+  @server : HTTP::Server
+
   def initialize(dir : String)
     @settings = Burl::Router::Settings.new(File.join(dir, "config"))
     hosts = Burl::Router::Hosts.new(
@@ -49,7 +51,7 @@ private class Router
     socket = File.join(dir, "r.sock")
     @service = Burl::Router::Service.new(@settings, @hosts, socket, log: nil)
     @control = Burl::Router::Control::Client.new(socket, 2.seconds)
-    @server = HTTP::Server.new { |context| hosts.call(context) }
+    @server = StandIn.on_channel(hosts.host_key.pair) { |context| hosts.call(context) }
     @base = ""
   end
 
@@ -74,7 +76,7 @@ private class Router
 
   def get(path : String, code : String? = nil) : HTTP::Client::Response
     headers = code ? HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code} : HTTP::Headers.new
-    HTTP::Client.get("#{@base}#{path}", headers: headers)
+    OnChannel.get("#{@base}#{path}", headers: headers)
   end
 end
 
@@ -246,7 +248,7 @@ describe Burl::Router::Run do
         printed.to_s.should match(/^code #{code}  \(\d+s\)  alpha  shows 5 min more$/m)
         printed.to_s.should_not contain("paused    no code showing")
 
-        response = HTTP::Client.get("http://127.0.0.1:#{running.address.port}/n/alpha/roots",
+        response = OnChannel.get("http://127.0.0.1:#{running.address.port}/n/alpha/roots",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
         response.status_code.should eq(200)
 
@@ -277,7 +279,7 @@ describe Burl::Router::Run do
       service = Burl::Router::Service.new(settings, hosts, File.join(dir, "r.sock"), log: nil)
       running = Burl::Router::Run.start("127.0.0.1", 0, IO::Memory.new, hosts, service, read_timeout: 1.second)
       begin
-        socket = TCPSocket.new("127.0.0.1", running.address.port)
+        socket = OnChannel.socket("127.0.0.1", running.address.port)
         socket.read_timeout = 3.seconds
         begin
           socket << "GET /n/alpha/roots HTTP/1.1\r\nHost: localhost\r\n"
@@ -426,7 +428,7 @@ describe "Burl::Router::Run on the LAN (plan 1629, ROUTER-6)" do
 
         receive = ->(name : String) do
           headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => router.code(name)}
-          HTTP::Client.post("#{router.base}/n/#{name}/receive", headers: headers, body: "")
+          OnChannel.post("#{router.base}/n/#{name}/receive", headers: headers, body: "")
         end
         advertised = ->(name : String) { router.get("/n/#{name}/roots", router.code(name)).headers[Burl::Serve::Host::RECEIVE_HEADER]? }
 
@@ -474,7 +476,7 @@ describe "Burl::Router::Run on the LAN (plan 1629, ROUTER-6)" do
         # A phone pulls a fork of Alpha: home now holds one for it.
         titles = JSON.parse(router.get("/n/alpha#{Burl::Serve::Host::TITLES_ROUTE}", router.code("alpha")).body)
         stable = titles["notes"].as_a.find! { |note| note["title"].as_s == "Alpha" }["id"].as_s
-        pulled = HTTP::Client.post("#{router.base}/n/alpha#{Burl::Serve::Host::FORK_ROUTE}?note=#{stable}",
+        pulled = OnChannel.post("#{router.base}/n/alpha#{Burl::Serve::Host::FORK_ROUTE}?note=#{stable}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => router.code("alpha")})
         pulled.status_code.should eq(200)
 

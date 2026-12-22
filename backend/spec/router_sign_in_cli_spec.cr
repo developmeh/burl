@@ -10,13 +10,13 @@ require "./support/router_pair_rig"
 # A browser types `name`'s code; the cookie it holds.
 private def browser_signs_in(rig : PairRig, name : String) : HTTP::Headers
   cookie = Burl::Serve::Host.session_cookie_name("/n/#{name}")
-  response = HTTP::Client.post("#{rig.url(name)}/session", form: {"code" => rig.code(name)})
+  response = OnChannel.post("#{rig.url(name)}/session", form: {"code" => rig.code(name)})
   response.status_code.should eq(200)
   HTTP::Headers{"Cookie" => "#{cookie}=#{response.cookies[cookie].value}"}
 end
 
 private def browser_reads(rig : PairRig, name : String, cookie : HTTP::Headers) : Int32
-  HTTP::Client.get("#{rig.url(name)}/roots", headers: cookie).status_code
+  OnChannel.get("#{rig.url(name)}/roots", headers: cookie).status_code
 end
 
 private def browser_waiting(rig : PairRig) : Burl::Router::SignInRequest

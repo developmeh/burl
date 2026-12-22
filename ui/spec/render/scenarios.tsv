@@ -5072,6 +5072,9 @@ send-refused-code	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482
 # and `send-pin-older` hold each stop through the words a real one gets.
 pull-older-home	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,pull-pin-older:nixos	4	1280x800
 send-older-home	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-older:nixos	4	1280x800
+# The warning at an https:// address (plan 2622, CH8; REVIEW 2916), drawn
+# as soon as it is typed, between the code field and "Tab moves between them".
+serve-web-server	file-menu,serve,type:https://burl.example.com	4	1280x800
 # Plan 2622, HK6d, frame F6c (FRAMES -- HK6, Paul 2026-12-20): Pull's
 # answer from a computer that offers a new key. The host line shows that
 # key, "v2:...", and its verdict whole: two lines for most keys, three

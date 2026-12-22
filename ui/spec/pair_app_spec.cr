@@ -185,7 +185,7 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         # two scratch notebooks sharing no history, not a missing code.
         app.pairapp_pull_error.not_nil!.should start_with("no shared root")
         host.signed_seen(me.fingerprint).should_not be_nil
-        app.signed_synced?(host.host_key.fingerprint, address).should be_false
+        app.signed_synced?(host.host_key.pair.fingerprint, address).should be_false
       end
     end
   end
@@ -373,7 +373,7 @@ describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
         Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
         app.link_machines.map(&.name).should eq(["pauls-pixel"])
 
-        signed = Burl::Serve::Client::Signed.new(store.signer(phone), host.host_key.fingerprint)
+        signed = Burl::Serve::Client::Signed.new(store.signer(phone), host.host_key.pair.fingerprint)
         Burl::Serve::Client.roots(host.base_url, signed).live.should_not be_empty
         app.pair_stop!(phone.fingerprint)
         expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(host.base_url, signed) }
@@ -524,13 +524,13 @@ describe "The trusted chip (ID1-PAIR; Paul: green only after a real signed sync)
           app.send_check!
           app.pairapp_send_error.should be_nil
           # The check alone is no sync.
-          app.signed_synced?(host.host_key.fingerprint, address).should be_false
+          app.signed_synced?(host.host_key.pair.fingerprint, address).should be_false
           app.send_now!
           app.pairapp_finish_send!
           app.pairapp_send_failed.should be_nil
-          app.signed_synced?(host.host_key.fingerprint, address).should be_true
+          app.signed_synced?(host.host_key.pair.fingerprint, address).should be_true
           # An advert at another address claiming the same host key stays amber.
-          app.signed_synced?(host.host_key.fingerprint, "192.168.1.40:7373").should be_false
+          app.signed_synced?(host.host_key.pair.fingerprint, "192.168.1.40:7373").should be_false
           copy.close
         end
       end
@@ -554,7 +554,7 @@ describe "The trusted chip (ID1-PAIR; Paul: green only after a real signed sync)
           app.send_now!
           app.pairapp_finish_send!
           app.pairapp_send_failed.not_nil!.should contain("receiving is disabled")
-          app.signed_synced?(host.host_key.fingerprint, app.sync_address(host.base_url).not_nil!).should be_false
+          app.signed_synced?(host.host_key.pair.fingerprint, app.sync_address(host.base_url).not_nil!).should be_false
           copy.close
         end
       end
@@ -589,7 +589,7 @@ end
 
 # Answers every request with 502 and no body, as a proxy might.
 private def with_pairapp_bare_server(&)
-  server = HTTP::Server.new { |context| context.response.status_code = 502 }
+  server = StandIn.on_channel { |context| context.response.status_code = 502 }
   address = server.bind_tcp("127.0.0.1", 0)
   spawn { server.listen }
   Fiber.yield
@@ -675,9 +675,11 @@ private class PairappStandInHome
   getter posts = 0
   getter meets = 0
 
+  @server : HTTP::Server
+
   def initialize(@root : Burl::Identity::Root, @checks : Bool = false, @refuse_first : Bool = false,
                  @new_key : Bool = true)
-    @server = HTTP::Server.new { |context| answer(context) }
+    @server = @new_key ? StandIn.on_channel(@key.pair) { |context| answer(context) } : StandIn.older { |context| answer(context) }
   end
 
   def listen(&)
@@ -778,7 +780,7 @@ describe "Pair keeps home's host key once a word of home's matches (REVIEW 2611 
         pairapp_check!(app)
         app.pair_stage.should eq("waiting")
         host.pair_requests.size.should eq(1)
-        pairapp_pin.should eq(host.host_key.fingerprint)
+        pairapp_pin.should eq(host.host_key.pair.fingerprint)
       end
     end
   end
@@ -836,7 +838,7 @@ describe "Pair checks home's statement for the host key that answered (plan 2622
         pairapp_check!(app)
         app.pair_stage.should eq("waiting")
         host.pair_requests.size.should eq(1)
-        pairapp_pin.should eq(host.host_key.fingerprint)
+        pairapp_pin.should eq(host.host_key.pair.fingerprint)
       end
     end
   end
@@ -869,11 +871,10 @@ class Burl::UI::App
   end
 end
 
-# A home as an older build serves it: GET /host proves `key` and offers
-# no new key; no signature is checked, and Pull stops before asking more.
-# `name` is the name its /host gives.
-private def hk4app_older_home(key : Burl::Serve::HostKey, notebook : String, name : String = "nixos", &)
-  server = HTTP::Server.new do |context|
+# A home as an older build serves it: it has no channel, so Pull stops
+# before /host, where it would prove `key`, is asked.
+private def hk4app_older_home(key : Burl::Serve::HostKey, notebook : String, &)
+  server = StandIn.older do |context|
     request = context.request
     if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
       context.response.headers[Burl::Serve::Host::PROOF_HEADER] = key.proof(nonce)
@@ -883,7 +884,7 @@ private def hk4app_older_home(key : Burl::Serve::HostKey, notebook : String, nam
       context.response.print Random::Secure.hex(16)
     when "/host"
       context.response.content_type = "application/json"
-      context.response.print({"v" => 1, "key" => key.hex, "name" => name, "notebook" => notebook}.to_json)
+      context.response.print({"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}.to_json)
     else
       context.response.status_code = 404
     end
@@ -903,7 +904,7 @@ describe "Pull at a home's new key (plan 2622, HK4)" do
     with_pairapp do |app, agent, _store, _db|
       with_pair_home(pairapp_key(agent, "nixos")) do |host, gate, _home_db|
         name = Burl::Serve::Client.identify(host.base_url, gate.code).name || fail "no home name"
-        Burl::Serve::KnownHosts.check!(host.base_url, host.host_key.fingerprint)
+        Burl::Serve::KnownHosts.check!(host.base_url, host.host_key.pair.fingerprint)
         File.delete?(Burl::Serve::KnownHostKeys.path)
         app.pairapp_fields!(host.base_url, gate.code)
         app.hk4app_pull_check!
@@ -923,7 +924,7 @@ describe "Pull at a home's new key (plan 2622, HK4)" do
         hk4app_older_home(host.host_key, Burl::Identity::Link.notebook_of(home_db.db).not_nil!) do |older|
           app.pairapp_fields!(older, "")
           app.hk4app_pull_check!
-          app.pairapp_pull_error.should eq(Burl::Serve::Client.sync_needs_update("nixos"))
+          app.pairapp_pull_error.should eq(Burl::Serve::Client.sync_needs_update("127.0.0.1"))
         end
       end
     end
@@ -1000,7 +1001,7 @@ describe "Pair, Pull and Send at a computer that has not updated (plan 2622, HK6
       home.listen do |url|
         app.pairapp_fields!(url, "000000")
         app.pair_start!
-        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.", "Update burl on nixos, then pair again."})
+        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.", "Update burl on 127.0.0.1, then pair again."})
         app.pairapp_error.should be_nil
         app.pairapp_code.should eq("")
         app.pair_checking.should be_nil
@@ -1022,7 +1023,7 @@ describe "Pair, Pull and Send at a computer that has not updated (plan 2622, HK6
         Burl::Serve::KnownHosts.check!(url, pinned)
         app.pairapp_fields!(url, "000000")
         app.pair_start!
-        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.", "Update burl on nixos, then pair again."})
+        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.", "Update burl on 127.0.0.1, then pair again."})
         home.meets.should eq(0)
         home.posts.should eq(0)
         pairapp_pin.should eq(pinned)
@@ -1036,20 +1037,20 @@ describe "Pair, Pull and Send at a computer that has not updated (plan 2622, HK6
       hk4app_older_home(key, "0123456789abcdef0123456789abcdef") do |older|
         app.pairapp_fields!(older, "123456")
         app.hk4app_pull_check!
-        app.pairapp_pull_error.should eq("Update burl on nixos, then pull again.")
+        app.pairapp_pull_error.should eq("Update burl on 127.0.0.1, then pull again.")
         app.pairapp_pull_stage.should eq("ask")
         pairapp_pin.should be_nil
       end
     end
   end
 
-  it "stops a Send by code at a computer never met, its name cleaned as other shown names are" do
+  it "stops a Send by code at a computer never met, with nothing pinned" do
     with_pairapp do |app, _agent, _store, _db|
       key = Burl::Serve::HostKey.generate
-      hk4app_older_home(key, "0123456789abcdef0123456789abcdef", "nix\u0007os") do |older|
+      hk4app_older_home(key, "0123456789abcdef0123456789abcdef") do |older|
         app.pairapp_fields!(older, "123456")
         app.send_check!
-        app.pairapp_send_error.should eq("Update burl on nix os, then send again.")
+        app.pairapp_send_error.should eq("Update burl on 127.0.0.1, then send again.")
         pairapp_pin.should be_nil
       end
     end
@@ -1076,7 +1077,9 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
       url = "http://192.0.2.7:7373"
       key = Burl::Serve::HostKey.generate
       Burl::Serve::KnownHosts.check!(url, key.fingerprint)
-      credential = app.pair_signed_credential(url).not_nil!
+      # An old key alone is not signed for: that computer is met by code.
+      app.pair_signed_credential(url).should be_nil
+      credential = Burl::Serve::Client::Signed.new(store.signer(me), key.fingerprint)
       roots = app.pair_line_roots(url, credential)
       roots.map(&.fingerprint).sort.should eq([home.fingerprint, laptop.fingerprint].sort)
       app.pair_line_roots(url, "a typed code").should be_empty
@@ -1156,7 +1159,7 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
         app.send_check!
         app.pairapp_send_error.should eq(stop)
         Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").should be_nil
-        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(host.host_key.fingerprint)
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(host.host_key.pair.fingerprint)
       end
     end
   end
@@ -1261,8 +1264,10 @@ private PAIRAPP_NOT_KEPT = {"Pairing stopped. Nothing was kept here.",
 private class PairappPollHome
   getter key = Burl::Serve::HostKey.generate
 
+  @server : HTTP::Server
+
   def initialize(@root : Burl::Identity::Root)
-    @server = HTTP::Server.new { |context| answer(context) }
+    @server = StandIn.on_channel(@key.pair) { |context| answer(context) }
   end
 
   def listen(&)
@@ -1367,6 +1372,68 @@ describe "Pair when home's accepted answer carries a statement that does not che
         app.pairapp_stop.should be_nil
         app.pairapp_message.should be_nil
         app.pair_cancel!
+      end
+    end
+  end
+end
+
+describe "Pull and Send where the paired computer's key differs, or a web server is in front (plan 2622, CH7 and CH8)" do
+  it "says what to do where a code is typed" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        pairapp_pair!(app, store, me, home, host, gate)
+        app.pair_signs_at?(host.base_url).should be_true
+      end
+      # The same address with another key.
+      with_pair_home(home, signed: false) do |host, gate, _home_db|
+        app.pair_signs_at?(host.base_url).should be_true
+        app.pairapp_fields!(host.base_url, gate.code)
+        words = "nixos has a different key than before. Nothing was sent or fetched. " \
+                "Clear the code and try again, and burl checks whether nixos's owner signed the new key."
+        app.pull_check!
+        app.pairapp_pull_error.should eq(words)
+        app.send_check!
+        app.pairapp_send_error.should eq(words)
+      end
+    end
+  end
+
+  it "names the file and the line where the computer is not paired" do
+    with_pairapp do |app, _agent, _store, _db|
+      Burl::Serve::KnownHosts.pin!("127.0.0.1", Burl::Serve::HostKeyPair.generate.fingerprint)
+      with_test_db do |home_db|
+        gate = Burl::Serve::Gate.new
+        host = Burl::Serve::Host.new(home_db, gate, log: nil)
+        host.bind("127.0.0.1", 0)
+        spawn { host.listen }
+        Fiber.yield
+        begin
+          app.pairapp_fields!(host.base_url, gate.code)
+          app.pull_check!
+          app.pairapp_pull_error.to_s.should contain("remove the 127.0.0.1 line from #{Burl::Serve::KnownHosts.path}")
+        ensure
+          host.close
+        end
+      end
+    end
+  end
+
+  it "leaves the code out of the warning where a pairing signs" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        pairapp_pair!(app, store, me, home, host, gate)
+        app.pairapp_fields!("https://127.0.0.1", "")
+        app.web_server_warning.should eq("The web server at 127.0.0.1 can read and change what passes.")
+        app.pairapp_fields!("https://127.0.0.1", "482913")
+        app.web_server_warning.should eq("The web server at 127.0.0.1 can read and change what passes, the code included.")
       end
     end
   end

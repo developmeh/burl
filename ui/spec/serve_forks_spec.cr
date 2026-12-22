@@ -43,7 +43,7 @@ describe "the Serve panel's host and a phone (FIX F3)" do
         titles.map(&.title).should contain("Recipes")
         recipes = titles.find! { |t| t.title == "Recipes" }
 
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{recipes.id}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{recipes.id}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(200)
         response.headers[Burl::Serve::Host::COPY_HEADER]?.should_not be_nil
@@ -57,7 +57,7 @@ describe "the Serve panel's host and a phone (FIX F3)" do
     with_forks_app do |_app, db|
       gate = Burl::Serve::Gate.new
       forks_serving(Burl::Serve::Host.new(db, gate, log: nil)) do |host|
-        response = HTTP::Client.get("#{host.base_url}#{Burl::Serve::Host::TITLES_ROUTE}",
+        response = OnChannel.get("#{host.base_url}#{Burl::Serve::Host::TITLES_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(403)
         response.body.should contain("forking is disabled")

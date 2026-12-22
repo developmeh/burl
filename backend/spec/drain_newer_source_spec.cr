@@ -75,7 +75,7 @@ describe "draining a copy written by a newer burl" do
       spawn { host.listen }
       Fiber.yield
       begin
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: bytes)
         response.status_code.should eq(409)
         dns_words_ok(response.body)

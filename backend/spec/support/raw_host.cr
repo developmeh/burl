@@ -1,4 +1,5 @@
 require "socket"
+require "./on_channel"
 
 # A socket that says exactly what it is told to say, so the client's
 # failure paths can be driven at all.
@@ -16,11 +17,13 @@ require "socket"
 # the same interruption, and a second copy of a fixture is the same
 # hazard as a second copy of a rule -- one of them gets a fix and the
 # other keeps the bug.
-def with_raw_host(head : String, body : Bytes, &)
+def with_raw_host(head : String, body : Bytes, pair : Burl::Serve::HostKeyPair = Burl::Serve::HostKeyPair.generate, &)
   server = TCPServer.new("127.0.0.1", 0)
   spawn do
-    while (socket = server.accept?)
+    while (tcp = server.accept?)
+      socket = nil
       begin
+        socket = StandIn.accept(tcp, pair)
         # Read the request off the socket before answering: a client that
         # is still writing its headers into a closed socket gets an
         # `EPIPE` rather than the response under test.
@@ -34,7 +37,7 @@ def with_raw_host(head : String, body : Bytes, &)
         # A client that hung up first is the case half of these examples
         # are deliberately creating.
       ensure
-        socket.close rescue nil
+        socket ? (socket.close rescue nil) : tcp.close
       end
     end
   end

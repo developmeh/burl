@@ -36,7 +36,7 @@ private def fork_request(host, gate, note : Burl::Note, retire : String? = nil, 
     p.add "note", note.stable_id
     retire.try { |r| p.add "retire", r }
   end
-  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?#{query}",
+  OnChannel.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?#{query}",
     headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code || gate.code})
 end
 
@@ -52,7 +52,7 @@ private def answer_and_send(host, gate, body : String, path : String, round : In
   ensure
     copy.close
   end
-  sent = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+  sent = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
     headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: File.read(path))
   sent.status_code.should eq(200)
 end
@@ -80,7 +80,7 @@ describe "Serve's fork-on-request route (plan 1507, DROID-PULL)" do
 
   it "says which note it could not find" do
     with_forking_host do |_home, host, gate, _active|
-      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{"0" * 32}",
+      response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{"0" * 32}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       response.status_code.should eq(404)
     end
@@ -147,7 +147,7 @@ end
 # REVIEW 1578 Q4 (Paul, 2026-11-19): the phone's picker is fed by a list
 # of titles and counts, behind the same code and on only with --forks.
 private def titles_request(host, gate, code : String? = nil) : HTTP::Client::Response
-  HTTP::Client.get("#{host.base_url}#{Burl::Serve::Host::TITLES_ROUTE}",
+  OnChannel.get("#{host.base_url}#{Burl::Serve::Host::TITLES_ROUTE}",
     headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code || gate.code})
 end
 

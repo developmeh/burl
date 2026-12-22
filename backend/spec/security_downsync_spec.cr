@@ -80,9 +80,9 @@ end
 # its reply with it and says `signer` signed it, as a current home does; without, it is an older
 # home that offers neither.
 private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : String, signer : Burl::Identity::DeviceSigner? = nil, &)
-  server = HTTP::Server.new do |context|
+  answers = ->(context : HTTP::Server::Context) do
     request = context.request
-    if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
+    if signer.nil? && (nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?)
       context.response.headers[Burl::Serve::Host::PROOF_HEADER] = key.proof(nonce)
     end
     case request.path
@@ -90,8 +90,8 @@ private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : Str
       context.response.print Random::Secure.hex(16)
     when "/host"
       context.response.content_type = "application/json"
-      answer = {"v" => JSON::Any.new(1), "key" => JSON::Any.new(key.hex), "name" => JSON::Any.new("nixos"),
-                "notebook" => JSON::Any.new(notebook)}
+      answer = {"v" => JSON::Any.new(1), "name" => JSON::Any.new("nixos"), "notebook" => JSON::Any.new(notebook)}
+      answer["key"] = JSON::Any.new(key.hex) unless signer
       if signer
         sent = Burl::Serve::HostStatement.make(signer, key.pair, 1_800_000_000_i64)
         answer["statement"] = JSON::Any.new({"made_at"   => JSON::Any.new(sent.made_at),
@@ -104,7 +104,9 @@ private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : Str
     else
       context.response.status_code = 404
     end
+    nil
   end
+  server = signer ? StandIn.on_channel(key.pair, &answers) : StandIn.older(&answers)
   bound = server.bind_tcp(ip, 0)
   spawn { server.listen }
   Fiber.yield
@@ -147,7 +149,7 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
       Dir.mkdir_p(dir)
       sdown_home(sdown_signer("nixos")) do |home|
         sdown_add(home, app, dir, phone)
-        sdown_proves("127.0.0.2", Burl::Serve::HostKey.generate, home.notebook) do |elsewhere|
+        sdown_proves("127.0.0.2", Burl::Serve::HostKey.generate, home.notebook, sdown_signer("nixos")) do |elsewhere|
           sdown_readdress!(app, dir, elsewhere)
           Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should be_nil
           expect_raises(Burl::Serve::Client::Unverified, "#{elsewhere} is not nixos. Nothing was fetched.") do
@@ -177,16 +179,15 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
             sdown_sync(app, dir, phone, home.active.stable_id)
           end
           refused.status.should eq(404)
-          Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should eq(host_key.fingerprint)
+          Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should eq(host_key.pair.fingerprint)
         end
       end
     end
   end
 
-  # The same address served as an older home serves it, with no new key:
-  # the paired key it proved is pinned, and the sync stops there with the
-  # update sentence before /roots is asked (plan 2622, HK4).
-  it "pins the paired key a never-seen older home proves, then stops with the update sentence" do
+  # The same address served as an older home serves it, with no channel: the
+  # sync stops there with the update sentence before anything is asked.
+  it "stops at a never-seen older home with the update sentence, and pins nothing" do
     sdown_env do |app|
       phone = sdown_signer("Galaxy S24")
       dir = File.join(app, "notebooks", "nb1")
@@ -199,7 +200,7 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
           expect_raises(Burl::Serve::Client::HomeNeedsUpdate, Burl::Serve::Client.sync_needs_update("nixos")) do
             sdown_sync(app, dir, phone, home.active.stable_id)
           end
-          Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should eq(host_key.fingerprint)
+          Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should be_nil
         end
       end
     end
@@ -210,10 +211,10 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
   it "names both fingerprints when the credential keeps no name for home" do
     sdown_env do |_app|
       paired_with = Burl::Serve::HostKey.generate.fingerprint
-      sdown_proves("127.0.0.2", other = Burl::Serve::HostKey.generate, "nb") do |elsewhere|
+      sdown_proves("127.0.0.2", other = Burl::Serve::HostKey.generate, "nb", sdown_signer("nixos")) do |elsewhere|
         credential = Burl::Serve::Client::Signed.new(sdown_signer("Galaxy S24"), paired_with)
         expect_raises(Burl::Serve::Client::Unverified,
-          "#{elsewhere} offered #{other.fingerprint} and you named #{paired_with}. Nothing was fetched") do
+          "#{elsewhere} offered #{other.pair.fingerprint} and you named #{paired_with}. Nothing was fetched") do
           Burl::Serve::Client.authenticate(elsewhere, credential)
         end
       end
@@ -223,10 +224,10 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
   it "names both fingerprints when a person named one, whatever the credential keeps" do
     sdown_env do |_app|
       named = Burl::Serve::HostKey.generate.fingerprint
-      sdown_proves("127.0.0.2", other = Burl::Serve::HostKey.generate, "nb") do |elsewhere|
+      sdown_proves("127.0.0.2", other = Burl::Serve::HostKey.generate, "nb", sdown_signer("nixos")) do |elsewhere|
         credential = Burl::Serve::Client::Signed.new(sdown_signer("Galaxy S24"), named, "lenovo")
         expect_raises(Burl::Serve::Client::Unverified,
-          "#{elsewhere} offered #{other.fingerprint} and you named #{named}. Nothing was fetched") do
+          "#{elsewhere} offered #{other.pair.fingerprint} and you named #{named}. Nothing was fetched") do
           Burl::Serve::Client.authenticate(elsewhere, credential, expect: named)
         end
       end
@@ -312,7 +313,7 @@ private def sdown_sends(sent : Bytes, announced : Int32, &)
   packed = IO::Memory.new
   Compress::Gzip::Writer.open(packed) { |gzip| gzip.write(sent) }
   digest = OpenSSL::Digest.new("SHA256").update(sent).final.hexstring
-  server = HTTP::Server.new do |context|
+  server = StandIn.on_channel do |context|
     context.request.body.try(&.skip_to_end)
     answer = context.response
     answer.headers["Content-Encoding"] = "gzip"

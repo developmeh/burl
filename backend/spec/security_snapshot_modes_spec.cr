@@ -96,7 +96,7 @@ describe "ATREST M1: a whole-notebook snapshot is this user's alone" do
       SSM_SEEN.clear
       begin
         response = ssm_wide_umask do
-          HTTP::Client.get("#{host.base_url}/burl", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+          OnChannel.get("#{host.base_url}/burl", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         end
         response.status_code.should eq(200)
       ensure

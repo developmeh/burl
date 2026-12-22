@@ -128,7 +128,7 @@ private def dsr_receive(home : Burl::Database, copy_path : String) : HTTP::Clien
   spawn { host.listen }
   Fiber.yield
   begin
-    HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+    OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
       headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: bytes)
   ensure
     host.close

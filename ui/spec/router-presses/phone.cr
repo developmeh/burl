@@ -120,7 +120,7 @@ when "control" # control COMMAND NOTEBOOK: what the router service answers, as o
   puts Burl::Router::Control::Client.new(timeout: 30.seconds).call(ARGV[1], {"name" => ARGV[2]}).to_json
 when "browser" # browser NOTEBOOK: a browser signs in with the code (plan 2583, PF5), then says what it can read
   # Only ever at base_for: the service this check started itself, on 127.0.0.1. It prints "waiting" and the status of
-  # its first read, "allowed" once /roots answers it, and "signed out <status>" once /roots stops answering it after that.
+  # its first read, "allowed" once /burl answers it, and "signed out <status>" once /burl stops answering it after that.
   notebook = ARGV[1]
   code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
   base = base_for(notebook)
@@ -128,7 +128,7 @@ when "browser" # browser NOTEBOOK: a browser signs in with the code (plan 2583, 
   response = HTTP::Client.post("#{base}/session", form: {"code" => code})
   token = response.cookies[cookie]?.try(&.value) || (puts "no sign-in: #{response.status_code}"; exit 1)
   headers = HTTP::Headers{"Cookie" => "#{cookie}=#{token}"}
-  read = -> { HTTP::Client.get("#{base}/roots", headers: headers).status_code }
+  read = -> { HTTP::Client.get("#{base}/burl", headers: headers).status_code }
   puts "waiting"
   puts "read #{read.call}"
   STDOUT.flush

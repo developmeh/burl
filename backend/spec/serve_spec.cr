@@ -78,7 +78,7 @@ end
 # The headers a browser holds after signing in: a code traded for the
 # session cookie at `POST /session`.
 private def signed_in_cookie(host, gate) : HTTP::Headers
-  exchange = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code})
+  exchange = OnChannel.post("#{host.base_url}/session", form: {"code" => gate.code})
   token = exchange.cookies[Burl::Serve::Host::SESSION_COOKIE].value
   HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
 end
@@ -87,7 +87,7 @@ end
 # link -- and read back out of the 302. It keeps the `?key=` that follows
 # the token, as a burl on 1.84.0 does.
 private def minted_token(host, gate) : String
-  location = HTTP::Client.get("#{host.base_url}/import-link", headers: signed_in_cookie(host, gate)).headers["Location"]
+  location = OnChannel.get("#{host.base_url}/import-link", headers: signed_in_cookie(host, gate)).headers["Location"]
   location.split('/').last
 end
 
@@ -357,7 +357,7 @@ describe Burl::Serve do
         # own default) reaches the opt-in refusal (403). Neither is a
         # 404, which is the one status this example rules out for both.
         Burl::Serve::Host::NON_GET_ROUTES.each do |route|
-          response = HTTP::Client.post("#{host.base_url}#{route}")
+          response = OnChannel.post("#{host.base_url}#{route}")
           response.status_code.should_not eq(404)
         end
 
@@ -365,7 +365,7 @@ describe Burl::Serve do
         # old filter would have caught, is the 404 both of the above are
         # not -- the negative case the positive case above needs to mean
         # anything.
-        response = HTTP::Client.post("#{host.base_url}/push")
+        response = OnChannel.post("#{host.base_url}/push")
         response.status_code.should eq(404)
         # Before admission the route list is not printed (security pass 1,
         # N1): a caller with no code learns nothing about what is served.
@@ -380,7 +380,7 @@ describe Burl::Serve do
         spawn { host.listen }
         Fiber.yield
         begin
-          [HTTP::Client.get("#{host.base_url}/elsewhere"), HTTP::Client.post("#{host.base_url}/elsewhere")].each do |response|
+          [OnChannel.get("#{host.base_url}/elsewhere"), OnChannel.post("#{host.base_url}/elsewhere")].each do |response|
             response.status_code.should eq(404)
             response.body.should eq("no such route\n")
           end
@@ -397,7 +397,7 @@ describe Burl::Serve do
 
     it "refuses a request with no code" do
       with_host do |_db, host, _gate|
-        response = HTTP::Client.get("#{host.base_url}/burl")
+        response = OnChannel.get("#{host.base_url}/burl")
         response.status_code.should eq(401)
       end
     end
@@ -405,7 +405,7 @@ describe Burl::Serve do
     it "refuses a wrong code" do
       with_host do |_db, host, gate|
         wrong = wrong_code(gate)
-        response = HTTP::Client.get("#{host.base_url}/burl",
+        response = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => wrong})
         response.status_code.should eq(401)
       end
@@ -413,7 +413,7 @@ describe Burl::Serve do
 
     it "refuses a route it does not have, even with the right code" do
       with_host do |_db, host, gate|
-        response = HTTP::Client.get("#{host.base_url}/no-such-route",
+        response = OnChannel.get("#{host.base_url}/no-such-route",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(404)
       end
@@ -421,7 +421,7 @@ describe Burl::Serve do
 
     it "refuses anything that is not a GET, before it looks at the code" do
       with_host do |_db, host, gate|
-        response = HTTP::Client.post("#{host.base_url}/burl", body: "hello",
+        response = OnChannel.post("#{host.base_url}/burl", body: "hello",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(405)
       end
@@ -430,7 +430,7 @@ describe Burl::Serve do
     it "serves the root set without moving the database" do
       with_host do |db, host, gate|
         before = File.size(db.path)
-        response = HTTP::Client.get("#{host.base_url}/roots",
+        response = OnChannel.get("#{host.base_url}/roots",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(200)
 
@@ -445,7 +445,7 @@ describe Burl::Serve do
 
     it "serves a complete .burl that opens as a database" do
       with_host do |db, host, gate|
-        response = HTTP::Client.get("#{host.base_url}/burl",
+        response = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(200)
         response.headers[Burl::Serve::Host::DIGEST_HEADER]?.should_not be_nil
@@ -482,7 +482,7 @@ describe Burl::Serve do
         roots_before = db.merkle.roots.size
 
         3.times do
-          response = HTTP::Client.get("#{host.base_url}/burl",
+          response = OnChannel.get("#{host.base_url}/burl",
             headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
           response.status_code.should eq(200)
         end
@@ -505,8 +505,8 @@ describe Burl::Serve do
       # that depends on it being true.
       with_host do |_db, host, gate|
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        first = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
-        second = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        first = OnChannel.get("#{host.base_url}/burl", headers: headers)
+        second = OnChannel.get("#{host.base_url}/burl", headers: headers)
 
         first.headers["ETag"].should eq(second.headers["ETag"])
         first.headers["ETag"].should eq(%("#{first.headers[Burl::Serve::Host::DIGEST_HEADER]}"))
@@ -518,11 +518,11 @@ describe Burl::Serve do
     it "answers a byte range with 206 and the slice that was asked for" do
       with_host do |_db, host, gate|
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        whole = OnChannel.get("#{host.base_url}/burl", headers: headers)
         size = whole.body.bytesize
         start = size // 3
 
-        ranged = HTTP::Client.get("#{host.base_url}/burl",
+        ranged = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{
             Burl::Serve::Host::CODE_HEADER => gate.code,
             "Range"                        => "bytes=#{start}-",
@@ -544,10 +544,10 @@ describe Burl::Serve do
     it "answers a closed range and a suffix range" do
       with_host do |_db, host, gate|
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        whole = OnChannel.get("#{host.base_url}/burl", headers: headers)
         size = whole.body.bytesize
 
-        closed = HTTP::Client.get("#{host.base_url}/burl",
+        closed = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{
             Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => "bytes=10-19",
           })
@@ -556,7 +556,7 @@ describe Burl::Serve do
         closed.body.bytesize.should eq(10)
         closed.body.to_slice.should eq(whole.body.to_slice[10, 10])
 
-        suffix = HTTP::Client.get("#{host.base_url}/burl",
+        suffix = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{
             Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => "bytes=-64",
           })
@@ -569,9 +569,9 @@ describe Burl::Serve do
     it "refuses a range past the end with 416, and says how long the file is" do
       with_host do |_db, host, gate|
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        size = HTTP::Client.get("#{host.base_url}/burl", headers: headers).body.bytesize
+        size = OnChannel.get("#{host.base_url}/burl", headers: headers).body.bytesize
 
-        response = HTTP::Client.get("#{host.base_url}/burl",
+        response = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{
             Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => "bytes=#{size + 1}-",
           })
@@ -586,10 +586,10 @@ describe Burl::Serve do
     it "ignores a Range whose positions carry a sign, answering 200 with the whole file" do
       with_host do |_db, host, gate|
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        whole = OnChannel.get("#{host.base_url}/burl", headers: headers)
 
         ["bytes=--64", "bytes=-+64", "bytes=+10-", "bytes=10--3"].each do |range|
-          response = HTTP::Client.get("#{host.base_url}/burl",
+          response = OnChannel.get("#{host.base_url}/burl",
             headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => range})
           {range, response.status_code}.should eq({range, 200})
           response.body.to_slice.should eq(whole.body.to_slice)
@@ -606,9 +606,9 @@ describe Burl::Serve do
       # changed would splice. Only the first is reachable here.
       with_host do |_db, host, gate|
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        whole = OnChannel.get("#{host.base_url}/burl", headers: headers)
 
-        response = HTTP::Client.get("#{host.base_url}/burl",
+        response = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{
             Burl::Serve::Host::CODE_HEADER => gate.code,
             "Range"                        => "bytes=100-",
@@ -622,10 +622,10 @@ describe Burl::Serve do
     it "ignores a Range it does not understand rather than failing on it" do
       with_host do |_db, host, gate|
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        size = HTTP::Client.get("#{host.base_url}/burl", headers: headers).body.bytesize
+        size = OnChannel.get("#{host.base_url}/burl", headers: headers).body.bytesize
 
         {"pages=1-2", "bytes=0-1,4-5", "bytes=zero-", "bytes=-"}.each do |spec|
-          response = HTTP::Client.get("#{host.base_url}/burl",
+          response = OnChannel.get("#{host.base_url}/burl",
             headers: HTTP::Headers{
               Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => spec,
             })
@@ -648,7 +648,7 @@ describe Burl::Serve do
           spawn { host.listen }
           Fiber.yield
           begin
-            HTTP::Client.get("#{host.base_url}/burl",
+            OnChannel.get("#{host.base_url}/burl",
               headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
             Dir.children(spool).should be_empty
           ensure
@@ -664,7 +664,7 @@ describe Burl::Serve do
   describe "POST /receive (#448)" do
     it "refuses without a code" do
       with_receiving_host do |home, host, _gate|
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           body: related_upload(home))
         response.status_code.should eq(401)
       end
@@ -679,7 +679,7 @@ describe Burl::Serve do
       # unauthenticated prober cannot use the status code to learn
       # whether receiving is even on.
       with_host do |db, host, gate|
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
           body: related_upload(db))
         response.status_code.should eq(403)
@@ -690,7 +690,7 @@ describe Burl::Serve do
       with_receiving_host do |home, host, gate|
         root_before = home.merkle.root_hash
 
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
           body: related_upload(home))
         response.status_code.should eq(200)
@@ -722,12 +722,12 @@ describe Burl::Serve do
         bytes = related_upload(home)
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
 
-        first = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        first = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: headers, body: bytes)
         first.status_code.should eq(200)
         root_after_first = home.merkle.root_hash
 
-        second = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        second = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: headers, body: bytes)
         second.status_code.should eq(200)
         JSON.parse(second.body)["nothing_to_do"].as_bool.should be_true
@@ -751,7 +751,7 @@ describe Burl::Serve do
             stranger.publish_snapshot_to(stranger_path)
             bytes = File.open(stranger_path, "rb") { |file| file.gets_to_end }.to_slice
 
-            response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+            response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
               headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
               body: bytes)
             response.status_code.should eq(409)
@@ -768,7 +768,7 @@ describe Burl::Serve do
         bytes = related_upload(home)
         bytes.size.should be > 32
 
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
           body: bytes)
         response.status_code.should eq(413)
@@ -784,7 +784,7 @@ describe Burl::Serve do
         bytes = related_upload(home)
         bytes.size.should be > 32
 
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
           body: IO::Memory.new(bytes))
         response.status_code.should eq(413)
@@ -814,7 +814,7 @@ describe Burl::Serve do
           Fiber.yield
           begin
             with_file_size_limit(bytes.size // 2) do
-              response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+              response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
                 headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
                 body: bytes)
               response.status_code.should eq(500)
@@ -833,7 +833,7 @@ describe Burl::Serve do
   describe "the web sign-in surface (#437), and the receive form it serves (#448)" do
     it "answers a code-entry form at / with no code and no cookie" do
       with_host do |_db, host, _gate|
-        response = HTTP::Client.get("#{host.base_url}/")
+        response = OnChannel.get("#{host.base_url}/")
         response.status_code.should eq(200)
         response.body.should contain("Enter the code")
         response.body.should contain(Burl::Serve::Web::SESSION_ROUTE)
@@ -846,20 +846,20 @@ describe Burl::Serve do
       at = Time.utc
       with_host(PinnedGate.new(at)) do |_db, host, gate|
         cap = Burl::Serve::Host::MAX_SESSION_FORM_BYTES
-        over = HTTP::Client.post("#{host.base_url}/session", form: "code=#{"1" * cap}")
+        over = OnChannel.post("#{host.base_url}/session", form: "code=#{"1" * cap}")
         over.status_code.should eq(413)
         over.headers["Set-Cookie"]?.should be_nil
         gate.failures(at).should eq(0)
 
         # A body that declares nothing (chunked) is cut at the cap too.
-        chunked = HTTP::Client.post("#{host.base_url}/session",
+        chunked = OnChannel.post("#{host.base_url}/session",
           headers: HTTP::Headers{"Transfer-Encoding" => "chunked", "Content-Type" => "application/x-www-form-urlencoded"},
           body: IO::Memory.new("code=#{"1" * cap}"))
         chunked.status_code.should eq(413)
         gate.failures(at).should eq(0)
 
         # An ordinary code form still signs in.
-        ok = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code(at)})
+        ok = OnChannel.post("#{host.base_url}/session", form: {"code" => gate.code(at)})
         ok.status_code.should eq(303)
         ok.headers["Set-Cookie"]?.should_not be_nil
       end
@@ -867,7 +867,7 @@ describe Burl::Serve do
 
     it "trades a code for a cookie at POST /session, HttpOnly and SameSite=Strict, and the cookie authenticates every other route" do
       with_host do |_db, host, gate|
-        exchange = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code})
+        exchange = OnChannel.post("#{host.base_url}/session", form: {"code" => gate.code})
         exchange.status_code.should eq(303)
         exchange.headers["Location"].should eq("/")
 
@@ -891,7 +891,7 @@ describe Burl::Serve do
         # The download link and the upload form, not a browsable index
         # of notes -- ADR-0034 §12's 2026-09-07 correction, checked
         # against the actual page rather than the claim in a comment.
-        home = HTTP::Client.get("#{host.base_url}/", headers: cookie_header)
+        home = OnChannel.get("#{host.base_url}/", headers: cookie_header)
         home.status_code.should eq(200)
         home.body.should contain(%(href="/burl"))
         home.body.should contain(%(action="/receive"))
@@ -902,7 +902,7 @@ describe Burl::Serve do
         # reaches a route that predates #437, which is the "accepted
         # wherever the header is accepted today" promise checked against
         # a route this feature did not add.
-        snapshot = HTTP::Client.get("#{host.base_url}/burl", headers: cookie_header)
+        snapshot = OnChannel.get("#{host.base_url}/burl", headers: cookie_header)
         snapshot.status_code.should eq(200)
       end
     end
@@ -910,7 +910,7 @@ describe Burl::Serve do
     it "refuses a wrong code at POST /session and mints no cookie" do
       with_host do |_db, host, gate|
         wrong = wrong_code(gate)
-        response = HTTP::Client.post("#{host.base_url}/session", form: {"code" => wrong})
+        response = OnChannel.post("#{host.base_url}/session", form: {"code" => wrong})
         response.status_code.should eq(401)
         response.headers["Set-Cookie"]?.should be_nil
       end
@@ -931,14 +931,14 @@ describe Burl::Serve do
         end
         io.rewind
 
-        exchange = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code})
+        exchange = OnChannel.post("#{host.base_url}/session", form: {"code" => gate.code})
         token = exchange.cookies[Burl::Serve::Host::SESSION_COOKIE]?.try(&.value)
         headers = HTTP::Headers{
           "Cookie"       => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}",
           "Content-Type" => "multipart/form-data; boundary=#{boundary}",
         }
 
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: headers, body: io.to_s)
         response.status_code.should eq(200)
         response.body.should contain("Received")
@@ -962,7 +962,7 @@ describe Burl::Serve do
     it "offers the link on the signed-in page, above the download it does not replace" do
       with_host do |_db, host, gate|
         cookie = signed_in_cookie(host, gate)
-        home = HTTP::Client.get("#{host.base_url}/", headers: cookie).body
+        home = OnChannel.get("#{host.base_url}/", headers: cookie).body
         home.should contain(%(href="/import-link">Import into my burl</a>))
         home.should contain("asks before anything is merged")
         home.index!(%(href="/import-link")).should be < home.index!(%(href="/burl"))
@@ -971,7 +971,7 @@ describe Burl::Serve do
 
     it "refuses to mint for somebody who has not signed in" do
       with_host do |_db, host, _gate|
-        response = HTTP::Client.get("#{host.base_url}/import-link")
+        response = OnChannel.get("#{host.base_url}/import-link")
         response.status_code.should eq(401)
         response.headers["Location"]?.should be_nil
         host.import_tokens.outstanding.should eq(0)
@@ -989,7 +989,7 @@ describe Burl::Serve do
     it "mints at the click and sends the browser to burl://import at the address it was reached by" do
       with_host do |_db, host, gate|
         cookie = signed_in_cookie(host, gate)
-        response = HTTP::Client.get("#{host.base_url}/import-link", headers: cookie)
+        response = OnChannel.get("#{host.base_url}/import-link", headers: cookie)
         response.status_code.should eq(302)
         response.headers["Cache-Control"].should eq("no-store")
         port = host.address.not_nil!.port
@@ -997,7 +997,7 @@ describe Burl::Serve do
         location.should match(%r{\Aburl://import/127\.0\.0\.1:#{port}/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\?key=#{host.host_key.pair.public_key.hexstring}\z})
         host.import_tokens.outstanding.should eq(1)
 
-        localhost = HTTP::Client.get("#{host.base_url}/import-link",
+        localhost = OnChannel.get("#{host.base_url}/import-link",
           headers: cookie.merge!({"Host" => "localhost:#{port}"}))
         localhost.headers["Location"].should start_with("burl://import/localhost:#{port}/")
       end
@@ -1008,17 +1008,17 @@ describe Burl::Serve do
         cookie = signed_in_cookie(host, gate)
         {"studio.local" => "studio.local:80", "[::1]" => "[::1]:80",
          "[fe80::1]:7373" => "[fe80::1]:7373", "10.0.0.4:8080" => "10.0.0.4:8080"}.each do |header, authority|
-          response = HTTP::Client.get("#{host.base_url}/import-link", headers: cookie.dup.merge!({"Host" => header}))
+          response = OnChannel.get("#{host.base_url}/import-link", headers: cookie.dup.merge!({"Host" => header}))
           response.headers["Location"].should start_with("burl://import/#{authority}/")
         end
         {"evil.test/x", "a b", "host:port", "::1"}.each do |header|
-          response = HTTP::Client.get("#{host.base_url}/import-link", headers: cookie.dup.merge!({"Host" => header}))
+          response = OnChannel.get("#{host.base_url}/import-link", headers: cookie.dup.merge!({"Host" => header}))
           response.status_code.should eq(400)
         end
 
         # No Host at all: HTTP/1.0 lets a client omit it, and
         # `HTTP::Client` would fill one in, so this is written by hand.
-        socket = TCPSocket.new("127.0.0.1", host.address.not_nil!.port)
+        socket = OnChannel.socket("127.0.0.1", host.address.not_nil!.port)
         socket << "GET /import-link HTTP/1.0\r\nCookie: #{cookie["Cookie"]}\r\n\r\n"
         socket.flush
         socket.gets.to_s.should contain("400")
@@ -1032,12 +1032,12 @@ describe Burl::Serve do
         roots_before = db.merkle.roots.size
         token = minted_token(host, gate)
         bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
-        first = HTTP::Client.get("#{host.base_url}/burl", headers: bearer)
+        first = OnChannel.get("#{host.base_url}/burl", headers: bearer)
         first.status_code.should eq(200)
         first.body.bytesize.should be > 0
         host.import_tokens.outstanding.should eq(0)
 
-        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(401)
+        OnChannel.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(401)
 
         # The mint and the pull together wrote nothing to the served
         # file -- the same property the code-authenticated `/burl` holds.
@@ -1054,10 +1054,10 @@ describe Burl::Serve do
         token = minted_token(host, gate)
         bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
         {"/roots", "/import-link", "/file/#{"0" * 64}"}.each do |route|
-          HTTP::Client.get("#{host.base_url}#{route}", headers: bearer).status_code.should eq(401)
+          OnChannel.get("#{host.base_url}#{route}", headers: bearer).status_code.should eq(401)
         end
         host.import_tokens.outstanding.should eq(1)
-        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
+        OnChannel.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
       end
     end
 
@@ -1069,11 +1069,11 @@ describe Burl::Serve do
         token = minted_token(host, gate)
         bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
         2.times do
-          HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(200)
+          OnChannel.get("#{host.base_url}/host", headers: bearer).status_code.should eq(200)
         end
         host.import_tokens.outstanding.should eq(1)
-        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
-        HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(401)
+        OnChannel.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
+        OnChannel.get("#{host.base_url}/host", headers: bearer).status_code.should eq(401)
       end
     end
 
@@ -1084,9 +1084,9 @@ describe Burl::Serve do
     it "lets the client identify, pin and pull once with a Bearer, and refuses the second pull with 401" do
       with_config do
         with_host do |_db, host, gate|
-          token = Burl::Serve::Client::Bearer.new(minted_token(host, gate))
+          token = Burl::Serve::Client::Bearer.from_link(minted_token(host, gate))
           identity, verdict = Burl::Serve::Client.authenticate(host.base_url, token)
-          identity.fingerprint.should eq(host.host_key.fingerprint)
+          identity.fingerprint.should eq(host.host_key.pair.fingerprint)
           verdict.should_not eq(Burl::Serve::KnownHosts::Verdict::Matched)
           dir = File.tempname("burl-520-pull")
           Dir.mkdir_p(dir)
@@ -1112,7 +1112,7 @@ describe Burl::Serve do
         headers["Authorization"] = "Bearer not.a.token"
         # The next code, since the sign-in used this one up; it is right too.
         headers[Burl::Serve::Host::CODE_HEADER] = gate.code(Time.utc + Burl::Totp::STEP_SECONDS.seconds)
-        HTTP::Client.get("#{host.base_url}/burl", headers: headers).status_code.should eq(401)
+        OnChannel.get("#{host.base_url}/burl", headers: headers).status_code.should eq(401)
       end
     end
 
@@ -1120,7 +1120,7 @@ describe Burl::Serve do
       with_host do |_db, host, gate|
         other = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
         foreign = HTTP::Headers{"Authorization" => "Bearer #{other.mint}"}
-        HTTP::Client.get("#{host.base_url}/burl", headers: foreign).status_code.should eq(401)
+        OnChannel.get("#{host.base_url}/burl", headers: foreign).status_code.should eq(401)
       end
     end
 
@@ -1134,10 +1134,10 @@ describe Burl::Serve do
       with_host do |_db, host, _gate|
         stale = host.import_tokens.mint(at: Time.utc - 3.minutes)
         bearer = HTTP::Headers{"Authorization" => "Bearer #{stale}"}
-        answer = HTTP::Client.get("#{host.base_url}/host", headers: bearer)
+        answer = OnChannel.get("#{host.base_url}/host", headers: bearer)
         answer.status_code.should eq(410)
         answer.body.should contain("expired")
-        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(410)
+        OnChannel.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(410)
       end
     end
 
@@ -1155,7 +1155,7 @@ describe Burl::Serve do
       with_host do |_db, host, _gate|
         stale = host.import_tokens.mint(at: Time.utc - 3.minutes)
         bearer = HTTP::Headers{"Authorization" => "Bearer #{stale}"}
-        HTTP::Client.get("#{host.base_url}/roots", headers: bearer).status_code.should eq(401)
+        OnChannel.get("#{host.base_url}/roots", headers: bearer).status_code.should eq(401)
       end
     end
 
@@ -1168,7 +1168,7 @@ describe Burl::Serve do
         token = host.import_tokens.mint(at: minted)
         host.import_tokens.spend?(token, at: minted).should be_true
         bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
-        HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(410)
+        OnChannel.get("#{host.base_url}/host", headers: bearer).status_code.should eq(410)
       end
     end
 
@@ -1177,7 +1177,7 @@ describe Burl::Serve do
     it "lets the client read an expired link as a Refused with status 410" do
       with_config do
         with_host do |_db, host, _gate|
-          stale = Burl::Serve::Client::Bearer.new(host.import_tokens.mint(at: Time.utc - 3.minutes))
+          stale = Burl::Serve::Client::Bearer.new(host.import_tokens.mint(at: Time.utc - 3.minutes), host.host_key.pair.public_key.hexstring)
           error = expect_raises(Burl::Serve::Client::Refused) do
             Burl::Serve::Client.authenticate(host.base_url, stale)
           end
@@ -1324,10 +1324,10 @@ describe Burl::Serve do
       at = Time.utc
       with_host(PinnedGate.new(at)) do |_db, host, gate|
         Burl::Serve::Gate::MAX_ATTEMPTS.times do
-          HTTP::Client.get("#{host.base_url}/no-such-route").status_code.should eq(401)
+          OnChannel.get("#{host.base_url}/no-such-route").status_code.should eq(401)
         end
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code(at)}
-        HTTP::Client.get("#{host.base_url}/roots", headers: headers).status_code.should eq(200)
+        OnChannel.get("#{host.base_url}/roots", headers: headers).status_code.should eq(200)
       end
     end
 
@@ -1380,9 +1380,9 @@ describe Burl::Serve do
         wrong = wrong_code(gate, at)
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => wrong}
         Burl::Serve::Gate::MAX_ATTEMPTS.times do
-          HTTP::Client.get("#{host.base_url}/roots", headers: headers).status_code.should eq(401)
+          OnChannel.get("#{host.base_url}/roots", headers: headers).status_code.should eq(401)
         end
-        HTTP::Client.get("#{host.base_url}/roots", headers: headers).status_code.should eq(429)
+        OnChannel.get("#{host.base_url}/roots", headers: headers).status_code.should eq(429)
       end
     end
 
@@ -1721,15 +1721,16 @@ describe Burl::Serve do
       # host that stated its own fingerprint would be asking to be
       # believed about the one thing the client must derive.
       with_host do |_db, host, gate|
-        raw = HTTP::Client.get("#{host.base_url}/host",
+        raw = OnChannel.get("#{host.base_url}/host",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         raw.status_code.should eq(200)
         parsed = JSON.parse(raw.body)
-        parsed["key"].as_s.should eq(host.host_key.hex)
+        parsed["key"]?.should be_nil
+        Base64.decode(parsed["host_public_key"].as_s).should eq(host.host_key.pair.public_key)
         parsed["fingerprint"]?.should be_nil
 
         identity = Burl::Serve::Client.identify(host.base_url, gate.code)
-        identity.fingerprint.should eq(host.host_key.fingerprint)
+        identity.fingerprint.should eq(host.host_key.pair.fingerprint)
       end
     end
 
@@ -1739,7 +1740,7 @@ describe Burl::Serve do
       # would need to impersonate this host, and the fingerprint would
       # then prove nothing at all.
       with_host do |_db, host, _gate|
-        HTTP::Client.get("#{host.base_url}/host").status_code.should eq(401)
+        OnChannel.get("#{host.base_url}/host").status_code.should eq(401)
       end
     end
 
@@ -1751,28 +1752,22 @@ describe Burl::Serve do
       end
     end
 
-    it "refuses an answer whose proof does not match the key it pinned" do
-      # A splice: `/host` relayed to the real machine, `/burl` answered by
-      # somebody else. The nonce is what makes a recorded proof useless in
-      # a second exchange.
+    it "asks nothing of a computer that answers under another key than /host's" do
       with_host do |_db, host, gate|
         identity = Burl::Serve::Client.identify(host.base_url, gate.code)
-        impostor = Burl::Serve::Client::Identity.new(
-          Burl::Serve::HostKey.generate.key, identity.fingerprint)
-        expect_raises(Burl::Serve::Client::Unverified, /does not match/) do
+        impostor = identity.copy_with(public_key: Burl::Serve::HostKeyPair.generate.public_key)
+        expect_raises(Burl::Serve::Client::ReplyNotProved) do
           Burl::Serve::Client.roots(host.base_url, gate.code, impostor)
         end
       end
     end
 
-    it "refuses a host that sends no proof at all, in different words" do
-      # A version problem, not an attack, and a person acts on the two
-      # differently -- so they get different sentences.
+    it "refuses an answer that is not signed, also under the right key" do
       with_host do |_db, host, gate|
         identity = Burl::Serve::Client.identify(host.base_url, gate.code)
         head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n"
-        with_raw_host(head, "{}".to_slice) do |url|
-          expect_raises(Burl::Serve::Client::Unverified, /sent no #{Burl::Serve::Host::PROOF_HEADER}/) do
+        with_raw_host(head, "{}".to_slice, host.host_key.pair) do |url|
+          expect_raises(Burl::Serve::Client::ReplyNotProved) do
             Burl::Serve::Client.roots(url, gate.code, identity)
           end
         end
@@ -1782,8 +1777,7 @@ describe Burl::Serve do
     it "refuses before a byte lands when a fetch cannot prove its host" do
       with_host do |_db, host, gate|
         identity = Burl::Serve::Client.identify(host.base_url, gate.code)
-        impostor = Burl::Serve::Client::Identity.new(
-          Burl::Serve::HostKey.generate.key, identity.fingerprint)
+        impostor = identity.copy_with(public_key: Burl::Serve::HostKeyPair.generate.public_key)
         with_fetch_path do |path|
           expect_raises(Burl::Serve::Client::Unverified) do
             Burl::Serve::Client.fetch(host.base_url, gate.code, path, identity: impostor)
@@ -1897,7 +1891,7 @@ describe Burl::Serve do
 
     it "resumes an interrupted transfer rather than starting over" do
       with_host do |_db, host, gate|
-        whole = HTTP::Client.get("#{host.base_url}/burl",
+        whole = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         bytes = whole.body.to_slice
         half = bytes.size // 2
@@ -1950,7 +1944,7 @@ describe Burl::Serve do
       # produces a file that opens and is wrong, which is the failure
       # ADR-0034 §9 exists to prevent.
       with_host do |db, host, gate|
-        whole = HTTP::Client.get("#{host.base_url}/burl",
+        whole = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         bytes = whole.body.to_slice
         half = bytes.size // 2
@@ -1992,7 +1986,7 @@ describe Burl::Serve do
       # resumed into a right answer, so keeping them would make every
       # later attempt fail identically while looking like a bad network.
       with_host do |_db, host, gate|
-        whole = HTTP::Client.get("#{host.base_url}/burl",
+        whole = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         bytes = whole.body.to_slice
         head = String.build do |io|
@@ -2020,7 +2014,7 @@ describe Burl::Serve do
     # believed.
     it "refuses a resume whose Content-Range has no total" do
       with_host do |_db, host, gate|
-        whole = HTTP::Client.get("#{host.base_url}/burl",
+        whole = OnChannel.get("#{host.base_url}/burl",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         bytes = whole.body.to_slice
         half = bytes.size // 2
@@ -2193,7 +2187,7 @@ describe Burl::Serve do
             File.exists?(path).should be_true
 
             File.read(File.join(config, "burl", "known_hosts"))
-              .should contain("127.0.0.1 #{host.host_key.fingerprint}")
+              .should contain("127.0.0.1 #{host.host_key.pair.fingerprint}")
           end
         end
       end
@@ -2600,7 +2594,7 @@ describe "reintegrating from someone else's server" do
               # a future column would have to answer it too.
               bytes = File.open(drained.path, "rb") { |file| file.gets_to_end }
               bytes.should_not contain(host.base_url)
-              bytes.should_not contain(host.host_key.fingerprint)
+              bytes.should_not contain(host.host_key.pair.fingerprint)
             ensure
               drained.close
             end
@@ -2782,7 +2776,7 @@ end
 describe "a host whose notebook was replaced on disk" do
   it "answers from the file it opened when no other read overlaps" do
     with_replaced_host do |_db, host, gate, x_root, y_root|
-      response = HTTP::Client.get("#{host.base_url}/roots", headers: signed_in_cookie(host, gate))
+      response = OnChannel.get("#{host.base_url}/roots", headers: signed_in_cookie(host, gate))
       response.status_code.should eq(200)
       response.body.should contain(x_root)
       response.body.should_not contain(y_root)
@@ -2792,7 +2786,7 @@ describe "a host whose notebook was replaced on disk" do
   it "refuses a read that overlaps the window's with a 409 that says why" do
     with_replaced_host do |db, host, gate, _x_root, y_root|
       headers = signed_in_cookie(host, gate)
-      response = with_the_window_reading(db) { HTTP::Client.get("#{host.base_url}/roots", headers: headers) }
+      response = with_the_window_reading(db) { OnChannel.get("#{host.base_url}/roots", headers: headers) }
       response.body.should_not contain(y_root)
       response.status_code.should eq(409)
       response.body.should eq("#{Burl::Serve::Host::REPLACED_ON_DISK}\n")
@@ -2857,7 +2851,7 @@ describe "a host receiving into a notebook replaced on disk" do
     with_receiving_host do |home, host, gate|
       upload = related_upload(home)
       rename_another_onto(home.path)
-      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+      response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
       response.status_code.should eq(409)
       response.body.should eq("#{Burl::Serve::Host::REPLACED_ON_DISK}\n")
@@ -2877,7 +2871,7 @@ describe "a host receiving into a notebook replaced on disk" do
         nil
       end
       begin
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
         renamed.should be_true # the hook ran, between the commit and the save
         response.status_code.should eq(409)
@@ -2900,12 +2894,12 @@ describe "a host whose notebook was replaced, answering an unrelated failure" do
   it "gives a malformed push the answer it gets when nothing was replaced" do
     garbage = "not a burl at all\n".to_slice
     control = with_receiving_host do |_home, host, gate|
-      HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+      OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: garbage)
     end
     with_receiving_host do |home, host, gate|
       rename_another_onto(home.path)
-      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+      response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: garbage)
       home.replaced?(save: false).should be_true # the replacement is there to be misread
       response.status_code.should eq(control.status_code)
@@ -2925,7 +2919,7 @@ describe "a host receiving into a notebook that is not at its path" do
       away = "#{home.path}.away"
       File.rename(home.path, away)
       begin
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
         response.status_code.should eq(409)
         response.body.should eq("#{Burl::Serve::Host::NOT_AT_PATH}\n")
@@ -2947,7 +2941,7 @@ describe "a host receiving into a notebook that is not at its path" do
         nil
       end
       begin
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
         moved.should be_true # the hook ran, between the commit and the save
         response.status_code.should eq(409)
@@ -2981,7 +2975,7 @@ describe "POST /receive into a notebook whose schema this build does not know (U
       root_before = home.merkle.root_hash
       imports_before = home.db.scalar("SELECT count(*) FROM imports").as(Int64)
 
-      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+      response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
         body: upload)
       response.status_code.should eq(409)

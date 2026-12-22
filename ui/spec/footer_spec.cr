@@ -329,30 +329,19 @@ describe Burl::UI::Footer do
   # `Burl::Serve::Host` is up.
   describe ".serving_status" do
     it "names the address, the code and how long it has left" do
-      Burl::UI::Footer.serving_status("127.0.0.1", 7373, "482913", 18, false)
+      Burl::UI::Footer.serving_status("127.0.0.1", 7373, "482913", 18)
         .should eq("serving 127.0.0.1:7373 - code 482913 (18s)")
     end
 
-    # ADR-0034's own security section states the channel is not
-    # encrypted as a bounded claim for the person reading it to act on;
-    # a loopback session says nothing extra because there is nothing
-    # extra to bound.
-    it "says nothing about the network when the bind is loopback" do
-      Burl::UI::Footer.serving_status("127.0.0.1", 7373, "482913", 18, false)
-        .should_not contain("encrypted")
-    end
-
-    # A bind that reaches past loopback -- the LAN checkbox checked --
-    # gets the CLI's own warning in miniature, as a fourth field rather
-    # than folded into the first: `.write_refused`'s own reason for
-    # keeping a qualifying fact a separate field.
-    it "warns when the bind reaches past loopback" do
-      Burl::UI::Footer.serving_status("192.168.1.5", 7373, "482913", 18, true)
-        .should eq("serving 192.168.1.5:7373 - code 482913 (18s) - not encrypted")
+    # The address says whether the network can reach it, and the Serve
+    # panel says what is not encrypted (Paul, REVIEW 2916).
+    it "says nothing more at an address the network can reach" do
+      Burl::UI::Footer.serving_status("192.168.1.5", 7373, "482913", 18)
+        .should eq("serving 192.168.1.5:7373 - code 482913 (18s)")
     end
 
     it "stays inside the font atlas" do
-      Burl::UI::Footer.serving_status("192.168.1.5", 7373, "482913", 18, true).each_char do |c|
+      Burl::UI::Footer.serving_status("192.168.1.5", 7373, "482913", 18).each_char do |c|
         c.ord.should be < 128
       end
     end

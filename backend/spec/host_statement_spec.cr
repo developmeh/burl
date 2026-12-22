@@ -56,7 +56,7 @@ private def hst_with_home(home : Burl::Identity::Signs, &)
 end
 
 private def hst_pair_json(host : Burl::Serve::Host, gate : Burl::Serve::Gate, query : String = "") : JSON::Any
-  response = HTTP::Client.get("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}#{query}", headers: HTTP::Headers{HST_CODE_HEADER => gate.code})
+  response = OnChannel.get("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}#{query}", headers: HTTP::Headers{HST_CODE_HEADER => gate.code})
   response.status_code.should eq(200)
   JSON.parse(response.body)
 end
@@ -170,7 +170,7 @@ describe "GET /pair and the accepted poll with a statement (plan 2622, HK2)" do
     home = hst_signer("nixos")
     hst_with_home(home) do |host, gate, _db|
       host.host_statement = hst_held(home, host.host_key.pair)
-      response = HTTP::Client.get("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}?kind=person", headers: HTTP::Headers{HST_CODE_HEADER => gate.code})
+      response = OnChannel.get("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}?kind=person", headers: HTTP::Headers{HST_CODE_HEADER => gate.code})
       if response.status_code == 200
         JSON.parse(response.body)["host_statement"]?.should be_nil
       end
@@ -244,7 +244,7 @@ describe "the phone's pairing with a statement (plan 2622, HK2)" do
         checking = Burl::PhoneEngine.pair_meet(host.base_url, gate.code)
         Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).should_not be_nil
         host.pair_requests.size.should eq(1)
-        hst_pin.should eq(host.host_key.fingerprint)
+        hst_pin.should eq(host.host_key.pair.fingerprint)
       end
     end
   end

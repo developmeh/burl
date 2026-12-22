@@ -81,6 +81,7 @@ ENV["XDG_CACHE_HOME"] = (ENV["BURL_SPEC_CACHE"] ||= File.tempname("uc").tap { |c
 
 require "./support/child_modes"
 require "./support/leak_guard"
+require "./support/on_channel"
 
 # Pairing's word check, typed for the person (plan 2583, PF8): the word
 # they would read off home's own screen is the one at `home.position` of

@@ -15,7 +15,7 @@ private SPO_HASH  = Digest::SHA256.hexdigest(SPO_BYTES)
 # A host that answers every GET with the same four bytes, the way a blob
 # or a snapshot is served, and needs no code.
 private def spo_host(&)
-  server = HTTP::Server.new do |context|
+  server = StandIn.on_channel do |context|
     context.response.headers["ETag"] = %("#{SPO_HASH}")
     context.response.headers[Burl::Serve::Host::DIGEST_HEADER] = SPO_HASH
     context.response.content_type = "application/octet-stream"

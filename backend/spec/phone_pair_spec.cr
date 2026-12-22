@@ -118,7 +118,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         paired.home_fingerprint.should eq(home.signer.root.fingerprint)
         paired.home_name.should eq("nixos")
         paired.address.should eq(home.host.base_url)
-        paired.host_fingerprint.should eq(home.host.host_key.fingerprint)
+        paired.host_fingerprint.should eq(home.host.host_key.pair.fingerprint)
         Burl::Identity::Link.linked?(home.db.db, home.signer.root.fingerprint, phone.root.fingerprint).should be_true
 
         engine = Burl::PhoneEngine.open(path, "Galaxy S24", app)

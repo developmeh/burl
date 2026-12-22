@@ -18,8 +18,10 @@ end
 private def scc_answering(answer : Proc(Array(String), String), &)
   server = TCPServer.new("127.0.0.1", 0)
   spawn do
-    while socket = server.accept?
+    while tcp = server.accept?
+      socket = nil
       begin
+        socket = StandIn.accept(tcp, Burl::Serve::HostKeyPair.generate)
         lines = [] of String
         while (line = socket.gets) && !line.empty?
           lines << line
@@ -28,7 +30,7 @@ private def scc_answering(answer : Proc(Array(String), String), &)
         socket.flush
       rescue IO::Error
       ensure
-        socket.close
+        socket ? socket.close : tcp.close
       end
     end
   end
@@ -64,13 +66,14 @@ describe "the connections burl makes to a host" do
       taken = 0
       server = TCPServer.new("127.0.0.1", 0)
       spawn do
-        while socket = server.accept?
+        while tcp = server.accept?
           taken += 1
+          socket = StandIn.accept(tcp, Burl::Serve::HostKeyPair.generate)
           while (line = socket.gets) && !line.empty?
           end
           # With no time to linger, a close resets the connection.
-          socket.linger = 0 if reset
-          socket.close
+          tcp.linger = 0 if reset
+          tcp.close
         end
       end
       begin

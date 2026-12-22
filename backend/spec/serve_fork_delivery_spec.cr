@@ -60,7 +60,7 @@ end
 # headers, take `keep` bytes of the body, then hang up. Returns the copy id.
 private def fork_and_hang_up(host, gate, note : Burl::Note, keep : Int32) : String
   uri = URI.parse(host.base_url)
-  socket = TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!)
+  socket = OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!)
   socket.print "POST #{Burl::Serve::Host::FORK_ROUTE}?note=#{note.stable_id} HTTP/1.1\r\n" \
                "Host: #{uri.host}\r\n#{Burl::Serve::Host::CODE_HEADER}: #{gate.code}\r\n" \
                "Content-Length: 0\r\nConnection: close\r\n\r\n"
@@ -103,7 +103,7 @@ describe "A fork the phone never received is forgotten at home (plan 1507, orpha
 
   it "keeps a fork the phone read to the end (the control)" do
     with_logging_host(16 * 1024 * 1024) do |home, host, gate, big, log|
-      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{big.stable_id}",
+      response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{big.stable_id}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       response.status_code.should eq(200)
       copy_id = response.headers[Burl::Serve::Host::COPY_HEADER]

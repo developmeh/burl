@@ -44,7 +44,7 @@ end
 # Signs in at `base` (a notebook's address) with `code`; the response and the
 # cookie it set, if any.
 private def sign_in_post(base : String, mount : String, code : String) : {HTTP::Client::Response, String?}
-  response = HTTP::Client.post("#{base}/session", form: {"code" => code})
+  response = OnChannel.post("#{base}/session", form: {"code" => code})
   {response, response.cookies[Burl::Serve::Host.session_cookie_name(mount)]?.try(&.value)}
 end
 
@@ -70,7 +70,7 @@ end
 
 private def sign_in_statuses(base : String, headers : HTTP::Headers) : Hash(String, Int32)
   sign_in_cookie_routes.to_h do |(method, path)|
-    response = HTTP::Client.exec(method, "#{base}#{path}", headers: headers, body: method == "POST" ? "" : nil)
+    response = OnChannel.exec(method, "#{base}#{path}", headers: headers, body: method == "POST" ? "" : nil)
     {"#{method} #{path}", response.status_code}
   end
 end
@@ -107,7 +107,7 @@ describe "a browser's sign-in on a router waits for Allow (PF4)" do
       words = request["words"].as_s
       words.split(" . ").size.should eq(2)
 
-      page = HTTP::Client.get("#{rig.url("a")}/", headers: sign_in_headers("/n/a", token.not_nil!))
+      page = OnChannel.get("#{rig.url("a")}/", headers: sign_in_headers("/n/a", token.not_nil!))
       page.status_code.should eq(200)
       page.body.should contain("Waiting for Allow")
       page.body.should contain("a on #{System.hostname}")
@@ -126,8 +126,8 @@ describe "a browser's sign-in on a router waits for Allow (PF4)" do
       id = sign_in_waiting(rig).first["id"].as_s
       rig.control.call("allow-sign-in", {"id" => id})["notebook"].as_s.should eq("a")
       sign_in_waiting(rig).should be_empty
-      HTTP::Client.get("#{rig.url("a")}/roots", headers: headers).status_code.should eq(200)
-      HTTP::Client.get("#{rig.url("a")}/", headers: headers).body.should_not contain("Enter the code")
+      OnChannel.get("#{rig.url("a")}/roots", headers: headers).status_code.should eq(200)
+      OnChannel.get("#{rig.url("a")}/", headers: headers).body.should_not contain("Enter the code")
 
       signed_in = JSON.parse(rig.control.call("sign-ins", {"name" => "a"}).to_json).as_a
       signed_in.map(&.["id"].as_s).should eq([id])
@@ -137,8 +137,8 @@ describe "a browser's sign-in on a router waits for Allow (PF4)" do
       JSON.parse(rig.control.call("sign-ins", {"name" => "b"}).to_json).as_a.should be_empty
 
       rig.control.call("sign-out", {"name" => "a", "id" => id})
-      HTTP::Client.get("#{rig.url("a")}/roots", headers: headers).status_code.should eq(401)
-      HTTP::Client.get("#{rig.url("a")}/", headers: headers).body.should contain("Sign-in ended on the router.")
+      OnChannel.get("#{rig.url("a")}/roots", headers: headers).status_code.should eq(401)
+      OnChannel.get("#{rig.url("a")}/", headers: headers).body.should contain("Sign-in ended on the router.")
       JSON.parse(rig.control.call("sign-ins", {"name" => "a"}).to_json).as_a.should be_empty
       expect_raises(Burl::Router::Refused, /no browser with sign-in/) { rig.control.call("sign-out", {"name" => "a", "id" => id}) }
     end
@@ -151,8 +151,8 @@ describe "a browser's sign-in on a router waits for Allow (PF4)" do
       id = sign_in_waiting(rig).first["id"].as_s
       rig.control.call("reject-sign-in", {"id" => id})["notebook"].as_s.should eq("a")
       sign_in_waiting(rig).should be_empty
-      HTTP::Client.get("#{rig.url("a")}/roots", headers: headers).status_code.should eq(401)
-      HTTP::Client.get("#{rig.url("a")}/", headers: headers).body.should contain("Sign-in rejected")
+      OnChannel.get("#{rig.url("a")}/roots", headers: headers).status_code.should eq(401)
+      OnChannel.get("#{rig.url("a")}/", headers: headers).body.should contain("Sign-in rejected")
       expect_raises(Burl::Router::Refused, /no sign-in #{id} is waiting/) { rig.control.call("allow-sign-in", {"id" => id}) }
     end
   end
@@ -172,8 +172,8 @@ describe "a browser's sign-in on a router waits for Allow (PF4)" do
       list.waiting.should be_empty
       list.allow!(id).should be_false
       headers = sign_in_headers(SIGN_IN_MOUNT, token.not_nil!)
-      HTTP::Client.get("#{host.base_url}#{SIGN_IN_MOUNT}/", headers: headers).body.should contain("Sign-in expired")
-      HTTP::Client.get("#{host.base_url}#{SIGN_IN_MOUNT}/roots", headers: headers).status_code.should eq(401)
+      OnChannel.get("#{host.base_url}#{SIGN_IN_MOUNT}/", headers: headers).body.should contain("Sign-in expired")
+      OnChannel.get("#{host.base_url}#{SIGN_IN_MOUNT}/roots", headers: headers).status_code.should eq(401)
     end
   end
 
@@ -198,7 +198,7 @@ describe "a browser's sign-in on a router waits for Allow (PF4)" do
       host.sign_ins.should be_nil
       response, token = sign_in_post(host.base_url, "", gate.code)
       response.status_code.should eq(303)
-      HTTP::Client.get("#{host.base_url}/roots", headers: sign_in_headers("", token.not_nil!)).status_code.should eq(200)
+      OnChannel.get("#{host.base_url}/roots", headers: sign_in_headers("", token.not_nil!)).status_code.should eq(200)
     end
   end
 end

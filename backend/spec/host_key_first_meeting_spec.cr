@@ -4,20 +4,18 @@ require "../src/burl/serve"
 require "../src/burl/cli"
 require "../src/burl/phone_engine"
 
-# Plan 2622, HK6a (Paul, question 2; ruling R1). A caller with a code or a
-# link, meeting for the first time a computer whose /host offers no new
-# key, stops before anything is pinned or fetched: "Update burl on
-# <computer>, then pull again." An address it pinned before goes on as
-# before, until the old key ends. A paired caller is require_new_key!'s
-# (question 1): security_downsync_spec's "pins the paired key a never-seen
-# older home proves, then stops with the update sentence" is that case.
+# Plan 2622, HK6a and CH7 (Paul, question 2). A computer that has not
+# updated does not answer on the channel, so it is asked for nothing: a
+# caller stops before its code goes, at an address it pinned before as at
+# one it never met. "Update burl on <computer>, then pull again." names it
+# by its address, since nothing it said is known to be its own.
 
 # A computer on loopback that proves `key` at GET /host and gives `name`.
 # With `new_key` it also offers the key pair's public half and signs its
 # reply, as a current home does; without, it is an older home. GET /nonce
 # answers a nonce for a signed caller and GET /titles no notes; every other
-# path is 404. Each path asked is kept, in
-# order.
+# path is 404. Each path asked is kept, in order, but for the older home's
+# GET /nonce (`StandIn.older`), the one question it is asked.
 private class Hk6aHome
   getter key = Burl::Serve::HostKey.generate
   getter paths = [] of String
@@ -26,7 +24,7 @@ private class Hk6aHome
   end
 
   def listen(&)
-    server = HTTP::Server.new { |context| answer(context) }
+    server = @new_key ? StandIn.on_channel(@key.pair) { |context| answer(context) } : StandIn.older { |context| answer(context) }
     address = server.bind_tcp("127.0.0.1", 0)
     spawn { server.listen }
     Fiber.yield
@@ -80,41 +78,35 @@ describe "a first meeting by code with a computer that offers no new key (plan 2
     hk6a_files do |known, keys|
       home = Hk6aHome.new
       home.listen do |url|
-        {"123456", Burl::Serve::Client::Bearer.new("token")}.each do |credential|
+        {"123456", Burl::Serve::Client::Bearer.new("token"), Burl::Serve::Client::Bearer.new("token", "0" * 64)}.each do |credential|
           error = expect_raises(Burl::Serve::Client::OlderHome) do
             Burl::Serve::Client.authenticate(url, credential, known_hosts: known, keys: keys)
           end
-          error.message.should eq("Update burl on nixos, then pull again.")
-          error.computer.should eq("nixos")
+          error.message.should eq("Update burl on 127.0.0.1, then pull again.")
+          error.computer.should eq("127.0.0.1")
         end
       end
       File.exists?(known).should be_false
       File.exists?(keys).should be_false
-      home.paths.should eq(["/host", "/host"])
+      home.paths.should be_empty
     end
   end
 
-  it "names the computer as other shown names are, and by its address when /host gives no name" do
-    hk6a_files do |known, keys|
-      {"nix\u0007os" => "nix os", "" => "127.0.0.1"}.each do |name, shown|
-        Hk6aHome.new(name).listen do |url|
-          expect_raises(Burl::Serve::Client::OlderHome, "Update burl on #{shown}, then pull again.") do
-            Burl::Serve::Client.authenticate(url, "123456", known_hosts: known, keys: keys)
-          end
-        end
-      end
-    end
+  it "names the computer as other shown names are" do
+    Burl::Serve::Client::OlderHome.new("nix\u0007os").message.should eq("Update burl on nix os, then pull again.")
   end
 
-  it "goes on as before at an address pinned before, with the old key (R1)" do
+  it "stops the same at an address pinned before, and keeps the pin" do
     hk6a_files do |known, keys|
       home = Hk6aHome.new
       home.listen do |url|
         Burl::Serve::KnownHosts.check!(url, home.key.fingerprint, known)
-        identity, verdict = Burl::Serve::Client.authenticate(url, "123456", known_hosts: known, keys: keys)
-        verdict.should eq(Burl::Serve::KnownHosts::Verdict::Matched)
-        identity.public_key.should be_nil
+        expect_raises(Burl::Serve::Client::OlderHome, "Update burl on 127.0.0.1, then pull again.") do
+          Burl::Serve::Client.authenticate(url, "123456", known_hosts: known, keys: keys)
+        end
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1", known).should eq(home.key.fingerprint)
       end
+      home.paths.should be_empty
     end
   end
 
@@ -132,7 +124,7 @@ describe "a first meeting by code with a computer that offers no new key (plan 2
 
   # A paired caller is require_new_key!'s. security_downsync_spec's phone
   # sync shows the same; this example holds it on the client itself.
-  it "leaves a paired caller to the update sentence, pinned as before" do
+  it "leaves a paired caller to the update sentence, with nothing pinned" do
     hk6a_files do |known, keys|
       home = Hk6aHome.new
       home.listen do |url|
@@ -144,19 +136,21 @@ describe "a first meeting by code with a computer that offers no new key (plan 2
         expect_raises(Burl::Serve::Client::HomeNeedsUpdate, Burl::Serve::Client.sync_needs_update("nixos")) do
           Burl::Serve::Client.authenticate(url, credential, known_hosts: known, keys: keys)
         end
-        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1", known).should eq(home.key.fingerprint)
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1", known).should be_nil
       end
+      home.paths.should be_empty
     end
   end
 
-  it "leaves a meeting that pins nothing to its caller, as Pair's is" do
+  it "stops a meeting that pins nothing, as Pair's is, before its code goes" do
     hk6a_files do |known, keys|
       home = Hk6aHome.new
       home.listen do |url|
-        identity, verdict = Burl::Serve::Client.authenticate(url, "123456", known_hosts: known, keys: keys, pin: false)
-        verdict.should eq(Burl::Serve::KnownHosts::Verdict::Unpinned)
-        identity.public_key.should be_nil
+        expect_raises(Burl::Serve::Client::OlderHome) do
+          Burl::Serve::Client.authenticate(url, "123456", known_hosts: known, keys: keys, pin: false)
+        end
       end
+      home.paths.should be_empty
       File.exists?(known).should be_false
     end
   end
@@ -165,15 +159,14 @@ end
 describe "Pair's stop at a computer that offers no new key (plan 2622, HK6a, question 4)" do
   it "is Paul's sentence, whether the address is pinned or not" do
     hk6a_files do |known, _keys|
-      home = Hk6aHome.new
-      home.listen do |url|
-        identity = Burl::Serve::Client.identify(url, "123456")
-        2.times do
-          expect_raises(Burl::Serve::Client::OlderHome, "Update burl on nixos, then pair again.") do
-            Burl::Serve::Client.require_offered_key!(url, identity)
-          end
-          Burl::Serve::KnownHosts.check!(url, identity.fingerprint, known)
+      url = "http://127.0.0.1:7373"
+      key = Burl::Serve::HostKey.generate
+      identity = Burl::Serve::Client::Identity.new(key.key, key.fingerprint, "nixos")
+      2.times do
+        expect_raises(Burl::Serve::Client::OlderHome, "Update burl on nixos, then pair again.") do
+          Burl::Serve::Client.require_offered_key!(url, identity)
         end
+        Burl::Serve::KnownHosts.check!(url, identity.fingerprint, known)
       end
     end
   end
@@ -211,13 +204,13 @@ describe "the command line at a computer met for the first time that offers no n
           destination = "#{path}.pulled"
           home = Hk6aHome.new
           home.listen do |url|
-            pull = "burl-backend: Update burl on nixos, then pull again.\n"
+            pull = "burl-backend: Update burl on 127.0.0.1, then pull again.\n"
             {
               ["roots", url, "--code=123456"]                   => pull,
               ["fetch", url, destination, "--code=123456"]      => pull,
               ["related", path, url, "--code=123456"]           => pull,
               ["pull", path, url, destination, "--code=123456"] => pull,
-              ["send", path, url, "--code=123456"]              => "burl-backend: Update burl on nixos, then send again.\n",
+              ["send", path, url, "--code=123456"]              => "burl-backend: Update burl on 127.0.0.1, then send again.\n",
             }.each do |argv, said|
               stdout = IO::Memory.new
               stderr = IO::Memory.new
@@ -226,7 +219,7 @@ describe "the command line at a computer met for the first time that offers no n
               stdout.to_s.should be_empty
             end
           end
-          home.paths.should eq(["/host"] * 5)
+          home.paths.should be_empty
           File.exists?(destination).should be_false
           File.exists?(Burl::Serve::KnownHosts.path).should be_false
         end
@@ -243,11 +236,11 @@ describe "the phone engine at a computer that offers no new key (plan 2622, HK6c
     hk6a_config do
       home = Hk6aHome.new
       home.listen do |url|
-        expect_raises(Burl::Serve::Client::OlderHome, "Update burl on nixos, then add it again.") do
+        expect_raises(Burl::Serve::Client::OlderHome, "Update burl on 127.0.0.1, then add it again.") do
           Burl::PhoneEngine.offer(url, "123456")
         end
       end
-      home.paths.should eq(["/host"])
+      home.paths.should be_empty
       File.exists?(Burl::Serve::KnownHosts.path).should be_false
     end
   end

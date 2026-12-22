@@ -235,11 +235,11 @@ describe "a phone's pairing record, at a computer known by its new key (plan 262
     end
   end
 
-  it "is not recognized by a statement older than the one its new key was kept on" do
+  it "is recognized only by a statement later than the one its new key was kept on" do
     home, host = kbn_signer, Burl::Serve::HostKey.generate
     held = kbn_record(home, host, kept: true).hosts.first.held
     earlier = Burl::Serve::HostKeyPair.generate
-    {KBN_AT - 1 => earlier.fingerprint, KBN_AT => host.fingerprint}.each do |at, named|
+    {KBN_AT - 1 => earlier.fingerprint, KBN_AT => earlier.fingerprint, KBN_AT + 1 => host.fingerprint}.each do |at, named|
       offered = kbn_identity(earlier, statement: kbn_said(home, earlier, at))
       KbnKeys.recognized(offered, host.fingerprint, held, [home.root]).fingerprint.should eq(named)
     end
@@ -259,7 +259,7 @@ end
 # Answers GET /host with `body`, signed by `signs` when given. No old key's
 # proof is ever sent.
 private def kbn_serve(body : String, signs : Burl::Serve::HostKeyPair?, &)
-  server = HTTP::Server.new do |context|
+  server = StandIn.on_channel(signs || Burl::Serve::HostKeyPair.generate) do |context|
     if signs && (nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]?)
       context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] = signs.sign_reply("GET", context.request.resource, 200, nonce)
     end
@@ -305,7 +305,15 @@ describe "GET /host from a computer that sends no old key (plan 2622, CH3)" do
     end
   end
 
-  it "stops when nothing signed the reply, or another key did" do
+  # What says which key answered is the channel, not the body.
+  it "is taken by the key of the channel when the body names none" do
+    pair = Burl::Serve::HostKeyPair.generate
+    kbn_serve({name: "nixos"}.to_json, pair) do |url|
+      Burl::Serve::Client.identify(url, "123456").fingerprint.should eq(pair.fingerprint)
+    end
+  end
+
+  it "stops when nothing signed the reply, or the body names another key than the channel's" do
     pair = Burl::Serve::HostKeyPair.generate
     body = {host_public_key: Base64.strict_encode(pair.public_key), name: "nixos"}.to_json
     [nil, Burl::Serve::HostKeyPair.generate].each do |signs|
@@ -315,11 +323,10 @@ describe "GET /host from a computer that sends no old key (plan 2622, CH3)" do
     end
   end
 
-  it "stops with neither key, with an old key that is not one, and with an old key nobody proved" do
+  it "stops with an old key that is not one, and with an old key nobody proved" do
     pair = Burl::Serve::HostKeyPair.generate
     half = Base64.strict_encode(pair.public_key)
-    [{name: "nixos"}.to_json,
-     {key: "zz", host_public_key: half}.to_json,
+    [{key: "zz", host_public_key: half}.to_json,
      {key: 7, host_public_key: half}.to_json,
      {key: Burl::Serve::HostKey.generate.hex, host_public_key: half}.to_json].each do |body|
       kbn_serve(body, pair) do |url|

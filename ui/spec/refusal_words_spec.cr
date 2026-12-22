@@ -78,7 +78,7 @@ end
 
 # Answers every request with 502 and no body.
 private def with_rfw_bare_server(&)
-  server = HTTP::Server.new { |context| context.response.status_code = 502 }
+  server = StandIn.on_channel { |context| context.response.status_code = 502 }
   address = server.bind_tcp("127.0.0.1", 0)
   spawn { server.listen }
   Fiber.yield

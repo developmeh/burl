@@ -23,7 +23,7 @@ private class Hk6dHome
   end
 
   def listen(&)
-    server = HTTP::Server.new { |context| answer(context) }
+    server = @new_key ? StandIn.on_channel(@key.pair) { |context| answer(context) } : StandIn.older { |context| answer(context) }
     address = server.bind_tcp("127.0.0.1", 0)
     spawn { server.listen }
     Fiber.yield
@@ -114,16 +114,10 @@ describe "the fingerprint shown for a computer (plan 2622, HK6d)" do
         Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1", known).should eq(updated.key.fingerprint)
       end
     end
-    hk6d_files do |known, keys|
-      older = Hk6dHome.new(new_key: false)
-      older.listen do |url|
-        # Pinned before, so the first-meeting stop does not apply.
-        Burl::Serve::KnownHosts.check!(url, older.key.fingerprint, known)
-        identity, _ = hk6d_meet(url, known, keys)
-        identity.new_fingerprint.should be_nil
-        identity.shown_fingerprint.should eq(older.key.fingerprint)
-      end
-    end
+    older = Burl::Serve::HostKey.generate
+    identity = Burl::Serve::Client::Identity.new(older.key, older.fingerprint)
+    identity.new_fingerprint.should be_nil
+    identity.shown_fingerprint.should eq(older.fingerprint)
   end
 
   it "is the key pair's for this machine's own host key" do
@@ -180,16 +174,17 @@ describe "a fingerprint somebody named, in either spelling (plan 2622, HK6d, rul
     end
   end
 
-  it "refuses a v2 fingerprint at a computer with no key pair as \"offered none\", and pins nothing" do
+  it "says to update a computer with no key pair, whatever fingerprint was named, and pins nothing" do
     hk6d_files do |known, keys|
       home = Hk6dHome.new(new_key: false)
-      named = Burl::Serve::HostKeyPair.generate.fingerprint
       home.listen do |url|
-        error = expect_raises(Burl::Serve::Client::OtherHost) { hk6d_meet(url, known, keys, named) }
-        error.message.should eq("#{url} offered none and you named #{named}. Nothing was fetched")
+        {Burl::Serve::HostKeyPair.generate.fingerprint, home.key.fingerprint}.each do |named|
+          error = expect_raises(Burl::Serve::Client::OlderHome) { hk6d_meet(url, known, keys, named) }
+          error.message.should eq("Update burl on 127.0.0.1, then pull again.")
+        end
       end
       File.exists?(known).should be_false
-      home.paths.should eq(["/host"])
+      home.paths.should be_empty
     end
   end
 end
@@ -227,18 +222,17 @@ describe "the old key changed (plan 2622, HK6d, Paul's sentence S3)" do
     end
   end
 
-  it "keeps the old fingerprints in the sentence when the computer that answers offers no new key" do
+  it "says to update the computer that answers with no channel, and leaves what is kept as it is" do
     hk6d_files do |known, keys|
       first = Hk6dHome.new
       first.listen { |url| hk6d_meet(url, known, keys) }
+      before = {File.read(known), File.read(keys)}
       second = Hk6dHome.new(new_key: false)
       second.listen do |url|
-        error = expect_raises(Burl::Serve::KnownHosts::Mismatch) { hk6d_meet(url, known, keys) }
-        error.message.should eq(
-          "the host key for 127.0.0.1 changed: pinned #{first.key.fingerprint}, offered #{second.key.fingerprint}. " \
-          "Nothing was fetched. If this is not the machine you meant, stop; if it is, " \
-          "remove the 127.0.0.1 line from #{known}")
+        expect_raises(Burl::Serve::Client::OlderHome, "Update burl on 127.0.0.1, then pull again.") { hk6d_meet(url, known, keys) }
       end
+      second.paths.should be_empty
+      {File.read(known), File.read(keys)}.should eq(before)
     end
   end
 
@@ -289,28 +283,33 @@ describe "burl-backend's host line (plan 2622, HK6d)" do
     end
   end
 
-  it "prints the old fingerprint at a computer that offers no new key" do
+  it "says to update a computer that has no channel, with no host line, also where it was pinned" do
     hk6d_config do |folder|
       older = Hk6dHome.new(new_key: false)
       older.listen do |url|
         Burl::Serve::KnownHosts.check!(url, older.key.fingerprint, File.join(folder, "known_hosts"))
-        stdout = IO::Memory.new
-        # The stand-in answers only /host, so the verb stops after this line.
-        Burl::CLI.run(["roots", url, "--code=123456"], stdout, IO::Memory.new)
-        stdout.to_s.lines.should contain("host #{older.key.fingerprint} (pinned)")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        Burl::CLI.run(["roots", url, "--code=123456"], stdout, stderr).should eq(Burl::CLI::REFUSED)
+        stdout.to_s.should be_empty
+        stderr.to_s.should eq("burl-backend: Update burl on 127.0.0.1, then pull again.\n")
       end
     end
   end
 
-  it "takes --fingerprint in the v2 spelling and in the SHA256 spelling" do
-    hk6d_config do
+  it "takes --fingerprint in the v2 spelling, and stops at the older spelling, naming both" do
+    hk6d_config do |folder|
       hk6d_host do |host, gate|
-        {host.host_key.pair.fingerprint, host.host_key.fingerprint}.each do |named|
+        run = ->(named : String) do
           stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(["roots", host.base_url, "--code=#{gate.code}", "--fingerprint=#{named}"], stdout, stderr)
-            .should eq(Burl::CLI::OK)
-          stderr.to_s.should be_empty
+          status = Burl::CLI.run(["roots", host.base_url, "--code=#{gate.code}", "--fingerprint=#{named}"], stdout, stderr)
+          {status, stderr.to_s}
         end
+        older, newer = host.host_key.fingerprint, host.host_key.pair.fingerprint
+        status, said = run.call(older)
+        status.should eq(Burl::CLI::REFUSED)
+        said.should contain("offered #{newer} and you named #{older}. Nothing was fetched")
+        File.exists?(File.join(folder, "known_hosts")).should be_false
+        run.call(newer).should eq({Burl::CLI::OK, ""})
       end
     end
   end

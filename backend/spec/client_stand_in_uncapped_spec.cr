@@ -26,7 +26,7 @@ end
 
 # Answers every route in `routes` with `status` and an oversize body.
 private def with_oversize_host(routes : Hash(String, Int32), &)
-  server = HTTP::Server.new do |context|
+  server = StandIn.on_channel do |context|
     if status = routes[context.request.path]?
       context.response.status_code = status
       context.response.print("x" * OVER)
@@ -102,7 +102,7 @@ describe "the client caps every answer it buffers (L3 follow-up)" do
       Burl::Attachments.new(db.db).add(note.id, "pic.png", bytes)
       db.save
       digest = Burl::Attachments.content_digest(bytes)
-      server = HTTP::Server.new do |context|
+      server = StandIn.on_channel do |context|
         case context.request.path
         when "/sync/up"
           context.response.status_code = 409

@@ -1,0 +1,156 @@
+require "./support/channel_rig"
+require "./support/web_server_rig"
+require "../src/burl/cli"
+
+# Plan 2622, CH8: a computer behind a web server, at an `https://` address
+# (Paul, REVIEW 2916). Helpers are prefixed `cws_`.
+
+private alias CwsClient = Burl::Serve::Client
+
+private CWS_NEVER_MET = "The web server at localhost can read and change what passes, the code included. " \
+                        "burl cannot check the computer behind it."
+private CWS_KEPT  = "The web server at localhost can read and change what passes, the code included."
+private CWS_SIGNS = "The web server at localhost can read and change what passes."
+
+private def cws_behind(& : ChannelRig::Home, String, WebServerRig, String ->)
+  ChannelRig.config do |dir|
+    ChannelRig.home do |home|
+      WebServerRig.open(home.url) { |url, rig| yield home, url, rig, dir }
+    end
+  end
+end
+
+private def cws_kept : {String?, String?}
+  {Burl::Serve::KnownHosts.path, Burl::Serve::KnownHostKeys.path}.map { |path| File.exists?(path) ? File.read(path) : nil }
+end
+
+describe "a computer behind a web server on it (plan 2622, CH8)" do
+  it "answers a pull by code, and nothing is kept from there" do
+    cws_behind do |home, url, rig, dir|
+      identity, verdict = CwsClient.authenticate(url, home.gate.code)
+      verdict.should eq(Burl::Serve::KnownHosts::Verdict::Unpinned)
+      identity.public_key.should eq(home.pair.public_key)
+      CwsClient.fetch(url, home.gate.code, File.join(dir, "pulled.burl"), identity: identity).bytes.should be > 0
+      rig.passed.map(&.first).should eq(["GET /host", "GET /burl"])
+      rig.passed.each { |_, headers| headers[Burl::Serve::Host::VIA_HTTPS_HEADER]?.should eq("1") }
+      cws_kept.should eq({nil, nil})
+    end
+  end
+
+  it "takes a notebook that is sent, by code" do
+    cws_behind do |home, url, rig, dir|
+      copy = File.join(dir, "sent.burl")
+      home.db.publish_snapshot_to(copy)
+      CwsClient.send(url, home.gate.code, copy).nothing_to_do.should be_true
+      rig.passed.map(&.first).should eq(["POST /receive"])
+    end
+  end
+
+  # A burl that says nothing about the address it was given is told that it
+  # is too old, and so is one whose web server takes the mark off.
+  it "turns away what does not say it was asked at an https address" do
+    cws_behind do |home, url, rig, _|
+      rig.drop << Burl::Serve::Host::VIA_HTTPS_HEADER
+      refused = expect_raises(CwsClient::Refused) { CwsClient.authenticate(url, home.gate.code) }
+      refused.status.should eq(426)
+      refused.detail.to_s.should start_with("Your burl is too old for ")
+    end
+  end
+
+  it "stops at another key than the one kept, and keeps that one" do
+    cws_behind do |home, url, _, _|
+      Burl::Serve::KnownHosts.pin!("localhost", Burl::Serve::HostKeyPair.generate.fingerprint)
+      before = cws_kept
+      expect_raises(Burl::Serve::KnownHosts::Mismatch) { CwsClient.authenticate(url, home.gate.code) }
+      # What a paired asker signs names the kept key, so this home turns it away.
+      expect_raises(CwsClient::Refused) { CwsClient.authenticate(url, home.signed, roots: [home.signer.root]) }
+      cws_kept.should eq(before)
+    end
+  end
+
+  # On the channel a later statement by the kept root moves the key.
+  it "keeps no other key on its root's statement either" do
+    ChannelRig.config do
+      home, earlier, later = ChannelRig.signer("nixos"), Burl::Serve::HostKeyPair.generate, Burl::Serve::HostKeyPair.generate
+      offered = ->(pair : Burl::Serve::HostKeyPair, at : Int64) do
+        CwsClient::Identity.new(nil, pair.fingerprint, "nixos", nil, pair.public_key, Burl::Serve::HostStatement.make(home, pair, at))
+      end
+      meet = ->(url : String, keep : Bool) do
+        seen = Burl::Serve::KnownHostKeys.recognized_at(url, offered.call(later, 1_800_000_100_i64), [home.root],
+          Burl::Serve::KnownHosts.path, Burl::Serve::KnownHostKeys.path)
+        Burl::Serve::KnownHostKeys.meet!(url, seen, [home.root], keep: keep)
+      end
+      Burl::Serve::KnownHosts.pin!("localhost", earlier.fingerprint)
+      Burl::Serve::KnownHostKeys.meet!("https://localhost", offered.call(earlier, 1_800_000_000_i64), [home.root])
+      before = cws_kept
+      expect_raises(Burl::Serve::KnownHosts::Mismatch) { meet.call("https://localhost", false) }
+      cws_kept.should eq(before)
+      meet.call("http://localhost", true).moved?.should be_true
+    end
+  end
+
+  it "goes on by code where only an old key is kept, and leaves that key as it is" do
+    cws_behind do |home, url, _, _|
+      Burl::Serve::KnownHosts.pin!("localhost", Burl::Serve::HostKey.generate.fingerprint)
+      before = cws_kept
+      CwsClient.authenticate(url, home.gate.code)[1].should eq(Burl::Serve::KnownHosts::Verdict::Unpinned)
+      cws_kept.should eq(before)
+    end
+  end
+
+  it "answers a paired asker that kept its key, and what is kept stays as it was" do
+    cws_behind do |home, url, rig, _|
+      Burl::Serve::KnownHosts.pin!("localhost", home.pair.fingerprint)
+      before = cws_kept
+      identity, _ = CwsClient.authenticate(url, home.signed, roots: [home.signer.root])
+      identity.meeting.not_nil!.new_key?.should be_true
+      rig.passed.map(&.first).should eq(["GET /nonce", "GET /host"])
+      rig.passed.last[1].has_key?(Burl::Serve::Host::CODE_HEADER).should be_false
+      cws_kept.should eq(before)
+    end
+  end
+end
+
+describe "the warning at an https address (plan 2622, CH8)" do
+  it "says what the web server can do, by what is kept and what is sent" do
+    ChannelRig.config do
+      url = "https://localhost:8443"
+      CwsClient.web_server_warning(url, code: true).should eq(CWS_NEVER_MET)
+      CwsClient.web_server_warning(url, code: false).should eq(CWS_SIGNS)
+      # An old key does not say who answers there.
+      Burl::Serve::KnownHosts.pin!("localhost", Burl::Serve::HostKey.generate.fingerprint)
+      CwsClient.web_server_warning(url, code: true).should eq(CWS_NEVER_MET)
+      File.write(Burl::Serve::KnownHosts.path, "localhost #{Burl::Serve::HostKeyPair.generate.fingerprint}\n")
+      CwsClient.web_server_warning(url, code: true).should eq(CWS_KEPT)
+      CwsClient.web_server_warning("HTTPS://localhost", code: true).should eq(CWS_KEPT)
+      {"http://localhost:7373", "localhost:7373", ""}.each { |other| CwsClient.web_server_warning(other, code: true).should be_nil }
+    end
+  end
+
+  it "is the terminal's first line, before anything is sent" do
+    cws_behind do |home, url, rig, _|
+      stdout = CwsFirstWrite.new(-> { rig.passed.size })
+      Burl::CLI.run(["roots", url, "--code=#{home.gate.code}"], stdout, IO::Memory.new).should eq(Burl::CLI::OK)
+      stdout.to_s.lines.first.should eq(CWS_NEVER_MET)
+      stdout.asked_before.should eq(0)
+      stdout.to_s.should contain("(not pinned: a web server answers at #{url})")
+      printed = IO::Memory.new
+      Burl::CLI.run(["roots", home.url, "--code=#{home.gate.code}"], printed, IO::Memory.new).should eq(Burl::CLI::OK)
+      printed.to_s.should_not contain("web server")
+    end
+  end
+end
+
+# An output that remembers how many requests had gone when it was first written.
+private class CwsFirstWrite < IO::Memory
+  getter asked_before : Int32? = nil
+
+  def initialize(@asked : -> Int32)
+    super()
+  end
+
+  def write(slice : Bytes) : Nil
+    @asked_before ||= @asked.call
+    super
+  end
+end

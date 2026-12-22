@@ -68,7 +68,7 @@ end
 # asked for.
 private def cpd_flaky(upstream : String, misses : Int32, key : Burl::Serve::HostKey, &)
   left = misses
-  server = HTTP::Server.new do |ctx|
+  server = StandIn.on_channel(key.pair) do |ctx|
     request = ctx.request
     resource = request.resource
     made = false
@@ -79,7 +79,7 @@ private def cpd_flaky(upstream : String, misses : Int32, key : Burl::Serve::Host
     end
     headers = request.headers.dup
     {"Host", "Accept-Encoding", "Range", "If-Range"}.each { |name| headers.delete(name) }
-    answer = HTTP::Client.exec(request.method, "#{upstream}#{resource}",
+    answer = OnChannel.exec(request.method, "#{upstream}#{resource}",
       headers: headers, body: request.body.try(&.gets_to_end))
     ctx.response.status_code = answer.status_code
     answer.headers.each do |name, values|
@@ -165,7 +165,7 @@ describe "burl-backend pull by diff" do
       home.save
       desk_path = desk.path
       desk.close
-      whole = HTTP::Client.get("#{host.base_url}/burl",
+      whole = OnChannel.get("#{host.base_url}/burl",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       bytes = whole.body.to_slice
       half = bytes.size // 2

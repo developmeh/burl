@@ -37,7 +37,7 @@ end
 # without an answer first), or "open" when it was still waiting.
 private def srt_stall(host : Burl::Serve::Host, head : String, wait : Time::Span) : String
   uri = URI.parse(host.base_url)
-  socket = TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!)
+  socket = OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!)
   socket.read_timeout = wait
   begin
     socket << head
@@ -79,7 +79,7 @@ describe "the host's read timeout (READTIMEOUT)" do
     srt_home(1.second) do |_, host, gate, _|
       body = %({"want":[],"held":[]})
       uri = URI.parse(host.base_url)
-      socket = TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!)
+      socket = OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!)
       socket.read_timeout = 10.seconds
       begin
         started = Time.instant

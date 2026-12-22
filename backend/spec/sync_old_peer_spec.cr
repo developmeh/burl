@@ -164,7 +164,7 @@ describe "a pull by a peer that has not updated (v43, plan 2622's trace)" do
   it "answers a desk that has not updated: a /sync/tree body of want and held alone gets no counter" do
     vof_home do |db, _note, _lenovo|
       vof_with_host(db) do |host, gate|
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_TREE_ROUTE}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_TREE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
           body: %({"want": [], "held": []}))
         response.status_code.should eq(200)
@@ -177,7 +177,7 @@ describe "a pull by a peer that has not updated (v43, plan 2622's trace)" do
   it "answers a phone that has not updated: a /sync with no format= gets no counter" do
     vof_home do |db, note, _lenovo|
       vof_with_host(db) do |host, gate|
-        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_ROUTE}?note=#{note.stable_id}",
+        response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_ROUTE}?note=#{note.stable_id}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(200)
         payload = Burl::SyncExchange::Payload.from_json(response.body)

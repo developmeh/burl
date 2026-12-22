@@ -144,7 +144,7 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
     with_scratch_env do |_app|
       with_home_serving do |_home, host, gate, active|
         offer = Burl::PhoneEngine.offer(host.base_url, gate.code)
-        offer.fingerprint.should eq(host.host_key.fingerprint)
+        offer.fingerprint.should eq(host.host_key.pair.fingerprint)
         offer.titles.map { |t| {t.id, t.title, t.count} }.first.should eq({active.stable_id, "Active", 2})
         offer.titles.map(&.title).should eq(["Active", "Question", "Outside"])
         Burl::Serve::KnownHosts.check!(host.base_url, offer.fingerprint, Burl::Serve::KnownHosts.path)
@@ -160,7 +160,7 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
     with_scratch_env do |_app|
       with_home_serving do |_home, host, gate, _active|
         offer = Burl::PhoneEngine.offer(host.base_url, gate.code)
-        words = Burl::Identity::Words.for(host.host_key.fingerprint)
+        words = Burl::Identity::Words.for(host.host_key.pair.fingerprint)
         words.should_not be_nil
         offer.words.should eq(words)
       end

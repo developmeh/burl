@@ -33,8 +33,10 @@ private class RpForwarder
   # The one path the fault applies to; every path when nil.
   property only : String? = nil
 
-  def initialize(@upstream : String)
-    @server = HTTP::Server.new { |context| forward(context) }
+  @server : HTTP::Server
+
+  def initialize(@upstream : String, pair : Burl::Serve::HostKeyPair)
+    @server = StandIn.on_channel(pair) { |context| forward(context) }
   end
 
   def listen(&)
@@ -62,7 +64,7 @@ private class RpForwarder
     if fault.replay? && request.path != "/host" && headers.has_key?(Burl::Serve::Host::NONCE_HEADER)
       headers[Burl::Serve::Host::NONCE_HEADER] = Random::Secure.hex(16)
     end
-    answer = HTTP::Client.exec(request.method, "#{@upstream}#{request.resource}", headers: headers,
+    answer = OnChannel.exec(request.method, "#{@upstream}#{request.resource}", headers: headers,
       body: request.body.try(&.gets_to_end))
     body = answer.body.to_slice.dup
     context.response.status_code = answer.status_code
@@ -148,7 +150,7 @@ end
 describe "the fork from a home with a proved host key (plan 2622, HK3)" do
   it "is kept when home signed it" do
     rp_with_home do |host, gate, _db, note|
-      RpForwarder.new(host.base_url).listen do |url|
+      RpForwarder.new(host.base_url, host.host_key.pair).listen do |url|
         identity = rp_proved(url, gate)
         rp_destination do |destination, _dir|
           Burl::Serve::Client.fork(url, gate.code, note.stable_id, destination, proved: identity).copy_id.should_not be_empty
@@ -160,7 +162,7 @@ describe "the fork from a home with a proved host key (plan 2622, HK3)" do
 
   it "keeps nothing, and says the reply was not proved, when the signature is missing, made for another nonce, or made for another digest" do
     rp_with_home do |host, gate, _db, note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         {RpFault::DropSignature, RpFault::Replay, RpFault::DigestAndBody}.each do |fault|
@@ -178,7 +180,7 @@ describe "the fork from a home with a proved host key (plan 2622, HK3)" do
 
   it "keeps nothing, with today's digest sentence, when a signed fork's body does not match its digest" do
     rp_with_home do |host, gate, _db, note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         forwarder.fault = RpFault::Body
@@ -194,7 +196,7 @@ describe "the fork from a home with a proved host key (plan 2622, HK3)" do
 
   it "is refused as today, keeping nothing, when the answer is an unsigned refusal" do
     rp_with_home do |host, gate, _db, note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         forwarder.fault = RpFault::Refuse
@@ -211,7 +213,7 @@ describe "the fork from a home with a proved host key (plan 2622, HK3)" do
 
   it "is kept unsigned from an asker with no proved key, as before" do
     rp_with_home do |host, gate, _db, note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.fault = RpFault::DropSignature
       forwarder.listen do |url|
         rp_destination do |destination, _dir|
@@ -239,7 +241,7 @@ describe "the phone's first pull from a home with a proved host key (plan 2622, 
       begin
         Burl::PhoneEngine.home!(app)
         rp_with_home do |host, gate, _db, note|
-          forwarder = RpForwarder.new(host.base_url)
+          forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
           forwarder.fault = RpFault::DropSignature
           forwarder.listen do |url|
             path = File.join(app, "pulled.burl")
@@ -259,7 +261,7 @@ end
 describe "/fresh and /sync/ack from a home with a proved host key (plan 2622, HK3)" do
   it "takes a signed 204 and a signed ack, and refuses either unsigned" do
     rp_with_home do |host, gate, _db, note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         rp_destination do |destination, _dir|
@@ -299,7 +301,7 @@ describe "/fresh and /sync/ack from a home with a proved host key (plan 2622, HK
 
   it "reads an unsigned refusal of /fresh as not fresh, as today" do
     rp_with_home do |host, gate, _db, note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         forwarder.fault = RpFault::Refuse
@@ -311,7 +313,7 @@ describe "/fresh and /sync/ack from a home with a proved host key (plan 2622, HK
 
   it "reads an unsigned 404 for an ack as not acked, as today, and writes nothing" do
     rp_with_home do |host, gate, _db, note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         forwarder.fault = RpFault::Refuse
@@ -325,7 +327,7 @@ end
 describe "/sync/tree from a home with a proved host key (plan 2622, HK3)" do
   it "takes a signed tree, refuses an unsigned one, and keeps today's digest sentence for a changed body" do
     rp_with_home do |host, gate, _db, _note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         empty = [] of String
@@ -370,7 +372,7 @@ end
 describe "an upload to a home with a proved host key (plan 2622, HK3)" do
   it "is taken as sent when home's reply is signed, its JSON covered by the digest home declares" do
     rp_with_home do |host, gate, db, _note|
-      RpForwarder.new(host.base_url).listen do |url|
+      RpForwarder.new(host.base_url, host.host_key.pair).listen do |url|
         identity = rp_proved(url, gate)
         rp_sender(db) do |sender, _path|
           Burl::Serve::Client.send_up(url, gate.code, sender, db.merkle.roots.map(&.hash).uniq, proved: identity).not_nil!
@@ -382,7 +384,7 @@ describe "an upload to a home with a proved host key (plan 2622, HK3)" do
 
   it "is not taken as sent when the reply's signature is missing or its JSON was changed" do
     rp_with_home do |host, gate, db, _note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         {RpFault::DropSignature, RpFault::DigestAndBody}.each do |fault|
@@ -399,7 +401,7 @@ describe "an upload to a home with a proved host key (plan 2622, HK3)" do
 
   it "is not taken as received by /receive when the reply's signature is missing" do
     rp_with_home do |host, gate, db, _note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         rp_sender(db) do |_sender, path|
@@ -415,7 +417,7 @@ describe "an upload to a home with a proved host key (plan 2622, HK3)" do
 
   it "sends bytes ahead only on a signed 204, and stops on an unsigned one" do
     rp_with_home do |host, gate, db, _note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         rp_sender(db) do |sender, _path|
@@ -435,7 +437,7 @@ end
 describe "one reply of an upload changed on its way (plan 2622, HK3)" do
   it "stops at an unsigned 204 for bytes sent ahead, before the upload is sent again" do
     rp_with_home do |host, gate, db, _note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         rp_sender(db) do |sender, _path|
@@ -455,7 +457,7 @@ describe "one reply of an upload changed on its way (plan 2622, HK3)" do
 
   it "is not taken as sent when /sync/up's JSON differs from the digest home signed" do
     rp_with_home do |host, gate, db, _note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         forwarder.fault = RpFault::Body
@@ -471,7 +473,7 @@ describe "one reply of an upload changed on its way (plan 2622, HK3)" do
 
   it "is not taken as received when /receive's JSON differs from the digest home signed" do
     rp_with_home do |host, gate, db, _note|
-      forwarder = RpForwarder.new(host.base_url)
+      forwarder = RpForwarder.new(host.base_url, host.host_key.pair)
       forwarder.listen do |url|
         identity = rp_proved(url, gate)
         forwarder.fault = RpFault::Body

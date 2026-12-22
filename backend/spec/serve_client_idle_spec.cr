@@ -74,9 +74,9 @@ describe "Burl::Serve::Client idle limit" do
     # Buffered#close, Crystal 1.21) when the listener is closed while the
     # loop is parked in accept?; accepting once never parks there. The
     # example joins the fiber, then closes the socket and the listener.
-    served = Channel(TCPSocket?).new(1)
+    served = Channel(OpenSSL::SSL::Socket::Server?).new(1)
     spawn do
-      client = server.accept?
+      client = server.accept?.try { |tcp| StandIn.accept(tcp, Burl::Serve::HostKeyPair.generate) }
       begin
         if client
           # Drain the request head, then answer one byte per 100 ms: 15x the
@@ -124,9 +124,9 @@ private def gzip_stub(stall_after : Int32?, &)
   wire = zipped.to_slice
   digest = Digest::SHA256.new.update(raw).final.hexstring
   server = TCPServer.new("127.0.0.1", 0)
-  served = Channel(TCPSocket?).new(1)
+  served = Channel(OpenSSL::SSL::Socket::Server?).new(1)
   spawn do
-    client = server.accept?
+    client = server.accept?.try { |tcp| StandIn.accept(tcp, Burl::Serve::HostKeyPair.generate) }
     begin
       if client
         while (line = client.gets) && !line.strip.empty?

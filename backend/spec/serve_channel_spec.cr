@@ -75,13 +75,12 @@ describe "a computer that serves, on the channel" do
     end
   end
 
-  it "answers the same request with no channel as it does on it" do
+  it "answers a burl on the channel only" do
     sch_home do |home|
-      on = ChannelClient.get(home.port, "/roots", home.code)
-      off = HTTP::Client.get("#{home.host.base_url}/roots", headers: home.code)
-      {off.status_code, off.body}.should eq({on.status_code, on.body})
-      HTTP::Client.get("#{home.host.base_url}/roots").status_code.should eq(401)
+      ChannelClient.get(home.port, "/roots", home.code).status_code.should eq(200)
       ChannelClient.get(home.port, "/roots").status_code.should eq(401)
+      HTTP::Client.get("#{home.host.base_url}/roots", headers: home.code).status_code.should eq(426)
+      HTTP::Client.get("#{home.host.base_url}/roots").status_code.should eq(426)
     end
   end
 
@@ -136,7 +135,7 @@ describe "a computer that serves, on the channel" do
       stopped.flush
       begin
         ChannelClient.get(home.port, "/roots", home.code).status_code.should eq(200)
-        HTTP::Client.get("#{home.host.base_url}/roots", headers: home.code).status_code.should eq(200)
+        HTTP::Client.get("#{home.host.base_url}/roots", headers: home.code).status_code.should eq(426)
       ensure
         silent.close
         stopped.close
@@ -208,16 +207,15 @@ describe "a computer that serves, on the channel" do
   end
 
   # Home gives out at most `PER_PEER` nonces to one address, so it still
-  # reads the address on the channel, and reads the same one off it.
+  # reads the address on the channel.
   it "knows the asker's address" do
     sch_home do |home|
-      (Burl::Serve::Nonces::PER_PEER - 1).times { ChannelClient.get(home.port, "/nonce").status_code.should eq(200) }
-      HTTP::Client.get("#{home.host.base_url}/nonce").status_code.should eq(200)
+      Burl::Serve::Nonces::PER_PEER.times { ChannelClient.get(home.port, "/nonce").status_code.should eq(200) }
       ChannelClient.get(home.port, "/nonce").status_code.should eq(429)
     end
   end
 
-  it "takes a signed request that names it by the key of the channel, and by the older one only off it" do
+  it "takes a signed request that names it by the key of the channel, and none off it" do
     agent = IdentitySpecAgent.new
     begin
       roots = {"home", "phone"}.map do |name|
@@ -230,7 +228,7 @@ describe "a computer that serves, on the channel" do
         Burl::Identity::Link.sign_half!(home.db.db, agent.store.signer(roots[0]), roots[1].fingerprint)
         Burl::Identity::Link.sign_half!(home.db.db, agent.store.signer(roots[1]), roots[0].fingerprint)
         ask = ->(channel : Bool, named : String) do
-          nonce = HTTP::Client.get("#{home.host.base_url}/nonce").body
+          nonce = ChannelClient.get(home.port, "/nonce").body
           statement = Burl::Serve::SignedRequest.statement("GET", "/roots", Burl::Serve::SignedRequest::EMPTY_BODY, named, nonce)
           headers = Burl::Serve::SignedRequest.headers(roots[1].fingerprint, agent.store.signer(roots[1]).sign(statement), nonce)
           answer = channel ? ChannelClient.get(home.port, "/roots", headers) : HTTP::Client.get("#{home.host.base_url}/roots", headers: headers)
@@ -241,8 +239,8 @@ describe "a computer that serves, on the channel" do
         ask.call(true, key).should eq(200)
         ask.call(true, older).should eq(401)
         ask.call(true, Burl::Serve::HostKeyPair.generate.fingerprint).should eq(401)
-        ask.call(false, older).should eq(200)
-        ask.call(false, key).should eq(401)
+        ask.call(false, older).should eq(426)
+        ask.call(false, key).should eq(426)
       end
     ensure
       agent.close
@@ -254,7 +252,7 @@ describe "a computer that serves, on the channel" do
   it "takes a plain request for one, whatever its headers say" do
     sch_home do |home|
       headers = home.code.merge!({"X-Forwarded-Proto" => "https", "Forwarded" => "proto=https", "Upgrade" => "TLS/1.3"})
-      HTTP::Client.get("#{home.host.base_url}/roots", headers: headers).status_code.should eq(200)
+      HTTP::Client.get("#{home.host.base_url}/roots", headers: headers).status_code.should eq(426)
       seen = [] of Bool
       server = Burl::Serve::TimedServer.new(5.seconds, home.host.host_key.pair, ->(context : HTTP::Server::Context) do
         seen << Burl::Serve::HomeChannel.carries?(context)

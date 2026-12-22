@@ -37,7 +37,8 @@ private def head_seen_by(&)
   server = TCPServer.new("127.0.0.1", 0)
   head = Channel(String).new(1)
   spawn do
-    if socket = server.accept?
+    if tcp = server.accept?
+      socket = StandIn.accept(tcp, Burl::Serve::HostKeyPair.generate)
       lines = [] of String
       while (line = socket.gets) && !line.strip.empty?
         lines << line.strip

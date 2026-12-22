@@ -47,7 +47,7 @@ private def with_code_show_host(gate : Burl::Serve::Gate, mount : String = CODE_
 end
 
 private def code_show_roots(host : Burl::Serve::Host, code : String, mount : String = CODE_SHOW_MOUNT) : HTTP::Client::Response
-  HTTP::Client.get("#{host.base_url}#{mount}/roots", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
+  OnChannel.get("#{host.base_url}#{mount}/roots", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
 end
 
 # A six-digit code that is not `right`.
@@ -140,7 +140,7 @@ describe "a router notebook's code works only while it shows (PF1)" do
     clock = CodeShowClock.new(Time.utc(2026, 12, 13, 9, 0, 0))
     gate = Burl::Serve::Gate.new(clock: clock.proc, on_demand: true)
     with_code_show_host(gate) do |host|
-      refused = HTTP::Client.post("#{host.base_url}#{CODE_SHOW_MOUNT}/session", form: {"code" => gate.code})
+      refused = OnChannel.post("#{host.base_url}#{CODE_SHOW_MOUNT}/session", form: {"code" => gate.code})
       refused.status_code.should eq(401)
       refused.headers[Burl::Serve::Host::CODE_STATE_HEADER]?.should eq("not-showing")
       refused.body.should contain("recipes is not showing a code.")
@@ -149,7 +149,7 @@ describe "a router notebook's code works only while it shows (PF1)" do
 
       # While it shows, the code makes a sign-in, which waits for Allow (PF4).
       gate.show!
-      signed_in = HTTP::Client.post("#{host.base_url}#{CODE_SHOW_MOUNT}/session", form: {"code" => gate.code})
+      signed_in = OnChannel.post("#{host.base_url}#{CODE_SHOW_MOUNT}/session", form: {"code" => gate.code})
       signed_in.status_code.should eq(200)
       signed_in.body.should contain("Waiting for Allow")
       signed_in.cookies[Burl::Serve::Host.session_cookie_name(CODE_SHOW_MOUNT)]?.should_not be_nil
@@ -252,7 +252,7 @@ describe "the router's control socket and a notebook's code (PF1)" do
       code = JSON.parse(rig.control.call("show-code", {"name" => "a"}).to_json)["code"].as_s
       rig.control.call("hide-code", {"name" => "a"})
       3.times { code_show_state(rig, "a")["showing"].as_bool.should be_false }
-      refused = HTTP::Client.get("#{rig.url("a")}/roots", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
+      refused = OnChannel.get("#{rig.url("a")}/roots", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
       refused.headers[Burl::Serve::Host::CODE_STATE_HEADER]?.should eq("not-showing")
     end
   end
@@ -260,7 +260,7 @@ describe "the router's control socket and a notebook's code (PF1)" do
   it "admits a linked machine's signature and a sign-in made while a code showed, once none shows" do
     with_pair_rig do |rig|
       rig.cli("accept", rig.ask("a").id)[0].should eq(0)
-      signed_in = HTTP::Client.post("#{rig.url("a")}/session", form: {"code" => rig.code("a")})
+      signed_in = OnChannel.post("#{rig.url("a")}/session", form: {"code" => rig.code("a")})
       cookie = signed_in.cookies[Burl::Serve::Host.session_cookie_name("/n/a")].value
       # Allowed at the router (PF4), so the sign-in reads.
       waiting = JSON.parse(rig.control.call("sign-in-requests").to_json).as_a
@@ -270,9 +270,9 @@ describe "the router's control socket and a notebook's code (PF1)" do
 
       rig.signed_roots("a").should eq({200, nil})
       with_cookie = HTTP::Headers{"Cookie" => "#{Burl::Serve::Host.session_cookie_name("/n/a")}=#{cookie}"}
-      HTTP::Client.get("#{rig.url("a")}/roots", headers: with_cookie).status_code.should eq(200)
+      OnChannel.get("#{rig.url("a")}/roots", headers: with_cookie).status_code.should eq(200)
       # The control: with neither, the same read is refused.
-      HTTP::Client.get("#{rig.url("a")}/roots").status_code.should eq(401)
+      OnChannel.get("#{rig.url("a")}/roots").status_code.should eq(401)
     end
   end
 
@@ -290,7 +290,7 @@ describe "the router's control socket and a notebook's code (PF1)" do
     with_pair_rig do |rig|
       code = rig.code("a")
       rig.control.call("hide-code", {"name" => "a"})
-      refused = HTTP::Client.get("#{rig.url("a")}/pair", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
+      refused = OnChannel.get("#{rig.url("a")}/pair", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
       refused.status_code.should eq(401)
       refused.headers[Burl::Serve::Host::CODE_STATE_HEADER]?.should eq("not-showing")
     end

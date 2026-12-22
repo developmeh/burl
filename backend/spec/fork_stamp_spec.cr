@@ -315,7 +315,7 @@ describe "retire= on a fork that is refused" do
                 Fiber.yield
                 begin
                   ask = -> do
-                    HTTP::Client.post("#{host.base_url}#{route}?note=#{sid}&retire=#{held.copy_id}&root=#{held.root}",
+                    OnChannel.post("#{host.base_url}#{route}?note=#{sid}&retire=#{held.copy_id}&root=#{held.root}",
                       headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
                   end
                   refused = ask.call
@@ -358,7 +358,7 @@ describe "POST /fork with a child process" do
       end
       query = URI::Params.build { |p| p.add "note", sid }
       started = Time.instant
-      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?#{query}",
+      response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?#{query}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       elapsed = Time.instant - started
       running = false
@@ -384,7 +384,7 @@ describe "POST /fork with a child process" do
           Fiber.yield
           begin
             query = URI::Params.build { |p| p.add "note", sid }
-            response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?#{query}",
+            response = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?#{query}",
               headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
             response.status_code.should eq(200)
             count(home, "published_copies").should eq(1)

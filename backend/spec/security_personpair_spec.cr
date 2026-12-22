@@ -76,7 +76,7 @@ private def secpp_serve(home : SecPPKey, showing : Bool = true, same_secret : Bo
 end
 
 private def secpp_get(host : Burl::Serve::Host, route : String, headers : HTTP::Headers) : HTTP::Client::Response
-  HTTP::Client.get("#{host.base_url}#{route}", headers: headers)
+  OnChannel.get("#{host.base_url}#{route}", headers: headers)
 end
 
 private def secpp_code(gate : Burl::Serve::Gate) : HTTP::Headers
@@ -90,7 +90,7 @@ end
 
 # POST /session with `code`, as the sign-in form sends it.
 private def secpp_sign_in(host : Burl::Serve::Host, code : String) : HTTP::Client::Response
-  HTTP::Client.post("#{host.base_url}/session",
+  OnChannel.post("#{host.base_url}/session",
     headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{code}")
 end
 
@@ -107,7 +107,7 @@ private def secpp_machine_pair(host : Burl::Serve::Host, headers : HTTP::Headers
           half: Base64.strict_encode(Bytes.new(64))}.to_json
   headers = headers.dup
   headers["Content-Type"] = "application/json"
-  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
+  OnChannel.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
 end
 
 describe "Adding a person by code: the code Show a code shows (REVIEW 2558 item 6)" do
@@ -272,7 +272,7 @@ end
 private def secpp_post_request(host : Burl::Serve::Host, body : String) : HTTP::Client::Response
   headers = secpp_shown(host)
   headers["Content-Type"] = "application/json"
-  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
+  OnChannel.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
 end
 
 # The proof the real client sent `home`'s machine in one notebook, as a
@@ -289,9 +289,9 @@ end
 
 # A server that takes a person request in a home's place: it keeps the
 # body it was sent and answers as a home that held it.
-private def secpp_keeps(&)
+private def secpp_keeps(pair : Burl::Serve::HostKeyPair, &)
   kept = [] of String
-  server = HTTP::Server.new do |context|
+  server = StandIn.on_channel(pair) do |context|
     kept << (context.request.body.try(&.gets_to_end) || "")
     context.response.status_code = 202
     context.response.content_type = "application/json"
@@ -312,7 +312,7 @@ end
 private def secpp_unsent_request(host : Burl::Serve::Host, asker : SecPPKey) : String
   body = ""
   home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
-  secpp_keeps do |url, kept|
+  secpp_keeps(host.host_key.pair) do |url, kept|
     Burl::Serve::Client.person_request(url, host.person_code.not_nil!, asker, home)
     body = kept.first
   end
@@ -384,7 +384,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
       token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
       headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token, Burl::Serve::Host::CODE_HEADER => "not a code",
                               "Content-Type" => "application/json"}
-      answer = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
+      answer = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
       answer.status_code.should eq(401)
       host.person_requests.should be_empty
       host.pair_requests.should be_empty
@@ -402,7 +402,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
       headers = secpp_shown(host)
       headers[Burl::Serve::Host::PAIR_ASK_HEADER] = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
       headers["Content-Type"] = "application/json"
-      answer = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
+      answer = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
       answer.status_code.should eq(401)
       host.person_requests.should be_empty
       host.pair_requests.should be_empty
@@ -475,7 +475,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
   # statement, so that is the one it is sent, with no number in the body.
   it "control: signs the older statement for a home that gives no number" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
-    secpp_keeps do |url, kept|
+    secpp_keeps(Burl::Serve::HostKeyPair.generate) do |url, kept|
       Burl::Serve::Client.person_request(url, "000000", dana, lenovo.root)
       dana.signed.should eq([Burl::Serve::Host.person_legacy_statement(dana.fingerprint, lenovo.fingerprint)])
       JSON.parse(kept.first).as_h.has_key?("nonce").should be_false

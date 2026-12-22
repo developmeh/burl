@@ -28,11 +28,11 @@ end
 # The status of a signed GET /roots by `phone` at `host`.
 private def link_scope_status(host : Burl::Serve::Host, agent : IdentitySpecAgent,
                               phone : Burl::Identity::Root) : Int32
-  nonce = HTTP::Client.get("#{host.base_url}/nonce").body.strip
+  nonce = OnChannel.get("#{host.base_url}/nonce").body.strip
   statement = Burl::Serve::SignedRequest.statement("GET", "/roots", Burl::Serve::SignedRequest::EMPTY_BODY,
-    host.host_key.fingerprint, nonce)
+    host.host_key.pair.fingerprint, nonce)
   headers = Burl::Serve::SignedRequest.headers(phone.fingerprint, agent.store.signer(phone).sign(statement), nonce)
-  HTTP::Client.get("#{host.base_url}/roots", headers: headers).status_code
+  OnChannel.get("#{host.base_url}/roots", headers: headers).status_code
 end
 
 describe "a link home signed in one notebook" do
@@ -188,7 +188,7 @@ describe "what a link is, once it names a notebook (ADR-0059)" do
         Fiber.yield
         begin
           code = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code, "Content-Type" => "application/json"}
-          named = JSON.parse(HTTP::Client.get("#{host.base_url}/pair", headers: code).body)
+          named = JSON.parse(OnChannel.get("#{host.base_url}/pair", headers: code).body)
           named["notebook"].as_s.should eq(Burl::Identity::Link.notebook_of(db.db))
 
           body = ->(statement : Bytes) do
@@ -196,12 +196,12 @@ describe "what a link is, once it names a notebook (ADR-0059)" do
             {root: {fingerprint: phone.fingerprint, public_key: Base64.strict_encode(phone.public_key), name: phone.name},
              half: Base64.strict_encode(half)}.to_json
           end
-          v1 = HTTP::Client.post("#{host.base_url}/pair", headers: code,
+          v1 = OnChannel.post("#{host.base_url}/pair", headers: code,
             body: body.call(Burl::Identity::Link.legacy_statement(phone.fingerprint, home.fingerprint)))
           v1.status_code.should eq(400)
           v1.body.should contain("pair again")
           notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
-          v2 = HTTP::Client.post("#{host.base_url}/pair", headers: code,
+          v2 = OnChannel.post("#{host.base_url}/pair", headers: code,
             body: body.call(Burl::Identity::Link.statement(notebook, phone.fingerprint, home.fingerprint)))
           v2.status_code.should eq(202)
         ensure

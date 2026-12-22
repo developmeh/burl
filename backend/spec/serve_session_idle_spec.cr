@@ -107,7 +107,7 @@ describe "a sign-in ends after 8 idle hours, and each visit pushes it out (ROUTE
     clock = SessionClock.new(Time.utc(2026, 12, 5, 9, 0, 0))
     gate = Burl::Serve::Gate.new(clock: clock.proc)
     with_session_host(gate) do |host|
-      exchange = HTTP::Client.post("#{host.base_url}#{SESSION_MOUNT}/session", form: {"code" => gate.code})
+      exchange = OnChannel.post("#{host.base_url}#{SESSION_MOUNT}/session", form: {"code" => gate.code})
       exchange.status_code.should eq(303)
       session_max_age(exchange).should eq(8 * 3600)
       token = exchange.cookies[Burl::Serve::Host.session_cookie_name(SESSION_MOUNT)].value
@@ -115,24 +115,24 @@ describe "a sign-in ends after 8 idle hours, and each visit pushes it out (ROUTE
       # A visit at 7 h 59 min: still signed in, and the cookie is sent
       # again with its Max-Age started over.
       clock.advance(7.hours + 59.minutes)
-      home = HTTP::Client.get("#{host.base_url}#{SESSION_MOUNT}/", headers: session_cookie_header(token))
+      home = OnChannel.get("#{host.base_url}#{SESSION_MOUNT}/", headers: session_cookie_header(token))
       home.status_code.should eq(200)
       home.body.should_not contain("Enter the code")
       session_max_age(home).should eq(8 * 3600)
 
       # Any admitted route refreshes it, not only the home page.
-      snapshot = HTTP::Client.get("#{host.base_url}#{SESSION_MOUNT}/burl", headers: session_cookie_header(token))
+      snapshot = OnChannel.get("#{host.base_url}#{SESSION_MOUNT}/burl", headers: session_cookie_header(token))
       snapshot.status_code.should eq(200)
       session_max_age(snapshot).should eq(8 * 3600)
 
       # 8 h 1 min after that visit: the next page asks for the code, and
       # sends no cookie.
       clock.advance(8.hours + 1.minute)
-      expired = HTTP::Client.get("#{host.base_url}#{SESSION_MOUNT}/", headers: session_cookie_header(token))
+      expired = OnChannel.get("#{host.base_url}#{SESSION_MOUNT}/", headers: session_cookie_header(token))
       expired.status_code.should eq(200)
       expired.body.should contain("Enter the code")
       expired.headers["Set-Cookie"]?.should be_nil
-      HTTP::Client.get("#{host.base_url}#{SESSION_MOUNT}/burl", headers: session_cookie_header(token)).status_code.should eq(401)
+      OnChannel.get("#{host.base_url}#{SESSION_MOUNT}/burl", headers: session_cookie_header(token)).status_code.should eq(401)
     end
   end
 end

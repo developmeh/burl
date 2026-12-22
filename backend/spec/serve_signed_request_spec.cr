@@ -181,7 +181,7 @@ private class SignedHome
   end
 
   def nonce : String
-    response = HTTP::Client.get("#{host.base_url}#{@mount}/nonce")
+    response = OnChannel.get("#{host.base_url}#{@mount}/nonce")
     response.status_code.should eq(200)
     response.body
   end
@@ -191,7 +191,7 @@ private class SignedHome
   # spec says otherwise). A POST also carries the head signature, over
   # the body's length, made by `head_by` (`as` unless a spec forges it).
   def signed(as signer : Burl::Identity::Root, method : String, path : String, nonce : String,
-             body : Bytes | String = "", host_fp : String = host.host_key.fingerprint,
+             body : Bytes | String = "", host_fp : String = host.host_key.pair.fingerprint,
              head_by : Burl::Identity::Root? = nil) : HTTP::Headers
     hash = body.empty? ? Burl::Serve::SignedRequest::EMPTY_BODY : Burl::Serve::SignedRequest.body_sha256(body)
     statement = Burl::Serve::SignedRequest.statement(method, path, hash, host_fp, nonce)
@@ -205,7 +205,7 @@ private class SignedHome
   end
 
   def get(path : String, headers : HTTP::Headers) : HTTP::Client::Response
-    HTTP::Client.get("#{host.base_url}#{path}", headers: headers)
+    OnChannel.get("#{host.base_url}#{path}", headers: headers)
   end
 
   def notes : Int64
@@ -347,14 +347,14 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       before = s.notes
       s.stopped << s.phone.fingerprint
       headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: upload)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(403)
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("stopped")
       s.notes.should eq(before)
 
       # Control: a stranger's push is refused as not linked, not as stopped.
       headers = s.signed(s.stranger, "POST", "/receive", s.nonce, body: upload)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(401)
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("unlinked")
     end
@@ -380,14 +380,14 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       tampered[tampered.size // 2] ^= 0xff_u8
       nonce = s.nonce
       headers = s.signed(s.phone, "POST", "/receive", nonce, body: tampered)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(401)
       response.body.should contain("not the file this machine signed")
       s.notes.should eq(before)
 
       nonce = s.nonce
       headers = s.signed(s.phone, "POST", "/receive", nonce, body: upload)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(200)
       s.notes.should eq(before + 1)
     end
@@ -398,7 +398,7 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       upload = sreq_upload(s.db)
       before = s.notes
       headers = s.signed(s.stranger, "POST", "/receive", s.nonce, body: upload)
-      HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload).status_code.should eq(401)
+      OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload).status_code.should eq(401)
 
       io = IO::Memory.new
       builder = HTTP::FormData::Builder.new(io)
@@ -406,7 +406,7 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       builder.finish
       headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: upload)
       headers["Content-Type"] = builder.content_type
-      HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: io.to_s).status_code.should eq(400)
+      OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: io.to_s).status_code.should eq(400)
       s.notes.should eq(before)
     end
   end
@@ -424,10 +424,10 @@ describe "POST /sync/tree from a paired machine" do
   it "answers a linked key with no code and refuses a stranger" do
     with_signed_home do |s|
       held = s.db.merkle.roots.map(&.hash).uniq
-      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
       got = Burl::Serve::Client.sync_tree(s.host.base_url, credential, [] of String, held).not_nil!
       got.tree.live.should eq(s.db.merkle.root_hash)
-      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.pair.fingerprint)
       expect_raises(Burl::Serve::Client::Refused) do
         Burl::Serve::Client.sync_tree(s.host.base_url, stranger, [] of String, held)
       end
@@ -446,10 +446,10 @@ describe "POST /sync/tree from a paired machine" do
       other.bytesize.should eq(body.bytesize)
       other.should_not eq(body)
       headers = s.signed(s.phone, "POST", "/sync/tree", s.nonce, body: body)
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: headers, body: other).status_code.should eq(401)
+      OnChannel.post("#{s.host.base_url}/sync/tree", headers: headers, body: other).status_code.should eq(401)
       # The control: the body it signed.
       headers = s.signed(s.phone, "POST", "/sync/tree", s.nonce, body: body)
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: headers, body: body).status_code.should eq(200)
+      OnChannel.post("#{s.host.base_url}/sync/tree", headers: headers, body: body).status_code.should eq(200)
     end
   end
 
@@ -459,15 +459,15 @@ describe "POST /sync/tree from a paired machine" do
     with_signed_home do |s|
       body = sreq_tree_body(s)
       headers = s.signed(s.phone, "POST", "/sync/tree", s.nonce, body: body)
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: headers, body: body).status_code.should eq(200)
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: headers, body: body).status_code.should eq(401)
+      OnChannel.post("#{s.host.base_url}/sync/tree", headers: headers, body: body).status_code.should eq(200)
+      OnChannel.post("#{s.host.base_url}/sync/tree", headers: headers, body: body).status_code.should eq(401)
     end
   end
 
   # Predicted: a caller with no credential at all gets the code-entry 401.
   it "refuses a caller with no credential" do
     with_signed_home do |s|
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", body: sreq_tree_body(s)).status_code.should eq(401)
+      OnChannel.post("#{s.host.base_url}/sync/tree", body: sreq_tree_body(s)).status_code.should eq(401)
     end
   end
 
@@ -509,7 +509,7 @@ describe "POST /sync/tree from a paired machine" do
 
       body = sreq_tree_body(s)
       chunked = s.signed(s.phone, "POST", "/sync/tree", s.nonce, body: body)
-      response = HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: chunked, body: IO::Memory.new(body))
+      response = OnChannel.post("#{s.host.base_url}/sync/tree", headers: chunked, body: IO::Memory.new(body))
       response.status_code.should eq(411)
     end
   end
@@ -522,14 +522,14 @@ describe "POST /sync/tree from a paired machine" do
     with_signed_home do |s|
       over = IO::Memory.new("x" * (Burl::Serve::Host::SYNC_TREE_MAX_BODY + 1))
       coded = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code}
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: coded, body: over).status_code.should eq(413)
+      OnChannel.post("#{s.host.base_url}/sync/tree", headers: coded, body: over).status_code.should eq(413)
       session = HTTP::Headers{"Cookie" => sreq_session(s)}
       over.rewind
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: session, body: over).status_code.should eq(413)
+      OnChannel.post("#{s.host.base_url}/sync/tree", headers: session, body: over).status_code.should eq(413)
       # The next code, since the sign-in used this one up.
       coded[Burl::Serve::Host::CODE_HEADER] = s.gate.code(Time.utc + Burl::Totp::STEP_SECONDS.seconds)
       under = IO::Memory.new(sreq_tree_body(s))
-      HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: coded, body: under).status_code.should eq(200)
+      OnChannel.post("#{s.host.base_url}/sync/tree", headers: coded, body: under).status_code.should eq(200)
     end
   end
 
@@ -573,9 +573,9 @@ end
 
 # A POST of `path` with `headers` and a declared Content-Length of
 # `declared`, its head sent and none of its body, left open.
-private def sreq_raw_open(s : SignedHome, path : String, headers : HTTP::Headers, declared : Int) : TCPSocket
+private def sreq_raw_open(s : SignedHome, path : String, headers : HTTP::Headers, declared : Int) : OpenSSL::SSL::Socket::Client
   uri = URI.parse(s.host.base_url)
-  socket = TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!)
+  socket = OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!)
   socket << "POST #{path} HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\nContent-Length: #{declared}\r\n"
   headers.each { |name, values| values.each { |value| socket << name << ": " << value << "\r\n" } }
   socket << "\r\n"
@@ -588,7 +588,7 @@ end
 # the host is still waiting for the body after two seconds.
 private def sreq_raw_status(s : SignedHome, path : String, headers : HTTP::Headers, declared : Int) : String
   uri = URI.parse(s.host.base_url)
-  socket = TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!)
+  socket = OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!)
   socket.read_timeout = 2.seconds
   begin
     socket << "POST #{path} HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\nContent-Length: #{declared}\r\n"
@@ -606,7 +606,7 @@ end
 
 # A browser session's cookie, bought with today's code at POST /session.
 private def sreq_session(s : SignedHome) : String
-  posted = HTTP::Client.post("#{s.host.base_url}/session",
+  posted = OnChannel.post("#{s.host.base_url}/session",
     headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{s.gate.code}")
   posted.status_code.should eq(303)
   posted.headers["Set-Cookie"].split(';').first
@@ -621,7 +621,7 @@ describe "The holder of a sync or a fork, behind a session (break pass F2)" do
     with_signed_home(forks: true) do |s|
       stable_id = s.db.db.scalar("SELECT stable_id FROM notes LIMIT 1").as(String)
       headers = HTTP::Headers{"Cookie" => sreq_session(s), Burl::Serve::SignedRequest::SIGNER_HEADER => s.phone.fingerprint}
-      HTTP::Client.post("#{s.host.base_url}/sync?note=#{stable_id}", headers: headers).status_code.should eq(200)
+      OnChannel.post("#{s.host.base_url}/sync?note=#{stable_id}", headers: headers).status_code.should eq(200)
       peers = s.db.db.query_all("SELECT DISTINCT peer FROM sync_peers", as: String)
       peers.should eq([Burl::Fork::CODE_HOLDER])
     end
@@ -634,14 +634,14 @@ describe "The holder of a sync or a fork, behind a session (break pass F2)" do
     with_signed_home(forks: true) do |s|
       stable_id = s.db.db.scalar("SELECT stable_id FROM notes LIMIT 1").as(String)
       route = "/sync?note=#{stable_id}"
-      synced = HTTP::Client.post("#{s.host.base_url}#{route}", headers: s.signed(s.phone, "POST", route, s.nonce))
+      synced = OnChannel.post("#{s.host.base_url}#{route}", headers: s.signed(s.phone, "POST", route, s.nonce))
       synced.status_code.should eq(200)
       copy_id = synced.headers[Burl::Serve::Host::COPY_HEADER]
       ack = "/sync/ack?note=#{stable_id}&copy=#{copy_id}"
       headers = HTTP::Headers{"Cookie" => sreq_session(s), Burl::Serve::SignedRequest::SIGNER_HEADER => s.phone.fingerprint}
-      HTTP::Client.post("#{s.host.base_url}#{ack}", headers: headers).status_code.should eq(404)
+      OnChannel.post("#{s.host.base_url}#{ack}", headers: headers).status_code.should eq(404)
       # The control: the phone's own signed ack confirms it.
-      HTTP::Client.post("#{s.host.base_url}#{ack}", headers: s.signed(s.phone, "POST", ack, s.nonce)).status_code.should eq(204)
+      OnChannel.post("#{s.host.base_url}#{ack}", headers: s.signed(s.phone, "POST", ack, s.nonce)).status_code.should eq(204)
     end
   end
 
@@ -650,7 +650,7 @@ describe "The holder of a sync or a fork, behind a session (break pass F2)" do
     with_signed_home(forks: true) do |s|
       stable_id = s.db.db.scalar("SELECT stable_id FROM notes LIMIT 1").as(String)
       headers = HTTP::Headers{"Cookie" => sreq_session(s), Burl::Serve::SignedRequest::SIGNER_HEADER => s.phone.fingerprint}
-      forked = HTTP::Client.post("#{s.host.base_url}/fork?note=#{stable_id}", headers: headers)
+      forked = OnChannel.post("#{s.host.base_url}/fork?note=#{stable_id}", headers: headers)
       forked.status_code.should eq(200)
       copy_id = forked.headers[Burl::Serve::Host::COPY_HEADER]
       s.db.db.scalar("SELECT holder FROM published_copies WHERE copy_id = ?", copy_id).as(String).should eq(Burl::Fork::CODE_HOLDER)
@@ -661,7 +661,7 @@ end
 describe "Serve::Client with a Signed credential (ID1-PAIR)" do
   it "reads /roots and pushes a file with no code, signing each request" do
     with_signed_home do |s|
-      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
       Burl::Serve::Client.roots(s.host.base_url, credential).live.should_not be_empty
 
       before = s.notes
@@ -683,7 +683,7 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
       device = Burl::Identity::Root.new(Burl::Identity.fingerprint(raw), raw, "Galaxy S24", "")
       signer = Burl::Identity::DeviceSigner.new(device, ->(data : Bytes) { key.sign(data) })
       Burl::WriteTransaction.open(s.db.db) { |conn| Burl::Identity.record_root!(conn, device) }
-      credential = Burl::Serve::Client::Signed.new(signer, s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(signer, s.host.host_key.pair.fingerprint)
 
       # Control: not linked yet, so home refuses it.
       expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, credential) }
@@ -709,7 +709,7 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
 
   it "raises Stopped only for the stopped refusal; a stranger's is a plain Refused" do
     with_signed_home do |s|
-      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.pair.fingerprint)
       ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
       ex.should_not be_a(Burl::Serve::Client::Stopped)
     end
@@ -721,7 +721,7 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
   it "answers a stopped key that is not linked here with the 401, not the stopped refusal" do
     with_signed_home do |s|
       s.stopped << s.stranger.fingerprint
-      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.pair.fingerprint)
       ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
       ex.should_not be_a(Burl::Serve::Client::Stopped)
       ex.status.should eq(401)
@@ -729,7 +729,7 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
 
       # Control: the linked phone, stopped, is told so.
       s.stopped << s.phone.fingerprint
-      phone = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      phone = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
       ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, phone) }
       ex.should be_a(Burl::Serve::Client::Stopped)
       ex.status.should eq(403)
@@ -740,7 +740,7 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
     with_signed_home do |s|
       wrong_host = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), "SHA256:another-home")
       expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, wrong_host) }
-      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.pair.fingerprint)
       expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
     end
   end
@@ -795,11 +795,11 @@ end
 private def pair_post(s : SignedHome, body : String, code : String? = nil) : HTTP::Client::Response
   headers = HTTP::Headers{"Content-Type" => "application/json"}
   headers[Burl::Serve::Host::CODE_HEADER] = code || s.gate.code
-  HTTP::Client.post("#{s.host.base_url}/pair", headers: headers, body: body)
+  OnChannel.post("#{s.host.base_url}/pair", headers: headers, body: body)
 end
 
 private def pair_poll(s : SignedHome, id : String, secret : String) : JSON::Any
-  response = HTTP::Client.get("#{s.host.base_url}/pair/#{id}", headers: HTTP::Headers{"X-Burl-Pair-Poll" => secret})
+  response = OnChannel.get("#{s.host.base_url}/pair/#{id}", headers: HTTP::Headers{"X-Burl-Pair-Poll" => secret})
   response.status_code.should eq(200)
   JSON.parse(response.body)
 end
@@ -812,12 +812,12 @@ end
 describe "Serve::Host's pair requests (ID1-PAIR)" do
   it "gives home's root for today's code, and nothing without it" do
     with_signed_home do |s|
-      response = HTTP::Client.get("#{s.host.base_url}/pair", headers: HTTP::Headers{"X-Burl-Code" => s.gate.code})
+      response = OnChannel.get("#{s.host.base_url}/pair", headers: HTTP::Headers{"X-Burl-Code" => s.gate.code})
       response.status_code.should eq(200)
       JSON.parse(response.body)["fingerprint"].as_s.should eq(s.home.fingerprint)
-      HTTP::Client.get("#{s.host.base_url}/pair").status_code.should eq(401)
+      OnChannel.get("#{s.host.base_url}/pair").status_code.should eq(401)
       # A linked machine's signature is not a code here.
-      HTTP::Client.get("#{s.host.base_url}/pair", headers: s.signed(s.phone, "GET", "/pair", s.nonce)).status_code.should eq(401)
+      OnChannel.get("#{s.host.base_url}/pair", headers: s.signed(s.phone, "GET", "/pair", s.nonce)).status_code.should eq(401)
     end
   end
 
@@ -869,7 +869,7 @@ describe "Serve::Host's pair requests (ID1-PAIR)" do
       s.host.pair_requests.should be_empty
 
       answer = JSON.parse(pair_post(s, pair_body(s, s.stranger, s.home.fingerprint)).body)
-      HTTP::Client.get("#{s.host.base_url}/pair/#{answer["id"].as_s}",
+      OnChannel.get("#{s.host.base_url}/pair/#{answer["id"].as_s}",
         headers: HTTP::Headers{"X-Burl-Pair-Poll" => "0" * 64}).status_code.should eq(404)
     end
   end
@@ -919,7 +919,7 @@ describe "Serve::Client pairing (ID1-PAIR)" do
       end
 
       s.host.signed_seen(asker.fingerprint).should be_nil
-      credential = Burl::Serve::Client::Signed.new(signer, s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(signer, s.host.host_key.pair.fingerprint)
       Burl::Serve::Client.roots(s.host.base_url, credential).live.should_not be_empty
       s.host.signed_seen(asker.fingerprint).should_not be_nil
     end
@@ -946,7 +946,7 @@ describe "Pairing's two refusals no other example reaches (ID1-PAIR)" do
       # a real home now refuses to make (`accept_pair!` checks), so a stub
       # stands in for a hostile one.
       forged = s.agent.store.signer(s.phone).sign(Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(s.db.db).not_nil!, s.phone.fingerprint, s.stranger.fingerprint))
-      stub = HTTP::Server.new do |context|
+      stub = StandIn.on_channel(s.host.host_key.pair) do |context|
         context.response.content_type = "application/json"
         context.response.print({status: "accepted", half: Base64.strict_encode(forged)}.to_json)
       end
@@ -965,14 +965,14 @@ describe "Pairing's two refusals no other example reaches (ID1-PAIR)" do
 
   it "takes no session cookie for today's code on /pair" do
     with_signed_home do |s|
-      exchange = HTTP::Client.post("#{s.host.base_url}/session", form: {"code" => s.gate.code})
+      exchange = OnChannel.post("#{s.host.base_url}/session", form: {"code" => s.gate.code})
       token = exchange.cookies[Burl::Serve::Host::SESSION_COOKIE].value
       cookie = HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
       # Control: the cookie admits an ordinary route.
-      HTTP::Client.get("#{s.host.base_url}/roots", headers: cookie).status_code.should eq(200)
-      HTTP::Client.get("#{s.host.base_url}/pair", headers: cookie).status_code.should eq(401)
+      OnChannel.get("#{s.host.base_url}/roots", headers: cookie).status_code.should eq(200)
+      OnChannel.get("#{s.host.base_url}/pair", headers: cookie).status_code.should eq(401)
       cookie["Content-Type"] = "application/json"
-      HTTP::Client.post("#{s.host.base_url}/pair", headers: cookie,
+      OnChannel.post("#{s.host.base_url}/pair", headers: cookie,
         body: pair_body(s, s.stranger, s.home.fingerprint)).status_code.should eq(401)
     end
   end
@@ -992,8 +992,8 @@ end
 
 # A POST /receive written by hand: `headers` and the declared length, then
 # only `first` of the body; the socket, for the spec to finish or not.
-private def sreq_raw_push(s : SignedHome, headers : HTTP::Headers, length : Int32, first : Bytes) : TCPSocket
-  socket = TCPSocket.new("127.0.0.1", s.host.address.not_nil!.port)
+private def sreq_raw_push(s : SignedHome, headers : HTTP::Headers, length : Int32, first : Bytes) : OpenSSL::SSL::Socket::Client
+  socket = OnChannel.socket("127.0.0.1", s.host.address.not_nil!.port)
   socket << "POST /receive HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/octet-stream\r\n"
   socket << "Content-Length: #{length}\r\n"
   headers.each { |name, values| values.each { |value| socket << name << ": " << value << "\r\n" } }
@@ -1049,7 +1049,7 @@ describe "Signed pushes before and during the spool (ID1-PAIR, burl-support2's M
     with_signed_home do |s|
       headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: "x")
       headers["Transfer-Encoding"] = "chunked"
-      HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: IO::Memory.new("x")).status_code.should eq(411)
+      OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: IO::Memory.new("x")).status_code.should eq(411)
     end
   end
 end
@@ -1113,7 +1113,7 @@ describe "What a signed request covers beyond its path (ID1-PAIR)" do
   it "refuses a signed request outside a push that carries a body, which its signature does not cover" do
     with_signed_home do |s|
       headers = s.signed(s.phone, "GET", "/roots", s.nonce)
-      HTTP::Client.get("#{s.host.base_url}/roots", headers: headers, body: "unsigned").status_code.should eq(401)
+      OnChannel.get("#{s.host.base_url}/roots", headers: headers, body: "unsigned").status_code.should eq(401)
     end
   end
 end
@@ -1147,12 +1147,12 @@ describe "Serve::Host's nonce budget per machine (burl-support2 on 70419ddd)" do
     with_signed_home(dual_stack: true) do |s|
       dual = "http://127.0.0.1:#{s.dual_port}/nonce"
       # Control: the dual-stack socket really does answer.
-      HTTP::Client.get(dual).status_code.should eq(200)
+      OnChannel.get(dual).status_code.should eq(200)
       (Burl::Serve::Nonces::PER_PEER - 1).times { s.nonce }
       # The machine has spent its budget through the IPv4 socket.
-      HTTP::Client.get("#{s.host.base_url}/nonce").status_code.should eq(429)
+      OnChannel.get("#{s.host.base_url}/nonce").status_code.should eq(429)
       # And the same machine through the dual-stack socket gets none either.
-      HTTP::Client.get(dual).status_code.should eq(429)
+      OnChannel.get(dual).status_code.should eq(429)
     end
   end
 end
@@ -1164,17 +1164,17 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
   it "answers its routes under the mount and nowhere else" do
     with_signed_home(mount: "/n/recipes") do |s|
       code = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code}
-      HTTP::Client.get("#{s.host.base_url}/n/recipes/roots", headers: code).status_code.should eq(200)
-      HTTP::Client.get("#{s.host.base_url}/roots", headers: code).status_code.should eq(404)
-      HTTP::Client.get("#{s.host.base_url}/n/other/roots", headers: code).status_code.should eq(404)
-      HTTP::Client.get("#{s.host.base_url}/n/recipesx/roots", headers: code).status_code.should eq(404)
+      OnChannel.get("#{s.host.base_url}/n/recipes/roots", headers: code).status_code.should eq(200)
+      OnChannel.get("#{s.host.base_url}/roots", headers: code).status_code.should eq(404)
+      OnChannel.get("#{s.host.base_url}/n/other/roots", headers: code).status_code.should eq(404)
+      OnChannel.get("#{s.host.base_url}/n/recipesx/roots", headers: code).status_code.should eq(404)
       # The mount alone is the host's `/`: the sign-in page, which asks for no code.
-      HTTP::Client.get("#{s.host.base_url}/n/recipes").status_code.should eq(200)
+      OnChannel.get("#{s.host.base_url}/n/recipes").status_code.should eq(200)
       # The control: a host with no mount answers `/roots` as it always did.
     end
     with_signed_home do |s|
       code = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code}
-      HTTP::Client.get("#{s.host.base_url}/roots", headers: code).status_code.should eq(200)
+      OnChannel.get("#{s.host.base_url}/roots", headers: code).status_code.should eq(200)
     end
   end
 
@@ -1197,7 +1197,7 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
 
   it "has a client keep the path of its base URL, and sign it" do
     with_signed_home(mount: "/n/recipes") do |s|
-      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
       base = "#{s.host.base_url}/n/recipes/"
       Burl::Serve::Client.roots(base, credential).live.should_not be_empty
 
@@ -1215,17 +1215,17 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
 
   it "carries its mount on the sign-in page, the cookie and the redirect" do
     with_signed_home(mount: "/n/recipes") do |s|
-      login = HTTP::Client.get("#{s.host.base_url}/n/recipes/")
+      login = OnChannel.get("#{s.host.base_url}/n/recipes/")
       login.body.should contain(%(action="/n/recipes/session"))
 
-      posted = HTTP::Client.post("#{s.host.base_url}/n/recipes/session",
+      posted = OnChannel.post("#{s.host.base_url}/n/recipes/session",
         headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{s.gate.code}")
       posted.status_code.should eq(303)
       posted.headers["Location"].should eq("/n/recipes/")
       posted.headers["Set-Cookie"].downcase.should contain("path=/n/recipes")
 
       cookie = posted.headers["Set-Cookie"].split(';').first
-      home = HTTP::Client.get("#{s.host.base_url}/n/recipes/", headers: HTTP::Headers{"Cookie" => cookie})
+      home = OnChannel.get("#{s.host.base_url}/n/recipes/", headers: HTTP::Headers{"Cookie" => cookie})
       home.body.should contain(%(href="/n/recipes/burl"))
       home.body.should contain(%(action="/n/recipes/receive"))
       home.body.should_not contain("import-link")
@@ -1237,16 +1237,16 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
   it "admits a valid session cookie whichever side of a stale one of the same name it sits" do
     with_signed_home do |s|
       name = Burl::Serve::Host::SESSION_COOKIE
-      posted = HTTP::Client.post("#{s.host.base_url}/session", form: {"code" => s.gate.code})
+      posted = OnChannel.post("#{s.host.base_url}/session", form: {"code" => s.gate.code})
       token = posted.cookies[name].value
 
       {"#{name}=#{token}", "#{name}=#{token}; #{name}=stale", "#{name}=stale; #{name}=#{token}"}.each do |header|
-        HTTP::Client.get("#{s.host.base_url}/roots", headers: HTTP::Headers{"Cookie" => header})
+        OnChannel.get("#{s.host.base_url}/roots", headers: HTTP::Headers{"Cookie" => header})
           .status_code.should eq(200), "Cookie: #{header}"
       end
 
       # The absence control: two stale values admit nothing.
-      HTTP::Client.get("#{s.host.base_url}/roots", headers: HTTP::Headers{"Cookie" => "#{name}=stale; #{name}=also-stale"})
+      OnChannel.get("#{s.host.base_url}/roots", headers: HTTP::Headers{"Cookie" => "#{name}=stale; #{name}=also-stale"})
         .status_code.should eq(401)
     end
   end
@@ -1258,7 +1258,7 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
       Burl::Serve::Host.session_cookie_name("").should eq(Burl::Serve::Host::SESSION_COOKIE)
       Burl::Serve::Host.session_cookie_name("/n/recipes-2").should_not eq(name)
 
-      posted = HTTP::Client.post("#{s.host.base_url}/n/recipes/session",
+      posted = OnChannel.post("#{s.host.base_url}/n/recipes/session",
         headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{s.gate.code}")
       posted.headers["Set-Cookie"].should start_with("#{name}=")
       token = posted.cookies[name].value
@@ -1266,14 +1266,14 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
       # An unmounted serve's cookie, on path `/`, arrives last. The mounted
       # serve still reads its own.
       beside = HTTP::Headers{"Cookie" => "#{name}=#{token}; #{Burl::Serve::Host::SESSION_COOKIE}=left-by-another-serve"}
-      HTTP::Client.get("#{s.host.base_url}/n/recipes/", headers: beside)
+      OnChannel.get("#{s.host.base_url}/n/recipes/", headers: beside)
         .body.should contain(%(href="/n/recipes/burl"))
 
       # The absence control: the same valid token under the unmounted name
       # is not this serve's cookie, so a session from before the rename
       # lands on the code page once.
       under_old_name = HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
-      HTTP::Client.get("#{s.host.base_url}/n/recipes/", headers: under_old_name)
+      OnChannel.get("#{s.host.base_url}/n/recipes/", headers: under_old_name)
         .body.should contain(%(action="/n/recipes/session"))
     end
   end
@@ -1294,12 +1294,12 @@ describe "Serve::Host's refusal kinds (FIX B3)" do
 
       upload = sreq_upload(s.db)
       headers = s.signed(s.stranger, "POST", "/receive", s.nonce, body: upload)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(401)
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("unlinked")
 
       # The client carries the kind, and it is not Stopped.
-      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.pair.fingerprint)
       ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
       ex.should_not be_a(Burl::Serve::Client::Stopped)
       ex.refusal.should eq("unlinked")
@@ -1322,12 +1322,12 @@ describe "Serve::Host's refusal kinds (FIX B3)" do
       upload = sreq_upload(s.db)
       before = s.notes
       headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: upload)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(403)
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("receive-off")
       s.notes.should eq(before)
 
-      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
       ex = with_scratch_path do |path|
         File.write(path, upload)
         expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.send(s.host.base_url, credential, path) }
@@ -1348,7 +1348,7 @@ describe "Serve::Host's refusal kinds (FIX B3)" do
       end
       before = s.notes
       headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: stray)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: stray)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: stray)
       response.status_code.should eq(409)
       response.body.should contain("no common root")
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("no-common-root")
@@ -1357,7 +1357,7 @@ describe "Serve::Host's refusal kinds (FIX B3)" do
       # Control: a drain refused for another reason carries no kind.
       garbage = "not a burl file".to_slice
       headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: garbage)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: garbage)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: garbage)
       response.status_code.should_not eq(200)
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
     end
@@ -1384,7 +1384,7 @@ describe "Serve::Host's refusal kinds (FIX B3)" do
       end
       before = s.notes
       headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: stray)
-      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: stray)
+      response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: stray)
       response.status_code.should eq(409)
       response.body.should contain("names no tree that file also names")
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("no-common-root")
@@ -1414,7 +1414,7 @@ describe "Serve::Host's receive header on /roots (F5-A)" do
       off = s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce))
       off.headers[Burl::Serve::Host::RECEIVE_HEADER]?.should eq("off")
 
-      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
       Burl::Serve::Client.roots(s.host.base_url, credential).receive.should be_false
     end
   end
@@ -1430,30 +1430,30 @@ describe "POST /fork and the fork's holder (ADR-0059)" do
       route = "/fork?note=#{stable_id}"
 
       # A code caller's fork: holder `code`.
-      by_code = HTTP::Client.post("#{s.host.base_url}#{route}", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code})
+      by_code = OnChannel.post("#{s.host.base_url}#{route}", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code})
       by_code.status_code.should eq(200)
       code_copy = by_code.headers[Burl::Serve::Host::COPY_HEADER]
       s.db.db.scalar("SELECT holder FROM published_copies WHERE copy_id = ?", code_copy).as(String).should eq("code")
 
       # A signed caller's fork: holder is the signer's fingerprint.
       signed_route = ->(path : String) { s.signed(as: s.phone, method: "POST", path: path, nonce: s.nonce) }
-      mine = HTTP::Client.post("#{s.host.base_url}#{route}", headers: signed_route.call(route))
+      mine = OnChannel.post("#{s.host.base_url}#{route}", headers: signed_route.call(route))
       mine.status_code.should eq(200)
       phone_copy = mine.headers[Burl::Serve::Host::COPY_HEADER]
       s.db.db.scalar("SELECT holder FROM published_copies WHERE copy_id = ?", phone_copy).as(String).should eq(s.phone.fingerprint)
 
       # The signer asking to retire the code caller's fork is refused as not its own...
       retire_code = "#{route}&retire=#{code_copy}"
-      refused = HTTP::Client.post("#{s.host.base_url}#{retire_code}", headers: signed_route.call(retire_code))
+      refused = OnChannel.post("#{s.host.base_url}#{retire_code}", headers: signed_route.call(retire_code))
       refused.headers[Burl::Serve::Host::RETIRED_HEADER].should contain("made for another device")
       refused.headers[Burl::Serve::Host::RETIRED_HEADER].should_not contain(s.phone.fingerprint)
       # ... and the control: its own fork is past that check (it has not drained, which is the next answer).
       retire_mine = "#{route}&retire=#{phone_copy}"
-      own = HTTP::Client.post("#{s.host.base_url}#{retire_mine}", headers: signed_route.call(retire_mine))
+      own = OnChannel.post("#{s.host.base_url}#{retire_mine}", headers: signed_route.call(retire_mine))
       own.headers[Burl::Serve::Host::RETIRED_HEADER].should contain("not drained yet")
 
       # A code caller asking to retire the signer's fork is refused too.
-      other = HTTP::Client.post("#{s.host.base_url}#{route}&retire=#{phone_copy}",
+      other = OnChannel.post("#{s.host.base_url}#{route}&retire=#{phone_copy}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code})
       other.headers[Burl::Serve::Host::RETIRED_HEADER].should contain("made for another device")
     end
@@ -1523,7 +1523,7 @@ describe "Serve::Host's signed requests with a gzip answer (WIRECOMPRESS)" do
     with_signed_home do |s|
       headers = s.signed(s.phone, "GET", "/burl", s.nonce)
       headers["X-Burl-Encoding"] = "gzip"
-      answer = HTTP::Client.new(URI.parse(s.host.base_url)) do |client|
+      answer = OnChannel.new(URI.parse(s.host.base_url)) do |client|
         client.compress = false
         client.get("/burl", headers: headers)
       end
@@ -1543,7 +1543,7 @@ describe "Serve::Host's signed requests with a gzip answer (WIRECOMPRESS)" do
 
   it "fetches a snapshot with a Signed credential through the compressed stream" do
     with_signed_home do |s|
-      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
       with_scratch_path do |path|
         done = Burl::Serve::Client.fetch(s.host.base_url, credential, path, gzip: true)
         done.bytes.should eq(File.size(path))
@@ -1587,10 +1587,10 @@ describe "POST /sync/up from a paired machine" do
       sreq_sender(s) do |sender|
         body = sreq_up_body(s, sender)
         stranger = s.signed(s.stranger, "POST", "/sync/up", s.nonce, body: body)
-        HTTP::Client.post("#{s.host.base_url}/sync/up", headers: stranger, body: body).status_code.should eq(401)
+        OnChannel.post("#{s.host.base_url}/sync/up", headers: stranger, body: body).status_code.should eq(401)
         sreq_home_body(s).should_not contain("sent by diff")
         headers = s.signed(s.phone, "POST", "/sync/up", s.nonce, body: body)
-        response = HTTP::Client.post("#{s.host.base_url}/sync/up", headers: headers, body: body)
+        response = OnChannel.post("#{s.host.base_url}/sync/up", headers: headers, body: body)
         response.status_code.should eq(200)
         JSON.parse(response.body)["theirs_root"].as_s.should eq(sender.merkle.root_hash)
         sreq_home_body(s).should contain("sent by diff")
@@ -1627,7 +1627,7 @@ describe "POST /sync/up from a paired machine" do
       coded = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code}
       sreq_raw_status(s, "/sync/up", coded, over).should eq("413")
       chunked = s.signed(s.phone, "POST", "/sync/up", s.nonce, body: "{}")
-      HTTP::Client.post("#{s.host.base_url}/sync/up", headers: chunked, body: IO::Memory.new("{}")).status_code.should eq(411)
+      OnChannel.post("#{s.host.base_url}/sync/up", headers: chunked, body: IO::Memory.new("{}")).status_code.should eq(411)
       s.host.sync_enabled = false
       good = s.signed(s.phone, "POST", "/sync/up", s.nonce, body: "x" * 1000)
       sreq_raw_status(s, "/sync/up", good, 1000).should eq("404")
@@ -1644,7 +1644,7 @@ describe "POST /sync/up from a paired machine" do
         other = "#{body[0, at]}#{body[at] == '0' ? '1' : '0'}#{body[(at + 1)..]}"
         other.bytesize.should eq(body.bytesize)
         headers = s.signed(s.phone, "POST", "/sync/up", s.nonce, body: body)
-        HTTP::Client.post("#{s.host.base_url}/sync/up", headers: headers, body: other).status_code.should eq(401)
+        OnChannel.post("#{s.host.base_url}/sync/up", headers: headers, body: other).status_code.should eq(401)
         sreq_home_body(s).should_not contain("sent by diff")
       end
     end
@@ -1663,16 +1663,16 @@ describe "POST /sync/up from a paired machine" do
         digest = Burl::Attachments.content_digest(bytes)
         body = sreq_up_body(s, sender)
         headers = s.signed(s.phone, "POST", "/sync/up", s.nonce, body: body)
-        asked = HTTP::Client.post("#{s.host.base_url}/sync/up", headers: headers, body: body)
+        asked = OnChannel.post("#{s.host.base_url}/sync/up", headers: headers, body: body)
         asked.status_code.should eq(409)
         JSON.parse(asked.body)["lacking"].as_a.map(&.as_s).should eq([digest])
 
         wrong = "other bytes".to_slice
         path = "/sync/up/file?digest=#{digest}"
         headers = s.signed(s.phone, "POST", path, s.nonce, body: wrong)
-        HTTP::Client.post("#{s.host.base_url}#{path}", headers: headers, body: wrong).status_code.should eq(400)
+        OnChannel.post("#{s.host.base_url}#{path}", headers: headers, body: wrong).status_code.should eq(400)
 
-        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
         sent = Burl::Serve::Client.send_up(s.host.base_url, credential, sender, s.db.merkle.roots.map(&.hash).uniq).not_nil!
         sent.nothing_to_do.should be_false
         sreq_home_body(s).should contain("sent by diff")
@@ -1720,11 +1720,11 @@ describe "POST /sync/up from a paired machine" do
         files_before = s.db.db.scalar("SELECT count(*) FROM files").as(Int64)
         path = "/sync/up/file?digest=#{digest}"
         headers = s.signed(s.phone, "POST", path, s.nonce, body: bytes)
-        HTTP::Client.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(204)
+        OnChannel.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(204)
         s.db.db.scalar("SELECT count(*) FROM files").as(Int64).should eq(files_before)
         waiting = sreq_waiting(s, s.phone.fingerprint, digest)
         File.exists?(waiting).should be_true
-        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
         Burl::Serve::Client.send_up(s.host.base_url, credential, sender, s.db.merkle.roots.map(&.hash).uniq).not_nil!
         File.exists?(waiting).should be_false
         # Spent, its sender's directory goes too; the host's own folder
@@ -1737,11 +1737,11 @@ describe "POST /sync/up from a paired machine" do
         stale_digest = Burl::Attachments.content_digest(stale)
         path = "/sync/up/file?digest=#{stale_digest}"
         headers = s.signed(s.phone, "POST", path, s.nonce, body: stale)
-        HTTP::Client.post("#{s.host.base_url}#{path}", headers: headers, body: stale).status_code.should eq(204)
+        OnChannel.post("#{s.host.base_url}#{path}", headers: headers, body: stale).status_code.should eq(204)
         stale_path = sreq_waiting(s, s.phone.fingerprint, stale_digest)
         File.touch(stale_path, Time.utc - 2.hours)
         headers = s.signed(s.phone, "POST", path, s.nonce, body: "x")
-        HTTP::Client.post("#{s.host.base_url}#{path}", headers: headers, body: "x").status_code.should eq(400)
+        OnChannel.post("#{s.host.base_url}#{path}", headers: headers, body: "x").status_code.should eq(400)
         File.exists?(stale_path).should be_false
       end
     end
@@ -1780,7 +1780,7 @@ describe "POST /sync/up from a paired machine" do
         end
         up = Burl::SyncExchange.up(sender, s.db.merkle.roots.map(&.hash).uniq)
         Burl::SyncExchange.lacking(s.db, up).should eq([digest])
-        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
         Burl::Serve::Client.send_up(s.host.base_url, credential, sender, s.db.merkle.roots.map(&.hash).uniq).not_nil!
         Burl::Attachments.file_bytes?(s.db.db, handle).should eq(bytes)
       end
@@ -1799,7 +1799,7 @@ describe "POST /sync/up from a paired machine" do
         digest = Burl::Attachments.content_digest(bytes)
         path = "/sync/up/file?digest=#{digest}"
         headers = s.signed(s.phone, "POST", path, s.nonce, body: bytes)
-        HTTP::Client.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(status)
+        OnChannel.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(status)
         File.exists?(sreq_waiting(s, s.phone.fingerprint, digest)).should eq(status == 204)
       end
     end
@@ -1819,7 +1819,7 @@ describe "POST /sync/up from a paired machine" do
         evil = up.copy_with(notes: up.notes.map { |n| n.copy_with(attachments: n.attachments.map { |a| a.copy_with(digest: "../../../no-such-file-here") }) })
         body = evil.to_json
         headers = s.signed(s.phone, "POST", "/sync/up", s.nonce, body: body)
-        response = HTTP::Client.post("#{s.host.base_url}/sync/up", headers: headers, body: body)
+        response = OnChannel.post("#{s.host.base_url}/sync/up", headers: headers, body: body)
         response.status_code.should eq(409)
         response.body.should_not contain("lacking")
         response.body.should contain("not a hash")
@@ -1840,7 +1840,7 @@ describe "POST /sync/up from a paired machine" do
         digest = Burl::Attachments.content_digest(bytes)
         path = "/sync/up/file?digest=#{digest}"
         headers = s.signed(s.phone, "POST", path, s.nonce, body: bytes)
-        HTTP::Client.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(204)
+        OnChannel.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(204)
         Burl::Serve::Client.send_up(s.host.base_url, s.gate.code, sender, s.db.merkle.roots.map(&.hash).uniq).not_nil!
         File.exists?(sreq_waiting(s, s.phone.fingerprint, digest)).should be_true
         File.exists?(sreq_waiting(s, Burl::Fork::CODE_HOLDER, digest)).should be_false
@@ -1857,7 +1857,7 @@ describe "POST /sync/up from a paired machine" do
         digest = Burl::Attachments.content_digest(bytes)
         path = "/sync/up/file?digest=#{digest}"
         headers = s.signed(s.phone, "POST", path, s.nonce, body: bytes)
-        HTTP::Client.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(i.zero? ? 204 : 413)
+        OnChannel.post("#{s.host.base_url}#{path}", headers: headers, body: bytes).status_code.should eq(i.zero? ? 204 : 413)
         File.exists?(sreq_waiting(s, s.phone.fingerprint, digest)).should eq(i.zero?)
       end
       # And when its bytes are turned away, send_up answers nil, so the
@@ -1866,7 +1866,7 @@ describe "POST /sync/up from a paired machine" do
         id = sender.db.query_one("SELECT id FROM notes WHERE title = 'Home note'", as: Int64)
         Burl::Attachments.new(sender.db).add(id, "pic.png", "a third".to_slice, "image/png")
         sender.save
-        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
         Burl::Serve::Client.send_up(s.host.base_url, credential, sender, s.db.merkle.roots.map(&.hash).uniq).should be_nil
       end
     end

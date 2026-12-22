@@ -73,7 +73,7 @@ end
 # each line with the time it arrived.
 private def raw_post(host, gate, path : String, keepalive : Bool) : Array({Time::Span, String})
   uri = URI.parse(host.base_url)
-  socket = TCPSocket.new(uri.hostname.not_nil!, uri.port.not_nil!)
+  socket = OnChannel.socket(uri.hostname.not_nil!, uri.port.not_nil!)
   socket.read_timeout = 8.seconds
   begin
     socket << "POST #{path} HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\n"
@@ -98,9 +98,9 @@ end
 private def stub_host(script : String, pause_before : Time::Span = 0.seconds,
                       silent_after : Bool = true, &)
   server = TCPServer.new("127.0.0.1", 0)
-  served = Channel(TCPSocket?).new(1)
+  served = Channel(OpenSSL::SSL::Socket::Server?).new(1)
   spawn do
-    client = server.accept?
+    client = server.accept?.try { |tcp| StandIn.accept(tcp, Burl::Serve::HostKeyPair.generate) }
     begin
       if client
         length = 0

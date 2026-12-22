@@ -187,7 +187,7 @@ private def ptc_receive(home : Burl::Database, spool : String, bytes : Bytes) : 
   spawn { host.listen }
   Fiber.yield
   begin
-    HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+    OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
       headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: bytes).status_code
   ensure
     host.close

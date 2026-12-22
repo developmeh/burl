@@ -42,7 +42,7 @@ end
 
 # What is on the wire: the body undecoded, and the headers as sent.
 private def on_the_wire(host, method : String, path : String, headers : HTTP::Headers) : HTTP::Client::Response
-  HTTP::Client.new(URI.parse(host.base_url)) do |client|
+  OnChannel.new(URI.parse(host.base_url)) do |client|
     client.compress = false
     client.exec(method, path, headers: headers)
   end

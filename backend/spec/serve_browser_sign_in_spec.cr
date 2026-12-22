@@ -33,7 +33,9 @@ private def bsi_ask(host : Burl::Serve::Host, from : String, method : String, pa
   socket.connect("127.0.0.1", port)
   begin
     headers["Connection"] = "close"
-    HTTP::Client.new(socket, "127.0.0.1", port).exec(method, path, headers, body)
+    # A code comes from a burl, so on the channel; the rest is a browser's.
+    io = headers.has_key?(Burl::Serve::Host::CODE_HEADER) ? OpenSSL::SSL::Socket::Client.new(socket, Burl::Serve::HomeChannel.client_context, sync_close: true) : socket
+    HTTP::Client.new(io, "127.0.0.1", port).exec(method, path, headers, body)
   ensure
     socket.close
   end
@@ -56,14 +58,14 @@ describe "a browser's sign-in and the address it came from (plan 2622, CH5)" do
   it "works from that address and not from another, which does not end it" do
     bsi_host do |host, gate|
       cookie = bsi_cookie(bsi_sign_in(host, gate.code))
-      bsi_ask(host, "127.0.0.1", "GET", "/roots", cookie.dup).status_code.should eq(200)
+      bsi_ask(host, "127.0.0.1", "GET", "/burl", cookie.dup).status_code.should eq(200)
 
-      bsi_ask(host, "127.0.0.2", "GET", "/roots", cookie.dup).status_code.should eq(401)
+      bsi_ask(host, "127.0.0.2", "GET", "/burl", cookie.dup).status_code.should eq(401)
       page = bsi_ask(host, "127.0.0.2", "GET", "/", cookie.dup)
       page.body.should contain("Enter the code")
       page.headers["Set-Cookie"]?.should be_nil
 
-      bsi_ask(host, "127.0.0.1", "GET", "/roots", cookie.dup).status_code.should eq(200)
+      bsi_ask(host, "127.0.0.1", "GET", "/burl", cookie.dup).status_code.should eq(200)
     end
   end
 
@@ -101,8 +103,8 @@ describe "a browser's sign-in and the address it came from (plan 2622, CH5)" do
       other.should_not contain(entry.words)
 
       host.sign_ins.not_nil!.allow!(entry.id).should be_true
-      bsi_ask(host, "127.0.0.1", "GET", "/n/recipes/roots", cookie.dup).status_code.should eq(200)
-      bsi_ask(host, "127.0.0.2", "GET", "/n/recipes/roots", cookie.dup).status_code.should eq(401)
+      bsi_ask(host, "127.0.0.1", "GET", "/n/recipes/burl", cookie.dup).status_code.should eq(200)
+      bsi_ask(host, "127.0.0.2", "GET", "/n/recipes/burl", cookie.dup).status_code.should eq(401)
     end
   end
 end

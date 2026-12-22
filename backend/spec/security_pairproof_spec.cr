@@ -41,11 +41,13 @@ private class PproofStandIn
   # How many pair requests reached it.
   getter posts = 0
 
+  @server : HTTP::Server
+
   def initialize(@signer : Burl::Identity::DeviceSigner, @notebook : String = "0123456789abcdef0123456789abcdef",
                  @checks : Bool = true)
     @key = Burl::Serve::HostKey.generate
     @asker = ""
-    @server = HTTP::Server.new { |context| answer(context) }
+    @server = StandIn.on_channel(@key.pair) { |context| answer(context) }
   end
 
   def listen(&)
@@ -186,7 +188,7 @@ end
 # code, and no token. The status of the request.
 private def pproof_older_ask(host : Burl::Serve::Host, code : String, me : Burl::Identity::DeviceSigner) : Int32
   uri = URI.parse(host.base_url)
-  HTTP::Client.new(uri) do |http|
+  OnChannel.new(uri) do |http|
     home = JSON.parse(http.get("/pair", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code}).body)
     half = me.sign(Burl::Identity::Link.statement(home["notebook"].as_s, me.root.fingerprint, home["fingerprint"].as_s))
     body = {root: {fingerprint: me.root.fingerprint, public_key: Base64.strict_encode(me.root.public_key), name: me.root.name},
@@ -237,7 +239,7 @@ describe "pairing asks the person at the asker for one of home's words before it
       spawn { host.listen }
       Fiber.yield
       begin
-        pproof_signed_read(host.base_url, stand_in.signer, host.host_key.fingerprint).should eq(401)
+        pproof_signed_read(host.base_url, stand_in.signer, host.host_key.pair.fingerprint).should eq(401)
       ensure
         host.close
       end
@@ -324,7 +326,7 @@ describe "home takes one machine's pair request for each code (plan 2583, PF8)" 
       pproof_home do |host, gate, _home|
         host.person_pairing = true
         token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
-        status = HTTP::Client.new(URI.parse(host.base_url)) do |http|
+        status = OnChannel.new(URI.parse(host.base_url)) do |http|
           headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token, Burl::Serve::Host::CODE_HEADER => "not a code",
                                   "Content-Type" => "application/json"}
           http.post("/pair", headers: headers, body: {kind: "person"}.to_json).status_code

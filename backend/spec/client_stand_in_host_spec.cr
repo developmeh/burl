@@ -8,15 +8,14 @@ require "../src/burl/serve"
 
 private def with_stand_in(notebook : String? = nil, pad : Int32 = 0, refusal_pad : Int32 = 0, status_header : String? = nil, &)
   key = Burl::Serve::HostKey.generate
-  server = HTTP::Server.new do |context|
-    nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]? || ""
-    context.response.headers[Burl::Serve::Host::PROOF_HEADER] = key.proof(nonce)
+  server = StandIn.on_channel(key.pair) do |context|
+    Burl::Serve::ReplySignature.when_asked(context, key)
     case context.request.path
     when "/host"
       context.response.content_type = "application/json"
       context.response.print(JSON.build do |json|
         json.object do
-          json.field "key", key.hex
+          json.field "host_public_key", Base64.strict_encode(key.pair.public_key)
           json.field "notebook", notebook if notebook
           json.field "pad", "x" * pad if pad > 0
         end
@@ -67,7 +66,7 @@ describe "the client reads a host's answer defensively" do
 
   it "reads a /host answer under the cap (L3, control)" do
     with_stand_in(pad: 100_000) do |url|
-      Burl::Serve::Client.identify(url, "123456").key.size.should eq(32)
+      Burl::Serve::Client.identify(url, "123456").public_key.not_nil!.size.should eq(32)
     end
   end
 

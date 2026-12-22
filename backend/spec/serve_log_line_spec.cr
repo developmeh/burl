@@ -18,13 +18,17 @@ private def sll_logged(*requests : String) : {Array(String), String}
     begin
       uri = URI.parse(host.base_url)
       requests.each do |request|
-        TCPSocket.open(uri.host.not_nil!, uri.port.not_nil!) do |socket|
+        coded = request.starts_with?("CODE ") # a burl sends it, so on the channel
+        socket = coded ? OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!) : TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!)
+        begin
           socket.read_timeout = 10.seconds
           socket << request.lchop("CODE ") << " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
-          socket << Burl::Serve::Host::CODE_HEADER << ": " << gate.code << "\r\n" if request.starts_with?("CODE ")
+          socket << Burl::Serve::Host::CODE_HEADER << ": " << gate.code << "\r\n" if coded
           socket << "\r\n"
           socket.flush
           answers << socket.gets_to_end.lines.first
+        ensure
+          socket.close
         end
       end
     ensure

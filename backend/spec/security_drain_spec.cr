@@ -155,7 +155,7 @@ private def sdr_receive(home : Burl::Database, copy_path : String) : HTTP::Clien
   spawn { host.listen }
   Fiber.yield
   begin
-    HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+    OnChannel.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
       headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: bytes)
   ensure
     host.close
@@ -252,7 +252,7 @@ describe "1990 D6: the drain's temporary files are the user's alone" do
       Fiber.yield
       begin
         sdr_wide_umask do
-          HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_ROUTE}",
+          OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_ROUTE}",
             headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: "{}")
         end
       ensure
@@ -301,7 +301,7 @@ describe "1990 D6, widened: the other spools" do
     sdr_with_host do |host, gate, _note, _spool|
       SDR_DIRS.clear
       sdr_wide_umask do
-        HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_TREE_ROUTE}",
+        OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_TREE_ROUTE}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
           body: %({"want": [], "held": []}))
       end
@@ -313,7 +313,7 @@ describe "1990 D6, widened: the other spools" do
     sdr_with_host(forks: true) do |host, gate, note, _spool|
       SDR_DIRS.clear
       response = sdr_wide_umask do
-        HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_ROUTE}?note=#{note.stable_id}",
+        OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_ROUTE}?note=#{note.stable_id}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       end
       response.status_code.should eq(200)
@@ -325,7 +325,7 @@ describe "1990 D6, widened: the other spools" do
     sdr_with_host(forks: true) do |host, gate, note, _spool|
       SDR_DIRS.clear
       response = sdr_wide_umask do
-        HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{note.stable_id}",
+        OnChannel.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?note=#{note.stable_id}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
       end
       response.status_code.should eq(200)
@@ -338,7 +338,7 @@ describe "1990 D6, widened: the other spools" do
       body = "bytes sent ahead"
       digest = Digest::SHA256.hexdigest(body)
       response = sdr_wide_umask do
-        HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{digest}",
+        OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{digest}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: body)
       end
       response.status_code.should eq(204)
@@ -362,7 +362,7 @@ describe "1990 D6, widened: a sync-up-bytes directory that already exists" do
       File.chmod(mine, 0o755)
       body = "bytes sent ahead"
       response = sdr_wide_umask do
-        HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{Digest::SHA256.hexdigest(body)}",
+        OnChannel.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{Digest::SHA256.hexdigest(body)}",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: body)
       end
       response.status_code.should eq(204)

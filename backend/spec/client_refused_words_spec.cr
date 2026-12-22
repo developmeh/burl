@@ -9,7 +9,7 @@ require "../src/burl/serve"
 # A server at 127.0.0.1 that answers every request with `status` and `body`,
 # empty as a proxy or something that is not burl might send it.
 private def with_crw_bare_server(status : Int32, body : String = "", &)
-  server = HTTP::Server.new do |context|
+  server = StandIn.on_channel do |context|
     context.response.status_code = status
     context.response.print(body)
   end

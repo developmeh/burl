@@ -51,7 +51,7 @@ private def hk1r_get(base : String, resource : String, code : String, nonce : St
   headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code}
   headers[Burl::Serve::Host::NONCE_HEADER] = nonce if nonce
   extra.each { |name, values| headers[name] = values }
-  HTTP::Client.exec(method, "#{base}#{resource}", headers: headers)
+  OnChannel.exec(method, "#{base}#{resource}", headers: headers)
 end
 
 private def hk1r_signed?(key : Burl::Serve::HostKey, response : HTTP::Client::Response, resource : String,
@@ -67,7 +67,7 @@ end
 private def hk1r_stand_in(key : Burl::Serve::HostKey, offered : Bytes?, signer : Burl::Serve::HostKeyPair?,
                           signed_path : String? = nil, signed_nonce : String? = nil,
                           sign_roots : Bool = true, proof : Bool = true, &)
-  server = HTTP::Server.new do |context|
+  server = StandIn.on_channel(key.pair) do |context|
     nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]? || ""
     context.response.headers[Burl::Serve::Host::PROOF_HEADER] = proof ? key.proof(nonce) : key.proof("other")
     path = context.request.path
@@ -106,9 +106,9 @@ end
 
 # Passes every request on to `upstream`, adding `prefix` to its path: a
 # front that mounts a notebook where the asker did not ask for one.
-private def hk1r_forwarding(upstream : String, prefix : String, &)
-  server = HTTP::Server.new do |context|
-    answer = HTTP::Client.exec(context.request.method, "#{upstream}#{prefix}#{context.request.resource}",
+private def hk1r_forwarding(upstream : String, prefix : String, pair : Burl::Serve::HostKeyPair, &)
+  server = StandIn.on_channel(pair) do |context|
+    answer = OnChannel.exec(context.request.method, "#{upstream}#{prefix}#{context.request.resource}",
       headers: context.request.headers)
     context.response.status_code = answer.status_code
     framing = {"content-length", "transfer-encoding"}
@@ -135,12 +135,12 @@ private def hk1r_spans(&) : Array(Burl::OTel::Span)
 end
 
 describe "GET /host offers the public key (plan 2622, HK1)" do
-  it "carries the public key and its version beside every field it had" do
+  it "carries the public key and its version, and not the old key" do
     hk1r_with_config do
       hk1r_serving do |host, gate, key|
         body = JSON.parse(hk1r_get(host.base_url, "/host", gate.code, "n1").body)
         body["v"].as_i.should eq(1)
-        body["key"].as_s.should eq(key.hex)
+        body["key"]?.should be_nil
         Base64.decode(body["host_public_key"].as_s).should eq(key.pair.public_key)
         body["host_key_version"].as_i.should eq(2)
       end
@@ -161,25 +161,12 @@ describe "GET /host offers the public key (plan 2622, HK1)" do
     end
   end
 
-  it "keeps the old proof as it was, beside the signature" do
+  it "sends no proof by the old key, only the signature" do
     hk1r_with_config do
       hk1r_serving do |host, gate, key|
         response = hk1r_get(host.base_url, "/host", gate.code, "n1")
-        response.headers[Burl::Serve::Host::PROOF_HEADER].should eq(key.proof("n1"))
+        response.headers[Burl::Serve::Host::PROOF_HEADER]?.should be_nil
         hk1r_signed?(key, response, "/host", "n1").should be_true
-      end
-    end
-  end
-
-  it "answers as the code before this did, to an asker that reads only the old fields" do
-    hk1r_with_config do
-      hk1r_serving do |host, gate, key|
-        response = hk1r_get(host.base_url, "/host", gate.code, "n1")
-        parsed = JSON.parse(response.body)
-        old = Burl::Serve::HostKey.key_from_hex(parsed["key"].as_s)
-        Crypto::Subtle.constant_time_compare(Burl::Serve::HostKey.proof_with(old, "n1"),
-          response.headers[Burl::Serve::Host::PROOF_HEADER]).should be_true
-        Burl::Serve::HostKey.fingerprint_of(old).should eq(key.fingerprint)
       end
     end
   end
@@ -248,7 +235,7 @@ describe "an asker checks the signature where home offers the key (plan 2622, HK
       hk1r_serving do |host, gate, key|
         identity = Burl::Serve::Client.identify(host.base_url, gate.code)
         identity.public_key.should eq(key.pair.public_key)
-        identity.fingerprint.should eq(key.fingerprint)
+        identity.fingerprint.should eq(key.pair.fingerprint)
         Burl::Serve::Client.roots(host.base_url, gate.code, identity).roots.should_not be_empty
         with_scratch_path do |destination|
           Burl::Serve::Client.fetch(host.base_url, gate.code, destination, identity: identity)
@@ -258,13 +245,13 @@ describe "an asker checks the signature where home offers the key (plan 2622, HK
     end
   end
 
-  it "goes on as before at a home that offers no key" do
+  it "holds a home that names no key to the one its channel was answered under" do
     key = Burl::Serve::HostKey.generate
+    hk1r_stand_in(key, offered: nil, signer: key.pair) do |url|
+      Burl::Serve::Client.identify(url, "123456").public_key.should eq(key.pair.public_key)
+    end
     hk1r_stand_in(key, offered: nil, signer: nil) do |url|
-      identity = Burl::Serve::Client.identify(url, "123456")
-      identity.public_key.should be_nil
-      identity.fingerprint.should eq(key.fingerprint)
-      Burl::Serve::Client.roots(url, "123456", identity).live.should eq("0" * 64)
+      expect_raises(Burl::Serve::Client::Unverified) { Burl::Serve::Client.identify(url, "123456") }
     end
   end
 
@@ -296,7 +283,7 @@ describe "an asker checks the signature where home offers the key (plan 2622, HK
     end
   end
 
-  it "still checks the old proof when the signature is good" do
+  it "checks the old proof of a home that sends an old key, when the signature is good" do
     key = Burl::Serve::HostKey.generate
     hk1r_stand_in(key, offered: key.pair.public_key, signer: key.pair, proof: false) do |url|
       expect_raises(Burl::Serve::Client::Unverified) { Burl::Serve::Client.identify(url, "123456") }
@@ -313,8 +300,8 @@ describe "an asker checks the signature where home offers the key (plan 2622, HK
 
   it "refuses a home whose mount differs from the one the asker named" do
     hk1r_with_config do
-      hk1r_serving(mount: "/n/recipes") do |host, gate|
-        hk1r_forwarding(host.base_url, "/n/recipes") do |front|
+      hk1r_serving(mount: "/n/recipes") do |host, gate, key|
+        hk1r_forwarding(host.base_url, "/n/recipes", key.pair) do |front|
           expect_raises(Burl::Serve::Client::Unverified) { Burl::Serve::Client.identify(front, gate.code) }
         end
         Burl::Serve::Client.identify("#{host.base_url}/n/recipes", gate.code).public_key.should_not be_nil
@@ -337,12 +324,9 @@ describe "the asker reports which key it took (plan 2622, HK1)" do
   end
 
   it "names the old proof alone, and why, when home offers none" do
-    key = Burl::Serve::HostKey.generate
-    hk1r_stand_in(key, offered: nil, signer: nil) do |url|
-      spans = hk1r_spans { Burl::Serve::Client.identify(url, "123456") }
-      spans.size.should eq(1)
-      spans[0].attributes["burl.host_key.chosen"].should eq("proof")
-      spans[0].attributes["burl.host_key.why"].should eq("not_offered")
-    end
+    spans = hk1r_spans { Burl::Serve::HostKeyTrace.chose(nil) }
+    spans.size.should eq(1)
+    spans[0].attributes["burl.host_key.chosen"].should eq("proof")
+    spans[0].attributes["burl.host_key.why"].should eq("not_offered")
   end
 end
