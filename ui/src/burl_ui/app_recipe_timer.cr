@@ -256,11 +256,12 @@ module Burl
       end
 
       # What `#run_due_recipes!` says when burl ran something the timer
-      # found busy (frame rt-open-busy-then-ran), or nil. Said once.
+      # found busy (frame rt-open-busy-then-ran), or nil. Said once. Nil too
+      # when one of them failed or was skipped: that is said instead.
       def recipe_timer_ran_message(done : Array(Burl::Recipe::Schedule::Done)) : String?
         at = @recipe_timer_busy_at || return nil
         @recipe_timer_busy_at = nil
-        return nil if done.empty?
+        return nil if done.empty? || done.any?(&.outcome.!=("ran"))
         Burl::RecipeTimer::Notice.busy_then_ran_text(at, done.map(&.title))
       end
     end

@@ -64,8 +64,8 @@ module Burl
           done = run_due_unqueued(now).try(&.reject(&.held)) || next
           next if done.empty?
           reload_from_disk!
-          say_status!(recipe_timer_ran_message(done) ||
-                      (done.size == 1 ? "Ran #{done[0].title} (#{done[0].scheduled_for[11, 5]})" : "Ran #{done.size} scheduled recipes"))
+          message = recipe_timer_ran_message(done) || Burl::RecipeTimer::Notice.due_check_text(done)
+          done.any?(&.outcome.==("failed")) ? say_refusal!(message) : say_status!(message)
         end
       end
 

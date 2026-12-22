@@ -132,6 +132,49 @@ module Burl
         "At #{at} this notebook was busy, so #{what} when you opened burl."
       end
 
+      # What burl-ui's own due-check did, for its footer: how one recipe
+      # ended, or, of several, the ones that failed by name and how many
+      # others ran or were skipped.
+      #
+      #     Ran Tidy the inbox (07:00)
+      #     Tidy the inbox failed at 07:00
+      #     Tidy the inbox skipped 07:00: skip if missed
+      #     Tidy the inbox failed at 07:00. 2 others ran, 1 was skipped
+      def self.due_check_text(done : Array(Recipe::Schedule::Done)) : String
+        failed = done.select(&.outcome.==("failed"))
+        skipped = done.select(&.outcome.==("skipped"))
+        ran = done - failed - skipped
+        if done.size == 1 && (only = skipped.first?)
+          return ["#{only.title} skipped #{at(only)}", only.reason].compact.join(": ")
+        end
+        return "#{skipped.size} scheduled recipes were skipped" if skipped.size == done.size
+        rest = [] of String
+        if failed.empty?
+          rest << (ran.size == 1 ? "Ran #{ran[0].title} (#{at(ran[0])})" : "Ran #{ran.size} scheduled recipes")
+        elsif !ran.empty?
+          rest << "#{ran.size} #{ran.size == 1 ? "other" : "others"} ran"
+        end
+        rest << "#{skipped.size} #{skipped.size == 1 ? "was" : "were"} skipped" unless skipped.empty?
+        [failures(failed), rest.join(", ")].compact.reject(&.empty?).join(". ")
+      end
+
+      # The first `NAMED` that failed, by name, and how many more did.
+      private def self.failures(failed : Array(Recipe::Schedule::Done)) : String?
+        return nil if failed.empty?
+        said = failed.first(NAMED).map { |failure| "#{failure.title} failed at #{at(failure)}" }
+        said << "#{failed.size - NAMED} more failed" if failed.size > NAMED
+        last = said.pop
+        said.empty? ? last : "#{said.join(", ")} and #{last}"
+      end
+
+      # How many failed recipes the footer has room to name.
+      NAMED = 2
+
+      # The occurrence's HH:MM.
+      private def self.at(done : Recipe::Schedule::Done) : String
+        done.scheduled_for[11, 5]
+      end
+
       # Shows one notification. Answers what happened, for the span:
       # `shown`, `no notifier` or `failed (...)`. Never raises: a missed
       # notification must not stop the check.
