@@ -114,7 +114,8 @@ private DEPTH_STEPS = {
   "Log each of new"              => DEPTH_LAST,
 }
 
-private def depth_run(host : DepthHost, step : String, verbs : String, marked : Bool = false) : BurlRecipe::Run
+private def depth_run(host : DepthHost, step : String, verbs : String, marked : Bool = false,
+                      made = BurlRecipe::Run::Planning.new) : BurlRecipe::Run
   body = "Recipe: R\n  Tasks of [[Inbox]] as new\n  #{step}#{verbs}"
   built_ins = [
     BurlRecipe::Signature.new("Move {t: task} to {n: note}", "task.move_one", nil, BurlRecipe::Origin::BuiltIn),
@@ -125,7 +126,7 @@ private def depth_run(host : DepthHost, step : String, verbs : String, marked : 
   vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, built_ins)
   BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 9_i64, title: "R").run.all?(&.info).should eq !marked
   reads = BurlRecipe::Calls.step_reads(body, vocabulary)
-  BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, 9_i64, body: body), Time.utc(2026, 12, 22))
+  BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, 9_i64, body: body, made: made), Time.utc(2026, 12, 22))
 end
 
 describe "a list of any length" do
@@ -139,6 +140,20 @@ describe "a list of any length" do
       {sight.passes[0].label, sight.passes[-1].label}.should eq({"Task 0 +home", "Task #{DEPTH_ITEMS - 1} +home"})
       host.wrote.should be_empty
     end
+  end
+
+  # Predicted: a clause's steps count once, however long the list: the
+  # list, the call, the three steps of the verb's clause and the one of
+  # its clause for one task. 10000 passes are no more, so the bound on a
+  # recipe's steps is never met by a long list (burl-coordinator).
+  it "comes to the steps of its clause, counted once" do
+    made = BurlRecipe::Run::Planning.new
+    host = DepthHost.new(DEPTH_ITEMS + 1)
+    run = depth_run(host, "Log each of new", DEPTH_LAST, made: made)
+    made.steps.should eq 6
+    run.preview[1].passes.size.should be > BurlRecipe::Run::PLANNED_STEPS
+    run.run!
+    run.status.done?.should be_true
   end
 
   # Predicted: every item written once, in order; the call's record has
