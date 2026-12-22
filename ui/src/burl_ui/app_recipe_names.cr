@@ -39,6 +39,10 @@ module Burl
       @name_places_key : {Int64, UInt64, String, String}? = nil
       @name_places = [] of BurlRecipe::Names::Place
       @name_boxes = [] of NameBox
+      # What the last frame drew, for the render manifest, which may not ask
+      # again: it is written after the notebook has closed.
+      @drawn_names_lit = [] of String
+      @drawn_name_card = [] of String
       @name_clock = NamePassClock(NamesKey).new
       # What the last pass read, for which note, and when.
       @names_known : Array(BurlRecipe::Run::Known) = [] of BurlRecipe::Run::Known
@@ -101,6 +105,11 @@ module Burl
         cut_runs(kind_runs, wl, columns, @body_format == Burl::Recipe::FORMAT ? :name : :fence_name)
       end
 
+      private def forget_drawn_names! : Nil
+        @name_boxes.clear
+        @drawn_names_lit.clear
+      end
+
       # One drawn run, before its text: a name's box is kept for the
       # pointer, and its ground lit when it is a use of the current name.
       private def draw_name_ground(wl : RaylibWidgets::TextEditor::WrappedLine, from : Int32, text : String,
@@ -111,6 +120,8 @@ module Burl
         w = measure_text(text, @settings.font_size, face)
         @name_boxes << NameBox.new(x, y, w, ROW_HEIGHT, place)
         return unless recipe_names_lit.includes?(place)
+        lit = "#{place.line}:#{place.start}"
+        @drawn_names_lit << lit unless @drawn_names_lit.includes?(lit)
         Raylib.draw_rectangle(x - 1, y - 2, w + 2, ROW_HEIGHT - 2, Raylib::Color.new(r: color.r, g: color.g, b: color.b, a: NAME_LIT))
       end
 
@@ -270,10 +281,12 @@ module Burl
       NAME_CARD_GAP = 14
 
       def draw_recipe_name_card : Nil
+        @drawn_name_card = [] of String
         place = recipe_name_shown || return
         box = @name_boxes.find(&.place.== place) || return
         anchor = recipe_hover_anchor(place.line - 1) || return
         card = recipe_name_card_for(place)
+        @drawn_name_card = recipe_name_card_lines(card)
         size = @settings.font_size
         columns = name_card_columns(card)
         inner = {measure_text(card.name, size) + 3 * LINK_PICKER_PAD + measure_text(card.detail, MENU_FONT_SIZE), columns.sum,

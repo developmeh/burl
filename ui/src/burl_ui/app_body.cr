@@ -3474,7 +3474,7 @@ module Burl
         @drawn_body_links.clear
         @drawn_body_verbs.clear
         @drawn_bad_dates.clear
-        @name_boxes.clear
+        forget_drawn_names!
         forget_citation_markers!
         @drawn_body_images.clear
         begin_svg_wants!
