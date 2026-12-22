@@ -1,0 +1,10 @@
+# Plan 430 slice NAMES (burl-coordinator, 2026-12-21). Predicted: line 2
+# finds no task, so a gray note under it says so; line 4 gives two names, so
+# its note says that a run would stop there. Neither is a problem, so there
+# is no "fix" button. The pass has to have run, which is what the waits do.
+mode Tree
+recipe_lint_count 2
+recipe_lint 2:7-41 This finds nothing now.
+recipe_lint 4:7-37 This finds nothing now, so a run would stop here.
+recipe_fix_buttons none
+row 0 title Late tasks

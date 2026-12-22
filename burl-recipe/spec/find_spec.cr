@@ -347,3 +347,55 @@ describe "A note in a list that cannot hold what is asked for" do
       .should eq [nil, {3, 1, "tasks"}, {3, 2, "tables"}, nil, nil]
   end
 end
+
+# What the pass that reads a recipe's names found nothing for: each step's
+# line, its words after Find, and what the gray note says.
+private def finds_nothing(host : FindHost, steps : String) : Array({Int32, String, String})
+  body = "Recipe: R\n#{steps}"
+  vocabulary = find_vocabulary(host)
+  reads = BurlRecipe::Calls.step_reads(body, vocabulary)
+  run = BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads, reads, vocabulary, nil), Time.utc(2026, 12, 22))
+  run.known_names
+  run.nothing_found.map do |line, stops|
+    raw = body.lines[line - 1]
+    note = BurlRecipe::Find::Nothing.of(raw, reads.find!(&.line.== line), stops)
+    {note.line, raw[note.start...note.stop], note.message}
+  end
+end
+
+# burl-coordinator, 2026-12-21: a gray note on a Find that finds nothing now.
+describe "a Find that finds nothing now" do
+  it "is said on the words after Find" do
+    finds_nothing(FindHost.new, %(  Find heading named "Log" in [[Plan]] as logs)).should eq [
+      {2, %(heading named "Log" in [[Plan]]), "This finds nothing now."},
+    ]
+    finds_nothing(FindHost.new, %(  Find "h2" in [[Plan]])).should eq [{2, %("h2" in [[Plan]]), "This finds nothing now."}]
+  end
+
+  # A split into one and the rest needs an item, so a run stops there.
+  it "says that a run would stop, when the step gives several names" do
+    finds_nothing(FindHost.new, %(  Find heading in [[Plan]] as next and _)).should eq [
+      {2, "heading in [[Plan]]", "This finds nothing now, so a run would stop here."},
+    ]
+  end
+
+  # The control: the same step with something to find.
+  it "is not said when something is found" do
+    host = FindHost.new
+    host.found = {1_i64 => headings(1_i64, "a")} of Int64 => BurlRecipe::Run::Value
+    finds_nothing(host, %(  Find heading in [[Plan]] as all\n  Find heading in [[Plan]] as next and rest)).should be_empty
+  end
+
+  # Predicted: an empty list cut or counted is that step's own business, and
+  # so is a read that is no Find.
+  it "is said of Find alone" do
+    finds_nothing(FindHost.new, %(  Find heading in [[Plan]] as all\n  First of all as top\n  Count all as n)).map(&.[0]).should eq [2]
+  end
+
+  # spec.row writes note 1, Plan, so what line 4 finds is not known yet.
+  it "is not said below a step that writes the note" do
+    host = FindHost.new
+    steps = %(  Rows of [[Raw]] as r and rest\n  Take r\n  Find heading in [[Plan]] as all\n  Find heading in [[Raw]] as other)
+    finds_nothing(host, steps).map(&.[0]).should eq [5]
+  end
+end

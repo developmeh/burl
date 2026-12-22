@@ -129,3 +129,42 @@ describe Burl::Recipe::NamePass do
     end
   end
 end
+
+# The gray note on a Find that finds nothing now (burl-coordinator,
+# 2026-12-21), as the pass gives it from a real notebook.
+describe "Burl::Recipe::NamePass.read" do
+  it "gives each Find of a recipe note that finds nothing, and the names as before" do
+    with_test_db do |db|
+      notes = np_notes(db)
+      notes.create(nil, "Plan", "## Log\n\none", format: "markdown")
+      body = "Recipe: R\n  Find heading named \"Log\" in [[Plan]] as logs\n  Find heading named \"Gone\" in [[Plan]] as gone\n" \
+             "  Find task like \"Call *\" in [[Inbox]] as next and rest"
+      id = notes.create(nil, "R", body, format: "recipe").id
+      read = Burl::Recipe::NamePass.read(notes, body, "recipe", id, NP_DAY)
+      read.nothing.map { |found| {found.line, found.message} }.should eq [
+        {3, "This finds nothing now."}, {4, "This finds nothing now, so a run would stop here."},
+      ]
+      read.names.should eq Burl::Recipe::NamePass.known(notes, body, "recipe", id, NP_DAY)
+    end
+  end
+
+  # A verb may write any note, so a Find below a call waits on it.
+  it "gives none below a call to a verb" do
+    with_test_db do |db|
+      body = "Recipe: R\n  Tidy [[Today]]\n  Find task like \"Call *\" in [[Inbox]] as calls\n\n" \
+             "Verb: Tidy {x: note}\n  Doc: Tidies.\n  x: the note\n  Rename x to \"Done\""
+      notes = np_notes(db)
+      id = notes.create(nil, "R", body, format: "recipe").id
+      Burl::Recipe::NamePass.read(notes, body, "recipe", id, NP_DAY).nothing.should be_empty
+    end
+  end
+
+  it "gives none for a fence" do
+    with_test_db do |db|
+      notes = np_notes(db)
+      body = "```recipe\nFind task like \"Call *\" in [[Inbox]] as calls\n```"
+      id = notes.create(nil, "R", body, format: "markdown").id
+      Burl::Recipe::NamePass.read(notes, body, "markdown", id, NP_DAY).nothing.should be_empty
+    end
+  end
+end

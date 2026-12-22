@@ -10109,3 +10109,5 @@ names-card-and-mark	pointer:482:84,frame:2,wait:1,wait:1	6	1280x800
 names-fence-src	edit-body,click:500:106,editor-end	4	1280x800
 # A name nothing uses: the gray note under its line, and its fix button.
 names-unused	-	4	1280x800
+# A Find that finds nothing now: its gray note comes from the pass.
+find-nothing	wait:1,wait:1,frame:2	4	1280x800
