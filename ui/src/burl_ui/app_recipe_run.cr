@@ -527,12 +527,28 @@ module Burl
 
       private def recipe_runnable_state : RecipeRunState?
         return nil unless recipe_run_bar? && recipe_ready_to_read?
-        if Burl::Recipe::Acceptance.gates_runs? && !recipe_accepted?
+        gated = Burl::Recipe::Acceptance.gates_runs?
+        if gated && !recipe_accepted?
           recipe_accept_open!
           return nil
         end
         flush_body! if @body_autosaver.dirty?
-        recipe_state!
+        state = recipe_state!
+        # A paused run whose recipe changed says so (`#recipe_ongoing_run`).
+        return state if !gated || recipe_paused?(state) || recipe_screen_accepted?
+        recipe_accept_open!
+        nil
+      end
+
+      # Whether what is on screen is what was accepted, once the flush above
+      # has saved it. A run is planned from the screen, and
+      # `#recipe_accepted?` reads the notebook: text typed just before the
+      # click, or typed while the lock keeps it in the window's queue, ran
+      # without being accepted.
+      private def recipe_screen_accepted? : Bool
+        note = @body_note_id.try { |id| @notes.find(id) } || return false
+        acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
+        recipe_accepted? && acceptance.hash_of(note.body) == acceptance.hash_of(@body_editor.text)
       end
 
       private def recipe_start_run!(state : RecipeRunState) : Burl::Recipe::Run?
