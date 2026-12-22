@@ -18,6 +18,11 @@ private class DepthHost < BurlRecipe::Run::Host
   getter tasks : BurlRecipe::Tasks
   # The text of the task that cannot move, if any.
   property stuck : String? = nil
+  # How many steps may still be previewed or run, when that is limited: a
+  # verb that never ends then fails its example, and does not fill the memory.
+  property left : Int32? = nil
+  # Where on the program's stack each write was made.
+  getter depths = [] of UInt64
 
   def initialize(items : Int32)
     @tasks = BurlRecipe::Tasks.new(Array.new(items) { |i| BurlRecipe::TaskSets.task(1_i64, "Task #{i} +home").not_nil! })
@@ -32,14 +37,24 @@ private class DepthHost < BurlRecipe::Run::Host
   end
 
   def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
+    count_down
     text = args["t"]["text"].as_s
     raise BurlRecipe::Refused.new("#{text} cannot move") if text == @stuck
     BurlRecipe::Preview.new([BurlRecipe::Change.new(note(args), "body", nil, text)], [] of String)
   end
 
   def run(verb : String, args : JSON::Any) : BurlRecipe::Done
+    count_down
+    here = 0
+    @depths << pointerof(here).address
     @wrote << {note(args), args["t"]["text"].as_s}
     BurlRecipe::Done.new(note(args), JSON::Any.new({} of String => JSON::Any))
+  end
+
+  private def count_down : Nil
+    left = @left || return
+    raise "the verb never ends" if left == 0
+    @left = left - 1
   end
 
   private def note(args : JSON::Any) : Int64
@@ -279,6 +294,18 @@ describe "a verb that calls itself before its last step" do
     host.wrote.size.should eq 2 * DEPTH_ITEMS
   end
 
+  # Predicted: every write is made at the same place on the stack. Gone
+  # through a call inside a call, each would be made further from the last,
+  # and a list long enough would still close burl.
+  it "goes through it at one depth" do
+    {DEPTH_LAST, DEPTH_MIDDLE}.each do |verbs|
+      host = DepthHost.new(DEPTH_ITEMS)
+      depth_run(host, "Log each of new", verbs).run!
+      host.depths.size.should eq DEPTH_ITEMS
+      (host.depths.max - host.depths.min).should be < 4096
+    end
+  end
+
   # Predicted: the last item fails first, since it is written first, so
   # nothing is kept; the first item fails last, and nothing is kept either.
   it "keeps nothing when an item fails" do
@@ -431,6 +458,7 @@ describe "a verb that would never end" do
   it "stops when it is planned as a call on the rest all the same" do
     said = "A verb may call itself only to go on with the rest of a list."
     host = DepthHost.new(3)
+    host.left = 100
     depth_unshorter(host).preview[1].reason.not_nil!.should end_with said
     run = depth_unshorter(host)
     run.run!
