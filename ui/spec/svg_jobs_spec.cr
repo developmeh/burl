@@ -100,18 +100,23 @@ private def sj_collect(&) : Array(Burl::OTel::Span)
 end
 
 # An app over a note whose body embeds `svgs`, each attached, with its
-# jobs held.
-private def sj_with_app(svgs : Array({String, Bytes}), extra_files = [] of {String, Bytes}, &)
+# jobs held. `linked` are embedded too, as links to files beside the settings.
+private def sj_with_app(svgs : Array({String, Bytes}), extra_files = [] of {String, Bytes},
+                        linked = [] of {String, Bytes}, &)
   previous = ENV["BURL_UI_SETTINGS"]?
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     begin
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
-        body = svgs.map { |name, _| "![#{name}](#{name})\n\n" }.join
+        body = (svgs + linked).map { |name, _| "![#{name}](#{name})\n\n" }.join
         note = notes.create(nil, "Frames", body, format: "markdown")
         store = Burl::Attachments.new(db.db)
         (svgs + extra_files).each { |name, bytes| store.add(note.id, name, bytes) }
+        linked.each do |name, bytes|
+          File.write(File.join(dir, name), bytes)
+          store.add_shortcut(note.id, File.join(dir, name))
+        end
         app = Burl::UI::App.new(notes, db)
         held = HeldJobs.new
         app.sj_jobs = Burl::UI::Jobs.new(held.launcher)
@@ -452,6 +457,31 @@ describe "an SVG whose drawing did not finish" do
         app.apply_finished_jobs!(drain: false)
         app.sj_images.map(&.state).should eq([words])
       end
+    end
+  end
+end
+
+# A folder stands in for a file that is there and cannot be read: reading
+# one fails for every user, where a file without read permission still opens
+# for root.
+private def sj_make_unreadable!(name : String) : Nil
+  path = File.join(File.dirname(ENV["BURL_UI_SETTINGS"]), name)
+  File.delete(path)
+  Dir.mkdir(path)
+  expect_raises(IO::Error) { File.open(path, &.getb_to_end) } # the fixture fired
+end
+
+describe "an SVG linked from disk that is there and cannot be read" do
+  it "says file missing, when it is laid out and when its raster is asked for" do
+    svgs = [{"a.svg", sj_svg(100, 50)}, {"b.svg", sj_svg(120, 60)}]
+    sj_with_app([] of {String, Bytes}, linked: svgs) do |app, held|
+      sj_make_unreadable!("a.svg")
+      app.sj_images.map(&.state).should eq(["file missing", "drawing"])
+      app.sj_draw_wants!
+      sj_make_unreadable!("b.svg")
+      app.pump_svgs!
+      held.bodies.should be_empty
+      app.sj_images.map(&.state).should eq(["file missing", "file missing"])
     end
   end
 end
