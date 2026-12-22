@@ -184,6 +184,36 @@ describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
     end
   end
 
+  # Predicted: each row goes under the last one of the first table, above
+  # the text and the table after it, and a task the table had, or got from
+  # an earlier item, is not added again. A pipe in a task is one cell.
+  it "adds rows to the end of the right table, and none twice" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Inbox", format: "todotxt", body: "Pay rent +home\nTea | milk +home\n(A) Tea | milk +home\nCall Mom +home")
+      filed = notes.create(nil, "Filed", format: "markdown",
+        body: "Kept:\n\n| Task | Date |\n| --- | --- |\n| Pay rent +home | 2026-12-01 |\n\nOther text\n\n| Who |\n| --- |\n| Ana |")
+      pg_done pg_run(notes, pg_file("  Add a row to [[Filed]] from task"))
+      notes.find(filed.id).not_nil!.body.should eq(
+        "Kept:\n\n| Task | Date |\n| --- | --- |\n| Pay rent +home | 2026-12-01 |\n| Tea \\| milk +home | 2026-12-22 |\n" \
+        "| Call Mom +home | 2026-12-22 |\n\nOther text\n\n| Who |\n| --- |\n| Ana |")
+    end
+  end
+
+  # Predicted: text added under the table after each row moves nothing the
+  # next row needs: the rows stand together, and the lines follow in order.
+  it "finds the table again after another step changed its note" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      pg_notes(notes)
+      made = notes.create(nil, "Log", format: "markdown", body: "# Rows\n\n| Task |\n| --- |")
+      pg_done pg_run(notes, pg_file("  Add text \"Before {task}\" before heading named \"Rows\" in [[Log]]\n  Add a row to [[Log]] from task"))
+      log = notes.find(made.id).not_nil!
+      log.body.lines.select(&.starts_with?('|')).should eq(["| Task |", "| --- |", "| Buy stamps +home |", "| Ask [[Ann]] +home |", "| Pay rent +home |"])
+      log.body.lines.count(&.starts_with?("Before")).should eq(3)
+    end
+  end
+
   # Predicted: a link in a moved task leaves with it.
   it "leaves the links of both notes right" do
     with_test_db do |db|
