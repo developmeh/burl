@@ -174,7 +174,9 @@ module Burl
         does = case record.step.verb_note
                when BurlRecipe::Stdlib::MOVE            then "move all #{noun}"
                when .in?(BurlRecipe::Stdlib::ADDS_ROWS) then "add a row for all #{noun}"
-               else                                          "make a note for all #{noun}"
+               when .in?(BurlRecipe::Stdlib::SETS), .in?(BurlRecipe::Stdlib::CLEARS)
+                 "change all #{noun}"
+               else "make a note for all #{noun}"
                end
         lines << {"step and continue #{does} as one write.", :ink}
         lines

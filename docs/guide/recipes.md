@@ -49,6 +49,8 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Add a row to {n: note} from {t: task}`, or from a row or a note; `Add a row to table named {tb: text} in {n: note} from ...` | Adds one row to a note's first table, or to the named one (see [Add rows to a table](#add-rows-to-a-table)). | nothing |
 | `Add text {t: text} to {n: note}`, or `to`, `before` or `after` a place in a note | Adds text to the end of a note, or to a place in it, every time it runs (see [Add text to a note](#add-text-to-a-note)). | nothing |
 | `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
+| `Set due of {t: task} to {v: date}`, `Set priority of {t: task} to {v: text}` or `Set status of {t: task} to {v: text}` | Sets one field of a task, or of each task of a list (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | nothing |
+| `Clear due of {t: task}` or `Clear priority of {t: task}` | Empties that field of a task, or of each task of a list. | nothing |
 
 To read a table other than a note's first, name it by the heading above it: `Find table named "Filed calls" in [[Calls log]] as filed`, in any mix of capitals. The heading needs no mark. The table is the first one between that heading and the next heading of its level or higher. When the recipe is saved, burl ties the step to that heading, so the step keeps finding the table after you change the heading's words, and burl writes the new words into the step. A table cut and pasted elsewhere in the same note is found again, and so is one you delete and make again under the same name. A step is marked when its name finds no heading, when two headings with that name each have a table, or when the heading has no table, and the recipe does not run until that is fixed.
 
@@ -293,6 +295,8 @@ Two tasks are the same when their text is. burl ignores the `x` and date of a do
 
 A step given tasks acts on each one. `Move` moves each task to the end of Today, and `Add rows to` adds a row for each to Moved, with the task in the first column and the run's day in its Date column. A task that is already there is left where it is.
 
+`Set` changes one field of each task, as `Set due of items to "{today}"`, and `Clear due of items` empties it. A due date is written as a date, such as `"{today}"` or `"2026-12-31"`; a priority is one letter; a status is `"done"` or `"open"`. `Set status of items to "done"` adds the dates a tick adds, and makes no next task for one that repeats. These steps work on todo.txt lines and on the checkboxes of a markdown note. When a list of tasks is in priority order, a `Set priority` that would break the order stops the run.
+
 The step does all of it or none of it. If one task cannot be moved, for example because its line changed while the recipe ran, nothing changes and the run stops there. **step through** shows each list's count with its first tasks, and after the step, CHANGES lists each task with what happened to it. One undo takes every task back. `Move` and `Add rows to` are burl's own verbs, each with a clause for one task and a clause for a list, as in [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time). **step into** on one shows burl's clauses and each task, read-only, and labeled burl's own.
 
 burl marks a step given one task where it takes several, or several where it takes one: `Pin takes one task, but new is several (line 3)`.
@@ -479,9 +483,11 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note from a template?
 - How do I make an empty todo.txt note and move tasks into it?
 - How do I add text to a note, or under a heading?
+- How do I make a table and add rows to it?
 - How do I keep the tasks a search query matches?
 - How do I make a note for each row of a table?
 - How do I move each task only once?
+- How do I set a due date, or tick a task, from a recipe?
 - How do I make a verb go through a list one item at a time?
 - How do I move every file attached to a note?
 - How do I act on each note under a note?

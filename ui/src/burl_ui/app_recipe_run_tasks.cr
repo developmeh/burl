@@ -94,7 +94,10 @@ module Burl
 
       # What a step did to one task, in a few words.
       private def task_change_words(leaf : Burl::Recipe::Run::Record, item : Burl::Recipe::Run::Item) : String
-        return "already in #{task_target_title(leaf)}" if item.changes.empty?
+        if item.changes.empty?
+          return "unchanged" unless leaf.step.slots.any? { |(slot, _)| slot.kind.note? }
+          return "already in #{task_target_title(leaf)}"
+        end
         titles = item.changes.map { |change| @notes.find(change.note_id).try(&.title) || "note #{change.note_id}" }
         case leaf.step.verb_note
         when BurlRecipe::Stdlib::MOVE            then "moved from #{titles.first} to #{titles.last}"

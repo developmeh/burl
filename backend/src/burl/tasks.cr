@@ -780,6 +780,23 @@ module Burl
       found
     end
 
+    # Whether a priority change breaks an order a level of tasks already
+    # shows: `before` and `after` are its priorities in line order. One
+    # rule for `burl_task_edit`, `burl_task_create` and a recipe's `Set`.
+    #
+    # An order is there to keep only with two lettered tasks at least,
+    # already sorted. One is sorted as a list of one is, and without this
+    # floor the first priority anybody sets would make a level "ordered"
+    # and stop the second (#363).
+    def self.breaks_priority_order?(before : Array(Char), after : Array(Char)) : Bool
+      return false if before.size < 2 || !in_order?(before)
+      !in_order?(after)
+    end
+
+    private def self.in_order?(priorities : Array(Char)) : Bool
+      priorities.each.cons_pair.all? { |(one, other)| one <= other }
+    end
+
     # The lines of *body* that are a question's options (plan 308):
     # checkbox lines `MarkdownTasks` would call tasks, which are a
     # question's answer instead. Every writer that reaches a checkbox

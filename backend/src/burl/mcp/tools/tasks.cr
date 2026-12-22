@@ -1480,7 +1480,7 @@ module Burl
         after = siblings.compact_map do |found|
           found.line == task.line ? priority : found.todo!.priority
         end
-        return unless breaks_order?(before, after)
+        return unless Tasks.breaks_priority_order?(before, after)
 
         setting = priority ? "#{priority} on line #{task.line}" : "line #{task.line}'s priority"
         raise ToolFailure.new(
@@ -1553,7 +1553,7 @@ module Burl
         level = tasks.select { |found| found.parent_line == created.parent_line }
         after = level.compact_map(&.todo!.priority)
         before = level.reject { |found| found.line == index }.compact_map(&.todo!.priority)
-        return unless breaks_order?(before, after)
+        return unless Tasks.breaks_priority_order?(before, after)
 
         raise ToolFailure.new(
           "the tasks at this level of note #{note.id} are in priority order " \
@@ -1564,24 +1564,6 @@ module Burl
           "indent, so it lands at this same level, in order, in this one call. burl only " \
           "defends an order the note already has; a level that was never sorted is never " \
           "argued with")
-      end
-
-      # The conditional half of both refusals, in one place so the two
-      # cannot drift: an order is defended only where it is **visible**
-      # — two lettered tasks at the level at least, already sorted.
-      # One is sorted the way a one-element list is sorted, and the
-      # floor is what stops the first priority anybody sets from making
-      # a level "ordered" so the second is refused on a note nobody
-      # sorted (it broke an existing spec the first time #363 tried it
-      # without one).
-      private def breaks_order?(before : Array(Char), after : Array(Char)) : Bool
-        return false if before.size < 2
-        return false unless sorted?(before)
-        !sorted?(after)
-      end
-
-      private def sorted?(priorities : Array(Char)) : Bool
-        (1...priorities.size).all? { |i| priorities[i - 1] <= priorities[i] }
       end
 
       # The task on `line` of `note`, or a refusal that says what the

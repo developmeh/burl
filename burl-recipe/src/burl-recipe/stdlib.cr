@@ -43,6 +43,16 @@ module BurlRecipe
     ADD_ROWS_ROWS_IN  = -1009_i64
     ADD_ROWS_NOTES    = -1010_i64
     ADD_ROWS_NOTES_IN = -1011_i64
+    # `Set` and `Clear` of a field, on each task of a list: a verb each,
+    # since the field is a word of the pattern (epic RECIPES 2).
+    SET_DUE        = -1012_i64
+    SET_PRIORITY   = -1013_i64
+    SET_STATUS     = -1014_i64
+    CLEAR_DUE      = -1015_i64
+    CLEAR_PRIORITY = -1016_i64
+
+    SETS   = {SET_DUE, SET_PRIORITY, SET_STATUS}
+    CLEARS = {CLEAR_DUE, CLEAR_PRIORITY}
 
     ADDS_ROWS = {ADD_ROWS, ADD_ROWS_IN, ADD_ROWS_ROWS, ADD_ROWS_ROWS_IN, ADD_ROWS_NOTES, ADD_ROWS_NOTES_IN}
 
@@ -196,11 +206,77 @@ module BurlRecipe
           tb: the table's name, its heading's text
           t: the notes to link to
         TEXT
+      {SET_DUE, "Set due", <<-TEXT},
+        Verb: Set due of {t: tasks} to {v: date}
+          Doc: Sets each task's due date.
+          t: the tasks to change
+          v: the date, as {today} or 2026-12-31
+          Decompose t as task and others
+          Set due of task to v
+          Set due of others to v
+
+        Verb: Set due of {t: no tasks} to {v: date}
+          Doc: Nothing is left.
+          t: the tasks to change
+          v: the date, as {today} or 2026-12-31
+        TEXT
+      {SET_PRIORITY, "Set priority", <<-TEXT},
+        Verb: Set priority of {t: tasks} to {v: text}
+          Doc: Sets each task's priority.
+          t: the tasks to change
+          v: one letter, A to Z
+          Decompose t as task and others
+          Set priority of task to v
+          Set priority of others to v
+
+        Verb: Set priority of {t: no tasks} to {v: text}
+          Doc: Nothing is left.
+          t: the tasks to change
+          v: one letter, A to Z
+        TEXT
+      {SET_STATUS, "Set status", <<-TEXT},
+        Verb: Set status of {t: tasks} to {v: text}
+          Doc: Sets each task's status, as a tick does.
+          t: the tasks to change
+          v: "done" or "open"
+          Decompose t as task and others
+          Set status of task to v
+          Set status of others to v
+
+        Verb: Set status of {t: no tasks} to {v: text}
+          Doc: Nothing is left.
+          t: the tasks to change
+          v: "done" or "open"
+        TEXT
+      {CLEAR_DUE, "Clear due", <<-TEXT},
+        Verb: Clear due of {t: tasks}
+          Doc: Empties each task's due date.
+          t: the tasks to change
+          Decompose t as task and others
+          Clear due of task
+          Clear due of others
+
+        Verb: Clear due of {t: no tasks}
+          Doc: Nothing is left.
+          t: the tasks to change
+        TEXT
+      {CLEAR_PRIORITY, "Clear priority", <<-TEXT},
+        Verb: Clear priority of {t: tasks}
+          Doc: Empties each task's priority.
+          t: the tasks to change
+          Decompose t as task and others
+          Clear priority of task
+          Clear priority of others
+
+        Verb: Clear priority of {t: no tasks}
+          Doc: Nothing is left.
+          t: the tasks to change
+        TEXT
     ]
 
     # The verbs that go through a list, whose clause for a list calls
     # itself on the rest. `MOVE_OPEN` is none: it reads, then calls Move.
-    LISTS = [MOVE, MAKE_NOTE] + ADDS_ROWS.to_a
+    LISTS = [MOVE, MAKE_NOTE] + ADDS_ROWS.to_a + SETS.to_a + CLEARS.to_a
 
     # Whether `id` is in the band burl's own verbs' ids are taken from.
     def self.own?(id : Int64?) : Bool
