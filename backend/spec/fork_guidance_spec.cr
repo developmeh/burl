@@ -36,6 +36,17 @@ private def opened(path : String, &)
   end
 end
 
+# Edits Plan's body in the copy at `path`, with whatever else the block
+# does there, and drains it home. The body says the drain ran.
+private def drain_edited(home : Burl::Database, plan : Burl::Note, path : String, said : String = "edited in the copy", &) : Nil
+  opened(path) do |copy, _, top|
+    yield copy
+    Burl::Notes.new(copy.db).set_body(top.id, "plan line, #{said}")
+  end
+  home.import_from!(path)
+  Burl::Notes.new(home.db).find(plan.id).not_nil!.body.should eq("plan line, #{said}")
+end
+
 private def withheld_line : String
   Burl::Fork.withheld_line(Burl::Attribution.host)
 end
@@ -133,16 +144,58 @@ describe "Burl::Fork for a phone, while guidance is turned off at home" do
     end
   end
 
-  it "does not turn guidance off again at home once home turned it on" do
+  # The switch stays home's (burl-coordinator, 2026-12-22): a drain from a
+  # fork never moves it, whichever way it differs. {what, home's switch when
+  # the fork is made, what home sets it to after, what the copy sets it to}.
+  {
+    {"leaves home's switch off when the copy was not touched", "false", nil, nil},
+    {"leaves home's switch on when home turned it on after the fork", "false", "true", nil},
+    {"leaves home's switch off when home turned it off after the fork", nil, "false", nil},
+    {"does not turn guidance off at home when the copy turned it off", nil, nil, "false"},
+    {"does not turn guidance on at home when the copy turned it on", "false", nil, "true"},
+  }.each do |(what, made, after, in_copy)|
+    it what do
+      with_ruled_home do |home, guidance, _, plan, path|
+        settings = Burl::FileSettings.new(home.db, home.merkle)
+        settings.set!("guidance_enable", made) if made
+        Burl::Fork.write!(home, plan.id, path, SERVED)
+        settings.set!("guidance_enable", after) if after
+        before = settings.get("guidance_enable")
+        home.save
+        drain_edited(home, plan, path) { |copy| Burl::FileSettings.new(copy.db, copy.merkle).set!("guidance_enable", in_copy) if in_copy }
+        settings.get("guidance_enable").should eq(before)
+        guidance.guidance_enabled?.should eq(before != "false")
+      end
+    end
+  end
+
+  # Home knows the fork by the tree it wrote, so nothing done to the copy
+  # makes it read as a Save As copy, at the first drain or a later one.
+  it "still does not when the copy no longer says it is a fork" do
     with_ruled_home do |home, guidance, _, plan, path|
-      Burl::FileSettings.new(home.db, home.merkle).set!("guidance_enable", "false")
       Burl::Fork.write!(home, plan.id, path, SERVED)
-      Burl::FileSettings.new(home.db, home.merkle).set!("guidance_enable", "true")
       home.save
-      opened(path) { |copy, _, top| Burl::Notes.new(copy.db).set_body(top.id, "plan line, edited in the copy") }
-      home.import_from!(path)
-      Burl::Notes.new(home.db).find(plan.id).not_nil!.body.should eq("plan line, edited in the copy") # the drain ran
+      drain_edited(home, plan, path, "first") do |copy|
+        copy.db.exec("DELETE FROM file_settings WHERE key IN ('fork_of', 'guidance_from_home')")
+        copy.merkle.rebuild!
+        Burl::FileSettings.new(copy.db, copy.merkle).set!("guidance_enable", "false")
+      end
       guidance.guidance_enabled?.should be_true
+      drain_edited(home, plan, path, "second") do |copy|
+        Burl::FileSettings.new(copy.db, copy.merkle).get("fork_of").should be_nil
+        Burl::FileSettings.new(copy.db, copy.merkle).set!("guidance_enable", "0")
+      end
+      guidance.guidance_enabled?.should be_true
+    end
+  end
+
+  # Paul, 2026-09-08 (ADR-0040, #525): a copy of the whole file is the file.
+  it "still carries the switch home from a Save As copy" do
+    with_ruled_home do |home, guidance, _, plan, path|
+      home.save_copy_to(path)
+      home.save
+      drain_edited(home, plan, path) { |copy| Burl::FileSettings.new(copy.db, copy.merkle).set!("guidance_enable", "false") }
+      guidance.guidance_enabled?.should be_false
     end
   end
 end

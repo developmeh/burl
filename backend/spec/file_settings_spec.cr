@@ -481,8 +481,9 @@ describe Burl::FileSettings do
       # holds `Fork`'s copy steps that outgrew `fork.cr`. `guidance_enable`
       # is set only for a home with guidance turned off, in
       # `fork_guidance.cr`, and is home's own pin rather than one about the
-      # fork: the fork's base holds it too, so it drains only when somebody
-      # changes it in the copy, as from any copy (`fork_guidance_spec.cr`).
+      # fork, so it is not in the list: a drain keeps home's by what home
+      # recorded of the fork, and a Save As copy still carries it
+      # (`fork_guidance_spec.cr`).
       source = %w[fork.cr fork_carry.cr fork_guidance.cr].join { |name| File.read(File.join(__DIR__, "..", "src", "burl", name)) }
       named = source.scan(/\.set!\("([a-z_:]+)"/).map(&.[1]).uniq.sort
       named.should eq(["decor_base", "fork_of", "guidance_enable", "guidance_from_home", "home_ids"])
