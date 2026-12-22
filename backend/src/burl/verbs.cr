@@ -198,6 +198,14 @@ module Burl
       abstract def undo(notes : Notes, undo : JSON::Any) : Nil
       abstract def preview(notes : Notes, args : Args) : Preview
 
+      # Whether `#run` opens its write itself, on the notebook and not on
+      # a window it is called in, so it refuses to run inside another
+      # write. A scheduled run counts such a step in a write after it
+      # (`Recipe::Run::VerbsHost#run`).
+      def own_window? : Bool
+        false
+      end
+
       def call(notes : Notes, args : Args) : Int64
         run(notes, args).note
       end

@@ -55,6 +55,11 @@ module Burl
         SPEC
       end
 
+      # The marks are written on the notebook itself (`#db_of`).
+      def own_window? : Bool
+        true
+      end
+
       # **One write, all or nothing** (burl-support2's F1): every note's mark
       # and every remark's is read first, then written in a single
       # transaction, so a refused write (another writer holding the file)

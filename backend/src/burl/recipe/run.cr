@@ -57,7 +57,8 @@ module Burl
       end
 
       # Called with the window's connection as each writing step lands, in
-      # that step's own write: a scheduled run keeps its count so (plan 2623
+      # that step's own write, or right after it for a verb that opens its own
+      # (`VerbForward#own_window?`): a scheduled run keeps its count so (plan 2623
       # slice 5b, R7). A step that is taken back takes back what this wrote.
       def landing=(landing : Proc(DB::Connection, Nil)?) : Nil
         host.as(VerbsHost).landing = landing
@@ -125,9 +126,25 @@ module Burl
 
         def run(verb : String, args : JSON::Any) : BurlRecipe::Done
           landing = @landing || return forward(verb).run(@notes, Verbs::Args.new(args))
+          return counted_after(verb, args, landing) if forward(verb).own_window?
           @notes.atomically do |conn|
             forward(verb).run(@notes, Verbs::Args.new(args)).tap { landing.call(conn) }
           end
+        end
+
+        # A verb that writes in a window of its own is counted in one right
+        # after it. **A crash between the two leaves the count one short**,
+        # as does a lock taken there: the step has written, so the refusal
+        # stops here rather than leave it to be run again, and the next
+        # count or the finished record puts the number right.
+        private def counted_after(verb : String, args : JSON::Any, landing : Proc(DB::Connection, Nil)) : BurlRecipe::Done
+          done = forward(verb).run(@notes, Verbs::Args.new(args))
+          begin
+            @notes.atomically { |conn| landing.call(conn) }
+          rescue ex : SQLite3::Exception
+            raise ex unless WriteQueue.lock?(ex)
+          end
+          done
         end
 
         def undo(verb : String, undo : JSON::Any) : Nil
