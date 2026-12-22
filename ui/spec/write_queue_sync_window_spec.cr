@@ -7,9 +7,41 @@ require "../src/burl_ui/*"
 # crash of burl, being in the page cache, but not a crash of the machine.
 # Now a frame that finds something appended since the last sync hands a
 # duplicate of the file's descriptor to a job, which runs the `fsync` on
-# the jobs context, and closing the notebook syncs it once more, at
+# a context of its own, and closing the notebook syncs it once more, at
 # once, before the file is let go of. Helpers are prefixed `wqsy_`, since
 # every ui spec shares one binary.
+
+# What the jobs' threads and the spec both read: syncs run, whether the long
+# job has begun, and whether it may end.
+private class WqsyShared
+  @syncs = Atomic(Int32).new(0)
+  @begun = Atomic(Bool).new(false)
+  @may_end = Atomic(Bool).new(false)
+
+  def syncs : Int32
+    @syncs.get
+  end
+
+  def begun? : Bool
+    @begun.get
+  end
+
+  def may_end? : Bool
+    @may_end.get
+  end
+
+  def synced! : Nil
+    @syncs.add(1)
+  end
+
+  def begin! : Nil
+    @begun.set(true)
+  end
+
+  def let_end! : Nil
+    @may_end.set(true)
+  end
+end
 
 class Burl::UI::App
   # Counts the window's syncs, and runs each as the window would.
@@ -24,6 +56,36 @@ class Burl::UI::App
   # ran on the frame from what ran off it.
   def wqsy_jobs(launched : Array(Proc(Nil))) : Nil
     @jobs = Burl::UI::Jobs.new(->(body : Proc(Nil)) { launched << body; nil })
+  end
+
+  # The window's own jobs, each on the thread the window gives it, with a
+  # long one running: it holds its thread until it may end and never gives
+  # it up, as work that computes does not. One that only waited would let
+  # the thread run another job meanwhile, and show nothing.
+  def wqsy_long_job(synced : Proc(Nil), begin_it : Proc(Nil), may_end : Proc(Bool)) : Nil
+    @jobs = Burl::UI::Jobs.new
+    @queue_fsync = ->(fd : IO::FileDescriptor) do
+      Burl::WriteQueue.fsync!(fd)
+      synced.call
+    end
+    # A scripted step waits for every job that is not held.
+    @jobs.hold("wqsy-long")
+    @jobs.submit("wqsy-long") do
+      begin_it.call
+      until may_end.call
+        Intrinsics.pause
+      end
+      -> { }
+    end
+  end
+
+  def wqsy_jobs_busy : {Bool, Bool}
+    {@jobs.busy?("wqsy-long"), @jobs.busy?(QUEUE_SYNC_JOB)}
+  end
+
+  def wqsy_drain! : Nil
+    @jobs.release("wqsy-long")
+    @jobs.drain
   end
 
   # One frame's worth of the queue, as the frame loop runs it: what
@@ -84,6 +146,17 @@ private def wqsy_window(app_closes = false, &)
   end
 end
 
+# Whether the block comes true within a few seconds, looked at from the
+# frame's thread.
+private def wqsy_soon?(& : -> Bool) : Bool
+  stop = Time.instant + 5.seconds
+  until yield
+    return false if Time.instant >= stop
+    sleep 1.millisecond
+  end
+  true
+end
+
 private def wqsy_rename(app : Burl::UI::App, id : Int64, title : String) : Nil
   app.spec_select!(id)
   wqsy_gesture(app) { app.spec_step("rename,type:#{title},rename-commit") }
@@ -111,6 +184,33 @@ describe "the window syncs its queue file off the frame (ADR-0074)" do
         launched.shift.call
         syncs.size.should eq(2)
       end
+    end
+  end
+
+  # Predicted: a long export or preview does not hold the sync back. The
+  # sync ends while the long job is still running, and its result is
+  # applied by the frame as any job's is.
+  it "syncs a change while a long job runs, and does not wait for it" do
+    wqsy_window do |app, path, kept, _syncs, _launched|
+      shared = WqsyShared.new
+      app.wqsy_long_job(-> { shared.synced! }, -> { shared.begin! }, -> { shared.may_end? })
+      begin
+        # The control: the long job has its thread before the change is made.
+        wqsy_soon? { shared.begun? }.should be_true
+        wqsy_hold_lock(path) do
+          wqsy_rename(app, kept, "Groceries")
+          app.wqsy_frame!
+          wqsy_soon? { shared.syncs == 1 }.should be_true
+          wqsy_soon? do
+            app.wqsy_frame!
+            app.wqsy_jobs_busy == {true, false}
+          end.should be_true
+        end
+      ensure
+        shared.let_end!
+        app.wqsy_drain!
+      end
+      app.wqsy_jobs_busy.should eq({false, false})
     end
   end
 
