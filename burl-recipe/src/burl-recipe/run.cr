@@ -33,8 +33,10 @@ module BurlRecipe
 
     # A value a name holds: a note's id, text (a date, a file name), an
     # attachment with its note, a note's attachments (RL8 unit 5), the
-    # notes under a note (RL8 unit 5c), or a task or tasks (plan 430, RL5).
-    alias Value = Int64 | String | Attached | Attachments | Notes | Task | Tasks | Row | Rows
+    # notes under a note (RL8 unit 5c), a task or tasks (plan 430, RL5), or a
+    # heading, a line or a code block of a note and lists of them (RECIPES 2).
+    alias Value = Int64 | String | Attached | Attachments | Notes | Task | Tasks | Row | Rows |
+                  HeadingItem | LineItem | CodeItem | Headings | Lines | Codes
 
     # What a run asks of the notebook it runs in. `verb` is a built-in's
     # registry name. `preview` and `run` raise `Refused` for a step that
@@ -82,6 +84,26 @@ module BurlRecipe
       # search refuses every query.
       def matching(tasks : Tasks, query : String, today : String) : Tasks
         raise Refused.new("this notebook cannot search tasks")
+      end
+
+      # Field `name` of `value`, for one the value does not carry itself: a
+      # note's, a heading's `text`, an attachment's `type` and `added`
+      # (`Fields.read`). Raises `Refused` when there is nothing to read it
+      # from; a host that holds no notes refuses every one.
+      def field(value : Value, name : String) : Value
+        raise Refused.new("this notebook cannot read #{name}")
+      end
+
+      # What `ask` finds in its note, in the note's order; empty when it
+      # finds nothing (SPEC 2, *Finding things in a note*). Raises `Refused`
+      # for a query the note's format does not read.
+      def find(ask : Ask) : Array(Spot)
+        raise Refused.new("this notebook cannot find things in a note")
+      end
+
+      # Where a value a name holds is now. Raises `Refused` when it is gone.
+      def spot(value : Value) : Spot
+        raise Refused.new("this notebook cannot find things in a note")
       end
 
       # Read-only lookups a condition or an `Expect` line checks (slice
@@ -431,11 +453,21 @@ module BurlRecipe
     # cannot know yet: a bare name in a slot, or a `{name}` inside a
     # quoted value (burl-support P1).
     private def waited_name(step : Step, waiting : Hash(String, Int32)) : String?
-      step.slots.each do |_, token|
-        names = bare?(token) ? [token.text] : token.text.scan(/\{([^{}]*)\}/).map(&.[1])
-        names.each { |n| return n if waiting.has_key?(n) && !@bindings.has_key?(n) }
+      step.slots.each do |slot, token|
+        words_read(slot, token).each do |word|
+          names = [word, Fields.ref(word).try(&.name)].compact
+          names.each { |n| return n if waiting.has_key?(n) && !@bindings.has_key?(n) }
+        end
       end
       nil
+    end
+
+    # The words `token` reads as names: itself, or those in its braces. A
+    # fence and a literal read none.
+    private def words_read(slot : Slot, token : Token) : Array(String)
+      return [token.text] if bare?(token)
+      return [] of String if slot.literal || token.block.try(&.fence)
+      (token.block ? Braces.of_block(token.text) : Braces.of(token.text)).map(&.word)
     end
 
     # A token read as a name.
@@ -453,7 +485,14 @@ module BurlRecipe
     # `Tasks of` (ADR-0064, rulings 6 and 7; RL8 unit 5c).
     private def read_set(step : Step) : Value
       values = {} of String => Value
-      step.slots.each { |slot, token| values[slot.name] = slot_value(slot, token) }
+      patterns = {} of String => Filled
+      step.slots.each do |slot, token|
+        if TaskSets.pattern?(step.signature.name, slot.name)
+          patterns[slot.name] = filled(slot, token)
+        else
+          values[slot.name] = slot_value(slot, token)
+        end
+      end
       # Decompose and Destructure give what they are given: the names in
       # their `as` split it (`#split`).
       return values["x"] if TaskSets::DECOMPOSE.values.includes?(step.signature.name)
@@ -463,7 +502,7 @@ module BurlRecipe
       when TaskSets::DESTRUCTURE_TASK
         values["t"]
       when TaskSets::NOTES
-        notes_filtered(values)
+        notes_filtered(values, patterns)
       when TaskSets::ROWS
         rows_of_note(values["n"])
       when TaskSets::FIND_TABLE
@@ -471,7 +510,7 @@ module BurlRecipe
       when TaskSets::ATTACHMENTS
         attachments_of(values["n"])
       else
-        tasks_filtered(values)
+        tasks_filtered(values, patterns)
       end
     end
 
@@ -487,7 +526,7 @@ module BurlRecipe
 
     # `Tasks of`: a note's top-level tasks, open and done, or the list it
     # is given, then each filter the step wrote, every one holding.
-    private def tasks_filtered(values : Hash(String, Value)) : Tasks
+    private def tasks_filtered(values : Hash(String, Value), patterns : Hash(String, Filled)) : Tasks
       x = values["x"]
       tasks = x.is_a?(Int64) ? TaskSets.top(tasks_of(x)) : given_tasks(x)
       values["s"]?.try { |s| tasks = TaskSets.with_status(tasks, s.as?(String) || "") }
@@ -495,7 +534,7 @@ module BurlRecipe
       if note = values["n"]?
         tasks = tasks_not_in(tasks, note, values["c"]?.try(&.as?(String)), values.has_key?("c"))
       end
-      values["m"]?.try { |m| tasks = @host.matching(tasks, TaskSets.dated(m.as?(String) || "", date_words), @today.to_s("%Y-%m-%d")) }
+      patterns["m"]?.try { |m| tasks = matching(tasks, m) }
       values["xs"]?.try { |s| tasks = TaskSets.without(tasks, TaskSets.with_status(tasks, s.as?(String) || "")) }
       values["xp"]?.try { |p| tasks = TaskSets.without(tasks, TaskSets.with_project(tasks, p.as?(String) || "")) }
       tasks
@@ -503,17 +542,17 @@ module BurlRecipe
 
     # `Notes of`: a note's children, archived ones included, or the list it
     # is given, then each filter the step wrote, every one holding.
-    private def notes_filtered(values : Hash(String, Value)) : Notes
+    private def notes_filtered(values : Hash(String, Value), patterns : Hash(String, Filled)) : Notes
       x = values["x"]
       notes = x.is_a?(Int64) ? notes_of(x) : (x.as?(Notes) || raise PathMissing.new("notes are needed here"))
       values["s"]?.try { |s| notes = TaskSets.notes_with_status(notes, s.as?(String) || "") }
       values["t"]?.try { |t| notes = TaskSets.notes_with_title(notes, t.as?(String) || "") }
-      values["l"]?.try { |l| notes = TaskSets.notes_with_title_like(notes, l.as?(String) || "") }
-      values["r"]?.try { |r| notes = TaskSets.notes_with_title_matching(notes, r.as?(String) || "") }
+      patterns["l"]?.try { |l| notes = TaskSets.notes_with_title_like(notes, l) }
+      patterns["r"]?.try { |r| notes = TaskSets.notes_with_title_matching(notes, r) }
       values["xs"]?.try { |s| notes = TaskSets.without(notes, TaskSets.notes_with_status(notes, s.as?(String) || "")) }
       values["xt"]?.try { |t| notes = TaskSets.without(notes, TaskSets.notes_with_title(notes, t.as?(String) || "")) }
-      values["xl"]?.try { |l| notes = TaskSets.without(notes, TaskSets.notes_with_title_like(notes, l.as?(String) || "")) }
-      values["xr"]?.try { |r| notes = TaskSets.without(notes, TaskSets.notes_with_title_matching(notes, r.as?(String) || "")) }
+      patterns["xl"]?.try { |l| notes = TaskSets.without(notes, TaskSets.notes_with_title_like(notes, l)) }
+      patterns["xr"]?.try { |r| notes = TaskSets.without(notes, TaskSets.notes_with_title_matching(notes, r)) }
       notes
     end
 
@@ -633,7 +672,18 @@ module BurlRecipe
         # A set reaches a call as the caller holds it (`#frame_bindings`);
         # no built-in takes one (RL8 unit 4b1).
         next if slot.kind.set?
-        hash[slot.name] = value(slot, token)
+        if part = slot.part
+          # A place goes as the one thing it finds, once for all its parts.
+          hash[part.slot] = spot(step, part.slot).to_json_any unless hash.has_key?(part.slot)
+        elsif slot.each
+          list = hash[slot.name]?.try(&.as_a) || [] of JSON::Any
+          hash[slot.name] = JSON::Any.new(list + [value(slot, token)])
+        else
+          hash[slot.name] = value(slot, token)
+          # A fence goes twice: what is in it, and the fence whole. A name
+          # with a dot is no slot's, so it can hide none.
+          token.block.try { |under| hash["#{slot.name}.fence"] = JSON::Any.new(under.written) if under.fence }
+        end
       end
       check_attached!(step, hash)
       JSON::Any.new(hash)
@@ -667,6 +717,10 @@ module BurlRecipe
       in Notes       then JSON::Any.new(bound.items.map { |note| JSON::Any.new(note.id) })
       in Task        then bound.to_json_any
       in Tasks       then JSON::Any.new(bound.items.map(&.to_json_any))
+      in HeadingItem, LineItem, CodeItem
+        JSON::Any.new({"note" => JSON::Any.new(bound.note.to_s), "line" => JSON::Any.new(bound.line)} of String => JSON::Any)
+      in Headings, Lines, Codes
+        JSON::Any.new(bound.item_labels.map { |label| JSON::Any.new(label) })
         # Each cell filled as a quote is, as a row written under a step is
         # (`{today}` in a cell is the run's day): a row a list call goes
         # through reaches the step for one row this way (RL8 unit 4b1).
@@ -683,42 +737,31 @@ module BurlRecipe
         token.ref.try { |ref| @host.resolve(ref) } ||
           raise PathMissing.new("there is no note #{token.text}")
       in TokenKind::Word
-        @bindings[token.text]? || raise PathMissing.new("#{token.text} has no value")
+        named(token.text) || raise PathMissing.new("#{token.text} has no value")
       in TokenKind::Json
         # A table written under the step, given to a slot for rows: burl's
         # own Make note ... with {rows: rows} (RL8 unit 4b1; RL4's table).
         raise PathMissing.new("rows are given here, not a value a name holds") unless slot.kind.rows?
         rows_of(token)
       in TokenKind::Quoted
-        text = expand(token.text)
-        slot.kind.note? ? resolve_path(text) : text
-      end
-    end
-
-    # "{today}" and the other date words, and any bound name, written
-    # into a quoted value. A note binding writes the note's title.
-    def expand(text : String) : String
-      text.gsub(/\{([^{}]*)\}/) do |whole|
-        case bound = @bindings[$~[1]]?
-        when Int64                     then @host.title(bound) || whole
-        when String                    then bound
-        when Attached                  then bound.filename
-        when Task                      then bound.text
-        when Tasks, Attachments, Notes then bound.item_labels.join(", ")
-        when Row                       then bound.key
-        when Rows                      then bound.item_labels.join(", ")
-        else                                whole
-        end
+        return resolve_path(token.text) if slot.kind.note?
+        slot.literal ? token.text : expand(token.text)
+      in TokenKind::Block
+        raise PathMissing.new("a text block is text, not #{Linter.a(slot.kind)}") unless slot.kind.text?
+        block_text(slot, token)
       end
     end
 
     # The note "A > B > C" names: A a top-level note, B a child of A
     # titled so, and so on. Titles match as wiki links do, ignoring case.
+    # The path is split before its words in braces are filled, so a title
+    # that holds a > is still one title.
     def resolve_path(path : String) : Int64
       parent = nil.as(Int64?)
-      path.split('>').map(&.strip).each do |title|
+      titles = path.split('>').map { |title| expand(title.strip) }
+      titles.each do |title|
         match = @host.child(parent, title)
-        raise PathMissing.new("there is no note #{path}") unless match
+        raise PathMissing.new("there is no note #{titles.join(" > ")}") unless match
         parent = match
       end
       parent || raise PathMissing.new("there is no note #{path}")
@@ -732,5 +775,6 @@ require "./planning"
 require "./run_frames"
 require "./run_room"
 require "./run_sets"
+require "./run_values"
 require "./run_gate"
 require "./run_split"

@@ -27,10 +27,13 @@ module BurlRecipe
     # filters reads its pattern as a prefix and its filters after it
     # (`FilterTail`).
     getter filters : Array(Array({String, String}))
+    # How a slot of burl's own step takes more than one token, by the
+    # slot's name (`Shape`); empty for a person's verb.
+    getter shapes : Hash(String, Shape)
 
     # Raises `BadPattern` when `pattern` does not read.
     def initialize(@pattern, @name, @result, @origin, @note_id = nil, @line = 1,
-                   @filters = [] of Array({String, String}))
+                   @filters = [] of Array({String, String}), @shapes = {} of String => Shape)
       @elements = Pattern.elements(@pattern)
     end
 
@@ -63,9 +66,20 @@ module BurlRecipe
     # Each slot with the token that fills it, when `tokens` read as this
     # pattern: as many tokens as elements, and every word matching its
     # token's text, case aside. Nil when they do not. A step with filters
-    # reads its pattern as a prefix, then its filters (`FilterTail`).
+    # reads its pattern as a prefix, then its filters (`FilterTail`), and one
+    # with shapes reads each slot by its own (`ShapeRead`).
     def read(tokens : Array(Token)) : Array({Slot, Token})?
-      return tail(tokens).try(&.slots) unless @filters.empty?
+      filled = if !@filters.empty?
+                 tail(tokens).try(&.slots)
+               elsif !@shapes.empty?
+                 ShapeRead.read(self, tokens).try(&.slots)
+               else
+                 plain(tokens)
+               end
+      filled.try(&.map { |slot, token| {slot, token.read_by(slot)} })
+    end
+
+    private def plain(tokens : Array(Token)) : Array({Slot, Token})?
       return nil unless tokens.size == @elements.size
       filled = [] of {Slot, Token}
       @elements.each_with_index do |element, i|
@@ -84,13 +98,14 @@ module BurlRecipe
     # the verb ink draws, when `tokens` read as it.
     def word_indices(tokens : Array(Token)) : Array(Int32)
       return tail(tokens).try(&.words) || [] of Int32 unless @filters.empty?
+      return ShapeRead.read(self, tokens).try(&.words) || [] of Int32 unless @shapes.empty?
       @elements.each_index.select { |k| @elements[k].is_a?(String) }.to_a
     end
 
     # How many of the step's words this pattern spells out, when `tokens`
     # read as it: the more, the better it fits (`Vocabulary#best`).
     def matched_literals(tokens : Array(Token)) : Int32
-      @filters.empty? ? literal_count : word_indices(tokens).size
+      @filters.empty? && @shapes.empty? ? literal_count : word_indices(tokens).size
     end
 
     # The filters after this pattern, read: nil when `tokens` do not start

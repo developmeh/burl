@@ -43,9 +43,24 @@ module BurlRecipe
     private def self.word(line : String, at : Int32) : Token
       stop = at
       while stop < line.size && !line[stop].whitespace?
-        stop += 1
+        stop = column_end(line, at, stop) || stop + 1
       end
       Token.new(TokenKind::Word, line[at...stop], at, stop)
+    end
+
+    # Where the column that opens at `open` ends, when a name stands right
+    # before its bracket: `call[Due date]` is one word, spaces and all. Nil
+    # for any other character, for `[[`, and for a bracket never closed.
+    private def self.column_end(line : String, at : Int32, open : Int32) : Int32?
+      return nil unless line[open] == '[' && open > at && line[open + 1]? != '['
+      return nil unless (at...open).all? { |k| line[k].ascii_alphanumeric? || line[k] == '_' }
+      depth = 0
+      (open...line.size).each do |k|
+        depth += 1 if line[k] == '['
+        depth -= 1 if line[k] == ']'
+        return k + 1 if depth.zero?
+      end
+      nil
     end
 
     # A JSON value runs to the bracket that closes the one it opened with,

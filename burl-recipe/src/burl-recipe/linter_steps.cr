@@ -21,6 +21,8 @@ module BurlRecipe
         return add(line, tokens[0].start, tokens[-1].stop, "This step reads as #{patterns}. Say it so only one fits.")
       end
       sig, slots = reading
+      slots = slots.map { |slot, token| {pattern_slot(sig, slot, token), token} }
+      place_problems(slots, line)
       @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names)
       @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
@@ -28,6 +30,46 @@ module BurlRecipe
       calls(block, sig, tokens, line)
       archive_note(sig, tokens, line)
       bind(sig, names, line) unless names.empty?
+    end
+
+    # What a name holds: its binding, or a field's (`task.due`), whose kind
+    # is the field's. Nil for a word that is neither.
+    private def bound(word : String) : Binding?
+      whole = @bindings[word]?
+      return whole if whole
+      ref = Fields.ref(word) || return nil
+      base = @bindings[ref.name]? || return nil
+      kind = Fields.kind(base.kind, ref.field) || return nil
+      Binding.new(kind, base.line)
+    end
+
+    # Why `word` is a field its value has not got; nil when it is one, or no
+    # name in scope is before its dot.
+    private def field_problem(word : String) : String?
+      return nil if @bindings.has_key?(word)
+      ref = Fields.ref(word) || return nil
+      @bindings[ref.name]?.try { |base| Fields.problem(ref, base.kind) }
+    end
+
+    # `slot`, saying whether the value it is given is words rather than a
+    # pattern: a name standing alone where a query or a glob goes is, but
+    # for the verb's own slot, which holds the pattern its caller wrote
+    # (SPEC 2, *A value never changes what a step means*).
+    private def pattern_slot(sig : Signature, slot : Slot, token : Token) : Slot
+      pattern = slot.part.try { |part| part.role.words? || part.role.query? || part.role.count? } ||
+                (sig.origin.built_in? && TaskSets.pattern?(sig.name, slot.name))
+      return slot unless pattern && token.kind.word?
+      slot.copy_with(words: !@bindings[token.text]?.try(&.slot))
+    end
+
+    # A type told apart in a way it is not: `line named`.
+    private def place_problems(slots : Array({Slot, Token}), line : Int32) : Nil
+      slots.each do |slot, token|
+        part = slot.part || next
+        type, how = part.type, part.how
+        next unless part.role.words? && type && how
+        Places.problem(type, how).try { |problem| add(line, token.start, token.stop, problem) }
+      end
     end
 
     # The readings a step is linted against: a verb's clause for an empty
@@ -88,10 +130,10 @@ module BurlRecipe
     private def choose(readings : Array(Reading)) : Reading?
       return readings[0] if readings.size == 1
       return nil unless readings.map(&.[0].skeleton).uniq!.size == 1
-      fitting = readings.select { |r| r[1].all? { |slot, token| fits?(slot.kind, token) } }
+      fitting = readings.select { |r| r[1].all? { |slot, token| fits?(slot, token) } }
       return fitting[0] if fitting.size == 1
       return near_fit(readings) if fitting.empty?
-      scored = fitting.map { |r| {r, r[1].count { |slot, token| form_kind(token) == slot.kind }} }
+      scored = fitting.map { |r| {r, r[1].count { |slot, token| slot.takes?(form_kind(token)) }} }
       best = scored.max_of(&.[1])
       top = scored.select { |s| s[1] == best }
       top.size == 1 ? top[0][0] : nil
@@ -103,20 +145,23 @@ module BurlRecipe
     # readings: `Tasks of t` with `t` one task (RL8 unit 5c).
     private def near_fit(readings : Array(Reading)) : Reading?
       near = readings.select do |r|
-        r[1].all? { |slot, token| fits?(slot.kind, token) || @bindings[token.text]?.try(&.kind.pair) == slot.kind }
+        r[1].all? { |slot, token| fits?(slot, token) || slot.takes?(bound(token.text).try(&.kind.pair)) }
       end
       near.size == 1 ? near[0] : nil
     end
 
-    # Whether a value can fill a slot of `kind` at all: a link fills a note
-    # slot, a quote fills text, an attachment, or the kind its form reads
-    # as, and a bound name fills its own kind.
-    private def fits?(kind : Kind, token : Token) : Bool
+    # Whether a value can fill `slot` at all: a link fills a note slot, a
+    # quote fills text, an attachment, or the kind its form reads as, a bound
+    # name or a field fills its own kind, and a text block fills text.
+    private def fits?(slot : Slot, token : Token) : Bool
+      kind = slot.kind
+      return token.kind.word? && slot.takes?(form_kind(token)) if slot.part.try(&.role.held?)
       case token.kind
       in TokenKind::Link   then kind.note?
       in TokenKind::Quoted then kind.text? || kind.attachment? || form_kind(token) == kind
-      in TokenKind::Word   then @bindings[token.text]?.try(&.kind) == kind
+      in TokenKind::Word   then form_kind(token) == kind
       in TokenKind::Json   then kind.rows? || (kind.row? && token.text.lstrip.starts_with?('{'))
+      in TokenKind::Block  then kind.text?
       end
     end
 
@@ -134,8 +179,9 @@ module BurlRecipe
         else
           Kind::Text
         end
-      in TokenKind::Word then @bindings[token.text]?.try(&.kind)
-      in TokenKind::Json then token.text.lstrip.starts_with?('{') ? Kind::Row : Kind::Rows
+      in TokenKind::Word  then bound(token.text).try(&.kind)
+      in TokenKind::Json  then token.text.lstrip.starts_with?('{') ? Kind::Row : Kind::Rows
+      in TokenKind::Block then Kind::Text
       end
     end
 
@@ -163,13 +209,40 @@ module BurlRecipe
     end
 
     private def value(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
+      # What `taking` takes of each item is a field of the list's kind, which
+      # the step that takes it checks.
+      return if slot.part.try(&.role.field?)
+      if slot.part.try(&.role.held?) && !token.kind.word?
+        return add(line, token.start, token.stop, Places::NOT_A_PLACE)
+      end
       case token.kind
       in TokenKind::Link then link(sig, slot, token, line)
       in TokenKind::Quoted
         quoted(slot, token, line)
         status(sig, slot, token, line)
-      in TokenKind::Word then name(sig, slot, token, line)
-      in TokenKind::Json then json(sig, slot, token, line)
+      in TokenKind::Word  then name(sig, slot, token, line)
+      in TokenKind::Json  then json(sig, slot, token, line)
+      in TokenKind::Block then block(sig, slot, token, line)
+      end
+    end
+
+    # The text under a step: text, each `{word}` in it checked on its own
+    # line of the block. A fence and a literal are written as typed, and the
+    # word that ends a heading line may be a mark such as `{board}`.
+    private def block(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
+      unless slot.kind.text?
+        return add(line, token.start, token.stop, "#{sig.label}'s {#{slot.name}} is #{Linter.a(slot.kind)}; a text block is text.")
+      end
+      under = token.block || return
+      return if slot.literal || under.fence
+      # The block's lines hold its text with its indentation taken off.
+      lines = under.text.split('\n')
+      Braces.of_block(under.text).each do |brace|
+        at = under.line + 1 + brace.line
+        margin = raw(at).size - lines[brace.line].size
+        problem = word_problem(brace.word, @fields) || next
+        next if brace.mark && !Fields.ref(brace.word).try { |ref| @bindings.has_key?(ref.name) }
+        add(at, margin + brace.start, margin + brace.stop, problem)
       end
     end
 
@@ -203,6 +276,7 @@ module BurlRecipe
 
     private def quoted(slot : Slot, token : Token, line : Int32) : Nil
       return add(line, token.start, token.stop, "This quote has no closing \".") unless token.closed
+      return if slot.literal
       if slot.kind.date?
         return if date?(token.text)
         return add(line, token.start, token.stop, "A date is \"{today}\", \"{yesterday}\", \"{tomorrow}\" or \"2026-11-18\".")
@@ -231,18 +305,25 @@ module BurlRecipe
     # Each `{word}` in `text` that is no date word, bound name or one of
     # `fields`, marked on `token`.
     private def names(text : String, token : Token, line : Int32, fields : Array(String)?) : Nil
-      return unless fields
-      text.scan(/\{([^{}]*)\}/) do |m|
-        word = m[1]
-        next if DATE_WORDS.includes?(word) || @bindings.has_key?(word) || fields.includes?(word)
-        add(line, token.start, token.stop, "{#{word}} is not a date word (today, yesterday, tomorrow) or a bound name.")
+      Braces.of(text).each do |brace|
+        word_problem(brace.word, fields).try { |problem| add(line, token.start, token.stop, problem) }
       end
     end
 
+    # Why the word in braces `word` fills nothing: a field its value has not
+    # got, or no name at all. Nil when it is a date word, a bound name, one
+    # of `fields` or a field, and when `fields` cannot be known.
+    private def word_problem(word : String, fields : Array(String)?) : String?
+      return nil unless fields
+      return nil if DATE_WORDS.includes?(word) || fields.includes?(word) || bound(word)
+      field_problem(word) || "{#{word}} is not a date word (today, yesterday, tomorrow) or a bound name."
+    end
+
     private def name(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
-      bound = @bindings[token.text]?
-      return add(line, token.start, token.stop, unbound(token.text, slot)) unless bound
-      return if bound.kind == slot.kind
+      bound = bound(token.text)
+      return add(line, token.start, token.stop, field_problem(token.text) || unbound(token.text, slot)) unless bound
+      return if slot.takes?(bound.kind)
+      return add(line, token.start, token.stop, Places::NOT_A_PLACE) if slot.part.try(&.role.held?)
       if bound.kind.pair == slot.kind
         return add(line, token.start, token.stop, Linter.one_or_several(sig, slot.kind, token.text, bound))
       end
@@ -337,6 +418,12 @@ module BurlRecipe
       in Kind::Tasks       then "tasks"
       in Kind::Notes       then "notes"
       in Kind::Attachments then "attachments"
+      in Kind::Heading     then "a heading"
+      in Kind::Headings    then "headings"
+      in Kind::Line        then "a line"
+      in Kind::Lines       then "lines"
+      in Kind::Code        then "a code block"
+      in Kind::Codes       then "code blocks"
       end
     end
 
@@ -346,7 +433,7 @@ module BurlRecipe
     # verb's own slot names no line: it is bound where the verb is written.
     def self.one_or_several(sig : Signature, kind : Kind, name : String, bound : Binding) : String
       item = (kind.set? ? kind.pair : kind) || kind
-      word = item.to_s.downcase
+      word = item.code? ? "code block" : item.to_s.downcase
       where = bound.slot ? "" : " (line #{bound.line})"
       if kind.set?
         "#{sig.label} takes several #{word}s, but #{name} is one#{where}"

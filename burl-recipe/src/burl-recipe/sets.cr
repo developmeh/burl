@@ -155,18 +155,27 @@ end
 
 module BurlRecipe
   struct Step
-    # The step's values as a verb's pattern reads them: its tokens, and,
-    # when a table or a JSON text block sits under it, that too, as one
-    # JSON value after the last token (it stands where the `:` was). A
-    # text block in another format is no value here.
+    # The step's values as a verb's pattern reads them: its tokens, and what
+    # sits under it as one value after the last (it stands where the `:`
+    # was). A table is JSON. A text block or a code fence is text, or JSON
+    # when the slot it fills takes no text (`Token#read_by`).
     def values : Array(Token)
       last = tokens.last? || return tokens
-      text = case block = attached
-             when DataTable then Sets.table_json(block)
-             when DocString then block.text if {nil, "json"}.includes?(block.format)
-             end
-      return tokens unless text
-      tokens + [Token.new(TokenKind::Json, text, last.stop, last.stop + 1)]
+      case block = attached
+      in Nil       then tokens
+      in DataTable then tokens + [Token.new(TokenKind::Json, Sets.table_json(block), last.stop, last.stop + 1)]
+      in DocString then tokens + [Token.new(TokenKind::Block, block.text, last.stop, last.stop + 1, block: block)]
+      end
+    end
+  end
+
+  struct Token
+    # The value as `slot` reads it: a text block given to a slot for rows is
+    # their JSON, unless it is a fence or names another format.
+    def read_by(slot : Slot) : Token
+      under = block
+      return self if under.nil? || slot.kind.text? || under.fence || !{nil, "json"}.includes?(under.format)
+      copy_with(kind: TokenKind::Json, block: nil)
     end
   end
 end

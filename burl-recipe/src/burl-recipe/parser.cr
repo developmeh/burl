@@ -186,7 +186,7 @@ module BurlRecipe
         # A table row or text block line deeper than its block belongs to a
         # step with no `:`: adding one, or not, is the writer's choice.
         stripped = @text[i].lstrip
-        @pending << {@problems.size - 1, i} unless stripped.starts_with?('|') || stripped.starts_with?(Attach::QUOTES)
+        @pending << {@problems.size - 1, i} unless stripped.starts_with?('|') || stripped.starts_with?(Attach::QUOTES) || Attach.fence(stripped)
       end
 
       # Gives each indentation mark of the closing block its fix: the

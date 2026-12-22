@@ -374,6 +374,12 @@ module Burl
                   in BurlRecipe::Rows            then "rows   #{value.noun}"
                   in BurlRecipe::Attachments     then "attachments   #{value.noun}"
                   in BurlRecipe::Notes           then "notes   #{value.noun}"
+                  in BurlRecipe::HeadingItem     then "heading   #{value.words}"
+                  in BurlRecipe::LineItem        then "line   #{value.text}"
+                  in BurlRecipe::CodeItem        then "code   #{value.text.each_line.first? || value.language}"
+                  in BurlRecipe::Headings        then "headings   #{value.noun}"
+                  in BurlRecipe::Lines           then "lines   #{value.noun}"
+                  in BurlRecipe::Codes           then "code blocks   #{value.noun}"
                   end
           # A set shows its first items under it, and show opens them all,
           # one a line (plan 430 RL5, frame rl5-01 v2).

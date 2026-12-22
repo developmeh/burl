@@ -81,7 +81,9 @@ module BurlRecipe
     # (RL8, REVIEW 2468 item 1): `Decompose` once per list kind, chosen by
     # the kind of the list it is given, and `Destructure` for a row.
     DECOMPOSE = {Kind::Tasks => "tasks.decompose", Kind::Rows => "rows.decompose",
-                 Kind::Notes => "notes.decompose", Kind::Attachments => "attachments.decompose"}
+                 Kind::Notes => "notes.decompose", Kind::Attachments => "attachments.decompose",
+                 Kind::Headings => "headings.decompose", Kind::Lines => "lines.decompose",
+                 Kind::Codes => "codes.decompose"}
     DESTRUCTURE      = "row.destructure"
     DESTRUCTURE_TASK = "task.destructure"
     DESTRUCTURES     = {DESTRUCTURE, DESTRUCTURE_TASK}
@@ -115,6 +117,16 @@ module BurlRecipe
       [{"without title like {xl: text}", "and without title like {xl: text}"}],
       [{"without title matching {xr: text}", "and without title matching {xr: text}"}],
     ]
+
+    # The slots of the two reading steps that hold a pattern: a task query,
+    # a glob or a regular expression. A value filled into one is words
+    # (`Filled`).
+    PATTERNS = {TASKS => {"m"}, NOTES => {"l", "r", "xl", "xr"}}
+
+    # Whether step `name`'s slot `slot` holds a pattern.
+    def self.pattern?(name : String, slot : String) : Bool
+      PATTERNS[name]?.try(&.includes?(slot)) || false
+    end
 
     # The steps, as the vocabulary lists them beside the host's built-ins.
     # Destructure's row clause comes before its task clause, so the step
@@ -278,20 +290,19 @@ module BurlRecipe
 
     # The notes whose whole title the pattern matches, ignoring case: `?` is
     # one character and `*` any run (REVIEW 2488 Q5; RL8 unit 6c).
-    def self.notes_with_title_like(notes : Notes, glob : String) : Notes
-      pattern = glob.chars.map { |c| c == '?' ? "." : c == '*' ? ".*" : Regex.escape(c.to_s) }.join
-      whole = Regex.new("\\A(?:#{pattern})\\z", Regex::Options::IGNORE_CASE)
+    def self.notes_with_title_like(notes : Notes, pattern : Filled) : Notes
+      whole = pattern.glob
       Notes.new(notes.items.select { |n| whole.matches?(n.title) })
     end
 
     # The notes whose whole title the regular expression matches, ignoring
     # case (REVIEW 2488 Q8). Raises `Refused` for one that does not read,
     # which lint marks first.
-    def self.notes_with_title_matching(notes : Notes, source : String) : Notes
-      whole = Regex.new("\\A(?:#{source})\\z", Regex::Options::IGNORE_CASE)
+    def self.notes_with_title_matching(notes : Notes, pattern : Filled) : Notes
+      whole = pattern.regex
       Notes.new(notes.items.select { |n| whole.matches?(n.title) })
     rescue ex : ArgumentError
-      raise Refused.new(no_regex(source, ex))
+      raise Refused.new(no_regex(pattern.text, ex))
     end
 
     # ""[a" is no regular expression: missing terminating ] ...".

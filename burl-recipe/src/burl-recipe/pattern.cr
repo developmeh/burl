@@ -2,7 +2,8 @@ module BurlRecipe
   # What kind of value a slot takes. The kinds are Paul's (2026-10-15):
   # note, attachment, date and text. ADR-0064's ruling 6 adds item and set
   # kinds: a row and rows (plan 430, RL4), and a task, tasks, notes and
-  # attachments (RL5).
+  # attachments (RL5). A heading, a line and a code block of a note, and
+  # lists of them, are epic RECIPES 2's.
   enum Kind
     Note
     Attachment
@@ -14,21 +15,28 @@ module BurlRecipe
     Tasks
     Notes
     Attachments
+    Heading
+    Headings
+    Line
+    Lines
+    Code
+    Codes
 
     # How a value of this kind travels as JSON. A note goes by its id. An
     # attachment has no id of its own: it is named by its filename, on the
     # note a sibling note slot names, so it goes as a string, as dates and
-    # text do. A row or a task is an object of fields, and a set a list.
+    # text do. A row, a task or a thing in a note is an object of fields, and
+    # a set a list.
     def json_type : String
       return "integer" if note?
-      return "object" if row? || task?
+      return "object" if row? || task? || heading? || line? || code?
       set? ? "array" : "string"
     end
 
     # Whether a value of this kind is a set, which a step runs its verb
     # over once per item (ADR-0064, ruling 8).
     def set? : Bool
-      rows? || tasks? || notes? || attachments?
+      rows? || tasks? || notes? || attachments? || headings? || lines? || codes?
     end
 
     # The set of this item kind, or the item of this set kind: row and
@@ -44,6 +52,12 @@ module BurlRecipe
       in .notes?        then Note
       in .attachment?   then Attachments
       in .attachments?  then Attachment
+      in .heading?      then Headings
+      in .headings?     then Heading
+      in .line?         then Lines
+      in .lines?        then Line
+      in .code?         then Codes
+      in .codes?        then Code
       in .date?, .text? then nil
       end
     end
@@ -53,7 +67,21 @@ module BurlRecipe
   # list kind written `no <kind>`, `{items: no tasks}`: the slot of a
   # verb's clause for an empty list (RL8, REVIEW 2468 item 2). Its kind
   # is the list's.
-  record Slot, name : String, kind : Kind, empty : Bool = false
+  #
+  # The rest is set as a step is read, never by a pattern. `part` is which
+  # part of a place the value is, and `each` that several values fill the
+  # slot, one token each (`ShapeRead`). `literal` is a text written as typed.
+  # `words` is a name standing where a pattern goes, whose value is words to
+  # look for and no pattern (`Filled`).
+  record Slot, name : String, kind : Kind, empty : Bool = false, part : Part? = nil,
+    each : Bool = false, literal : Bool = false, words : Bool = false do
+    # Whether a name that holds a value of kind `other` fills this slot. A
+    # place takes a name that holds any one thing in a note.
+    def takes?(other : Kind?) : Bool
+      return false unless other
+      part.try(&.role.held?) ? Places::HELD.includes?(other) : other == kind
+    end
+  end
 
   # A pattern that does not read: a `{` with no `}`, a slot with no
   # `name: kind`, or a kind that is not one of `Kind`'s.

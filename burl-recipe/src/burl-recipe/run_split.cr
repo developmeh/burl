@@ -38,6 +38,18 @@ module BurlRecipe
         short!(step, value.noun, need) if value.count < need
         value.head(need).each_with_index { |note, k| parts << Part.new(names[k], note.id, Kind::Note) }
         parts << Part.new(names[-1], value.rest(need), Kind::Notes)
+      when Headings
+        short!(step, value.noun, need) if value.count < need
+        value.head(need).each_with_index { |item, k| parts << Part.new(names[k], item, Kind::Heading) }
+        parts << Part.new(names[-1], value.rest(need), Kind::Headings)
+      when Lines
+        short!(step, value.noun, need) if value.count < need
+        value.head(need).each_with_index { |item, k| parts << Part.new(names[k], item, Kind::Line) }
+        parts << Part.new(names[-1], value.rest(need), Kind::Lines)
+      when Codes
+        short!(step, value.noun, need) if value.count < need
+        value.head(need).each_with_index { |item, k| parts << Part.new(names[k], item, Kind::Code) }
+        parts << Part.new(names[-1], value.rest(need), Kind::Codes)
       else
         raise PathMissing.new("#{source(step)} is not a list, so it cannot be split")
       end

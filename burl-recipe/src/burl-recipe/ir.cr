@@ -6,20 +6,33 @@ module BurlRecipe
     Link
     Quoted
     Json
+    # The text block or code fence under a step, after its last token.
+    Block
   end
 
   # `closed` is false for a quote or JSON value the line ends inside, so
-  # the linter can mark where it opened. `ref` is set on a link.
+  # the linter can mark where it opened. `ref` is set on a link, and `block`
+  # on the text under a step. A field, `task.due` or `call[Due date]`, is a
+  # word (`Fields`).
   record Token, kind : TokenKind, text : String, start : Int32, stop : Int32,
-    ref : BurlMd::WikiLinks::Ref? = nil, closed : Bool = true
+    ref : BurlMd::WikiLinks::Ref? = nil, closed : Bool = true, block : DocString? = nil
 
   # A table under a step: its first row names the fields, and each later
   # row is one item (ADR-0064, section 3).
   record DataTable, line : Int32, fields : Array(String), rows : Array(Array(String))
 
   # Text between two `"""` lines. `format` is the word after the opening
-  # quotes (`"""todo.txt`), if any.
-  record DocString, line : Int32, format : String?, text : String
+  # quotes (`"""todo.txt`), if any. A code fence is read as one too: `fence`
+  # is its marker, `format` what follows that on its line, and `text` what
+  # is between, which is copied exactly (Paul, 2026-12-21, "copy code
+  # fences exactly, no filling in values").
+  record DocString, line : Int32, format : String?, text : String, fence : String? = nil do
+    # The text as `Add text` writes it: a fence with its own two lines.
+    def written : String
+      marker = fence || return text
+      ["#{marker}#{format}", text, marker].reject(&.empty?).join('\n')
+    end
+  end
 
   alias Attached = DataTable | DocString
 

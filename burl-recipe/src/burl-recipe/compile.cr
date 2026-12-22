@@ -282,12 +282,16 @@ module BurlRecipe
       value.as?(SetValue).try(&.count)
     end
 
-    # The notes `step`'s note slots name, those that can be read now.
+    # The notes `step`'s note slots name, those that can be read now, and
+    # the note of a thing a name holds, which a place writes into.
     private def slot_notes(step : Step) : Array(Int64)
       step.slots.compact_map do |slot, token|
-        next unless slot.kind.note?
+        next unless slot.kind.note? || slot.part.try(&.role.held?)
         begin
-          slot_value(slot, token).as?(Int64)
+          case value = slot_value(slot, token)
+          when Int64                                 then value
+          when Task, HeadingItem, LineItem, CodeItem then value.note
+          end
         rescue Refused | PathMissing
           nil
         end
