@@ -157,8 +157,9 @@ module Burl
       #
       # Each line is read again when its turn comes: one that an earlier run
       # ticked, moved or changed starts nothing, and the next check reads the
-      # list anew. A recipe that no longer may run leaves its line unticked,
-      # as one that was never accepted does.
+      # list anew. A recipe that no longer may run leaves its line unticked
+      # and no record, as one that was never accepted does, so the line runs
+      # once the recipe is accepted again. Until then `entries` leaves it out.
       def self.run_due!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
                         device : String = DeviceId.current, pass : Schedule::Pass = Schedule::Pass.new) : Array(Schedule::Done)
         today = now.to_s("%F")
@@ -168,7 +169,7 @@ module Burl
           next if held.includes?(entry.recipe.id) || !unchanged?(notes, entry)
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)
             ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
-              Schedule.stamp(now), device, false, pass: pass)
+              Schedule.stamp(now), device, false, pass: pass, record_held: false)
             done << ran if ran
             if ran.try(&.held)
               held << entry.recipe.id

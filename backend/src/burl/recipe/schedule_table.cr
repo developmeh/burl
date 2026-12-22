@@ -225,13 +225,14 @@ module Burl
       # A due recipe is read once, when it runs (`DueRead`): the text that is
       # checked against what was accepted is the text that is recorded and
       # run. One that was put away or changed since the due list was made is
-      # recorded as skipped, saying which.
+      # recorded as skipped, saying which. With `record_held` false it leaves
+      # no record, so the occurrence is still due once it is accepted again.
       #
       # `pass` keeps the run if the write lock stops it part way (`Pass`).
       def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note,
                               scheduled : String, ran_at : String, device : String, skip : Bool,
-                              late : Bool = false, pass : Pass = Pass.new) : Done?
-        ready = make_ready(notes, acceptance, log, due, scheduled, ran_at, device, skip, late, pass)
+                              late : Bool = false, pass : Pass = Pass.new, record_held : Bool = true) : Done?
+        ready = make_ready(notes, acceptance, log, due, scheduled, ran_at, device, skip, late, pass, record_held)
         ready.is_a?(Started) ? pass.finish!(notes, log, ready) : ready
       end
 
@@ -240,12 +241,14 @@ module Burl
       # runner on this computer has it. All that can raise or say there is
       # nothing to run comes before the claim.
       private def self.make_ready(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note, scheduled : String,
-                                  ran_at : String, device : String, skip : Bool, late : Bool, pass : Pass) : Started | Done | Nil
+                                  ran_at : String, device : String, skip : Bool, late : Bool, pass : Pass,
+                                  record_held : Bool) : Started | Done | Nil
         read = DueRead.new(notes, acceptance, due)
         note, hash, vocabulary = read.note, read.hash, read.vocabulary
         if why = read.held
-          return settle!(pass, log, RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, {reason: why}.to_json), hash,
-            Done.new(note.title, scheduled, "skipped", 0, why, held: true))
+          held = Done.new(note.title, scheduled, "skipped", 0, why, held: true)
+          return held.tap { pass.done << held } unless record_held
+          return settle!(pass, log, RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, {reason: why}.to_json), hash, held)
         end
         if skip
           log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, %({"reason": "skip if missed"})), hash, finish: false)

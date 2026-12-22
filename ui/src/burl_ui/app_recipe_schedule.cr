@@ -55,7 +55,7 @@ module Burl
         return if stamp == @schedule_checked && @due_pass.started.nil?
         @schedule_checked = stamp
         refusing("run due recipes") do
-          done = run_due_unqueued(now) || next
+          done = run_due_unqueued(now).try(&.reject(&.held)) || next
           next if done.empty?
           reload_from_disk!
           say_status!(recipe_timer_ran_message(done) ||
