@@ -36,6 +36,7 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
   it "offers each reading step by its name, after the steps that change notes" do
     {"Rows" => "Rows of {n: note}", "Attachments" => "Attachments of {n: note}", "Notes" => "Notes of {x: note}",
      "Find" => "Find table named {tb: text} in {n: note}",
+     "First" => "First of {x: tasks}", "Last" => "Last of {x: tasks}",
      "Decompose" => "Decompose {x: tasks}", "Destructure" => "Destructure {r: row}"}.each do |query, pattern|
       offers = readers_offered(query)
       readers = offers.select { |o| reader_offer?(o) }
@@ -44,6 +45,14 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
       first = offers.index! { |o| reader_offer?(o) }
       offers[first..].all? { |o| reader_offer?(o) }.should be_true
     end
+  end
+
+  # Predicted: Find has its own row beside the step that pins its table, and
+  # First of one row for every list kind, with a number or without.
+  it "offers Find, and one row for First of" do
+    readers_offered("Find").select { |o| reader_offer?(o) }.map(&.signature.pattern)
+      .should contain("Find {what: text}")
+    readers_offered("First").count(&.signature.label.starts_with?("First")).should eq 1
   end
 
   # Predicted (REVIEW 2772 Q3): Notes of's Doc line says archived

@@ -119,6 +119,20 @@ describe "Finding a thing in a note" do
     end
   end
 
+  # Predicted: a task is found by its line's id after its words changed, and
+  # a row says the note and line it was read from.
+  it "finds a task whose words changed, and a row's own line" do
+    finding(PLAN) do |host, note, ids|
+      task = host.collection(note, BurlRecipe::Kind::Tasks).as(BurlRecipe::Tasks).items[0]
+      at = ids.index!(task.id)
+      changed = ids.zip(PLAN).map { |id, text| {id.as(String?), id == task.id ? "#{text} due:2026-12-24" : text} }
+      host.notes.set_body_lines(note, changed)
+      host.spot(task).lines[0].should eq ids[at]
+      row = host.collection(note, BurlRecipe::Kind::Rows).as(BurlRecipe::Rows).items[0]
+      {row.note, PLAN[ids.index!(row.id)].includes?(row.key)}.should eq({note, true})
+    end
+  end
+
   it "stops for a thing that is gone" do
     finding(PLAN) do |host, note, ids|
       kept = ids.zip(PLAN).reject { |id, _| id == ids[2] }
