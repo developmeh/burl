@@ -28,9 +28,12 @@
 # Twenty-three since epic RECIPES 2 added Add text, its wordings one row:
 # "Re" is in its form with before (rank 1), so it follows Make todo.txt
 # note, below the six shown, and the rows after it move down one.
+# Twenty-four since the same epic added Count and Declare: "Re" is in
+# Declare (rank 1), which sorts before Destructure, so it is row 19 and the
+# rows after it move down one. Count holds no "Re".
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 23
+recipe_complete_rows 24
 recipe_complete_row 0 Record weekly numbers {week: date}  verb note  Verbs
 recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
@@ -41,9 +44,10 @@ recipe_complete_row 12 Add a row to {n: note} from {t: task}  built-in  rows.add
 recipe_complete_row 16 Add rows to {n: note} from {t: tasks}  built-in
 recipe_complete_row 17 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
 recipe_complete_row 18 Move tasks from {from: note} to {to: note}  built-in
-recipe_complete_row 19 Destructure {r: row}  built-in
-recipe_complete_row 20 Rows of {n: note}  built-in
-recipe_complete_row 21 Decompose {x: tasks}  built-in
-recipe_complete_row 22 Notes of {x: note}  built-in
-recipe_complete_footer 6 of 23 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_row 19 Declare {v: text}  built-in
+recipe_complete_row 20 Destructure {r: row}  built-in
+recipe_complete_row 21 Rows of {n: note}  built-in
+recipe_complete_row 22 Decompose {x: tasks}  built-in
+recipe_complete_row 23 Notes of {x: note}  built-in
+recipe_complete_footer 6 of 24 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s

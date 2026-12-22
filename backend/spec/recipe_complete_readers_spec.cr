@@ -23,9 +23,10 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
   # signatures read it; its Doc line names the filters. Decompose's tasks
   # clause answers too, ranked as every built-in is: its registry name,
   # tasks.decompose, starts with the query, and it sorts first by its words.
+  # Count's tasks clause ranks below both, "tasks" being inside its pattern.
   it "offers Tasks of once, by its base form, with its filters in its Doc line" do
     offers = readers_offered("Tasks").select { |o| reader_offer?(o) }
-    offers.map(&.signature.pattern).should eq(["Decompose {x: tasks}", "Tasks of {x: note}"])
+    offers.map(&.signature.pattern).should eq(["Decompose {x: tasks}", "Tasks of {x: note}", "Count {x: tasks}"])
     offers[1].doc[0][1].should contain(%(with status "open" or "done"))
     offers[1].doc.last.should eq({"Writes", "nothing"})
   end
@@ -37,7 +38,8 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
     {"Rows" => "Rows of {n: note}", "Attachments" => "Attachments of {n: note}", "Notes" => "Notes of {x: note}",
      "Find" => "Find table named {tb: text} in {n: note}",
      "First" => "First of {x: tasks}", "Last" => "Last of {x: tasks}",
-     "Decompose" => "Decompose {x: tasks}", "Destructure" => "Destructure {r: row}"}.each do |query, pattern|
+     "Decompose" => "Decompose {x: tasks}", "Destructure" => "Destructure {r: row}",
+     "Count" => "Count {x: tasks}", "Declare" => "Declare {v: text}"}.each do |query, pattern|
       offers = readers_offered(query)
       readers = offers.select { |o| reader_offer?(o) }
       readers.map(&.signature.pattern).should contain(pattern)
