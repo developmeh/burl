@@ -238,7 +238,7 @@ module BurlRecipe
     # when the list it is given is empty, and the clause for a list
     # otherwise, so the calls on the rest end where the list does.
     private def compile_pass(step : Step) : Plan::Call
-      raise Refused.new("Verbs nest more than #{MAX_DEPTH} deep here; the limit is #{MAX_DEPTH}.") if step.cut
+      step.cut.try { |why| raise Refused.new(why) }
       scope = frame_bindings(step)
       steps = step.inner
       empty = false

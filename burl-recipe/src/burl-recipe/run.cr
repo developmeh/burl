@@ -144,12 +144,13 @@ module BurlRecipe
     # (`inner`); a built-in's step has none. A call to the note's own verb
     # carries the note's id, and the verb's line as `local_line`. A call
     # to a clause for a list carries both of its clauses as `list`, and the
-    # call on the rest is `rest` (RL8). A call `MAX_DEPTH` calls deep has no
-    # steps planned and is `cut`: it stops the run and does nothing.
+    # call on the rest is `rest` (RL8). A call `MAX_DEPTH` calls deep, or
+    # past `PLANNED_STEPS`, has no steps planned: `cut` says why, and it
+    # stops the run.
     record Step, line : Int32, signature : Signature, slots : Array({Slot, Token}), bind : String?,
       verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step,
       local_line : Int32? = nil, split : Array(String) = [] of String,
-      list : ListCall? = nil, rest : Bool = false, cut : Bool = false
+      list : ListCall? = nil, rest : Bool = false, cut : String? = nil
 
     # What one step did: its outcome, the reason when it failed, the
     # changes its preview named, what it could not predict, the
@@ -260,10 +261,13 @@ module BurlRecipe
     # as well, leaving the deepest call's steps unplanned, so a call that
     # loops cannot plan forever if a mark is ever missed. `list` is the
     # call to a clause for a list whose steps these are, if any: in it, the
-    # call on the rest plans no deeper (`ListCall`).
+    # call on the rest plans no deeper (`ListCall`). `made` counts the
+    # steps, and past `PLANNED_STEPS` no call is planned further.
     def self.planned(reads : Array(StepRead), all : Array(StepRead), vocabulary : Vocabulary,
-                     own : Int64?, depth : Int32 = 0, body : String? = nil, list : ListCall? = nil) : Array(Step)
+                     own : Int64?, depth : Int32 = 0, body : String? = nil, list : ListCall? = nil,
+                     made : Planning = Planning.new) : Array(Step)
       reads.map do |read|
+        made.count
         sig = read.signature
         names = read.names.map(&.text)
         # Destructure always names cells or parts, even one.
@@ -274,13 +278,13 @@ module BurlRecipe
         in .local?
           note = own || 0_i64
           callee = {all, body, note}
-          planned_call(read, sig, bind, split, note, sig.label, callee, vocabulary, depth, list, sig.line)
+          planned_call(read, sig, bind, split, note, sig.label, callee, vocabulary, depth, list, sig.line, made)
         in .notebook?
           id = sig.note_id || 0_i64
           title = vocabulary.verb_notes[id]?.try(&.title) || sig.name
           text = vocabulary.body(id)
-          reads_of = text ? Calls.step_reads(text, vocabulary, id) : [] of StepRead
-          planned_call(read, sig, bind, split, id, title, {reads_of, text, id}, vocabulary, depth, list, nil)
+          reads_of = made.reads(id, text, vocabulary)
+          planned_call(read, sig, bind, split, id, title, {reads_of, text, id}, vocabulary, depth, list, nil, made)
         in .built_in?
           Step.new(read.line, sig, read.slots, bind, split: split)
         end
@@ -291,25 +295,27 @@ module BurlRecipe
     # `callee` is that verb's note: its steps as read, its text and its id.
     private def self.planned_call(read : StepRead, sig : Signature, bind : String?, split : Array(String),
                                   note : Int64, title : String, callee : {Array(StepRead), String?, Int64},
-                                  vocabulary : Vocabulary, depth : Int32, list : ListCall?, local : Int32?) : Step
+                                  vocabulary : Vocabulary, depth : Int32, list : ListCall?, local : Int32?,
+                                  made : Planning) : Step
       all, text, id = callee
       if list && sig.line == list.line && on_the_rest?(read, list)
         return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, list: list, rest: true)
       end
-      if depth >= MAX_DEPTH
-        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, cut: true)
+      if depth >= MAX_DEPTH || made.over?
+        cut = made.over? ? TOO_MANY_STEPS : "Verbs nest more than #{MAX_DEPTH} deep here; the limit is #{MAX_DEPTH}."
+        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, cut: cut)
       end
       at = sig.line
       clause_reads = all.select(&.block.== at)
       found = text.try { |t| EmptyClause.list_clause(Parser.note(t).blocks, at) }
       unless found
-        inner = planned(clause_reads, all, vocabulary, id, depth + 1, text)
+        inner = planned(clause_reads, all, vocabulary, id, depth + 1, text, made: made)
         return Step.new(read.line, sig, read.slots, bind, note, title, inner, local_line: local, split: split)
       end
       empty_at, slot, rests = found
       call = ListCall.new(at, slot, rests)
-      call.inner = planned(clause_reads, all, vocabulary, id, depth + 1, text, call)
-      call.empty = planned(all.select(&.block.== empty_at), all, vocabulary, id, depth + 1, text)
+      call.inner = planned(clause_reads, all, vocabulary, id, depth + 1, text, call, made)
+      call.empty = planned(all.select(&.block.== empty_at), all, vocabulary, id, depth + 1, text, made: made)
       Step.new(read.line, sig, read.slots, bind, note, title, call.inner, local_line: local, split: split, list: call)
     end
 
@@ -722,6 +728,7 @@ end
 
 require "./compile"
 require "./list_depth"
+require "./planning"
 require "./run_frames"
 require "./run_sets"
 require "./run_gate"
