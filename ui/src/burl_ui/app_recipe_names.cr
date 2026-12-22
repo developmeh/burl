@@ -1,4 +1,5 @@
 require "./app"
+require "./find_notes"
 require "./name_card"
 require "./name_pass_clock"
 require "./tree_tooltip"
@@ -46,7 +47,7 @@ module Burl
       @name_clock = NamePassClock(NamesKey).new
       # What the last pass read, for which note, and when.
       @names_known : Array(BurlRecipe::Run::Known) = [] of BurlRecipe::Run::Known
-      @names_nothing = [] of BurlRecipe::Find::Nothing
+      @find_notes = FindNotes.none
       @names_note : Int64? = nil
       @names_read_at = ""
       @names_failed = false
@@ -135,9 +136,10 @@ module Burl
         return @name_clock.leave if key.nil? || recipe_name_places.empty?
         return unless @name_clock.tick(key, seconds, quiet: !@jobs.others?(NAMES_JOB), running: recipe_run_going?)
         path, text, format, day, clock = @db.path, @body_editor.text, @body_format || "", recipe_run_day, @name_clock
+        places = recipe_name_places
         @jobs.submit(NAMES_JOB) do
           read = App.recipe_names_job(path, text, format, key[0], day, clock)
-          -> { recipe_names_landed!(key, read) }
+          -> { recipe_names_landed!(key, read, text, places) }
         end
       end
 
@@ -161,24 +163,29 @@ module Burl
         NamesEnd::Failed
       end
 
-      private def recipe_names_landed!(key : NamesKey, read : Burl::Recipe::NamePass::Read | NamesEnd) : Nil
+      private def recipe_names_landed!(key : NamesKey, read : Burl::Recipe::NamePass::Read | NamesEnd,
+                                       text = "", places = [] of BurlRecipe::Names::Place) : Nil
         return @name_clock.gave_way if read.is_a?(NamesEnd) && read.gave_way?
         @name_clock.landed(key)
         @names_failed = read.is_a?(NamesEnd)
         @names_known = read.is_a?(NamesEnd) ? [] of BurlRecipe::Run::Known : read.names
-        @names_nothing = read.is_a?(NamesEnd) ? [] of BurlRecipe::Find::Nothing : read.nothing
+        @find_notes = read.is_a?(NamesEnd) ? FindNotes.none : FindNotes.new(text.lines, read.nothing, places)
         @names_note = key[0]
         @names_read_at = recipe_run_clock
         @name_card_memo = nil
       end
 
-      # A gray note for each Find that finds nothing now. Only a pass on the
-      # text and the notebook as they are can say so: while a change waits
-      # for its pass there is none.
+      # A gray note for each Find that found nothing, as the last pass read
+      # it, while the next is pending (`FindNotes`). While a run is paused
+      # or counting no pass starts, so a note could stand on what the run
+      # has since changed: then only one of the notebook as it is shows.
       private def recipe_nothing_notes : Array(Burl::Recipe::Issue)
         key = names_key
-        return [] of Burl::Recipe::Issue unless key && @names_note == key[0] && @name_clock.fresh?(key)
-        @names_nothing.map { |found| Burl::Recipe::Issue.new(found.line, found.start, found.stop, found.message, info: true) }
+        return [] of Burl::Recipe::Issue if key.nil? || @names_note != key[0] || @find_notes.empty? || @body_format != Burl::Recipe::FORMAT
+        return [] of Burl::Recipe::Issue if recipe_run_going? && !@name_clock.fresh?(key)
+        @find_notes.standing(@body_editor.text.lines).map do |found|
+          Burl::Recipe::Issue.new(found.line, found.start, found.stop, found.message, info: true)
+        end
       end
 
       private def names_key : NamesKey?
