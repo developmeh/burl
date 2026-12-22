@@ -52,6 +52,13 @@ describe BurlRecipe::ShapeRead do
     slots(ROWS, "Rows from pages taking link").should be_nil
   end
 
+  # Predicted: the two words are the step's own, so the verb ink draws them.
+  it "reads or blank after what is taken as the step's own words" do
+    step = %(Rows from pages taking .link and "h2" or blank and count "h2")
+    slots(ROWS, step).should eq [{"x", "pages"}, {"Field", ".link"}, {"Query", "h2"}, {"Count", "h2"}]
+    ROWS.word_indices(BurlRecipe::Lexer.tokens(step)).should eq [0, 1, 3, 5, 7, 8, 9, 10]
+  end
+
   it "takes text under the step alone, never a quote" do
     under = shaped("Add text to {n: note} {t: text}", {"t" => BurlRecipe::Shape::Under})
     slots(under, %(Add text to [[Plan]] "x")).should be_nil

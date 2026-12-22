@@ -123,6 +123,37 @@ describe "Rows from" do
       .should eq [["Costs", "Costs"], ["Costs", "Log"], ["Log", "Costs"], ["Log", "Log"], ["Packing", "Packing"]]
   end
 
+  # Predicted: the page with no match keeps one row, with that cell empty;
+  # the pages with matches read as before (Paul, 2026-12-22, note 2890:
+  # "Yes, with "or blank" after the query, only where you write it").
+  it "keeps an item with no match, with an empty cell, where or blank is written" do
+    rows_made(ROWS_PAGES + %(  Rows from pages taking .link and "h2" or blank as got))
+      .should eq [["[[Plan]]", "Costs"], ["[[Plan]]", "Log"], ["[[Trip]]", "Packing"], ["[[Notes]]", ""]]
+    rows_made(ROWS_PAGES + %(  Rows from pages taking "h2" Or Blank and .link as got)).last.should eq ["", "[[Notes]]"]
+    rows_made(%(  Rows from [[Notes]] taking "h2" or blank as got)).should eq [[""]]
+  end
+
+  # Predicted: it is of the query it stands after, so an item with no match
+  # for the other query still gives no row.
+  it "counts or blank for each query by itself" do
+    one = rows_made(ROWS_PAGES + %(  Rows from pages taking "h2" or blank and "h2" as got))
+    one.should eq [["Costs", "Costs"], ["Costs", "Log"], ["Log", "Costs"], ["Log", "Log"], ["Packing", "Packing"]]
+    both = rows_made(ROWS_PAGES + %(  Rows from pages taking "h2" or blank and "h2" or blank as got))
+    both.should eq(one + [["", ""]])
+  end
+
+  # Predicted: a mark that says why, and nothing on the step but that.
+  it "marks or blank after a count and after a field" do
+    rows_marks(ROWS_PAGES + %(  Rows from pages taking count "h2" or blank as got))
+      .should eq [%(A count gives 0 when nothing matches, so it needs no "or blank".)]
+    rows_marks(ROWS_PAGES + "  Rows from pages taking .link or blank as got")
+      .should eq [%(A field with nothing in it gives an empty cell already, so it needs no "or blank".)]
+    rows_marks(ROWS_PAGES + %(  Rows from pages taking "h2 table" or blank as got))
+      .should eq ["A table does not fit in a cell. Write count before the query for how many there are."]
+    rows_marks(ROWS_PAGES + %(  Rows from pages taking "h2" or as got)).should_not be_empty
+    rows_marks(ROWS_PAGES + %(  Rows from pages taking "h2" blank as got)).should_not be_empty
+  end
+
   # Predicted: fields of any list; a part a task has not got is empty.
   it "takes fields of any list, and a query of one note" do
     rows_made("  Tasks of [[Plan]] as all\n  Rows from all taking .words and .due as got")
