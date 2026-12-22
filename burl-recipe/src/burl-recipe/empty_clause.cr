@@ -52,32 +52,42 @@ module BurlRecipe
 
     # The names a clause binds to the rest of its own list: the last name of
     # each split (`as task and others`) of the list it was given, of what a
-    # filter left of that, or of a rest of it. Each is shorter than the list
-    # given, so a verb that calls itself with one comes to an end. The rest
+    # filter or a cut (`First 3 of`) left of that, or of a rest of it. Each is
+    # shorter than the list given, so a verb that calls itself with one comes
+    # to an end. A step that gives another kind of thing gives no part of the
+    # list: the notes a list of tasks is in can hold more tasks than it. The rest
     # of a list the clause reads for itself is not: it is read again at every
     # call, and never gets shorter. (Before 2026-12-22 the last name of any
     # split was one, and such a verb went round for ever.)
     def self.rests(block : Block, sig : Signature) : Array(String)
-      own = sig.slots.select { |slot| slot.kind.set? && !slot.empty }.map(&.name)
+      own = {} of String => Kind
+      sig.slots.each { |slot| own[slot.name] = slot.kind if slot.kind.set? && !slot.empty }
       rests = [] of String
       block.lines.compact_map(&.as?(Step)).each do |step|
         name = step.names.last?.try(&.text)
         next if name.nil? || name == NOTHING
-        next unless from_list?(step.tokens, own)
-        own << name
+        kind = part_of(step.tokens, own) || next
+        own[name] = kind
         rests << name if step.names.size > 1
       end
       rests
     end
 
-    # Whether `tokens` split or filter one of the lists named `own`:
-    # `Decompose items`, `Tasks of items with status "open"`.
-    private def self.from_list?(tokens : Array(Token), own : Array(String)) : Bool
-      TaskSets::SIGNATURES.any? do |sig|
-        next false unless sig.slots.first?.try(&.kind.set?)
-        taken = sig.read(tokens).try(&.first?) || next false
-        taken[1].kind.word? && own.includes?(taken[1].text)
+    # The steps that give a part of a list, when they give the kind of list
+    # they are given. `Rows from` is not one: an item can give many rows.
+    GIVES_PART = TaskSets::DECOMPOSE.values + Find::CUTS.keys + [TaskSets::TASKS, TaskSets::NOTES]
+
+    # The kind of the list named in `own` that `tokens` split, filter or cut,
+    # or nil when they do none of these: `Decompose items`, `Tasks of items
+    # with status "open"`, `First 3 of items`.
+    private def self.part_of(tokens : Array(Token), own : Hash(String, Kind)) : Kind?
+      TaskSets::SIGNATURES.each do |sig|
+        kind = sig.result
+        next unless kind && kind.set? && GIVES_PART.includes?(sig.name)
+        taken = sig.read(tokens).try(&.find { |slot, _| slot.kind == kind }) || next
+        return kind if taken[1].kind.word? && own[taken[1].text]? == kind
       end
+      nil
     end
 
     # Whether `other` is `sig`'s clause for an empty list in slot `k`: the
