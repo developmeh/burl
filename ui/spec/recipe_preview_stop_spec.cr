@@ -39,8 +39,12 @@ end
 
 private PS_RECIPE = "Recipe: Move them\n  Tasks of [[Inbox]] as new\n  Move new to [[Today]]"
 
+# How many connections are open on the notebook, counted by their handles on
+# its `-wal` file. Its main file counts wrong: SQLite keeps the handle of a
+# connection that closed while another one holds a lock, and gives it to the
+# next to open, so one stays after every reader is closed.
 private def ps_handles(path : String) : Int32
-  Dir.children("/proc/self/fd").count { |fd| (File.readlink("/proc/self/fd/#{fd}") rescue "") == path }
+  Dir.children("/proc/self/fd").count { |fd| (File.readlink("/proc/self/fd/#{fd}") rescue "").starts_with?("#{path}-wal") }
 end
 
 # A verb that goes on with the rest twice, so its work doubles with every
@@ -85,6 +89,19 @@ describe "stopping a preview that goes through a list" do
       ps_ended!(app)
       ps_handles(app.db.path).should eq before
       app.recipe_run_state.should be_nil
+    end
+  end
+
+  # Predicted: each stop closes its own, so five leave no more than one does.
+  it "leaves nothing open after five stops in a row" do
+    ps_app(20) do |app, recipe, _, before|
+      5.times do
+        app.ps_preview_held!(recipe)
+        ps_handles(app.db.path).should eq before + 1
+        app.recipe_close!
+        ps_ended!(app)
+        ps_handles(app.db.path).should eq before
+      end
     end
   end
 
