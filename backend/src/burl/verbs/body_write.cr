@@ -46,7 +46,8 @@ module Burl
         lines = plan.lines
         note = notes.find(plan.note).not_nil!
         return Preview.new([] of Change, [] of String, ["#{note.title}: #{lines}"]) if lines.is_a?(String)
-        Preview.new([Change.new(plan.note, "body", note.body, Blocks.join(lines.map(&.[1])))] + plan.also, [] of String)
+        tables = Recipe::TableRefs.losing(notes, note, lines).map { |recipe, table| Change.new(note.id, "table", table, recipe) }
+        Preview.new([Change.new(plan.note, "body", note.body, Blocks.join(lines.map(&.[1])))] + plan.also + tables, [] of String)
       end
 
       # Note `id`, when a step may write its body.

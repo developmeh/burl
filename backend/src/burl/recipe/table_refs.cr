@@ -64,6 +64,39 @@ module Burl
         end
       end
 
+      # The recipes a write takes a table from: each one whose step names a
+      # table it finds in note `note` now and would not find in `after`, the
+      # note's lines as the write would leave them. The recipe's title, and
+      # the table's name as the step writes it. A recipe in a markdown note's
+      # fence is said by that note's title.
+      #
+      # The links say which notes to read, as for `Notes#resync_tables!`.
+      def self.losing(notes : Notes, note : Note, after : Array({String?, String})) : Array({String, String})
+        lost = [] of {String, String}
+        return lost unless note.format == "markdown"
+        before = TableNames.lines_of(notes, note.id)
+        return lost if BurlMd.named_tables(before.map(&.[1]).join('\n')).empty?
+        recipes = [] of {Int64, String, String, String}
+        notes.session.query(<<-SQL, note.id, note.id, FORMAT) do |rs|
+          SELECT id, title, format, body FROM notes
+          WHERE (id = ? OR id IN (SELECT src_id FROM links WHERE dst_id = ? AND kind = 'ref'))
+            AND archived = 0 AND format IN (?, 'markdown') AND body LIKE '%table named "%'
+          ORDER BY id
+          SQL
+          rs.each { recipes << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String)} }
+        end
+        return lost if recipes.empty?
+        vocabulary = Vocabulary.of(notes)
+        recipes.each do |id, title, format, body|
+          refs(body, format, vocabulary, id).each do |ref|
+            next unless ref.note == note.id && TableNames.find(before, ref.text).status.found?
+            found = TableNames.find(after, ref.text)
+            lost << {title, found.name} if found.status.gone? || found.status.empty?
+          end
+        end
+        lost.uniq!
+      end
+
       private def self.above?(add : Adds, ref : Ref, name : String) : Bool
         add.block == ref.block && add.line < ref.line && add.note == ref.note &&
           add.name.compare(name, case_insensitive: true) == 0

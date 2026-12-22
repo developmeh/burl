@@ -409,6 +409,8 @@ The first `Delete` takes every line of the list away. A list can also hold tasks
 
 `Delete [[Old plan]]` moves the note to Deleted, with every note under it, and it stays there until you empty Deleted.
 
+When another recipe reads a table that a step takes away, the preview names that recipe: `would leave Weekly without the table Notes of Pay`. The same goes for `Replace`. Once the step has run, that recipe is marked, and it does not run until its table is back.
+
 The undo in the run bar brings back what a run deleted. A run started by a schedule has no undo, so try a recipe that deletes by hand before you give it one.
 
 ## Run a recipe
