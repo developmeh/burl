@@ -81,12 +81,13 @@ module BurlRecipe
     end
 
     # The line of the call `step` waits on, when one was skipped. A step
-    # that only splits or cuts a value reads no note, so it waits on none.
+    # that only splits, cuts or counts a value, or makes a row of values,
+    # reads no note, so it waits on none.
     private def skipped_line(step : Step) : Int32?
       line = @skipped_call || return nil
       sig = step.signature
-      splits = TaskSets::DECOMPOSE.values.includes?(sig.name) || TaskSets::DESTRUCTURES.includes?(sig.name) || Find::CUTS.has_key?(sig.name)
-      line unless sig.origin.built_in? && splits
+      no_note = Made.step?(sig.name) || TaskSets::DECOMPOSE.values.includes?(sig.name) || TaskSets::DESTRUCTURES.includes?(sig.name) || Find::CUTS.has_key?(sig.name)
+      line unless sig.origin.built_in? && no_note
     end
 
     private def names_of(node : Plan::Node) : Array(Known)
