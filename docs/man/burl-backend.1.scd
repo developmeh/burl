@@ -232,7 +232,10 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	*skipped* (a late occurrence of a recipe with a *Skip if missed*
 	line) or *failed* (the recipe no longer plans, or a step failed; what
 	it wrote is kept, and it is not tried again). A run's *{today}* is the
-	occurrence's own date. This is the entry point for a timer you write
+	occurrence's own date. If another program starts writing the notebook
+	part way through a run, the run waits for it, up to about a minute,
+	and goes on from the step it stopped at. This is the entry point for a
+	timer you write
 	yourself; burl-ui does the same when it is open.
 
 *recipes timer on* _PATH_
