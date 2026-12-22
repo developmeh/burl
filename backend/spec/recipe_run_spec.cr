@@ -68,6 +68,7 @@ describe Burl::Recipe::Run do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       inbox = notes.create(nil, "Inbox")
+      notes.create(nil, "Journal")
       run = run_of(notes, %(Recipe: r\n  Rename [[Inbox]] to "Done" as d\n  Archive "Journal > {today}"\n  Rename d to "Again"))
       run.run!
       run.status.failed?.should be_true
@@ -140,11 +141,12 @@ describe "Burl::Recipe::Run#preview" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       inbox = notes.create(nil, "Inbox")
-      run = run_of(notes, %(Recipe: r\n  Rename [[Inbox]] to "Box {today}" as b\n  Archive b\n  Archive "Nowhere"\n  Rename [[Inbox]] to "Inbox"))
+      notes.create(nil, "Journal")
+      run = run_of(notes, %(Recipe: r\n  Rename [[Inbox]] to "Box {today}" as b\n  Archive b\n  Archive "Journal > {today}"\n  Rename [[Inbox]] to "Inbox"))
       sight = run.preview
       sight[0].changes.map { |c| {c.field, c.after} }.should eq([{"title", "Box 2026-11-18"}])
       sight[1].reason.should eq("known once line 2 has run")
-      sight[2].reason.should eq("would fail: there is no note Nowhere")
+      sight[2].reason.should eq("would fail: there is no note Journal > 2026-11-18")
       sight[3].changes.should be_empty
       notes.find(inbox.id).not_nil!.title.should eq("Inbox")
       run.records.all?(&.outcome.pending?).should be_true

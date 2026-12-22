@@ -77,7 +77,8 @@ private def values_vocabulary(host : ValuesHost) : BurlRecipe::Vocabulary
   exact = BurlRecipe::Signature.new("Rename {id: note} to literal {title: text}", "spec.rename", BurlRecipe::Kind::Note, BurlRecipe::Origin::BuiltIn,
     shapes: {"title" => BurlRecipe::Shape::Literal})
   day = BurlRecipe::Signature.new("Date {id: note} on {day: date}", "spec.rename", nil, BurlRecipe::Origin::BuiltIn)
-  BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [rename, exact, day])
+  tell = BurlRecipe::Signature.new("Tell {title: text} from {r: row}", "spec.rename", nil, BurlRecipe::Origin::BuiltIn)
+  BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [rename, exact, day, tell])
 end
 
 private def values_lint(steps : String) : Array({Int32, Int32, Int32, String})
@@ -126,6 +127,33 @@ describe "A field of what a name holds" do
   it "fails naming the columns when a row has not got one" do
     run = values_run(ValuesHost.new, "  Rows of [[Plan]] as all\n  Decompose all as call and rest\n  Rename [[Plan]] to call.When")
     run.records.last.reason.should eq "call has no column When; its columns are Who, Due date"
+  end
+end
+
+describe "A word that is a column of the step's row and a bound name" do
+  # Predicted: marked where the columns are written in the step, naming the
+  # line that binds the name. One the step does not use is not marked, nor
+  # is a word that is only one of the two.
+  it "is marked, and says which name to rename" do
+    all = "  Tasks of [[Inbox]] as Who\n"
+    values_lint(all + %(  Tell "{Who}" from {"Who": "Ana"})).should eq [
+      {3, 7, 14, "{Who} is a column of this row and also a name bound on line 2. Rename the one on line 2."},
+    ]
+    values_lint(all + %(  Tell "{Name}" from {"Who": "Ana", "Name": "Ben"})).should be_empty
+    values_lint(all + %(  Tell "{Who}" from {"Name": "Ben"})).should be_empty
+  end
+
+  # Predicted: burl knows a table's columns once it has read it, so the
+  # preview says it and a run stops there, giving the step nothing. With
+  # the name renamed, the word is left for the step to fill from its row.
+  it "stops the step when the row was read from a table" do
+    row = "  Rows of [[Plan]] as all\n  Decompose all as call and rest\n"
+    said = "{Who} is a column of this row and also a bound name. Rename the bound name."
+    host = ValuesHost.new
+    run = values_run(host, row + %(  Tasks of [[Inbox]] as Who\n  Tell "{Who}" from call))
+    run.records.last.reason.should eq said
+    host.given.should be_empty
+    title_given(row + %(  Tasks of [[Inbox]] as people\n  Tell "{Who}" from call)).should eq "{Who}"
   end
 end
 
