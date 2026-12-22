@@ -73,11 +73,11 @@ class Burl::UI::App
     recipe_name_card_lines(recipe_name_card_for(place))
   end
 
-  # The reading view's row that starts with `start`: each piece of it, and
-  # the ink it is drawn in.
+  # The reading view's row that starts with `start`: each piece of text, and
+  # the ink it is drawn in. The boxes of the code block's band are no text.
   def rn_reading(start : String) : Array({String, Raylib::Color})
     row = (structured_body_lines || [] of StyledLine).find(&.spans.join(&.text).starts_with?(start))
-    row.not_nil!.spans.map { |span| {span.text, span.color} }
+    row.not_nil!.spans.reject(&.box).map { |span| {span.text, span.color} }
   end
 end
 
