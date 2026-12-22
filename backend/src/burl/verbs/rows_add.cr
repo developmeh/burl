@@ -178,8 +178,8 @@ module Burl
         description: "Add a row for a task to the end of the table under a markdown note's heading " \
                      "of that name: its text in the first column and the run's day in a Date column.",
         params: [
-          Param.new("n", Kind::Note, "The markdown note whose table gets the row"),
           Param.new("tb", Kind::Text, "The table's name, its heading's text"),
+          Param.new("n", Kind::Note, "The markdown note whose table gets the row"),
           Param.new("t", Kind::Task, "The task the row is for"),
         ],
         writes: true,
