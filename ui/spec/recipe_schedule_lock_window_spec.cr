@@ -8,11 +8,15 @@ require "./support/app_helpers"
 # half is `backend/spec/recipe_schedule_lock_spec.cr`.
 
 class Burl::Recipe::Schedule::TableRunLog
+  # How many claims were tried, those refused included.
+  class_property rdue_claims_tried = 0
+
   # Called after a claim, where another process could take the lock.
   class_property rdue_after_claim : Proc(Nil)? = nil
 
   def claim!(recipe_stable_id : String, scheduled_for : String, device : String,
              ran_at : String, recipe_hash : String) : Bool
+    TableRunLog.rdue_claims_tried += 1
     previous_def.tap { TableRunLog.rdue_after_claim.try(&.call) }
   end
 end
@@ -29,8 +33,10 @@ class Burl::UI::App
     @rdue_now = now
   end
 
-  def rdue_lift_budget! : Nil
-    @queue_frame_budget = 1.hour
+  # What one frame may spend landing, past what a slow machine needs unless
+  # an example says zero, which lands one change a probe.
+  def rdue_budget(budget : Time::Span) : Nil
+    @queue_frame_budget = budget
   end
 
   # The part of a frame this is about, past the probes' cadence: the drain,
@@ -49,6 +55,11 @@ class Burl::UI::App
     @tree.select_item(recipe)
     reload_body_from_tree!
     {recipe_schedule_status, recipe_history_rows.map { |row| "#{row.outcome}, #{row.note}" }}
+  end
+
+  # The changes not landed yet: the file keeps landed ones until it is empty.
+  def rdue_changes_waiting : Int32
+    @write_queue.try(&.changes_waiting) || 0
   end
 
   def rdue_said : String?
@@ -78,6 +89,11 @@ private record RdueWindow, app : Burl::UI::App, path : String, db : Burl::Databa
     db.db.query_all("SELECT title FROM notes WHERE title IN ('First', 'Second') ORDER BY title", as: String)
   end
 
+  # The title of the note each of them is under.
+  def parents : Array(String)
+    db.db.query_all("SELECT p.title FROM notes n JOIN notes p ON p.id = n.parent_id WHERE n.title IN ('First', 'Second') ORDER BY n.title", as: String)
+  end
+
   # What the recipe's bar and history say.
   def shown : {String?, Array(String)}
     app.rdue_shown(db.db.query_one("SELECT id FROM notes WHERE stable_id = ?", recipe, as: Int64))
@@ -90,11 +106,11 @@ private record RdueWindow, app : Burl::UI::App, path : String, db : Burl::Databa
     end
   end
 
-  # A rename of the note Kept, which waits for the lock.
-  def rename_kept! : Nil
-    app.spec_select!(db.db.query_one("SELECT id FROM notes WHERE title = 'Kept'", as: Int64))
+  # A rename that waits for the lock: of the note Kept, or of `title`.
+  def rename_kept!(title : String = "Kept", to : String = "Groceries") : Nil
+    app.spec_select!(db.db.query_one("SELECT id FROM notes WHERE title = ?", title, as: Int64))
     begin
-      Burl::WriteTransaction.with_busy_timeout(0) { app.spec_step("rename,type:Groceries,rename-commit") }
+      Burl::WriteTransaction.with_busy_timeout(0) { app.spec_step("rename,type:#{to},rename-commit") }
     rescue ex : Burl::Queued
       app.note_queued!(ex)
     end
@@ -103,8 +119,9 @@ private record RdueWindow, app : Burl::UI::App, path : String, db : Burl::Databa
 end
 
 # A window at 07:01 on a notebook whose accepted recipe is due at 07:00, and
-# a second connection to take the write lock with.
-private def rdue_window(&)
+# a second connection to take the write lock with. The recipe writes under
+# [[Lists]]; `parent` is the title that note has when the window opens.
+private def rdue_window(parent : String = "Lists", &)
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
@@ -112,14 +129,15 @@ private def rdue_window(&)
     path = File.join(dir, "n.burl")
     db = Burl::Database.create(path)
     notes = Burl::Notes.new(db.db)
-    notes.create(nil, "Lists")
+    notes.create(nil, parent)
     notes.create(nil, "Kept")
     recipe = notes.create(nil, "Weekly lists", "Recipe: Weekly lists\n  Schedule: every day at 07:00\n" + RDUE_STEPS, format: "recipe")
     Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
     db.save
     app = Burl::UI::App.new(notes, db)
     begin
-      app.rdue_lift_budget!
+      app.rdue_budget(1.hour)
+      Burl::Recipe::Schedule::TableRunLog.rdue_claims_tried = 0
       app.rdue_at(RDUE_NOW)
       DB.open("sqlite3://#{URI.encode_path(path)}") do |other|
         other.using_connection { |lock| yield RdueWindow.new(app, path, db, recipe.stable_id, lock) }
@@ -174,6 +192,47 @@ describe "a recipe that falls due while the write lock is held (plan 2623, 5b R7
       2.times { win.app.rdue_frame! }
       win.queued.should be_empty
       win.made.should eq(["First", "Second"])
+      win.records.should eq([{"ran", 2}])
+    end
+  end
+
+  # The run reads what the person changed, and starts after all of it. The
+  # recipe writes under [[Lists]], and no note has that name until the
+  # second waiting rename lands. With no time in a frame for more than one
+  # landing, the lock is free for a whole probe while that rename waits.
+  # Two things hold the run there: the window does not look at what is due,
+  # and `WriteTransaction.open` refuses a write while changes wait. This
+  # fails with both gone.
+  it "starts after every waiting change has landed, and reads what they changed" do
+    rdue_window(parent: "Plans") do |win|
+      win.hold
+      win.rename_kept!
+      win.rename_kept!("Plans", to: "Lists")
+      win.app.rdue_frame!
+      win.app.rdue_budget(Time::Span.zero)
+      win.free
+      win.app.rdue_frame!
+      win.app.rdue_changes_waiting.should eq(1)
+      win.records.should be_empty
+      win.app.rdue_frame!
+      win.queued.should be_empty
+      win.records.should eq([{"ran", 2}])
+      win.parents.should eq(["Lists", "Lists"])
+    end
+  end
+
+  # Looking at what is due reads every note, so the window does not, on any
+  # frame while a change waits. `WriteTransaction.open` would refuse the
+  # claim, and nothing would show it but the time each frame took.
+  it "does not look at what is due while a change waits" do
+    rdue_window do |win|
+      win.hold
+      win.rename_kept!
+      3.times { win.app.rdue_frame! }
+      Burl::Recipe::Schedule::TableRunLog.rdue_claims_tried.should eq(0)
+      win.free
+      2.times { win.app.rdue_frame! }
+      Burl::Recipe::Schedule::TableRunLog.rdue_claims_tried.should eq(1)
       win.records.should eq([{"ran", 2}])
     end
   end
