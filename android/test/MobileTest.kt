@@ -384,6 +384,18 @@ fun main() {
     eq("item 5: item 3's line, then what waits", cut.line,
         "nixos stopped answering. This copy stays as it was. 2 answers wait on this phone.")
     check("item 5: Try again, no why", cut.act == SyncWords.Act.TRY_AGAIN && cut.why == SyncWords.Why.NONE)
+    // REVIEW 2851, 2: a computer whose key is not signed. Its own title, the
+    // sentence once, then what waits.
+    val unsigned = "nixos has not signed its key. Sign its key on nixos, then sync again. Nothing was sent or fetched."
+    val stop = SyncWords.refusalBanner(null, unsigned, "nixos", "a", 1, 2)
+    check("2851: Sync stopped", stop.title == "Sync stopped")
+    eq("2851: the sentence, then what waits", stop.line, "$unsigned 2 answers wait on this phone.")
+    // SyncOutcome.parse has taken the last sentence off by then.
+    val late = "nixos has not signed its key. Sign its key on nixos, then sync again."
+    eq("2851: when the answers went up first, it says so and not that nothing was sent",
+        SyncWords.refusalBanner(null, late, "nixos", "a", 1, 0, sent = 1).line,
+        "$late Your answers reached nixos; this copy stays as it was.")
+    check("2851: Try again, no why", stop.act == SyncWords.Act.TRY_AGAIN && stop.why == SyncWords.Why.NONE)
     // The control: a refusal home really made still reaches the fallback.
     check("item 5: other refusals unchanged", SyncWords.refusalBanner("other", "home said no", "nixos", "a", 0, 0).title ==
         "nixos did not take this sync")

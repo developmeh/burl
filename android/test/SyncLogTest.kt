@@ -37,6 +37,9 @@ fun main() {
     val cut = SyncLog.entryFor(8_000, SyncOutcome.parse("error:Invalid HTTP chunked content", 0), null, "nixos", "a", 33, true)
     check("a cut-off is a failure", cut.kind to cut.title, SyncLog.Kind.FAILED to "Sync did not finish")
     check("in plain words", cut.line, "nixos stopped answering. This copy stays as it was")
+    check("a key not signed has its own title",
+        SyncLog.entryFor(8_500, SyncOutcome.parse("error:nixos has not signed its key. Sign its key on nixos, then sync again.", 0), null, "nixos", "a", 1, true).title,
+        "Sync stopped")
     check("anything else as it was",
         SyncLog.entryFor(9_000, SyncOutcome.parse("error:something new.", 0), null, "nixos", "a", 1, true).line, "something new")
 

@@ -26,6 +26,10 @@ fun main() {
     check("a cut-off is a failure", cut.title == "Sync did not finish")
     check("in plain words, then what waits",
         cut.text == "Plans: nixos stopped answering. This copy stays as it was. 1 answer waits on this phone.")
+    val unsigned = "nixos has not signed its key. Sign its key on nixos, then sync again. Nothing was sent or fetched."
+    val held = SyncNotice.result("Plans", SyncOutcome.parse("error:$unsigned", 1), "nixos")
+    check("a key not signed has its own title", held.title == "Sync stopped")
+    check("and its sentence", held.text == "Plans: $unsigned 1 answer waits on this phone.")
     val c = SyncNotice.result("Plans", SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED, 0), "nixos")
     check("a cancel is said so", c.title == "Sync canceled")
     check("a cancel with nothing sent", c.text == "Plans: nothing was merged; your answers are still waiting.")

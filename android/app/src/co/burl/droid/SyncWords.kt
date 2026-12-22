@@ -186,6 +186,10 @@ object SyncWords {
             // REVIEW 2133 Q3: this phone refused its own write, so the
             // fallback's "<home> did not take this sync" would blame home.
             phoneTooOld(problem) -> Banner(PHONE_TOO_OLD_TITLE, PHONE_TOO_OLD_LINE, Act.TRY_AGAIN, Why.NONE)
+            // REVIEW 2851, 2: home's key is not signed, so this phone stopped
+            // before it sent anything; home rejected nothing.
+            notSigned(problem) -> Banner(STOPPED_TITLE,
+                problem.orEmpty() + (reached(home, sent)?.let { " $it" } ?: "") + waits(pending), Act.TRY_AGAIN, Why.NONE)
             kind == "receive-off" -> Banner("$home is not taking changes",
                 (if (servedByRouter(address)) "Tick Receiving on its Pairings page in the router window."
                  else "Its Serve panel lets no device send changes back.") + waits(pending), Act.TRY_AGAIN, Why.RECEIVE_OFF)
@@ -273,6 +277,12 @@ object SyncWords {
         "This notebook came from a newer burl. You can read it here; your changes send once this phone is updated."
 
     fun phoneTooOld(problem: String?): Boolean = problem != null && PHONE_TOO_OLD.any { problem.startsWith(it) }
+
+    // REVIEW 2851, 2 (Paul, 2026-12-21): the engine's stop at a computer whose
+    // key its owner has not signed (Serve::Client::SYNC_NOT_SIGNED), shown
+    // as it is under its own title.
+    const val STOPPED_TITLE = "Sync stopped"
+    fun notSigned(problem: String?): Boolean = problem != null && " has not signed its key. Sign its key on " in problem
 
     // The line a sync outcome shows for `problem`: item 3's words for a
     // cut-off, Q3's for a copy too new for this phone, the engine's
