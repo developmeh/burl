@@ -54,6 +54,7 @@ module Burl
         named = [] of Change
         left = by_note(given).map do |id, own|
           note = writable(notes, id)
+          check_format!(note)
           lines = lines_of(notes, id)
           gone = outermost(@kind.tasks? ? tasks(note, lines, own) : places(note, lines, own), &.lines)
           gone.each { |thing| named << Change.new(id, "deleted", thing.words, nil) }

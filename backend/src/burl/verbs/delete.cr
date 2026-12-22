@@ -63,10 +63,7 @@ module Burl
       def plan(notes : Notes, args : Args) : Plan
         spot = args.place("p") unless @what.body?
         note = writable(notes, spot ? spot.note : args.note(notes, "n"))
-        unless TextAdd::FORMATS.includes?(note.format)
-          raise Refused.new("#{note.title} is a #{Verbs.format_word(note.format)} note; " \
-                            "text is deleted from a markdown, todo.txt, plain or code note")
-        end
+        check_format!(note)
         lines = lines_of(notes, note.id)
         gone = spot ? taken(lines, spot, note) : (0...lines.size)
         return Plan.new(note.id, "there is no text to delete") if gone.all? { |i| lines[i][1].empty? } && !@what.place?

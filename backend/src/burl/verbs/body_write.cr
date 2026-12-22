@@ -84,6 +84,14 @@ module Burl
         note
       end
 
+      # Raises for a note whose text a step does not delete, as rich text or a
+      # recipe.
+      protected def check_format!(note : Note) : Nil
+        return if TextAdd::FORMATS.includes?(note.format)
+        raise Refused.new("#{note.title} is a #{Verbs.format_word(note.format)} note; " \
+                          "text is deleted from a markdown, todo.txt, plain or code note")
+      end
+
       protected def lines_of(notes : Notes, id : Int64) : Array(Line)
         notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
       end
