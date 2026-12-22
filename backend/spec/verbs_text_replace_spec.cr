@@ -71,9 +71,24 @@ describe "Replace" do
     kept.should_not contain "none"
   end
 
-  it "stops at the text of a table, which is its rows" do
-    tr_plan(%(  Replace text of table named "T" in [[Plan]] with "x"), "## T\n| A |\n|---|\n| 1 |",
-      fails: "what is in a table is its rows; write Replace rows of table named \"...\" to replace them")
+  # Predicted: the recipe is marked and does not run, and the step called by
+  # itself stops too.
+  it "is marked for the text of a table, which is its rows, and stops there" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      plan = notes.create(nil, "Plan", format: "markdown", body: "## T\n| A |\n|---|\n| 1 |")
+      body = "Recipe: R\n  Replace text of table named \"T\" in [[Plan]] with \"x\""
+      recipe = notes.create(nil, "R", body: body, format: "recipe")
+      Burl::Recipe.lint(body, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id).map(&.message)
+        .should eq ["A table holds rows, not text. Write Replace rows of table named \"...\" in a note, with the rows."]
+      ids = notes.blocks.of(plan.id).map(&.stable_id)
+      spot = BurlRecipe::Run::Spot.new(plan.id, BurlRecipe::Kind::Rows, ids[1], ids[1..], ids[3..])
+      args = Burl::Verbs::Args.new(JSON.parse({"p" => spot.to_json_any, "t" => "x"}.to_json))
+      expect_raises(Burl::Verbs::Refused, "what is in a table is its rows") do
+        Burl::Verbs.find("text.replace_text").not_nil!.run(notes, args)
+      end
+      notes.find(plan.id).not_nil!.body.should eq "## T\n| A |\n|---|\n| 1 |"
+    end
   end
 
   it "replaces a whole note's text" do
