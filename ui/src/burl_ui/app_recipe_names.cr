@@ -29,14 +29,22 @@ module Burl
       # the notebook, this window's (`commits`) or another's.
       alias NamesKey = {Int64, UInt64, Int64, Int64}
 
+      # How a pass ended that read no values: it left for other work, or it
+      # could not run.
+      enum NamesEnd
+        GaveWay
+        Failed
+      end
+
       @name_places_key : {Int64, UInt64, String, String}? = nil
       @name_places = [] of BurlRecipe::Names::Place
       @name_boxes = [] of NameBox
       @name_clock = NamePassClock(NamesKey).new
       # What the last pass read, for which note, and when.
-      @names_known = [] of BurlRecipe::Run::Known
+      @names_known : Array(BurlRecipe::Run::Known) = [] of BurlRecipe::Run::Known
       @names_note : Int64? = nil
       @names_read_at = ""
+      @names_failed = false
       @name_hover = TreeTooltip::Hover(BurlRecipe::Names::Place).new
       # The name Ctrl+I opened the card for, until the next key or click.
       @name_key_place : BurlRecipe::Names::Place? = nil
@@ -122,10 +130,10 @@ module Burl
       end
 
       # The work, off the frame, on a read-only handle of its own (ADR-0050
-      # B). Nil when it gave way. A pass nobody asked for must not close the
-      # window, so one that fails says why and answers no values.
+      # B). A pass nobody asked for must not close the window, so one that
+      # fails says why on stderr, and the card says that it could not run.
       def self.recipe_names_job(path : String, text : String, format : String, id : Int64, day : Time,
-                                clock : NamePassClock(NamesKey)) : Array(BurlRecipe::Run::Known)?
+                                clock : NamePassClock(NamesKey)) : Array(BurlRecipe::Run::Known) | NamesEnd
         give_way = -> : Nil { raise BurlRecipe::Run::GaveWay.new if clock.give_way? }
         give_way.call
         reader = Burl::Database.open_reader(path)
@@ -135,16 +143,17 @@ module Burl
           reader.close
         end
       rescue BurlRecipe::Run::GaveWay
-        nil
+        NamesEnd::GaveWay
       rescue ex
         STDERR.puts "burl: the names of note #{id} could not be read: #{ex.message}"
-        [] of BurlRecipe::Run::Known
+        NamesEnd::Failed
       end
 
-      private def recipe_names_landed!(key : NamesKey, known : Array(BurlRecipe::Run::Known)?) : Nil
-        return @name_clock.gave_way unless known
+      private def recipe_names_landed!(key : NamesKey, known : Array(BurlRecipe::Run::Known) | NamesEnd) : Nil
+        return @name_clock.gave_way if known == NamesEnd::GaveWay
         @name_clock.landed(key)
-        @names_known = known
+        @names_failed = known.is_a?(NamesEnd)
+        @names_known = known.is_a?(NamesEnd) ? [] of BurlRecipe::Run::Known : known
         @names_note = key[0]
         @names_read_at = recipe_run_clock
         @name_card_memo = nil
@@ -205,7 +214,8 @@ module Burl
           return memo[1]
         end
         known, from = recipe_name_value(place, key, run)
-        card = NameCard.of(place, known, from, step: recipe_name_step(place.bound), marked: recipe_marked_above(place))
+        card = NameCard.of(place, known, from, step: recipe_name_step(place.bound), marked: recipe_marked_above(place),
+          failed: @names_failed && @name_clock.fresh?(key))
         @name_card_memo = {memo_key, card}
         card
       end
