@@ -135,8 +135,23 @@ module Burl
         if upcoming && set_step?(upcoming.step) && !(focus && focus.outcome.failed?)
           return set_before_lines(state, run, upcoming)
         end
-        return nil unless focus && set_step?(focus.step)
-        set_after_lines(run, focus)
+        return nil unless focus
+        return set_after_lines(run, focus) if set_step?(focus.step)
+        note_row_lines(focus)
+      end
+
+      # After burl's own Add rows from notes ran: each note it was given, and
+      # what happened to it, as a list of tasks is shown (`task_change_words`).
+      # Nil for any other step, and after a failure, which the panel says.
+      private def note_row_lines(focus : Burl::Recipe::Run::Record) : Array({String, Symbol})?
+        return nil unless focus.step.verb_note.in?(BurlRecipe::Stdlib::ADDS_ROWS)
+        return nil if focus.outcome.failed? || focus.outcome.pending? || focus.items.empty?
+        lines = [{SET_HEADING, :hint}] of {String, Symbol}
+        focus.items.each do |item|
+          lines << {item.label, :bold}
+          lines << {"#{SET_INDENT}#{task_change_words(focus, item)}", :ok}
+        end
+        lines
       end
 
       # Paused before a set step: what it is given, and what it would make
