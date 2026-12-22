@@ -125,6 +125,21 @@ describe "a computer at a pinned address, known by its new key (plan 2622, CH3)"
     end
   end
 
+  # The pin alone is an old key, which a first meeting may replace. The new
+  # key kept beside it says that this is no first meeting.
+  it "stops with another new key where a code is typed or a link is opened, and keeps the pin" do
+    kbn_files do |files|
+      host = Burl::Serve::HostKey.generate
+      files.meet(kbn_identity(host.pair, host))
+      files.kept.should eq(host.pair.fingerprint)
+      before = files.text
+      expect_raises(Burl::Serve::KnownHosts::Mismatch) do
+        Burl::Serve::Client.pin_met!(KBN_URL, Burl::Serve::HostKeyPair.generate.fingerprint, known: files.known, keys: files.keys)
+      end
+      files.text.should eq(before)
+    end
+  end
+
   it "moves to another new key on its root's statement, with no old key, and keeps the pin" do
     kbn_files do |files|
       home = kbn_signer
