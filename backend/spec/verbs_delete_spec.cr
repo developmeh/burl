@@ -147,3 +147,48 @@ describe "Delete" do
     end
   end
 end
+
+# A note Pay with a table under Notes, a recipe that reads it by name, and
+# the changes `steps` are previewed as making to a table.
+private def de_reader(steps : String, &) : Nil
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    pay = notes.create(nil, "Pay", body: "## Notes\n| Task | Date |\n|---|---|\n| Call | 2026-12-08 |\n\nend")
+    heading = notes.blocks.of(pay.id).first.stable_id
+    reader = notes.create(nil, "Weekly", format: "recipe",
+      body: %(Recipe: Weekly\n  Find table named "Notes::#{heading}" in [[Pay]] as filed))
+    run = de_run(notes, steps)
+    changes = run.preview.flat_map(&.changes)
+    run.run!
+    marks = Burl::Recipe.lint(notes.find(reader.id).not_nil!.body, "recipe", Burl::Recipe::Vocabulary.of(notes), reader.id)
+    yield changes.select(&.field.== "table").map { |change| {change.before, change.after} }, marks.map(&.message)
+  end
+end
+
+describe "a step that takes away a table a recipe reads" do
+  # Predicted: the preview names the recipe, and the recipe is marked once
+  # the step has run.
+  it "names the recipe in the preview, and leaves it marked" do
+    gone = "Weekly reads the table Notes in Pay, which is gone."
+    { %(  Delete heading named "Notes" in [[Pay]]) => gone,
+     %(  Delete table named "Notes" in [[Pay]])   => "Notes has no table under it.",
+     %(  Delete text of [[Pay]])                  => gone,
+     %(  Replace text of [[Pay]] with "Paid")     => gone }.each do |steps, mark|
+      de_reader(steps) do |tables, marks|
+        tables.should eq [{"Notes", "Weekly"}]
+        marks.should eq [mark]
+      end
+    end
+  end
+
+  # Predicted: a table that loses its rows is still there to read, and a
+  # line beside it is no part of it.
+  it "names none while the recipe still finds its table" do
+    { %(  Delete text of table named "Notes" in [[Pay]]), %(  Delete line like "end" in [[Pay]]) }.each do |steps|
+      de_reader(steps) do |tables, marks|
+        tables.should be_empty
+        marks.should be_empty
+      end
+    end
+  end
+end

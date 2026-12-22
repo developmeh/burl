@@ -70,4 +70,15 @@ describe "the run panel's words for a made note and a moved file" do
         .should eq(["would move x.png from A to B"])
     end
   end
+
+  # Predicted: the recipe that loses a table, the table and its note.
+  it "names the recipe a step would leave without its table" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      pay = notes.create(nil, "Pay")
+      app = Burl::UI::App.new(notes, db)
+      app.recipe_change_texts([Burl::Verbs::Change.new(pay.id, "table", "Notes", "Weekly")])
+        .should eq(["would leave Weekly without the table Notes of Pay"])
+    end
+  end
 end
