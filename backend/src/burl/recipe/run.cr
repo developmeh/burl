@@ -299,20 +299,16 @@ module Burl
         end
 
         # What a recipe's conditions read (slice RL6): a note's text, its
-        # tasks counted as the task lists count them, and its children.
+        # tasks counted as the task lists count them, and its children. They
+        # are asked before a run and after it, never inside a list call.
         def note_text(note : Int64) : {String, String}?
-          @notes.find(note).try { |n| {n.format, body_now(n)} }
-        end
-
-        # A note's text: in a list call, as its steps left it.
-        private def body_now(note : Note) : String
-          @notes.pages.try(&.lines?(note.id)).try { |lines| Blocks.join(lines.map(&.[1])) } || note.body
+          @notes.find(note).try { |n| {n.format, n.body} }
         end
 
         def task_counts(note : Int64) : {Int32, Int32}?
           found = @notes.find(note) || return nil
           return nil unless Tasks.reads?(found.format)
-          tasks = Tasks.of_body(found.id, found.title, body_now(found), found.format)
+          tasks = Tasks.of_body(found.id, found.title, found.body, found.format)
           done = tasks.count(&.done)
           {tasks.size - done, done}
         end
