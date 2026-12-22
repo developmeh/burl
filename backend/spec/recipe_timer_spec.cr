@@ -531,6 +531,10 @@ describe "Burl::RecipeTimer::Notice.due_check_text, burl-ui's footer after a che
     notice.due_check_text([due_done("Tidy", "ran")]).should eq("Ran Tidy (07:00)")
     notice.due_check_text([due_done("Tidy", "failed", "line 3: there is no note Journal > 2026-11-26")]).should eq("Tidy failed at 07:00")
     notice.due_check_text([due_done("Tidy", "skipped", "skip if missed")]).should eq("Tidy skipped 07:00: skip if missed")
+    # After a press on a todo.txt line, whose date has no time of day.
+    notice.due_check_text([due_done("Tidy", "ran")], timed: false).should eq("Ran Tidy")
+    notice.due_check_text([due_done("Tidy", "failed", "no")], timed: false).should eq("Tidy failed")
+    notice.due_check_text([due_done("Tidy", "skipped", "skip if missed")], timed: false).should eq("Tidy skipped: skip if missed")
   end
 
   # Predicted: of several, each one that failed is named, first, up to two;

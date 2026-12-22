@@ -3,6 +3,7 @@ require "file_utils"
 require "../src/burl"
 require "./support/store"
 require "./support/busy"
+require "./support/todo_lines"
 
 # Installs `Burl::WriteAudit`'s hook on every database this suite opens
 # (ticket #322). Installing is not asserting: nothing is recorded until

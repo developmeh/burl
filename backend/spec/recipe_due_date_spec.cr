@@ -58,7 +58,9 @@ private class DueDates
   end
 
   def todo(*lines : String) : Int64
-    @notes.create(nil, "Todo", format: "todotxt", body: lines.join('\n')).id
+    id = @notes.create(nil, "Todo", format: "todotxt", body: lines.join('\n')).id
+    spec_typed!(@notes, @acceptance, id)
+    id
   end
 
   def lines(id : Int64) : Array(String)

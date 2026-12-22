@@ -205,7 +205,9 @@ end
 describe "a todo.txt line, read again when its turn comes" do
   # A list whose first line runs A and whose second runs B.
   todo = ->(due : DueCase) do
-    due.notes.create(nil, "Todo", format: "todotxt", body: "First [[A]] due:2099-01-05\nThen [[B]] due:2099-01-05").id
+    id = due.notes.create(nil, "Todo", format: "todotxt", body: "First [[A]] due:2099-01-05\nThen [[B]] due:2099-01-05").id
+    spec_typed!(due.notes, due.acceptance, id)
+    id
   end
 
   # Predicted: B is skipped, its line stays unticked and nothing is
@@ -249,7 +251,8 @@ describe "a todo.txt line, read again when its turn comes" do
       due = DueCase.new(db, DR_STEP, "")
       other = due.notes.create(nil, "C", format: "recipe", body: "Recipe: C\n  Rename [[Target]] to \"Three\"")
       due.acceptance.accept!(other.id)
-      due.notes.create(nil, "Todo", format: "todotxt", body: "First [[A]] due:2099-01-05\nThen [[B]] or [[C]] due:2099-01-05")
+      id = due.notes.create(nil, "Todo", format: "todotxt", body: "First [[A]] due:2099-01-05\nThen [[B]] or [[C]] due:2099-01-05").id
+      spec_typed!(due.notes, due.acceptance, id)
       due.log.on(due.a.stable_id, "ran") { due.notes.set_archived(due.b.id, true) }
       due.outcomes.should eq [{"A", "ran", nil}, {"B", "skipped", "B is archived"}]
       due.stamped.should eq "Target"

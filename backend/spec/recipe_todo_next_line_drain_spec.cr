@@ -16,6 +16,7 @@ private def tnl_tick(db : Burl::Database, device : String) : Nil
   recipe = notes.all.find { |n| n.title == "Tidy" }.not_nil!
   acceptance = Burl::Recipe::Acceptance.new(db.db, notes, device)
   acceptance.accept!(recipe.id)
+  spec_typed!(notes, acceptance, notes.all.find! { |n| n.title == "Todo" }.id)
   log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
   Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), device)
   db.save

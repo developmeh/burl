@@ -26,6 +26,7 @@ describe Burl::Recipe::TodoSchedule do
   it "runs the recipe, ticks the line, and writes exactly one next line" do
     ts_setup do |notes, recipe, inbox, acceptance, log|
       todo = notes.create(nil, "Todo", body: "Call Mom\nRun [[Tidy]] due:2099-01-05 rec:1d", format: "todotxt")
+      spec_typed!(notes, acceptance, todo.id)
       done = Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
       done.map { |d| {d.title, d.scheduled_for, d.outcome} }.should eq([{"Tidy", "2099-01-05T00:00", "ran"}])
       notes.find(inbox.id).not_nil!.archived?.should be_true
@@ -54,6 +55,7 @@ describe Burl::Recipe::TodoSchedule do
         "Run [[Other]] due:2099-01-05",
         "Run [[Tidy]] sometime",
       ].join('\n'), format: "todotxt")
+      spec_typed!(notes, acceptance, todo.id)
       Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
       lines = ts_body(notes, todo).split('\n')
       lines.size.should eq(5)
@@ -72,13 +74,19 @@ describe Burl::Recipe::TodoSchedule do
   # hand-made import) has a body and no block rows. Predicted before the
   # fix: the recipe runs, but the tick answers Stale and the line is
   # neither ticked nor followed by a next line.
-  it "ticks a due line on a note with no block rows, and writes its next line" do
+  #
+  # Such a line has no id to keep a record under, so it waits (REVIEW 2894)
+  # until the note is saved, which gives its lines ids.
+  it "leaves a due line on a note with no block rows waiting, and runs it once it has an id and a record" do
     ts_setup do |notes, _, inbox, acceptance, log, db|
       db.exec("INSERT INTO notes (parent_id, sort_key, title, body, stable_id, format) " \
               "VALUES (NULL, 'Z', 'Seeded', ?, 'seeded-no-blocks', 'todotxt')",
         "Call Mom\nRun [[Tidy]] due:2099-01-05 rec:1d")
       seeded = notes.all.find { |n| n.title == "Seeded" }.not_nil!
       notes.blocks.of(seeded.id).should be_empty
+      Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a").should be_empty
+      notes.blocks.replace_all(seeded.id, seeded.body)
+      spec_typed!(notes, acceptance, seeded.id)
       done = Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
       done.size.should eq(1)
       notes.find(inbox.id).not_nil!.archived?.should be_true
@@ -98,6 +106,7 @@ describe Burl::Recipe::TodoSchedule do
     ts_setup do |notes, recipe, inbox, acceptance, log|
       log.record!(Burl::Recipe::Schedule::RunRecord.new(recipe.stable_id, "2099-01-05T07:00", "device-b", "ran", "x"), acceptance.hash_of(recipe.body))
       todo = notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05 rec:1d\nRun [[Tidy]] due:2099-01-06 rec:1d", format: "todotxt")
+      spec_typed!(notes, acceptance, todo.id)
       done = Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
       done.should be_empty
       notes.find(inbox.id).not_nil!.archived?.should be_false

@@ -283,6 +283,7 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
   it "ticks its line and writes the next once the run is finished" do
     with_due(head: "") do |due|
       todo = due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05 rec:+7d", format: "todotxt")
+      spec_typed!(due.notes, due.acceptance, todo.id)
       pass = Burl::Recipe::Schedule::Pass.new
       due.log.after_claim = -> { due.hold }
       expect_raises(Burl::WriteRefused) { due.run(pass) }
@@ -301,7 +302,8 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
   # else: not as changed, and not while it waits.
   it "is told as run, and not as changed, after it waited" do
     with_due(head: "") do |due|
-      due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05", format: "todotxt")
+      todo = due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05", format: "todotxt")
+      spec_typed!(due.notes, due.acceptance, todo.id)
       pass = Burl::Recipe::Schedule::Pass.new
       due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
       2.times { expect_raises(Burl::WriteRefused) { due.run(pass) } }
@@ -319,6 +321,7 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
   it "is recorded as skipped when its recipe changed while it waited" do
     with_due(head: "") do |due|
       todo = due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05", format: "todotxt")
+      spec_typed!(due.notes, due.acceptance, todo.id)
       pass = Burl::Recipe::Schedule::Pass.new
       due.log.after_claim = -> { due.hold }
       expect_raises(Burl::WriteRefused) { due.run(pass) }
@@ -339,6 +342,7 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
   it "is told once when its run waited and its line could not be updated" do
     with_due(head: "") do |due|
       todo = due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05", format: "todotxt")
+      spec_typed!(due.notes, due.acceptance, todo.id)
       pass = Burl::Recipe::Schedule::Pass.new
       due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
       expect_raises(Burl::WriteRefused) { due.run(pass) }
@@ -357,7 +361,8 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
   # come between them. With the run already recorded, a call begins one.
   it "ticks its line and writes the next in one write" do
     with_due(head: "") do |due|
-      due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05 rec:+7d", format: "todotxt")
+      todo = due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05 rec:+7d", format: "todotxt")
+      spec_typed!(due.notes, due.acceptance, todo.id)
       due.log.claim!(due.recipe.stable_id, "2099-01-05T00:00", "device-b", "2099-01-05T07:00", due.acceptance.hash_of(due.recipe.body)).should be_true
       before = Burl::WriteTransaction.windows_begun
       due.run

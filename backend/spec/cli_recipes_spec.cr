@@ -90,7 +90,9 @@ describe "burl-backend recipes with a todo.txt line" do
       recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Archive [[Inbox]]", format: "recipe")
       notes.create(nil, "Inbox")
       todo = notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05 rec:1d", format: "todotxt")
-      Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+      acceptance.accept!(recipe.id)
+      spec_typed!(notes, acceptance, todo.id)
       db.save
       db.close
       due = recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"])

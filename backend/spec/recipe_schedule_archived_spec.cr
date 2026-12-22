@@ -53,6 +53,7 @@ describe "a scheduled recipe that was put away (plan 430, ACCEPTOFF)" do
   it "does not run from a todo.txt line, which stays unticked and says why" do
     sa_setup("") do |notes, recipe, inbox, acceptance, log|
       todo = notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05", format: "todotxt")
+      spec_typed!(notes, acceptance, todo.id)
       Burl::Recipe::TodoLint.check(todo.body, notes, acceptance).should be_empty
       notes.set_archived(recipe.id, true)
       sa_run(notes, acceptance, log).should be_empty
