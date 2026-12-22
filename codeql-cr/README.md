@@ -66,7 +66,7 @@ if a fixture's rows differ from its `.expected` file.
 | --- | --- |
 | `ShellInterpolation` | A value pasted into the command or an argument of backticks, `system`, or `Process.run`, `.new` or `.exec`, unless it goes through `Process.quote`. A column says whether the call hands the command to a shell. |
 | `SqlInterpolation` | A value pasted into a string given to a database method (`exec`, `query_all`, `scalar` and seven more), or into any argument that starts with an SQL keyword in capitals. |
-| `UncheckedPathJoin` | A part after the first of `File.join`, `Path.new` or `Path[...]`, or a value pasted into a path with `/` in it given to `File`, `Dir` or `FileUtils`, unless the method tests that variable. |
+| `UncheckedPathJoin` | A part after the first of `File.join`, `Path.new` or `Path[...]`, or a value pasted into a path with `/` in it given to `File`, `Dir` or `FileUtils`, unless a test of that variable guards the join: an `if` or `unless` on the test that raises, returns, nexts or breaks, as an earlier statement of the same list of statements, or the join inside a branch of the test, with nothing changing the variable in between. |
 | `LocalTaint` | A value from `ARGV`, `ENV`, `STDIN`, an HTTP request or a database row that reaches one of the places above, in the same method or another of the same class: a command, the text of a statement, or a part of a path. The row names where the value came in and the locals it passed through. |
 | `UnboundedRead` | A read that takes all there is: `gets_to_end`, `IO.copy` with no limit, `JSON.parse` or `from_json` of a body or of `File.read`, or an `HTTP::Client` request with no block. Passed over when the method names a limit anywhere (`max`, `limit` or `cap` as a word in a name, or `IO::Sized`), whether or not that limit bounds this read. |
 | `WorkBeforeAdmission` | In a method whose name starts with a `handlerPrefix`, a body read, a call on `File`, `Dir` or `FileUtils`, or a database call, written above the method's first call named by `admissionCall`. A method that makes no such call is not looked at, so admission done by its caller is out of its sight, and the order is the order lines are written in. |
@@ -436,6 +436,20 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
   share it, a check in one counts for the other, and a write in a block
   never replaces. A class body's locals stay with the file, and a proc
   literal's with the code around it.
+- **A check guards a use only when it runs first, on the same value.**
+  The check has to be an earlier statement of the list the use is in, or
+  of a list around it, or the use has to be inside a branch of the test.
+  A check inside a branch that may not run guards nothing after it.
+  Between the two, nothing may change the value: a write, a setter or a
+  call ending in `!` on it (`not_nil!` aside), `concat` or `<<`, in a
+  branch or not; and a block parameter of the same name is another
+  value. Outside methods, a write to a shared local anywhere outside the
+  block that uses it counts, since the block can run after it; inside a
+  method that order is not read, and neither is a loop's. `starts_with?`
+  and `ends_with?` against fixed text are no check of a path part. What
+  a pattern admits is still not read, nor which way a test points:
+  `name.matches?(/[a-z]/)` counts as a check, and so does a use in the
+  branch its own test should have kept it out of.
 - **A queue of open requests is followed to its reader and no further.**
   A project can name the call that gives what the operating system handed
   it to open (`osHandoffCall` in `SecurityNames.qll`, no default), and

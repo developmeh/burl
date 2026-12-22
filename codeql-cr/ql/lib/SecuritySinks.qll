@@ -775,10 +775,15 @@ string keyOf(Ast::AstNode n) {
   )
 }
 
-/** Gets a test of what `keyOf` names `name`: a call `isTestName` names, on it or with it as an argument. */
+/**
+ * Gets a test of what `keyOf` names `name`: a call `isTestName` names, on it
+ * or with it as an argument. A test of how the value begins or ends
+ * against fixed text is none (`isEdgeTestOfFixedText`).
+ */
 private Ast::Call testOf(string name) {
   isTestName(result.getName()) and
-  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj() or v = result.getArgs(_))
+  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj() or v = result.getArgs(_)) and
+  not isEdgeTestOfFixedText(result)
 }
 
 /** Gets the condition of `g`, an `if` or an `unless`, the modifier forms and `?:` included. */
@@ -806,20 +811,18 @@ private predicate branchStops(Ast::AstNode b) {
 }
 
 /**
- * Holds if `a`, a check, is where `b` can be under it: both in the same
- * method; or both outside any method, with `a` in the block `b` is in,
- * in a block around that one, or at the root of `b`'s file. A check in
- * one block outside a method says nothing of a use in another block.
- * That `a` comes first is left to `endsBefore` and to a branch holding
- * the use. `a` is bound where it is read, and `b` is found from it.
+ * Holds if `a` and `b` are in the same method, or both outside any method,
+ * as in a script. That they are in one file is left to `endsBefore` and
+ * to a branch holding the use. `a` is bound where it is read, and `b`
+ * is found from it: as a relation of its own, the second arm would pair
+ * every node outside a method with every other.
  */
 bindingset[a]
 private predicate sameScope(Ast::AstNode a, Ast::AstNode b) {
   enclosingDef(a) = enclosingDef(b)
   or
   not exists(enclosingDef(a)) and
-  not exists(enclosingDef(b)) and
-  scopeOf(a) = scopeAround(b)
+  not exists(enclosingDef(b))
 }
 
 /** Holds if `a` ends before `b` starts, in the same file. Both are bound where it is read. */
@@ -835,28 +838,52 @@ private predicate endsBefore(Ast::AstNode a, Ast::AstNode b) {
 }
 
 /**
- * Holds if `test` guards `use`, in the same method or script (`sameScope`):
- * an `if` or `unless`
- * whose condition holds the test, and one of whose branches raises,
- * returns, nexts or breaks, ends before `use`; or `use` is inside a branch
- * of an `if` or `unless` whose condition holds the test. A test whose
- * answer only picks other work, or that comes after the use, guards
- * nothing. Which way the test points is not read: a branch that stops
- * counts whichever answer it stops on.
+ * Holds if `s` is a statement after `g` in the list of statements `g` is
+ * one of: what runs after `g` whenever `g` does.
  */
-private predicate guards(Ast::Call test, Ast::AstNode use) {
+pragma[nomagic]
+private predicate laterStatement(Ast::AstNode g, Ast::AstNode s) {
+  exists(conditionOf(g)) and
+  exists(Ast::Expressions list, int i, int j |
+    list.getExpressions(i) = g and list.getExpressions(j) = s and j > i
+  )
+}
+
+/** Gets the local a key of `keyOf` reads: `record` for `record.label`. */
+bindingset[key]
+private string localOfKey(string key) { result = key.regexpCapture("([^.]+)(\\..*)?", 1) }
+
+/**
+ * Holds if `test`, of the key `name` (`keyOf`), guards `use`, where
+ * `sameScope` lets it: an `if` or `unless` whose condition holds the test
+ * and one of whose branches raises, returns, nexts or breaks, with `use`
+ * in a later statement of the list that `if` is a statement of; or `use`
+ * is inside a branch of an `if` or `unless` whose condition holds the
+ * test. In both, the local the key reads is not changed between the test
+ * and the use (`changedBetween`). A check inside a branch that may not
+ * run guards nothing after that branch, a test whose answer only picks
+ * other work guards nothing, and neither does one that comes after the
+ * use. Which way the test points is not read: a branch that stops counts
+ * whichever answer it stops on, and a use in the other branch of its own
+ * test counts as checked.
+ */
+bindingset[name]
+private predicate guards(Ast::Call test, Ast::AstNode use, string name) {
   exists(Ast::AstNode g |
     test = conditionOf(g).getAChild*() and
     sameScope(g, use)
   |
-    branchStops(branchOf(g)) and endsBefore(g, use)
+    branchStops(branchOf(g)) and
+    endsBefore(g, use) and
+    exists(Ast::AstNode later | laterStatement(g, later) and use = later.getAChild*())
     or
     use = branchOf(g).getAChild*()
-  )
+  ) and
+  not changedBetween(test, localOfKey(name), use)
 }
 
 /** Holds if a test of the variable `name` (`isTestName`) guards `use`, as `guards` reads it. */
-predicate testGuards(Ast::AstNode use, string name) { guards(testOf(name), use) }
+predicate testGuards(Ast::AstNode use, string name) { guards(testOf(name), use, name) }
 
 /**
  * Gets a test that the variable `name` is in a constant list:
@@ -874,7 +901,7 @@ private Ast::Call listTestOf(string name) {
 }
 
 /** Holds if a test that the variable `name` is in a constant list guards `use`, as `guards` reads it. */
-predicate listGuards(Ast::AstNode use, string name) { guards(listTestOf(name), use) }
+predicate listGuards(Ast::AstNode use, string name) { guards(listTestOf(name), use, name) }
 
 /** Holds if `n` is a call that quotes an SQL name (see `sqlIdentifierQuote`), or a local that holds only one. */
 predicate isQuotedSqlName(Ast::AstNode n) {

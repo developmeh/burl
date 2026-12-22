@@ -957,3 +957,121 @@ Ast::AstNode localScope(Ast::AstNode n, string name) {
     not writtenBefore(n, name, _) and result = scopeOf(n)
   )
 }
+
+// What can change a checked value between its check and its use (plan
+// 2818, the scope unit, change B). One place for the path and SQL guards
+// of SecuritySinks.qll and for any other guard that reads a local.
+/**
+ * Holds if the statement `w` may change what the local `name` holds, or
+ * what a getter on it gives: a write (`writes`), a setter called on it
+ * (`record.label = x`, `list[0] = x`), a call on it whose name ends in
+ * `!` other than `not_nil!` (`name.gsub!`), `concat` or `<<`.
+ */
+pragma[nomagic]
+predicate changes(Ast::AstNode w, string name) {
+  writes(w, name, _, _)
+  or
+  exists(Ast::Call c | c = w and name = c.getObj().(Ast::Var).getName() |
+    c.getName().regexpMatch("[a-z_][A-Za-z0-9_]*=") or
+    c.getName() = "[]=" or
+    c.getName().regexpMatch("[a-z_][A-Za-z0-9_]*!") and c.getName() != "not_nil!" or
+    c.getName() = ["concat", "<<"]
+  )
+}
+
+/**
+ * Holds if `w` changes the local `name` (`changes`) inside the method `d`.
+ * A relation of its own, so that a check is joined to the changes of its
+ * method by the method and the name, and not to every node of its file.
+ */
+pragma[nomagic]
+private predicate changeInMethod(Ast::AstNode w, string name, Ast::Def d) {
+  changes(w, name) and d = enclosingDef(w)
+}
+
+/** Holds if `w` changes the local `name` (`changes`) outside any method, in the file `f`. */
+pragma[nomagic]
+private predicate changeInScript(Ast::AstNode w, string name, File f) {
+  changes(w, name) and not exists(enclosingDef(w)) and f = w.getLocation().getFile()
+}
+
+/** Holds if `w` changes the local `name` in the method `test` is in, or, with `test` outside any method, outside any method of its file. */
+bindingset[test, name]
+pragma[inline_late]
+private predicate changeNear(Ast::AstNode test, string name, Ast::AstNode w) {
+  changeInMethod(w, name, enclosingDef(test))
+  or
+  not exists(enclosingDef(test)) and changeInScript(w, name, test.getLocation().getFile())
+}
+
+/** Gets the scope of the local `name` that the statement `w` changes (`changes`). */
+pragma[nomagic]
+private Ast::AstNode changedLocalScope(Ast::AstNode w, string name) {
+  changes(w, name) and
+  (result = localScope(w, name) or result = localScope(w.(Ast::Call).getObj(), name))
+}
+
+/**
+ * Holds if the local `name` may hold another value at `use` than it held
+ * at `test`, which comes first:
+ *
+ * - a statement between the two changes it (`changes`), in a branch or
+ *   block or not. A statement that holds `use` does not count.
+ * - `use` is in a block with a parameter called `name` that `test` is not
+ *   in: the name means the parameter there.
+ * - `use` is in a block outside any method, the local belongs to the code
+ *   around that block, and a statement outside the block that does not
+ *   come before `test` changes it: the block runs later, so a write after
+ *   it in the text can come first.
+ *
+ * Loop order is not read: a write later in a loop's body than `use` is
+ * not seen as coming before it.
+ */
+bindingset[test, name, use]
+predicate changedBetween(Ast::AstNode test, string name, Ast::AstNode use) {
+  exists(Ast::AstNode w |
+    changeNear(test, name, w) and
+    startsBefore(test, w) and
+    startsBefore(w, use) and
+    not w = use.getParent*()
+  )
+  or
+  exists(Ast::Block b |
+    b.getArgs(_).(Ast::Var).getName() = name and b = use.getParent+() and not b = test.getParent+()
+  )
+  or
+  exists(Ast::Block b, Ast::Var held, Ast::AstNode w |
+    b = scopeOf(use) and
+    isOuterBlock(b) and
+    held.getName() = name and
+    held = use.getAChild*() and
+    not localScope(held, name) = b and
+    changedLocalScope(w, name) = localScope(held, name) and
+    not b = w.getParent+() and
+    not startsBefore(w, test)
+  )
+}
+
+/**
+ * Holds if `test` asks only how a value begins or ends, against fixed
+ * text: `starts_with?` or `ends_with?` given a string or character
+ * literal, or a constant the same file gives one. That says nothing of
+ * the rest of the value, so it is no check of a path part. Against
+ * anything else, such as `"#{root}/"`, it stays a test: the containment
+ * rules read that shape.
+ */
+predicate isEdgeTestOfFixedText(Ast::Call test) {
+  test.getName() = ["starts_with?", "ends_with?"] and
+  exists(Ast::AstNode arg | arg = test.getArgs(0) |
+    arg instanceof Ast::StringLiteral
+    or
+    arg instanceof Ast::CharLiteral
+    or
+    exists(Ast::Assign a, Ast::AstNode value |
+      lastName(a.getTarget()) = lastName(arg) and
+      a.getLocation().getFile() = test.getLocation().getFile() and
+      value = a.getValue() and
+      (value instanceof Ast::StringLiteral or value instanceof Ast::CharLiteral)
+    )
+  )
+}
