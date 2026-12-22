@@ -1742,13 +1742,12 @@ module Burl
           name: "burl_merge_report",
           title: "Preview a merge from a copy",
           description: "Report what draining a copy back into this database would " \
-                       "do, without doing any of it. NOTHING IS WRITTEN and " \
+                       "do. NOTHING IS WRITTEN and " \
                        "no tool here performs the drain; a person does " \
                        "that with \"Import from a copy...\" in burl. The path must " \
-                       "name a copy that shares history with this database; a " \
-                       ".burl from another database, or one that shares no named " \
-                       "tree, is rejected, as is one outside this notebook's " \
-                       "folder and any --attach-root.\n\n" \
+                       "name a copy that shares history with this database, in this " \
+                       "notebook's folder or an --attach-root; any other .burl is " \
+                       "rejected.\n\n" \
                        "Reports changed notes (kind: created, deleted, moved, " \
                        "renamed, retitled, restyled, guidance, remark, archived, " \
                        "unarchived) " \
