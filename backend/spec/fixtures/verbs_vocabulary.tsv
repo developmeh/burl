@@ -14,8 +14,12 @@ note.make_richtext	Make rich text note {title: text} under {parent: note}	(no to
 note.make_todotxt	Make todo.txt note {title: text} under {parent: note}	(no tool)	writes	title:text parent:note
 note.retitle	Rename {id: note} to {title: text}	burl_note_rename	writes	id:note title:text
 rows.add	Add rows to {n: note} from {t: tasks}	(no tool)	writes	n:note t:tasks
+rows.add_note	Add a row to {n: note} from {x: note}	(no tool)	writes	n:note x:note
+rows.add_note_in	Add a row to table named {tb: text} in {n: note} from {x: note}	(no tool)	writes	tb:text n:note x:note
 rows.add_one	Add a row to {n: note} from {t: task}	(no tool)	writes	n:note t:task
 rows.add_one_in	Add a row to table named {tb: text} in {n: note} from {t: task}	(no tool)	writes	tb:text n:note t:task
+rows.add_row	Add a row to {n: note} from {r: row}	(no tool)	writes	n:note r:row
+rows.add_row_in	Add a row to table named {tb: text} in {n: note} from {r: row}	(no tool)	writes	tb:text n:note r:row
 seen.clear_all	Clear all {list: text}	(no tool)	writes	list:text
 table.add	Add table {name: text} to {n: note} with columns {c: text}	(no tool)	writes	name:text n:note c:text
 task.move	Move open tasks of {project: text} from {from: note} to {to: note}	burl_task_move_to_note	writes	project:text from:note to:note
