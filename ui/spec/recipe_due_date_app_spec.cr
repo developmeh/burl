@@ -15,6 +15,16 @@ class Burl::UI::App
   def dd_status : String?
     @link_status
   end
+
+  # Whether the footer draws what it says in the color of an error.
+  def dd_error? : Bool
+    !@link_status.nil? && link_status_refusal == @link_status
+  end
+
+  # The timer found the notebook busy at `at`, before this window opened.
+  def dd_busy!(at : String) : Nil
+    @recipe_timer_busy_at = at
+  end
 end
 
 private def dd_app(&)
@@ -73,6 +83,44 @@ describe "the window's due-check (plan 430, DUEDATE)" do
       app = Burl::UI::App.new(notes, db)
       app.dd_due_check!
       app.dd_status.should eq "Ran Put away (00:00)"
+    end
+  end
+
+  # Predicted: a run that failed is said to have failed, as an error, and
+  # one its condition skipped says why, as no error. The timer having found
+  # the notebook busy changes neither.
+  {nil, "00:00"}.each do |busy|
+    it "says a failed run failed and a skipped one was skipped#{", after a busy check" if busy}" do
+      dd_app do |db, notes|
+        broken = notes.create(nil, "Broken", format: "recipe", body: %(Recipe: Broken\n  Archive "Journal > {today}"))
+        waits = notes.create(nil, "Waits", format: "recipe",
+          body: "Recipe: Waits\n  Only if [[Inbox]] has 1 child\n  Archive [[Inbox]]")
+        [broken, waits].each { |recipe| Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id) }
+        todo = notes.create(nil, "Todo", format: "todotxt", body: "Run [[Broken]] due:2026-01-05")
+        app = Burl::UI::App.new(notes, db)
+        busy.try { |at| app.dd_busy!(at) }
+        app.dd_due_check!
+        app.dd_status.should eq "Broken failed at 00:00"
+        app.dd_error?.should be_true
+        notes.set_body(todo.id, "Run [[Waits]] due:2026-01-05")
+        busy.try { |at| app.dd_busy!(at) }
+        app.dd_due_check!
+        app.dd_status.not_nil!.should start_with "Waits skipped 00:00: Inbox "
+        app.dd_error?.should be_false
+      end
+    end
+  end
+
+  # Predicted: of two due at once, the one that failed is named, as an error.
+  it "names the one that failed of two" do
+    dd_app do |db, notes|
+      broken = notes.create(nil, "Broken", format: "recipe", body: %(Recipe: Broken\n  Archive "Journal > {today}"))
+      Burl::Recipe::Acceptance.new(db.db, notes).accept!(broken.id)
+      notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] due:2026-01-05\nRun [[Broken]] due:2026-01-05")
+      app = Burl::UI::App.new(notes, db)
+      app.dd_due_check!
+      app.dd_status.should eq "Broken failed at 00:00. 1 other ran"
+      app.dd_error?.should be_true
     end
   end
 

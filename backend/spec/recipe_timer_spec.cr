@@ -519,6 +519,39 @@ describe "Burl::RecipeTimer::Notice, burl-ui's footer on open (T2)" do
   end
 end
 
+private def due_done(title : String, outcome : String, reason : String? = nil, at : String = "07:00") : Burl::Recipe::Schedule::Done
+  Burl::Recipe::Schedule::Done.new(title, "2026-11-26T#{at}", outcome, 0, reason)
+end
+
+describe "Burl::RecipeTimer::Notice.due_check_text, burl-ui's footer after a check" do
+  # Predicted: one recipe, by how it ended. Only one that ran is said to
+  # have run.
+  it "says how one recipe ended" do
+    notice = Burl::RecipeTimer::Notice
+    notice.due_check_text([due_done("Tidy", "ran")]).should eq("Ran Tidy (07:00)")
+    notice.due_check_text([due_done("Tidy", "failed", "line 3: there is no note Journal > 2026-11-26")]).should eq("Tidy failed at 07:00")
+    notice.due_check_text([due_done("Tidy", "skipped", "skip if missed")]).should eq("Tidy skipped 07:00: skip if missed")
+  end
+
+  # Predicted: of several, each one that failed is named, first, up to two;
+  # the rest are counted by how they ended.
+  it "names what failed among several, and counts the rest" do
+    notice = Burl::RecipeTimer::Notice
+    ran = ->(n : Int32) { (1..n).map { |i| due_done("R#{i}", "ran") } }
+    failed = [due_done("Tidy", "failed"), due_done("Weekly", "failed", at: "08:00"), due_done("Close", "failed"), due_done("File", "failed")]
+    skipped = due_done("Late", "skipped", "skip if missed")
+    notice.due_check_text(ran.call(3)).should eq("Ran 3 scheduled recipes")
+    notice.due_check_text(ran.call(1) + failed.first(1)).should eq("Tidy failed at 07:00. 1 other ran")
+    notice.due_check_text(ran.call(2) + failed.first(1) + [skipped]).should eq("Tidy failed at 07:00. 2 others ran, 1 was skipped")
+    notice.due_check_text(failed.first(2)).should eq("Tidy failed at 07:00 and Weekly failed at 08:00")
+    notice.due_check_text(failed + ran.call(1)).should eq("Tidy failed at 07:00, Weekly failed at 08:00 and 2 more failed. 1 other ran")
+    notice.due_check_text(failed.first(1) + [skipped]).should eq("Tidy failed at 07:00. 1 was skipped")
+    notice.due_check_text(ran.call(1) + [skipped]).should eq("Ran R1 (07:00), 1 was skipped")
+    notice.due_check_text(ran.call(2) + [skipped, skipped]).should eq("Ran 2 scheduled recipes, 2 were skipped")
+    notice.due_check_text([skipped, skipped]).should eq("2 scheduled recipes were skipped")
+  end
+end
+
 describe "a run the timer made, in the RUN bar and the history (T2)" do
   # Predicted: the RUN bar says "while burl was closed" and the history's
   # machine column "burl closed", for this machine's run and another's;
