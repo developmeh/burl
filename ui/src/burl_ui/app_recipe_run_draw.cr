@@ -349,7 +349,7 @@ module Burl
 
       private def recipe_bar_status_now(id : Int64) : String
         text = @body_editor.text
-        count = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id).size
+        count = recipe_problem_count(id, text)
         return Burl::Recipe::Run.problems(count) if count > 0
         return "" unless recipe_acceptance_counts?
         gated = Burl::Recipe::Acceptance.gates_runs?

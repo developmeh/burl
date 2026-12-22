@@ -97,7 +97,7 @@ module Burl
             issues = if todo_lint_shown?
                        todo_marks_of(text)
                      else
-                       recipe_marks(text, @body_format || "", recipe_vocabulary(id, text), id)
+                       recipe_marks(id, text)
                      end
             @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
             @recipe_kept.lint_key = key
@@ -167,10 +167,16 @@ module Burl
       # changed: a commit here, or another process's, which moves
       # `@db_data_version` once the app has reloaded. Except for one kind
       # of commit here, below.
+      #
+      # A change that waits for the write lock is in what `@notes` reads and
+      # not in the file, so the last one that waits is part of the answer.
       def recipe_inputs(id : Int64) : String
         now = {id, @db_data_version, @db.commits}
-        return @recipe_kept.inputs if now == @recipe_kept.inputs_when
-        @recipe_kept.inputs = Burl::Recipe::Vocabulary.inputs_digest(@notes, id)
+        waiting = @write_queue.try(&.last_seq) || 0_i64
+        return @recipe_kept.inputs if now == @recipe_kept.inputs_when && waiting == @recipe_kept.inputs_waiting
+        digest = Burl::Recipe::Vocabulary.inputs_digest(@notes, id)
+        @recipe_kept.inputs = waiting.zero? ? digest : "#{digest}:#{waiting}"
+        @recipe_kept.inputs_waiting = waiting
         @recipe_kept.inputs_when = now
         @recipe_kept.inputs
       end
@@ -195,7 +201,7 @@ module Burl
       def recipe_inputs_body_written!(id : Int64, commits_before : Int64) : Nil
         # A step in this note's own fence reads the headings just saved, which
         # the digest leaves out as this note's own text: lint it again.
-        @recipe_kept.lint_key = nil if @body_format == "markdown" && @body_editor.text.includes?(BodyDisplay::TABLE_WORDS)
+        @recipe_kept.lint_key = @recipe_kept.marks_key = nil if @body_format == "markdown" && @body_editor.text.includes?(BodyDisplay::TABLE_WORDS)
         return unless @recipe_kept.inputs_when == {id, @db_data_version, commits_before}
         @recipe_kept.inputs_when = {id, @db_data_version, @db.commits}
       end
@@ -245,9 +251,22 @@ module Burl
 
       # A recipe's problems and its information marks together, as the
       # editor draws them.
-      private def recipe_marks(text : String, format : String, vocabulary : Burl::Recipe::Vocabulary,
-                               id : Int64) : Array(Burl::Recipe::Issue)
-        Burl::Recipe.marks(text, format, vocabulary, id)
+      #
+      # Kept for the bar too, which asks twice in every frame it is drawn. A
+      # check of 300 steps takes 17 to 25 ms (2026-12-22). The key is all a
+      # check reads: the text, and the notebook by `#recipe_inputs`. That differs
+      # from note to note already, so the id is a guard no test can reach.
+      private def recipe_marks(id : Int64, text : String) : Array(Burl::Recipe::Issue)
+        key = {id, text.hash, recipe_inputs(id)}
+        return @recipe_kept.marks if key == @recipe_kept.marks_key
+        @recipe_kept.marks = Burl::Recipe.marks(text, @body_format || "", recipe_vocabulary(id, text), id)
+        @recipe_kept.marks_key = key
+        @recipe_kept.marks
+      end
+
+      # The marks that are problems, which the bar counts.
+      private def recipe_problem_count(id : Int64, text : String) : Int32
+        recipe_marks(id, text).count { |issue| !issue.info }
       end
 
       # A row whose marks are all information (a note's own verb shadowing a

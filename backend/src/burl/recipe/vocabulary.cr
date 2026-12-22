@@ -95,6 +95,8 @@ module Burl
       # other than `except`, whose body `.of` takes as typed. A step's table
       # name is looked up in a markdown note's headings (`TableRefs.marks`, `NoteMarks`),
       # so each markdown note's `updated_at` is taken too, not its body.
+      # A path in quotes takes the first of two notes with one title
+      # (`NoteMarks`), so each note's place among its siblings is taken.
       #
       # Read off the file, not counted at this process's write sites, so a
       # write by another process, seen after a reload, moves it as well.
@@ -102,7 +104,7 @@ module Burl
       def self.inputs_digest(notes : Notes, except : Int64? = nil) : String
         digest = Digest::SHA256.new
         notes.session.query(<<-SQL, FORMAT, except || -1_i64) do |rs|
-          SELECT id, stable_id, title, format, archived, parent_id,
+          SELECT id, stable_id, title, format, archived, parent_id, sort_key,
                  CASE WHEN format = :recipe AND id != :except THEN body
                       WHEN format = 'markdown' AND id != :except THEN updated_at END
           FROM notes ORDER BY id
@@ -114,8 +116,9 @@ module Burl
             format = rs.read(String)
             archived = rs.read(Int64)
             parent = rs.read(Int64?)
+            place = rs.read(String)
             body = rs.read(String?)
-            digest << "#{id}\0#{stable_id}\0#{title.bytesize}:#{title}\0#{format}\0#{archived}\0#{parent}\0"
+            digest << "#{id}\0#{stable_id}\0#{title.bytesize}:#{title}\0#{format}\0#{archived}\0#{parent}\0#{place}\0"
             digest << (body ? "#{body.bytesize}:#{body}" : "-") << "\n"
           end
         end

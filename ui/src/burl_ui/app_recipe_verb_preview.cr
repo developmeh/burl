@@ -95,7 +95,7 @@ module Burl
       private def recipe_verb_status : String
         id = @body_note_id || return ""
         text = @body_editor.text
-        count = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id).size
+        count = recipe_problem_count(id, text)
         return Burl::Recipe::Run.problems(count) if count > 0
         callers = recipe_verb_callers(id)
         who = case callers

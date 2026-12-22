@@ -23,11 +23,15 @@ module Burl
         # `App#recipe_inputs`, and what it was read for.
         property inputs = ""
         property inputs_when : {Int64, Int64, Int64}? = nil
+        property inputs_waiting = 0_i64
         # `App#recipe_vocabulary`, which reads the notebook it was made from.
         property vocab : Burl::Recipe::Vocabulary? = nil
         property vocab_key : {Int64, UInt64, String}? = nil
-        # What the marks were made from: the note, its text, and
-        # `App#recipe_inputs`, which is everything else a check reads.
+        # `App#recipe_marks`: the note, its text, and `App#recipe_inputs`,
+        # which is everything else a check reads.
+        property marks_key : {Int64, UInt64, String}? = nil
+        property marks = [] of Burl::Recipe::Issue
+        # The same, for the marks the rows were made from.
         property lint_key : {Int64, UInt64, String}? = nil
         # A todo.txt note's marks: the note, the commits and the day.
         property todo_marks_key : {Int64, Int64, String}? = nil

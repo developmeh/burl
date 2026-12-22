@@ -303,7 +303,7 @@ module Burl
         id = @body_note_id
         return @recipe_lint_all if id.nil? || recipe_lint_shown?
         text = @body_editor.text
-        recipe_marks(text, @body_format || "", recipe_vocabulary(id, text), id).group_by { |issue| issue.line - 1 }
+        recipe_marks(id, text).group_by { |issue| issue.line - 1 }
       end
 
       # The card's lines as the manifest gives them.
