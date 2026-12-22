@@ -37,6 +37,10 @@ task.set_due	Set due of {t: task} to {v: date}	(no tool)	writes	t:task v:date
 task.set_priority	Set priority of {t: task} to {v: text}	(no tool)	writes	t:task v:text
 task.set_status	Set status of {t: task} to {v: text}	(no tool)	writes	t:task v:text
 tasks.move	Move {t: tasks} to {n: note}	(no tool)	writes	t:tasks n:note
+tasks.move_before	Move {t: tasks} before {p: text}	(no tool)	writes	t:tasks p:text
+tasks.move_before_one	Move {t: task} before {p: text}	(no tool)	writes	t:task p:text
+tasks.move_in	Move {t: tasks} to {p: text}	(no tool)	writes	t:tasks p:text
+tasks.move_in_one	Move {t: task} to {p: text}	(no tool)	writes	t:task p:text
 tasks.move_one	Move {t: task} to {n: note}	(no tool)	writes	t:task n:note
 text.add_after	Add text {t: text} after {p: text}	(no tool)	writes	t:text p:text
 text.add_after_below	Add text after {p: text} {t: text}	(no tool)	writes	p:text t:text

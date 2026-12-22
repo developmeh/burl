@@ -152,4 +152,15 @@ describe "the run panel's words for a made note and a moved file" do
         .should eq(["would add a remark to line 3 of Page: Ask Ana"])
     end
   end
+
+  it "says which task would move, and where to" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      board = notes.create(nil, "Board")
+      app = Burl::UI::App.new(notes, db)
+      app.recipe_change_texts([Burl::Verbs::Change.new(board.id, "moved", "Call Ana", "to Done"),
+                               Burl::Verbs::Change.new(board.id, "moved", "Pay rent", "before Call Ana")])
+        .should eq(["would move Call Ana to Done in Board", "would move Pay rent before Call Ana in Board"])
+    end
+  end
 end
