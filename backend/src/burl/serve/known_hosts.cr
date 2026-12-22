@@ -81,6 +81,26 @@ module Burl
         File.open(path, "a") { |file| file.puts("#{host} #{fingerprint}") }
       end
 
+      # Drops every line naming `host`, so its next meeting is a first one.
+      # Written through a file renamed over `path`; every other line stays as
+      # it is.
+      def self.unpin!(host : String, path : String = self.path) : Nil
+        return if pins_for(host, path).empty?
+        key = Discovery::Lister::Recent.key(host)
+        kept = File.read_lines(path).reject do |line|
+          name = line.strip.partition(' ').first
+          !name.empty? && !name.starts_with?('#') && Discovery::Lister::Recent.key(name) == key
+        end
+        temp = "#{path}.#{Random::Secure.hex(8)}.new"
+        begin
+          File.open(temp, "w") { |file| kept.each { |line| file.puts(line) } }
+          File.rename(temp, path)
+        rescue ex
+          File.delete?(temp)
+          raise ex
+        end
+      end
+
       # What a first-time or a repeat connection did. The caller prints
       # it; nothing here writes to a terminal.
       enum Verdict

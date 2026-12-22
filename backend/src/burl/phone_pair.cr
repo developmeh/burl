@@ -2,6 +2,7 @@ require "json"
 require "base64"
 require "digest/sha256"
 require "./phone_engine"
+require "./phone_pins"
 
 module Burl
   # The phone's half of pairing (plan 1507, SLICE DROID-KEY, note 1561;
@@ -262,9 +263,14 @@ module Burl
     end
 
     # Forgets one record (o7's Forget). A notebook that named it reads as
-    # unpaired from then on.
-    def self.forget!(store : String, key : Key) : Nil
+    # unpaired from then on. The pin of each address nothing else on the phone
+    # uses goes with it, so home can be paired with there again after its key
+    # changed. `notebooks` is every notebook on the phone with the address it
+    # pulls from.
+    def self.forget!(store : String, key : Key, notebooks : Array(NotebookAt) = [] of NotebookAt) : Nil
+      paired = pairing(store, key)
       File.delete?(File.join(store, PAIRINGS_DIR, key.file_name))
+      paired.try &.hosts.each { |host| release_pin!(store, host.address, notebooks) }
     end
 
     # The pairing the notebook in `dir` uses, or nil when it has none, or

@@ -651,13 +651,26 @@ fun jni_pairings = "Java_co_burl_droid_Engine_pairings"(env : LibJNI::JNIEnv, th
   end
 end
 
-# Engine.forget(store, fingerprint, notebook): o7's Forget. An empty
+# Engine.forget(appDir, store, fingerprint, notebook, notebooks): o7's Forget. An empty
 # `notebook` is a v1 pairing.
-fun jni_forget = "Java_co_burl_droid_Engine_forget"(env : LibJNI::JNIEnv, this : Void*, store : Void*, fingerprint : Void*, notebook : Void*) : Void*
+fun jni_forget = "Java_co_burl_droid_Engine_forget"(env : LibJNI::JNIEnv, this : Void*, app_dir : Void*, store : Void*, fingerprint : Void*, notebook : Void*, notebooks : Void*) : Void*
   BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     id = BurlJni.from_jstring(env, notebook)
     Burl::PhoneEngine.forget!(BurlJni.from_jstring(env, store),
-      Burl::PhoneEngine::Key.new(BurlJni.from_jstring(env, fingerprint), id.empty? ? nil : id))
+      Burl::PhoneEngine::Key.new(BurlJni.from_jstring(env, fingerprint), id.empty? ? nil : id),
+      Array(Burl::PhoneEngine::NotebookAt).from_json(BurlJni.from_jstring(env, notebooks)))
+    ""
+  end
+end
+
+# Engine.releasePin(appDir, store, address, notebooks): after a notebook that
+# pulled from `address` was removed. `notebooks` is those left, as for forget.
+fun jni_release_pin = "Java_co_burl_droid_Engine_releasePin"(env : LibJNI::JNIEnv, this : Void*, app_dir : Void*, store : Void*, address : Void*, notebooks : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    Burl::PhoneEngine.release_pin!(BurlJni.from_jstring(env, store), BurlJni.from_jstring(env, address),
+      Array(Burl::PhoneEngine::NotebookAt).from_json(BurlJni.from_jstring(env, notebooks)))
     ""
   end
 end

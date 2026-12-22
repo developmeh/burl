@@ -66,7 +66,9 @@ object Engine {
     external fun me(raw: ByteArray): String
     external fun paired(store: String, dir: String): String
     external fun pairings(store: String): String
-    external fun forget(store: String, fingerprint: String, notebook: String): String
+    // `notebooks` is notebooksAt(): what still uses an address keeps its pin.
+    external fun forget(appDir: String, store: String, fingerprint: String, notebook: String, notebooks: String): String
+    external fun releasePin(appDir: String, store: String, address: String, notebooks: String): String
     external fun connect(baseUrl: String, code: String, appDir: String, store: String, dir: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
     external fun bindKept(dir: String): String
     // o4 (REVIEW 1672): the pairing this phone keeps for what home serves,
@@ -1982,11 +1984,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun remove(id: String) {
         engine.execute {
             val wasOpen = id == nb
+            val address = book(id).address
             if (wasOpen && opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
             nbDir(id).deleteRecursively(); pagesFor(id).parentFile?.deleteRecursively()
             deleteSharedPreferences(Notebooks.prefsName(id))
             saveBooks(Notebooks.remove(books, id))
-            Log.i(TAG, "notebooks: removed $id, left ${books.ids}")
+            // The last to use an address drops its pin, as Forget does.
+            Log.i(TAG, "notebooks: removed $id, left ${books.ids}, pin: ${Engine.releasePin(applicationInfo.dataDir, store, address, notebooksAt())}")
             if (wasOpen) {
                 nb = books.open
                 tree = null
@@ -2297,6 +2301,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
+    // Every notebook on this phone and the address it pulls from, as
+    // Engine.forget reads them.
+    private fun notebooksAt(): String = org.json.JSONArray(books.ids.map { id ->
+        org.json.JSONObject().put("dir", nbDir(id).path).put("address", book(id).address)
+    }).toString()
+
     // On the engine thread: o7's rows. A notebook uses a pairing when its
     // directory names that (home, notebook id).
     private fun keptPairings(): List<KeyScreens.Kept> {
@@ -2319,8 +2329,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val since = KeyWords.since(java.time.Instant.parse(j.getString("since")), java.time.ZoneId.systemDefault())
             KeyScreens.Kept(title, j.getString("home"), since, usedBy, neverAdded = label == null) {
                 engine.execute {
-                    Log.i(TAG, "forget pairing $key: ${Engine.forget(store, j.getString("fingerprint"),
-                        if (j.isNull("notebook")) "" else j.getString("notebook"))}")
+                    Log.i(TAG, "forget pairing $key: ${Engine.forget(applicationInfo.dataDir, store, j.getString("fingerprint"),
+                        if (j.isNull("notebook")) "" else j.getString("notebook"), notebooksAt())}")
                     appPrefs.edit().remove(key).apply()
                     runOnUiThread { openThisPhone() }
                 }
