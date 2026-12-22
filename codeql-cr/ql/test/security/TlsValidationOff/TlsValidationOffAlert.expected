@@ -1,0 +1,6 @@
+| test.cr:7:5:7:54 | Call | TLS certificate validation is turned off (verify_mode = NONE). |
+| test.cr:8:5:8:29 | Call | TLS certificate validation is turned off (verify_mode = NONE). |
+| test.cr:9:5:9:31 | Call | TLS certificate validation is turned off (verify_mode = NONE). |
+| test.cr:10:44:10:81 | Call | TLS certificate validation is turned off (Context::Client.insecure). |
+| test.cr:12:12:12:60 | Call | TLS certificate validation is turned off (from_hash, verify_mode none). |
+| test.cr:18:5:18:56 | Call | TLS certificate validation is turned off (verify_mode = NONE). |

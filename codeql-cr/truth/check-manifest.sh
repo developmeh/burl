@@ -42,7 +42,7 @@ while IFS=$'\t' read -r -a f; do
   [ "${#f[@]}" -eq 11 ] || { fail "$where: ${#f[@]} columns, not 11"; continue; }
   c=${f[0]} file=${f[1]} line=${f[2]} anchor=${f[3]} class=${f[4]} kind=${f[5]} cause=${f[9]}
   cases[$c]=1
-  case "$class" in sql | shell | path) ;; *) fail "$where: class '$class'" ;; esac
+  case "$class" in sql | shell | path | tls | hash) ;; *) fail "$where: class '$class'" ;; esac
   case "$kind" in remote | local | none | pending:link) ;;
   *) fail "$where: source_kind '$kind'" ;;
   esac

@@ -153,3 +153,48 @@ path/contained_checks	flawed/path/contained_checks.cr	74	folder = prepared_folde
 path/contained_checks	fixed/path/contained_checks.cr	73	folder = prepared_folder!(	path	remote	must-not	known-false	must-not	taint:check-in-callee	the checking method checks that the folder is under the root before it makes it
 path/checked_callee	flawed/path/checked_callee.cr	53	"#{theme}.css"	path	remote	must	must	must	-	the class is written from - to 9, which holds . and /
 path/checked_callee	fixed/path/checked_callee.cr	53	"#{theme}.css"	path	remote	must-not	must-not	must-not	-	the method gives the name back only when it is digits, lowercase letters and dashes
+tls/insecure_context	flawed/tls/insecure_context.cr	7	HTTP::Client.get(	tls	none	must	-	-	-	the insecure context, in the call
+tls/insecure_context	fixed/tls/insecure_context.cr	7	HTTP::Client.get(	tls	none	must-not	-	-	-	the default context, which checks the certificate
+tls/verify_none	flawed/tls/verify_none.cr	8	context.verify_mode	tls	none	must	-	-	-	validation is set to none
+tls/verify_none	fixed/tls/verify_none.cr	8	context.verify_mode	tls	none	must-not	-	-	-	validation is set to peer
+tls/server_context	flawed/tls/server_context.cr	8	context.verify_mode	tls	none	must-not	-	-	-	a lookalike: a server that asks its clients for no certificate, as is usual
+tls/from_hash	flawed/tls/from_hash.cr	7	from_hash	tls	none	must	-	-	-	the settings turn validation off
+tls/from_hash	fixed/tls/from_hash.cr	7	from_hash	tls	none	must-not	-	-	-	the settings keep validation on
+tls/by_position	flawed/tls/by_position.cr	7	by_host = OpenSSL::SSL::Context::Client.insecure	tls	none	must	-	-	-	an insecure context, given by position
+tls/by_position	flawed/tls/by_position.cr	12	by_uri = OpenSSL::SSL::Context::Client.insecure	tls	none	must	-	-	-	an insecure context, given by position, after a URI
+tls/by_position	fixed/tls/by_position.cr	7	by_host = OpenSSL::SSL::Context::Client.new	tls	none	must-not	-	-	-	a default context, given by position
+tls/by_position	fixed/tls/by_position.cr	12	by_uri = OpenSSL::SSL::Context::Client.new	tls	none	must-not	-	-	-	a default context, given by position, after a URI
+tls/symbol_none	flawed/tls/symbol_none.cr	8	context.verify_mode	tls	none	must	-	-	-	validation is set to none, by a symbol
+tls/symbol_none	fixed/tls/symbol_none.cr	8	context.verify_mode	tls	none	must-not	-	-	-	validation is set to peer, by a symbol
+tls/kept_context	flawed/tls/kept_context.cr	7	@tls = OpenSSL::SSL::Context::Client.insecure	tls	none	must	-	-	-	the context is kept in an instance variable; the line that makes it insecure is reported
+tls/kept_context	fixed/tls/kept_context.cr	7	@tls = OpenSSL::SSL::Context::Client.new	tls	none	must-not	-	-	-	a default context, kept in an instance variable
+tls/tap_none	flawed/tls/tap_none.cr	7	made.verify_mode	tls	none	must	-	-	-	validation is set to none inside tap
+tls/tap_none	fixed/tls/tap_none.cr	7	made.verify_mode	tls	none	must-not	-	-	-	validation is set to peer inside tap
+tls/unused_context	flawed/tls/unused_context.cr	8	idle.verify_mode	tls	none	must-not	-	-	-	a lookalike: nothing uses the insecure context
+tls/field_context	flawed/tls/field_context.cr	8	@tls.verify_mode	tls	none	must	-	-	-	validation is set to none on an instance variable
+tls/given_context	flawed/tls/given_context.cr	7	context.verify_mode	tls	none	must	-	-	-	validation is set to none on a parameter whose written type is a client's context
+tls/field_context	fixed/tls/field_context.cr	8	@tls.verify_mode	tls	none	must-not	-	-	-	validation is set to peer on an instance variable
+tls/given_context	fixed/tls/given_context.cr	7	context.verify_mode	tls	none	must-not	-	-	-	validation is set to peer on a parameter whose written type is a client's context
+hash/md5_password	flawed/hash/md5_password.cr	7	hexdigest	hash	none	must	-	-	-	MD5 over a password
+hash/md5_password	fixed/hash/md5_password.cr	7	Bcrypt::Password.create	hash	none	must-not	-	-	-	bcrypt, made for passwords
+hash/sha1_openssl	flawed/hash/sha1_openssl.cr	7	OpenSSL::Digest	hash	none	must	-	-	-	SHA-1 over a password, by name
+hash/sha1_openssl	fixed/hash/sha1_openssl.cr	7	OpenSSL::Digest	hash	none	must-not	-	-	-	SHA-256, which this query does not report
+hash/through_local	flawed/hash/through_local.cr	8	hexdigest	hash	none	must	-	-	-	SHA-1 over a secret held in another local
+hash/through_local	fixed/hash/through_local.cr	8	hexdigest	hash	none	must-not	-	-	-	SHA-256 over the same
+hash/param	flawed/hash/param.cr	7	hexdigest	hash	none	must	-	-	-	MD5 over a parameter whose name has password in it
+hash/param	fixed/hash/param.cr	7	Bcrypt::Password.create	hash	none	must-not	-	-	-	bcrypt over the same
+hash/hash_key	flawed/hash/hash_key.cr	8	form["name"]	hash	none	must-not	-	-	-	a name is no secret
+hash/hash_key	flawed/hash/hash_key.cr	9	form["password"]	hash	none	must	-	-	-	MD5 over the value under a password key
+hash/hash_key	fixed/hash/hash_key.cr	9	form["password"]	hash	none	must-not	-	-	-	bcrypt over the same
+hash/checksum	flawed/hash/checksum.cr	7	hexdigest	hash	none	must-not	-	-	-	a lookalike: a checksum of a file, no secret
+hash/openssl_hash	flawed/hash/openssl_hash.cr	7	OpenSSL::MD5	hash	none	must	-	-	-	MD5 over a password, by the OpenSSL module
+hash/openssl_hash	fixed/hash/openssl_hash.cr	7	Bcrypt::Password.create	hash	none	must-not	-	-	-	bcrypt, made for passwords
+hash/shovel	flawed/hash/shovel.cr	8	digest <<	hash	none	must	-	-	-	SHA-1 given a secret with <<
+hash/shovel	fixed/hash/shovel.cr	8	digest <<	hash	none	must-not	-	-	-	SHA-256 given the same
+hash/block_form	flawed/hash/block_form.cr	7	hexdigest	hash	none	must	-	-	-	MD5 given a secret in a block
+hash/block_form	fixed/hash/block_form.cr	7	hexdigest	hash	none	must-not	-	-	-	SHA-256 given the same
+hash/hmac_code	flawed/hash/hmac_code.cr	7	OpenSSL::HMAC	hash	none	must-not	-	-	-	a lookalike: HMAC, which a collision in SHA-1 does not break
+hash/salted	flawed/hash/salted.cr	7	hexdigest	hash	none	must	-	-	-	MD5 over a salt and a password
+hash/salted	fixed/hash/salted.cr	7	Bcrypt::Password.create	hash	none	must-not	-	-	-	bcrypt, which makes its own salt
+hash/session_token	flawed/hash/session_token.cr	7	hexdigest	hash	none	must	-	-	-	SHA-1 over a token
+hash/session_token	fixed/hash/session_token.cr	7	hexdigest	hash	none	must-not	-	-	-	SHA-256 over a token

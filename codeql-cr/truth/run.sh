@@ -14,7 +14,9 @@
 #   F of M    the must-not and known-false rows it reports, by name
 #
 # A family is the syntax query of the row's class, the taint query of its
-# source kind, or the engine query of its class. A row whose source kind
+# source kind, or the engine query of its class. A tls or hash
+# row has only a syntax query.
+# A row whose source kind
 # is pending:<topic> or none accepts either taint query until the kind is
 # ruled; then cases.tsv says remote or local, and only that one counts.
 #
@@ -66,10 +68,10 @@ for side in flawed fixed; do
 done
 
 awk -F'\t' -v OFS='\t' -v engine="$engine" '
-  function syntax_id(cl) { return cl == "sql" ? "crystal/security/sql-interpolation-alert" : cl == "shell" ? "crystal/security/shell-interpolation-alert" : "crystal/security/unchecked-path-join-alert" }
+  function syntax_id(cl) { return cl == "tls" ? "crystal/security/tls-validation-off-alert" : cl == "hash" ? "crystal/security/weak-secret-hash-alert" : cl == "sql" ? "crystal/security/sql-interpolation-alert" : cl == "shell" ? "crystal/security/shell-interpolation-alert" : "crystal/security/unchecked-path-join-alert" }
   function engine_id(cl) { return cl == "sql" ? "crystal/security/engine/sql-injection" : cl == "shell" ? "crystal/security/engine/command-injection" : "crystal/security/engine/path-injection" }
   function family_of(rule) {
-    if (rule ~ /-interpolation-alert$|unchecked-path-join-alert$/) return "syntax"
+    if (rule ~ /-interpolation-alert$|unchecked-path-join-alert$|tls-validation-off-alert$|weak-secret-hash-alert$/) return "syntax"
     if (rule ~ /-taint-alert$/) return "taint"
     if (rule ~ /\/engine\/(sql|command|path)-injection$/) return "engine"
     return ""

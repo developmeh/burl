@@ -12,3 +12,5 @@
       - crystal/security/shell-interpolation-alert
       - crystal/security/local-taint-alert
       - crystal/security/remote-taint-alert
+      - crystal/security/tls-validation-off-alert
+      - crystal/security/weak-secret-hash-alert

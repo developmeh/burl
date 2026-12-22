@@ -95,3 +95,7 @@ read-between-after-set	lib/SecuritySinks.qll	    endsBefore(b.getExpressions(i),
 read-between-before-check	lib/SecuritySinks.qll	    endsBefore(r, b.getExpressions(j))	    exists(b.getExpressions(j))	path/contained_checks fixed (the check and the value given back count as between)	-
 class-range-dash	lib/SecuritySinks.qll	        .regexpMatch("\\\\A\\[([A-Za-z0-9_]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9])+-?\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and	        .regexpMatch("\\\\A\\[[A-Za-z0-9_-]+\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and	path/checked_callee flawed (a class from - to 9)	-
 whole-path-pasted-first	lib/SecuritySinks.qll	    result = arg.(Ast::StringInterpolation).getExpressions(0) and	    none() and	path/first_part flawed (taint, the pasted form)	-
+narrow-steps	lib/NarrowSteps.qll	  localStep(src, to) and not givenToCall(src, to)	  localStep(src, to)	WeakSecretHash fixture (lookup(password))	-
+tls-tap	src/security/code-scanning/TlsValidationOff.ql	  to.(Ast::Call).getName() = "tap" and src = to.(Ast::Call).getObj()	  none()	TlsValidationOff fixture	-
+tls-idle	src/security/code-scanning/TlsValidationOff.ql	  not exists(Ast::Call made | madeAs(made, c.getObj()) and isIdle(made))	  any()	tls/unused_context	-
+hash-plus	src/security/code-scanning/WeakSecretHash.ql	    c.getName() = "+" and src = [c.getObj(), c.getArgs(0)]	    none()	hash/salted flawed	-

@@ -102,7 +102,7 @@ for id in $ci; do
   # of the row's source kind, or for either while the kind is none or
   # pending.
   n=$(awk -F'\t' -v id="$id" '
-    function syntax_id(cl) { return cl == "sql" ? "crystal/security/sql-interpolation-alert" : cl == "shell" ? "crystal/security/shell-interpolation-alert" : "crystal/security/unchecked-path-join-alert" }
+    function syntax_id(cl) { return cl == "tls" ? "crystal/security/tls-validation-off-alert" : cl == "hash" ? "crystal/security/weak-secret-hash-alert" : cl == "sql" ? "crystal/security/sql-interpolation-alert" : cl == "shell" ? "crystal/security/shell-interpolation-alert" : "crystal/security/unchecked-path-join-alert" }
     function taint_of(kind) {
       if (kind == "remote") return id == "crystal/security/remote-taint-alert"
       if (kind == "local") return id == "crystal/security/local-taint-alert"

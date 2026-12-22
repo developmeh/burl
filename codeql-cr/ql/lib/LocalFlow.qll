@@ -29,7 +29,7 @@ private predicate isMethod(Ast::AstNode n) { n.(Ast::Def).getName() != "->" }
 
 /** Gets what shares its locals with `n`: the method `n` is in, or its file's root outside any. */
 pragma[nomagic]
-private Ast::AstNode scopeOf(Ast::AstNode n) {
+Ast::AstNode scopeOf(Ast::AstNode n) {
   not exists(n.getParent()) and result = n
   or
   exists(Ast::AstNode parent | parent = n.getParent() |
@@ -41,7 +41,7 @@ private Ast::AstNode scopeOf(Ast::AstNode n) {
 
 /** Holds if `a` starts before `b` in the file. */
 bindingset[a, b]
-private predicate before(Ast::AstNode a, Ast::AstNode b) {
+predicate startsBefore(Ast::AstNode a, Ast::AstNode b) {
   exists(Location la, Location lb | la = a.getLocation() and lb = b.getLocation() |
     la.getStartLine() < lb.getStartLine()
     or
@@ -138,8 +138,8 @@ bindingset[start, scope, name, read]
 private predicate replacedBetween(Ast::AstNode start, Ast::AstNode scope, string name, Ast::Var read) {
   exists(Ast::AstNode k |
     replacement(scope, name, k) and
-    before(start, k) and
-    before(k, read) and
+    startsBefore(start, k) and
+    startsBefore(k, read) and
     not insideWrite(read, k)
   )
 }
@@ -159,7 +159,7 @@ private predicate assignedThenRead(Ast::AstNode w, string name, Ast::AstNode val
     localWrite(scope, name, w) and
     writes(w, name, value, _) and
     localRead(scope, name, read) and
-    before(w, read) and
+    startsBefore(w, read) and
     not insideWrite(read, w) and
     not replacedBetween(w, scope, name, read) and
     not hiddenByBlock(w, name, read)
@@ -185,7 +185,7 @@ private predicate isType(Ast::AstNode n) {
 
 /** Gets the class or module `n` is written in, the nearest one, or its file's root outside any. */
 pragma[nomagic]
-private Ast::AstNode typeAround(Ast::AstNode n) {
+Ast::AstNode typeAround(Ast::AstNode n) {
   not exists(n.getParent()) and result = n
   or
   exists(Ast::AstNode parent | parent = n.getParent() |

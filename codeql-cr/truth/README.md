@@ -11,7 +11,8 @@ not changed. This set checks that the answers are right.
 ## What is here
 
 - `flawed/` and `fixed/`, one folder per class: `sql`, `shell`, `path`,
-  `remote` (one case for each part of a request), and `approx` (programs
+  `tls` (certificate validation turned off), `hash` (a secret in a weak
+  hash), `remote` (one case for each part of a request), and `approx` (programs
   that hold a `must` and a `must-not` side by side). A fixed twin has the
   same file name, the same class and the same method shape as its flawed
   program. Only the defense differs.
@@ -19,7 +20,8 @@ not changed. This set checks that the answers are right.
   not be reported, with these columns:
   - `anchor`: text that the row's line holds, so that a line moved by an edit
     is caught;
-  - `class`: sql, shell or path;
+  - `class`: sql, shell, path, tls or hash. A tls or hash row has only a syntax query,
+    `TlsValidationOff` or `WeakSecretHash`;
   - `source_kind`: remote, local, none, or pending until a kind is ruled;
   - what each family of queries must do there: the syntax query of the
     class, the taint query of the source kind, and the engine's query of the
