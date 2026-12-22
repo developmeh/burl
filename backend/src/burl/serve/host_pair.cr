@@ -399,9 +399,16 @@ module Burl
       # another root.
       property host_statement : HostStatement::Held? = nil
 
+      # Where a host whose statement is signed in another process reads it: asked
+      # for the root it serves, each time, whenever `host_statement` holds none
+      # for that root. `burl-backend serve` reads the stored file (HK7), since
+      # the Serve panel or `router sign-key` may sign while it runs.
+      property statement_reader : Proc(Identity::Root, HostStatement::Sent?)? = nil
+
       private def statement_for(root : Identity::Root) : HostStatement::Sent?
-        held = @host_statement || return nil
-        held.root == root.fingerprint ? held.sent : nil
+        held = @host_statement
+        return held.sent if held && held.root == root.fingerprint
+        @statement_reader.try(&.call(root))
       end
 
       private def write_root(json : JSON::Builder, root : Identity::Root, notebook : String? = nil,

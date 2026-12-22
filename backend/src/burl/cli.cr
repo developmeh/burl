@@ -1812,6 +1812,9 @@ module Burl
           home_root: -> { identity.for_file(db.path) },
           stopped: ->(fingerprint : String) { stopped.stopped?(fingerprint, notebook) },
           pairing: false)
+        # Home's root's statement for this host key, as stored, read at each /host
+        # and never signed here (plan 2622, HK7).
+        host.statement_reader = ->(root : Identity::Root) { Serve::HostStatement.stored(root, host_key.pair) }
         address = host.bind(bind, port)
         # What `burl-backend code` asks for the code (N4 part D).
         code_socket = Serve::CodeSocket.new(gate, File.realpath(positional[0]), address.port).start
