@@ -16,8 +16,9 @@ module BurlRecipe
         writes : Array(Int64), items : Array(Item) = [] of Item,
         binds : String? = nil, bound : Value? = nil
 
-      # A step that reads a set and writes nothing, with what it read.
-      record Read, step : Step, value : Value
+      # A step that reads a set and writes nothing, with what it read and
+      # the notes it passed over.
+      record Read, step : Step, value : Value, passed : Passed? = nil
 
       # A call to a verb note, and the plan of the steps it runs. `empty` is
       # set when the call is to a clause for a list and the list is empty,
@@ -194,10 +195,11 @@ module BurlRecipe
     private def compile_read(step : Step) : Plan::Node
       line = slot_notes(step).compact_map { |note| written_line(note) }.max?
       return Plan::Deferred.new(step, line) if line
+      @passed = nil
       value = read_set(step)
       # A split that cannot be made fails here, so the preview says so.
       split(step, value) unless step.split.empty?
-      Plan::Read.new(step, value)
+      Plan::Read.new(step, value, @passed)
     end
 
     # A call: the verb note's own steps, compiled in a scope of its slots.
@@ -340,7 +342,7 @@ module BurlRecipe
       in Plan::Write
         Foresight.new(node.step, node.changes, node.unpredicted, nil, node.binds, node.bound, items: node.items)
       in Plan::Read
-        Foresight.new(node.step, none, nothing, nil, node.step.bind, node.value, query: dated_query(node.step))
+        Foresight.new(node.step, none, nothing, nil, node.step.bind, node.value, query: dated_query(node.step), passed: node.passed)
       in Plan::Call
         call_sight(node)
       in Plan::Unrolled

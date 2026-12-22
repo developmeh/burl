@@ -78,9 +78,12 @@ module Burl
         def notes(ids : Array(Int64)) : BurlRecipe::Notes
           found = {} of Int64 => BurlRecipe::NoteItem
           @notes.session.query(<<-SQL, ids.to_json) do |rs|
-            SELECT id, title, archived FROM notes WHERE id IN (SELECT value FROM json_each(?))
+            SELECT id, title, archived, format, deleted FROM notes WHERE id IN (SELECT value FROM json_each(?))
             SQL
-            rs.each { id = rs.read(Int64); found[id] = BurlRecipe::NoteItem.new(id, rs.read(String), rs.read(Int64) != 0) }
+            rs.each do
+              id, title, archived, format, deleted = rs.read(Int64, String, Int64, String, Int64)
+              found[id] = BurlRecipe::NoteItem.new(id, title, archived != 0, format, deleted != 0)
+            end
           end
           BurlRecipe::Notes.new(ids.map { |id| found[id]? || raise BurlRecipe::Refused.new("No note with id #{id}") })
         end

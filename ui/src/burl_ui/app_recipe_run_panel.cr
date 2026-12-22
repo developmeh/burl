@@ -105,9 +105,13 @@ module Burl
         return nil unless sig.origin.built_in? && BurlRecipe::TaskSets.reader?(sig.name)
         case bound = sight.bound
         when BurlRecipe::SetValue
-          return "gives #{bound.noun}" if bound.count.zero?
+          # Notes a list held that the step passed over are counted, so none
+          # is left out in silence.
+          from = sight.passed.try { |passed| " from #{passed.notes} notes" }
+          over = sight.passed.try { |passed| "; #{passed.over} cannot hold #{passed.what}" }
+          return "gives #{bound.noun}#{from}#{over}" if bound.count.zero?
           more = bound.count > RECIPE_GIVES_SHOWN ? ", ..." : ""
-          "gives #{bound.noun}: #{bound.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}"
+          "gives #{bound.noun}#{from}: #{bound.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}#{over}"
         when BurlRecipe::Row  then "gives a row: #{bound.key}"
         when BurlRecipe::Task then "gives a task: #{bound.text}"
         when String           then "gives #{bound}"

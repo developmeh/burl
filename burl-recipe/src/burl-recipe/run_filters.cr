@@ -22,10 +22,10 @@ module BurlRecipe
     end
 
     # The top-level tasks of each of `notes`, in the list's order, by one
-    # read of them all. A note in the list twice gives its tasks once, so
+    # read of them all, passing over each note that can hold no task. A note in the list twice gives its tasks once, so
     # that a step that changes them acts on each once.
     private def tasks_in(notes : Notes) : Tasks
-      ids = notes.items.map(&.id).uniq!
+      ids = holding(notes.items, "task")
       return Tasks.new([] of Task) if ids.empty?
       found = @host.things(ids, Ask.new(ids[0], "task"))
       TaskSets.top(Tasks.new(ids.flat_map { |id| found[id]?.try { |value| given_tasks(value).items } || [] of Task }))

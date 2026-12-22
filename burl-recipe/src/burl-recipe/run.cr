@@ -422,7 +422,7 @@ module BurlRecipe
       reason : String? = nil, binds : String? = nil, bound : Value? = nil,
       items : Array(Item) = [] of Item, failed_item : Int32? = nil,
       passes : Array(Pass) = [] of Pass, list_call : Bool = false, query : String? = nil,
-      adds : Adds? = nil
+      adds : Adds? = nil, passed : Passed? = nil
 
     # One item a list call goes through, as its preview shows it (RL8,
     # frame rl8-06): the item's label and what it is (`word`: "task",

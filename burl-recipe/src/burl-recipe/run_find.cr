@@ -7,7 +7,7 @@ module BurlRecipe
       source = written.source || raise PathMissing.new("this step names no note")
       notes = case held = slot_value(*source)
               when Int64 then [held]
-              when Notes then held.items.map(&.id)
+              when Notes then listed(held, written)
               else            raise PathMissing.new("a note, or a list of notes, is needed here")
               end
       want = step.signature.result || Kind::Lines
@@ -19,6 +19,37 @@ module BurlRecipe
         value
       end
       Run.joined(lists) || Run.nothing(want)
+    end
+
+    # The notes of a list `Find` looks in. Asked for by its words, a thing is
+    # looked for only in the notes that can hold it. A query is read by every
+    # note as its own format reads it.
+    private def listed(notes : Notes, written : Places::Written) : Array(Int64)
+      type = written.type
+      return notes.items.map(&.id) if type.nil? || written.query
+      holding(notes.items, type)
+    end
+
+    # The notes a step passed over, of the `notes` in its list: `over` of
+    # them can hold no `what`, "tasks".
+    record Passed, notes : Int32, over : Int32, what : String
+
+    # The step being read, when it passed notes over; its preview says so.
+    @passed : Passed? = nil
+
+    # Each note of `items` once, without those whose format can hold no
+    # `type`. In a list such a note gives nothing and the step goes on, where
+    # one note named alone is a mistake (burl-coordinator, 2026-12-22).
+    private def holding(items : Array(NoteItem), type : String) : Array(Int64)
+      notes = items.uniq(&.id)
+      what = nil.as(String?)
+      kept = notes.reject do |item|
+        missing = item.format.try { |format| Places.missing(type, format) }
+        what = missing if missing
+        !!missing
+      end
+      what.try { |word| @passed = Passed.new(notes.size, notes.size - kept.size, word) }
+      kept.map(&.id)
     end
 
     # `First of calls` and `Last 3 of calls`: the items at that end of the
