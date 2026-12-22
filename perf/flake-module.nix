@@ -421,6 +421,40 @@
           burl-perf-sendingest $TMPDIR/work/synth.burl ${runs} | tee $out/log
         '';
 
+        # The pass that reads a recipe's names (plan 430, slice NAMES): how
+        # long it takes, and the longest it can keep other work waiting.
+        # perf/namespass.cr says how. Built from backend/, as burl-perf-synth.
+        namespassTool = pkgs.stdenv.mkDerivation {
+          pname = "burl-perf-namespass";
+          version = burlVersion;
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
+              ./namespass.cr
+            ];
+          };
+          nativeBuildInputs = [ pkgs.crystal ];
+          buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+          buildPhase = ''
+            cd backend
+            ${vendorShards}
+            export BURL_VERSION=${burlVersion}
+            crystal build ../perf/namespass.cr -o burl-perf-namespass --release
+          '';
+          installPhase = ''
+            mkdir -p $out/bin
+            cp burl-perf-namespass $out/bin/
+          '';
+        };
+        namespassMeasure = namespassMeasureWith { };
+        namespassMeasureWith = { stamp ? "1", tasks ? "20000", notes ? "5000", passes ? "20" }: pkgs.runCommand "namespass-measure-${stamp}"
+          { nativeBuildInputs = [ namespassTool ]; } ''
+          export HOME=$TMPDIR/home
+          mkdir -p $HOME $out
+          burl-perf-namespass ${tasks} ${notes} ${passes} | tee $out/log
+        '';
+
         # How long a list a recipe's preview and run each stand, and what
         # they cost (plan 430). perf/listdepth.cr says how; `tries` holds
         # its arguments, one try a line. Built from backend/, as
