@@ -73,6 +73,12 @@ expect_eq() {                      # expect_eq <label> <want> <cmd...>
 # Three sandbox details, measured rather than assumed: `git` is not
 # implicitly present, `HOME` is unset and git wants one, and there is no
 # global identity so it is passed per-commit.
+#
+# And git's own upkeep is off. With git 2.55 a commit may pack a repo in the
+# background, even one this small, when two of its objects happen to have
+# names that start with 17. Commit names change with the time, so that came
+# and went, and the object the "broken" clone deletes was then in a pack.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false
 clean="$tmp/repo"
 mkdir -p "$clean"
 cp -r "$here/fixtures/tree/src" "$clean/src"
