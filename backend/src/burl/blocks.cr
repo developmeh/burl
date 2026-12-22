@@ -161,6 +161,12 @@ module Burl
       rows(session, "#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
     end
 
+    # The lines of every one of `note_ids`, a note's together and in order,
+    # in one read.
+    def of(note_ids : Array(Int64)) : Array(Block)
+      rows("#{SELECT_BLOCK} WHERE note_id IN (SELECT value FROM json_each(:ids)) ORDER BY note_id, ordinal", note_ids.to_json)
+    end
+
     def find(stable_id : String) : Block?
       rows("#{SELECT_BLOCK} WHERE stable_id = :stable_id", stable_id).first?
     end

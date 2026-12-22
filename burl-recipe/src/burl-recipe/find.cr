@@ -1,0 +1,52 @@
+module BurlRecipe
+  # `Find` (SPEC 2, *Finding things in a note*), which always gives a list,
+  # and the steps that cut one, `First of calls` and `Last 3 of calls`
+  # (Paul, 2026-12-21, a remark in REVIEW 2890: "Maybe we should not allow
+  # for the mutation of find and instead provide a way to slice the first
+  # off an array which would still be an array of 1").
+  module Find
+    FIND = "find"
+    # The slot that says what to find and where.
+    SLOT = "what"
+
+    CUT_FIRST = "first.of"
+    CUT_LAST  = "last.of"
+    CUTS      = {CUT_FIRST => "First", CUT_LAST => "Last"}
+    STEPS     = [FIND, CUT_FIRST, CUT_LAST]
+
+    # `Find`, whose result is what each step asks for (`Linter#giving`), and
+    # each cut once for every kind of list, with a number and without.
+    def self.signatures : Array(Signature)
+      find = Signature.new("Find {what: text}", FIND, Kind::Lines, Origin::BuiltIn, shapes: {SLOT => Shape::Places})
+      cuts = CUTS.flat_map do |name, word|
+        Kind.values.select(&.set?).flat_map do |kind|
+          list = kind.to_s.downcase
+          [Signature.new("#{word} of {x: #{list}}", name, kind, Origin::BuiltIn),
+           Signature.new("#{word} {n: text} of {x: #{list}}", name, kind, Origin::BuiltIn, shapes: {"n" => Shape::Number})]
+        end
+      end
+      [find] + cuts
+    end
+
+    DOCS = {
+      FIND => %(Gives what a note holds as a list: heading, h1 to h6, table, code, line, task, note or attachment, ) +
+              %(told apart by named or like, as Find heading named "Log" in [[Plan]], ) +
+              %(or by a query, as Find "h2[Costs] table" in [[Plan]].),
+      CUT_FIRST => "Gives the first item of a list, or the first few, as a list. A list with fewer gives what it has.",
+      CUT_LAST  => "Gives the last item of a list, or the last few, as a list. A list with fewer gives what it has.",
+    }
+
+    # The kind of list Find gives for a thing of kind `one`. A table is its
+    # rows, which are one.
+    def self.gives(one : Kind) : Kind
+      one.set? ? one : one.pair || one
+    end
+
+    # What `Find first ...` is marked with: Find gives them all, and the step
+    # after it cuts the list `name` holds.
+    def self.first_problem(name : String?) : String
+      name ||= "found"
+      "Find gives a list. Leave out first, end the step with as #{name}, and write First of #{name} on the next line."
+    end
+  end
+end

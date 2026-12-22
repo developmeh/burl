@@ -42,6 +42,10 @@ module BurlRecipe
       return [Taken.new([{slot, token}], [] of Int32, 1)] unless shape
       case shape
       in Shape::Literal then [Taken.new([{slot.copy_with(literal: true), token}], [] of Int32, 1)]
+      in Shape::Number
+        # Read as the text it is, so nothing looks for a name called 3.
+        number = token.kind.word? && token.text.matches?(/\A[1-9][0-9]*\z/)
+        number ? [Taken.new([{slot.copy_with(literal: true), token.copy_with(kind: TokenKind::Quoted)}], [] of Int32, 1)] : [] of Taken
       in Shape::Under, Shape::UnderLiteral
         token.kind.block? ? [Taken.new([{slot.copy_with(literal: shape.under_literal?), token}], [] of Int32, 1)] : [] of Taken
       in Shape::Place  then place(slot, Kind::Note, tokens, t)
@@ -100,7 +104,8 @@ module BurlRecipe
         slots << {part(slot, Role::Source, type, nil, source), note}
         ways << Taken.new(slots, type ? [t, t + 1] : [t + 1], 3)
       end
-      ways << Taken.new([{part(slot, Role::Held, nil, nil, Kind::Line), token}], [] of Int32, 1)
+      # Find looks in a note, so what it is given is never the thing itself.
+      ways << Taken.new([{part(slot, Role::Held, nil, nil, Kind::Line), token}], [] of Int32, 1) if source.note?
       ways
     end
 

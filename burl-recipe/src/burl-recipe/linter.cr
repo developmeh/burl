@@ -249,3 +249,4 @@ end
 require "./linter_head"
 require "./linter_self"
 require "./linter_steps"
+require "./linter_find"

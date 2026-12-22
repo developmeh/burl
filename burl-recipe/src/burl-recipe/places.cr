@@ -75,6 +75,8 @@ module BurlRecipe
     Under
     # The same, written as typed: `Add text to [[Plan]] with literal:`.
     UnderLiteral
+    # A whole number from 1, as `First 3 of calls`.
+    Number
   end
 
   # Which part of a place, or of what `taking` takes, a value is.
@@ -110,6 +112,14 @@ module BurlRecipe
     NOT_A_PLACE = "This names nothing in a note. Say what and where, as heading named \"Log\" in [[Plan]], " \
                   "or give a name that holds one heading, line, code block or task."
 
+    # Whether a name of kind `kind` can be a place: one thing, or a list
+    # that may hold one.
+    def self.held?(kind : Kind) : Bool
+      return true if HELD.includes?(kind)
+      item = kind.set? ? kind.pair : nil
+      item ? HELD.includes?(item) : false
+    end
+
     # How a type is told apart.
     def self.hows(type : String) : Array(String)
       case type
@@ -129,6 +139,18 @@ module BurlRecipe
       when "note"       then Kind::Note
       when "attachment" then Kind::Attachment
       else                   Kind::Heading
+      end
+    end
+
+    # What a note of `format` has none of, for `type`: "headings". Nil when
+    # it can have some.
+    def self.missing(type : String, format : String) : String?
+      case type
+      when "line", "note", "attachment" then nil
+      when "task"                       then format.in?("markdown", "todotxt") ? nil : "tasks"
+      when "table"                      then format == "markdown" ? nil : "tables"
+      when "code"                       then format == "markdown" ? nil : "code blocks"
+      else                                   format == "markdown" ? nil : "headings"
       end
     end
 

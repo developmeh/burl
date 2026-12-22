@@ -24,6 +24,10 @@ module BurlRecipe
     # gray, while its recipe still runs (REVIEW 2192 item 2).
     getter archived : Set(Int64)
 
+    # Each note's format, by id: what a query in a step can ask of it. A note
+    # not here has one only the run knows.
+    getter formats : Hash(Int64, String)
+
     # Verb note `id`'s text as the vocabulary read it, or nil for a note
     # that is not a verb note here. A run plans a call from it.
     def body(id : Int64) : String?
@@ -34,7 +38,8 @@ module BurlRecipe
     # a link into the note it names; `built_ins` is burl's own steps, as
     # the host lists them.
     def initialize(verb_bodies : Array({Int64, String, String}), @resolve, built_ins : Array(Signature),
-                   @places = {} of Int64 => String, @archived = Set(Int64).new)
+                   @places = {} of Int64 => String, @archived = Set(Int64).new,
+                   @formats = {} of Int64 => String)
       # The steps that read tasks are the language's own, so every host has
       # them (plan 430, RL5).
       named = built_ins.map(&.name).to_set

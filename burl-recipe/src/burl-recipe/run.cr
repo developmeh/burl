@@ -101,6 +101,13 @@ module BurlRecipe
         raise Refused.new("this notebook cannot find things in a note")
       end
 
+      # What `Find` gives for `ask` in each of `notes`, by note, as a list; a
+      # note that holds none of it is left out. All of `notes` are one read,
+      # since a list may be every page under a note.
+      def things(notes : Array(Int64), ask : Ask) : Hash(Int64, Value)
+        raise Refused.new("this notebook cannot find things in a note")
+      end
+
       # Where a value a name holds is now. Raises `Refused` when it is gone.
       def spot(value : Value) : Spot
         raise Refused.new("this notebook cannot find things in a note")
@@ -484,6 +491,8 @@ module BurlRecipe
     # What a reading step gives: a note's rows or files, or the tasks of
     # `Tasks of` (ADR-0064, rulings 6 and 7; RL8 unit 5c).
     private def read_set(step : Step) : Value
+      return read_find(step) if step.signature.name == Find::FIND
+      return read_cut(step) if Find::CUTS.has_key?(step.signature.name)
       values = {} of String => Value
       patterns = {} of String => Filled
       step.slots.each do |slot, token|
@@ -562,16 +571,22 @@ module BurlRecipe
         raise Refused.new("#{@host.title(id) || "note #{id}"} has no notes to read")
     end
 
-    # The tasks `note` has not got: a todo.txt note's tasks, or the first
-    # column of its table, or the column `column` when `by` named one.
+    # The tasks `note` has not got: the first column of its table, or the
+    # column `column` when `by` named one, or its tasks when it has no table.
+    # A markdown note can have both, and there its table is read, as it was
+    # before its checkboxes were tasks.
     private def tasks_not_in(tasks : Tasks, note : Value, column : String?, by : Bool) : Tasks
       return rows_not_in(tasks, note, column) if by
-      other = begin
-        tasks_of(note)
-      rescue Refused
-        nil
+      begin
+        rows_not_in(tasks, note, nil)
+      rescue ex : Refused
+        other = begin
+          tasks_of(note)
+        rescue Refused
+          raise ex
+        end
+        TaskSets.not_in(tasks, other)
       end
-      other ? TaskSets.not_in(tasks, other) : rows_not_in(tasks, note, nil)
     end
 
     # The tasks of `tasks` that table note `note` has not got in `column`,
@@ -707,7 +722,7 @@ module BurlRecipe
       if token.kind.json?
         # A row slot: the one row, each cell filled as a quote is.
         row = rows_of(token).items.first? || raise PathMissing.new("this has no row")
-        return JSON::Any.new(row.cells.transform_values { |cell| JSON::Any.new(expand(cell)) })
+        return JSON::Any.new(row.cells.transform_values { |cell| JSON::Any.new(cell) })
       end
       case bound = slot_value(slot, token)
       in Int64       then JSON::Any.new(bound)
@@ -721,10 +736,9 @@ module BurlRecipe
         JSON::Any.new({"note" => JSON::Any.new(bound.note.to_s), "line" => JSON::Any.new(bound.line)} of String => JSON::Any)
       in Headings, Lines, Codes
         JSON::Any.new(bound.item_labels.map { |label| JSON::Any.new(label) })
-        # Each cell filled as a quote is, as a row written under a step is
-        # (`{today}` in a cell is the run's day): a row a list call goes
-        # through reaches the step for one row this way (RL8 unit 4b1).
-      in Row  then JSON::Any.new(bound.cells.transform_values { |cell| JSON::Any.new(expand(cell)) })
+        # A cell is text by now: one written under a step was filled when the
+        # step was read (`#rows_of`), and one read from a note never is.
+      in Row  then JSON::Any.new(bound.cells.transform_values { |cell| JSON::Any.new(cell) })
       in Rows then JSON::Any.new(bound.items.map { |item| JSON::Any.new(item.cells.transform_values { |cell| JSON::Any.new(cell) }) })
       end
     end
@@ -744,7 +758,7 @@ module BurlRecipe
         raise PathMissing.new("rows are given here, not a value a name holds") unless slot.kind.rows?
         rows_of(token)
       in TokenKind::Quoted
-        return resolve_path(token.text) if slot.kind.note?
+        return resolve_path(token.text) if slot.note?
         slot.literal ? token.text : expand(token.text)
       in TokenKind::Block
         raise PathMissing.new("a text block is text, not #{Linter.a(slot.kind)}") unless slot.kind.text?
@@ -776,5 +790,6 @@ require "./run_frames"
 require "./run_room"
 require "./run_sets"
 require "./run_values"
+require "./run_find"
 require "./run_gate"
 require "./run_split"

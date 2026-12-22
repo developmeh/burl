@@ -76,10 +76,18 @@ module BurlRecipe
   record Slot, name : String, kind : Kind, empty : Bool = false, part : Part? = nil,
     each : Bool = false, literal : Bool = false, words : Bool = false do
     # Whether a name that holds a value of kind `other` fills this slot. A
-    # place takes a name that holds any one thing in a note.
+    # place takes a name that holds any one thing in a note, or a list of
+    # such things, which the run stops at unless it holds one.
     def takes?(other : Kind?) : Bool
       return false unless other
-      part.try(&.role.held?) ? Places::HELD.includes?(other) : other == kind
+      return Places.held?(other) if part.try(&.role.held?)
+      other == kind || (other.note? && note?)
+    end
+
+    # Whether one note fills this slot: a note's, or the source of a place
+    # that may also be a list of them.
+    def note? : Bool
+      kind.note? || (kind.notes? && !part.nil?)
     end
   end
 

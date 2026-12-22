@@ -209,11 +209,11 @@ module Burl
             words << token
           end
           search = Search::Query.new(text: words.join(' '), tags: terms)
-          BurlRecipe::Tasks.new(tasks.items.select { |task| Search.task_line_matches?(search, task.line) })
+          BurlRecipe::Tasks.new(tasks.items.select { |task| Search.task_line_matches?(search, task.said) })
         end
 
-        # A todo.txt note's tasks, every line of it that is one, or a
-        # markdown note's first table as rows, for the steps that read them
+        # A todo.txt note's tasks, every line of it that is one, a markdown
+        # note's checkboxes (SPEC 2), or its first table as rows, for the steps that read them
         # (plan 430, RL5). An archived note can be read. Both are read from
         # the note's lines (`blocks`), the ones tasks.move and rows.add
         # write, so a task is found where it was read. A note's attachments
@@ -229,10 +229,10 @@ module Burl
           if kind.attachments?
             return BurlRecipe::Attachments.new(@notes.attachments.list(note).map { |a| BurlRecipe::Run::Attached.new(note, a.filename) })
           end
-          unless kind.tasks? && found.format == Tasks::FORMAT
-            raise Verbs::Refused.new("#{found.title} is not a todo.txt note, so it has no tasks to read")
+          unless kind.tasks? && Tasks.reads?(found.format)
+            raise Verbs::Refused.new("#{found.title} is not a todo.txt or markdown note, so it has no tasks to read")
           end
-          BurlRecipe::Tasks.new(@notes.blocks.of(note).map(&.text).compact_map { |raw| BurlRecipe::TaskSets.task(note, raw) })
+          BurlRecipe::Tasks.new(look(note).tasks.values)
         end
 
         # The table under note `note`'s heading that `table`

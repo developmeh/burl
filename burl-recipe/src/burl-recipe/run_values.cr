@@ -111,12 +111,28 @@ module BurlRecipe
     private def spots(step : Step, name : String) : Array(Spot)
       written = Places.of(step.slots, name)
       if held = written.held
-        return [@host.spot(slot_value(*held))] of Spot
+        value = slot_value(*held)
+        # A list is a place while it holds one thing (Paul, 2026-12-21,
+        # REVIEW 2890).
+        return [@host.spot(value)] of Spot unless value.is_a?(SetValue)
+        raise Refused.new("#{held[1].text} has #{value.noun}, and a place is one thing") unless value.count == 1
+        return [@host.spot(Run.only(value))] of Spot
       end
       source = written.source || raise PathMissing.new("this step names no note")
       note = slot_value(*source).as?(Int64) || raise PathMissing.new("a note is needed here")
       @host.find(Ask.new(note, written.type, written.how,
         written.words.try { |words| filled(*words) }, written.query.try { |query| filled(*query) }, date_words))
+    end
+
+    # The one item of a list that has one.
+    def self.only(value : Value) : Value
+      case value
+      when Tasks    then value.items[0]
+      when Headings then value.items[0]
+      when Lines    then value.items[0]
+      when Codes    then value.items[0]
+      else               raise Refused.new(Places::NOT_A_PLACE)
+      end
     end
 
     # The one thing the place in `step`'s slot `name` is. Two, or none, stop

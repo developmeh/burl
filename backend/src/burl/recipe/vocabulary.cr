@@ -26,8 +26,8 @@ module Burl
       # a condition naming one is marked with (REVIEW 2192 item 2).
       def initialize(verb_bodies : Array({Int64, String, String}), @resolve,
                      built_ins : Array(Verbs::Spec) = Verbs::REGISTRY.map(&.verb_spec),
-                     places = {} of Int64 => String, archived = Set(Int64).new)
-        @library = BurlRecipe::Vocabulary.new(verb_bodies, @resolve, Vocabulary.signatures(built_ins), places, archived)
+                     places = {} of Int64 => String, archived = Set(Int64).new, formats = {} of Int64 => String)
+        @library = BurlRecipe::Vocabulary.new(verb_bodies, @resolve, Vocabulary.signatures(built_ins), places, archived, formats)
       end
 
       # Each built-in a recipe can name, as a clause. A verb that goes through
@@ -72,7 +72,8 @@ module Burl
         places = {} of Int64 => String
         all.each { |n| n.parent_id.try { |p| titles[p]?.try { |t| places[n.id] = t } } }
         archived = all.select(&.archived?).map(&.id).to_set
-        vocabulary = new(bodies, resolve, places: places, archived: archived)
+        vocabulary = new(bodies, resolve, places: places, archived: archived,
+          formats: all.to_h { |n| {n.id, n.format} })
         vocabulary.read_from(notes)
         vocabulary
       end

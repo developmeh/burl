@@ -37,6 +37,11 @@ module BurlRecipe
       @elements = Pattern.elements(@pattern)
     end
 
+    # This step with what it gives, for one whose words say so (`Find`).
+    def giving(kind : Kind) : Signature
+      Signature.new(@pattern, @name, kind, @origin, @note_id, @line, @filters, @shapes)
+    end
+
     # Whether this is one of burl's own verbs (`Stdlib`), written as verb
     # text under a reserved id rather than kept by the host.
     def burl_own? : Bool

@@ -7,13 +7,24 @@ module BurlRecipe
   # its text with completion, priority and dates taken off, which is what
   # tells it from another task (ruling 7) and how the run panel labels it;
   # the note it is in; its line as written there, by which a verb finds it
-  # again; how deep it is indented; and whether it is done.
-  record Task, text : String, note : Int64, line : String, depth : Int32 = 0, done : Bool = false do
+  # again; how deep it is indented; and whether it is done. A markdown
+  # note's checkbox has `todo` too, the todo.txt line it says.
+  record Task, text : String, note : Int64, line : String, depth : Int32 = 0, done : Bool = false, todo : String? = nil do
+    # The task as a todo.txt line, whatever its note's format.
+    def said : String
+      todo || line
+    end
+
     # The task as a verb is given it: an object of strings, the hidden
     # argument a set step passes for each item.
     def to_json_any : JSON::Any
-      JSON::Any.new({"text" => JSON::Any.new(text), "note" => JSON::Any.new(note.to_s),
-                     "line" => JSON::Any.new(line)} of String => JSON::Any)
+      fields = {"text" => JSON::Any.new(text), "note" => JSON::Any.new(note.to_s),
+                "line" => JSON::Any.new(line)} of String => JSON::Any
+      if said = todo
+        fields["todo"] = JSON::Any.new(said)
+        fields["depth"] = JSON::Any.new(depth.to_i64)
+      end
+      JSON::Any.new(fields)
     end
 
     # The task a verb was given, back from `#to_json_any`. Nil when the
@@ -22,6 +33,9 @@ module BurlRecipe
       text = value["text"]?.try(&.as_s?) || return nil
       note = value["note"]?.try(&.as_s?).try(&.to_i64?) || return nil
       line = value["line"]?.try(&.as_s?) || return nil
+      if todo = value["todo"]?.try(&.as_s?)
+        return TaskSets.checkbox(note, line, todo, value["depth"]?.try(&.as_i?) || 0)
+      end
       TaskSets.task(note, line) || Task.new(text, note, line)
     end
   end
@@ -89,7 +103,7 @@ module BurlRecipe
     DESTRUCTURES     = {DESTRUCTURE, DESTRUCTURE_TASK}
     NOTES            = "notes.of"
     NOTE_STATUSES    = {"archived", "live"}
-    READERS          = [TASKS, ROWS, FIND_TABLE, ATTACHMENTS, NOTES, DESTRUCTURE, DESTRUCTURE_TASK] + DECOMPOSE.values
+    READERS          = [TASKS, ROWS, FIND_TABLE, ATTACHMENTS, NOTES, DESTRUCTURE, DESTRUCTURE_TASK] + Find::STEPS + DECOMPOSE.values
     DATE             = /\A\d{4}-\d\d-\d\d\s+/
     PRIORITY         = /\A\([A-Z]\)\s+/
 
@@ -146,7 +160,7 @@ module BurlRecipe
         Signature.new("Rows of {n: note}", ROWS, Kind::Rows, Origin::BuiltIn),
         Signature.new("Find table named {tb: text} in {n: note}", FIND_TABLE, Kind::Rows, Origin::BuiltIn),
         Signature.new("Attachments of {n: note}", ATTACHMENTS, Kind::Attachments, Origin::BuiltIn),
-      ] + notes_of + [
+      ] + Find.signatures + notes_of + [
         Signature.new("Destructure {r: row}", DESTRUCTURE, Kind::Row, Origin::BuiltIn),
         Signature.new("Destructure {t: task}", DESTRUCTURE_TASK, Kind::Task, Origin::BuiltIn),
       ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) }
@@ -188,7 +202,7 @@ module BurlRecipe
     def self.doc(name : String) : String?
       name = DESTRUCTURE if name == DESTRUCTURE_TASK
       return "Names the first items of a list, and the rest." if DECOMPOSE.values.includes?(name)
-      DOCS[name]?
+      DOCS[name]? || Find::DOCS[name]?
     end
 
     # The task on todo.txt line `raw` of note `note`, or nil for a blank
@@ -198,6 +212,12 @@ module BurlRecipe
       return nil if stripped.strip.empty?
       done = stripped.starts_with?("x ")
       Task.new(text(stripped), note, raw, raw.size - stripped.size, done)
+    end
+
+    # The task a markdown note's checkbox line `raw` is, which says the
+    # todo.txt line `todo`, `depth` checkboxes deep.
+    def self.checkbox(note : Int64, raw : String, todo : String, depth : Int32) : Task?
+      task(note, todo).try(&.copy_with(line: raw, depth: depth, todo: todo))
     end
 
     # What tells one task from another (ruling 7): the line with its
@@ -354,7 +374,7 @@ module BurlRecipe
     # +project, @context and key:value; `project` and `context` are the
     # first, `projects` and `contexts` all of them, joined by ", ".
     def self.part(task : Task, name : String) : String
-      line = Todotxt.parse_line(task.line)
+      line = Todotxt.parse_line(task.said)
       case name
       when "text"      then task.text
       when "words"     then words(line.text)

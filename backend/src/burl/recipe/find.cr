@@ -7,18 +7,22 @@ module Burl
       class VerbsHost
         # A note's lines, and what is on them, as a search reads it.
         private class Looked
-          getter note : Note
-          getter ids : Array(String)
-          getter lines : Array(String)
+          getter id : Int64
+          getter title : String
+          getter format : String
+          getter ids = [] of String
+          getter lines = [] of String
 
-          def initialize(@note : Note, blocks : Array(Blocks::Block))
-            @ids = blocks.map(&.stable_id)
-            @lines = blocks.map(&.text)
+          def initialize(@id : Int64, @title : String, @format : String)
+          end
+
+          def markdown? : Bool
+            format == Tasks::MARKDOWN_FORMAT
           end
 
           # What a markdown note holds. Another format holds lines alone.
           getter things : Array(BurlMd::Thing) do
-            note.format == Tasks::MARKDOWN_FORMAT ? BurlMd.outline(lines.join('\n')) : bare_lines
+            markdown? ? BurlMd.outline(lines.join('\n')) : bare_lines
           end
 
           private def bare_lines : Array(BurlMd::Thing)
@@ -31,28 +35,67 @@ module Burl
           # checkboxes, each read as the todo.txt line it says.
           getter tasks : Hash(Int32, BurlRecipe::Task) do
             found = {} of Int32 => BurlRecipe::Task
-            case note.format
+            case format
             when Tasks::FORMAT
-              lines.each_with_index { |raw, n| BurlRecipe::TaskSets.task(note.id, raw).try { |task| found[n] = task } }
+              lines.each_with_index { |raw, n| BurlRecipe::TaskSets.task(id, raw).try { |task| found[n] = task } }
             when Tasks::MARKDOWN_FORMAT
               MarkdownTasks.scan(lines.join('\n')).each do |item|
                 said = item.after_sentinel.lstrip
                 said = "x #{said}" if item.checked && !said.starts_with?("x ")
-                BurlRecipe::TaskSets.task(note.id, said).try { |task| found[item.line] = task }
+                depth = item.parent_line.try { |over| found[over]?.try(&.depth.succ) } || 0
+                BurlRecipe::TaskSets.checkbox(id, lines[item.line], said, depth).try { |task| found[item.line] = task }
               end
             end
             found
+          end
+
+          # Each table by the line it starts on.
+          getter tables : Hash(Int32, BurlMd::Table) do
+            BurlMd.tables(lines.join('\n')).to_h { |table| {table.line, table} }
           end
         end
 
         # What the words or the query of a place find, in the note's order.
         def find(ask : BurlRecipe::Run::Ask) : Array(BurlRecipe::Run::Spot)
           looked = look(ask.note)
-          if query = ask.query
-            by_query(looked, query, ask.days)
-          else
-            by_words(looked, ask)
+          type, found = matches(looked, ask)
+          found.map { |thing| place(looked, thing, type) }
+        end
+
+        # What `Find` gives for each of `notes`, as lists. The notes' lines
+        # are one read, however many notes there are.
+        def things(notes : Array(Int64), ask : BurlRecipe::Run::Ask) : Hash(Int64, BurlRecipe::Run::Value)
+          given = {} of Int64 => BurlRecipe::Run::Value
+          look(notes).each do |looked|
+            type, found = matches(looked, ask)
+            next if found.empty?
+            given[looked.id] = items(looked, found, type)
           end
+          given
+        end
+
+        # `found` as the list a name holds: headings, lines, code blocks,
+        # tasks, or the rows of every table there, in one list.
+        private def items(looked : Looked, found : Array(BurlMd::Thing), type : String) : BurlRecipe::Run::Value
+          case type
+          when "table"
+            found.compact_map { |thing| looked.tables[thing.line]? }.map { |table| table_as_rows(table) }
+              .reduce { |all, rows| BurlRecipe::Run.joined(all, rows).as(BurlRecipe::Rows) }
+          when "code"
+            BurlRecipe::Codes.new(found.map { |t| BurlRecipe::CodeItem.new(looked.id, looked.ids[t.line], t.language, t.text) })
+          when "line"
+            BurlRecipe::Lines.new(found.map { |t| BurlRecipe::LineItem.new(looked.id, looked.ids[t.line], t.text) })
+          when "task"
+            BurlRecipe::Tasks.new(found.map { |t| looked.tasks[t.line] })
+          else
+            BurlRecipe::Headings.new(found.map { |t| BurlRecipe::HeadingItem.new(looked.id, looked.ids[t.line], t.text, t.level) })
+          end
+        end
+
+        # The type a place asks for in this note, and the things it finds.
+        private def matches(looked : Looked, ask : BurlRecipe::Run::Ask) : {String, Array(BurlMd::Thing)}
+          query = ask.query
+          query ? by_query(looked, query, ask.days) : by_words(looked, ask)
         end
 
         # Where the thing a name holds is now, found by its line's id. A
@@ -69,7 +112,7 @@ module Burl
           kind = thing_kind(type)
           found = at.try { |n| looked.things.find { |thing| thing.line == n && thing.kind == kind } }
           return place(looked, found, type) if found
-          raise BurlRecipe::Refused.new("the #{type == "code" ? "code block" : type} #{name} is no longer in #{looked.note.title}")
+          raise BurlRecipe::Refused.new("the #{type == "code" ? "code block" : type} #{name} is no longer in #{looked.title}")
         end
 
         private def held(value : BurlRecipe::Run::Value) : {Int64, String, String}
@@ -90,31 +133,49 @@ module Burl
         end
 
         private def look(note : Int64) : Looked
-          found = @notes.find(note) || raise BurlRecipe::Refused.new("No note with id #{note}")
-          Looked.new(found, @notes.blocks.of(note))
+          look([note])[0]
+        end
+
+        # Each of `notes`, in order, with its lines: two queries for all of
+        # them. Raises `Refused` for a note that is gone.
+        private def look(notes : Array(Int64)) : Array(Looked)
+          wanted = notes.to_json
+          found = {} of Int64 => Looked
+          @notes.session.query(<<-SQL, wanted) do |rs|
+            SELECT id, title, format FROM notes WHERE id IN (SELECT value FROM json_each(?))
+            SQL
+            rs.each { id = rs.read(Int64); found[id] = Looked.new(id, rs.read(String), rs.read(String)) }
+          end
+          @notes.blocks.of(notes).each do |block|
+            looked = found[block.note_id]? || next
+            looked.ids << block.stable_id
+            looked.lines << block.text
+          end
+          notes.map { |id| found[id]? || raise BurlRecipe::Refused.new("No note with id #{id}") }
         end
 
         # A query as the note's format reads it (SPEC 2): markdown's types and
         # nesting, task search in a todo.txt note, a glob over each line of
         # any other.
-        private def by_query(looked : Looked, query : BurlRecipe::Filled, days : Hash(String, String)) : Array(BurlRecipe::Run::Spot)
-          case looked.note.format
+        private def by_query(looked : Looked, query : BurlRecipe::Filled, days : Hash(String, String)) : {String, Array(BurlMd::Thing)}
+          case looked.format
           when Tasks::FORMAT
-            matched(looked, query, days).map { |thing| place(looked, thing, "task") }
+            {"task", matched(looked, query, days)}
           when Tasks::MARKDOWN_FORMAT
             parts = BurlRecipe::Query.read(query)
             raise BurlRecipe::Refused.new(parts) if parts.is_a?(String)
             type = parts.last.type
-            candidates(looked, type)
-              .select { |thing| reads?(looked, parts.last, thing) && under?(looked, parts[0...-1], thing, parts.last.direct) }
-              .map { |thing| place(looked, thing, type) }
+            found = candidates(looked, type).select do |thing|
+              reads?(looked, parts.last, thing) && under?(looked, parts[0...-1], thing, parts.last.direct)
+            end
+            {type, found}
           else
             glob = query.glob
-            looked.things.select { |thing| glob.matches?(thing.text) }.map { |thing| place(looked, thing, "line") }
+            {"line", looked.things.select { |thing| glob.matches?(thing.text) }}
           end
         end
 
-        private def by_words(looked : Looked, ask : BurlRecipe::Run::Ask) : Array(BurlRecipe::Run::Spot)
+        private def by_words(looked : Looked, ask : BurlRecipe::Run::Ask) : {String, Array(BurlMd::Thing)}
           type = ask.type || raise BurlRecipe::Refused.new(BurlRecipe::Places::NOT_A_PLACE)
           words = ask.words
           found = if words.nil?
@@ -129,25 +190,16 @@ module Burl
                   else
                     candidates(looked, type).select { |thing| named_by(looked, type, thing).compare(words.text, case_insensitive: true) == 0 }
                   end
-          found.map { |thing| place(looked, thing, type) }
+          {type, found}
         end
 
         # Every thing of `type` in the note. Raises `Refused` for a type the
         # note's format has not got, which is not the same as finding none.
         private def candidates(looked : Looked, type : String) : Array(BurlMd::Thing)
-          format = looked.note.format
-          markdown = format == Tasks::MARKDOWN_FORMAT
-          missing = case type
-                    when "line"               then nil
-                    when "task"               then markdown || format == Tasks::FORMAT ? nil : "tasks"
-                    when "note", "attachment" then raise BurlRecipe::Refused.new(BurlRecipe::Places::NOT_A_PLACE)
-                    when "table"              then markdown ? nil : "tables"
-                    when "code"               then markdown ? nil : "code blocks"
-                    else                           markdown ? nil : "headings"
-                    end
-          if missing
+          raise BurlRecipe::Refused.new(BurlRecipe::Places::NOT_A_PLACE) if type.in?("note", "attachment")
+          if missing = BurlRecipe::Places.missing(type, looked.format)
             wanted = type == "task" ? "todo.txt or markdown" : "markdown"
-            raise BurlRecipe::Refused.new("#{looked.note.title} is not a #{wanted} note, so it has no #{missing}")
+            raise BurlRecipe::Refused.new("#{looked.title} is not a #{wanted} note, so it has no #{missing}")
           end
           kind = thing_kind(type)
           level = type.size == 2 ? type[1].to_i? : nil
@@ -223,7 +275,7 @@ module Burl
             inside = (thing.line + 1)..(closed ? last - 1 : last)
           in .line?
           end
-          BurlRecipe::Run::Spot.new(looked.note.id, BurlRecipe::Places.kind(type), looked.ids[thing.line],
+          BurlRecipe::Run::Spot.new(looked.id, BurlRecipe::Places.kind(type), looked.ids[thing.line],
             looked.ids[thing.line..last], inside.map { |n| looked.ids[n] })
         end
 

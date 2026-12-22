@@ -13,7 +13,7 @@ module BurlRecipe
           message, first, last = problem
           return add(line, tokens[first].start, tokens[last].stop, message)
         end
-        return add(line, tokens[0].start, tokens[-1].stop, unknown(tokens))
+        return add(line, tokens[0].start, tokens[-1].stop, find_first(tokens, names) || unknown(tokens))
       end
       reading = choose(readings)
       unless reading
@@ -22,7 +22,9 @@ module BurlRecipe
       end
       sig, slots = reading
       slots = slots.map { |slot, token| {pattern_slot(sig, slot, token), token} }
+      sig = giving(sig, slots)
       place_problems(slots, line)
+      find_problems(sig, slots, line)
       @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names)
       @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
@@ -128,7 +130,7 @@ module BurlRecipe
     # among those the one that most values fit exactly by their form. Nil
     # when that still leaves more than one.
     private def choose(readings : Array(Reading)) : Reading?
-      readings = placed(readings)
+      readings = placed(table_named(readings))
       return readings[0] if readings.size == 1
       return nil unless readings.map(&.[0].skeleton).uniq!.size == 1
       fitting = readings.select { |r| r[1].all? { |slot, token| fits?(slot, token) } }
@@ -138,6 +140,15 @@ module BurlRecipe
       best = scored.max_of(&.[1])
       top = scored.select { |s| s[1] == best }
       top.size == 1 ? top[0][0] : nil
+    end
+
+    # `Find table named "..." in` one note is the step whose table is pinned
+    # to its heading; in a list of notes it is `Find` as any other type.
+    private def table_named(readings : Array(Reading)) : Array(Reading)
+      pinned = readings.find { |r| r[0].name == TaskSets::FIND_TABLE && r[0].origin.built_in? } || return readings
+      source = pinned[1][-1][1]
+      lists = source.kind.word? && bound(source.text).try(&.kind.notes?)
+      lists ? readings.reject { |r| r[0].same?(pinned[0]) } : [pinned]
     end
 
     # `readings` less each that reads a link or a quote as the name of a
@@ -172,7 +183,7 @@ module BurlRecipe
       kind = slot.kind
       return token.kind.word? && slot.takes?(form_kind(token)) if slot.part.try(&.role.held?)
       case token.kind
-      in TokenKind::Link   then kind.note?
+      in TokenKind::Link   then slot.note?
       in TokenKind::Quoted then kind.text? || kind.attachment? || form_kind(token) == kind
       in TokenKind::Word   then form_kind(token) == kind
       in TokenKind::Json   then kind.rows? || (kind.row? && token.text.lstrip.starts_with?('{'))
@@ -280,7 +291,7 @@ module BurlRecipe
     end
 
     private def link(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
-      unless slot.kind.note?
+      unless slot.note?
         return add(line, token.start, token.stop,
           "#{sig.label}'s {#{slot.name}} is #{Linter.a(slot.kind)}; #{token.text} is a note.")
       end

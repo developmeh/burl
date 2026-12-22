@@ -6,12 +6,13 @@ module BurlRecipe
     # for one item per item, all in one write. What is left here reads the
     # set a step is given, for the slot that takes rows and for the panel.
 
-    # The rows `token` holds. The linter has marked JSON that is not rows,
-    # so a run never meets one; this says why if it does.
+    # The rows `token` holds, each cell filled as a quote is, once: a value
+    # in one is text from then on. The linter has marked JSON that is not
+    # rows, so a run never meets one; this says why if it does.
     private def rows_of(token : Token) : Rows
       rows = Sets.from_json(token.text)
       raise PathMissing.new(rows) if rows.is_a?(String)
-      rows
+      Rows.new(rows.columns, rows.items.map { |row| row.copy_with(cells: row.cells.transform_values { |cell| expand(cell) }) })
     end
 
     # One step's preview as things stand now, writing nothing: what
