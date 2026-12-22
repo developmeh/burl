@@ -133,9 +133,9 @@ describe "a verb's undo (plan 430, slice 3)" do
       album = notes.create(nil, "Album")
       notes.attachments.add_chunked(album.id, "keynote.pdf", "pdf".to_slice)
       after = vu_state(db, notes)
-      expect_raises(Burl::Verbs::Refused, "renaming it back would rename it for those notes; nothing was undone") do
-        verb.undo(notes, JSON.parse(done.undo.to_json))
-      end
+      error = expect_raises(Burl::Verbs::Refused) { verb.undo(notes, JSON.parse(done.undo.to_json)) }
+      error.message.should eq("\"keynote.pdf\" is shared with \"Talk notes\", \"Album\" now, not with \"Talk notes\" " \
+                              "as when it was renamed, and renaming it back would rename it there too")
       vu_state(db, notes).should eq(after)
     end
   end
@@ -147,7 +147,7 @@ describe "a verb's undo (plan 430, slice 3)" do
   # (`Attachments#check_rename!`) is never reached on this path. Pinned so
   # that a change to either check says which one now answers.
   it "refuses a shared rename's undo by name when a sharer was archived since, before the archived-sharer check" do
-    # Predicted: "note N ("Talk notes") changed since the run wrote it",
+    # Predicted: '"Talk notes" changed since the run wrote it',
     # not "Move it out of the Archive"; nothing changes.
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
@@ -160,7 +160,7 @@ describe "a verb's undo (plan 430, slice 3)" do
       Burl::Archive.archive!(notes, other.id)
       after = vu_state(db, notes)
       error = expect_raises(Burl::Verbs::Refused) { verb.undo(notes, JSON.parse(done.undo.to_json)) }
-      error.message.should eq("note #{other.id} (\"Talk notes\") changed since the run wrote it, so undoing it " \
+      error.message.should eq("\"Talk notes\" changed since the run wrote it, so undoing it " \
                               "would overwrite that change; nothing was undone")
       vu_state(db, notes).should eq(after)
     end
@@ -209,7 +209,7 @@ describe "a verb's undo (plan 430, slice 3)" do
       done = verb.run(notes, vu_args(%({"project":"work","from":#{from.id},"to":#{to.id}})))
       notes.append_body(to.id, "Feed the cat")
       after_edit = vu_state(db, notes)
-      expect_raises(Burl::Verbs::Refused, %(note #{to.id} ("Today") changed since the run wrote it)) do
+      expect_raises(Burl::Verbs::Refused, %("Today" changed since the run wrote it)) do
         verb.undo(notes, done.undo)
       end
       vu_state(db, notes).should eq(after_edit)
