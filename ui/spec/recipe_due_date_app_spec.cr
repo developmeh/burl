@@ -101,12 +101,14 @@ describe "the window's due-check (plan 430, DUEDATE)" do
           body: "Recipe: Waits\n  Only if [[Inbox]] has 1 child\n  Archive [[Inbox]]")
         [broken, waits].each { |recipe| Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id) }
         todo = notes.create(nil, "Todo", format: "todotxt", body: "Run [[Broken]] due:2026-01-05")
+        spec_typed_lines!(notes, db, todo.id)
         app = Burl::UI::App.new(notes, db)
         busy.try { |at| app.dd_busy!(at) }
         app.dd_due_check!
         app.dd_status.should eq "Broken failed at 00:00"
         app.dd_error?.should be_true
         notes.set_body(todo.id, "Run [[Waits]] due:2026-01-05")
+        spec_typed_lines!(notes, db, todo.id)
         busy.try { |at| app.dd_busy!(at) }
         app.dd_due_check!
         app.dd_status.not_nil!.should start_with "Waits skipped 00:00: Inbox "
@@ -120,7 +122,8 @@ describe "the window's due-check (plan 430, DUEDATE)" do
     dd_app do |db, notes|
       broken = notes.create(nil, "Broken", format: "recipe", body: %(Recipe: Broken\n  Archive "Journal > {today}"))
       Burl::Recipe::Acceptance.new(db.db, notes).accept!(broken.id)
-      notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] due:2026-01-05\nRun [[Broken]] due:2026-01-05")
+      todo = notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] due:2026-01-05\nRun [[Broken]] due:2026-01-05")
+      spec_typed_lines!(notes, db, todo.id)
       app = Burl::UI::App.new(notes, db)
       app.dd_due_check!
       app.dd_status.should eq "Broken failed at 00:00. 1 other ran"

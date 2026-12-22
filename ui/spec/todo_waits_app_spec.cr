@@ -351,6 +351,9 @@ describe "a due todo.txt line in the window" do
         w.app.spec_select!(w.todo)
         w.app.twa_sync!
         w.app.twa_waiting.should eq [2]
+      ensure
+        # The second notebook; `twa_window` closes the first.
+        w.app.db.close
       end
     end
   end
