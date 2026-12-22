@@ -215,10 +215,38 @@ module Burl
         end
         next unless identity.fingerprint == at.host_fingerprint
         notebook = identity.notebook || next
-        found = pairing(store, Key.new(candidate.home_fingerprint, notebook))
-        return found if found
+        found = pairing(store, Key.new(candidate.home_fingerprint, notebook)) || next
+        host = found.hosts.find { |kept| kept.host_fingerprint == identity.fingerprint } || next
+        return pairing(store, found.key) if same_new_key?(store, found, host, identity)
       end
       nil
+    end
+
+    # Whether `identity`, which offered the old key `paired` keeps for `host`,
+    # is that computer by its new key too, by the rules a sync meets it with
+    # (`RecordPins#meet!`): a record with none takes one only on a statement by
+    # home's root, and one with a new key takes that key, or a later one the
+    # root signed for, which the record then keeps. False for any other new key,
+    # or none, where one is kept (plan 2622, HK7).
+    private def self.same_new_key?(store : String, paired : Paired, host : PairedHost,
+                                   identity : Serve::Client::Identity) : Bool
+      pins = RecordPins.new(store, paired.key, host.address)
+      return !pins.met?(host.address) unless identity.public_key
+      pins.meet!(host.address, identity)
+      true
+    rescue Serve::KnownHosts::Mismatch
+      false
+    end
+
+    # The credential an add with the kept pairing `paired` offers and pulls with
+    # at `base_url` (o4): `signer`, over the host key the record keeps for the
+    # computer there, with the record that keeps its new key, as a sync's
+    # `.credential` has. A record that names no computer at that address, because
+    # home moved, is asked by its first one's.
+    def self.kept_credential(store : String, paired : Paired, signer : Identity::Signs, base_url : String) : Serve::Client::Signed
+      host = paired.host_at(base_url) || paired.hosts.first
+      Serve::Client::Signed.new(signer, host.host_fingerprint, paired.home_name, address: base_url,
+        pairing: RecordPins.new(store, paired.key, host.address))
     end
 
     # Every record this phone keeps, oldest first (o7's list).
@@ -495,6 +523,10 @@ module Burl
       end
       return AddressMove::Stopped if stopped
       return AddressMove::Other unless identity && identity.fingerprint == paired.host_fingerprint && identity.notebook == paired.notebook
+      kept = paired.hosts.find { |host| host.host_fingerprint == identity.fingerprint } || return AddressMove::Other
+      return AddressMove::Other unless same_new_key?(store, paired, kept, identity)
+      # Read again: a later new key home's root signed for is kept by now.
+      paired = pairing(store, paired.key) || paired
       keep!(store, paired.with_hosts(paired.hosts.map do |host|
         next host unless host.host_fingerprint == identity.fingerprint
         PairedHost.new(host.host_fingerprint, new_url, host.new_fingerprint, host.root, host.made_at)
@@ -519,18 +551,19 @@ module Burl
     # with (`Serve::Client::Pairing`). A computer with none kept learns one
     # only on a statement by home's root; one with a key kept moves only on
     # a statement by that root made no earlier, and otherwise stops as a
-    # changed key.
+    # changed key. `kept_address`, when given, is the address the record keeps
+    # the computer under, for one asked at another.
     class RecordPins < Serve::Client::Pairing
-      def initialize(@store : String, @key : Key)
+      def initialize(@store : String, @key : Key, @kept_address : String? = nil)
       end
 
       def met?(base_url : String) : Bool
-        !!PhoneEngine.pairing(@store, @key).try(&.host_at(base_url)).try(&.new_fingerprint)
+        !!PhoneEngine.pairing(@store, @key).try(&.host_at(@kept_address || base_url)).try(&.new_fingerprint)
       end
 
       def meet!(base_url : String, identity : Serve::Client::Identity) : Serve::KnownHostKeys::Meeting
         paired = PhoneEngine.pairing(@store, @key) || return Serve::KnownHostKeys::Meeting::NoNewKey
-        host = paired.host_at(base_url) || return Serve::KnownHostKeys::Meeting::NoNewKey
+        host = paired.host_at(@kept_address || base_url) || return Serve::KnownHostKeys::Meeting::NoNewKey
         return Serve::KnownHostKeys::Meeting::NoNewKey unless host.host_fingerprint == identity.fingerprint
         public_key = identity.public_key || return Serve::KnownHostKeys::Meeting::NoNewKey
         offered = Serve::HostKeyPair.fingerprint_of(public_key)

@@ -229,6 +229,10 @@ module BurlJni
   # is adding (LINK-A, F2): bound to the new notebook once its pull works.
   class_property kept : Burl::PhoneEngine::Paired? = nil
 
+  # The store `kept` was read from by Engine.offerKept, for the pull that
+  # follows it (Engine.pullKept).
+  class_property kept_store : String? = nil
+
   # The home Engine.connect or Engine.pairAsk met, kept until Engine.pairSend
   # has the word a person typed.
   class_property checking : Burl::PhoneEngine::PairChecking? = nil
@@ -845,10 +849,12 @@ fun jni_offer_kept = "Java_co_burl_droid_Engine_offerKept"(env : LibJNI::JNIEnv,
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     url = BurlJni.from_jstring(env, base_url)
     signer = BurlJni.signer(env, key, raw, name)
-    kept = Burl::PhoneEngine.kept_at(url, BurlJni.from_jstring(env, store), signer) ||
+    keep = BurlJni.from_jstring(env, store)
+    kept = Burl::PhoneEngine.kept_at(url, keep, signer) ||
            raise Burl::PhoneEngine::Refused.new("this phone keeps no pairing for the notebook home serves now")
     BurlJni.kept = kept
-    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::Serve::Client::Signed.new(signer, kept.host_fingerprint, kept.home_name)),
+    BurlJni.kept_store = keep
+    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::PhoneEngine.kept_credential(keep, kept, signer, url)),
       kept.home_fingerprint)
   end
 end
@@ -862,8 +868,10 @@ fun jni_pull_kept = "Java_co_burl_droid_Engine_pullKept"(env : LibJNI::JNIEnv, t
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     kept = BurlJni.kept || raise Burl::PhoneEngine::Refused.new("no kept pairing was found for this add")
-    signed = Burl::Serve::Client::Signed.new(BurlJni.signer(env, key, raw, name), kept.host_fingerprint, kept.home_name)
-    Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), signed, BurlJni.from_jstring(env, note),
+    keep = BurlJni.kept_store || raise Burl::PhoneEngine::Refused.new("no kept pairing was found for this add")
+    url = BurlJni.from_jstring(env, base_url)
+    signed = Burl::PhoneEngine.kept_credential(keep, kept, BurlJni.signer(env, key, raw, name), url)
+    Burl::PhoneEngine.pull_first(url, signed, BurlJni.from_jstring(env, note),
       BurlJni.from_jstring(env, path), BurlJni.progress(env, listener)).copy_id
   end
 end
