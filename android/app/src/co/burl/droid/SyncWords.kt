@@ -128,8 +128,17 @@ object SyncWords {
     // still waits on the phone (`pending` -1 when that could not be read).
     fun bannerTitle(home: String): String = "No answer from $home"
 
-    fun bannerLine(address: String, seconds: Long, pending: Int): String =
-        "$address, $seconds s. Nothing was sent.${waits(pending)}"
+    // Whether a failed sync took anything home first (SyncOutcome.sent): the
+    // answers go up before the pull. Null when nothing went.
+    fun reached(home: String, sent: Int?): String? = when {
+        sent == null -> null
+        sent == 0 -> "Your remarks reached $home; $STAYS"
+        else -> "Your answers reached $home; $STAYS"
+    }
+    private const val STAYS = "this copy stays as it was."
+
+    fun bannerLine(address: String, seconds: Long, pending: Int, reached: String? = null): String =
+        "$address, $seconds s. ${reached ?: "Nothing was sent."}${waits(pending)}"
 
     // " 2 answers wait on this phone.", or nothing when none wait.
     private fun waits(pending: Int): String = when {
@@ -163,13 +172,13 @@ object SyncWords {
     data class Banner(val title: String, val line: String, val act: Act, val why: Why)
 
     fun refusalBanner(kind: String?, problem: String?, home: String, address: String, seconds: Long, pending: Int,
-                      v1: Boolean = false, label: String? = null): Banner =
+                      v1: Boolean = false, label: String? = null, sent: Int? = null): Banner =
         when {
-            unreachable(problem) -> Banner(bannerTitle(home), bannerLine(address, seconds, pending), Act.TRY_AGAIN, Why.UNREACHABLE)
+            unreachable(problem) -> Banner(bannerTitle(home), bannerLine(address, seconds, pending, reached(home, sent)), Act.TRY_AGAIN, Why.UNREACHABLE)
             problem?.startsWith(SEND_CANCELLED) == true -> Banner("Sync canceled",
                 "$home merged nothing.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
             problem?.startsWith(PULL_CANCELLED) == true -> Banner("Sync canceled",
-                "Your answers reached $home; this copy stays as it was.", Act.TRY_AGAIN, Why.NONE)
+                reached(home, sent) ?: "This copy stays as it was.", Act.TRY_AGAIN, Why.NONE)
             // Phone outcomes review item 5 (plan 1507, Paul 2026-11-28): the
             // open notebook's own sync cut off is not a refusal, so it does not
             // reach the fallback below; item 3's line, Sync history's title.
@@ -201,7 +210,7 @@ object SyncWords {
                 "It answered, but this notebook is not attached there now. Your copy stays.", Act.ADD_FRESH_COPY, Why.REMOVE)
             // A refusal b3 did not draw: home's own words, and Try again.
             else -> Banner("$home did not take this sync",
-                "${(problem ?: "$home rejected it").trimEnd('.')}. Nothing was sent.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
+                "${(problem ?: "$home rejected it").trimEnd('.')}. ${reached(home, sent) ?: "Nothing was sent."}${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
         }
 
     // c6 (REVIEW 1685): what the connect screen says when the add or a code

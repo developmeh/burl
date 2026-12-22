@@ -268,6 +268,16 @@ module Burl
       @pages_dir || raise Refused.new("nothing is published yet")
     end
 
+    # How many answers the last `#sync` took home: 0 when only remarks went,
+    # nil when nothing did. The answers go up before the pull, so a sync can
+    # fail with them already home.
+    getter sent_answers : Int32? = nil
+
+    # Before a sync that may stop ahead of `#sync` itself, as a signed one can.
+    def forget_sent! : Nil
+      @sent_answers = nil
+    end
+
     # What one sync did: what home said of the answers sent (nil when the
     # copy was the first pull and there was nothing to send), and the fork
     # brought back, or nil when home said the copy is still current
@@ -569,6 +579,7 @@ module Burl
     def sync(base_url : String, code : Serve::Client::Credential, stable_id : String,
              progress : Proc(Int64, Int64, Bool)? = nil,
              sending : Proc(Int64, Int64, Bool)? = nil, *, home : Identity::Root? = nil) : Synced
+      forget_sent!
       held = held_copy_id || raise Refused.new("this copy did not come from home, so it cannot sync")
       if home && Identity::Link.revoked?(@db.db, home.fingerprint)
         raise Serve::Client::KeyEnded.new(Serve::Client.key_ended(home.name))
@@ -587,6 +598,7 @@ module Burl
       # none they ride the pull instead, carried by `.replace!`.
       send = answers > 0 || (remarks > 0 && asked.receive != false) # rule:remarksend
       sent = send ? send_answers(base_url, code, path, asked, sending, identity) : nil
+      @sent_answers = answers if sent # rule:sentanswers
       # F5-B (Paul on 1652: "why can't the home and phone just exchange
       # their hash tables"): with nothing sent, ask whether this copy is
       # still what a fresh fork would be. If it is, keep it: no fork built

@@ -199,9 +199,13 @@ module BurlJni
   # 1628: unlinked, receive-off, no-common-root). Only the signed sync asks:
   # every other caller reads "error:", so it keeps getting that. On the
   # wrong thread it answers a literal, which allocates nothing.
-  def self.answer(env : LibJNI::JNIEnv, kinds : Bool = false, & : -> String) : Void*
+  #
+  # With `sync`, a failure after the answers went up ends in `\tsent=<how
+  # many>` (`PhoneEngine#sent_answers`), so no screen says nothing was sent.
+  def self.answer(env : LibJNI::JNIEnv, kinds : Bool = false, sync : Bool = false, & : -> String) : Void*
     return to_jstring(env, "error:called off the engine thread; nothing was done") unless owner?
     result = begin
+      engine.forget_sent! if sync
       "ok:#{yield}"
     rescue ex : Burl::Serve::Client::Stopped
       "stopped:#{ex.detail || ex.message}"
@@ -210,7 +214,15 @@ module BurlJni
     rescue ex
       "error:#{ex.message || ex.class.name}"
     end
+    result += sent_suffix if sync && !result.starts_with?("ok:")
     to_jstring(env, result)
+  end
+
+  # Empty when no copy is open, which is a sync that never began.
+  private def self.sent_suffix : String
+    (sent = engine.sent_answers) ? "\tsent=#{sent}" : ""
+  rescue
+    ""
   end
 
   # A pair request on its way (k4), kept between Engine.pairAsk and the
@@ -333,7 +345,7 @@ end
 # to do), the conflicts home reported, what home did with the old fork,
 # and the new copy id (`SyncOutcome.parse` reads them).
 fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, listener : Void*) : Void*
-  BurlJni.answer(env) do
+  BurlJni.answer(env, sync: true) do
     synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
       BurlJni.from_jstring(env, note), BurlJni.progress(env, listener), BurlJni.progress(env, listener, "onSend"))
     [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
@@ -791,7 +803,7 @@ end
 # then. Answers as Engine.sync does, or "stopped:" when home has stopped
 # this phone (k8).
 fun jni_sync_signed = "Java_co_burl_droid_Engine_syncSigned"(env : LibJNI::JNIEnv, this : Void*, store : Void*, dir : Void*, note : Void*, listener : Void*, key : Void*, raw : Void*, name : Void*) : Void*
-  BurlJni.answer(env, kinds: true) do
+  BurlJni.answer(env, kinds: true, sync: true) do
     at, kept = BurlJni.from_jstring(env, dir), BurlJni.from_jstring(env, store)
     paired = Burl::PhoneEngine.paired(at, kept) || raise Burl::PhoneEngine::Refused.new("this phone is not paired with home yet")
     credential = Burl::PhoneEngine.credential(at, kept, BurlJni.signer(env, key, raw, name), paired.address)

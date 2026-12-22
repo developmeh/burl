@@ -108,7 +108,8 @@ object SyncLog {
             line = parts.joinToString(" · ")
         } else if (stopped) {
             title = "Stopped by Android"
-            line = if (o.pending == 0) "nothing was merged" else "nothing was merged · ${SyncWords.answers(o.pending)} wait on this phone"
+            line = SyncWords.reached(home, o.sent)?.trimEnd('.')
+                ?: if (o.pending == 0) "nothing was merged" else "nothing was merged · ${SyncWords.answers(o.pending)} wait on this phone"
         } else if (banner != null) {
             title = banner.title; line = banner.line
         } else {

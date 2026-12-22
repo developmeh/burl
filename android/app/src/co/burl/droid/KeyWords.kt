@@ -136,9 +136,10 @@ object KeyWords {
 
     // `address` is the one the phone syncs with: a router's has /n/ in it, and its Stop is on the notebook's
     // Pairings page in the router window, not in a Serve panel.
-    fun stoppedLine(home: String, pending: Int, address: String = ""): String {
+    // `sent` is SyncWords.reached's sentence when the answers went up first.
+    fun stoppedLine(home: String, pending: Int, address: String = "", sent: String? = null): String {
         val where = if (viaRouter(address)) "router window" else "Serve panel"
-        val said = "This phone’s key was stopped in $home’s $where. Nothing was sent."
+        val said = "This phone’s key was stopped in $home’s $where. ${sent ?: "Nothing was sent."}"
         return when {
             pending == 1 -> "$said\n\n1 answer waits on this phone. It goes home with the first sync $home accepts."
             pending > 1 -> "$said\n\n$pending answers wait on this phone. They go home with the first sync $home accepts."

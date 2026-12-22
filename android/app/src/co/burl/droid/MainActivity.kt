@@ -1040,7 +1040,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // Send first, then pull (DROID-QUEUE): the engine confirms the answers
     // only once home has merged them, and pulls only after that. A sync
-    // that fails sent nothing and pulled nothing, and its answers wait.
+    // that fails pulled nothing, and its answers wait unless they went first.
     //
     // REVIEW 1588 §6 B: the page stays showing and readable while it runs,
     // with a strip under the bar saying the step, how far the pull is, and
@@ -1235,7 +1235,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             prefs.edit().putBoolean("stopped", true).apply()
             syncing = false
             chipState = CopyAge.State.NOT_SENT
-            runOnUiThread { showNotebook(); showStopped(name, pending) }
+            runOnUiThread { showNotebook(); showStopped(name, pending, SyncOutcome.sentIn(answer)) }
             return
         }
         if (answer.startsWith("ok:")) prefs.edit().putBoolean("stopped", false).apply()
@@ -1291,7 +1291,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 showOutcome(OutcomeSummary.synced(id, n.label, o.sentAnswers, o.conflicts, changes.size),
                     views.snackbar(MidSync.syncedElsewhere(n.label), line, null), 8_000)
             } else if (canceled) {
-                val line = SyncWords.refusalBanner(o.refusal, o.problem, n.home, ctx.addr, outcome.seconds, o.pending).line
+                val line = SyncWords.refusalBanner(o.refusal, o.problem, n.home, ctx.addr, outcome.seconds, o.pending, sent = o.sent).line
                 showOutcome(OutcomeSummary.unfinished(id, n.label, o.problem, n.home, MidSync.canceledSync(n.label), line),
                     views.snackbar(MidSync.canceledSync(n.label), line, null), 8_000)
             } else {
@@ -1421,7 +1421,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
         if (!o.ok) {
             val banner = if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem))
-                SyncWords.refusalBanner(o.refusal, o.problem, homeName, addr, seconds, o.pending, v1 = pairedV1) else null
+                SyncWords.refusalBanner(o.refusal, o.problem, homeName, addr, seconds, o.pending, v1 = pairedV1, sent = o.sent) else null
             record(outcome, SyncLog.entryFor(at, o, null, homeName, addr, seconds, SyncRunner.visible, banner, SyncRunner.stoppedBySystem))
             // Phone outcomes review item 2: the card says a stopped sync was stopped.
             val mark = Notebooks.mark(false, SyncWords.cancelled(o.problem), SyncRunner.stoppedBySystem)
@@ -1462,7 +1462,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                         -1 -> " Your answers wait on this phone."
                         else -> " ${o.pending} answers wait on this phone."
                     }
-                    connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
+                    val reached = SyncWords.reached(homeName, o.sent)
+                    connect(Purpose.Sync(note), if (reached == null) "Nothing was sent: ${(o.problem ?: "").trimEnd('.')}.$waiting" else "${(o.problem ?: "").trimEnd('.')}. $reached$waiting")
                 }
             }
             return
@@ -1494,7 +1495,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // (6-sync.png C) or refused (b3-refused-after), as SyncWords says.
     private fun showRefusal(o: SyncOutcome, note: String, addr: String, seconds: Long) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
-        val b = SyncWords.refusalBanner(o.refusal, o.problem, home, addr, seconds, o.pending, v1 = pairedV1, label = nb?.let { book(it).label })
+        val b = SyncWords.refusalBanner(o.refusal, o.problem, home, addr, seconds, o.pending, v1 = pairedV1, label = nb?.let { book(it).label }, sent = o.sent)
         val onAction: (() -> Unit)? = when (b.act) {
             SyncWords.Act.TRY_AGAIN -> { { clearFoot(); startSync() } }
             SyncWords.Act.PAIR_AGAIN -> { { clearFoot(); pairScreen(PairFrom.Sync(note), null) } }
@@ -2480,9 +2481,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // k8: the banner at the foot, as the unreachable one is drawn.
-    private fun showStopped(name: String, pending: Int) {
+    private fun showStopped(name: String, pending: Int, sent: Int? = null) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
-        showFoot(views.banner(KeyWords.stoppedTitle(home), KeyWords.stoppedLine(home, pending, address()),
+        showFoot(views.banner(KeyWords.stoppedTitle(home), KeyWords.stoppedLine(home, pending, address(), SyncWords.reached(home, sent)),
             onAction = { clearFoot(); startSync() },
             onWhy = { openSheet(keyScreens.stoppedHelp(home, name, address())) },
             onClose = { clearFoot() },

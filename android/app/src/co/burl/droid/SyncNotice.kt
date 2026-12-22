@@ -26,7 +26,7 @@ object SyncNotice {
             if (o.conflicts > 0) parts += if (o.conflicts == 1) "1 conflict waits at home" else "${o.conflicts} conflicts wait at home"
             return Card("Synced $note", if (parts.isEmpty()) "Up to date" else parts.joinToString(" · "), null)
         }
-        if (SyncWords.cancelled(o.problem)) return Card("Sync canceled", "$note: nothing was merged; your answers are still waiting.", null)
+        if (SyncWords.cancelled(o.problem)) return Card("Sync canceled", "$note: ${SyncWords.reached(home, o.sent) ?: "nothing was merged; your answers are still waiting."}", null)
         val waits = when (o.pending) {
             0 -> ""
             1 -> " 1 answer waits on this phone."
