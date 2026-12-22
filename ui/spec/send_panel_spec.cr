@@ -148,6 +148,40 @@ private def usp_fork_app(home : Burl::Database, plan : Burl::Note, &)
   end
 end
 
+# A plain copy of `home`, open in an App.
+private def usp_copy_app(home : Burl::Database, &)
+  with_test_dir do |dir|
+    path = File.join(dir, "copy.burl")
+    home.publish_snapshot_to(path)
+    copy = Burl::Database.open(path)
+    begin
+      app = Burl::UI::App.new(Burl::Notes.new(copy.db), copy)
+      app.action_failure_io = IO::Memory.new
+      yield app, copy
+    ensure
+      copy.close
+    end
+  end
+end
+
+# Types over Plan's one line, which keeps its id.
+private def usp_type_over!(db : Burl::Database, text : String) : Nil
+  id = usp_title(db, "Plan").not_nil!.id
+  line = db.db.query_one("SELECT stable_id FROM blocks WHERE note_id = ?", id, as: String)
+  Burl::Notes.new(db.db).set_body_lines(id, [{line.as(String?), text}])
+  db.save
+end
+
+# Pull's merge of the whole file, with no window.
+private def usp_pull_from!(home : Burl::Database, into : Burl::Database) : Nil
+  with_test_dir do |dir|
+    path = File.join(dir, "pulled.burl")
+    home.publish_snapshot_to(path)
+    into.import_from!(path)
+    into.save
+  end
+end
+
 describe "the Serve panel's Send (plan 412 F3-P2)" do
   # Plan 247, Diff sync review item 7 (Paul: (a)). Predicted: a host that
   # takes a send by diff says so on /roots, and the panel sends it the
@@ -197,6 +231,33 @@ describe "the Serve panel's Send (plan 412 F3-P2)" do
         app.usp_send_note.not_nil!.should contain("0 conflict(s) queued there for its owner")
         arrived = usp_title(home, "Made in the fork") || raise "nothing arrived at home"
         arrived.parent_id.should eq(plan.id)
+      end
+    end
+  end
+
+  # Plan 411: after a pull, home would merge from the tree that was
+  # pulled, and this notebook's line would replace its own unasked
+  # (`send_waits_spec.cr`). Pulled before the check, and after it.
+  it "sends nothing while changes from that computer wait in Proposals" do
+    {true, false}.each do |pulled_first|
+      usp_home do |home, host, gate, plan|
+        usp_copy_app(home) do |app, copy|
+          usp_type_over!(home, "as home wrote it")
+          usp_type_over!(copy, "as this one wrote it")
+          usp_pull_from!(home, copy) if pulled_first
+          app.usp_fields!(host.base_url, gate.code)
+          app.send_check!
+          unless pulled_first
+            app.usp_send_stage.should eq("related")
+            usp_pull_from!(home, copy)
+            app.send_now!
+          end
+          copy.pending_conflicts.size.should eq(1)
+          app.usp_send_stage.should eq("ask")
+          app.usp_send_error.should eq("1 change from that computer waits for you in Proposals. " \
+                                       "Answer it, then send again. Nothing was sent.")
+          Burl::Notes.new(home.db).find(plan.id).not_nil!.body.should eq("as home wrote it")
+        end
       end
     end
   end
