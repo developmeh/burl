@@ -22,8 +22,8 @@ module Burl
     #   sort key and none of its children, and flattens the forked note's
     #   ancestors' guidance onto it, so their hashes differ while what
     #   they hold does not;
-    # - the flattened guidance, by its text (a fork gives its lines new
-    #   ids);
+    # - the guidance it is given, by its text (a fork gives its lines new
+    #   ids), and the switch when home turned guidance off;
     # - the identity and attribution rows a fork copies, row by row.
     #
     # A mismatch only costs a pull, as today, so every doubt reads as
@@ -50,8 +50,11 @@ module Burl
       # would refuse): nil reads as changed.
       def self.of_home(home : Database, note_id : Int64, choices : Choices = Choices.new) : String?
         selection = Fork.choose(home, note_id, choices)
-        guidance = choices.guidance ? flattened(home, note_id) : ""
-        return nil unless guidance
+        given = begin
+          Fork.given_guidance(home, note_id, choices)
+        rescue Fork::Error
+          return nil
+        end
         db = home.db
         below = selection.top.reject { |n| n.id == note_id }
         lines = [] of String
@@ -68,7 +71,7 @@ module Burl
           section(d, "linked") do
             selection.linked.sort_by(&.stable_id).each { |n| content(d, db, n.id, own_guidance: choices.guidance) }
           end
-          section(d, "guidance") { d.put(guidance) }
+          section(d, "guidance") { put_guidance(d, given.text || "", given.enabled) }
           notes = (selection.top + selection.linked).map(&.stable_id)
           section(d, "identity") { identity(d, db, lines, notes) }
         end
@@ -100,7 +103,7 @@ module Burl
           section(d, "linked") do
             linked.sort_by { |(_, sid)| sid }.each { |(id, _)| content(d, db, id, own_guidance: true) }
           end
-          section(d, "guidance") { d.put(guidance.join('\n')) }
+          section(d, "guidance") { put_guidance(d, guidance.join('\n'), Guidance.new(db).guidance_enabled?) }
           section(d, "identity") { identity(d, db, lines, notes) }
         end
       end
@@ -191,10 +194,11 @@ module Burl
         Identity::Rows.texts(db, table, where, args).each { |row| d.put(row) }
       end
 
-      private def self.flattened(home : Database, note_id : Int64) : String?
-        cascade = Guidance.new(home.db).cascade(note_id)
-        return nil if cascade.blocked
-        cascade.text || ""
+      # The top note's guidance, and the file's switch only when it is off:
+      # a digest made before copies carried the switch still matches.
+      private def self.put_guidance(d : Feed, text : String, enabled : Bool) : Nil
+        d.put(text)
+        d.put("off") unless enabled # rule:freshswitch
       end
     end
   end

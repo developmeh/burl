@@ -36,7 +36,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_] [--css=_FILE_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
-*burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--stamp=true|false]++
+*burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--last-accepted=true|false] [--stamp=true|false]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false] [--print-code[=true|false]]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_] [--print-code[=true|false]]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
@@ -361,7 +361,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	each -- name, size and content hash -- and compacts what that
 	frees (ADR-0037). Use *absent* and *rehydrate* on the result.
 
-*fork* _PATH_ _NOTE_ _DESTINATION_ [*--children=*(*true*|*false*)] [*--depth=*_N_|*--depth=all*] [*--links-out=*(*true*|*false*)] [*--backlinks=*(*true*|*false*)] [*--guidance=*(*true*|*false*)] [*--stamp=*(*true*|*false*)]
+*fork* _PATH_ _NOTE_ _DESTINATION_ [*--children=*(*true*|*false*)] [*--depth=*_N_|*--depth=all*] [*--links-out=*(*true*|*false*)] [*--backlinks=*(*true*|*false*)] [*--guidance=*(*true*|*false*)] [*--last-accepted=*(*true*|*false*)] [*--stamp=*(*true*|*false*)]
 	Write a new *.burl* to _DESTINATION_, which must not already
 	exist, holding _NOTE_ and only the notes chosen with it. It is the
 	same as *Fork...* on a note's right-click menu, and each flag is one
@@ -378,6 +378,14 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	every level that governs _NOTE_ in _PATH_, and cannot be edited in
 	the fork. _PATH_'s notes are not changed; _PATH_ records the fork,
 	so the file can be imported back with *merge*.
+
+	While a change to the guidance waits to be accepted in _PATH_, the
+	fork is not made. *--last-accepted=true* makes it, with the text that
+	was last accepted, or with one line that says the guidance is missing
+	when there is none. Serve makes a phone's copy this way, so a change
+	that waits does not stop a sync. The printed line's *guidance* says
+	which it was: *current*, *last accepted*, *withheld*, or *off* when
+	guidance is turned off for _PATH_.
 
 	*--stamp=false* builds the file and records nothing in _PATH_, which is
 	opened read-only; the fork is not importable until the host that

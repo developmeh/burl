@@ -75,12 +75,16 @@ module Burl
     # (REVIEW 924, items 1 and 3). `depth` is how many levels of children
     # come, when `children` does; the dialog always takes every level,
     # and the CLI's `--depth` sets it.
+    #
+    # `last_accepted` is no box: a copy for a phone takes the guidance last
+    # in force where the dialog refuses (`.given_guidance`).
     record Choices,
       children : Bool = true,
       links_out : Bool = true,
       backlinks : Bool = false,
       guidance : Bool = true,
-      depth : Int32 = Int32::MAX
+      depth : Int32 = Int32::MAX,
+      last_accepted : Bool = false
 
     # What a fork will hold, before anything is written. `top` is the
     # forked note and, if chosen, its descendants, parents before
@@ -99,7 +103,7 @@ module Burl
     end
 
     record Result, path : String, copy_id : String, root : String,
-      note_count : Int32, bytes : Int64
+      note_count : Int32, bytes : Int64, guidance : String = "current"
 
     def self.choose(home : Database, note_id : Int64, choices : Choices = Choices.new) : Selection
       notes = Notes.new(home.db)
@@ -192,12 +196,12 @@ module Burl
         raise Error.new("a fork cannot be written over the notebook it is forked from")
       end
       selection = choose(home, note_id, choices)
-      from_home = choices.guidance ? flattened_guidance(home, note_id) : nil
+      given = given_guidance(home, note_id, choices)
       copy_id = UUID.random.hexstring
       temp = "#{destination}.forking-#{copy_id}"
 
       begin
-        root, objects = build(home, selection, temp, copy_id, choices, from_home)
+        root, objects = build(home, selection, temp, copy_id, choices, given)
         stamp_home!(home, copy_id, root, objects, reason, holder)
         begin
           place(temp, destination)
@@ -205,7 +209,7 @@ module Burl
           unstamp_home(home, copy_id)
           raise ex
         end
-        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64)
+        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64, given.words)
       ensure
         {temp, "#{temp}-wal", "#{temp}-shm"}.each { |path| File.delete?(path) }
       end
@@ -227,14 +231,14 @@ module Burl
         raise Error.new("a fork cannot be written over the notebook it is forked from")
       end
       selection = choose(home, note_id, choices)
-      from_home = choices.guidance ? flattened_guidance(home, note_id) : nil
+      given = given_guidance(home, note_id, choices)
       copy_id = UUID.random.hexstring
       temp = "#{destination}.forking-#{copy_id}"
 
       begin
-        root, _ = build(home, selection, temp, copy_id, choices, from_home, collect: false)
+        root, _ = build(home, selection, temp, copy_id, choices, given, collect: false)
         place(temp, destination)
-        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64)
+        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64, given.words)
       ensure
         {temp, "#{temp}-wal", "#{temp}-shm"}.each { |path| File.delete?(path) }
       end
@@ -309,7 +313,7 @@ module Burl
     # Builds the fork file at `temp`, stamps it as a copy, and returns
     # its tree and every object in its store, for home to adopt.
     private def self.build(home : Database, selection : Selection, temp : String,
-                           copy_id : String, choices : Choices, from_home : String?,
+                           copy_id : String, choices : Choices, given : Guidance::Settled,
                            collect : Bool = true) : {String, Array(Merkle::Stored)}
       fork = Database.create(temp)
       begin
@@ -322,7 +326,7 @@ module Burl
             ids[note.id] = copy_note(home, conn, note, parent, note.sort_key, own)
           end
         end
-        write_from_home(fork, ids[selection.note.id], selection.note.stable_id, from_home) if from_home
+        write_from_home(fork, ids[selection.note.id], selection.note.stable_id, given)
         # Every fork says which note it was forked from, so the drain home
         # can name it and place it (`Import`, plan 412 F2).
         WriteTransaction.open(fork.db) do |conn|
@@ -497,38 +501,6 @@ module Burl
       fork.merkle.gc!
     end
 
-    # Everything that governs the forked note at home, outermost first,
-    # or nil when nothing does. A blocked cascade is refused rather than
-    # carried in part (Paul, F1 review item 2, "Refuse, with a line"):
-    # the levels missing from it are where prohibitions live, so a part
-    # is different guidance, not less of it (`Guidance::Cascade`).
-    private def self.flattened_guidance(home : Database, note_id : Int64) : String?
-      cascade = Guidance.new(home.db).cascade(note_id)
-      if blocked = cascade.blocked
-        raise Error.new("home's guidance for this note cannot be carried: #{blocked.reason}. " \
-                        "Untick the guidance box, or settle it at home first")
-      end
-      cascade.text
-    end
-
-    # The forked note's guidance in the fork is home's cascade as one
-    # text, under fresh line ids, and the `guidance_from_home` pin names
-    # the note so `ReadOnly.check!` refuses edits to it. Only this note
-    # (Paul, F1 review item 1, "Top note only"): carried notes keep their
-    # own guidance, editable in the fork.
-    private def self.write_from_home(fork : Database, note_id : Int64, stable_id : String,
-                                     text : String) : Nil
-      WriteTransaction.open(fork.db) do |conn|
-        previous = nil.as(String?)
-        text.split('\n').each do |line|
-          ordinal = SortKey.key_between(previous, nil, DeviceId.current)
-          previous = ordinal
-          Guidance.insert_plain!(conn, note_id, ordinal, line, UUID.random.hexstring)
-        end
-        FileSettings.new(fork.db, Merkle.new(conn)).set!("guidance_from_home", stable_id, on: conn)
-      end
-    end
-
     # Home's record of the fork: the same `published_copies` row and
     # `fork:<copy_id>` pin Save As writes, naming the fork's tree rather
     # than home's, plus that tree's objects so the pin has something to
@@ -660,3 +632,4 @@ end
 
 require "./fork_held"
 require "./fork_carry"
+require "./fork_guidance"

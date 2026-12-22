@@ -211,7 +211,8 @@ module Burl
              burl-backend fork PATH NOTE DESTINATION
                                      [--children=true|false] [--depth=N|--depth=all]
                                      [--links-out=true|false] [--backlinks=true|false]
-                                     [--guidance=true|false] [--stamp=true|false]
+                                     [--guidance=true|false] [--last-accepted=true|false]
+                                     [--stamp=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend router [--bind=ADDRESS] [--port=N]
              burl-backend code
@@ -2422,7 +2423,7 @@ module Burl
     # `.with_database`, not `.with_source`: a fork writes home's record
     # of it into PATH, so PATH has to be opened for writing.
     private def self.fork(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, opts = options(argv, %w[children depth links-out backlinks guidance stamp])
+      positional, opts = options(argv, %w[children depth links-out backlinks guidance last-accepted stamp])
       return usage(stderr) unless positional.size == 3
       path, note_arg, destination = positional
       # `!= false` is "ticked unless the flag says false": absent and
@@ -2436,7 +2437,8 @@ module Burl
         links_out: boolean(opts, "links-out") != false,
         backlinks: boolean(opts, "backlinks") == true,
         guidance: boolean(opts, "guidance") != false,
-        depth: opts.has_key?("depth") ? depth_of(opts) : Int32::MAX)
+        depth: opts.has_key?("depth") ? depth_of(opts) : Int32::MAX,
+        last_accepted: boolean(opts, "last-accepted") == true)
 
       report = ->(note : Note, result : Fork::Result) do
         stdout.puts(JSON.build do |json|
@@ -2448,6 +2450,7 @@ module Burl
             json.field "bytes", result.bytes
             json.field "copy_id", result.copy_id
             json.field "root", result.root
+            json.field "guidance", result.guidance
           end
         end)
       end

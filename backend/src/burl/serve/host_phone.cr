@@ -43,7 +43,7 @@ module Burl
       FRESH_ROUTE = "/fresh"
 
       # Why a fork is not current: "changed", or "unknown" when home could
-      # not say (guidance it cannot carry).
+      # not say.
       FRESH_HEADER = "X-Burl-Fork"
 
       # The phone's two GET routes, dispatched from `host.cr` on one line and
@@ -162,7 +162,7 @@ module Burl
           forget_undelivered(result.copy_id, file.size - 1, file.size)
           raise ex
         end
-        log("200 #{route} #{stable_id} -> #{result.copy_id}" +
+        log("200 #{route} #{stable_id} -> #{result.copy_id}, guidance #{result.guidance}" +
             (retired ? ", retire #{retired[0]}: #{retired[1].message}" : ""))
       ensure
         file.close
@@ -187,12 +187,12 @@ module Burl
       # second, so a missing `burl-backend` costs the freeze, not the sync.
       private def fork_file(note_id : Int64, stable_id : String, path : String, holder : String) : Fork::Result
         exe = @fork_exe
-        return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON, holder: holder) if exe.nil? || @database.in_memory?
+        return Fork.write!(@database, note_id, path, Fork::SERVED_CHOICES, reason: Fork::SERVED_REASON, holder: holder) if exe.nil? || @database.in_memory?
         built = begin
           Fork::Child.build(exe, @database.path, stable_id, path)
         rescue ex : Fork::Child::Unavailable
           log("fork child unavailable, building here: #{ex.message}")
-          return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON, holder: holder)
+          return Fork.write!(@database, note_id, path, Fork::SERVED_CHOICES, reason: Fork::SERVED_REASON, holder: holder)
         end
         begin
           Fork.adopt!(@database, built.copy_id, path, reason: Fork::SERVED_REASON, holder: holder)
@@ -213,7 +213,7 @@ module Burl
         return refuse(context, 400, "GET #{FRESH_ROUTE}?note=<stable id>&have=<digest>") unless stable_id && have
         note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
         return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
-        now = Fork::Fresh.of_home(@database, note_id)
+        now = Fork::Fresh.of_home(@database, note_id, Fork::SERVED_CHOICES)
         if now && now == have # rule:freshequal
           context.response.status_code = 204
           log("204 #{FRESH_ROUTE} #{stable_id}: current")

@@ -31,28 +31,27 @@ module Burl
       end
 
       # Answers what the child printed, as `Fork.write!` answers. A fork
-      # the child refused (a guidance this machine has not accepted, say)
-      # raises `Fork::Error` with the child's own sentence.
+      # the child refused raises `Fork::Error` with the child's own sentence.
       def self.build(exe : String, home_path : String, stable_id : String, destination : String) : Result
         output = IO::Memory.new
         error = IO::Memory.new
         status = begin
-          Process.run(exe, ["fork", home_path, stable_id, destination, "--stamp=false"], output: output, error: error)
+          Process.run(exe, ["fork", home_path, stable_id, destination, "--stamp=false", "--last-accepted=true"], output: output, error: error)
         rescue ex : File::Error | IO::Error
           raise Unavailable.new("#{exe} could not be started: #{ex.message}")
         end
         unless status.success?
-          # A `burl-backend` older than this burl-ui does not know the flag.
+          # A `burl-backend` older than this burl-ui does not know a flag.
           # That is a version skew to build around, not a refusal of the fork.
           if error.to_s.includes?("unknown option")
-            raise Unavailable.new("#{exe} does not take --stamp: #{sentence(error.to_s)}")
+            raise Unavailable.new("#{exe} does not take these options: #{sentence(error.to_s)}")
           end
           raise Error.new(sentence(error.to_s) || "the fork could not be written")
         end
         begin
           json = JSON.parse(output.to_s.lines.last? || "")
           Result.new(json["fork"].as_s, json["copy_id"].as_s, json["root"].as_s,
-            json["notes"].as_i, json["bytes"].as_i64)
+            json["notes"].as_i, json["bytes"].as_i64, json["guidance"]?.try(&.as_s) || "not said")
         rescue ex : JSON::ParseException | KeyError | TypeCastError
           raise Unavailable.new("#{exe} fork answered something else: #{output.to_s[0, 200].inspect}")
         end

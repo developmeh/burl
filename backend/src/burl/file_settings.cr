@@ -122,7 +122,8 @@ module Burl
     # the fork (`Import.fork_shape`); they are its input, not its data.
     # `home_ids` would give home a map of its own ids to itself, stale the
     # moment either side renumbers (burl-coordinator, 2026-11-19).
-    # A spec holds every key `Fork.write!` sets to this list.
+    # A spec holds every key `Fork.write!` sets to this list, but for
+    # `guidance_enable`, which is home's own pin and not one about the fork.
     COPY_LOCAL_KEYS = %w[fork_of guidance_from_home home_ids decor_base]
 
     # The decoration a fork was written with (plan 1857 FORKDECOR,
