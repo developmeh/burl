@@ -617,6 +617,50 @@ describe Burl::Serve::Rehydrate do
       end
     end
 
+    it "prints a file's name with a control character as its escape" do
+      with_config do
+        with_rehydration do |world|
+          light = Burl::Database.open(world[:light])
+          light.db.exec "UPDATE files SET name_hint = ? WHERE name_hint = ?", "clip\e[2J.bin", "clip.bin"
+          light.save
+          light.close
+          io = IO::Memory.new
+          Burl::CLI.run(["rehydrate", world[:light], world[:host].base_url, "--code=#{world[:gate].code}"],
+            io, IO::Memory.new).should eq(Burl::CLI::OK)
+          io.to_s.should contain("filled  clip\\e[2J.bin (")
+          io.to_s.should_not contain('\e')
+        end
+      end
+    end
+
+    it "prints the name the same way when the host does not have the file" do
+      with_config do
+        with_rehydration do |world|
+          stripped = Burl::Database.open(world[:light])
+          gate = Burl::Serve::Gate.new
+          empty = Burl::Serve::Host.new(stripped, gate, log: nil)
+          begin
+            empty.bind("127.0.0.1", 0)
+            spawn { empty.listen }
+            Fiber.yield
+            second = File.join(world[:dir], "second.burl")
+            world[:db].publish_stripped_snapshot_to(second)
+            copy = Burl::Database.open(second)
+            copy.db.exec "UPDATE files SET name_hint = ? WHERE name_hint = ?", "clip\e[2J.bin", "clip.bin"
+            copy.save
+            copy.close
+            io = IO::Memory.new
+            Burl::CLI.run(["rehydrate", second, empty.base_url, "--code=#{gate.code}"], io, IO::Memory.new)
+            io.to_s.should contain("absent  clip\\e[2J.bin --")
+            io.to_s.should_not contain('\e')
+          ensure
+            empty.close
+            stripped.close
+          end
+        end
+      end
+    end
+
     it "says so and touches nothing when nothing is absent" do
       with_config do
         with_rehydration do |world|

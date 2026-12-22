@@ -268,6 +268,19 @@ describe Burl::CLI do
       end
     end
 
+    it "prints a control character in a side as its escape, and a tab as it is" do
+      with_fork do |home_path, copy_path, _|
+        sid = reading(home_path) { |db| block_sid(db, "Alpha", 1) }
+        editing(copy_path) { |_, _, blocks| blocks.set_text(sid, "THEIRS\e[2J on\tthe train") }
+        editing(home_path) { |_, _, blocks| blocks.set_text(sid, "MINE at the desk") }
+        cli("merge", home_path, copy_path).status.should eq(Burl::CLI::CONFLICTS)
+
+        run = cli("conflicts", home_path)
+        run.stdout.should contain("theirs | THEIRS\\e[2J on\tthe train")
+        run.stdout.should_not contain('\e')
+      end
+    end
+
     # Plan 1009, TABLE-RESOLVE: a table cell's row names the cell, and its
     # three sides are that cell's values rather than the whole row.
     it "names a table cell's conflict by column and row, with the cell's values as its sides" do

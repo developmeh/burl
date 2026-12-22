@@ -113,4 +113,20 @@ describe "a drain from a copy holding an attachment named ../../x (plan 430 back
       Burl::Attachments.new(home.db).list(id).map(&.filename).should eq(["beach.png"])
     end
   end
+
+  # An add or a rename refuses such a name now, but one stored before is
+  # part of what a sync compares, so it arrives as it is.
+  it "drains a copy holding a name with a control character, the name unchanged on both sides" do
+    dan_pair("a\eb\t.png") do |home, copy_path, id|
+      Burl::Import.report(home, copy_path)
+      home.import_from!(copy_path)
+      Burl::Attachments.new(home.db).list(id).map(&.filename).should eq(["a\eb\t.png"])
+      copy = Burl::Database.open(copy_path)
+      begin
+        Burl::Attachments.new(copy.db).list(id).map(&.filename).should eq(["a\eb\t.png"])
+      ensure
+        copy.close
+      end
+    end
+  end
 end

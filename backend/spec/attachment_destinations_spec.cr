@@ -167,4 +167,32 @@ describe Burl::AttachmentDestinations do
       r.body.should eq(body)
     end
   end
+
+  # Such a name is no longer given to a file, but one stored earlier can
+  # still arrive in a copy.
+  it "percent-encodes a control character in a new name, in either form, and the link finds the file" do
+    {"a\tb.png" => "a%09b.png", "a\rb.png" => "a%0Db.png", "a\eb.png" => "a%1Bb.png",
+     "a\u0085b.png" => "a%C2%85b.png"}.each do |name, written|
+      {"![](shot.png)", "![](<shot.png>)"}.each do |body|
+        r = ad_rewrite(body, ad_files("shot.png"), "shot.png", name)
+        r.body.should eq("![](#{written})")
+        r.missed.should be_empty
+        Burl::AttachmentDestinations.resolve(ad_files(name), written).try(&.filename).should eq(name)
+      end
+    end
+  end
+
+  it "percent-encodes a control character in a destination `.map` is given" do
+    Burl::AttachmentDestinations.map("![](x.png)") { "a\tb.png" }.should eq("![](a%09b.png)")
+    Burl::AttachmentDestinations.map("![](x.png)") { "a b.png" }.should eq("![](<a b.png>)")
+  end
+
+  it "leaves a link to a file stored with a control character as written when another file is renamed" do
+    files = ad_files("a\tb.png", "shot.png")
+    body = "![](<a\tb.png>) and ![](a%09b.png)\n\n![](shot.png)"
+    r = ad_rewrite(body, files, "shot.png", "beach.png")
+    r.body.should eq("![](<a\tb.png>) and ![](a%09b.png)\n\n![](beach.png)")
+    r.missed.should be_empty
+    Burl::AttachmentDestinations.find(r.body, files, files[0]).size.should eq(2)
+  end
 end

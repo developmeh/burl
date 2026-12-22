@@ -21,4 +21,9 @@ describe Burl::UI::StampPictureLabel do
     Burl::UI::StampPictureLabel.free_name("b.gif", taken).should eq("b.gif")
     Burl::UI::StampPictureLabel.free_name("a.gif", taken).should eq("a (3).gif")
   end
+
+  it "gives a stored picture's control character as -, which a new attachment's name cannot have" do
+    Burl::UI::StampPictureLabel.free_name("a\tb.gif", Set(String).new).should eq("a-b.gif")
+    Burl::UI::StampPictureLabel.free_name("a\tb.gif", Set{"a-b.gif"}).should eq("a-b (2).gif")
+  end
 end

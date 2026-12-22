@@ -427,6 +427,26 @@ describe "the up direction by diff" do
     end
   end
 
+  it "takes a stored attachment name with a control character, unchanged on both sides" do
+    su_phone do |home, engine, stable_id|
+      id = engine.db.db.query_one("SELECT id FROM notes WHERE stable_id = ?", stable_id, as: Int64)
+      bytes = "a picture".to_slice
+      Burl::WriteTransaction.open(engine.db.db) do |conn|
+        Burl::Attachments.new(engine.db.db).insert_unhashed(conn, id, "a\eb.png", bytes, "image/png")
+        Burl::Merkle.new(conn).touch!(id)
+      end
+      engine.db.save
+      Burl::WriteTransaction.open(home.db) { |conn| Burl::Attachments.store_file(conn, "a\eb.png", bytes, "image/png") }
+      su_both_ways(home, engine.db) do |by_file, by_objects, _up|
+        {by_file, by_objects, engine.db}.each do |db|
+          note = db.db.query_one("SELECT id FROM notes WHERE stable_id = ?", stable_id, as: Int64)
+          Burl::Attachments.new(db.db).list(note).map(&.filename).should contain("a\eb.png")
+        end
+        by_objects.merkle.root_hash.should eq(by_file.merkle.root_hash)
+      end
+    end
+  end
+
   # H2: an object's kind is not in its hash. Predicted: a block sent as a
   # settings object is refused, and nothing it carried is stored.
   it "refuses an object sent under another kind" do

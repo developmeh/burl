@@ -47,6 +47,23 @@ describe "burl-backend recipes" do
     end
   end
 
+  # A title burl cleaned has no control character, so this one is written
+  # around it. A step's reason can hold a file's name the same way.
+  it "prints a control character in what ran as its escape" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      notes = Burl::Notes.new(db.db)
+      recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]", format: "recipe")
+      notes.create(nil, "Inbox")
+      db.db.exec "UPDATE notes SET title = ? WHERE id = ?", "Ti\edy", recipe.id
+      Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
+      db.save
+      db.close
+      ran = recipes_cli(["recipes", "run-due", path, "--now=2099-01-05T09:12"])
+      ran.stdout.should eq("2099-01-05T07:00  ran      Ti\\edy (1 change)\n")
+    end
+  end
+
   # Predicted: a notebook older than this burl's format is refused in one
   # line by both sub-verbs, and left byte-identical.
   it "refuses an older notebook in one line, without upgrading it" do
