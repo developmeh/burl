@@ -26,13 +26,21 @@ module Burl
       # `due` is the recipe as the due list read it.
       def initialize(notes : Notes, acceptance : Acceptance, due : Note)
         all = notes.all
-        # A link that has found its note keeps it, so the note that was
-        # compared is the one the steps write to. One that finds none is
-        # looked for again: an earlier step may make it.
-        found = {} of {String, String?} => Int64
+        # Every link in these texts keeps the answer it was compared with: the
+        # note it found, or none, so a note made later under a missing name is
+        # not taken for it. A link looked up only as the run goes, such as a
+        # condition's [[{today}]] with its date filled in, is not in them.
+        found = {} of {String, String?} => Int64?
+        reading = true
         resolve = ->(ref : WikiLinks::Ref) do
           key = {ref.target, ref.id}
-          found[key]? || notes.resolve_ref(ref).tap { |id| found[key] = id if id }
+          if found.has_key?(key)
+            found[key]
+          else
+            id = notes.resolve_ref(ref)
+            found[key] = id if id || reading
+            id
+          end
         end
         @vocabulary = Vocabulary.of(notes, all: all, resolve: resolve)
         by_id = all.to_h { |note| {note.id, note} }
@@ -47,6 +55,7 @@ module Burl
                 elsif now.format != FORMAT || !acceptance.accepted_as_read?(now, @hash, @vocabulary, by_id)
                   "#{now.title} is not accepted on this machine"
                 end
+        reading = false
       end
     end
   end
