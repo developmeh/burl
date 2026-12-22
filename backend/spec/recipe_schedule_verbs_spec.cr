@@ -12,37 +12,54 @@ require "./spec_helper"
 # the lock: the verb opened its own write inside the counting one, and has
 # to say so (`VerbForward#own_window?`).
 #
-# Not compared: a note's history rows, and which notes read as new (only
-# how many). A list verb a recipe reaches through burl's own verb text is
-# run by that text, not by its own `run`.
+# Not compared: a note's history rows, which notes read as new (only how
+# many), and the id in a link, which each new notebook makes its own. A list
+# verb a recipe reaches through burl's own verb text is run by that text,
+# not by its own `run`.
 
 private RSV_NOW = Time.utc(2099, 1, 5, 7, 1)
 private RSV_DAY = Time.utc(2099, 1, 5)
 
-# What fills a verb's slots: a text or an attachment by its parameter's
-# name, and a note by its name, or by the verb's family and its name.
-private RSV_TEXTS = {"list" => "changes", "project" => "home", "name" => "b.txt", "file" => "a.txt"}
+# What fills a verb's slots: a text, a date or an attachment, and a note, by
+# the verb's name and its parameter's, by the verb's family and that, or by
+# the parameter's name alone.
+private RSV_TEXTS = {"list" => "changes", "project" => "home", "name" => "b.txt", "file" => "a.txt",
+                     "task.set_due.v" => "2099-02-01", "task.set_priority.v" => "B", "task.set_status.v" => "done",
+                     "table.set_cell.c" => "Date", "table.clear_cell.c" => "Date"}
 private RSV_NOTES = {"from" => "Inbox", "to" => "Today", "note" => "Files", "template" => "Form",
-                     "tasks.n" => "Today", "rows.n" => "Filed"}
+                     "tasks.n" => "Today", "rows.n" => "Filed", "text.replace_rows.n" => "Filed"}
+
+# A place every verb that takes one can change: it is there, and holds text.
+private RSV_PLACE = %(heading named "Log" in [[Plan]])
+
+private def rsv_value(values : Hash(String, String), spec : Burl::Verbs::Spec, param : Burl::Verbs::Param) : String?
+  values["#{spec.name}.#{param.name}"]? || values["#{spec.name.partition('.')[0]}.#{param.name}"]? || values[param.name]?
+end
 
 # A recipe of one step that is `spec`'s pattern with its slots filled, after
-# the reads that give a slot its tasks or its row.
+# the reads that give a slot its tasks or its rows. A text the pattern has
+# under the step is written there, as a block.
 private def rsv_recipe(spec : Burl::Verbs::Spec) : String
   reads = [] of String
   step = spec.params.reduce(spec.pattern) do |text, param|
+    shape = spec.shapes[param.name]?
+    next text.sub(/ \{#{param.name}: [^}]+\}\z/, %(:\n    """\n    Made here\n    """)) if shape && (shape.under? || shape.under_literal?)
     value = case param.kind
-            when .text?, .attachment? then (RSV_TEXTS[param.name]? || "Made here").inspect
+            when .text?, .attachment?, .date?
+              shape.try(&.place?) ? RSV_PLACE : (rsv_value(RSV_TEXTS, spec, param) || "Made here").inspect
             when .note?
-              title = RSV_NOTES["#{spec.name.partition('.')[0]}.#{param.name}"]? || RSV_NOTES[param.name]? || "Lists"
-              "[[#{title}]]"
+              "[[#{rsv_value(RSV_NOTES, spec, param) || "Lists"}]]"
             when .tasks?
               reads << "Tasks of [[Inbox]] as got"
               "got"
             when .task?
               reads << "Tasks of [[Inbox]] as got" << "Decompose got as first and others"
               "first"
+            when .rows?
+              reads << "Rows of [[More]] as got"
+              "got"
             when .row?
-              reads << "Rows of [[Filed]] as got" << "Decompose got as first and others"
+              reads << "Rows of [[More]] as got" << "Decompose got as first and others"
               "first"
             else raise "no value here for a #{param.kind} slot, which #{spec.name} takes"
             end
@@ -57,9 +74,11 @@ private def rsv_notebook(body : String, &)
     notes = Burl::Notes.new(db.db)
     Burl::Seen.new(db.db, notes).enable!
     {"Lists" => "a line", "Form" => "Hello", "Files" => "a line"}.each { |title, text| notes.create(nil, title, text) }
-    notes.create(nil, "Inbox", "pay the bill +home\ncall the bank +home", format: "todotxt")
+    notes.create(nil, "Plan", "Top\n\n## Log\n\nswept")
+    notes.create(nil, "Inbox", "(A) pay the bill +home due:2099-01-09\ncall the bank +home", format: "todotxt")
     notes.create(nil, "Today", "water the plants", format: "todotxt")
     notes.create(nil, "Filed", "## Made here\n\n| Task | Date |\n| --- | --- |\n| old | 2099-01-01 |")
+    notes.create(nil, "More", "| Task | Date |\n| --- | --- |\n| new | 2099-01-02 |")
     notes.attachments.add_sqlar(notes.all.find!(&.title.== "Files").id, "a.txt", "text".to_slice)
     recipe = notes.create(nil, "Sweep", body, format: "recipe")
     acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
@@ -68,12 +87,13 @@ private def rsv_notebook(body : String, &)
   end
 end
 
-# What a run can change: each note but the recipe, its files, and how many
-# notes read as changed since the person looked.
-private def rsv_state(db : Burl::Database, notes : Burl::Notes) : {Array({String, String, Bool, String, Array(String)}), Int32}
+# What a run can change: each note but the recipe, where it is put away, its
+# files, and how many notes read as changed since the person looked.
+private def rsv_state(db : Burl::Database, notes : Burl::Notes) : {Array({String, String, {Bool, Bool}, String, Array(String)}), Int32}
   all = notes.all.reject(&.title.== "Sweep").map do |note|
     found = notes.find(note.id).not_nil!
-    {found.title, found.format, found.archived?, found.body, notes.attachments.list(note.id).map(&.filename)}
+    body = found.body.gsub(/::[0-9a-f]{32}\]\]/, "]]")
+    {found.title, found.format, {found.archived?, found.deleted?}, body, notes.attachments.list(note.id).map(&.filename)}
   end
   {all.sort_by! { |row| {row[0], row[3]} }, Burl::Seen.new(db.db, notes).unseen_ids.size}
 end
