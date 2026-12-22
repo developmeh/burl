@@ -3578,8 +3578,8 @@ class Rules
         end
       when "bad_dates"
         # `bad_dates none`, or each marked value in drawing order.
-        bd_want = parts[1]? == "none" ? [] of String : parts[1..]
-        check "expected waves under #{bd_want}, got #{@manifest.bad_dates}" { @manifest.bad_dates == bd_want }
+        bad_date_want = parts[1]? == "none" ? [] of String : parts[1..]
+        check "expected waves under #{bad_date_want}, got #{@manifest.bad_dates}" { @manifest.bad_dates == bad_date_want }
       when "bad_date_box"
         # `bad_date_box none`, or the sentence in the open box.
         bb_want = parts[1]? == "none" ? nil : line.split(' ', 2)[1]?
