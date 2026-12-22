@@ -124,6 +124,12 @@ by_phone() {
   holds desk "$c" "$t/phone/notebook/phone.burl" Active "host for the phone $step" "the phone holds the host's line"
   says "sent 0 answer(s)" "the phone syncs again" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key"
 }
+# Home got another address with the update, and the phone is told before its first sync there. Its pairing goes on.
+moved_first() {
+  local url="http://localhost:$rport/n/pocket"
+  says "address: Same" "the phone takes home's new address" as desk peer "$c" move "$t/phone" "$url" "$t/phone_key"
+  says "sent 0 answer(s)" "the phone syncs there" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key"
+}
 everything() { by_code; by_key; by_phone "$1"; }
 
 # What an older side is told, or is the reason for: h and c are of different versions. PAIRED says whether they paired before.
@@ -172,6 +178,7 @@ update_client && everything 1
 begin old old && pair_both && everything 0
 update_client && apart paired
 update_host && everything 1
+begin old old && pair_both && update_host && update_client && moved_first
 begin old new && apart unpaired
 update_host && pair_both && everything 0
 begin new old && apart unpaired

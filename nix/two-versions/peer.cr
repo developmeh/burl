@@ -137,6 +137,11 @@ module Phone
     until_answered { Burl::PhoneEngine.pair_poll(store, dir, asking, signer(key)) }
   end
 
+  # Change home's address, before anything is synced.
+  def self.move(store : String, url : String, key : String) : String
+    "home's address: #{Burl::PhoneEngine.move_address(File.join(store, "notebook"), store, url, signer(key))}"
+  end
+
   def self.sync(store : String, url : String, key : String, option : Int32?) : String
     dir = File.join(store, "notebook")
     engine = Burl::PhoneEngine.open(File.join(dir, "phone.burl"), "pixel", store)
@@ -176,6 +181,7 @@ begin
   when "send"  then puts Desk.send(ARGV[1], ARGV[2], ARGV[3])                        # send FILE URL KEY
   when "add"   then puts Phone.add(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5])      # add STORE URL CODE TITLE KEY
   when "phone" then puts Phone.sync(ARGV[1], ARGV[2], ARGV[3], ARGV[4]?.try(&.to_i)) # phone STORE URL KEY [OPTION]
+  when "move"  then puts Phone.move(ARGV[1], ARGV[2], ARGV[3])                       # move STORE URL KEY
   else
     abort "peer: what to do is #{ARGV[0]?.inspect}, which this does not know"
   end
