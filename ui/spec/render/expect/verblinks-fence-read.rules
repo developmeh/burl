@@ -1,0 +1,7 @@
+# Plan 430, VERBLINKS, frame names-16 (note 2905, Paul's choice C). Predicted: read, the fence's verb words are drawn in the
+# verb ink with the dotted rule, and its links as links.
+mode Tree
+row 0 title Week
+body_links Inbox, Old, Inbox
+body_links_dangling none
+body_verbs Archive both, Archive both

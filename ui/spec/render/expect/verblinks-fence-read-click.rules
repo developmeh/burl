@@ -1,0 +1,5 @@
+# The same note. Predicted: a click on the verb's words opens the verb note, as in a recipe note
+# (verblinks-follow-click): Archive both is selected under Verbs, and its body is not being edited.
+mode Tree
+selected 2
+row 2 title Archive both

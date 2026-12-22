@@ -1,0 +1,11 @@
+# Plan 430 slice NAMES, frame names-17 (note 2905, Paul's choice C). Predicted: at rest on line 5's late, both its places
+# are lit and its card gives the count, the first three tasks and when they were read. Lines are counted in the note.
+mode Tree
+row 0 title Late tasks
+recipe_name_lit 4:41 5:10
+recipe_name_line late  4 tasks, set on line 4
+recipe_name_line 1  Buy stamps  due 2026-08-18
+recipe_name_line and 1 more
+recipe_name_line from the preview, 14:32
+# The control: a whole step has no card in the reading view.
+recipe_hover_row -1

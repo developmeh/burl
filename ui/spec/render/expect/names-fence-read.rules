@@ -1,0 +1,8 @@
+# Plan 430 slice NAMES, frame names-16 (note 2905, Paul's choice C). Predicted: read, the fence keeps its band and chip, and
+# its text is drawn as a recipe note's: plain step words, links, and names in their ink. No name is lit with no pointer.
+mode Tree
+row 0 title Late tasks
+body_links Inbox, Plan
+body_links_dangling none
+body_verbs none
+recipe_lint_count 0

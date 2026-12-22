@@ -111,7 +111,6 @@ describe "names in a recipe's text" do
   it "draws a fence's names in the ink a recipe note's have, in src" do
     with_test_db do |db|
       app, _, _ = rn_app(db, RN_FENCE, "markdown")
-      app.rn_inked(1).should be_empty
       app.run_script("edit-body")
       app.rn_inked(1).should eq [{"late", :name}]
     end
@@ -119,12 +118,12 @@ describe "names in a recipe's text" do
 
   # The other half of choice C: the step words, `with`, `as` and the quoted
   # text lose their code colors, and links are drawn as links.
-  it "draws a fence's step words as text and its links as links, in the reading view" do
+  it "draws a fence's step words as text, its links as links and its names in their ink, in the reading view" do
     with_test_db do |db|
       app, _, _ = rn_app(db, RN_FENCE, "markdown")
       app.rn_reading("Tasks of").should eq [
         {"Tasks of ", Burl::UI::Palette.text}, {"[[Inbox]]", Burl::UI::Palette.link},
-        {" with status \"open\" as late", Burl::UI::Palette.text},
+        {" with status \"open\" as ", Burl::UI::Palette.text}, {"late", Burl::UI::Palette.recipe_name},
       ]
       Burl::UI::Palette.token_colors[:step].should eq Burl::UI::Palette.text
     end
@@ -183,11 +182,12 @@ describe "the value card of a recipe's name" do
 
   # Paul's choice C asks for the card in a fence too, where a preview has
   # the value: the pass reads each fence as a recipe of its own.
-  it "shows the value of a fence's name, in src" do
+  it "shows the value of a fence's name, in both views" do
     with_test_db do |db|
       app, _, _ = rn_app(db, RN_FENCE, "markdown")
       col = app.rn_line(1).size - 2
-      app.rn_card(1, col).should be_nil
+      app.rn_pass!
+      app.rn_card(1, col).not_nil!.first(3).should eq ["late  2 tasks, set on line 2", "1  Buy stamps", "2  Read a book"]
       app.run_script("edit-body")
       app.rn_pass!
       app.rn_card(1, col).not_nil!.first(3).should eq ["late  2 tasks, set on line 2", "1  Buy stamps", "2  Read a book"]

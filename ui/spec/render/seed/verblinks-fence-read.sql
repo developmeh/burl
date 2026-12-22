@@ -1,0 +1,6 @@
+-- Plan 430, VERBLINKS: a markdown note, Week, first in the tree, whose recipe fence calls the verb note Archive both.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Week', '0000000000000000000000000000d406', 'markdown', 'See [[Inbox]].' || char(10) || '' || char(10) || '```recipe' || char(10) || 'Archive both [[Old]] and [[Inbox]]' || char(10) || '```')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'Verbs', '0000000000000000000000000000d401')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000d401'), 'B0', 'Archive both', '0000000000000000000000000000d402', 'recipe', 'Verb: Archive both {a: note} and {b: note}' || char(10) || '  Doc: Archives two notes.' || char(10) || '  a: The first.' || char(10) || '  b: The second.' || char(10) || '  Archive a' || char(10) || '  Archive b')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A2', 'Inbox', '0000000000000000000000000000d403')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A3', 'Old', '0000000000000000000000000000d404')

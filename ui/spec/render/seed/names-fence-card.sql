@@ -1,0 +1,10 @@
+-- Plan 430 slice NAMES (frames names-16 and names-17): a recipe that reads Inbox, over the notes it names.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Late tasks', '0000000000000000000000000000e900', 'markdown', 'A recipe in a note:' || char(10) || '' || char(10) || '```recipe' || char(10) || 'Tasks of [[Inbox]] with status "open" as late' || char(10) || 'Decompose late as next and _' || char(10) || 'Rename [[Plan]] to "{today}, {next.words}"' || char(10) || '```')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A1', 'Inbox', '0000000000000000000000000000e901', 'todotxt', '')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e901'), 'b01', 'Buy stamps +home due:2026-08-18', '0000000000000000000000000000ea11')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e901'), 'b02', 'Call the plumber +home @phone due:2026-08-19', '0000000000000000000000000000ea12')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e901'), 'b03', 'Read a book', '0000000000000000000000000000ea13')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e901'), 'b04', 'Water the plants', '0000000000000000000000000000ea14')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A2', 'Plan', '0000000000000000000000000000e902', 'markdown', '')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A3', 'Day', '0000000000000000000000000000e903', 'markdown', 'The day.')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A4', 'Empty', '0000000000000000000000000000e904', 'todotxt', '')
