@@ -16,6 +16,7 @@ note.make_markdown	Make markdown note {title: text} under {parent: note}	(no too
 note.make_plain	Make plain note {title: text} under {parent: note}	(no tool)	writes	title:text parent:note
 note.make_richtext	Make rich text note {title: text} under {parent: note}	(no tool)	writes	title:text parent:note
 note.make_todotxt	Make todo.txt note {title: text} under {parent: note}	(no tool)	writes	title:text parent:note
+note.move	Move {x: note} under {parent: note}	(no tool)	writes	x:note parent:note
 note.retitle	Rename {id: note} to {title: text}	burl_note_rename	writes	id:note title:text
 rows.add	Add rows to {n: note} from {t: tasks}	(no tool)	writes	n:note t:tasks
 rows.add_note	Add a row to {n: note} from {x: note}	(no tool)	writes	n:note x:note

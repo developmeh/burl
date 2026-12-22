@@ -127,4 +127,18 @@ describe "the run panel's words for a made note and a moved file" do
         .should eq(["Plan has 1 open question"])
     end
   end
+
+  # Predicted: a note moved out of one note's guidance and into another's
+  # says both, by their titles (epic RECIPES 2, slice 4).
+  it "says whose guidance a moved note leaves, and whose it comes under" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      page = notes.create(nil, "Page")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.recipe_change_texts([Burl::Verbs::Change.new(page.id, "guidance", "Work", nil),
+                               Burl::Verbs::Change.new(page.id, "guidance", nil, "Rules")])
+        .should eq(["would take Page out of the guidance of Work", "would put Page under the guidance of Rules"])
+    end
+  end
 end
