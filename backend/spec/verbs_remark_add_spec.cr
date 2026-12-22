@@ -51,7 +51,9 @@ describe "Add remark" do
     end
   end
 
-  # Predicted: a remark a value fills in is only text.
+  # Predicted: a remark a value fills in is only text. The link in the line
+  # holds its note's id, which the app hides in a note and not in a remark, so
+  # the remark has the link as it reads.
   it "adds what a value says as text, braces and links included" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
@@ -59,7 +61,9 @@ describe "Add remark" do
       run = ra_run(notes, %(  Find task in [[Plan]] as t\n  Decompose t as one and others\n  Add remark "{one.text}" to t))
       run.run!
       run.records.compact_map(&.reason).should be_empty
-      ra_said(notes, id).should eq [{"See {today} and [[Plan]]", "See {today} and [[Plan]]"}]
+      line = notes.blocks.of(id).first.text
+      line.should contain "[[Plan::"
+      ra_said(notes, id).should eq [{line, "See {today} and [[Plan]]"}]
     end
   end
 
