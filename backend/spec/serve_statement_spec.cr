@@ -66,6 +66,7 @@ describe "burl-backend serve and home's statement for its host key (plan 2622, H
       sst_serve(base, home.root) do |url, stdout|
         identity = sst_identity(url, stdout)
         identity.statement.should eq(sent)
+        stdout.to_s.should_not contain("not signed yet")
         Burl::Serve::HostStatement.verify?(home.root, identity.public_key.not_nil!, identity.statement.not_nil!).should be_true
       end
     end
@@ -87,6 +88,8 @@ describe "burl-backend serve and home's statement for its host key (plan 2622, H
       sst_serve(base, sst_signer("nixos").root) do |url, stdout|
         sst_identity(url, stdout).statement.should be_nil
         sst_statement_files.should be_empty
+        stdout.to_s.lines.should contain("This computer's key is not signed yet. Paired phones and computers cannot sync until it is. " \
+                                         "Run burl-backend sign-key #{File.join(base, "n.burl")} to sign it.")
       end
     end
   end

@@ -58,6 +58,7 @@ private def ppair_home(&)
       host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
         home_root: -> { signer.root.as(Burl::Identity::Root?) },
         stopped: ->(fingerprint : String) { stopped.includes?(fingerprint) }, pairing: true)
+      spec_sign_key!(host, signer)
       host.bind("127.0.0.1", 0)
       spawn { host.listen }
       Fiber.yield

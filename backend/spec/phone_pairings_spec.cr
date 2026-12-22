@@ -60,6 +60,7 @@ private def plink_home(signer : Burl::Identity::DeviceSigner, port : Int32 = 0, 
       host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
         home_root: -> { signer.root.as(Burl::Identity::Root?) },
         stopped: ->(_fp : String) { false }, pairing: pairing, host_key: host_key)
+      spec_sign_key!(host, signer)
       host.bind("127.0.0.1", port)
       spawn { host.listen }
       Fiber.yield
@@ -289,7 +290,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
         kept.notebook.should eq(home.notebook)
         kept.home_name.should eq("nixos")
 
-        signed = Burl::Serve::Client::Signed.new(phone, kept.host_fingerprint)
+        signed = Burl::PhoneEngine.kept_credential(app, kept, phone, home.host.base_url)
         offer = Burl::PhoneEngine.offer(home.host.base_url, signed)
         offer.titles.map(&.id).should contain(home.active.stable_id)
         again = File.join(app, "notebooks", "nb2")
@@ -438,6 +439,7 @@ private def plink_second_host(home : PlinkHome, stopped : Bool = false, &)
     other = Burl::Serve::Host.new(home.db, home.gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
       home_root: -> { home.signer.root.as(Burl::Identity::Root?) },
       stopped: ->(_fp : String) { stopped }, pairing: true, host_key: home.host.host_key)
+    spec_sign_key!(other, home.signer)
     other.bind("127.0.0.1", 0)
     spawn { other.listen }
     Fiber.yield
@@ -535,6 +537,26 @@ describe "Burl::PhoneEngine.move_address (plan 247 change-address, REVIEW 1744)"
         ensure
           server.close
         end
+      end
+    end
+  end
+
+  it "saves nothing, and says to update home, where home offers no new key and none was kept" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(plink_signer("nixos")) do |home|
+        plink_add(home, app, dir, phone)
+        paired = Burl::PhoneEngine.paired(dir, app).not_nil!
+        Burl::PhoneEngine.keep_record!(app, paired.with_hosts([Burl::PhoneEngine::PairedHost.new(paired.host_fingerprint, paired.address)]))
+        before = Burl::PhoneEngine.paired(dir, app).not_nil!.to_json
+        plink_impostor(0, home.host.host_key, home.notebook, new_key: false) do |older|
+          expect_raises(Burl::Serve::Client::OlderHome, "Update burl on nixos, then change the address again.") do
+            Burl::PhoneEngine.move_address(dir, app, older, phone)
+          end
+        end
+        Burl::PhoneEngine.paired(dir, app).not_nil!.to_json.should eq(before)
       end
     end
   end

@@ -29,11 +29,12 @@ private def kpk_env(&)
 end
 
 private def kpk_host(db : Burl::Database, gate : Burl::Serve::Gate, home : Burl::Identity::DeviceSigner,
-                     key : Burl::Serve::HostKey, port : Int32 = 0, &)
+                     key : Burl::Serve::HostKey, port : Int32 = 0, signed : Bool = true, &)
   with_scratch_path(".spool") do |spool|
     Dir.mkdir_p(spool)
     host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
       home_root: -> { home.root.as(Burl::Identity::Root?) }, host_key: key)
+    spec_sign_key!(host, home) if signed
     host.bind("127.0.0.1", port)
     spawn { host.listen }
     Fiber.yield
@@ -136,25 +137,28 @@ describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
     end
   end
 
-  it "keeps no new key anywhere at a home that sends no statement, and still adds" do
+  it "stops at a home whose key is not signed, and keeps no new key anywhere" do
     kpk_paired do |rig|
       rig.forget_new_key!
       rig.forget_pins!
-      kpk_host(rig.db, rig.gate, rig.home, rig.key, rig.port) do
-        File.exists?(rig.add!(rig.kept_at.not_nil!)).should be_true
+      kpk_host(rig.db, rig.gate, rig.home, rig.key, rig.port, signed: false) do
+        kept = rig.kept_at.not_nil!
+        expect_raises(Burl::Serve::Client::HomeNotSigned) { rig.add!(kept) }
       end
+      File.exists?(File.join(rig.app, "again.burl")).should be_false
       rig.new_key.should be_nil
       rig.kept_line.should be_nil
     end
   end
 
-  it "keeps no new key anywhere at a home whose statement does not verify" do
+  it "stops at a home whose statement does not verify, and keeps no new key anywhere" do
     kpk_paired do |rig|
       rig.forget_new_key!
       rig.forget_pins!
       kpk_host(rig.db, rig.gate, rig.home, rig.key, rig.port) do |host|
         host.host_statement = rig.held(rig.key, by: kpk_signer("other"))
-        rig.add!(rig.kept_at.not_nil!)
+        kept = rig.kept_at.not_nil!
+        expect_raises(Burl::Serve::Client::HomeNotSigned) { rig.add!(kept) }
       end
       rig.new_key.should be_nil
       rig.kept_line.should be_nil
@@ -176,7 +180,7 @@ describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
   it "finds no kept pairing where the new key is another one than the record keeps, and changes nothing" do
     kpk_paired do |rig|
       before = rig.record.to_json
-      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port) { rig.kept_at.should be_nil }
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port, signed: false) { rig.kept_at.should be_nil }
       rig.record.to_json.should eq(before)
     end
   end
@@ -195,7 +199,7 @@ describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
   it "stops an add made with a pairing found before the new key changed" do
     kpk_paired do |rig|
       kept = rig.record
-      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port) do
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port, signed: false) do
         expect_raises(Burl::Serve::KnownHosts::Mismatch) { rig.add!(kept) }
       end
       File.exists?(File.join(rig.app, "again.burl")).should be_false
@@ -212,7 +216,7 @@ describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
         "http://192.0.2.9:7373", host.new_fingerprint, host.root, host.made_at)]))
       rig.forget_pins!
       kept = rig.record
-      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port) do
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port, signed: false) do
         rig.kept_at.should be_nil
         expect_raises(Burl::Serve::KnownHosts::Mismatch) { rig.add!(kept) }
       end
@@ -232,10 +236,28 @@ describe "a change of address and home's new key (plan 2622, HK7 S2)" do
     end
   end
 
+  it "saves nothing, and says why, where home's key is not signed; and takes the address once it is" do
+    kpk_paired do |rig|
+      rig.forget_new_key!
+      before = rig.record.to_json
+      kpk_host(rig.db, rig.gate, rig.home, rig.key, signed: false) do |host|
+        expect_raises(Burl::Serve::Client::HomeNotSigned,
+          "nixos has not signed its key. Sign its key on nixos, then change the address again.") do
+          Burl::PhoneEngine.move_address(rig.dir, rig.app, host.base_url, rig.phone)
+        end
+        rig.record.to_json.should eq(before)
+        host.host_statement = rig.held(rig.key)
+        Burl::PhoneEngine.move_address(rig.dir, rig.app, host.base_url, rig.phone).should eq(Burl::PhoneEngine::AddressMove::Same)
+        rig.record.address.should eq(host.base_url)
+        rig.new_key.should eq(rig.key.pair.fingerprint)
+      end
+    end
+  end
+
   it "is another home, and saves nothing, where another new key answers" do
     kpk_paired do |rig|
       before = rig.record.to_json
-      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key) do |host|
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, signed: false) do |host|
         Burl::PhoneEngine.move_address(rig.dir, rig.app, host.base_url, rig.phone).should eq(Burl::PhoneEngine::AddressMove::Other)
       end
       rig.record.to_json.should eq(before)

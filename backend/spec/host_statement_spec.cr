@@ -357,13 +357,21 @@ describe "the statement a home reads at Serve start (plan 2622, HK2)" do
   end
 end
 
+# Home met as 1.84 meets it: that burl asks to pair whether or not home has
+# signed its key, and Accept signs it then.
+private def hst_older_meet(host : Burl::Serve::Host, gate : Burl::Serve::Gate) : Burl::PhoneEngine::PairChecking
+  identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code, pin: false)
+  Burl::PhoneEngine::PairChecking.new(Burl::Serve::Client.pair_home(host.base_url, gate.code), identity.fingerprint,
+    host.base_url, identity.public_key)
+end
+
 describe "Accept and the statement (plan 2622, HK2)" do
   it "signs one after the half when none is held, keeps it, and the poll carries it to an asker /pair sent none" do
     hst_env do |_app|
       phone = hst_signer("Galaxy S24")
       home = hst_signer("nixos")
       hst_with_home(home) do |host, gate, _db|
-        checking = Burl::PhoneEngine.pair_meet(host.base_url, gate.code)
+        checking = hst_older_meet(host, gate)
         checking.home.statement.should be_nil
         asking = Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
         count = [0]
@@ -385,7 +393,7 @@ describe "Accept and the statement (plan 2622, HK2)" do
       phone = hst_signer("Galaxy S24")
       home = hst_signer("nixos")
       hst_with_home(home) do |host, gate, _db|
-        checking = Burl::PhoneEngine.pair_meet(host.base_url, gate.code)
+        checking = hst_older_meet(host, gate)
         asking = Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
         count = [0]
         host.accept_pair!(host.pair_requests.first.id, hst_counting(home, count), statement: false)
@@ -403,7 +411,7 @@ describe "Accept and the statement (plan 2622, HK2)" do
       home = hst_signer("nixos")
       hst_with_home(home) do |host, gate, _db|
         stored = Burl::Serve::HostStatement.load(home, host.host_key.pair)
-        checking = Burl::PhoneEngine.pair_meet(host.base_url, gate.code)
+        checking = hst_older_meet(host, gate)
         Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
         count = [0]
         host.accept_pair!(host.pair_requests.first.id, hst_counting(home, count))
@@ -418,7 +426,7 @@ describe "Accept and the statement (plan 2622, HK2)" do
       phone = hst_signer("Galaxy S24")
       home = hst_signer("nixos")
       hst_with_home(home) do |host, gate, _db|
-        checking = Burl::PhoneEngine.pair_meet(host.base_url, gate.code)
+        checking = hst_older_meet(host, gate)
         asking = Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
         count = [0]
         host.accept_pair!(host.pair_requests.first.id, hst_counting(home, count, refuse: [2]))
@@ -433,7 +441,7 @@ describe "Accept and the statement (plan 2622, HK2)" do
       phone = hst_signer("Galaxy S24")
       home = hst_signer("nixos")
       hst_with_home(home) do |host, gate, _db|
-        checking = Burl::PhoneEngine.pair_meet(host.base_url, gate.code)
+        checking = hst_older_meet(host, gate)
         asking = Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
         host.accept_pair!(host.pair_requests.first.id, home)
         host.host_statement = hst_held(home, Burl::Serve::HostKeyPair.generate)

@@ -127,7 +127,7 @@ describe "the words of Sign this computer's key (Paul's: FRAME 2731, 2740, 2746)
   it "are the Serve panel's, word for word" do
     Burl::UI::SignKeyWords::LABEL.should eq("Sign this computer's key")
     Burl::UI::SignKeyWords::BUSY_LABEL.should eq("Signing...")
-    Burl::UI::SignKeyWords::NOT_SIGNED.should eq("This computer's key is not signed yet. Paired phones and computers use the old key until it is.")
+    Burl::UI::SignKeyWords::NOT_SIGNED.should eq("This computer's key is not signed yet. Phones and computers cannot pair, and paired ones cannot sync, until it is.")
     Burl::UI::SignKeyWords::WAITING.should eq("Waiting for your key. If it asks you to confirm, answer it there.")
     Burl::UI::SignKeyWords::SIGNED.should eq("This computer's key is signed.")
     Burl::UI::SignKeyWords::NO.should eq("Your key did not sign. Nothing changed.")

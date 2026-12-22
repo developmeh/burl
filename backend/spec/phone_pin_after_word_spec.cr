@@ -97,6 +97,9 @@ private class PinaftHome
       if @checks
         answer["check"] = JSON::Any.new(true)
         answer["ask"] = JSON::Any.new("token")
+        sent = Burl::Serve::HostStatement.make(@signer, @key.pair, 1_800_000_000_i64)
+        answer["host_statement"] = JSON::Any.new({"made_at"   => JSON::Any.new(sent.made_at),
+                                                  "signature" => JSON::Any.new(Base64.strict_encode(sent.signature))})
       end
       context.response.print(answer.to_json)
     when {"GET", "/titles"}
@@ -115,7 +118,9 @@ private class PinaftHome
       context.response.print({id: "1", poll: "p"}.to_json)
     when {"GET", "/pair/1"}
       half = @signer.sign(Burl::Identity::Link.statement(@notebook, root.fingerprint, @asker))
-      context.response.print({status: "accepted", half: Base64.strict_encode(half)}.to_json)
+      sent = Burl::Serve::HostStatement.make(@signer, @key.pair, 1_800_000_000_i64)
+      context.response.print({status: "accepted", half: Base64.strict_encode(half),
+                              home: {host_statement: {made_at: sent.made_at, signature: Base64.strict_encode(sent.signature)}}}.to_json)
     else
       context.response.status_code = 404
     end

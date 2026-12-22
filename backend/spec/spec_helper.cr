@@ -415,6 +415,13 @@ def spec_phone_pair_ask(base_url : String, code : String, signer : Burl::Identit
   Burl::PhoneEngine.pair_send(checking, Burl::Identity::Words.list(home.fingerprint).not_nil![home.position], signer).not_nil!
 end
 
+# Signs `host`'s key as `signer`, its home's root, as "Sign this computer's
+# key" does: a pairing and a paired device need it (plan 2622, CH6).
+def spec_sign_key!(host : Burl::Serve::Host, signer : Burl::Identity::Signs, made_at : Int64 = Time.utc.to_unix) : Nil
+  host.host_statement = Burl::Serve::HostStatement::Held.new(signer.root.fingerprint,
+    Burl::Serve::HostStatement.make(signer, host.host_key.pair, made_at))
+end
+
 # The request an add's Connect would go on to send, with the word typed;
 # nil when Connect found nothing to check.
 def spec_phone_send(connected : Burl::PhoneEngine::Connected, signer : Burl::Identity::Signs) : Burl::PhoneEngine::PairAsking?

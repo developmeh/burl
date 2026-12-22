@@ -51,6 +51,7 @@ private def sdown_home(signer : Burl::Identity::DeviceSigner,
       host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
         home_root: -> { signer.root.as(Burl::Identity::Root?) },
         stopped: ->(_fp : String) { false }, pairing: true, host_key: host_key)
+      spec_sign_key!(host, signer)
       host.bind("127.0.0.1", 0)
       spawn { host.listen }
       Fiber.yield
@@ -75,10 +76,10 @@ end
 
 # A server on `ip` that answers GET /nonce and GET /host as a home does,
 # proving `key` and naming `notebook`. It checks no signature and has no
-# other route. With `new_key`, /host also offers `key`'s pair and signs
-# its reply with it, as a current home does; without, it is an older
+# other route. With `signer`, /host also offers `key`'s pair, signs
+# its reply with it and says `signer` signed it, as a current home does; without, it is an older
 # home that offers neither.
-private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : String, new_key : Bool = false, &)
+private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : String, signer : Burl::Identity::DeviceSigner? = nil, &)
   server = HTTP::Server.new do |context|
     request = context.request
     if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
@@ -89,9 +90,13 @@ private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : Str
       context.response.print Random::Secure.hex(16)
     when "/host"
       context.response.content_type = "application/json"
-      answer = {"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}
-      if new_key
-        answer["host_public_key"] = Base64.strict_encode(key.pair.public_key)
+      answer = {"v" => JSON::Any.new(1), "key" => JSON::Any.new(key.hex), "name" => JSON::Any.new("nixos"),
+                "notebook" => JSON::Any.new(notebook)}
+      if signer
+        sent = Burl::Serve::HostStatement.make(signer, key.pair, 1_800_000_000_i64)
+        answer["statement"] = JSON::Any.new({"made_at"   => JSON::Any.new(sent.made_at),
+                                             "signature" => JSON::Any.new(Base64.strict_encode(sent.signature))})
+        answer["host_public_key"] = JSON::Any.new(Base64.strict_encode(key.pair.public_key))
         context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] =
           key.pair.sign_reply("GET", "/host", 200, request.headers[Burl::Serve::Host::NONCE_HEADER]? || "")
       end
@@ -163,9 +168,10 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
       dir = File.join(app, "notebooks", "nb1")
       Dir.mkdir_p(dir)
       host_key = Burl::Serve::HostKey.generate
-      sdown_home(sdown_signer("nixos"), host_key) do |home|
+      signer = sdown_signer("nixos")
+      sdown_home(signer, host_key) do |home|
         sdown_add(home, app, dir, phone)
-        sdown_proves("127.0.0.2", host_key, home.notebook, new_key: true) do |elsewhere|
+        sdown_proves("127.0.0.2", host_key, home.notebook, signer) do |elsewhere|
           sdown_readdress!(app, dir, elsewhere)
           refused = expect_raises(Burl::Serve::Client::Refused) do
             sdown_sync(app, dir, phone, home.active.stable_id)

@@ -118,6 +118,7 @@ describe "a pairing record burl 1.84.0 wrote (plan 2622, CH3)" do
           gate = Burl::Serve::Gate.new
           host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
             home_root: -> { F184_HOME.root.as(Burl::Identity::Root?) }, host_key: F184_FIRST)
+          spec_sign_key!(host, F184_HOME)
           host.bind("127.0.0.1", 0)
           spawn { host.listen }
           Fiber.yield

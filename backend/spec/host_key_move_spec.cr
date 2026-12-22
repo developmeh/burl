@@ -307,6 +307,7 @@ private def hk4_home(signer : Burl::Identity::DeviceSigner, mount : String = "",
       Dir.mkdir_p(spool)
       host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
         home_root: -> { signer.root.as(Burl::Identity::Root?) }, mount: mount, host_key: Burl::Serve::HostKey.generate)
+      spec_sign_key!(host, signer)
       host.bind("127.0.0.1", 0)
       spawn { host.listen }
       Fiber.yield
@@ -683,7 +684,7 @@ describe "a pairing record an older build wrote (plan 2622, HK4)" do
     end
   end
 
-  it "syncs by the old key, and learns nothing, at a home with no statement" do
+  it "stops, says to sign the key there, and learns nothing, at a home with no statement; once it is signed the next sync goes on" do
     hk4_env do |app|
       phone = hk4_signer("Galaxy S24")
       home = hk4_signer("nixos")
@@ -691,8 +692,14 @@ describe "a pairing record an older build wrote (plan 2622, HK4)" do
         hk4_pair(host, gate, home, url, active, app, app, phone)
         hk4_older_record!(app, app)
         host.host_statement = nil
-        hk4_sync(url, active, app, app, phone, home.root)
+        expect_raises(Burl::Serve::Client::HomeNotSigned,
+          "nixos has not signed its key. Sign its key on nixos, then sync again. Nothing was sent or fetched.") do
+          hk4_sync(url, active, app, app, phone, home.root)
+        end
         hk4_record(app, app).hosts.first.new_fingerprint.should be_nil
+        spec_sign_key!(host, home)
+        hk4_sync(url, active, app, app, phone, home.root)
+        hk4_record(app, app).hosts.first.new_fingerprint.should eq(host.host_key.pair.fingerprint)
       end
     end
   end

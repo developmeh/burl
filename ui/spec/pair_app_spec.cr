@@ -123,14 +123,21 @@ private def with_pairapp(&)
   end
 end
 
-# A serving home in its own notebook, with `home` as its root.
+# Home's root's statement for a host key: made now with `home`'s key in the agent.
+private def pairapp_statement(store, home : Burl::Identity::Root, pair : Burl::Serve::HostKeyPair) : Burl::Serve::HostStatement::Held
+  Burl::Serve::HostStatement::Held.new(home.fingerprint, Burl::Serve::HostStatement.make(store.signer(home), pair, Time.utc.to_unix))
+end
+
+# A serving home in its own notebook, with `home` as its root, which has
+# signed its key unless `signed` is false.
 private def with_pair_home(home : Burl::Identity::Root, receive : Bool = false,
-                           gate : Burl::Serve::Gate = Burl::Serve::Gate.new, &)
+                           gate : Burl::Serve::Gate = Burl::Serve::Gate.new, signed : Bool = true, &)
   with_test_db do |db|
     Burl::Notes.new(db.db).create(nil, "Home note", body: "on home")
     db.save
     host = Burl::Serve::Host.new(db, gate, log: nil, receive_enabled: receive,
       home_root: -> { home.as(Burl::Identity::Root?) })
+    host.host_statement = pairapp_statement(Burl::Attribution.identity.not_nil!, home, host.host_key.pair) if signed
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
     Fiber.yield
@@ -213,7 +220,7 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
 
   it "sends nothing with identity off here" do
     with_pairapp do |app, _agent, _store, _db|
-      with_pair_home(Burl::Identity::Root.new("SHA256:x", Bytes.new(32), "nixos", "")) do |host, gate, _home_db|
+      with_pair_home(Burl::Identity::Root.new("SHA256:x", Bytes.new(32), "nixos", ""), signed: false) do |host, gate, _home_db|
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!
         app.pairapp_error.should eq(Burl::UI::App::PAIR_NEEDS_IDENTITY)
@@ -705,6 +712,9 @@ private class PairappStandInHome
       if @checks
         answer["check"] = JSON::Any.new(true)
         answer["ask"] = JSON::Any.new("token")
+        sent = pairapp_statement(Burl::Attribution.identity.not_nil!, @root, @key.pair).sent
+        answer["host_statement"] = JSON::Any.new({"made_at"   => JSON::Any.new(sent.made_at),
+                                                  "signature" => JSON::Any.new(Base64.strict_encode(sent.signature))})
       end
       context.response.print(answer.to_json)
     when {"POST", "/pair"}
@@ -811,11 +821,6 @@ describe "Pair keeps home's host key once a word of home's matches (REVIEW 2611 
       end
     end
   end
-end
-
-# Home's root's statement for a host key: made now with `home`'s key in the agent.
-private def pairapp_statement(store, home : Burl::Identity::Root, pair : Burl::Serve::HostKeyPair) : Burl::Serve::HostStatement::Held
-  Burl::Serve::HostStatement::Held.new(home.fingerprint, Burl::Serve::HostStatement.make(store.signer(home), pair, Time.utc.to_unix))
 end
 
 describe "Pair checks home's statement for the host key that answered (plan 2622, HK2)" do
@@ -962,6 +967,29 @@ end
 # /host. Pair stops there before it asks, pinned or not (question 4); Pull
 # and Send by code stop at one met for the first time (Paul, question 2;
 # R1, R3). Frames F1 to F3 on FRAMES -- HK6.
+describe "Pair at a computer whose key is not signed (plan 2622, CH6)" do
+  it "stops before it asks for a word: nothing pinned, written or sent, and the code cleared" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home, signed: false) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.",
+                                    "nixos has not signed its key. Sign its key on nixos, then pair again."})
+        app.pairapp_error.should be_nil
+        app.pairapp_code.should eq("")
+        app.pair_checking.should be_nil
+        app.pair_stage.should eq("ask")
+        host.pair_requests.should be_empty
+        pairapp_pin.should be_nil
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::None)
+      end
+    end
+  end
+end
+
 describe "Pair, Pull and Send at a computer that has not updated (plan 2622, HK6a)" do
   it "stops Pair before it asks: nothing pinned, written or sent, and the code cleared" do
     with_pairapp do |app, agent, store, db|
@@ -1065,6 +1093,30 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
     end
   end
 
+  # One computer may serve notebooks of two owners, and has one key line.
+  it "is vouched for by the line's owner only while this file is linked with it" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home, other = pairapp_key(agent, "nixos"), pairapp_key(agent, "studio")
+      Burl::WriteTransaction.open(db.db) do |conn|
+        [me, home, other].each { |root| Burl::Identity.record_root!(conn, root) }
+      end
+      hk4app_link!(db, store, me, home)
+      url = "http://192.0.2.7:7373"
+      key = Burl::Serve::HostKey.generate
+      Burl::Serve::KnownHosts.check!(url, key.fingerprint)
+      statement = Burl::Serve::HostStatement.make(store.signer(other), key.pair, 1_800_000_000_i64)
+      met = Burl::Serve::Client::Identity.new(key.key, key.fingerprint, "nixos", nil, key.pair.public_key, statement)
+      Burl::Serve::KnownHostKeys.meet!(url, met, [other]).should eq(Burl::Serve::KnownHostKeys::Meeting::Learned)
+      credential = app.pair_signed_credential(url).not_nil!
+      app.pair_line_roots(url, credential).map(&.fingerprint).should eq([home.fingerprint])
+      app.pair_line_roots(url, "a typed code").map(&.fingerprint).should eq([other.fingerprint])
+      hk4app_link!(db, store, me, other)
+      app.pair_line_roots(url, credential).map(&.fingerprint).should eq([other.fingerprint])
+    end
+  end
+
   it "keeps home's new key under home's root once home's statement names it, and shows the new-key line" do
     with_pairapp do |app, agent, store, db|
       me = pairapp_key(agent, "pauls-mbp")
@@ -1085,7 +1137,7 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
     end
   end
 
-  it "keeps nothing at a home that holds no statement, and goes on by the old key" do
+  it "stops Pull and Send at a home whose key is not signed, and keeps nothing" do
     with_pairapp do |app, agent, store, db|
       me = pairapp_key(agent, "pauls-mbp")
       store.update! { |c| c.global = me }
@@ -1093,11 +1145,16 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
       with_pair_home(home) do |host, gate, home_db|
         db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
         pairapp_pair!(app, store, me, home, host, gate)
+        name = Burl::Serve::Client.identify(host.base_url, gate.code).name || fail "no home name"
         File.delete(Burl::Serve::KnownHostKeys.path)
         host.host_statement = nil
+        stop = "#{name} has not signed its key. Sign its key on #{name}, then sync again. Nothing was sent or fetched."
         app.pairapp_fields!(host.base_url, "")
         app.hk4app_pull_check!
-        app.hk4app_pull_verdict.should eq("pinned")
+        app.pairapp_pull_error.should eq(stop)
+        app.pairapp_fields!(host.base_url, "")
+        app.send_check!
+        app.pairapp_send_error.should eq(stop)
         Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").should be_nil
         Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(host.host_key.fingerprint)
       end
@@ -1199,11 +1256,12 @@ private PAIRAPP_NOT_KEPT = {"Pairing stopped. Nothing was kept here.",
                             "nixos approved it, but the machine at this address is not one nixos signed for."}
 
 # A home on loopback whose /host offers its new key, that asks for a word,
-# takes the request, and answers its poll with `poll`, as the body is.
+# takes the request, and answers its poll as accepted, with a statement that
+# checks and a half that is no signature at all.
 private class PairappPollHome
   getter key = Burl::Serve::HostKey.generate
 
-  def initialize(@root : Burl::Identity::Root, @poll : String)
+  def initialize(@root : Burl::Identity::Root)
     @server = HTTP::Server.new { |context| answer(context) }
   end
 
@@ -1228,15 +1286,21 @@ private class PairappPollHome
       context.response.print({v: 1, key: @key.hex, host_public_key: Base64.strict_encode(@key.pair.public_key), name: "nixos"}.to_json)
     when {"GET", "/pair"}
       context.response.print({fingerprint: @root.fingerprint, public_key: Base64.strict_encode(@root.public_key),
-                              name: @root.name, notebook: "0123456789abcdef0123456789abcdef", check: true, ask: "token"}.to_json)
+                              name: @root.name, notebook: "0123456789abcdef0123456789abcdef", check: true, ask: "token",
+                              host_statement: statement}.to_json)
     when {"POST", "/pair"}
       context.response.status_code = 202
       context.response.print({id: "1", poll: "p"}.to_json)
     when {"GET", "/pair/1"}
-      context.response.print(@poll)
+      context.response.print({status: "accepted", half: "AAAA", home: {host_statement: statement}}.to_json)
     else
       context.response.status_code = 404
     end
+  end
+
+  private getter statement : {made_at: Int64, signature: String} do
+    sent = pairapp_statement(Burl::Attribution.identity.not_nil!, @root, @key.pair).sent
+    {made_at: sent.made_at, signature: Base64.strict_encode(sent.signature)}
   end
 end
 
@@ -1291,8 +1355,7 @@ describe "Pair when home's accepted answer carries a statement that does not che
   it "keeps waiting through a poll that fails for any other reason" do
     with_pairapp do |app, agent, store, _db|
       store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
-      # Accepted, with a half that is no signature at all.
-      home = PairappPollHome.new(pairapp_key(agent, "nixos"), {status: "accepted", half: "AAAA"}.to_json)
+      home = PairappPollHome.new(pairapp_key(agent, "nixos"))
       home.listen do |url|
         app.pairapp_fields!(url, "000000")
         app.pair_start!

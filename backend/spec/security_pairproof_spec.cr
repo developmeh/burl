@@ -78,6 +78,9 @@ private class PproofStandIn
       if @checks
         answer["check"] = JSON::Any.new(true)
         answer["ask"] = JSON::Any.new("token")
+        sent = Burl::Serve::HostStatement.make(@signer, @key.pair, 1_800_000_000_i64)
+        answer["host_statement"] = JSON::Any.new({"made_at"   => JSON::Any.new(sent.made_at),
+                                                  "signature" => JSON::Any.new(Base64.strict_encode(sent.signature))})
       end
       context.response.print(answer.to_json)
     when {"POST", "/pair"}
@@ -87,7 +90,9 @@ private class PproofStandIn
       context.response.print({id: "1", poll: "p"}.to_json)
     when {"GET", "/pair/1"}
       half = @signer.sign(Burl::Identity::Link.statement(@notebook, root.fingerprint, @asker))
-      context.response.print({status: "accepted", half: Base64.strict_encode(half)}.to_json)
+      sent = Burl::Serve::HostStatement.make(@signer, @key.pair, 1_800_000_000_i64)
+      context.response.print({status: "accepted", half: Base64.strict_encode(half),
+                              home: {host_statement: {made_at: sent.made_at, signature: Base64.strict_encode(sent.signature)}}}.to_json)
     else
       context.response.status_code = 404
     end
@@ -117,10 +122,10 @@ end
 # the word is not the answering machine's.
 private def pproof_desk_pair(db : Burl::Database, me : Burl::Identity::DeviceSigner, url : String,
                              shown : Burl::Identity::Root) : String
-  Burl::Serve::Client.authenticate(url, PPROOF_CODE)
+  identity, _ = Burl::Serve::Client.authenticate(url, PPROOF_CODE)
   home = Burl::Serve::Client.pair_home(url, PPROOF_CODE)
   checked = home.confirm(pproof_word(home, shown)) || return "stopped"
-  ticket = Burl::Serve::Client.pair_request(url, me, checked)
+  ticket = Burl::Serve::Client.pair_request(url, me, checked, identity.public_key)
   Burl::Serve::Client.record_asked!(db.db, me.root, ticket)
   answer = Burl::Serve::Client.pair_poll(url, ticket, me.root.fingerprint)
   if half = answer.home_half
@@ -158,6 +163,7 @@ private def pproof_home(&)
     gate = Burl::Serve::Gate.new
     host = Burl::Serve::Host.new(db, gate, log: nil,
       home_root: -> { signer.root.as(Burl::Identity::Root?) }, pairing: true)
+    spec_sign_key!(host, signer)
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
     Fiber.yield
