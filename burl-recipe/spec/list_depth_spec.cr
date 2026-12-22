@@ -355,12 +355,15 @@ private DEPTH_ENDS = {
   "three at a time"                  => "  Decompose ts as t and u and others\n  Log each of t\n  Log each of u\n  Log each of others",
   "the rest of the open ones"        => "  Tasks of ts with status \"open\" as open\n  Decompose open as t and others\n  Log each of t\n  Log each of others",
   "a filter that splits"             => "  Tasks of ts with status \"open\" as t and others\n  Log each of t\n  Log each of others",
+  "the rest of the first few"        => "  First 3 of ts as t and others\n  Log each of t\n  Log each of others",
 }
 private DEPTH_ENDLESS = {
   "the rest of a list it reads"    => "  Tasks of [[Inbox]] as again\n  Decompose again as t and others\n  Log each of t\n  Log each of others",
   "the same, before its last step" => "  Tasks of [[Inbox]] as again\n  Decompose again as t and others\n  Log each of others\n  Log each of t",
   "a read that splits"             => "  Tasks of [[Inbox]] as t and others\n  Log each of t\n  Log each of others",
   "one it reads, beside its own"   => "  Decompose ts as t and mine\n  Tasks of [[Inbox]] not in [[Today]] as u and others\n  Log each of t\n  Log each of u\n  Log each of others",
+  # Epic RECIPES 2: the notes of a list of tasks hold every task of theirs.
+  "all tasks of its tasks' notes" => "  Notes of ts as pages\n  Tasks of pages as t and others\n  Log each of t\n  Log each of others",
 }
 
 private def depth_clause(steps : String) : String
