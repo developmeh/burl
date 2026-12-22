@@ -37,7 +37,7 @@ module Burl
     # `info` mark is drawn gray and is no problem (REVIEW 2114 item 2).
     # `fix` is set on a mark with one right answer (RECIPEFIX, REVIEW 2151).
     record Issue, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false,
-      fix : BurlRecipe::Edit? = nil
+      fix : BurlRecipe::Edit? = nil, waits : Bool = false
 
     # `body` with every mark that has a fix fixed, as go fmt rewrites a
     # file (`BurlRecipe::Fix`): a recipe note whole, a markdown note's
@@ -117,6 +117,7 @@ end
 
 require "./recipe/schedule"
 require "./recipe/schedule_rule"
+require "./recipe/todo_lines"
 require "./recipe/todo_lint"
 require "./recipe/schedule_runs"
 require "./recipe/schedule_table"

@@ -23,25 +23,61 @@ module Burl
       # The largest `rec:` count that is read: 27 years of days.
       REC_MOST = 9999
 
-      # One due line: where it is and what it links.
-      record Entry, note : Note, line : Int32, text : String, recipe : Note, due : String
+      # One due line: where it is, what it links, and the line's id (nil in
+      # a note with no block rows).
+      record Entry, note : Note, line : Int32, text : String, recipe : Note, due : String, id : String? = nil
+
+      # The due lines that start their recipe by themselves: the ones a
+      # person wrote on this computer (`TodoLines#yours?`). Any other waits
+      # for a press (`.press!`), and is not work a check has to do.
+      def self.entries(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
+        due_lines(notes, acceptance, today).select { |entry| acceptance.lines.yours?(entry.id, entry.text) }
+      end
+
+      # What `entries` will be once a program opens the notebook for writing:
+      # until the upgrade pass, every due line. For the readers that say what
+      # is due before anything is written (`recipes due`, the timer).
+      def self.expected(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
+        acceptance.lines.pass_due? ? due_lines(notes, acceptance, today) : entries(notes, acceptance, today)
+      end
 
       # The unticked todo.txt lines due on or before `today` (YYYY-MM-DD)
       # that link a recipe accepted on this machine. A line whose date does not
       # exist, or whose `rec:` leads to no date, is not due (`.dated?`).
-      def self.entries(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
+      def self.due_lines(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
         found = [] of Entry
         notes.all.each do |note|
           next if note.format != "todotxt" || note.read_only?
+          ids = nil.as(Array(Blocks::Block)?)
           Blocks.split(note.body).each_with_index do |text, i|
             next if text.starts_with?("x ")
             due = text.match(DUE).try(&.[1]) || next
             next if due > today || !dated?(text, due, today)
             recipe = recipe_in(notes, acceptance, text) || next
-            found << Entry.new(note, i, text, recipe, due)
+            ids ||= notes.blocks.of(note.id)
+            block = ids[i]?
+            found << Entry.new(note, i, text, recipe, due, block.try { |b| b.stable_id if b.text == text })
           end
         end
         found
+      end
+
+      # A person pressed run on line `id`, which asked for `shown` when it
+      # was drawn (`TodoLines::Parts#digest`): the line is theirs from now
+      # on, and the next due check starts it. False, and nothing recorded,
+      # when it is gone, ticked, or asks for something else by now. The check
+      # and the record are one write, so nothing lands between them.
+      def self.press!(notes : Notes, acceptance : Acceptance, id : String, shown : Bytes) : Bool
+        pressed = false
+        notes.atomically do
+          block = notes.blocks.find(id) || next
+          note = notes.find(block.note_id) || next
+          next if note.format != "todotxt" || note.read_only? || block.text.starts_with?("x ")
+          next unless acceptance.lines.parts(block.text).try(&.digest) == shown
+          acceptance.lines.record!(id, block.text, TodoLines::Made::Press)
+          pressed = true
+        end
+        pressed
       end
 
       # Whether `due` is a day of the calendar, and `text`'s `rec:`, if it has
@@ -131,7 +167,7 @@ module Burl
       # `2099-01-05  run   todo.txt  Tidy`, or "" when none.
       def self.render_due(notes : Notes, acceptance : Acceptance, log : Schedule::RunLog, today : String) : String
         String.build do |io|
-          entries(notes, acceptance, today).each do |e|
+          expected(notes, acceptance, today).each do |e|
             io << e.due << "T00:00  " << (log.recorded_on?(e.recipe.stable_id, e.due) ? "tick " : "run  ") << "  todo.txt  " << e.recipe.title << '\n'
           end
         end
@@ -186,6 +222,7 @@ module Burl
         today = now.to_s("%F")
         told = pass.done.size
         held = Set(Int64).new
+        acceptance.lines.settle!
         entries(notes, acceptance, today).each do |entry|
           next if held.includes?(entry.recipe.id) || !unchanged?(notes, entry)
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)
@@ -199,7 +236,7 @@ module Burl
           # Both lines or neither: a ticked line is no entry, so a next line
           # the lock refused after the tick would never be written.
           begin
-            notes.atomically { tick!(notes, entry, today) }
+            notes.atomically { tick!(notes, acceptance.lines, entry, today) }
           rescue ex
             raise ex if Schedule.notebook_fault?(ex)
             pass.line_failed!(entry.recipe.title, "#{entry.due}T00:00", ex)
@@ -208,17 +245,25 @@ module Burl
         pass.done[told..]
       end
 
-      # Ticks the entry's line and writes the next one.
-      private def self.tick!(notes : Notes, entry : Entry, today : String) : Nil
+      # Ticks the entry's line, which uses its record up, and writes the
+      # next one.
+      private def self.tick!(notes : Notes, lines : TodoLines, entry : Entry, today : String) : Nil
         writer = TaskWrite.new(notes)
+        made = entry.id.try { |id| lines.stored(id) }.try(&.made)
         ticked = writer.complete(LineAddress.new(entry.note.id, entry.line, entry.text), true, today)
         return unless ticked.status.written?
+        entry.id.try { |id| lines.ticked!(id) }
         due = next_due(entry.text, entry.due, today) || return
         current = notes.find(entry.note.id) || return
         return if line_for?(notes, current, entry.recipe, due)
         source = notes.blocks.of(entry.note.id)[entry.line]?.try(&.stable_id) || "#{entry.note.stable_id}:#{entry.text}"
-        writer.append(entry.note.id, entry.text.sub(DUE) { |m| m.sub(entry.due, due) },
-          next_line_id(entry.recipe, entry.due, source))
+        id = next_line_id(entry.recipe, entry.due, source)
+        text = entry.text.sub(DUE) { |m| m.sub(entry.due, due) }
+        writer.append(entry.note.id, text, id)
+        return if made.try(&.press?) && due <= today
+        # A line that already had this id kept it, with its own words, and the
+        # new line got a fresh one: neither is recorded.
+        lines.record!(id, text, TodoLines::Made::Run) if notes.blocks.find(id).try(&.text) == text
       end
 
       # Whether the entry's line still stands where it was, word for word,

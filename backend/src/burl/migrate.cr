@@ -372,6 +372,10 @@ module Burl
     # `#to_v45`.
     CURRENT_VERSION = 45
 
+    # What the recipes do as a notebook opens (`Recipe::TodoLines.pass!`).
+    # Theirs to set, because the phone's engine is built without them.
+    class_property opening : Proc(DB::Connection, String, Nil)? = nil
+
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
     # or nil when the file is not a SQLite database. Read with plain file
@@ -926,6 +930,9 @@ module Burl
               # run unconditionally on every open.
               migrated = true if settle_object_store!(span, conn, known_tags)
               conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
+              # No step of the ladder: it changes no format, and it has to
+              # come before anything else can write to the notebook.
+              opening.try(&.call(conn, device)) if version <= CURRENT_VERSION
               # Step 10 of SQLite's procedure, and it earns its place here
               # rather than being ceremony: foreign keys were off for the
               # whole rebuild, so nothing checked them, and this is the only

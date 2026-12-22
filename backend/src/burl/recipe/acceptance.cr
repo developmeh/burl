@@ -36,6 +36,9 @@ module Burl
       def initialize(@db : Merkle::Session, @notes : Notes, @device_id : String = DeviceId.current)
       end
 
+      # Which todo.txt lines start a recipe by themselves on this computer.
+      getter lines : TodoLines { TodoLines.new(@notes, @device_id) }
+
       # The hash `body` is accepted under: SHA-256 over the text an
       # acceptance covers (`BurlRecipe::Accept.text`: the body without its
       # Example: and Background: blocks, ruling 11), with every link written
@@ -178,6 +181,8 @@ module Burl
                             reach = excluded.reach,
                             accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             SQL
+          # A line that was here before the first accept has no record.
+          TodoLines.passed!(conn, @device_id)
         end
         wrote
       end
