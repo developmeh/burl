@@ -382,6 +382,9 @@ had to work around.
   The host's `.burl` hashes identically before and after. A light copy
   whose handle was tampered to name a length one byte short refuses with
   one line on stderr, exit 1, zero `file_chunks`.
+  *Since 1.85.0 (2026-12-22, plan 2622) the `curl` request above is
+  answered 426; see [ADR-0075](0075-the-host-key-is-a-key-pair-vouched-for-by-homes-root.md),
+  section 7.*
 - ~~**A re-hydration is not resumable.**~~ **It is, as of #345.** This
   bullet said `/burl` answered Range requests and `/file` did not, that
   one blob was one response held in memory at both ends, and that a

@@ -132,6 +132,8 @@ are unchanged.
 
 **Amended 2026-12-21** (plan 2622, HK6f): section 10 is superseded by [ADR-0075](0075-the-host-key-is-a-key-pair-vouched-for-by-homes-root.md).
 
+**Amended 2026-12-22** (plan 2622): since 1.85.0 a request with `X-Burl-Code` that does not come over burl's encrypted connection, such as one from `curl`, is answered 426; see [ADR-0075](0075-the-host-key-is-a-key-pair-vouched-for-by-homes-root.md), section 7. What is said of `curl` below is as it was decided.
+
 ## Context
 
 [#323](https://todo.sr.ht/~ninjapanzer/burl/323) asks for a host that
