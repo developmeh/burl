@@ -61,21 +61,14 @@ module Burl
         # commits, and a daily recipe that finds nothing must leave the
         # file as it was. The plan is read again inside the window, so a
         # write landing between the two cannot be undone by this one.
-        nothing = {"from" => from, "to" => to, "from_rows" => nil, "to_rows" => nil}
-        return Verbs.done(notes, to, [] of Int64, nothing) if plan(notes, project, from, to).moved.empty?
+        return LineRuns.nothing(notes, to) if plan(notes, project, from, to).moved.empty?
         done = nil.as(Done?)
         notes.atomically do
           plan = plan(notes, project, from, to)
           if plan.moved.empty?
-            done = Verbs.done(notes, to, [] of Int64, nothing)
+            done = LineRuns.nothing(notes, to)
           else
-            # Both notes' lines as they stood, ids and all, so the undo
-            # puts the moved lines back under the ids they had.
-            from_rows, to_rows = rows_of(notes, from), rows_of(notes, to)
-            notes.set_body_lines(from, plan.from_rows)
-            notes.set_body_lines(to, plan.to_rows)
-            done = Verbs.done(notes, to, [from, to], {"from" => from, "to" => to,
-                                                      "from_rows" => from_rows.map(&.to_a), "to_rows" => to_rows.map(&.to_a)})
+            done = LineRuns.write(notes, to, [{from, LineRuns.of(notes, from), plan.from_rows}, {to, LineRuns.of(notes, to), plan.to_rows}])
           end
         end
         done.not_nil!
@@ -86,19 +79,7 @@ module Burl
       # The returned lines get their writer anew in `line_attributions`
       # (plan 430 backlog (d)); their text and ids are as they were.
       def undo(notes : Notes, undo : JSON::Any) : Nil
-        Verbs.check!(notes, undo)
-        data = undo["data"]
-        return if data["from_rows"].raw.nil?
-        notes.atomically do
-          {"from", "to"}.each do |side|
-            rows = data["#{side}_rows"].as_a.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} }
-            notes.set_body_lines(data[side].as_i64, rows)
-          end
-        end
-      end
-
-      private def rows_of(notes : Notes, id : Int64) : Array({String?, String})
-        notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
+        LineRuns.undo(notes, undo)
       end
 
       def preview(notes : Notes, args : Args) : Preview
@@ -106,8 +87,8 @@ module Burl
         plan = plan(notes, project, from, to)
         changes = [] of Change
         unless plan.moved.empty?
-          changes << Change.new(from, "body", notes.find(from).try(&.body), Blocks.join(plan.from_rows.map(&.[1])))
-          changes << Change.new(to, "body", notes.find(to).try(&.body), Blocks.join(plan.to_rows.map(&.[1])))
+          changes << LineRuns.change(from, LineRuns.of(notes, from), plan.from_rows)
+          changes << LineRuns.change(to, LineRuns.of(notes, to), plan.to_rows)
         end
         Preview.new(changes, ["the moved lines' new line ids in note #{to}"], plan.kept)
       end

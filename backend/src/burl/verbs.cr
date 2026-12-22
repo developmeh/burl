@@ -347,6 +347,7 @@ module Burl
   end
 end
 
+require "./verbs/line_runs"
 require "./verbs/note_retitle"
 require "./verbs/note_archive"
 require "./verbs/task_move"

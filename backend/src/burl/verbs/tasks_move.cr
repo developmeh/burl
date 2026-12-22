@@ -57,22 +57,17 @@ module Burl
           task, from, to = read(notes, args)
           plan = plan(notes, task, from, to)
           if plan.nil?
-            done = Verbs.done(notes, to, [] of Int64, {"from" => from, "to" => to, "from_rows" => nil, "to_rows" => nil})
+            done = LineRuns.nothing(notes, to)
           else
-            from_rows, to_rows = rows_of(notes, from), rows_of(notes, to)
-            notes.set_body_lines(from, plan[0])
-            notes.set_body_lines(to, plan[1])
-            done = Verbs.done(notes, to, [from, to], {"from" => from, "to" => to,
-                                                      "from_rows" => from_rows.map(&.to_a), "to_rows" => to_rows.map(&.to_a)})
+            done = LineRuns.write(notes, to, [{from, LineRuns.of(notes, from), plan[0]}, {to, LineRuns.of(notes, to), plan[1]}])
           end
         end
         done.not_nil!
       end
 
-      # Both notes as they were, under their lines' own ids: task.move's
-      # undo, whose record this shares.
+      # Both notes as they were, under their lines' own ids.
       def undo(notes : Notes, undo : JSON::Any) : Nil
-        TaskMove.new.undo(notes, undo)
+        LineRuns.undo(notes, undo)
       end
 
       def preview(notes : Notes, args : Args) : Preview
@@ -81,8 +76,8 @@ module Burl
         target = notes.find(to).not_nil!.title
         return Preview.new([] of Change, [] of String, ["#{task.text}: already in #{target}"]) unless plan
         changes = [
-          Change.new(from, "body", notes.find(from).try(&.body), Blocks.join(plan[0].map(&.[1]))),
-          Change.new(to, "body", notes.find(to).try(&.body), Blocks.join(plan[1].map(&.[1]))),
+          LineRuns.change(from, LineRuns.of(notes, from), plan[0]),
+          LineRuns.change(to, LineRuns.of(notes, to), plan[1]),
         ]
         Preview.new(changes, ["the moved lines' new line ids in note #{to}"])
       end
@@ -103,10 +98,10 @@ module Burl
       # Both notes' rows after the move, or nil when the task is already in
       # the target. Raises when the task's line is no longer in its note.
       private def plan(notes : Notes, task : BurlRecipe::Task, from : Int64, to : Int64) : {Array({String?, String}), Array({String?, String})}?
-        target = rows_of(notes, to)
+        target = LineRuns.of(notes, to)
         return nil if from == to
         return nil if target.any? { |(_, text)| BurlRecipe::TaskSets.task(to, text).try(&.text) == task.text }
-        rows = rows_of(notes, from)
+        rows = LineRuns.of(notes, from)
         at = rows.index { |(_, text)| text == task.line }
         unless at
           raise Refused.new("#{task.text} changed in #{notes.find(from).try(&.title)} while the run was going")
@@ -123,10 +118,6 @@ module Burl
         from_rows = [{nil.as(String?), ""}] if from_rows.empty?
         target = [] of {String?, String} if target.all? { |(_, text)| text.empty? }
         {from_rows, target + moved}
-      end
-
-      private def rows_of(notes : Notes, id : Int64) : Array({String?, String})
-        notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
       end
     end
   end

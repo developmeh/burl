@@ -191,7 +191,10 @@ module Burl
         run.records.select(&.outcome.written?).flat_map do |record|
           record.changes.map do |c|
             stable = notes.find(c.note_id).try(&.stable_id) || c.note_id.to_s
-            {record.step.line, Digest::SHA256.hexdigest("#{stable}\n#{c.field}\n#{c.after}")[0, 16]}
+            # A body change says its place too: the same line added twice in a
+            # day is two changes, and one made again on the same text is one.
+            left = c.runs.try(&.join('\n') { |lines| "#{lines.line} -#{lines.went.size}\n#{lines.came.join('\n')}" }) || c.after
+            {record.step.line, Digest::SHA256.hexdigest("#{stable}\n#{c.field}\n#{left}")[0, 16]}
           end
         end
       end

@@ -110,8 +110,15 @@ module Burl
       # A body change's lines: {added, removed}, as a diff counts them: every
       # line that is not kept in its order, blank and repeated ones too.
       def self.line_delta(change : Burl::Verbs::Change) : {Int32, Int32}
-        before = delta_lines(change.before)
-        after = delta_lines(change.after)
+        if runs = change.runs
+          # Each run by itself: a line that left one and came in another moved.
+          return runs.map { |run| line_delta(run.went, run.came) }.reduce({0, 0}) { |(added, removed), (a, r)| {added + a, removed + r} }
+        end
+        line_delta(delta_lines(change.before), delta_lines(change.after))
+      end
+
+      private def self.line_delta(before : Array(String), after : Array(String)) : {Int32, Int32}
+        before, after = before.dup, after.dup
         same = 0
         while same < before.size && same < after.size && before[same] == after[same]
           same += 1

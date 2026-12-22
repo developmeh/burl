@@ -18,6 +18,10 @@ module BurlRecipe
   class NotThere < Refused
   end
 
+  # Lines of a note next to each other that a step replaces: those that go,
+  # those that come, and the 0-based place of the first in the note as it was.
+  record LineRun, line : Int32, went : Array(String), came : Array(String)
+
   # One change a preview predicts: `field` of note `note_id` goes from
   # `before` to `after`. Fields are `title`, `body`, `parent`,
   # `archived` and `attachment` (a filename leaving, arriving or
@@ -29,9 +33,21 @@ module BurlRecipe
   # its path of titles from there, and `after` its body, or the
   # attachment's filename (plan 430, slice 1c). `source` is the note it
   # is copied from, so a preview can say what a new note copies (plan
-  # 430, backlog (u)); nil for every other field.
+  # 430, backlog (u)); nil for every other field. `runs` is a `body` change
+  # as the lines that differ, `before` and `after` then being nil: a step in
+  # a list makes one for each item, and whole notes would fill the memory.
   record Change, note_id : Int64, field : String, before : String?, after : String?,
-    line : Int32? = nil, source : Int64? = nil
+    line : Int32? = nil, source : Int64? = nil, runs : Array(LineRun)? = nil do
+    # A body change's lines that go, or the whole body's.
+    def went : Array(String)
+      runs.try(&.flat_map(&.went)) || (before || "").split('\n')
+    end
+
+    # A body change's lines that come, or the whole body's.
+    def came : Array(String)
+      runs.try(&.flat_map(&.came)) || (after || "").split('\n')
+    end
+  end
 
   # What running a verb would change. `unpredicted` names, in words,
   # what the run also changes that the preview cannot say in advance,

@@ -55,11 +55,9 @@ module Burl
           task, to = read(notes, args)
           lines = plan(notes, task, to, day(args), which(notes, to, args))
           if lines.nil?
-            done = Verbs.done(notes, to, [] of Int64, {"note" => to, "rows" => nil})
+            done = LineRuns.nothing(notes, to)
           else
-            before = rows_of(notes, to)
-            notes.set_body_lines(to, lines)
-            done = Verbs.done(notes, to, [to], {"note" => to, "rows" => before.map(&.to_a)})
+            done = LineRuns.write(notes, to, [{to, LineRuns.of(notes, to), lines}])
           end
         end
         done.not_nil!
@@ -67,13 +65,7 @@ module Burl
 
       # The note as it was, under its lines' own ids.
       def undo(notes : Notes, undo : JSON::Any) : Nil
-        Verbs.check!(notes, undo)
-        data = undo["data"]
-        return if data["rows"].raw.nil?
-        notes.atomically do
-          rows = data["rows"].as_a.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} }
-          notes.set_body_lines(data["note"].as_i64, rows)
-        end
+        LineRuns.undo(notes, undo)
       end
 
       def preview(notes : Notes, args : Args) : Preview
@@ -81,7 +73,7 @@ module Burl
         lines = plan(notes, task, to, day(args), which(notes, to, args))
         title = notes.find(to).not_nil!.title
         return Preview.new([] of Change, [] of String, ["#{task.text}: already in #{title}"]) unless lines
-        Preview.new([Change.new(to, "body", notes.find(to).try(&.body), Blocks.join(lines.map(&.[1])))], [] of String)
+        Preview.new([LineRuns.change(to, LineRuns.of(notes, to), lines)], [] of String)
       end
 
       private def day(args : Args) : String
@@ -106,7 +98,7 @@ module Burl
       end
 
       private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : Array({String?, String})?
-        lines = rows_of(notes, to)
+        lines = LineRuns.of(notes, to)
         table = TableRows.table(lines, which) || raise NotThere.new("#{notes.find(to).try(&.title)} has no table")
         # A cell spells a pipe `\|`.
         spelled = BurlMd::TableSource.escape(task.text)

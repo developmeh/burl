@@ -1,3 +1,4 @@
+require "./line_runs"
 require "./questions_kept"
 
 module Burl
@@ -9,7 +10,7 @@ module Burl
     abstract class BodyWrite
       include VerbForward
 
-      alias Line = {String?, String}
+      alias Line = LineRuns::Line
 
       # The note a step writes and the lines it would leave, or why it
       # leaves the note as it is. `also` is what the preview says besides, and
@@ -26,12 +27,10 @@ module Burl
           plan = checked_plan(notes, args)
           lines = plan.lines
           if lines.is_a?(String)
-            done = Verbs.done(notes, plan.note, [] of Int64, {"note" => plan.note, "rows" => nil})
+            done = LineRuns.nothing(notes, plan.note)
           else
-            books = [{plan.note, lines}] + plan.others
-            before = books.map { |id, _| {"note" => id, "rows" => lines_of(notes, id).map(&.to_a)} }
-            books.each { |id, written| notes.set_body_lines(id, written) }
-            done = Verbs.done(notes, plan.note, books.map(&.[0]), before[0].merge({"others" => before[1..]}))
+            books = ([{plan.note, lines}] + plan.others).map { |id, left| {id, lines_of(notes, id), left} }
+            done = LineRuns.write(notes, plan.note, books)
           end
         end
         done.not_nil!
@@ -39,15 +38,7 @@ module Burl
 
       # Each note as it was, under its lines' own ids.
       def undo(notes : Notes, undo : JSON::Any) : Nil
-        Verbs.check!(notes, undo)
-        data = undo["data"]
-        return unless data["rows"].as_a?
-        notes.atomically do
-          ([data] + (data["others"]?.try(&.as_a) || [] of JSON::Any)).each do |book|
-            rows = book["rows"].as_a.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} }
-            notes.set_body_lines(book["note"].as_i64, rows)
-          end
-        end
+        LineRuns.undo(notes, undo)
       end
 
       def preview(notes : Notes, args : Args) : Preview
@@ -58,7 +49,7 @@ module Burl
         bodies, tables = [] of Change, [] of Change
         ([{plan.note, lines}] + plan.others).each do |id, left|
           book = notes.find(id).not_nil!
-          bodies << Change.new(id, "body", book.body, Blocks.join(left.map(&.[1])))
+          bodies << LineRuns.change(id, lines_of(notes, id), left)
           Recipe::TableRefs.losing(notes, book, left).each { |recipe, table| tables << Change.new(id, "table", table, recipe) }
         end
         Preview.new(bodies + plan.also + tables, [] of String)
@@ -93,7 +84,7 @@ module Burl
       end
 
       protected def lines_of(notes : Notes, id : Int64) : Array(Line)
-        notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
+        LineRuns.of(notes, id)
       end
 
       # Where line `id` is in `lines`. The run found the place before this

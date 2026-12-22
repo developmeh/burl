@@ -266,8 +266,8 @@ module Burl
       # The row a table change adds, as its cells joined: the line of the
       # body after that the body before did not have.
       private def recipe_added_row(change : Burl::Verbs::Change) : String
-        before = (change.before || "").split('\n')
-        added = (change.after || "").split('\n').find { |text| !before.includes?(text) } || ""
+        went = change.went
+        added = change.came.find { |text| !went.includes?(text) } || ""
         added.strip.strip('|').split('|').map(&.strip).join(" | ")
       end
 
