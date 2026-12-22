@@ -125,3 +125,5 @@ guard-later-write	lib/SecuritySyntax.qll	    not startsBefore(w, test)	    none(
 guard-edge-test	lib/SecuritySinks.qll	  not isEdgeTestOfFixedText(result)	  any()	path/prefix_test flawed	-
 guard-bang-call	lib/SecuritySyntax.qll	    c.getName().regexpMatch("[a-z_][A-Za-z0-9_]*!") and c.getName() != "not_nil!" or	    none() or	UncheckedPathJoin fixture (changed_in_place)	-
 guard-setter	lib/SecuritySyntax.qll	    c.getName().regexpMatch("[a-z_][A-Za-z0-9_]*=") or	    none() or	UncheckedPathJoin fixture (set_after_the_check)	-
+barrier-fixed-text-call	lib/LocalFlow.qll	  kind = ["shell", "sql", "path"] and isFixedText(n.(Ast::Call))	  none()	path/helper_picks fixed, sql/helper_picks fixed, sql/helper_filter fixed, path/helper_override fixed, LocalTaint fixture (passed_over_fixed_flag)	-
+fixed-text-every-def	lib/SecuritySyntax.qll	  defValuesFixedFrom(defNamed(name, i), 0) and defsFixedFrom(name, i + 1)	  (defValuesFixedFrom(defNamed(name, i), 0) or i > 0) and defsFixedFrom(name, i + 1)	path/helper_override flawed, SqlInterpolation fixture	-

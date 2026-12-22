@@ -403,6 +403,7 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
  * Holds if a value that passes through `n` can do no harm of kind `kind`
  * after it: a number, a value quoted for the shell, a file name with its
  * directories cut off and literal text on both sides (`isEnclosedBasename`), a hex digest,
+ * a call whose text the source fixes (`isFixedText`),
  * a local or getter a test guards at this use (`testGuards`), the path a join gives
  * back (reported at the join), or a name quoted for SQL by a call
  * `sqlIdentifierQuote` names.
@@ -413,6 +414,9 @@ predicate isBarrier(Ast::AstNode n, string kind) {
   or
   // A value read from a constant hash of fixed text that nothing changes.
   kind = ["shell", "sql", "path"] and isFixedHashLookup(n)
+  or
+  // What a method of the same file gives back, when that is fixed text whatever it was given.
+  kind = ["shell", "sql", "path"] and isFixedText(n.(Ast::Call))
   or
   kind = "shell" and isQuoted(n)
   or
