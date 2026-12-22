@@ -81,6 +81,18 @@ describe "a link a recipe fills in, where burl shows text as it is" do
     end
   end
 
+  # Predicted: nor in the name a file is given.
+  it "has no id in the name of a file" do
+    with_test_db do |db|
+      notes, _ = ar_notes(db)
+      box = notes.all.find! { |note| note.title == "Box" }.id
+      notes.attachments.add_sqlar(box, "shot.png", "png".to_slice)
+      run = ar_run(notes, "  Rename attachment \"shot.png\" of [[Box]] to \"{one}.png\"")
+      run.records.compact_map(&.reason).should be_empty
+      notes.attachments.list(box).map(&.filename).should eq ["See [[Plan]].png"]
+    end
+  end
+
   # Predicted: a step's reason, which the run keeps and the history shows,
   # says the link as it reads.
   it "has no id in why a step failed" do
