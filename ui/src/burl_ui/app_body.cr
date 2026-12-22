@@ -1664,12 +1664,29 @@ module Burl
       # the image is wider than the glyph of the character it anchors, so
       # a pixel hit test measuring that character will not land where the
       # picture is.
-      private def atomic_link_at(pos : RaylibWidgets::TextEditor::Pos) : Burl::WikiLinks::Ref?
+      #
+      # A recipe step's pinned table name, `with table "Filed::<id>"`, has a
+      # hidden run too (plan 430, RL9a), and it is the id *and its closing
+      # quote* that are one token: the caret rests before the id, at the
+      # end of the name as drawn, or after the quote. Past the id and
+      # before the quote is the same place on screen, where typing would
+      # join the id and Backspace would eat it. A step that pins a table
+      # links the table's note, so the `[[` gate holds for both.
+      private def atomic_link_at(pos : RaylibWidgets::TextEditor::Pos) : AtomicToken?
         line = @body_editor.line(pos.row)
         return nil unless line.includes?(Burl::WikiLinks::OPEN)
         ref = Burl::WikiLinks.on(line, pos.col)
-        return nil unless ref && ref.bound? && pos.col > ref.start
-        ref
+        return AtomicToken.new(ref.start, ref.end_index) if ref && ref.bound? && pos.col > ref.start
+        atomic_table_ids(line).find { |token| token.start < pos.col < token.end_index }
+      end
+
+      # What the caret passes whole: its first column and one past its last.
+      # `table` is an id and its closing quote, which a click never means:
+      # it means the end of the name.
+      private record AtomicToken, start : Int32, end_index : Int32, table : Bool = false
+
+      private def atomic_table_ids(line : String) : Array(AtomicToken)
+        BodyDisplay.table_ids(line).map { |(at, size)| AtomicToken.new(at, at + size + 1, table: true) }
       end
 
       # `pos`, moved out of any bound link it is inside.
@@ -1686,7 +1703,9 @@ module Burl
         col = case forward
               when true  then ref.end_index
               when false then ref.start
-              else            (pos.col - ref.start) <= (ref.end_index - pos.col) ? ref.start : ref.end_index
+              else
+                return RaylibWidgets::TextEditor::Pos.new(pos.row, ref.start) if ref.table
+                (pos.col - ref.start) <= (ref.end_index - pos.col) ? ref.start : ref.end_index
               end
         RaylibWidgets::TextEditor::Pos.new(pos.row, col)
       end
@@ -1787,9 +1806,9 @@ module Burl
           next state unless state.anchor.nil?
           line = @body_editor.line(pos.row)
           next state unless line.includes?(Burl::WikiLinks::OPEN)
-          ref = Burl::WikiLinks.extract(line).find do |r|
-            r.bound? && (backward ? r.end_index == pos.col : r.start == pos.col)
-          end
+          tokens = Burl::WikiLinks.extract(line).select(&.bound?).map { |r| AtomicToken.new(r.start, r.end_index) }
+          tokens.concat(atomic_table_ids(line))
+          ref = tokens.find { |r| backward ? r.end_index == pos.col : r.start == pos.col }
           next state unless ref
           RaylibWidgets::TextEditor::CursorState.new(
             RaylibWidgets::TextEditor::Pos.new(pos.row, ref.end_index),

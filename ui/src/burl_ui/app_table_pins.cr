@@ -14,9 +14,13 @@ module Burl
         return unless format == Burl::Recipe::FORMAT || format == "markdown"
         text = @body_editor.text
         return unless text.includes?(BodyDisplay::TABLE_WORDS)
-        # Every name already pinned: nothing to read.
-        return if text.scan(/with table "([^"]*)"/).all?(&.[1].includes?(Burl::TableNames::SEPARATOR))
-        bound = Burl::Recipe::TableRefs.bind(@notes, text, format, id) || return
+        # Every name pinned, and none retyped since the text was loaded or
+        # last saved (`@body_base`): nothing to read.
+        saved = @body_base.join('\n', &.text)
+        return if text.scan(/with table "([^"]*)"/i).all? do |quote|
+                    quote[1].includes?(Burl::TableNames::SEPARATOR) && saved.includes?(%("#{quote[1]}"))
+                  end
+        bound = Burl::Recipe::TableRefs.bind(@notes, text, format, id, saved) || return
         before = text.split('\n')
         caret = @body_editor.cursor
         col = caret.col
@@ -28,7 +32,7 @@ module Burl
           next if old == line
           @body_editor.rewrite_line(row, line)
           # The caret stays where it was in the text: past the id when it
-          # was past where the id went in.
+          # was past where the id went in, or came out.
           next unless row == caret.row
           shared = 0
           while shared < old.size && old[shared] == line[shared]?

@@ -83,10 +83,19 @@ module Burl
         # A recipe step's pinned table name, `with table "Filed::<id>"`, hides
         # its id as a bound link does (RL9a; Paul, REVIEW 2792 Q3).
         if line.includes?(TABLE_WORDS)
-          line.scan(PINNED_TABLE) { |m| (found ||= [] of Run) << {m.begin(1), m[1].size} }
+          table_ids(line).each { |run| (found ||= [] of Run) << run }
           found.try(&.sort_by!(&.[0]))
         end
         found || NONE
+      end
+
+      # The hidden ids of the pinned table names on `line`, each from its
+      # `::` to the closing quote.
+      def self.table_ids(line : String) : Array(Run)
+        return NONE unless line.includes?(TABLE_WORDS)
+        found = [] of Run
+        line.scan(PINNED_TABLE) { |m| found << {m.begin(1), m[1].size} }
+        found
       end
 
       TABLE_WORDS  = "with table \""

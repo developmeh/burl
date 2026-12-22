@@ -89,21 +89,35 @@ module Burl
       # `body` with each step's unpinned table name pinned to the line id
       # of the one heading it finds, or nil when there is none to pin.
       # Invisible and convergent, as link binding is: a pinned name stays.
-      def self.bind(notes : Notes, body : String, format : String = FORMAT, note_id : Int64? = nil) : String?
+      #
+      # Unless the person retyped it. `saved` is the text the edit began
+      # from: a pinned quote that is not in it, and whose name is not its
+      # heading's, is pinned again by the name as typed, or loses the id
+      # when that name finds no one heading. An id no heading has stays
+      # when its name finds nothing either, so that `.resync` can give the
+      # step a heading made again under that name (AC 2).
+      def self.bind(notes : Notes, body : String, format : String = FORMAT, note_id : Int64? = nil,
+                    saved : String? = nil) : String?
         vocabulary = Vocabulary.of(notes)
         lines = body.split('\n')
         changed = false
         refs(body, format, vocabulary, note_id).reverse_each do |ref|
           name, pinned = TableNames.split(ref.text)
-          next if pinned
+          next if pinned && (saved.nil? || saved.includes?(%("#{ref.text}")))
           table_lines = TableNames.lines_of(notes, ref.note)
           # Only a name exactly one heading carries: `heading` is set then.
-          heading = TableNames.find(table_lines, name).heading || next
-          id = table_lines[heading.line]?.try(&.[0]) || next
+          heading = TableNames.find(table_lines, name).heading
+          id = heading.try { |found| table_lines[found.line]?.try(&.[0]) }
+          if pinned
+            was = TableNames.find(table_lines, ref.text).heading
+            next if was.nil? || (was.name.compare(name, case_insensitive: true) == 0 && table_lines[was.line]?.try(&.[0]) == pinned)
+          end
+          quote = id ? "#{name}#{TableNames::SEPARATOR}#{id}" : name
+          next if quote == ref.text
           row = ref.line - 1
           line = lines[row]? || next
-          # Before the closing quote: the quote's last column.
-          lines[row] = line[0, ref.stop - 1] + TableNames::SEPARATOR + id + line[(ref.stop - 1)..]
+          # Between the quote's marks, as `.resync` writes it.
+          lines[row] = line[0, ref.start + 1] + quote + line[(ref.stop - 1)..]
           changed = true
         end
         changed ? lines.join('\n') : nil
