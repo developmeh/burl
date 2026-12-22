@@ -108,13 +108,29 @@ module Burl
   end
 
   module Verbs
-    def self.done(notes : Notes, note : Int64, wrote : Enumerable(Int64), data) : Done
+    def self.done(notes : Notes, note : Int64, wrote : Enumerable(Int64), data,
+                  touched : Enumerable(Int64) = [] of Int64) : Done
       Parts.time("keep what undo needs") { previous_def }
     end
   end
 
   module Recipe
+    # What burl-recipe's own runner does. Each calls `super` and not
+    # `previous_def`: that would look its names up from here, where
+    # `BurlRecipe::Refused` is not one.
     class Run
+      private def arguments(step : Step)
+        Parts.time("a step's arguments") { super }
+      end
+
+      private def compile_call(step : Step)
+        Parts.time("compile a call") { super }
+      end
+
+      private def read_leaf(record : Record) : Nil
+        Parts.time("a reading step") { super }
+      end
+
       class VerbsHost
         def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
           Parts.time("a step's preview") { previous_def }
@@ -132,22 +148,6 @@ module Burl
           Parts.time("is a note as the run left it") { previous_def }
         end
       end
-    end
-  end
-end
-
-module BurlRecipe
-  class Run
-    private def arguments(step : Step) : JSON::Any?
-      Parts.time("a step's arguments") { previous_def }
-    end
-
-    private def compile_call(step : Step) : Plan::Node
-      Parts.time("compile a call") { previous_def }
-    end
-
-    private def read_leaf(record : Record) : Nil
-      Parts.time("a reading step") { previous_def }
     end
   end
 end
