@@ -21,6 +21,24 @@ fun main() {
     val refused = SyncOutcome.parse("refused:receive-off\tthe host answered 403: receiving is disabled on this host", pending = 1)
     check("a refusal with a kind carries the kind, home's words and what still waits",
         refused == SyncOutcome(0, null, 0, 1, "the host answered 403: receiving is disabled on this host", "receive-off") && !refused.ok)
+    // A failure after the send says how many answers had gone up: 0 is
+    // remarks alone, null is nothing (plan 1507, BUG FORKREASON).
+    val late = SyncOutcome.parse("error:home did not answer\tsent=2", pending = 0)
+    check("a failure after the send keeps the problem and the count",
+        late.problem == "home did not answer" && late.sent == 2 && !late.ok)
+    val lateKind = SyncOutcome.parse("refused:unlinked\tthe host answered 401: not linked\tsent=0")
+    check("so does a refusal with a kind",
+        lateKind.problem == "the host answered 401: not linked" && lateKind.refusal == "unlinked" && lateKind.sent == 0)
+    // The engine's sentence is written for a sync that sent nothing.
+    check("its own nothing-was-sent goes when the answers went up",
+        SyncOutcome.parse("error:No answer from http://h:1: nothing was sent. The host may not be serving.\tsent=1").problem ==
+            "No answer from http://h:1. The host may not be serving.")
+    check("and so does nothing was sent or fetched",
+        SyncOutcome.parse("error:nixos did not answer as itself. Nothing was sent or fetched.\tsent=1").problem == "nixos did not answer as itself.")
+    check("control: it stays when nothing went",
+        SyncOutcome.parse("error:No answer from http://h:1: nothing was sent.").problem == "No answer from http://h:1: nothing was sent.")
+    check("a failure before the send has no count", failed.sent == null && refused.sent == null)
+    check("a stop is read the same way", SyncOutcome.sentIn("stopped:x\tsent=1") == 1 && SyncOutcome.sentIn("stopped:x") == null)
     check("an error has no kind", SyncOutcome.parse("error:home did not answer").refusal == null)
     check("a pending count reads off Engine.pending", SyncOutcome.count("ok:3") == 3)
     check("an unreadable count is -1", SyncOutcome.count("error:no copy") == -1)

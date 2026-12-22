@@ -84,6 +84,8 @@ fun main() {
     check("k8's title", KeyWords.stoppedTitle("nixos"), "nixos no longer accepts this phone")
     check("k8's line, no answers waiting", KeyWords.stoppedLine("nixos", 0),
         "This phone’s key was stopped in nixos’s Serve panel. Nothing was sent.")
+    check("k8's line when the answers went up first", KeyWords.stoppedLine("nixos", 0, sent = "Your answers reached nixos; this copy stays as it was."),
+        "This phone’s key was stopped in nixos’s Serve panel. Your answers reached nixos; this copy stays as it was.")
     check("k8's line, one answer", KeyWords.stoppedLine("nixos", 1),
         "This phone’s key was stopped in nixos’s Serve panel. Nothing was sent.\n\n" +
             "1 answer waits on this phone. It goes home with the first sync nixos accepts.")

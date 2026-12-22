@@ -28,6 +28,10 @@ fun main() {
         cut.text == "Plans: nixos stopped answering. This copy stays as it was. 1 answer waits on this phone.")
     val c = SyncNotice.result("Plans", SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED, 0), "nixos")
     check("a cancel is said so", c.title == "Sync canceled")
+    check("a cancel with nothing sent", c.text == "Plans: nothing was merged; your answers are still waiting.")
+    check("a cancel after the send says the answers went home",
+        SyncNotice.result("Plans", SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED + "\tsent=1"), "nixos").text ==
+            "Plans: Your answers reached nixos; this copy stays as it was.")
 
     val st = SyncNotice.stopped("Plans", 180, 26L * 1024 * 1024, 81L * 1024 * 1024, null, 0)
     check("stopped title", st.title == "Sync stopped by Android")

@@ -176,9 +176,21 @@ fun main() {
     check("a cancelled send is its own banner, not home refusing",
         SyncWords.refusalBanner(null, "the sync was cancelled while it was sending, so home merged nothing; your answers still wait on this phone",
             "nixos", "a", 0, 1).let { it.title == "Sync canceled" && it.line == "nixos merged nothing. 1 answer waits on this phone." && it.act == SyncWords.Act.TRY_AGAIN })
+    val pullStopped = "the pull was cancelled; nothing was kept"
+    val arrived = "Your answers reached nixos; this copy stays as it was."
     check("a cancelled pull says the answers went home",
-        SyncWords.refusalBanner(null, "the pull was cancelled; nothing was kept", "nixos", "a", 0, 0).line ==
-            "Your answers reached nixos; this copy stays as it was.")
+        SyncWords.refusalBanner(null, pullStopped, "nixos", "a", 0, 0, sent = 1).line == arrived)
+    check("and claims none when none waited",
+        SyncWords.refusalBanner(null, pullStopped, "nixos", "a", 0, 0).line == "This copy stays as it was.")
+    // The answers go up before the pull, so a sync can fail after them (plan
+    // 1507, BUG FORKREASON).
+    check("a refusal after the send says the answers went home",
+        SyncWords.refusalBanner(null, "home said no.", "nixos", "a", 3, 0, sent = 2).line == "home said no. $arrived")
+    check("so does no answer after the send",
+        SyncWords.refusalBanner(null, "No answer from http://h:1: nothing was sent.", "nixos", "h:1", 3, 0, sent = 1).line == "h:1, 3 s. $arrived")
+    check("remarks alone are named as remarks",
+        SyncWords.refusalBanner(null, "home said no.", "nixos", "a", 3, 0, sent = 0).line ==
+            "home said no. Your remarks reached nixos; this copy stays as it was.")
     check("cancelled is neither unreachable nor a refusal kind",
         SyncWords.cancelled("the pull was cancelled; nothing was kept") && !SyncWords.cancelled("No answer from x") &&
             !SyncWords.cancelled(null))

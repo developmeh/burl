@@ -515,6 +515,42 @@ end
 # holds, so a pull that breaks leaves the held copy syncable. Here a pull
 # hook that says stop is the broken download.
 describe "Burl::PhoneEngine keeping its copy syncable when a pull breaks (v1.76.0 stranding)" do
+  # The phone said "Nothing was sent." whenever a sync failed, and the answers
+  # go up before the pull (plan 1507, BUG FORKREASON).
+  it "says what had gone up when the sync fails after it, and nothing when nothing had" do
+    with_scratch_env do |app|
+      with_home_serving do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        stop = ->(_got : Int64, _total : Int64) { false }
+        begin
+          engine.publish(File.join(app, "pages"))
+          Burl::Notes.new(home.db).set_body(active.id, "Changed at home, step 1.")
+          expect_raises(Burl::Serve::Client::Cancelled) { engine.sync(host.base_url, gate.code, active.stable_id, progress: stop) }
+          engine.sent_answers.should be_nil
+
+          engine.answer(question_id(engine.db), 0, 0, true)
+          expect_raises(Burl::Serve::Client::Cancelled) { engine.sync(host.base_url, gate.code, active.stable_id, progress: stop) }
+          engine.sent_answers.should eq(1)
+          engine.pending.should eq(0)
+          answers_at(home).should eq(["Yes"])
+
+          # The next failure starts afresh.
+          expect_raises(Burl::Serve::Client::Cancelled) { engine.sync(host.base_url, gate.code, active.stable_id, progress: stop) }
+          engine.sent_answers.should be_nil
+
+          # A send that stops part-way has sent nothing.
+          engine.answer(question_id(engine.db), 0, 1, true)
+          expect_raises(Burl::Serve::Client::Cancelled) { engine.sync(host.base_url, gate.code, active.stable_id, sending: stop) }
+          engine.sent_answers.should be_nil
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
   it "syncs again after an empty sync's pull breaks, and retires each replaced copy a sync later" do
     with_scratch_env do |app|
       with_home_serving do |home, host, gate, active|

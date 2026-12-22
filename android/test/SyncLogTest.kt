@@ -28,6 +28,9 @@ fun main() {
     val stop = SyncLog.entryFor(7_000, SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED, 3), null, "h", "a", 180, false, null, true)
     check("a stop by Android is its own kind", stop.kind to stop.title, SyncLog.Kind.STOPPED to "Stopped by Android")
     check("and says what waits", stop.line, "nothing was merged · 3 answers wait on this phone")
+    check("a stop by Android after the send says the answers went home",
+        SyncLog.entryFor(7_500, SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED + "\tsent=1"), null, "nixos", "a", 180, false, null, true).line,
+        "Your answers reached nixos; this copy stays as it was")
     check("a refusal", SyncLog.entryFor(6_000, SyncOutcome.parse("refused:receive-off\tnot taking changes", 2), null, "h", "a", 3, true).kind, SyncLog.Kind.REFUSED)
     // Phone outcomes review item 3: another notebook's sync cut off (run (f),
     // S2) is recorded in plain words; one the list does not name, as it was.
