@@ -180,6 +180,7 @@ module Burl
       # Once a frame, from `#update`, after the held probe: lands what
       # waits, on the probe's cadence, never waiting on the lock.
       private def drain_queue! : Nil
+        resume_set_aside!
         land_waiting!
         run_queue_action_due!
       end

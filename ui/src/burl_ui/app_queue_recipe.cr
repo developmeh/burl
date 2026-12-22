@@ -60,10 +60,6 @@ module Burl
       # Set while a queued gesture runs; nil for a click's own.
       @recipe_queued : QueuedRecipeNote? = nil
 
-      # Each recipe's last kept gesture: its queue's id, its entry and its
-      # verb. An emptied queue starts another, whose entries count from 1.
-      @recipe_waiting = {} of Int64 => {String, Int64, String}
-
       private def recipe_subject_id : Int64?
         @recipe_queued.try(&.id) || @body_note_id
       end
@@ -89,14 +85,13 @@ module Burl
         queue_named_action_ran!(queue_recipe_name(note.title))
         queue = @write_queue || return false
         return false unless action_must_wait?(queue)
-        last = @recipe_waiting[id]?.try { |entry| entry if queue.waiting? && entry[0] == queue.queue_id && entry[1] > queue.mark }
+        last = queue.actions_left.reverse_each.find { |line| queued_recipe(line).try(&.note) == note.stable_id }
         return true if last && recipe_waiting_answers?(queue, last)
         fresh = ongoing.nil? && last.nil?
         # Step out only leaves a run's frame, so it starts none.
         return true if fresh && verb == "recipe-step-out"
         request = QueuedRecipe.new(note.stable_id, note.title, verb, recipe_plan_hash(recipe_subject_text), fresh)
-        seq = queue.append!("action", "", nil, request.to_json)
-        @recipe_waiting[id] = {queue.queue_id, seq, verb}
+        queue.append!("action", "", nil, request.to_json)
         queue_wait_started!
         true
       end
@@ -106,11 +101,15 @@ module Burl
       # clicking again never runs the recipe twice. After a waiting step, an
       # edit made since would sit between the steps, which a run refuses
       # (`#recipe_ongoing_run`).
-      private def recipe_waiting_answers?(queue : Burl::WriteQueue, last : {String, Int64, String}) : Bool
-        return true if last[2] == "recipe-run"
-        return false if queue.last_seq == last[1]
+      private def recipe_waiting_answers?(queue : Burl::WriteQueue, last : Burl::WriteQueue::Line) : Bool
+        return true if queued_recipe(last).try(&.verb) == "recipe-run"
+        return false unless queue.edited_since?(last)
         say_status!("An edit was made after this run started: stop the run before going on.")
         true
+      end
+
+      private def queued_recipe(line : Burl::WriteQueue::Line) : QueuedRecipe?
+        QueuedRecipe.from_json(line.change) if queue_kind(line) == QUEUE_RECIPE_ACTION
       end
 
       # Runs a gesture the queue handed back, its mark already past it. A

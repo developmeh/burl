@@ -82,7 +82,7 @@ module Burl
               # (`App::QueuedImport`).
               path = File.join(File.dirname(database.path), line.file)
               change = if line.verb == App::QUEUE_IMPORT_ACTION
-                         App::QueuedImport.new(path, nil, false).to_json
+                         App::QueuedImport.new(path, nil, false, "Import from a copy").to_json
                        else
                          {action: line.verb, path: path, absolute: false, base_url: nil, was_bytes: nil}.to_json
                        end

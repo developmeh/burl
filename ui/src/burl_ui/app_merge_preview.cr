@@ -142,8 +142,9 @@ module Burl
       # (`app_queue_import.cr`), and the preview closes.
       def apply_merge_preview! : Nil
         path = @merge_preview_path || return
-        request = QueuedImport.new(path, @merge_preview_origin, @merge_preview_rebuild)
-        previewed = @merge_preview
+        previewed = @merge_preview || return
+        title = merge_preview_title(previewed)
+        request = QueuedImport.new(path, @merge_preview_origin, @merge_preview_rebuild, title)
         if queue_import!(request, previewed)
           @actions["escape"].call
           return

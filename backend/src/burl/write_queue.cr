@@ -33,7 +33,7 @@ module Burl
     KEY_PREFIX = FileSettings::QUEUE_APPLIED_PREFIX
 
     # The kinds format 1 carries: write log format 1's six, and `cancel`.
-    KINDS = WriteLog::KINDS + %w[cancel action]
+    KINDS = WriteLog::KINDS + %w[cancel action aside]
 
     # The queue file is not one this build may land: a format it does not
     # know, a notebook other than the one at its path, or a line in the
@@ -92,9 +92,13 @@ module Burl
       # A `cancel` entry's target: the `seq` of an entry that never lands.
       @[JSON::Field(emit_null: false)]
       getter cancel : Int64?
+      # When an action that was set aside or taken up again was clicked: the
+      # `seq` it had first (`write_queue_aside.cr`).
+      @[JSON::Field(emit_null: false)]
+      getter clicked : Int64?
 
       def initialize(@seq, @at, @note, @kind, @base, @change, @from_parent, @from_sort_key,
-                     @by, @writer, @group = nil, @cancel = nil)
+                     @by, @writer, @group = nil, @cancel = nil, @clicked = nil)
       end
 
       # The entry as the write log's replay writers take it.
@@ -253,12 +257,13 @@ module Burl
         @next_seq = (contents.lines.max_of?(&.seq) || 0_i64) + 1
         recount!(contents.lines)
         track_file!(contents.lines)
+        @left_aside = aside?
       end
     end
 
     # Do entries wait to land?
     def waiting? : Bool
-      @waiting > 0
+      @waiting > 0 || @left_aside
     end
 
     # How many entries wait, for the drain's span (slice 3).
@@ -287,10 +292,11 @@ module Burl
     # `@waiting` and `@changes` from the file's lines past the mark.
     private def recount!(lines : Array(Line)) : Nil
       at = mark
-      past = lines.select { |line| line.seq > at }
+      cancelled = lines.compact_map(&.cancel).to_set
+      track_asides!(lines)
+      past = lines.select { |line| line.seq > at && !out_of_the_way?(line, cancelled) }
       @waiting = past.size
       # A cancelled entry is no change a person still has waiting (slice 6).
-      cancelled = past.compact_map(&.cancel).to_set
       @changes = past.reject { |line| cancelled.includes?(line.seq) }.compact_map { |line| WriteQueue.change_key(line) }.to_set
     end
 
@@ -342,7 +348,7 @@ module Burl
     # `fsync` runs off the frame, on a descriptor `#take_sync` hands out.
     def append!(kind : String, note : String, base : String?, change : String,
                 from_parent : String? = nil, from_sort_key : String? = nil,
-                group : String? = nil, cancel : Int64? = nil) : Int64
+                group : String? = nil, cancel : Int64? = nil, clicked : Int64? = nil) : Int64
       raise ArgumentError.new("#{kind.inspect} is not a queue entry kind") unless KINDS.includes?(kind)
       waiting = kind == "save" ? waiting_note(note) : nil
       base, change = waiting_save(change) if waiting
@@ -350,7 +356,7 @@ module Burl
       file = open_for_append!
       seq = @next_seq
       line = Line.new(seq, Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ"), note, kind, base, change,
-        from_parent, from_sort_key, NoteLog.by, VERSION, group || @group, cancel)
+        from_parent, from_sort_key, NoteLog.by, VERSION, group || @group, cancel, clicked)
       file.print(line.to_json, '\n')
       file.flush
       @unsynced = true
@@ -396,7 +402,11 @@ module Burl
     # (`Landed#skipped_actions`, section 5).
     def land!(notes : Notes, keep : Keeper = ->(_lines : Array(Line)) { false },
               deadline : Time::Instant? = nil, skip_through : Int64 = 0_i64) : Landed
-      land_batches!(notes, keep, deadline, skip_through).tap { @skipped = [] of Line }
+      result = land_batches!(notes, keep, deadline, skip_through)
+      @skipped.sort_by! { |line| WriteQueue.clicked(line) }
+      @skipped = [] of Line
+      forget_left_aside!(skip_through)
+      result
     ensure
       settle_waiting!
     end
@@ -412,6 +422,7 @@ module Burl
       cancelled = contents.lines.compact_map(&.cancel).to_set
       landed = 0
       aside, skipped = [] of Line, @skipped
+      skip_left_aside!(skipped, skip_through)
       paused = false
       landed_any = false
       through = 0_i64
@@ -437,7 +448,7 @@ module Burl
           end
           landed_any = true
           through = waiting_through(batch, contents.lines, through)
-          live = batch.reject { |line| line.kind.in?("cancel", "action") || cancelled.includes?(line.seq) }
+          live = batch.reject { |line| line.kind.in?("cancel", "action", "aside") || cancelled.includes?(line.seq) }
           orphans, live = live.partition { |line| DEPENDENT.includes?(line.kind) && @set_aside_notes.includes?(line.note) }
           unless orphans.empty? || keep.call(orphans)
             return stuck!(contents, landed, aside, orphans.first, skipped)
@@ -470,7 +481,7 @@ module Burl
       ensure
         @landing = false
       end
-      landed_all!(landed, aside, skipped)
+      landed_all!(contents, landed, aside, skipped, skip_through)
     end
 
     # A landing the frame's budget paused: the rest wait for the next call.
@@ -486,10 +497,10 @@ module Burl
     end
 
     # Every entry landed or was set aside: the file goes, and what this
-    # landing remembered with it.
-    private def landed_all!(landed : Int32, aside : Array(Line), skipped : Array(Line) = [] of Line) : Landed
+    # landing remembered with it. Actions set aside keep the file.
+    private def landed_all!(contents : Contents, landed : Int32, aside : Array(Line), skipped : Array(Line), skip_through : Int64) : Landed
       unmoved = titled(@not_moved.values)
-      empty!
+      @asides.all? { |line| line.seq <= skip_through } ? empty! : recount!(contents.lines)
       @set_aside_notes.clear
       @made_notes.clear
       @move_titles.clear
@@ -565,6 +576,7 @@ module Burl
       File.delete?(@path)
       @waiting = 0
       @changes.clear
+      @asides.clear
       @next_seq = 1_i64
       @queue_id = nil
       @landing = true
@@ -627,3 +639,4 @@ require "./write_queue_not_moved"
 require "./write_queue_sync"
 require "./write_queue_undo"
 require "./write_queue_action"
+require "./write_queue_aside"

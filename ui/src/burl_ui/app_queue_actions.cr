@@ -18,7 +18,6 @@ module Burl
         "export-markdown" => "Export Markdown",
         "export-html"     => "Publish HTML",
         "export-stripped" => "Without attachments",
-        "import-copy"     => "Import from a copy",
       }
 
       # An export's request, as the queue keeps it.
@@ -46,7 +45,7 @@ module Burl
       # true; false, and the export runs at once, when nothing waits.
       private def queue_export!(request : ExportRequest) : Bool
         queue = @write_queue || return false
-        return false unless queue.waiting?
+        return false unless queue.waiting? || queue.aside?
         export = QueuedExport.new(queue_action_verb(request.purpose), request.path, request.absolute,
           request.base_url, request.was_bytes)
         queue.append!("action", "", nil, export.to_json)
@@ -54,11 +53,11 @@ module Burl
         true
       end
 
-      # Whether a run or an import clicked now would have to wait: changes do,
-      # or another process holds the lock, asked of the file so one taken
-      # since the last probe counts.
+      # Whether a run or an import clicked now would have to wait: changes do, an
+      # action is set aside, or another process holds the lock, asked of the file
+      # so one taken since the last probe counts.
       private def action_must_wait?(queue : Burl::WriteQueue) : Bool
-        queue.waiting? || held_elsewhere? || !Burl::Database.write_lock_free?(@db.path)
+        queue.waiting? || queue.aside? || held_elsewhere? || !Burl::Database.write_lock_free?(@db.path)
       end
 
       private def queue_action_running? : Bool
@@ -72,12 +71,43 @@ module Burl
         @queue_action_due = action
       end
 
+      # From `#drain_queue!`, before the landing: what was set aside waits
+      # again once no panel is open and the edits made meanwhile have landed.
+      private def resume_set_aside! : Nil
+        queue = @write_queue || return
+        return if !queue.aside? || queue.waiting? || queue_action_running? || !queue_action_free?
+        queue.resume_aside!
+        queue_wait_started!
+      end
+
+      # Whether a merge may rebuild the window now: no panel or rename is
+      # open, and the window is not closing.
+      private def queue_action_free? : Bool
+        (@mode.tree? || @mode.edit_body?) && !(@quit_requested || @window_closed) && @queue_close_since.nil?
+      end
+
+      # Whether `action` steps aside at its turn: an import that is not free
+      # to run, and whatever was clicked after one set aside.
+      private def steps_aside?(queue : Burl::WriteQueue, action : Burl::WriteQueue::Line) : Bool
+        queue.aside? || (!queue_action_free? && queue_kind(action) == QUEUE_IMPORT_ACTION)
+      end
+
+      private def queue_kind(action : Burl::WriteQueue::Line) : String?
+        QueuedKind.from_json(action.change).action
+      rescue JSON::ParseException | TypeCastError
+        nil
+      end
+
       # From `#drain_queue!`, once the window shows what landed.
       private def run_queue_action_due! : Nil
         action = @queue_action_due || return
         @queue_action_due = nil
-        return if import_not_yet?(action)
-        @write_queue.try { |queue| run_queue_action!(queue, action) }
+        queue = @write_queue || return
+        return queue.set_aside_action!(action) if steps_aside?(queue, action)
+        # What is on screen first, behind the import in the queue: it reads
+        # the notebook again.
+        flush_body! if @body_autosaver.dirty? && queue_kind(action) == QUEUE_IMPORT_ACTION
+        run_queue_action!(queue, action)
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         # The lock again, before its mark moved: the next landing answers
         # it again.
@@ -94,7 +124,7 @@ module Burl
       # most once, then the export, as its click would have run it.
       private def run_queue_action!(queue : Burl::WriteQueue, action : Burl::WriteQueue::Line) : Nil
         queue.start_action!(@notes, action)
-        case QueuedKind.from_json(action.change).action
+        case queue_kind(action)
         when QUEUE_RECIPE_ACTION then return run_queued_recipe!(queue, action)
         when QUEUE_IMPORT_ACTION then return run_queued_import!(queue, action)
         end
@@ -117,6 +147,7 @@ module Burl
       private def queue_action_name(line : Burl::WriteQueue::Line) : String?
         kind = QueuedKind.from_json(line.change).action
         return queue_recipe_name(QueuedRecipe.from_json(line.change).title) if kind == QUEUE_RECIPE_ACTION
+        return QueuedImport.from_json(line.change).title if kind == QUEUE_IMPORT_ACTION
         QUEUE_ACTION_NAMES[kind]?
       rescue JSON::ParseException | TypeCastError
         nil
