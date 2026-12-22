@@ -131,7 +131,7 @@ module Burl
         return own if @where.before?
         if @where.after?
           return own + 1 if spot.kind.heading?
-          return subtasks_end(lines, own) if spot.kind.task?
+          return indented_end(lines, own) if spot.kind.task?
           return index_of(lines, spot.lines.last? || spot.line, note) + 1
         end
         unless spot.kind.heading? || spot.kind.code?
@@ -139,16 +139,6 @@ module Burl
           raise Refused.new("Text goes to the end of a note, a heading or a code block. For #{word}, say before or after")
         end
         index_of(lines, spot.inside.last? || spot.line, note) + 1
-      end
-
-      # The index after the task at `own` and the lines indented under it.
-      private def subtasks_end(lines : Array(Line), own : Int32) : Int32
-        depth = indent(lines[own][1])
-        (own + 1...lines.size).find { |i| lines[i][1].blank? || indent(lines[i][1]) <= depth } || lines.size
-      end
-
-      private def indent(text : String) : Int32
-        text.size - text.lstrip.size
       end
 
       # `added` with the blank lines markdown needs around it. A block stands

@@ -54,6 +54,10 @@ module BurlRecipe
     SETS   = {SET_DUE, SET_PRIORITY, SET_STATUS}
     CLEARS = {CLEAR_DUE, CLEAR_PRIORITY}
 
+    # `Delete` of each thing in a list, a verb for each kind.
+    DELETES = {Kind::Tasks => -1017_i64, Kind::Headings => -1018_i64, Kind::Lines => -1019_i64,
+               Kind::Codes => -1020_i64, Kind::Notes => -1021_i64}
+
     ADDS_ROWS = {ADD_ROWS, ADD_ROWS_IN, ADD_ROWS_ROWS, ADD_ROWS_ROWS_IN, ADD_ROWS_NOTES, ADD_ROWS_NOTES_IN}
 
     # Each verb's id, title and text, as `Vocabulary` reads a verb note's.
@@ -272,11 +276,76 @@ module BurlRecipe
           Doc: Nothing is left.
           t: the tasks to change
         TEXT
+      # The rest goes first, from the last item back: a list may hold a
+      # heading and one inside it, or a task and its subtask, and the inner
+      # one is there only until the outer one goes.
+      {DELETES[Kind::Tasks], "Delete", <<-TEXT},
+        Verb: Delete {t: tasks}
+          Doc: Deletes each task, with its subtasks.
+          t: the tasks to delete
+          Decompose t as task and others
+          Delete others
+          Delete task
+
+        Verb: Delete {t: no tasks}
+          Doc: Nothing is left.
+          t: the tasks to delete
+        TEXT
+      {DELETES[Kind::Headings], "Delete", <<-TEXT},
+        Verb: Delete {t: headings}
+          Doc: Deletes each heading, with its section.
+          t: the headings to delete
+          Decompose t as heading and others
+          Delete others
+          Delete heading
+
+        Verb: Delete {t: no headings}
+          Doc: Nothing is left.
+          t: the headings to delete
+        TEXT
+      {DELETES[Kind::Lines], "Delete", <<-TEXT},
+        Verb: Delete {t: lines}
+          Doc: Deletes each line.
+          t: the lines to delete
+          Decompose t as line and others
+          Delete others
+          Delete line
+
+        Verb: Delete {t: no lines}
+          Doc: Nothing is left.
+          t: the lines to delete
+        TEXT
+      {DELETES[Kind::Codes], "Delete", <<-TEXT},
+        Verb: Delete {t: codes}
+          Doc: Deletes each code block.
+          t: the code blocks to delete
+          Decompose t as code and others
+          Delete others
+          Delete code
+
+        Verb: Delete {t: no codes}
+          Doc: Nothing is left.
+          t: the code blocks to delete
+        TEXT
+      # A note in Deleted is left there, so notes go in order: a parent
+      # takes the notes under it along.
+      {DELETES[Kind::Notes], "Delete", <<-TEXT},
+        Verb: Delete {t: notes}
+          Doc: Moves each note to Deleted, with the notes under it.
+          t: the notes to delete
+          Decompose t as page and others
+          Delete page
+          Delete others
+
+        Verb: Delete {t: no notes}
+          Doc: Nothing is left.
+          t: the notes to delete
+        TEXT
     ]
 
     # The verbs that go through a list, whose clause for a list calls
     # itself on the rest. `MOVE_OPEN` is none: it reads, then calls Move.
-    LISTS = [MOVE, MAKE_NOTE] + ADDS_ROWS.to_a + SETS.to_a + CLEARS.to_a
+    LISTS = [MOVE, MAKE_NOTE] + ADDS_ROWS.to_a + SETS.to_a + CLEARS.to_a + DELETES.values
 
     # Whether `id` is in the band burl's own verbs' ids are taken from.
     def self.own?(id : Int64?) : Bool

@@ -51,6 +51,8 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
 | `Set due of {t: task} to {v: date}`, `Set priority of {t: task} to {v: text}` or `Set status of {t: task} to {v: text}` | Sets one field of a task, or of each task of a list (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | nothing |
 | `Clear due of {t: task}` or `Clear priority of {t: task}` | Empties that field of a task, or of each task of a list. | nothing |
+| `Delete {n: note}`, or a place in a note, or a list | Moves a note to Deleted, or takes a heading, table, code block, line or task out of its note (see [Delete things](#delete-things)). | nothing |
+| `Delete text of {n: note}`, or of a place in a note | Empties the note, heading, table or code block, and leaves it there. | nothing |
 
 To read a table other than a note's first, name it by the heading above it: `Find table named "Filed calls" in [[Calls log]] as filed`, in any mix of capitals. The heading needs no mark. The table is the first one between that heading and the next heading of its level or higher. When the recipe is saved, burl ties the step to that heading, so the step keeps finding the table after you change the heading's words, and burl writes the new words into the step. A table cut and pasted elsewhere in the same note is found again, and so is one you delete and make again under the same name. A step is marked when its name finds no heading, when two headings with that name each have a table, or when the heading has no table, and the recipe does not run until that is fixed.
 
@@ -359,6 +361,24 @@ A task goes into the first column as its text, and a note goes there as a link t
 
 A row that is in the table already is skipped, so the recipe can run every day. A task counts as there when the first column holds its text, and a note when the first column links to it, whatever its title is now. Any other row counts as there when every value it gives matches; a date the table filled in itself is not compared.
 
+## Delete things
+
+```
+Recipe: Clear out the plan
+  Find line like "Draft: *" in [[Plan]] as drafts
+  Delete drafts
+  Delete text of heading named "Log" in [[Plan]]
+  Delete [[Old plan]]
+```
+
+The first `Delete` takes every line of the list away. A list can also hold tasks, headings, code blocks or notes, and burl deletes all of it or none of it. A heading goes with its section, down to the next heading of its level or higher, and a task goes with the lines indented under it.
+
+`Delete text of` keeps the thing and takes away what is in it: the lines under a heading, the lines of a code block, the rows of a table, or all of a note's text. A line or a task is nothing but its text, so for those write `Delete` alone.
+
+`Delete [[Old plan]]` moves the note to Deleted, with every note under it, and it stays there until you empty Deleted.
+
+The undo in the run bar brings back what a run deleted. A run started by a schedule has no undo, so try a recipe that deletes by hand before you give it one.
+
 ## Run a recipe
 
 A note whose format is recipe has a run bar under it.
@@ -488,6 +508,7 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note for each row of a table?
 - How do I move each task only once?
 - How do I set a due date, or tick a task, from a recipe?
+- How do I delete lines, a section or a note from a recipe?
 - How do I make a verb go through a list one item at a time?
 - How do I move every file attached to a note?
 - How do I act on each note under a note?

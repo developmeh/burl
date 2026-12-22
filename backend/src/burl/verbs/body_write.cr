@@ -66,6 +66,17 @@ module Burl
         lines.index { |line| line[0] == id } ||
           raise Refused.new("#{note.title} changed while the run was going, so the place to write is gone")
       end
+
+      # The index after the line at `own` and the lines indented under it: a
+      # task with its subtasks.
+      protected def indented_end(lines : Array(Line), own : Int32) : Int32
+        depth = indent(lines[own][1])
+        (own + 1...lines.size).find { |i| lines[i][1].blank? || indent(lines[i][1]) <= depth } || lines.size
+      end
+
+      private def indent(text : String) : Int32
+        text.size - text.lstrip.size
+      end
     end
   end
 end
