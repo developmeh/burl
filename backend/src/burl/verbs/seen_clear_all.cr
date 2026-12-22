@@ -55,7 +55,8 @@ module Burl
         SPEC
       end
 
-      # The marks are written on the notebook itself (`#db_of`).
+      # On a schedule it is counted in a write after its own, so a refused
+      # count never takes the clear back.
       def own_window? : Bool
         true
       end
@@ -82,7 +83,7 @@ module Burl
         end
         remarks = list == "changes" ? [] of String : news.unread_ids
         unless due.empty? && remarks.empty?
-          WriteTransaction.open(db_of(notes)) do |conn|
+          WriteTransaction.open(notes.session) do |conn|
             due.each { |(stable_id, hash)| seen.mark_on(conn, stable_id, hash) }
             news.read_on(conn, remarks)
           end
@@ -103,7 +104,7 @@ module Burl
         end
         remarks = data["remarks"].as_a.map(&.as_s)
         return if marks.empty? && remarks.empty?
-        WriteTransaction.open(db_of(notes)) do |conn|
+        WriteTransaction.open(notes.session) do |conn|
           seen.restore_marks_on(conn, marks)
           news.unread_on(conn, remarks)
         end
@@ -114,7 +115,7 @@ module Burl
         seen, news = readers(notes)
         changes = [] of Change
         if list != "remarks" && seen.enabled?
-          Bell.live(db_of(notes), seen.unseen_ids).each { |id| changes << Change.new(id, "seen", "changed", "seen") }
+          Bell.live(notes.session, seen.unseen_ids).each { |id| changes << Change.new(id, "seen", "changed", "seen") }
         end
         if list != "changes"
           news.lines.map(&.note_stable_id).uniq!.each do |stable|
@@ -130,16 +131,11 @@ module Burl
         list
       end
 
-      # Seen and the person's remark marks read through the notebook's own
-      # handle. Not inside another write's window: the marks open their own.
+      # Seen and the person's remark marks, read and written through the
+      # notes' own session: inside another write, a list call's or a run's
+      # undo, that is the write's connection, and the marks commit with it.
       private def readers(notes : Notes) : {Seen, RemarkNews}
-        db = db_of(notes)
-        {Seen.new(db, notes), RemarkNews.new(db)}
-      end
-
-      private def db_of(notes : Notes) : DB::Database
-        notes.session.as?(DB::Database) ||
-          raise Refused.new("seen.clear_all cannot run inside another write")
+        {Seen.new(notes.session, notes), RemarkNews.new(notes.session)}
       end
     end
   end

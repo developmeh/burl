@@ -235,7 +235,7 @@ module Burl
     end
 
     # `ids` without the archived notes among them, in their order.
-    def self.live(db : DB::Database, ids : Array(Int64)) : Array(Int64)
+    def self.live(db : Merkle::Session, ids : Array(Int64)) : Array(Int64)
       return ids if ids.empty?
       archived = db.query_all(
         "SELECT id FROM notes WHERE (archived = 1 OR deleted = 1) AND id IN (#{Array.new(ids.size, "?").join(", ")})",

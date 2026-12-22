@@ -80,10 +80,9 @@ module Burl
         # foreign key or the archive's read-only wording.
         if parent = data["parent"].as_i64?
           gone = notes.find(parent)
-          raise Refused.new("note #{id} cannot go back under note #{parent}, which is gone; nothing was undone") unless gone
+          raise Refused.new("#{Verbs.title_for_undo(notes, id)} cannot go back under the note it was in, which is gone") unless gone
           if gone.archived?
-            raise Refused.new("note #{id} cannot go back under note #{parent} (#{gone.title.inspect}), which is " \
-                              "archived now; nothing was undone")
+            raise Refused.new("#{Verbs.title_for_undo(notes, id)} cannot go back under #{gone.title.inspect}, which is archived now")
           end
         end
         marks = data["marked"].as_a.map do |m|

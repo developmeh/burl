@@ -142,7 +142,7 @@ module BurlRecipe
             begin
               @host.undo(verb, done.undo)
             rescue ex : Refused
-              raise Refused.new("Line #{leaf.step.line} could not be undone, so nothing was: #{ex.message}")
+              raise Refused.new("#{own_line(leaf)} could not be undone, so nothing was: #{ex.message}")
             end
           end
         end
@@ -153,6 +153,14 @@ module BurlRecipe
       @bindings = top.bindings
       @kinds = top.kinds
       @status = Status::Stopped
+    end
+
+    # The recipe's own line that ran `leaf`, with the verb it calls: "Line 3
+    # (Clear all)". A verb note's steps have line numbers of their own, in a
+    # note that is not the one open.
+    private def own_line(leaf : Record) : String
+      step = (@records.find { |record| record.leaves.any?(&.same?(leaf)) } || leaf).step
+      "Line #{step.line} (#{step.signature.label})"
     end
 
     private def written_leaves : Array(Record)

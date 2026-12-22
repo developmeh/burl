@@ -178,10 +178,15 @@ module Burl
     def self.check!(notes : Notes, undo : JSON::Any) : Nil
       undo["wrote"].as_h.each do |id, hash|
         next if (notes.merkle.hash_of(id.to_i64) || "") == hash.as_s
-        title = notes.find(id.to_i64).try(&.title.inspect) || "(deleted)"
-        raise Refused.new("note #{id} (#{title}) changed since the run wrote it, so undoing it " \
+        raise Refused.new("#{title_for_undo(notes, id.to_i64)} changed since the run wrote it, so undoing it " \
                           "would overwrite that change; nothing was undone")
       end
+    end
+
+    # A note as an undo's refusal names it to a person: its title, or that
+    # it is gone, and never its number.
+    def self.title_for_undo(notes : Notes, id : Int64) : String
+      notes.find(id).try(&.title.inspect) || "a note that is gone"
     end
 
     # The interface every verb implements.
@@ -198,10 +203,8 @@ module Burl
       abstract def undo(notes : Notes, undo : JSON::Any) : Nil
       abstract def preview(notes : Notes, args : Args) : Preview
 
-      # Whether `#run` opens its write itself, on the notebook and not on
-      # a window it is called in, so it refuses to run inside another
-      # write. A scheduled run counts such a step in a write after it
-      # (`Recipe::Run::VerbsHost#run`).
+      # Whether a scheduled run counts this step in a write after its own,
+      # rather than in the same one (`Recipe::Run::VerbsHost#run`).
       def own_window? : Bool
         false
       end

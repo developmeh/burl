@@ -95,7 +95,7 @@ module Burl
 
     getter reader : String
 
-    def initialize(@db : DB::Database, @reader : String)
+    def initialize(@db : Merkle::Session, @reader : String)
       raise ArgumentError.new("#{@reader.inspect} is not a reader key") unless SeenMarks.reader?(@reader)
     end
 

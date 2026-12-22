@@ -31,7 +31,7 @@ module Burl
 
     getter device : String
 
-    def initialize(@db : DB::Database, @device : String = DeviceId.current)
+    def initialize(@db : Merkle::Session, @device : String = DeviceId.current)
       @marks = SeenMarks.new(@db, SeenMarks.person(@device))
     end
 

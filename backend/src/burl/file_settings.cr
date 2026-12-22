@@ -194,7 +194,7 @@ module Burl
       updated_at : String,
       device : String
 
-    def initialize(@db : DB::Database, @merkle : Merkle, @device : String = DeviceId.current)
+    def initialize(@db : Merkle::Session, @merkle : Merkle, @device : String = DeviceId.current)
     end
 
     def self.portable?(key : String) : Bool

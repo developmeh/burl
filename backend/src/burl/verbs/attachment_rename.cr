@@ -97,7 +97,7 @@ module Burl
         data = undo["data"]
         note = data["note"].as_i64
         renamed = notes.attachments.list(note).find { |a| a.filename == data["new"].as_s } ||
-                  raise Refused.new("note #{note} has no attachment named #{data["new"].as_s.inspect} to rename back")
+                  raise Refused.new("#{Verbs.title_for_undo(notes, note)} has no attachment named #{data["new"].as_s.inspect} to rename back")
         refuse_sharers_changed!(notes, renamed, data)
         notes.atomically do
           notes.attachments.rename(renamed, data["old"].as_s, restoring: true)
@@ -159,9 +159,9 @@ module Burl
         was = data["sharers"].as_a.map(&.as_i64)
         now = notes.attachments.sharers(renamed).sort
         return if now == was
-        raise Refused.new("#{renamed.filename.inspect} is shared by note(s) #{now.join(", ").presence || "none"} " \
-                          "now, not #{was.join(", ").presence || "none"} as when it was renamed, and renaming it " \
-                          "back would rename it for those notes; nothing was undone")
+        names = ->(ids : Array(Int64)) { ids.map { |id| Verbs.title_for_undo(notes, id) }.join(", ").presence || "no other note" }
+        raise Refused.new("#{renamed.filename.inspect} is shared with #{names.call(now)} now, not with " \
+                          "#{names.call(was)} as when it was renamed, and renaming it back would rename it there too")
       end
 
       # Refuses the rename when the rewrite found a link it cannot rewrite

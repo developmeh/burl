@@ -110,10 +110,10 @@ module Burl
         data = undo["data"]
         from, to, file = data["from"].as_i64, data["to"].as_i64, data["file"].as_s
         if (source = notes.find(from)) && source.read_only?
-          raise Refused.new("note #{from} is #{source.read_only_word}, so the attachment cannot go back to it; nothing was undone")
+          raise Refused.new("#{source.title.inspect} is #{source.read_only_word}, so #{file.inspect} cannot go back to it")
         end
         moved = notes.attachments.list(to).find { |a| a.filename == file } ||
-                raise Refused.new("note #{to} has no attachment named #{file.inspect} to move back")
+                raise Refused.new("#{Verbs.title_for_undo(notes, to)} has no attachment named #{file.inspect} to move back")
         notes.atomically do
           {"from" => from, "to" => to}.each do |side, id|
             rows = data["#{side}_rows"]?.try(&.as_a?) || next
