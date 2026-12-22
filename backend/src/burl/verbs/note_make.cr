@@ -74,15 +74,36 @@ module Burl
         if made = made_today(notes, args, parent, title)
           return Verbs.done(notes, made, [] of Int64, {"parent" => parent, "made" => nil})
         end
-        note = notes.create(parent, title, body: "", format: @format)
-        Verbs.done(notes, note.id, [note.id], {"parent" => parent, "made" => note.id})
+        done = nil.as(Done?)
+        begin
+          # One window, so the hashes `Verbs.done` reads are the ones this
+          # make left. The links its title bound in other notes are not the
+          # note it made: an edit there does not stop its undo.
+          notes.atomically do
+            note, bound = notes.recording_bindings { notes.create(parent, title, body: "", format: @format) }
+            done = Verbs.done(notes, note.id, [note.id],
+              {"parent" => parent, "made" => note.id, "bindings" => Verbs.bindings_data(bound)}, touched: bound.map(&.note_id))
+          end
+        rescue ex : NewerFileRefused | UnknownSchemaRefused
+          raise ex if ex.is_a?(KeptInLog)
+          # A newer burl owns the file: the window above is not opened, so
+          # the make is asked alone, and `Notes#create` keeps it in the
+          # write log, as note.retitle's rename is.
+          notes.create(parent, title, body: "", format: @format)
+          raise ex
+        end
+        done.not_nil!
       end
 
-      # The note deleted, which is what it added.
+      # The note deleted, which is what it added, then the links it bound
+      # waiting for its title again: in that order, as note.retitle's are.
       def undo(notes : Notes, undo : JSON::Any) : Nil
         Verbs.check!(notes, undo)
         made = undo["data"]["made"].as_i64? || return
-        notes.delete(made) if notes.find(made)
+        notes.atomically do
+          notes.delete(made) if notes.find(made)
+          notes.unbind!(Verbs.bindings_of(undo["data"]["bindings"]?))
+        end
       end
 
       def preview(notes : Notes, args : Args) : Preview

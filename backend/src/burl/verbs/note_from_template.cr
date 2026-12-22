@@ -71,13 +71,17 @@ module Burl
         notes.atomically do
           made = [] of Int64
           stack = [parent]
-          planned.each do |p|
-            stack = stack[0, p.depth + 1]
-            note = notes.create(stack.last, p.title, body: p.body, icon: p.icon,
-              format: p.format, extension: p.extension)
-            made << note.id
-            stack << note.id
+          _, bound = notes.recording_bindings do
+            planned.each do |p|
+              stack = stack[0, p.depth + 1]
+              note = notes.create(stack.last, p.title, body: p.body, icon: p.icon,
+                format: p.format, extension: p.extension)
+              made << note.id
+              stack << note.id
+            end
           end
+          # In other notes: the copy's own links go with it.
+          bound = bound.reject { |b| made.includes?(b.note_id) }
           pairs = planned.map(&.source).zip(made)
           relink(notes, pairs)
           pairs.each do |(source, copy)|
@@ -88,7 +92,8 @@ module Burl
           end
           # The notes it made, not the parent: a later child under the same
           # parent does not stop this copy's undo (burl-support's T5).
-          done = Verbs.done(notes, made.first, made, {"parent" => parent, "made" => made.first})
+          done = Verbs.done(notes, made.first, made, {"parent" => parent, "made" => made.first, "bindings" => Verbs.bindings_data(bound)},
+            touched: bound.map(&.note_id))
         end
         done.not_nil!
       rescue ex : Attachments::Refused
@@ -134,7 +139,10 @@ module Burl
         Verbs.check!(notes, undo)
         # nil when the run found the note already made and wrote nothing.
         made = undo["data"]["made"].as_i64? || return
-        notes.delete(made) if notes.find(made)
+        notes.atomically do
+          notes.delete(made) if notes.find(made)
+          notes.unbind!(Verbs.bindings_of(undo["data"]["bindings"]?))
+        end
       end
 
       def preview(notes : Notes, args : Args) : Preview

@@ -111,9 +111,15 @@ module BurlRecipe
 
     # Takes back every written step, last first, through each verb's
     # undo, all or nothing: before undoing any, each note the run wrote
-    # is checked against the hash the LAST step to write it recorded
+    # is checked against the hash the LAST step to change it recorded
     # (burl-tables' rule: checking every step's own hash up front fails
-    # when two steps wrote one note). A note changed since refuses the
+    # when two steps wrote one note). A later step changes it without
+    # writing it when it writes a note under it, or makes a note it links:
+    # `Done#touched` says so, and counts here only for a note the run
+    # wrote, since any other is not the run's to check. An edit somebody
+    # made before such a step is in the hash it recorded, so it passes
+    # here, and the check of the step that wrote the note finds it, with
+    # everything rolled back. A note changed since refuses the
     # whole undo, naming it, and nothing is written. Each step's own
     # check then holds as its turn comes, since every undo restores its
     # notes byte for byte, archive's included (only the collapsed history
@@ -125,6 +131,7 @@ module BurlRecipe
       leaves.each do |leaf|
         leaf.dones.each do |done|
           done.undo["wrote"]?.try(&.as_h?).try(&.each { |id, hash| latest[id] = hash })
+          done.touched.each { |id, hash| latest[id.to_s] = JSON::Any.new(hash) if latest.has_key?(id.to_s) }
         end
       end
       @host.check!(JSON::Any.new({"wrote" => JSON::Any.new(latest)}))

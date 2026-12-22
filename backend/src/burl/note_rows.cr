@@ -185,6 +185,27 @@ module Burl
       session.query_one?("SELECT archived = 1 OR deleted = 1 FROM notes WHERE id = :id", id, as: Bool) || false
     end
 
+    # The Merkle hash of each note of `ids` that is there, and of every note
+    # above one of them, by id: one query for all.
+    def self.hashes_up(session : DB::Database | DB::Connection, ids : Array(Int64)) : Hash(Int64, String)
+      hashes = {} of Int64 => String
+      return hashes if ids.empty?
+      session.query(<<-SQL, ids.to_json) do |rs|
+        WITH RECURSIVE up(id) AS (
+            SELECT value FROM json_each(:ids)
+            UNION
+            SELECT n.parent_id FROM notes n JOIN up ON n.id = up.id WHERE n.parent_id IS NOT NULL
+        )
+        SELECT h.note_id, h.hash FROM up JOIN note_hashes h ON h.note_id = up.id
+        SQL
+        rs.each do
+          id = rs.read(Int64)
+          Merkle.hex?(rs.read(Bytes?)).try { |hash| hashes[id] = hash }
+        end
+      end
+      hashes
+    end
+
     # Note `id`'s parent's id, or nil for a top-level note or none.
     def self.parent_of(session : DB::Database | DB::Connection, id : Int64) : Int64?
       session.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)

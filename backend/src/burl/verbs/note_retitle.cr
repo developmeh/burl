@@ -42,11 +42,8 @@ module Burl
         begin
           notes.atomically do
             _, bound = notes.recording_bindings { notes.rename(id, title) }
-            bindings = bound.map do |b|
-              {"note_id" => b.note_id, "spans_before" => b.spans_before, "spans_after" => b.spans_after,
-               "lines" => b.lines.map(&.to_a)}
-            end
-            done = Verbs.done(notes, id, [id] + bound.map(&.note_id), {"id" => id, "title" => before, "bindings" => bindings})
+            done = Verbs.done(notes, id, [id] + bound.map(&.note_id),
+              {"id" => id, "title" => before, "bindings" => Verbs.bindings_data(bound)})
           end
         rescue ex : NewerFileRefused | UnknownSchemaRefused
           raise ex if ex.is_a?(KeptInLog)
@@ -68,10 +65,7 @@ module Burl
       def undo(notes : Notes, undo : JSON::Any) : Nil
         Verbs.check!(notes, undo)
         data = undo["data"]
-        bound = data["bindings"].as_a.map do |b|
-          Notes::Binding.new(b["note_id"].as_i64, b["spans_before"].as_s?, b["spans_after"].as_s?,
-            b["lines"].as_a.map { |l| line = l.as_a; {line[0].as_s, line[1].as_s, line[2].as_s} })
-        end
+        bound = Verbs.bindings_of(data["bindings"]?)
         # One window, so a refusal in either half leaves both undone
         # (burl-support's F3).
         notes.atomically do

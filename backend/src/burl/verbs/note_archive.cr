@@ -58,7 +58,8 @@ module Burl
           marks = archived.marked.map { |m| {"note_id" => m.note_id, "line" => m.line, "before" => m.before, "after" => m.after} }
           data = {"id" => id, "parent" => note.parent_id, "sort_key" => note.sort_key,
                   "flagged" => archived.flagged, "marked" => marks}
-          done = Verbs.done(notes, id, archived.flagged + archived.marked.map(&.note_id), data)
+          # The note it was in no longer has it, and is not above it now.
+          done = Verbs.done(notes, id, archived.flagged + archived.marked.map(&.note_id), data, touched: [note.parent_id].compact)
         end
         done.not_nil!
       end

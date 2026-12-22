@@ -43,7 +43,9 @@ module BurlRecipe
   # `undo` is `{"wrote": {"<note id>": "<its Merkle hash after the
   # write>"}, "data": {...}}`. `wrote` is how an undo knows nothing has
   # changed since (`Verbs.check!`); `data` is the verb's own and nobody
-  # else reads it.
+  # else reads it. It may hold `"touched"` beside them, like `wrote`: the
+  # other notes whose hash the run changed, such as each note above one it
+  # wrote. Only the undo of a whole run reads it (`Run#undo!`).
   #
   # `item` is the label of the item a set step ran this for (a row's first
   # cell), and nil for any other step (plan 430, RL4; ADR-0064, ruling 8).
@@ -51,6 +53,12 @@ module BurlRecipe
     # Each note the run wrote, with its hash right after.
     def wrote : Hash(Int64, String)
       undo["wrote"].as_h.to_h { |id, hash| {id.to_i64, hash.as_s} }
+    end
+
+    # Each other note whose hash the run changed, with its hash right after.
+    def touched : Hash(Int64, String)
+      touched = undo["touched"]?.try(&.as_h?) || return {} of Int64 => String
+      touched.to_h { |id, hash| {id.to_i64, hash.as_s} }
     end
   end
 end

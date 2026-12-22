@@ -166,9 +166,36 @@ module Burl
     # one the run left: read after the window closed, a peer's write
     # landing in between would be recorded as the run's, and a later undo
     # would erase it unrefused (burl-support's F1 on the undo).
-    def self.done(notes : Notes, note : Int64, wrote : Enumerable(Int64), data) : Done
-      hashes = wrote.to_a.uniq.to_h { |id| {id.to_s, notes.merkle.hash_of(id) || ""} }
-      Done.new(note, JSON.parse({"wrote" => hashes, "data" => data}.to_json))
+    #
+    # A note's hash covers the notes under it, so a write changes the hash
+    # of every note above it too. Those go in `touched`, found here for
+    # each of `wrote` so that no verb can leave them out. `touched` names
+    # the others whose hash the run changed: the note one was moved out
+    # of, or one a new title bound a link in. The notes above those are
+    # found as well.
+    def self.done(notes : Notes, note : Int64, wrote : Enumerable(Int64), data,
+                  touched : Enumerable(Int64) = [] of Int64) : Done
+      own = wrote.to_a.uniq
+      hashes = own.to_h { |id| {id.to_s, notes.merkle.hash_of(id) || ""} }
+      others = Notes.hashes_up(notes.session, own + touched.to_a).reject { |id, _| hashes.has_key?(id.to_s) }
+      Done.new(note, JSON.parse({"wrote" => hashes, "touched" => others.transform_keys(&.to_s), "data" => data}.to_json))
+    end
+
+    # The links a run bound in other notes, as its `data` keeps them, and
+    # read back for `Notes#unbind!`.
+    def self.bindings_data(bound : Array(Notes::Binding))
+      bound.map do |b|
+        {"note_id" => b.note_id, "spans_before" => b.spans_before, "spans_after" => b.spans_after,
+         "lines" => b.lines.map(&.to_a)}
+      end
+    end
+
+    def self.bindings_of(data : JSON::Any?) : Array(Notes::Binding)
+      return [] of Notes::Binding unless data && data.as_a?
+      data.as_a.map do |b|
+        Notes::Binding.new(b["note_id"].as_i64, b["spans_before"].as_s?, b["spans_after"].as_s?,
+          b["lines"].as_a.map { |l| line = l.as_a; {line[0].as_s, line[1].as_s, line[2].as_s} })
+      end
     end
 
     # Refuses an undo when a note the run wrote no longer holds what the
