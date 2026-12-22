@@ -157,24 +157,16 @@ describe "a computer at a pinned address, known by its new key (plan 2622, CH3)"
     end
   end
 
-  it "stops where only an old key is pinned and it sends none, by a code or with no statement" do
-    kbn_files do |files|
-      host = Burl::Serve::HostKey.generate
-      Burl::Serve::KnownHosts.pin!("192.0.2.7", host.fingerprint, files.known)
-      files.stops(kbn_identity(host.pair))
-      files.stops(kbn_identity(host.pair), [kbn_signer.root])
-      files.stops(kbn_identity(host.pair, statement: kbn_said(kbn_signer, host.pair)), [kbn_signer.root])
-    end
-  end
-
-  it "is kept where only an old key is pinned and it sends none, on a statement by a root this side trusts" do
+  # A statement by a linked computer says whose key it is, and not that it is
+  # the computer pinned here.
+  it "stops where only an old key is pinned and it sends none, also with a trusted root's statement" do
     kbn_files do |files|
       home = kbn_signer
       host = Burl::Serve::HostKey.generate
       Burl::Serve::KnownHosts.pin!("192.0.2.7", host.fingerprint, files.known)
-      files.meet(kbn_identity(host.pair, statement: kbn_said(home, host.pair)), [home.root]).should eq(KbnMeeting::Learned)
-      files.text[0].should eq("192.0.2.7 #{host.fingerprint}\n")
-      files.kept.should eq(host.pair.fingerprint)
+      files.stops(kbn_identity(host.pair))
+      files.stops(kbn_identity(host.pair), [home.root])
+      files.stops(kbn_identity(host.pair, statement: kbn_said(home, host.pair)), [home.root])
     end
   end
 
