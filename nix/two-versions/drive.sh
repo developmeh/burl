@@ -2,9 +2,11 @@
 # Two versions of burl against each other, on 127.0.0.1, every file and every HOME under a new scratch directory.
 # OLD_BE, OLD_PEER, NEW_BE and NEW_PEER name the binaries of each version (run.nix sets them).
 #
-# Each round starts one version's router and serve, and has the other version, as a computer and as a phone, pair, pull,
-# send and sync with them, twice. The rounds where both sides are one version say whether this script is right.
-# Three rounds then update one side at a time, with the files the older version wrote.
+# Each round starts one version's router and serve, and has a computer and a phone of the same or the other version pair,
+# pull, send and sync with them. The rounds where both sides are one version say whether this script is right.
+# From 1.85 on burls talk on an encrypted connection only (plan 2622), so where one side is older nothing goes through:
+# each command must say which burl to update, and never that a key needs signing. Once the other side is updated too,
+# everything works, with the files the older version wrote and no new pairing where there was one.
 set -uo pipefail
 root=$(mktemp -d) || exit 1
 fails=0 host_pids=()
@@ -30,6 +32,13 @@ says() {
   out=$("$@" 2>&1) || rc=$?
   if [ "$rc" = 0 ] && [[ $out == *"$want"* ]]; then ok "$what: $(tail -n 1 <<<"$out")"
   else bad "$what (exit $rc, wanted \"$want\")"; sed 's/^/          /' <<<"$out"; fi
+}
+# told WANT WHAT COMMAND...: the command's words hold WANT, and do not send the person to sign a key.
+told() {
+  local want=$1 what=$2 out; shift 2
+  out=$("$@" 2>&1)
+  if [[ $out == *"$want"* && $out != *"has not signed its key"* ]]; then ok "$what is told: $(grep -F -m 1 -- "$want" <<<"$out")"
+  else bad "$what is told (wanted \"$want\")"; sed 's/^/          /' <<<"$out"; fi
 }
 has() { as "$1" peer "$2" body "$3" "$4" 2>&1 | grep -qF -- "$5"; }
 holds() { if has "$1" "$2" "$3" "$4" "$5"; then ok "$6"; else bad "$6"; as "$1" peer "$2" body "$3" "$4" 2>&1 | sed 's/^/          /'; fi; }
@@ -117,29 +126,56 @@ by_phone() {
 }
 everything() { by_code; by_key; by_phone "$1"; }
 
-meet() { # HOST CLIENT: new files, both pairs, then everything twice
+# What an older side is told, or is the reason for: h and c are of different versions. PAIRED says whether they paired before.
+apart() {
+  local paired=$1 plain="http://127.0.0.1:$sport" shared="http://127.0.0.1:$rport/n/shared" pocket="http://127.0.0.1:$rport/n/pocket"
+  local pull="Your burl is too old for " send="Your burl is too old for " add="Your burl is too old for " sync="Your burl is too old for "
+  if [ "$c" = new ]; then
+    pull="Update burl on 127.0.0.1, then pull again." send="Update burl on 127.0.0.1, then send again."
+    add="Update burl on 127.0.0.1, then add it again." sync=", then sync again. Nothing was sent or fetched."
+  fi
+  step=$((step + 1))
+  as desk peer "$c" edit "$t/desk/plain.burl" "desk apart $step"
+  told "$pull" "pull, with a code" as desk be "$c" pull "$t/desk/plain.burl" "$plain" "$t/desk/apart-$step.burl" --code="$(serve_code)"
+  told "$send" "send, with a code" as desk be "$c" send "$t/desk/plain.burl" "$plain" --code="$(serve_code)"
+  if [ -e "$t/desk/apart-$step.burl" ]; then bad "a file came all the same"; else ok "no file came"; fi
+  if has host "$h" "$t/host/plain.burl" Active "desk apart $step"; then bad "the desk's line reached the host"; else ok "the desk's line stayed on the desk"; fi
+  if [ "$paired" = paired ]; then
+    told "$sync" "pull, signed," as desk peer "$c" pull "$t/desk/shared.burl" "$shared" "$t/desk/apart-signed-$step.burl" "$t/desk_key"
+    told "$sync" "send, signed," as desk peer "$c" send "$t/desk/shared.burl" "$shared" "$t/desk_key"
+    told "$sync" "the phone's sync" as desk peer "$c" phone "$t/phone" "$pocket" "$t/phone_key"
+  else
+    told "$pull" "Pair" as desk peer "$c" pair "$t/desk/shared.burl" "$shared" "$(router_code shared)" "$t/desk_key"
+    told "$add" "the phone's add" as desk peer "$c" add "$t/phone" "$pocket" "$(router_code pocket)" Active "$t/phone_key"
+    if [ -n "$(waiting shared)$(waiting pocket)" ]; then bad "a request waits on the host"; else ok "no request waits on the host"; fi
+  fi
+}
+
+begin() { # HOST CLIENT: new files, the host serving, its key signed
   h=$1 c=$2
   echo; echo "== host $h, desk and phone $c"
   setup; start_host "$h" || return
   says "Signed this computer's key" "the host signs its key" as host be "$h" router sign-key
+}
+pair_both() {
   paired shared "the desk" as desk peer "$c" pair "$t/desk/shared.burl" "http://127.0.0.1:$rport/n/shared" "$(router_code shared)" "$t/desk_key"
   paired pocket "the phone" as desk peer "$c" add "$t/phone" "http://127.0.0.1:$rport/n/pocket" "$(router_code pocket)" Active "$t/phone_key"
-  everything 0; everything 1
 }
-update_host() { h=new; echo "-- the host is updated"; start_host new && everything "$1"; }
-update_client() { c=new; echo "-- the desk and the phone are updated"; everything "$1"; }
+update_host() { h=new; echo "-- the host is updated"; start_host new; }
+# A code an older burl sent is used up, so the next one is waited for.
+update_client() { c=new; echo "-- the desk and the phone are updated"; sleep 61; }
 
 echo "old: $OLD_BE"; echo "new: $NEW_BE"
-meet old old
-update_host 0
-update_client 1
-meet old new
-update_host 0
-meet new old
-update_client 0
-meet old old
-update_client 0
-update_host 1
-meet new new
+begin old old && pair_both && everything 0
+update_host && apart paired
+update_client && everything 1
+begin old old && pair_both && everything 0
+update_client && apart paired
+update_host && everything 1
+begin old new && apart unpaired
+update_host && pair_both && everything 0
+begin new old && apart unpaired
+update_client && pair_both && everything 0
+begin new new && pair_both && everything 0 && everything 1
 echo; echo "$fails failure(s)"
 [ "$fails" = 0 ]
