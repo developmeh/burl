@@ -125,3 +125,23 @@ describe "An open question and a recipe that deletes or archives" do
     end
   end
 end
+
+# Predicted: a run previews each step first, so the check in the write itself
+# is reached only by a call without a run, with a run's arguments.
+describe "Delete and Archive called with a recipe run's arguments" do
+  {"delete.note" => "n", "note.archive" => "id"}.each do |name, slot|
+    it "stop in #{name} itself for guidance, and for an open question on a schedule" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        rules = notes.create(nil, "Rules").id
+        plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
+        Burl::Guidance.new(db.db).set(rules, ["Ask first."])
+        verb = Burl::Verbs.find(name).not_nil!
+        args = ->(id : Int64) { Burl::Verbs::Args.new(JSON.parse(%({"#{slot}":#{id},"_run_today":"2026-12-22","_run_scheduled":true}))) }
+        expect_raises(Burl::Verbs::Refused, "Rules has guidance") { verb.run(notes, args.call(rules)) }
+        expect_raises(Burl::Verbs::Refused, "Plan has 1 open question") { verb.run(notes, args.call(plan)) }
+        {rules, plan}.each { |id| wl_gone?(notes, id).should be_false }
+      end
+    end
+  end
+end
