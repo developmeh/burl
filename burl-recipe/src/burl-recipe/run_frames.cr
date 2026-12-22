@@ -180,9 +180,23 @@ module BurlRecipe
       if list_call?(record)
         execute_list(record)
       elsif record.call?
-        enter(record) && (run_frame; leave)
+        run_call(record)
       else
         execute_leaf(record)
+      end
+    end
+
+    # Runs a call whole: a frame inside the one it is made from, no deeper
+    # than `LIST_DEPTH`.
+    private def run_call(record : Record) : Nil
+      if @running >= LIST_DEPTH
+        return fail(record, TooDeep.new(record.step.verb_title || record.step.signature.label).message || "")
+      end
+      @running += 1
+      begin
+        enter(record) && (run_frame; leave)
+      ensure
+        @running -= 1
       end
     end
 
@@ -206,7 +220,7 @@ module BurlRecipe
     private def execute_list(record : Record) : Nil
       begin
         @host.atomically do
-          enter(record) && (run_frame; leave)
+          run_call(record)
           raise ListFailed.new if record.outcome.failed?
         end
       rescue ListFailed
@@ -217,20 +231,30 @@ module BurlRecipe
 
     # Every step under `record` that wrote, now taken back.
     private def not_kept!(record : Record) : Nil
-      record.children.each { |child| not_kept!(child) }
-      return unless record.outcome.written?
-      record.outcome = Outcome::NotKept
-      record.done = nil
-      record.items = record.items.map(&.copy_with(done: nil))
+      record.each_under do |one|
+        next unless one.outcome.written?
+        one.outcome = Outcome::NotKept
+        one.done = nil
+        one.items = one.items.map(&.copy_with(done: nil))
+      end
     end
 
-    # Runs the rest of the innermost frame, stopping at a failure.
+    # Runs the rest of the innermost frame, stopping at a failure. A last
+    # step that calls the clause again on the rest of its list opens its
+    # frame here and goes round, so a list of any length runs at one depth;
+    # those frames close together at the end, the last first.
     private def run_frame : Nil
-      frame = @frames.last
-      while record = frame.next_record
-        execute(record)
-        break if record.outcome.failed?
+      opened = 0
+      while record = @frames.last.next_record
+        if Run.goes_on?(record.step) && record.same?(@frames.last.records.last?)
+          break unless enter(record)
+          opened += 1
+        else
+          execute(record)
+          break if record.outcome.failed?
+        end
       end
+      opened.times { leave }
     end
 
     # Opens `record`'s verb note as a frame, compiling its steps first when
@@ -257,14 +281,18 @@ module BurlRecipe
       @bindings = @frames.last.bindings
       @kinds = @frames.last.kinds
       call = frame.call || return
-      call.changes = frame.records.flat_map(&.changes)
-      call.unpredicted = frame.records.flat_map(&.unpredicted)
+      # A call on the rest leaves its changes to the list call, which has
+      # them all: kept at each item, they would grow as the list squared.
+      unless call.step.rest
+        under = call.leaves
+        call.changes = under.flat_map(&.changes)
+        call.unpredicted = under.flat_map(&.unpredicted)
+      end
       call.bindings = @bindings.dup
       call.kinds = @kinds.dup
       if failed = frame.records.find(&.outcome.failed?)
         call.outcome = Outcome::Failed
-        # burl's own step fails as one step does, with its step's reason.
-        call.reason = Stdlib.own_step?(call.step.verb_note) ? failed.reason : "line #{failed.step.line} of #{call.step.verb_title}: #{failed.reason}"
+        call.reason = inside(call.step, failed.step, failed.reason || "")
       else
         call.outcome = frame.records.any?(&.outcome.written?) ? Outcome::Written : Outcome::AlreadyDone
       end

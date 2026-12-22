@@ -144,11 +144,12 @@ module BurlRecipe
     # (`inner`); a built-in's step has none. A call to the note's own verb
     # carries the note's id, and the verb's line as `local_line`. A call
     # to a clause for a list carries both of its clauses as `list`, and the
-    # call on the rest is `rest` (RL8).
+    # call on the rest is `rest` (RL8). A call `MAX_DEPTH` calls deep has no
+    # steps planned and is `cut`: it stops the run and does nothing.
     record Step, line : Int32, signature : Signature, slots : Array({Slot, Token}), bind : String?,
       verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step,
       local_line : Int32? = nil, split : Array(String) = [] of String,
-      list : ListCall? = nil, rest : Bool = false
+      list : ListCall? = nil, rest : Bool = false, cut : Bool = false
 
     # What one step did: its outcome, the reason when it failed, the
     # changes its preview named, what it could not predict, the
@@ -191,8 +192,19 @@ module BurlRecipe
       # the order they run. (A list, not a yielding walk: Crystal inlines
       # a block, so a recursive yield cannot compile.)
       def leaves : Array(Record)
-        return [self] of Record unless call?
-        @children.flat_map(&.leaves)
+        found = [] of Record
+        each_under { |record| found << record unless record.call? }
+        found
+      end
+
+      # This record and each under it, in the order they run, by a list of
+      # what is left: a list call's records are as deep as its list is long.
+      def each_under(& : Record ->) : Nil
+        waiting = [self] of Record
+        while record = waiting.pop?
+          yield record
+          record.children.reverse_each { |child| waiting << child }
+        end
       end
 
       # After an undo: each record that wrote, this one or one under it,
@@ -200,11 +212,12 @@ module BurlRecipe
       # (burl-support2's break pass): a failed step stays failed, with
       # its reason, and a step that was already done stays so.
       def reset_written! : Nil
-        @children.each(&.reset_written!)
-        return unless @outcome.written?
-        @outcome = Outcome::Pending
-        @done = nil
-        @items = [] of Item
+        each_under do |record|
+          next unless record.outcome.written?
+          record.outcome = Outcome::Pending
+          record.done = nil
+          record.items = [] of Item
+        end
       end
 
       # What an undo takes back for this record, in the order it was
@@ -284,7 +297,7 @@ module BurlRecipe
         return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, list: list, rest: true)
       end
       if depth >= MAX_DEPTH
-        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split)
+        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, cut: true)
       end
       at = sig.line
       clause_reads = all.select(&.block.== at)
@@ -708,6 +721,7 @@ module BurlRecipe
 end
 
 require "./compile"
+require "./list_depth"
 require "./run_frames"
 require "./run_sets"
 require "./run_gate"

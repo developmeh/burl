@@ -23,21 +23,21 @@ module BurlRecipe
       parts = [] of Part
       case value
       when Tasks
-        short!(step, value.noun, need) if value.items.size < need
-        value.items.first(need).each_with_index { |task, k| parts << Part.new(names[k], task, Kind::Task) }
-        parts << Part.new(names[-1], Tasks.new(value.items[need..]), Kind::Tasks)
+        short!(step, value.noun, need) if value.count < need
+        value.head(need).each_with_index { |task, k| parts << Part.new(names[k], task, Kind::Task) }
+        parts << Part.new(names[-1], value.rest(need), Kind::Tasks)
       when Rows
-        short!(step, value.noun, need) if value.items.size < need
-        value.items.first(need).each_with_index { |row, k| parts << Part.new(names[k], row, Kind::Row) }
-        parts << Part.new(names[-1], Rows.new(value.columns, value.items[need..]), Kind::Rows)
+        short!(step, value.noun, need) if value.count < need
+        value.head(need).each_with_index { |row, k| parts << Part.new(names[k], row, Kind::Row) }
+        parts << Part.new(names[-1], value.rest(need), Kind::Rows)
       when Attachments
-        short!(step, value.noun, need) if value.items.size < need
-        value.items.first(need).each_with_index { |file, k| parts << Part.new(names[k], file, Kind::Attachment) }
-        parts << Part.new(names[-1], Attachments.new(value.items[need..]), Kind::Attachments)
+        short!(step, value.noun, need) if value.count < need
+        value.head(need).each_with_index { |file, k| parts << Part.new(names[k], file, Kind::Attachment) }
+        parts << Part.new(names[-1], value.rest(need), Kind::Attachments)
       when Notes
-        short!(step, value.noun, need) if value.items.size < need
-        value.items.first(need).each_with_index { |note, k| parts << Part.new(names[k], note.id, Kind::Note) }
-        parts << Part.new(names[-1], Notes.new(value.items[need..]), Kind::Notes)
+        short!(step, value.noun, need) if value.count < need
+        value.head(need).each_with_index { |note, k| parts << Part.new(names[k], note.id, Kind::Note) }
+        parts << Part.new(names[-1], value.rest(need), Kind::Notes)
       else
         raise PathMissing.new("#{source(step)} is not a list, so it cannot be split")
       end

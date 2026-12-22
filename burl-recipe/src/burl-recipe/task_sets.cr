@@ -27,11 +27,13 @@ module BurlRecipe
   end
 
   # Tasks, in the order their note lists them (ruling 6's `tasks`).
-  record Tasks, items : Array(Task) do
+  record Tasks, all : Array(Task), from : Int32 = 0 do
     include SetValue
+    SetValue.held(Task)
+    def_equals items
 
-    def item_labels : Array(String)
-      items.map(&.text)
+    def label_of(item : Task) : String
+      item.text
     end
 
     def item_word : String

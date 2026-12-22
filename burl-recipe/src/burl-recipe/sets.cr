@@ -15,11 +15,13 @@ module BurlRecipe
 
   # Rows: a Data Table under a step, or JSON on its line or in a text block
   # under it (ruling 6's `rows`). `columns` are the field names in order.
-  record Rows, columns : Array(String), items : Array(Row) do
+  record Rows, columns : Array(String), all : Array(Row), from : Int32 = 0 do
     include SetValue
+    SetValue.held(Row)
+    def_equals columns, items
 
-    def item_labels : Array(String)
-      items.map(&.key)
+    def label_of(item : Row) : String
+      item.key
     end
 
     def item_word : String
@@ -30,11 +32,13 @@ module BurlRecipe
   # A note's attached files, in the order the note lists them, each with
   # the note it is on (`Attachments of {n: note}`, RL8 unit 5). They are
   # counted in files, as the run panel says them.
-  record Attachments, items : Array(Run::Attached) do
+  record Attachments, all : Array(Run::Attached), from : Int32 = 0 do
     include SetValue
+    SetValue.held(Run::Attached)
+    def_equals items
 
-    def item_labels : Array(String)
-      items.map(&.filename)
+    def label_of(item : Run::Attached) : String
+      item.filename
     end
 
     def item_word : String
@@ -49,11 +53,13 @@ module BurlRecipe
 
   # The notes directly under a note, in tree order, archived ones
   # included (`Notes of {x: note}`; REVIEW 2772 Q3), or a list of them.
-  record Notes, items : Array(NoteItem) do
+  record Notes, all : Array(NoteItem), from : Int32 = 0 do
     include SetValue
+    SetValue.held(NoteItem)
+    def_equals items
 
-    def item_labels : Array(String)
-      items.map(&.title)
+    def label_of(item : NoteItem) : String
+      item.title
     end
 
     def item_word : String

@@ -23,6 +23,12 @@ module BurlRecipe
       allowed = own.select { |r| on_the_rest?(r, blocks) }
       edges = Hash(Int32, Array({Int32, Int32})).new { |h, k| h[k] = [] of {Int32, Int32} }
       (own - allowed).each { |r| edges[r.block] << {r.signature.line, r.line} }
+      # A list gone through comes to its end, the clause for an empty list.
+      allowed.each do |read|
+        kinds = read.signature.slots.select(&.kind.set?).map(&.kind)
+        ending = heads.find { |_, sig| sig.slots.any?(&.empty) && sig.slots.select(&.kind.set?).map(&.kind) == kinds }
+        edges[read.block] << {ending[0], read.line} if ending
+      end
       (own - allowed).each do |read|
         text = self_call_mark(read, heads, blocks, edges) || next
         # The whole step, as the mark on a call that closes a cycle

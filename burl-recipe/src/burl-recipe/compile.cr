@@ -48,13 +48,19 @@ module BurlRecipe
       alias Node = Write | Read | Call | Unrolled | Deferred | Refused
 
       # The notes a node may write, a call's from its whole plan.
+      # Not by recursion: a list call's plan is as deep as its list is long.
       def self.writes(node : Node) : Array(Int64)
-        case node
-        in Write, Deferred, Refused then node.writes
-        in Read                     then [] of Int64
-        in Call                     then node.plan.flat_map { |inner| writes(inner) }
-        in Unrolled                 then writes(node.call)
+        found = [] of Int64
+        waiting = [node] of Node
+        while at = waiting.pop?
+          case at
+          in Write, Deferred, Refused then found.concat(at.writes)
+          in Read                     then nil
+          in Call                     then waiting.concat(at.plan)
+          in Unrolled                 then waiting << at.call
+          end
         end
+        found.uniq!
       end
     end
 
@@ -78,27 +84,43 @@ module BurlRecipe
     # for: a step that reads one waits on line 0. The names steps bind
     # here are the compile's alone.
     private def compile_steps(steps : Array(Step), unset : Array(String) = [] of String) : Array(Plan::Node)
+      outer = @bindings
+      compile_until(steps, unset)
+    ensure
+      @bindings = outer if outer
+    end
+
+    # `#compile_steps`, and with `round`, a clause's steps up to the call on
+    # the rest that ends them, if it has one: that call is left out, for the
+    # caller to go round again with, unless it has to wait on a line. The
+    # names bound here stay in `@bindings`, which that call reads. The step
+    # left, or nil, is `@onward`.
+    private def compile_until(steps : Array(Step), unset : Array(String), round : Bool = false) : Array(Plan::Node)
       waiting = {} of String => Int32
       unset.each { |name| waiting[name] = 0 }
-      outer = @bindings
       @bindings = @bindings.dup
+      @onward = nil
+      onward = nil.as(Step?)
       plan = [] of Plan::Node
-      begin
-        steps.each do |step|
-          passing(plan) if step.rest
-          node = compile_step(step, waiting)
-          Plan.writes(node).each { |note| @written[note] = step.line }
-          if name = step.bind
-            bind_compiled(name, step, node, waiting)
-          end
-          split_compiled(step, node, waiting) unless step.split.empty?
-          plan << node
+      steps.each_with_index do |step, k|
+        passing(plan) if step.rest
+        if round && k == steps.size - 1 && Run.goes_on?(step) && waited_name(step, waiting).nil?
+          onward = step
+          next
         end
-        plan
-      ensure
-        @bindings = outer
+        node = compile_step(step, waiting)
+        Plan.writes(node).each { |note| @written[note] = step.line }
+        if name = step.bind
+          bind_compiled(name, step, node, waiting)
+        end
+        split_compiled(step, node, waiting) unless step.split.empty?
+        plan << node
       end
+      @onward = onward
+      plan
     end
+
+    @onward : Step? = nil
 
     # What a later step sees of the name `step` binds. A read binds what
     # it read. A read that waits on a line is known once that line has run,
@@ -162,6 +184,9 @@ module BurlRecipe
       @counting << {step.line, 0}
       call = begin
         compile_clause(step)
+      rescue ex : TooDeep
+        raise ex if @compiling > 0
+        raise Refused.new(ex.message || "too deep")
       ensure
         @counting.pop
       end
@@ -176,11 +201,44 @@ module BurlRecipe
       Plan::Unrolled.new(call, passes, at)
     end
 
+    # A call, compiled. When the clause ends by calling itself on the rest
+    # of its list, that call is the next time round here and not a call
+    # inside this one, so the depth does not grow with the list. Each
+    # call's plan still holds the next as its last node. A clause that calls
+    # itself before its last step has to be come back to, so it does nest,
+    # and stops at `LIST_DEPTH`.
+    private def compile_clause(step : Step) : Plan::Call
+      raise TooDeep.new(step.verb_title || step.signature.label) if @compiling >= LIST_DEPTH
+      @compiling += 1
+      outer = @bindings
+      begin
+        first = at = compile_pass(step)
+        while following = @onward
+          begin
+            node = compile_pass(following)
+          rescue ex : Refused | PathMissing
+            at.plan << Plan::Refused.new(following, "would fail: #{ex.message}", slot_notes(following))
+            break
+          end
+          at.plan << node
+          at = node
+        end
+        first
+      ensure
+        @bindings = outer
+        @compiling -= 1
+      end
+    end
+
+    # How many calls are being compiled, one inside another.
+    @compiling = 0
+
     # The steps of the clause `step` calls, compiled in its scope. For a
     # call to a clause for a list they are the clause for an empty list
     # when the list it is given is empty, and the clause for a list
     # otherwise, so the calls on the rest end where the list does.
-    private def compile_clause(step : Step) : Plan::Call
+    private def compile_pass(step : Step) : Plan::Call
+      raise Refused.new("Verbs nest more than #{MAX_DEPTH} deep here; the limit is #{MAX_DEPTH}.") if step.cut
       scope = frame_bindings(step)
       steps = step.inner
       empty = false
@@ -193,14 +251,13 @@ module BurlRecipe
         label = first_label(value)
         word = value.as?(SetValue).try(&.item_word) || "task"
       end
-      outer = @bindings
+      # The caller's scope comes back in `#compile_clause`, however the
+      # verb's compile ends.
       @bindings = scope
       @labels << {label || "", word}
       inner = begin
-        compile_steps(steps)
+        compile_until(steps, [] of String, round: true)
       ensure
-        # The recipe's scope comes back however the verb's compile ends.
-        @bindings = outer
         @labels.pop
       end
       Plan::Call.new(step, inner, empty, label, word)
@@ -234,7 +291,7 @@ module BurlRecipe
       in Plan::Read
         Foresight.new(node.step, none, nothing, nil, node.step.bind, node.value, query: dated_query(node.step))
       in Plan::Call
-        call_sight(node.step, node.plan.map { |inner| sight(inner) })
+        call_sight(node)
       in Plan::Unrolled
         own_sight(node, sight(node.call).copy_with(passes: node.passes.map { |pass| pass_of(pass) }, list_call: true))
       in Plan::Deferred
@@ -248,12 +305,38 @@ module BurlRecipe
     # A call's sight: its steps' changes in order. The first of them that
     # cannot be previewed gives the call its reason, naming its line in the
     # verb note; burl's own step, whose text is no note, gives it as is.
-    private def call_sight(step : Step, inner : Array(Foresight)) : Foresight
-      reason = inner.find(&.reason).try do |sight|
-        Stdlib.own_step?(step.verb_note) ? sight.reason : "line #{sight.step.line} of #{step.verb_title}: #{sight.reason}"
+    # A list call is gone through pass by pass, not into each.
+    private def call_sight(call : Plan::Call) : Foresight
+      changes = [] of Change
+      unpredicted = [] of String
+      reason = nil.as(String?)
+      at = call.as(Plan::Call?)
+      while pass = at
+        at = pass.plan.last?.as?(Plan::Call).try { |last| last if Run.goes_on?(last.step) }
+        own = at ? pass.plan[0...-1] : pass.plan
+        own.each do |inner|
+          sight = sight(inner)
+          changes.concat(sight.changes)
+          unpredicted.concat(sight.unpredicted)
+          reason ||= sight.reason.try { |text| inside(pass.step, sight.step, text) }
+        end
       end
       # Each thing it cannot predict once, though every pass of a list says it.
-      Foresight.new(step, inner.flat_map(&.changes), inner.flat_map(&.unpredicted).uniq!, reason)
+      Foresight.new(call.step, changes, unpredicted.uniq!, reason)
+    end
+
+    # Why a call cannot go on, from the step in it that gave `reason`: the
+    # line in the verb note, said once however many items down it is, and
+    # burl's own step's reason as it is.
+    private def inside(call : Step, step : Step, reason : String) : String
+      return reason if step.rest || Stdlib.own_step?(call.verb_note)
+      "line #{step.line} of #{call.verb_title}: #{reason}"
+    end
+
+    # Whether `step`, the last of its clause, is a call on the rest of the
+    # clause's list, which a loop can take.
+    def self.goes_on?(step : Step) : Bool
+      step.rest && step.bind.nil? && step.split.empty?
     end
 
     # Gives each record its node, and a call's record a record for each
@@ -262,21 +345,19 @@ module BurlRecipe
     # step-through can say "a verb note, 2 steps" before it is entered;
     # entering compiles them (`compile_entered`).
     private def attach(records : Array(Record), plan : Array(Plan::Node)) : Nil
-      records.zip(plan) do |record, node|
-        record.node = node
-        if node.is_a?(Plan::Call)
-          attach_call(record, node)
-        elsif node.is_a?(Plan::Unrolled)
-          attach_call(record, node.call)
-        elsif record.call?
-          record.children = record.step.inner.map { |inner| Record.new(inner) }
+      waiting = [{records, plan.map(&.as(Plan::Node))}]
+      while pair = waiting.pop?
+        pair[0].zip(pair[1]) do |record, node|
+          record.node = node
+          call = node.is_a?(Plan::Unrolled) ? node.call : node.as?(Plan::Call)
+          if call
+            record.children = call.plan.map { |inner| Record.new(inner_step(inner)) }
+            waiting << {record.children, call.plan}
+          elsif record.call?
+            record.children = record.step.inner.map { |inner| Record.new(inner) }
+          end
         end
       end
-    end
-
-    private def attach_call(record : Record, node : Plan::Call) : Nil
-      record.children = node.plan.map { |inner| Record.new(inner_step(inner)) }
-      attach(record.children, node.plan)
     end
 
     private def inner_step(node : Plan::Node) : Step
@@ -336,7 +417,7 @@ module BurlRecipe
     # How a preview names a list's first item: a task's text, a row's key,
     # a file's name.
     private def first_label(value : Value?) : String?
-      value.as?(SetValue).try(&.item_labels.first?)
+      value.as?(SetValue).try(&.first_label)
     end
 
     # One pass of a list call, as its preview shows it: the changes of its

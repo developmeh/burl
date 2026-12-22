@@ -39,9 +39,17 @@ module Burl
       # read whole, not through the steps they ran for each task (REVIEW
       # 2727, (a)).
       private def task_leaves(record : Burl::Recipe::Run::Record) : Array(Burl::Recipe::Run::Record)
-        return [record] if record.step.signature.burl_own? && task_set_step?(record.step)
-        return record.children.flat_map { |child| task_leaves(child) } if record.call?
-        task_set_step?(record.step) ? [record] : [] of Burl::Recipe::Run::Record
+        found = [] of Burl::Recipe::Run::Record
+        waiting = [record]
+        while one = waiting.pop?
+          tasks = task_set_step?(one.step)
+          if one.call? && !(tasks && one.step.signature.burl_own?)
+            one.children.reverse_each { |child| waiting << child }
+          elsif tasks
+            found << one
+          end
+        end
+        found
       end
 
       # How many tasks `record` acted on, counted once each: "2 tasks".
