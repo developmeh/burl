@@ -43,9 +43,10 @@ module Burl
       # entry's `seq`. A newer flush of the same buffer cancels it, so only
       # the newest of a run of saves sharing one base lands.
       @queued_body_flush : {Int64, Int64}? = nil
-      # The tail autosave the drain itself armed after a landing, so its own
-      # write does not read as the person's next change and clear the line.
-      @queue_armed_tail = false
+      # `Autosaver#edits` as the drain left it when it armed the tail after a
+      # landing: that save is due for the queue's own write, and reads as the
+      # person's next change only once something else is edited too.
+      @queue_armed_edits : Int64? = nil
 
       # Does this window keep its writes in a queue while the lock is held?
       def queuing? : Bool
@@ -131,7 +132,7 @@ module Burl
       # change of the window's own not yet saved is not the next one, so it
       # does not take the line away (the drain's own tail rule).
       private def say_kept_not_moved_after_change! : Nil
-        @queue_armed_tail = @tail_autosaver.dirty? if say_kept_not_moved!(@db)
+        @queue_armed_edits = @tail_autosaver.edits if say_kept_not_moved!(@db)
       end
 
       # Before `db` closes: the queue file stays for the next open, synced
@@ -163,6 +164,12 @@ module Burl
         @queue_line = nil
       end
 
+      # Does the tail hold a change the person made, and not only what the
+      # queue landed?
+      private def tail_changed? : Bool
+        @tail_autosaver.dirty? && @tail_autosaver.edits != @queue_armed_edits
+      end
+
       # Once a frame, from `#update`, after the held probe: lands what
       # waits, on the probe's cadence, never waiting on the lock.
       private def drain_queue! : Nil
@@ -174,9 +181,8 @@ module Burl
         # The queue file to disk, off the frame, whatever the drain does below.
         @write_queue.try { |queue| sync_queue_off_frame!(queue) }
         # "Until the next change" (frames q7-2, q7-3): a new edit clears it.
-        # The drain's own tail write is not one, until that save is done.
-        @queue_armed_tail = false unless @tail_autosaver.dirty?
-        if @queue_line && (@body_autosaver.dirty? || (@tail_autosaver.dirty? && !@queue_armed_tail))
+        # The drain's own tail write is not one (`#tail_changed?`).
+        if @queue_line && (@body_autosaver.dirty? || tail_changed?)
           @queue_line = nil
         end
         queue = @write_queue || return
@@ -207,8 +213,9 @@ module Burl
           @queue_line = Footer.not_moved(result.not_moved)
         end
         # The file's tail takes in what landed, as it does any write.
-        @queue_armed_tail = true unless @tail_autosaver.dirty?
+        own = !tail_changed?
         @tail_autosaver.edited
+        @queue_armed_edits = @tail_autosaver.edits if own
         settle_waiting_notes!(queue)
         reload_body_preserving_caret! if open_body && @mode == Mode::EditBody
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy

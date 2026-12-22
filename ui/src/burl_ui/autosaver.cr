@@ -58,6 +58,10 @@ module Burl
       # remembered). Read by the footer's `saved HH:MM` indicator.
       getter last_saved_at : Time?
 
+      # How many times `#edited` was called, so a caller that armed a save
+      # itself can tell whether anything was edited since.
+      getter edits = 0_i64
+
       def initialize(@idle_seconds : Float64 = 3.0, max_interval_seconds : Float64 = 30.0)
         @max_interval_seconds = max_interval_seconds
         @dirty = false
@@ -67,6 +71,7 @@ module Burl
       end
 
       def edited : Nil
+        @edits += 1
         @dirty = true
         @seconds_since_edit = 0.0
       end
