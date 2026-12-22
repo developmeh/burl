@@ -660,11 +660,14 @@ describe Burl::MCP::Protocol do
         # rule is about the transport, so it belongs to every message
         # rather than to the ones carrying suspicious-looking data.
         note = notes.create(nil, "Multi", body: "one\ntwo\nthree")
-        # An attachment whose own filename carries a newline: SQLite
-        # will store it, so the framing rule has to survive a listing
+        # An attachment whose own filename carries a newline. An add
+        # refuses one now, but a notebook can hold one from before or
+        # from a copy, so the framing rule has to survive a listing
         # that quotes one back, and so does the delete failure that
         # quotes every filename the note has.
-        Burl::Attachments.new(db.db).add_sqlar(note.id, "two\nlines.txt", "bytes".to_slice)
+        Burl::WriteTransaction.open(db.db) do |conn|
+          Burl::Attachments.new(db.db).insert_unhashed(conn, note.id, "two\nlines.txt", "bytes".to_slice)
+        end
         [
           %({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
           %({"jsonrpc":"2.0","id":2,"method":"tools/list"}),

@@ -259,15 +259,18 @@ describe "Burl::Database#export_html, attachments (BUG EXPORTIMG)" do
 
   # Opening a notebook does not check the names in it, so the export has to
   # hold for one that no add or drain would take. A NUL ends a name when it
-  # is read back, so that one is only "nul".
+  # is read back, so that one is only "nul", and it is a chunked file because
+  # a `sqlar` row is looked up by the name read back.
   it "writes an attachment inside its note's folder, whatever its stored name says" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Held", body: "text")
-      ["../../escaped.txt", "/absolute.txt", "..", "nul\0.txt"].each_with_index do |name, i|
-        added = notes.attachments.add(note.id, "plain-#{i}.txt", bytes("bytes #{i}"))
-        db.db.exec("UPDATE sqlar SET filename = ? WHERE name = ?", name, added.sqlar_name)
+      ["../../escaped.txt", "/absolute.txt", ".."].each_with_index do |name, i|
+        added = notes.attachments.add_sqlar(note.id, "plain-#{i}.txt", bytes("bytes #{i}"))
+        db.db.exec("UPDATE sqlar SET name = ?, filename = ? WHERE name = ?", "notes/#{note.id}/#{name}", name, added.sqlar_name)
       end
+      chunked = notes.attachments.add_chunked(note.id, "plain.txt", bytes("bytes 3"))
+      db.db.exec("UPDATE note_files SET filename = ? WHERE file_id = ?", "nul\0.txt", chunked.file_id)
 
       with_scratch_path("") do |scratch|
         target = File.join(scratch, "a", "b", "out")
