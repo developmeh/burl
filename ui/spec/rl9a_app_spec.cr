@@ -181,7 +181,7 @@ describe "RL9a: a pinned table name edited in the step (plan 430, for 1.85)" do
       line.should contain %("Filed callss::#{id}")
       Burl::UI::BodyDisplay.visible(line, Burl::UI::BodyDisplay.runs(line)).should contain %("Filed callss" in)
       app.r9_flush!
-      notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed callss" in filed)
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed callss" in [[Calls log)
       app.r9_buffer.should eq notes.find(recipe.id).not_nil!.body
     end
   end
