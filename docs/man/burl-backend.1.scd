@@ -38,6 +38,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--last-accepted=true|false] [--stamp=true|false]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false] [--print-code[=true|false]]++
+*burl-backend* *sign-key* _PATH_++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_] [--print-code[=true|false]]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
 *burl-backend* *router* upgrade (_NAME_|all)++
@@ -746,6 +747,19 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	VACUUM alone took 4.9 s on a 654 MB notebook, with the prune and the
 	tail on top, so run it when no phone syncs, nightly say. It exits 1
 	when no router is running.
+
+*sign-key* _PATH_
+	Sign this computer's key for a *serve* of _PATH_, with the owner key
+	_PATH_ uses, and print "This computer's key is signed." The Serve panel's
+	*Sign this computer's key* does the same in burl's window, and *router*
+	*sign-key* does it for the notebooks a router serves. Run it once, as the
+	user that runs *serve*. A running *serve* need not stop: it hands the
+	signature on from the next sync. It does not open _PATH_.
+
+	Your ssh-agent signs, and asks you first if you set it to. With no agent,
+	or one that does not hold the key, the key's own file signs when it has no
+	passphrase. burl never asks for a passphrase: it says to start an agent or
+	to run ssh-add, and exits 1. A key that is already signed asks nothing.
 
 *code* [_NAME_ [*--hide*]]
 	Print the current code of every *serve* running as you, and whether

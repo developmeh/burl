@@ -28,6 +28,7 @@ require "./cli_guidance_sign"
 require "./cli_guidance_guard"
 require "./upgrade_drive"
 require "./cli_senders"
+require "./sign_key_cli"
 
 module Burl
   # The command surface of `burl-backend` — reintegration (#149) driven
@@ -214,6 +215,7 @@ module Burl
                                      [--guidance=true|false] [--last-accepted=true|false]
                                      [--stamp=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
+             burl-backend sign-key PATH
              burl-backend router [--bind=ADDRESS] [--port=N]
              burl-backend code
              burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
@@ -525,6 +527,7 @@ module Burl
       when "router"    then router(rest, stdout, stderr)
       when "upgrade"   then upgrade(rest, stdout, stderr)
       when "code"      then code(rest, stdout, stderr)
+      when "sign-key"  then rest.size == 1 ? SignKeyCLI.run(rest[0], Identity::Store.new, stdout, stderr) : usage(stderr)
       when "roots"     then peer_roots(rest, stdout, stderr)
       when "fetch"     then fetch(rest, stdout, stderr)
       when "related"   then related(rest, stdout, stderr)
