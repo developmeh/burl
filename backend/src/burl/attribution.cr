@@ -105,6 +105,13 @@ module Burl
       Writer.new(name, "mcp", host, aliased: !as_name.try(&.strip).presence.nil?)
     end
 
+    # A scheduled run's write (epic RECIPES 2): nobody pressed anything, so
+    # it is recorded as an agent's is, unsigned, under the recipe's title.
+    # A recipe run by hand is the person's write.
+    def self.recipe(title : String) : Writer
+      Writer.new("recipe #{title}", "mcp", host)
+    end
+
     # burl-mcp's `--as NAME`, taken out of its arguments: the name, or nil
     # when none was passed, and what is left. Nil when `--as` has no name
     # after it, an empty one, or one shaped like a device id: a remark's

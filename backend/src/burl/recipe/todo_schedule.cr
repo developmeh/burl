@@ -207,7 +207,8 @@ module Burl
 
       # Runs what is due and keeps the lines: for each entry, the recipe for
       # its date (unless a record of that date exists, by any machine), the
-      # line ticked, and the next line written. `now` is the wall clock.
+      # line ticked, and the next line written, both recorded as the recipe's
+      # own writes. `now` is the wall clock.
       #
       # Each line is read again when its turn comes: one that an earlier run
       # ticked, moved or changed starts nothing, and the next check reads the
@@ -236,7 +237,9 @@ module Burl
           # Both lines or neither: a ticked line is no entry, so a next line
           # the lock refused after the tick would never be written.
           begin
-            notes.atomically { tick!(notes, acceptance.lines, entry, today) }
+            notes.written_by(Attribution.recipe(entry.recipe.title)) do
+              notes.atomically { tick!(notes, acceptance.lines, entry, today) }
+            end
           rescue ex
             raise ex if Schedule.notebook_fault?(ex)
             pass.line_failed!(entry.recipe.title, "#{entry.due}T00:00", ex)

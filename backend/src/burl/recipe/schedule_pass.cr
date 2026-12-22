@@ -107,7 +107,8 @@ module Burl
           @run.landing = ->(conn : DB::Connection) do
             log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
           end
-          @run.run!
+          # In the recipe's own name, a run that goes on after a lock too.
+          notes.written_by(Attribution.recipe(@note.title)) { @run.run! }
           if by = @run.skipped_by
             return record!(log, "skipped", 0, by.verdict.past, {reason: by.verdict.past}.to_json)
           end

@@ -3850,6 +3850,16 @@ module Burl
       @writer
     end
 
+    # Runs the block with this handle's writes recorded as `writer`'s. A
+    # handle that records none still records none.
+    def written_by(writer : Attribution::Writer, &)
+      before = @writer
+      @writer = writer if before
+      yield
+    ensure
+      @writer = before
+    end
+
     # A remark against one line (ADR-0052, plan 185). `Annotations`
     # holds the rule; these are the two verbs plan 185 named on `Notes`,
     # sharing this handle's `Merkle` so the remark and its rehash land in
