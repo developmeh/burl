@@ -159,7 +159,7 @@ describe "BurlRecipe, several names in one as" do
   end
 
   it "marks _ where something reads it, and an as of _ alone" do
-    split_lint("Recipe: R\n  Tasks of [[Inbox]] as one and _\n  Move _ to [[Today]]").map(&.[1])
+    split_lint("Recipe: R\n  Tasks of [[Inbox]] as one and _\n  Decompose _ as a and b").map(&.[1])
       .should eq ["_ keeps nothing. Give it a name to use it."]
     split_lint("Recipe: R\n  Tasks of [[Inbox]] as one and _\n  Rename [[Today]] to \"{_}\"").map(&.[1])
       .should eq ["_ keeps nothing. Give it a name to use it."]

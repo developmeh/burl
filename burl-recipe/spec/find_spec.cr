@@ -80,7 +80,9 @@ end
 private def find_vocabulary(host : FindHost) : BurlRecipe::Vocabulary
   row = BurlRecipe::Signature.new("Take {r: row}", "spec.row", nil, BurlRecipe::Origin::BuiltIn)
   resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
-  BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [row],
+  drop = BurlRecipe::Signature.new("Drop {p: text}", "spec.drop", nil, BurlRecipe::Origin::BuiltIn, shapes: {"p" => BurlRecipe::Shape::Place})
+  drops = BurlRecipe::Signature.new("Drop {t: lines}", "spec.drops", nil, BurlRecipe::Origin::BuiltIn)
+  BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [row, drop, drops],
     formats: {1_i64 => "markdown", 2_i64 => "todotxt", 3_i64 => "plain", 9_i64 => "markdown"})
 end
 
@@ -198,6 +200,17 @@ describe "Find" do
     host = FindHost.new
     find_run(host, %(  Find "h2[{today}]" in [[Plan]] as h))
     host.asked[0][1].query.should eq BurlRecipe::Filled.new([{"h2[", false}, {"2026-12-21", true}, {"]", false}])
+  end
+end
+
+describe "A step that takes a list and a place" do
+  # Predicted: the list's own clause for a list, however many it holds, and
+  # the place for one thing or a list no clause takes.
+  it "gives a list to the clause for a list" do
+    steps = %(Recipe: R\n  Find line in [[Plan]] as all\n  Find line in [[Plan]] as one and _\n  Find heading in [[Plan]] as heads\n) +
+            %(  Drop all\n  Drop one\n  Drop heads\n  Drop line like "a" in [[Plan]])
+    BurlRecipe::Calls.step_reads(steps, find_vocabulary(FindHost.new)).last(4).map(&.signature.name)
+      .should eq ["spec.drops", "spec.drop", "spec.drop", "spec.drop"]
   end
 end
 
