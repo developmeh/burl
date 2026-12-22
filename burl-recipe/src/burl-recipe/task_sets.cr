@@ -277,6 +277,13 @@ module BurlRecipe
       query.gsub(DATED) { "#{$1}:#{days[$2]}" }
     end
 
+    # Whether `task`'s text holds each of `words`, ignoring case: a value in
+    # a query is only ever words to look for.
+    def self.says?(task : Task, words : Array(String)) : Bool
+      text = task.text.downcase
+      words.all? { |word| text.includes?(word.downcase) }
+    end
+
     # The tasks of `tasks` that `kept` does not keep, in their order: what
     # `without` gives where `with` gives `kept` (RL8 unit 6c).
     def self.without(tasks : Tasks, kept : Tasks) : Tasks

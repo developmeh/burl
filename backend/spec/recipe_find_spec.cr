@@ -5,25 +5,25 @@ require "./spec_helper"
 # gives the 0-based lines it predicted.
 
 private PLAN = [
-  "# Plan",                       # 0
-  "Draft: one",                   # 1
-  "## Costs",                     # 2
-  "| Item | Price |",             # 3
-  "|---|---|",                    # 4
-  "| Pump | 12 |",                # 5
-  "",                             # 6
-  "### Old",                      # 7
-  "| Item |",                     # 8
-  "|---|",                        # 9
-  "| Hose |",                     # 10
-  "",                             # 11
-  "## Log",                       # 12
-  "- [ ] Call Ana +home",         # 13
-  "- [x] Pay +home",              # 14
-  "```sh",                        # 15
-  "Draft: two",                   # 16
-  "```",                          # 17
-  "",                             # 18
+  "# Plan",               # 0
+  "Draft: one",           # 1
+  "## Costs",             # 2
+  "| Item | Price |",     # 3
+  "|---|---|",            # 4
+  "| Pump | 12 |",        # 5
+  "",                     # 6
+  "### Old",              # 7
+  "| Item |",             # 8
+  "|---|",                # 9
+  "| Hose |",             # 10
+  "",                     # 11
+  "## Log",               # 12
+  "- [ ] Call Ana +home", # 13
+  "- [x] Pay +home",      # 14
+  "```sh",                # 15
+  "Draft: two",           # 16
+  "```",                  # 17
+  "",                     # 18
 ]
 
 private alias Spot = BurlRecipe::Run::Spot

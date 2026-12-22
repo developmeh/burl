@@ -22,8 +22,10 @@ module BurlRecipe
     end
 
     # What a step asks a note for: a type and how it is told apart, or a
-    # query. The host reads them, since the note's format says how.
-    record Ask, note : Int64, type : String? = nil, how : String? = nil, words : Filled? = nil, query : Filled? = nil
+    # query. The host reads them, since the note's format says how. `days`
+    # is the run's date words, for `due:today` in a task query.
+    record Ask, note : Int64, type : String? = nil, how : String? = nil, words : Filled? = nil, query : Filled? = nil,
+      days : Hash(String, String) = {} of String => String
 
     # What `ref` reads, or nil when no name in scope is `ref`'s, or it holds
     # text, which has no fields. Raises `Refused` for a field the value has
@@ -102,9 +104,7 @@ module BurlRecipe
     private def matching(tasks : Tasks, query : Filled) : Tasks
       typed, words = query.query
       tasks = @host.matching(tasks, TaskSets.dated(typed, date_words), @today.to_s("%Y-%m-%d")) if words.empty? || !typed.empty?
-      return tasks if words.empty?
-      looked = words.map(&.downcase)
-      Tasks.new(tasks.items.select { |task| looked.all? { |word| task.text.downcase.includes?(word) } })
+      Tasks.new(tasks.items.select { |task| TaskSets.says?(task, words) })
     end
 
     # Everything the place in `step`'s slot `name` finds, by the host.
@@ -116,7 +116,7 @@ module BurlRecipe
       source = written.source || raise PathMissing.new("this step names no note")
       note = slot_value(*source).as?(Int64) || raise PathMissing.new("a note is needed here")
       @host.find(Ask.new(note, written.type, written.how,
-        written.words.try { |words| filled(*words) }, written.query.try { |query| filled(*query) }))
+        written.words.try { |words| filled(*words) }, written.query.try { |query| filled(*query) }, date_words))
     end
 
     # The one thing the place in `step`'s slot `name` is. Two, or none, stop

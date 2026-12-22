@@ -5,13 +5,15 @@ module Burl
         # The fields a value does not carry itself (`BurlRecipe::Fields`;
         # SPEC 1, *The fields of each type*): a note's, and what kind of
         # file an attachment is and the day it was added. A heading's `text`
-        # is read with the finding of headings (epic RECIPES 2, slice 1).
+        # is what stands under it now.
         def field(value : BurlRecipe::Run::Value, name : String) : BurlRecipe::Run::Value
           case value
           when Int64
             note_field(value, name)
           when BurlRecipe::Run::Attached
             attached_field(value, name)
+          when BurlRecipe::HeadingItem
+            name == "text" ? heading_text(value) : super
           else
             super
           end
