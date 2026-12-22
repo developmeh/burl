@@ -25,6 +25,7 @@ module Burl
       def apply_finished_jobs!(drain : Bool) : Nil
         applied = drain ? @jobs.drain : @jobs.apply_finished
         async_changed! if applied > 0
+        recipe_counts_follow!
       end
     end
   end

@@ -326,6 +326,7 @@ module BurlRecipe
       while found = left.pop?
         caller, node = found
         if node.is_a?(Plan::Call) && node.step.rest
+          @each_item.try(&.call)
           under = node.step
           node.plan.reverse_each { |inner| left << {under, inner} }
           next
@@ -406,6 +407,11 @@ module BurlRecipe
 
     property progress : Progress? = nil
 
+    # Called at each item of a list, both while a preview plans the item and
+    # while it reads what the item would change. It raises to end the
+    # preview there.
+    property each_item : Proc(Nil)? = nil
+
     # The list calls being compiled, innermost last, each with its line
     # and how many items it has counted; and each clause's first item.
     @counting = [] of {Int32, Int32}
@@ -414,6 +420,7 @@ module BurlRecipe
     # One item of the innermost list call counted: its clause has compiled
     # its steps up to the call on the rest (`plan`).
     private def passing(plan : Array(Plan::Node)) : Nil
+      @each_item.try(&.call)
       line, count = @counting.last? || return
       count += 1
       @counting[-1] = {line, count}

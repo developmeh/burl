@@ -2479,6 +2479,7 @@ module Burl
       end
 
       def shutdown! : Nil
+        stop_recipe_counts!
         # #331, and first rather than last on purpose. This is a
         # *preferences* write, and a preferences write must never be
         # able to cost somebody the save of their notes -- so it happens

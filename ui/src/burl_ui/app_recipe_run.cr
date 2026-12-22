@@ -99,8 +99,18 @@ module Burl
         property lists_open = Set(Int32).new
         property lists_all = Set(Int32).new
         # A preview being compiled off the frame, while it counts a list
-        # call's items (RL8, frame rl8-07); nil once it has landed.
-        property counting : RecipeCounting? = nil
+        # call's items (RL8, frame rl8-07); nil once it has landed. One that
+        # is let go stops: nothing would show what it makes.
+        getter counting : RecipeCounting? = nil
+
+        def counting=(count : RecipeCounting?) : RecipeCounting?
+          @counting.try(&.stop!) unless @counting.same?(count)
+          @counting = count
+        end
+
+        # The preview landed while another note was open, and is kept until
+        # its own note is opened.
+        property? landed_away = false
         # What the preview counted for each list call, by line, so a run
         # that goes through a different number can say so (frame rl8-14).
         property previewed = {} of Int32 => Int32
@@ -407,6 +417,7 @@ module Burl
           recipe_after_steps!(state)
         end
         blur_recipe_verb_value!(keep: true)
+        state.counting = nil
         state.panel = RecipePanel::None
         @recipe_runs.delete(@body_note_id) unless state.run.try(&.status.paused?)
       end
@@ -592,11 +603,14 @@ module Burl
       end
 
       # Leaving a note: an open panel over a paused run closes and the run
-      # stays paused (item 12); any other state of a note left behind is
-      # dropped, apart from a finished run's undo entry, which undo keeps.
+      # stays paused (item 12), and a preview still counting goes on, to be
+      # there when the note is opened again (Paul, 2026-12-22, of a run:
+      # "Keeps going"); any other state of a note left behind is dropped,
+      # apart from a finished run's undo entry, which undo keeps.
       def recipe_runs_follow_selection! : Nil
         @recipe_runs.reject! do |id, state|
-          next false if id == @body_note_id
+          state.landed_away = false if id == @body_note_id
+          next false if id == @body_note_id || state.counting || state.landed_away?
           if recipe_paused?(state)
             state.panel = RecipePanel::None
             next false

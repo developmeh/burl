@@ -26,17 +26,51 @@ module Burl
       # Sent once the compile has stopped at `pause_at`.
       getter paused = Channel(Nil).new(1)
 
-      def initialize(@pause_at : Int32? = nil)
-        @reports = Channel(Report).new(4096)
-        @hold = Channel(Nil).new
+      # The recipe's text the count is of: an edit of it stops the count.
+      getter text : String
+
+      # Raised in the compile once `#stop!` was called, so that it ends, its
+      # plan is let go and its handle is closed.
+      class Stopped < Exception
       end
 
-      # From the compile's thread: one more item counted.
+      def initialize(@pause_at : Int32? = nil, @text : String = "")
+        @reports = Channel(Report).new(4096)
+        @hold = Channel(Nil).new
+        @stopping = Channel(Nil).new
+      end
+
+      # Ends the compile at the item it is on. On the frame; a second call
+      # does nothing.
+      def stop! : Nil
+        @stopping.close
+      end
+
+      def stopped? : Bool
+        @stopping.closed?
+      end
+
+      # From the compile's thread, at each item: ends it once stopped.
+      def check! : Nil
+        raise Stopped.new if stopped?
+      end
+
+      # From the compile's thread: one more item counted. A channel nobody
+      # reads is full after 4096 items, so waiting for room ends at a stop
+      # too, as the pause does.
       def report(report : Report) : Nil
-        @reports.send(report)
+        select
+        when @reports.send(report)
+        when @stopping.receive?
+          raise Stopped.new
+        end
         return unless report.count == @pause_at
         @paused.send(nil)
-        @hold.receive
+        select
+        when @hold.receive
+        when @stopping.receive?
+          raise Stopped.new
+        end
       end
 
       # On the frame: takes every report that has arrived. True when one did.
@@ -80,22 +114,48 @@ module Burl
       # Starts the preview's compile off the frame, on a read-only handle of
       # its own (ADR-0050 B), and shows the counting state until it lands.
       private def recipe_preview_off_frame!(state : RecipeRunState, plan : Array(Burl::Recipe::Run::Step), id : Int64) : Nil
-        counting = RecipeCounting.new(@recipe_count_pause)
+        path, text, day = @db.path, @body_editor.text, recipe_run_day
+        counting = RecipeCounting.new(@recipe_count_pause, text)
         @recipe_count_pause = nil
         state.counting = counting
         state.foresight = [] of Burl::Recipe::Run::Foresight
-        path, text, day = @db.path, @body_editor.text, recipe_run_day
         @jobs.submit(RECIPE_PREVIEW_JOB) do
           sights = App.recipe_preview_job(path, plan, id, text, day, counting)
-          -> { recipe_preview_landed!(id, counting, sights) }
+          -> { recipe_preview_landed!(id, counting, sights) if sights }
         end
+      end
+
+      # Every frame, for each preview still counting: takes its reports, so
+      # one whose note is not the open one goes on, and stops the open
+      # note's when the recipe was edited since. Its panel closes then, as
+      # it has nothing of the new text to show.
+      private def recipe_counts_follow! : Nil
+        @recipe_runs.each do |id, state|
+          counting = state.counting || next
+          async_changed! if counting.drain
+          next if id != @body_note_id || counting.text == @body_editor.text
+          stop_recipe_count!(state)
+          async_changed!
+        end
+      end
+
+      # Stops every preview still counting: the notebook is closing.
+      private def stop_recipe_counts! : Nil
+        @recipe_runs.each_value { |state| stop_recipe_count!(state) if state.counting }
+      end
+
+      private def stop_recipe_count!(state : RecipeRunState) : Nil
+        state.counting = nil
+        state.panel = RecipePanel::None if state.panel.preview?
       end
 
       # The work, off the frame. A class method, so it cannot reach an
       # `App` ivar by accident: it reads only what it was given and its own
       # handle.
       def self.recipe_preview_job(path : String, plan : Array(Burl::Recipe::Run::Step), id : Int64, text : String,
-                                  day : Time, counting : RecipeCounting) : Array(Burl::Recipe::Run::Foresight)
+                                  day : Time, counting : RecipeCounting) : Array(Burl::Recipe::Run::Foresight)?
+        # Stopped while it waited for the jobs before it.
+        return nil if counting.stopped?
         reader = Burl::Database.open_reader(path)
         begin
           notes = Burl::Notes.new(reader.db)
@@ -104,7 +164,10 @@ module Burl
             counting.report(RecipeCounting::Report.new(line, count, label, word, said))
             nil
           end
+          run.each_item = -> { counting.check! }
           run.preview
+        rescue RecipeCounting::Stopped
+          nil
         ensure
           reader.close
         end
@@ -116,6 +179,7 @@ module Burl
         state = @recipe_runs[id]? || return
         return unless state.counting.same?(counting)
         state.counting = nil
+        state.landed_away = id != @body_note_id
         recipe_previewed!(state, sights)
       end
 

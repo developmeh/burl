@@ -102,6 +102,7 @@ module Burl
       # Called just before the old notebook's connection is closed, and at
       # the top of `#reset_to!` for the callers that close nothing.
       private def begin_notebook_swap! : Nil
+        stop_recipe_counts!
         @notebook_swap_unfinished = true
       end
 
