@@ -46,6 +46,12 @@ describe BurlRecipe::Kind do
       {BurlRecipe::Kind::Tasks, "array"},
       {BurlRecipe::Kind::Notes, "array"},
       {BurlRecipe::Kind::Attachments, "array"},
+      {BurlRecipe::Kind::Heading, "object"},
+      {BurlRecipe::Kind::Headings, "array"},
+      {BurlRecipe::Kind::Line, "object"},
+      {BurlRecipe::Kind::Lines, "array"},
+      {BurlRecipe::Kind::Code, "object"},
+      {BurlRecipe::Kind::Codes, "array"},
     ]
   end
 end
