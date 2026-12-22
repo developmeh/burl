@@ -106,6 +106,13 @@ module Burl
         @queue_open_landing = true
       end
 
+      # The last entry a close left, until they have all landed: an action up
+      # to it does not run, however many tries the lock refuses, and one
+      # clicked since does. 0 for none.
+      private def queue_left_through : Int64
+        @queue_last_time.try(&.[1]) || 0_i64
+      end
+
       # One landing's budget: the frame's, but unpaced for the first after
       # an open. Asked once per landing, so it counts that one.
       private def queue_landing_budget : Time::Span

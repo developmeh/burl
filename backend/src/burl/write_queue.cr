@@ -369,23 +369,27 @@ module Burl
     # **An action stops it** (plan 2623 slice 5a, ADR-0074 section 4): the
     # edits before it land, and it is answered (`Landed#action`) for the
     # window to run; nothing after it lands until `#start_action!` moves
-    # the mark past it. With `skip_actions`, the next open's landing, an
-    # action is not run: the mark moves past it and it is named
+    # the mark past it. One up to `skip_through`, the last entry a close left,
+    # is not run: the mark moves past it and it is named
     # (`Landed#skipped_actions`, section 5).
     def land!(notes : Notes, keep : Keeper = ->(_lines : Array(Line)) { false },
-              deadline : Time::Instant? = nil, skip_actions : Bool = false) : Landed
-      land_batches!(notes, keep, deadline, skip_actions)
+              deadline : Time::Instant? = nil, skip_through : Int64 = 0_i64) : Landed
+      land_batches!(notes, keep, deadline, skip_through).tap { @skipped = [] of Line }
     ensure
       settle_waiting!
     end
 
-    private def land_batches!(notes : Notes, keep : Keeper, deadline : Time::Instant?, skip_actions : Bool) : Landed
+    # Actions passed over and not yet answered: a landing the lock stopped
+    # after one raises, and the next answers it.
+    @skipped = [] of Line
+
+    private def land_batches!(notes : Notes, keep : Keeper, deadline : Time::Instant?, skip_through : Int64) : Landed
       return Landed.new(0, true) unless File.exists?(@path)
       contents = WriteQueue.read(@path)
       check_notebook!(contents.header)
       cancelled = contents.lines.compact_map(&.cancel).to_set
       landed = 0
-      aside, skipped = [] of Line, [] of Line
+      aside, skipped = [] of Line, @skipped
       paused = false
       landed_any = false
       through = 0_i64
@@ -406,14 +410,15 @@ module Burl
             break
           end
           if action = batch.find { |line| line.kind == "action" && !cancelled.includes?(line.seq) }
-            skip_actions ? skipped << action : (return stopped_at!(contents, landed, aside, action))
+            return stopped_at!(contents, landed, aside, action, skipped) if action.seq > skip_through
+            skipped << action unless skipped.any?(&.seq.==(action.seq))
           end
           landed_any = true
           through = waiting_through(batch, contents.lines, through)
           live = batch.reject { |line| line.kind.in?("cancel", "action") || cancelled.includes?(line.seq) }
           orphans, live = live.partition { |line| DEPENDENT.includes?(line.kind) && @set_aside_notes.includes?(line.note) }
           unless orphans.empty? || keep.call(orphans)
-            return stuck!(contents, landed, aside, orphans.first)
+            return stuck!(contents, landed, aside, orphans.first, skipped)
           end
           aside.concat(orphans)
           unapplied = [] of WriteLog::Entry
@@ -431,7 +436,7 @@ module Burl
               next
             end
             next if set_aside_window!(notes, keep, live, aside, batch.last.seq)
-            return stuck!(contents, landed, aside, live.first)
+            return stuck!(contents, landed, aside, live.first, skipped)
           end
           unapplied.each do |entry|
             @titles[entry.note] = String.from_json(entry.change) if entry.kind == "rename"
@@ -439,7 +444,7 @@ module Burl
         end
         return paused_at!(contents, landed, aside, skipped) if paused
         unkept = set_aside_renames!(contents, keep, aside)
-        return stuck!(contents, landed, aside, unkept) if unkept
+        return stuck!(contents, landed, aside, unkept, skipped) if unkept
       ensure
         @landing = false
       end
@@ -453,9 +458,9 @@ module Burl
     end
 
     # A landing stopped before `action`, which the window runs (slice 5a).
-    private def stopped_at!(contents : Contents, landed : Int32, aside : Array(Line), action : Line) : Landed
+    private def stopped_at!(contents : Contents, landed : Int32, aside : Array(Line), action : Line, skipped : Array(Line)) : Landed
       recount!(contents.lines)
-      Landed.new(landed, false, aside, not_moved: titled(@not_moved.values), action: action)
+      Landed.new(landed, false, aside, not_moved: titled(@not_moved.values), action: action, skipped_actions: skipped)
     end
 
     # Every entry landed or was set aside: the file goes, and what this
@@ -493,9 +498,9 @@ module Burl
 
     # The window could not keep `line` anywhere: it waits, with every
     # entry after it.
-    private def stuck!(contents : Contents, landed : Int32, aside : Array(Line), line : Line) : Landed
+    private def stuck!(contents : Contents, landed : Int32, aside : Array(Line), line : Line, skipped : Array(Line)) : Landed
       recount!(contents.lines)
-      Landed.new(landed, false, aside, line, titled(@not_moved.values))
+      Landed.new(landed, false, aside, line, titled(@not_moved.values), skipped_actions: skipped)
     end
 
     # Lets go of the file, which stays for the next open.

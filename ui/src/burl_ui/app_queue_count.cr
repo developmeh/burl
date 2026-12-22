@@ -99,8 +99,8 @@ module Burl
           span.attributes["burl.queue.probe_s"] = HELD_PROBE_SECONDS
           started = Time.instant
           result = Burl::WriteTransaction.with_busy_timeout(0) do
-            # An open's landing runs no action a close left (slice 5a).
-            queue.land!(@notes, keep, started + budget, skip_actions: unpaced)
+            # No action a close left runs (slice 5a).
+            queue.land!(@notes, keep, started + budget, skip_through: queue_left_through)
           end
           # Changes, as the footer counts them: those that left the queue,
           # less those set aside and the moves not made. `Landed#landed` is entries applied, which
