@@ -94,11 +94,52 @@ module Burl
         "+#{added} -#{removed} lines"
       end
 
-      # A body change's lines: {added, removed}.
+      # A body change's lines: {added, removed}, as a diff counts them: every
+      # line that is not kept in its order, blank and repeated ones too.
       def self.line_delta(change : Burl::Verbs::Change) : {Int32, Int32}
-        before = (change.before || "").split('\n')
-        after = (change.after || "").split('\n')
-        {(after - before).size, (before - after).size}
+        before = delta_lines(change.before)
+        after = delta_lines(change.after)
+        same = 0
+        while same < before.size && same < after.size && before[same] == after[same]
+          same += 1
+        end
+        before.shift(same)
+        after.shift(same)
+        while (last = before.last?) && last == after.last?
+          before.pop
+          after.pop
+        end
+        kept = kept_lines(before, after)
+        {after.size - kept, before.size - kept}
+      end
+
+      # An empty body has no line, where `split` gives one.
+      private def self.delta_lines(body : String?) : Array(String)
+        body.nil? || body.empty? ? [] of String : body.split('\n')
+      end
+
+      # How many lines the longest common subsequence of the two has. A frame
+      # asks for this, so it goes 64 lines at a time (Hyyro, 2004): `row` has
+      # a bit for each line of `before`, and a bit cleared is a line kept.
+      private def self.kept_lines(before : Array(String), after : Array(String)) : Int32
+        places = {} of String => Array(Int32)
+        before.each_with_index { |line, i| (places[line] ||= [] of Int32) << i }
+        row = Array(UInt64).new((before.size + 63) // 64, UInt64::MAX)
+        met = Array(UInt64).new(row.size, 0_u64)
+        after.each do |line|
+          at = places[line]? || next
+          at.each { |i| met[i // 64] |= 1_u64 << (i % 64) }
+          carry = 0_u64
+          row.each_with_index do |bits, k|
+            hit = bits & met[k]
+            sum = bits &+ hit
+            total = sum &+ carry
+            carry = sum < bits || total < sum ? 1_u64 : 0_u64
+            row[k] = total | (bits & ~hit)
+          end
+          at.each { |i| met[i // 64] = 0_u64 }
+        end
+        row.sum { |bits| (~bits).popcount.to_i }
       end
 
       # Each note's body changes, their lines added up: {added, removed}
