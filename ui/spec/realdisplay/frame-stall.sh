@@ -63,10 +63,9 @@
 #            Crystal 1.21 such a frame has no GL context and fails fast,
 #            so its interval reads as a healthy 16.7 ms.
 #
-# Needs on PATH: Xvfb, xdpyinfo, xdotool, socat (resolver only), and perl,
-# import and magick (export only). Needs in
-# the environment: BURL_UI (the built binary) and, for `resolver`,
-# BURL_SLOW_RESOLVER_SO (the built shim).
+# Needs on PATH: Xvfb, xdpyinfo, xdotool, perl, socat (resolver only), and
+# import and magick (export only). Needs in the environment: BURL_UI (the
+# built binary) and, for `resolver`, BURL_SLOW_RESOLVER_SO (the built shim).
 #
 # ## Why the thresholds are what they are
 #
@@ -108,7 +107,8 @@ fi
 
 die() { echo "FAIL: $*" >&2; exit 2; }
 
-# For the menu probe. Its refusals are this script's: exit 2, no verdict.
+# For the Xvfb and the menu probe. Its refusals are this script's: exit 2,
+# no verdict.
 . "$here/lib.sh"
 rd_die() { die "$@"; }
 
@@ -136,19 +136,9 @@ export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/ca
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
 export BURL_UI_SETTINGS="$XDG_CONFIG_HOME/burl-settings.json"
 
-disp=""
-for d in $(seq 90 99); do
-  [ -e "/tmp/.X${d}-lock" ] && continue
-  disp=":$d"; break
-done
-[ -n "$disp" ] || die "no free display between :90 and :99"
-Xvfb "$disp" -screen 0 1280x800x24 +extension GLX >"$work/xvfb.log" 2>&1 &
-xvfb_pid=$!
-for _ in $(seq 1 50); do
-  DISPLAY="$disp" xdpyinfo >"$work/xdpy.txt" 2>&1 && break
-  kill -0 "$xvfb_pid" 2>/dev/null || die "Xvfb died: $(cat "$work/xvfb.log")"
-  sleep 0.1
-done
+RD_WORK="$work"
+rd_start_xvfb 1280x800x24
+disp="$RD_DISP" xvfb_pid="$RD_XVFB_PID"
 grep -q "^    GLX$" "$work/xdpy.txt" || die "Xvfb came up without GLX"
 
 db="$work/run.burl"
@@ -166,7 +156,7 @@ if [ "$control" = export ]; then
   esac
   # On copies, and gone before the app starts: a large notebook's copy is
   # large too.
-  RD_WORK="$work" RD_DB="$db" RD_DISP="$disp" RD_WINDOW=1280x800 RD_MENU_PROBE_TIMEOUT=120
+  RD_DB="$db" RD_WINDOW=1280x800 RD_MENU_PROBE_TIMEOUT=120
   rd_probe_file_menu
   rm -rf "$work/menu-probe"
   rd_file_menu_point "$row_label"
@@ -231,7 +221,7 @@ win=""
 # 60 s: a large notebook is opened, and migrated, before the window exists
 # (`ui.cr` opens the database above `init_window`).
 for _ in $(seq 1 600); do
-  kill -0 "$app_pid" 2>/dev/null || die "burl exited: $(tail -5 "$work/app.log")"
+  kill -0 "$app_pid" 2>/dev/null || die "burl exited: $(rd_launch_error "$work/app.log")"
   win="$(DISPLAY="$disp" xdotool search --pid "$app_pid" --onlyvisible 2>/dev/null | head -1)"
   [ -n "$win" ] && break
   sleep 0.1
