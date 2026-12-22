@@ -190,6 +190,35 @@ module Burl
       end
     end
 
+    # The text last in force for a note on this machine, whatever the note
+    # holds now, or nil when that cannot be told (note 2912, GUIDANCESYNC).
+    #
+    # The later of two writes decides alone: this machine's press, or the
+    # signed write at the highest counter, when every write there names one
+    # text and its key counts. Neither falls back to the text before it, so
+    # ending a key does not bring an older text back (Paul, REVIEW 2559 item
+    # 3). A change by a key that never counted here is not among `.reads`,
+    # so it is skipped, as an unsigned one is.
+    def self.last_in_force(db : DB::Database | DB::Connection, note_stable_id : String, press : Press?) : String?
+      rows = reads(db, note_stable_id)
+      top = rows.max_of?(&.counter) || 0_i64
+      pressed_at = press.try(&.at_counter)
+      if pressed_at ? pressed_at >= top : rows.empty? # rule:lastpress
+        return press.try { |p| p.hash unless p.hash == REMOVED }
+      end
+      if top > 0
+        at_top = rows.select { |row| row.counter == top }
+        return nil unless at_top.all?(&.how) # rule:lastended
+        hashes = at_top.map(&.hash).uniq!
+      else
+        # Nothing here has a place in the order, so only one name is enough.
+        hashes = rows.select(&.how).map(&.hash)
+        press.try { |p| hashes << p.hash }
+        hashes.uniq!
+      end
+      hashes.first if hashes.size == 1 && hashes.first != REMOVED # rule:lasttie
+    end
+
     HOW = {"yours", "linked", "trusted", "ticked"}
 
     # A removal that is waiting for a press: the text that was in force
