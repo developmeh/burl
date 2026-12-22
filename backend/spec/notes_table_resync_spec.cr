@@ -113,6 +113,38 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
     end
   end
 
+  # Predicted: a recipe in a markdown note's fence follows the heading as a
+  # recipe note does, its other lines and its updated_at kept; so does one
+  # in the table's own note. Before, only recipe notes were looked at.
+  it "rewrites a step in a recipe fence, in another note and in the table's own" do
+    with_test_db do |db|
+      notes, log, _, heading = rs_setup(db)
+      fence = %(```recipe\nRecipe: Read the calls\n  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed\n```)
+      other = notes.create(nil, "How we file", format: "markdown", body: "Some words.\n\n#{fence}\n\nMore words.")
+      before = notes.find(other.id).not_nil!
+      lines = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text} }
+      notes.set_body_lines(log.id, lines + [{nil.as(String?), ""}] + fence.split('\n').map { |t| {nil.as(String?), t} })
+      rs_rename(notes, log, "Calls filed")
+      after = notes.find(other.id).not_nil!
+      after.body.should eq before.body.sub("Filed calls::", "Calls filed::")
+      after.updated_at.should eq before.updated_at
+      own = notes.find(log.id).not_nil!.body
+      own.should contain %(with table "Calls filed::#{heading}")
+      own.should start_with "## Calls filed {table}"
+    end
+  end
+
+  # Predicted: the same words outside a fence are text, and stay.
+  it "leaves a step written as plain text in a markdown note" do
+    with_test_db do |db|
+      notes, log, _, heading = rs_setup(db)
+      text = %(  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed)
+      other = notes.create(nil, "How we file", format: "markdown", body: "Some words.\n#{text}")
+      rs_rename(notes, log, "Calls filed")
+      notes.find(other.id).not_nil!.body.should contain text
+    end
+  end
+
   # Predicted: a tree move of the table's note changes no line and no
   # link, so the recipe is untouched and reads the table.
   it "follows a tree move of the note with nothing rewritten" do
