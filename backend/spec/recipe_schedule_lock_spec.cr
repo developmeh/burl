@@ -20,7 +20,7 @@ end
 private class AskedAcceptance < Burl::Recipe::Acceptance
   property when_asked : Proc(Nil)? = nil
 
-  def accepted?(note_id : Int64) : Bool
+  def accepted_as_read?(note : Burl::Note, hash : String, vocabulary : Burl::Recipe::Vocabulary, verbs : Hash(Int64, Burl::Note)) : Bool
     @when_asked.try(&.call)
     super
   end
@@ -43,6 +43,13 @@ end
 
 private RSL_NOW   = Time.utc(2099, 1, 5, 7, 1)
 private RSL_STEPS = %(  Make markdown note "First" under [[Lists]]\n  Make markdown note "Second" under [[Lists]])
+
+# A verb note of two steps, and one that archives each note of a list.
+private RSL_VERB = %(Verb: Make both under {n: note}\n  Doc: Makes two notes.\n  n: where they go\n  Make markdown note "First" under n\n  Make markdown note "Second" under n)
+private RSL_EACH = "Verb: Archive each of {p: note}\n  Doc: Archives one.\n  p: the project\n  Archive p\n\n" \
+                   "Verb: Archive each of {ps: notes}\n  Doc: Archives the first, then the rest.\n  ps: the ones left\n" \
+                   "  Decompose ps as p and others\n  Archive each of p\n  Archive each of others\n\n" \
+                   "Verb: Archive each of {ps: no notes}\n  Doc: None is left.\n  ps: the empty list"
 
 private record Fixture, path : String, db : Burl::Database, notes : SteppedNotes, recipe : Burl::Note,
   acceptance : AskedAcceptance, log : LockingLog, lock : DB::Connection do
@@ -136,7 +143,7 @@ describe "a scheduled run whose write lock is taken after its claim" do
   end
 
   # Predicted: edited while it waited, it does not go on, as a paused run
-  # by hand does not. Nothing was written, and the record says so.
+  # by hand does not. Nothing was written, so it is skipped, saying why.
   it "does not go on when the recipe was edited while it waited" do
     with_due do |due|
       pass = Burl::Recipe::Schedule::Pass.new
@@ -145,9 +152,104 @@ describe "a scheduled run whose write lock is taken after its claim" do
       due.log.after_claim = nil
       due.free
       due.notes.set_body(due.recipe.id, "Recipe: Weekly\n  Schedule: every day at 07:00\n  Archive [[Lists]]")
-      due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"failed", 0, "stopped part way"}])
+      due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"skipped", 0, "Weekly is not accepted on this machine"}])
       due.made.should be_empty
-      due.records.should eq([{"failed", 0, "stopped part way"}])
+      due.records.should eq([{"skipped", nil, "Weekly is not accepted on this machine"}])
+    end
+  end
+
+  # Predicted: the same for one put away, whose text is as it was accepted.
+  it "does not go on when the recipe was put away while it waited" do
+    with_due do |due|
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.log.after_claim = -> { due.hold }
+      expect_raises(Burl::WriteRefused) { due.run(pass) }
+      due.log.after_claim = nil
+      due.free
+      due.notes.set_archived(due.recipe.id, true)
+      due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"skipped", 0, "Weekly is archived"}])
+      due.made.should be_empty
+      due.records.should eq([{"skipped", nil, "Weekly is archived"}])
+      due.run(pass).should be_empty
+    end
+  end
+
+  # Predicted: changed and accepted again, the new text is not what the run
+  # started with, whether the recipe's own or its verb note's. After one
+  # step has landed the rest do not run, from either text.
+  it "does not go on from a text accepted while it waited" do
+    {true, false}.each do |own|
+      with_due(steps: "  Make both under [[Lists]]", verb: RSL_VERB) do |due|
+        pass = Burl::Recipe::Schedule::Pass.new
+        due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
+        expect_raises(Burl::WriteRefused) { due.run(pass) }
+        due.free
+        if own
+          due.notes.set_body(due.recipe.id, "Recipe: Weekly\n  Schedule: every day at 07:00\n  Archive [[Lists]]")
+        else
+          verb = due.notes.all.find! { |note| note.title == "Verbs" }
+          due.notes.set_body(verb.id, RSL_VERB.sub("Second", "Third"))
+        end
+        due.acceptance.accept!(due.recipe.id)
+        due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"failed", 1, "stopped part way"}])
+        due.made.should eq(["First"])
+        due.notes.all.any? { |note| note.title == "Third" || (note.title == "Lists" && note.archived?) }.should be_false
+        due.records.should eq([{"failed", 1, "stopped part way"}])
+      end
+    end
+  end
+
+  # Predicted: every step has run and only the record was refused, so a
+  # change made since stops nothing: it is recorded as it ran.
+  it "records a run that had ended, whatever changed since" do
+    with_due do |due|
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.notes.after_step = -> { due.hold if due.made.size == 2 }
+      expect_raises(Burl::WriteRefused) { due.run(pass) }
+      due.notes.after_step = nil
+      due.free
+      due.notes.set_archived(due.recipe.id, true)
+      due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"ran", 2, nil}])
+      due.records.should eq([{"ran", 2, nil}])
+    end
+  end
+
+  # Predicted: the same for a run its own condition had stopped, which
+  # wrote nothing: the reason is what it found, not what changed since.
+  it "records a run its condition had stopped, whatever changed since" do
+    with_due("  Schedule: every day at 07:00\n  Skip if [[Lists]] exists\n") do |due|
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.log.after_claim = -> { due.hold }
+      expect_raises(Burl::WriteRefused) { due.run(pass) }
+      due.log.after_claim = nil
+      due.free
+      due.notes.set_archived(due.recipe.id, true)
+      told = due.run(pass).map { |d| {d.outcome, d.written, d.reason} }
+      told.should eq([{"skipped", 0, "Lists existed"}])
+      due.records.should eq([{"skipped", nil, "Lists existed"}])
+    end
+  end
+
+  # Predicted: a recipe that may not run is recorded in one write, so a
+  # lock there leaves no claim, and the reason is recorded once it frees.
+  it "leaves no claim when the lock refuses the record of a skipped one" do
+    with_due do |due|
+      due.notes.set_archived(due.recipe.id, true)
+      pass = Burl::Recipe::Schedule::Pass.new
+      tell = -> do
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          Burl::Recipe::Schedule.run_occurrence(due.notes, due.acceptance, due.log, due.recipe, "2099-01-05T07:00",
+            "2099-01-05T07:01", "device-a", false, pass: pass)
+        end
+      end
+      due.hold
+      expect_raises(Burl::WriteRefused) { tell.call }
+      due.free
+      pass.done.should be_empty
+      due.records.should be_empty
+      tell.call.try(&.reason).should eq("Weekly is archived")
+      pass.done.map(&.reason).should eq(["Weekly is archived"])
+      due.records.should eq([{"skipped", nil, "Weekly is archived"}])
     end
   end
 
@@ -186,6 +288,43 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
     end
   end
 
+  # Predicted: a line whose run waited is told as run, once, and as nothing
+  # else: not as changed, and not while it waits.
+  it "is told as run, and not as changed, after it waited" do
+    with_due(head: "") do |due|
+      due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05", format: "todotxt")
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
+      2.times { expect_raises(Burl::WriteRefused) { due.run(pass) } }
+      pass.done.should be_empty
+      due.free
+      due.run(pass).map { |d| {d.title, d.outcome, d.written, d.reason} }.should eq([{"Weekly", "ran", 2, nil}])
+      due.run(pass).should be_empty
+    end
+  end
+
+  # Predicted: its occurrence was claimed before the lock came, so it is
+  # recorded, and the line is ticked and not run once the recipe is
+  # accepted again. A line never claimed leaves no record
+  # (recipe_due_read_spec).
+  it "is recorded as skipped when its recipe changed while it waited" do
+    with_due(head: "") do |due|
+      todo = due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05", format: "todotxt")
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.log.after_claim = -> { due.hold }
+      expect_raises(Burl::WriteRefused) { due.run(pass) }
+      due.log.after_claim = nil
+      due.free
+      due.notes.set_body(due.recipe.id, "Recipe: Weekly\n  Archive [[Lists]]")
+      due.run(pass).map { |d| {d.outcome, d.reason} }.should eq([{"skipped", "Weekly is not accepted on this machine"}])
+      due.notes.find(todo.id).not_nil!.body.should_not start_with("x ")
+      due.acceptance.accept!(due.recipe.id)
+      due.run(pass).should be_empty
+      due.notes.find(todo.id).not_nil!.body.should start_with("x ")
+      due.notes.all.find! { |note| note.title == "Lists" }.archived?.should be_false
+    end
+  end
+
   # Predicted: the tick and the next line are one write, so no lock can
   # come between them. With the run already recorded, a call begins one.
   it "ticks its line and writes the next in one write" do
@@ -199,13 +338,6 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
     end
   end
 end
-
-# A verb note of two steps, and one that archives each note of a list.
-private RSL_VERB = %(Verb: Make both under {n: note}\n  Doc: Makes two notes.\n  n: where they go\n  Make markdown note "First" under n\n  Make markdown note "Second" under n)
-private RSL_EACH = "Verb: Archive each of {p: note}\n  Doc: Archives one.\n  p: the project\n  Archive p\n\n" \
-                   "Verb: Archive each of {ps: notes}\n  Doc: Archives the first, then the rest.\n  ps: the ones left\n" \
-                   "  Decompose ps as p and others\n  Archive each of p\n  Archive each of others\n\n" \
-                   "Verb: Archive each of {ps: no notes}\n  Doc: None is left.\n  ps: the empty list"
 
 describe "the record of a scheduled run that never finishes (plan 2623, 5b R7)" do
   # Predicted: each step's write carries the count with it, so the claim
