@@ -83,7 +83,7 @@ describe Burl::Recipe::NamePass do
       body = "Recipe: R\n#{NP_LATE}"
       id = notes.create(nil, "R", body, format: "recipe").id
       expect_raises(BurlRecipe::Run::GaveWay) do
-        Burl::Recipe::NamePass.known(notes, body, "recipe", id, NP_DAY, -> { raise BurlRecipe::Run::GaveWay.new })
+        Burl::Recipe::NamePass.known(notes, body, "recipe", id, NP_DAY, -> : Nil { raise BurlRecipe::Run::GaveWay.new })
       end
     end
   end

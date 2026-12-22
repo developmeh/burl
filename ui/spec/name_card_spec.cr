@@ -89,7 +89,7 @@ describe Burl::UI::NameCard do
 
   # Frame names-06.
   it "says an empty list is empty, and the step that found nothing" do
-    c = card(LATE, Known.new("late", 3, tasks))
+    c = card(LATE, Known.new("late", 3, BurlRecipe::Tasks.new([] of BurlRecipe::Task)))
     c.detail.should eq "no tasks, set on line 3"
     c.rows.should eq [["line 3 found nothing:"], [STEP]]
   end
