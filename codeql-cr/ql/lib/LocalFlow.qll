@@ -324,6 +324,12 @@ predicate isSource(Ast::AstNode n, string what) {
     c.getObj().(Ast::Call).getName() = "params" and
     what = "HTTP request"
     or
+    // `OpenQueue.take`: what the operating system handed over to open.
+    exists(string type, string method |
+      osHandoffCall(type, method) and c.getName() = method and lastName(c.getObj()) = type
+    ) and
+    what = "OS open request"
+    or
     exists(c.getObj()) and
     c.getName() = ["query_one", "query_one?", "query_all", "scalar"] and
     what = "database row"

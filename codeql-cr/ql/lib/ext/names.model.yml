@@ -60,3 +60,8 @@ extensions:
       pack: burl/crystal-all
       extensible: requestContextParameter
     data: []
+  # No default: a project names its own queue of open requests.
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: osHandoffCall
+    data: []

@@ -28,3 +28,4 @@ SecretCompare/test.cr	false_positive	false_positive	-	outside this set's classes
 SecretPrinted/test.cr	missed	missed	-	outside this set's classes (secrets); a later set
 SecretPrinted/test.cr	false_positive	false_positive	-	outside this set's classes (secrets); a later set
 VerdictDropped/test.cr	missed	missed	-	outside this set's classes (verdicts); a later set
+LocalTaint/test.cr	missed_open_queue	missed	shell/helper_other_class path/helper_class	each entry of a queue of open requests, handed to a method of another object

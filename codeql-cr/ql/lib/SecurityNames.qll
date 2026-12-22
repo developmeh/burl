@@ -88,3 +88,12 @@ extensible predicate requestBlockCall(string name, int position);
  * `def page(c : HTTP::Server::Context)`. No default.
  */
 extensible predicate requestContextParameter(string name, string typeEnding);
+
+/**
+ * Holds if a call `<type>.<method>`, `type` being the last name of the
+ * constant it is called on, gives what another program handed to this one
+ * through the operating system, such as the files and URLs it was asked
+ * to open: the value is an "OS open request" source (LocalTaint). No
+ * default: with no row here the rule matches nothing.
+ */
+extensible predicate osHandoffCall(string type, string method);

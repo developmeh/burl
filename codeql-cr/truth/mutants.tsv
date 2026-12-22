@@ -108,3 +108,4 @@ kemal-nearer-block	lib/LocalFlow.qll	      nearer.getArgs(_).getName() = read.ge
 kemal-untyped	lib/LocalFlow.qll	    typeEnding = "-" and not exists(param.getRestriction())	    typeEnding = "-"	remote/kemal_typed_env fixed	-
 kemal-param-name	lib/LocalFlow.qll	    (name = param.getName() or name = "*")	    exists(name)	remote/kemal_not_request fixed (deploy)	-
 kemal-type-ending	lib/LocalFlow.qll	      type.getNames(last).matches("%" + typeEnding)	      exists(type.getNames(last))	remote/kemal_typed_env fixed	-
+src-os-handoff	lib/LocalFlow.qll	      osHandoffCall(type, method) and c.getName() = method and lastName(c.getObj()) = type	      none()	LocalTaint fixture (found_from_open_queue)	-

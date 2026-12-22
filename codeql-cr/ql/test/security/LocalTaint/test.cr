@@ -242,3 +242,30 @@ def found_through_a_shell_with_a_list
   # With a shell, a list argument is a shell argument, not an option.
   Process.run("tar", ["xf", ARGV[1]], shell: true)
 end
+
+# What the operating system hands over: the files and URLs another program
+# asked this one to open. `OpenQueue.take` is named in ext/names.model.yml.
+# In a program this stands for, the handlers that fill the queue can be in
+# a macro block, which the extractor does not read; the queue's reader is
+# then the first place the value is seen.
+module OpenQueue
+  def self.take : Array(String)
+    [] of String
+  end
+end
+
+class Opener
+  def open_entry(entry : String)
+    system("xdg-open #{entry}")
+  end
+end
+
+def found_from_open_queue
+  OpenQueue.take.each { |entry| system("xdg-open #{entry}") }
+end
+
+def missed_open_queue(opener : Opener)
+  # Into a method of another object: which `open_entry` a call on `opener`
+  # reaches is not known, so Opener's has no row from here.
+  OpenQueue.take.each { |entry| opener.open_entry(entry) }
+end

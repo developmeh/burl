@@ -42,3 +42,8 @@ extensions:
       extensible: pathComponentCheck
     data:
       - ["Attachments", "check_filename!"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: osHandoffCall
+    data:
+      - ["MacOpen", "take"]

@@ -21,3 +21,4 @@
 | test.cr | 232 | mapped_names | sql | query | ENV | 231 | 1 | raw |
 | test.cr | 238 | found_as_an_option | shell | Process.run argument, no shell, read as an option | ARGV | 238 | 0 | (no local) |
 | test.cr | 243 | found_through_a_shell_with_a_list | shell | Process.run argument, shell | ARGV | 243 | 0 | (no local) |
+| test.cr | 264 | found_from_open_queue | shell | system command, shell | OS open request | 264 | 0 | (no local) |

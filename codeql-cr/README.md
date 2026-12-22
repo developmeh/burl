@@ -413,6 +413,13 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
   taken to give back what it was given, so `checksum(name)` counts as
   holding `name`. It does not know which branch runs, so a local replaced
   in both arms of an `if` still counts as holding the earlier value.
+- **A queue of open requests is followed to its reader and no further.**
+  A project can name the call that gives what the operating system handed
+  it to open (`osHandoffCall` in `SecurityNames.qll`, no default), and
+  `LocalTaint` reads that call as a source. Where the reader hands each
+  entry to a method of another object the flow stops, as above:
+  `missed_open_queue` in `LocalTaint/test.cr` is that case. Handlers that
+  fill such a queue inside a macro block are not read at all.
 - **A program start inside `{% if %}` is not counted.** This is the macro
   limit above, met in practice: `backend/src` starts a program in 10
   places and the database holds 9, because the tenth is inside

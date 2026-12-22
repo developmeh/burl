@@ -14,3 +14,8 @@ extensions:
     data:
       - ["Names", "check_name!"]
       - ["Names", "valid_name?"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: osHandoffCall
+    data:
+      - ["OpenQueue", "take"]
