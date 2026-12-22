@@ -111,6 +111,7 @@ private def stdlib_built_ins : Array(BurlRecipe::Signature)
     BurlRecipe::Signature.new("Add a row to table named {tb: text} in {n: note} from {r: row}", "row.add_row_in", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Add a row to {n: note} from {x: note}", "row.add_note", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Add a row to table named {tb: text} in {n: note} from {x: note}", "row.add_note_in", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Move {x: note} under {parent: note}", "note.move", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Delete {p: text}", "delete.place", nil, BurlRecipe::Origin::BuiltIn, shapes: {"p" => BurlRecipe::Shape::Place}),
     BurlRecipe::Signature.new("Delete {n: note}", "delete.note", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Set {c: text} of {r: row} to {v: text}", "table.set_cell", nil, BurlRecipe::Origin::BuiltIn),
@@ -132,7 +133,7 @@ end
 private STDLIB_RECIPE = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  Move new to [[Today]]"
 
 describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
-  # Predicted: twenty-three verbs, each with its own id, every id in the band kept
+  # Predicted: twenty verbs, each with its own id, every id in the band kept
   # for them, below zero, so none can name a note, which always has an id
   # above zero; and -1, the backend's "no note", is not one of them, nor
   # an id a waiting write takes, below -1_000_000.
@@ -144,7 +145,7 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
     BurlRecipe::Stdlib::BAND.begin.should be > -1_000_000
     ids.includes?(-1_i64).should be_false
     BurlRecipe::Stdlib.own?(-1_i64).should be_false
-    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of", "Move tasks from", "Move tasks from matching", "Add rows to table named", "Add rows", "Add rows to table named", "Add rows", "Add rows to table named", "Set due", "Set priority", "Set status", "Clear due", "Clear priority", "Delete", "Delete", "Delete", "Delete", "Delete", "Set", "Clear"])
+    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of", "Move tasks from", "Move tasks from matching", "Add rows to table named", "Add rows", "Add rows to table named", "Add rows", "Add rows to table named", "Set due", "Set priority", "Set status", "Clear due", "Clear priority", "Delete", "Move under", "Set", "Clear"])
     ids.all? { |id| BurlRecipe::Stdlib.own?(id) }.should be_true
     BurlRecipe::Stdlib.own?(1_i64).should be_false
     BurlRecipe::Stdlib.own?(nil).should be_false

@@ -56,7 +56,7 @@ describe "Add remark" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       id = notes.create(nil, "Plan", format: "todotxt", body: "See {today} and [[Plan]]").id
-      run = ra_run(notes, %(  Find task in [[Plan]] as t\n  Add remark "{t.text}" to t))
+      run = ra_run(notes, %(  Find task in [[Plan]] as t\n  Decompose t as one and others\n  Add remark "{one.text}" to t))
       run.run!
       run.records.compact_map(&.reason).should be_empty
       ra_said(notes, id).should eq [{"See {today} and [[Plan]]", "See {today} and [[Plan]]"}]
