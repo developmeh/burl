@@ -252,3 +252,28 @@ describe "an action set aside (plan 2623 slice 5b)" do
     end
   end
 end
+
+# What a burl does with a kind of entry it does not know, as an older one
+# does with this one's (burl-coordinator, 2026-12-21).
+describe "a queue file with an entry of a kind this burl does not know" do
+  # Predicted: the typed text in it stays, byte for byte, through a write
+  # here, and each open says a newer burl wrote it. The second open said
+  # nothing: the first kept the file's lock.
+  it "is left as it is, and says a newer burl wrote it at every open" do
+    wqa_file do |path, db, notes, note, _queue|
+      wqa_queued(path) { notes.rename(note.id, "Groceries") }
+      Burl::WriteQueue.detach(db.db)
+      file = Burl::WriteQueue.path_for(path)
+      last = File.read_lines(file).last
+      File.write(file, last.sub(%("kind":"rename"), %("kind":"later")) + "\n", mode: "a")
+      before = File.read(file)
+      before.should contain(%("kind":"later"))
+      2.times do
+        unusable = expect_raises(Burl::WriteQueue::Unusable) { Burl::WriteQueue.attach(db.db, path) }
+        unusable.why.should eq(Burl::WriteQueue::Unusable::Why::Newer)
+      end
+      notes.create(nil, "Made")
+      File.read(file).should eq(before)
+    end
+  end
+end
