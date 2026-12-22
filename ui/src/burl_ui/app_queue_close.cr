@@ -113,6 +113,13 @@ module Burl
         @queue_last_time.try(&.[1]) || 0_i64
       end
 
+      # From `#run_queued_import!`, whose rebuild attached the same queue
+      # again: what waits there is from now, not from last time, so its
+      # actions run and no line says it was left.
+      private def queue_goes_on! : Nil
+        queue_opened!(nil)
+      end
+
       # One landing's budget: the frame's, but unpaced for the first after
       # an open. Asked once per landing, so it counts that one.
       private def queue_landing_budget : Time::Span

@@ -18,6 +18,7 @@ module Burl
         "export-markdown" => "Export Markdown",
         "export-html"     => "Publish HTML",
         "export-stripped" => "Without attachments",
+        "import-copy"     => "Import from a copy",
       }
 
       # An export's request, as the queue keeps it.
@@ -53,6 +54,13 @@ module Burl
         true
       end
 
+      # Whether a run or an import clicked now would have to wait: changes do,
+      # or another process holds the lock, asked of the file so one taken
+      # since the last probe counts.
+      private def action_must_wait?(queue : Burl::WriteQueue) : Bool
+        queue.waiting? || held_elsewhere? || !Burl::Database.write_lock_free?(@db.path)
+      end
+
       private def queue_action_running? : Bool
         @queue_action_running
       end
@@ -68,6 +76,7 @@ module Burl
       private def run_queue_action_due! : Nil
         action = @queue_action_due || return
         @queue_action_due = nil
+        return if import_not_yet?(action)
         @write_queue.try { |queue| run_queue_action!(queue, action) }
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         # The lock again, before its mark moved: the next landing answers
@@ -85,7 +94,10 @@ module Burl
       # most once, then the export, as its click would have run it.
       private def run_queue_action!(queue : Burl::WriteQueue, action : Burl::WriteQueue::Line) : Nil
         queue.start_action!(@notes, action)
-        return run_queued_recipe!(queue, action) if QueuedKind.from_json(action.change).action == QUEUE_RECIPE_ACTION
+        case QueuedKind.from_json(action.change).action
+        when QUEUE_RECIPE_ACTION then return run_queued_recipe!(queue, action)
+        when QUEUE_IMPORT_ACTION then return run_queued_import!(queue, action)
+        end
         export = QueuedExport.from_json(action.change)
         purpose = queue_action_purpose(export.action) || return
         @queue_action_running = true

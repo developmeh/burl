@@ -3,6 +3,7 @@ require "./app_queue_count"
 require "./app_queue_sync"
 require "./app_queue_close"
 require "./app_queue_actions"
+require "./app_queue_import"
 
 module Burl
   module UI

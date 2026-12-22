@@ -19,13 +19,15 @@ module Burl
       # A rename the seed keeps: the note, as titled now, and its new title.
       record QueuedRename, title : String, new_title : String
 
-      # An export a close left (plan 2623 slice 5a, frames q5-1 and q5-2):
+      # An export or an import a close left (plan 2623 slices 5a and 5b,
+      # frames q5-1 and q5-2):
       # its verb, as the File menu's action is named, and the file it would
-      # write, beside the notebook.
+      # write or read, beside the notebook.
       record QueuedAction, verb : String, file : String
 
-      # The verbs an `action:` line may name: the exports slice 5a queues.
-      QUEUE_SEED_VERBS = %w[export-sql export-markdown export-html export-stripped]
+      # The verbs an `action:` line may name: the exports slice 5a queues, and
+      # slice 5b's import.
+      QUEUE_SEED_VERBS = %w[export-sql export-markdown export-html export-stripped import-copy]
 
       # The lines a spec carries, in order, or nil when a line is neither a
       # rename nor an action: the whole seed is then refused, so a scenario
@@ -76,9 +78,15 @@ module Burl
             in QueuedRename
               queue.append!("rename", stable.not_nil!, line.title.to_json, Burl::Notes.fold_title(line.new_title).to_json)
             in QueuedAction
-              # As the window keeps an export (`App::QueuedExport`).
+              # As the window keeps an export (`App::QueuedExport`) or an import
+              # (`App::QueuedImport`).
               path = File.join(File.dirname(database.path), line.file)
-              queue.append!("action", "", nil, {action: line.verb, path: path, absolute: false, base_url: nil, was_bytes: nil}.to_json)
+              change = if line.verb == App::QUEUE_IMPORT_ACTION
+                         App::QueuedImport.new(path, nil, false).to_json
+                       else
+                         {action: line.verb, path: path, absolute: false, base_url: nil, was_bytes: nil}.to_json
+                       end
+              queue.append!("action", "", nil, change)
             end
           end
         ensure

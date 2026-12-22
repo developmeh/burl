@@ -40,7 +40,7 @@ module Burl
       struct QueuedRecipe
         include JSON::Serializable
 
-        getter action : String
+        getter action : String = QUEUE_RECIPE_ACTION
         getter note : String
         getter title : String
         getter verb : String
@@ -48,7 +48,6 @@ module Burl
         getter fresh : Bool
 
         def initialize(@note, @title, @verb, @planned, @fresh)
-          @action = QUEUE_RECIPE_ACTION
         end
       end
 
@@ -89,7 +88,7 @@ module Burl
         note = @notes.find(id) || return false
         queue_named_action_ran!(queue_recipe_name(note.title))
         queue = @write_queue || return false
-        return false if !queue.waiting? && !held_elsewhere? && Burl::Database.write_lock_free?(@db.path)
+        return false unless action_must_wait?(queue)
         last = @recipe_waiting[id]?.try { |entry| entry if queue.waiting? && entry[0] == queue.queue_id && entry[1] > queue.mark }
         return true if last && recipe_waiting_answers?(queue, last)
         fresh = ongoing.nil? && last.nil?

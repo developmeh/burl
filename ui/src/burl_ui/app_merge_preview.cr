@@ -137,20 +137,37 @@ module Burl
         @mode = Mode::MergePreview
       end
 
-      # Apply the previewed drain. The button's action, and the only
-      # place in `ui/` that writes a merge.
+      # Apply the previewed drain: the button's action. While changes wait or
+      # another process holds the lock, it waits in the queue behind them
+      # (`app_queue_import.cr`), and the preview closes.
       def apply_merge_preview! : Nil
-        return unless path = @merge_preview_path
+        path = @merge_preview_path || return
+        request = QueuedImport.new(path, @merge_preview_origin, @merge_preview_rebuild)
         previewed = @merge_preview
+        if queue_import!(request, previewed)
+          @actions["escape"].call
+          return
+        end
         # Where you were, taken before the merge writes anything: the note,
         # the tree's expansion and the caret (N3, note 1523).
         place = merge_place
-        result = @db.import_from!(path, origin: @merge_preview_origin, rebuild_record: @merge_preview_rebuild) # rule:importapplysay
+        copy_merged!(path, previewed, merge_copy!(request), place) { }
+      end
+
+      # The only place in `ui/` that writes a merge.
+      private def merge_copy!(request : QueuedImport) : Burl::Import::Result
+        result = @db.import_from!(request.path, origin: request.origin, rebuild_record: request.rebuild) # rule:importapplysay
         # A file the Pull panel rebuilt by diff carries home's history,
         # which joins this notebook only once its tree is merged
         # (`SyncExchange.keep_pulled!`); any other copy keeps nothing.
-        Burl::SyncExchange.keep_pulled!(@db, path)
+        Burl::SyncExchange.keep_pulled!(@db, request.path)
+        result
+      end
 
+      # Shows the merged file, back at `place`. `block` runs once the window
+      # holds it, before the place is put back.
+      private def copy_merged!(path : String, previewed : Burl::Import::Report?, result : Burl::Import::Result,
+                               place : MergePlace, &) : Nil
         # Read before the tree is rebuilt, because `#reset_to!` is what
         # makes the panel go away and these are the sentences that have to
         # outlive it.
@@ -161,6 +178,7 @@ module Burl
         close_merge_preview!
         close_file_browser!
         reset_to!(Notes.new(@db.db), @db)
+        yield
         deleted = restore_merge_place!(place)
         # Said in the footer, after the rebuild (#376). The divergence note
         # used to go to `@browse_error` -- the file browser's line -- the
@@ -276,6 +294,15 @@ module Burl
           # At the next draw: C3's deferred keep, which lays nothing out here.
           defer_caret_screen_row!(@body_note_id, screen)
         end
+      end
+
+      # Back in the editor when the caret was on a line with no id yet, one
+      # typed while the import waited: the row it was on.
+      private def import_editor_again!(place : MergePlace, caret : RaylibWidgets::TextEditor::Pos) : Nil
+        return if @mode.edit_body? || @body_note_id != place.note_id || @body_note_id.nil? || editor_refused?
+        row = caret.row.clamp(0, @body_editor.line_count - 1)
+        @mode = Mode::EditBody
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, caret.col.clamp(0, @body_editor.line(row).size)))
       end
 
       # What `Import::Result` and `Import::Report` disagree on, in Paul's
