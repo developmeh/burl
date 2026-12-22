@@ -7,6 +7,12 @@ require "./attribution"
 require "./serve"
 require "./fork_fresh"
 
+lib LibSQLite3
+  # The folder SQLite makes its temporary files in, read again each time it
+  # makes one. Null lets it look in SQLITE_TMPDIR, TMPDIR and /tmp.
+  $temp_directory = sqlite3_temp_directory : UInt8*
+end
+
 module Burl
   # What burl's Android app asks of the engine (plan 1507, SLICE
   # DROID-ENGINE): open the phone's copy of a notebook, publish it as pages
@@ -109,6 +115,32 @@ module Burl
         Dir.mkdir_p(full)
         ENV[var] = full
       end
+      sqlite_temp!(File.join(dir, "state", SQLITE_TEMP))
+    end
+
+    # The folder in the app's own `state` where SQLite makes its temporary
+    # files. Android gives an app no other: without one, a write larger than
+    # SQLite's page cache (about 2 MB) ends in "disk I/O error". It is not in
+    # `cache`, which Android empties when it needs room.
+    SQLITE_TEMP = "sqlite-temp"
+
+    # Kept here because SQLite holds the pointer and Crystal's collector
+    # does not look there.
+    @@sqlite_temp : String? = nil
+
+    # Has SQLite make its temporary files in `folder`, which only the app can
+    # enter. Set by the variable SQLite reads each time and not by
+    # SQLITE_TMPDIR, which it reads once, at the first open: `pending_at` can
+    # open a copy before any call that names the app's folder. The first call
+    # in a process empties the folder of what an app that was stopped left.
+    # SQLite unlinks each file as soon as it has made it, so that is at most
+    # an empty one.
+    private def self.sqlite_temp!(folder : String) : Nil
+      Dir.mkdir_p(folder, 0o700)
+      return if @@sqlite_temp == folder
+      Dir.each_child(folder) { |name| File.delete?(File.join(folder, name)) }
+      @@sqlite_temp = folder
+      LibSQLite3.temp_directory = folder.to_unsafe
     end
 
     # Publishes the whole copy into `directory`, replacing what was there,
