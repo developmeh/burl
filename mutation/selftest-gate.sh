@@ -809,6 +809,13 @@ crash "$tmp/c-tc"    - 4 none
 crash "$tmp/c-segv"  SEGV 0 none
 expect_refusal 'streak: three quiet crashes refuse' 'in a row died with no' \
   bash -c '. "$1/lib.sh"; for i in 1 2 3; do mut_crash_streak_or_refuse CRASHED "$2" || exit $?; done' _ "$here" "$tmp/c-quiet"
+# A crash.txt that cannot be read explains nothing. A full disk, one of the
+# environments this guard is for, leaves it empty or missing.
+: > "$tmp/c-empty"
+expect_refusal 'streak: three empty files refuse' 'in a row died with no' \
+  bash -c '. "$1/lib.sh"; for i in 1 2 3; do mut_crash_streak_or_refuse CRASHED "$2" || exit $?; done' _ "$here" "$tmp/c-empty"
+expect_refusal 'streak: three missing files refuse' 'in a row died with no' \
+  bash -c '. "$1/lib.sh"; for i in 1 2 3; do mut_crash_streak_or_refuse CRASHED "$2" || exit $?; done' _ "$here" "$tmp/c-missing"
 # Never three quiet in a row: each explained crash between must reset.
 expect_ok      'streak: an explained crash resets it' \
   bash -c '. "$1/lib.sh"; q="$2/c-quiet"

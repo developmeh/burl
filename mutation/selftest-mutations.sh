@@ -117,6 +117,7 @@ judge() {
 # wrong expectation once read ok, or a control that must still pass.
 stub_known="$(printf '%s\n' 'A one' 'A one after' 'B two' 'C three' 'A.one' 'AXone')"
 stub_line() { printf 'FAIL  %-34s\tsomething\n' "$1"; }
+stub_ok() { printf 'ok    %-34s\taccepts\n' "$1"; }
 judge_case() {  # judge_case <name> <expected verdict word> <gate output> <set>
   local v; v="$(judge "$3" "$4" "$stub_known")"
   if [ "${v%% *}" = "$2" ]; then printf 'ok      judge: %-30s %s\n' "$1" "$v"
@@ -124,11 +125,13 @@ judge_case() {  # judge_case <name> <expected verdict word> <gate output> <set>
 }
 judge_case 'exact set'          OK         "$(stub_line 'A one'; stub_line 'B two')"                      'A one|B two'
 judge_case 'one extra red'      BROAD      "$(stub_line 'A one'; stub_line 'B two'; stub_line 'C three')" 'A one|B two'
-judge_case 'a prefix only'      VACUOUS    "$(stub_line 'A one after'; stub_line 'B two')"                'A one|B two'
+judge_case 'a prefix only'      VACUOUS    "$(stub_ok 'A one'; stub_line 'A one after'; stub_line 'B two')" 'A one|B two'
 judge_case 'a duplicate entry'  REFUSED    "$(stub_line 'A one'; stub_line 'C three')"                    'A one|A one'
 judge_case 'an empty entry'     REFUSED    "$(stub_line 'A one'; stub_line 'C three'; stub_line 'B two')" 'A one||'
 judge_case 'a trailing bar'     REFUSED    "$(stub_line 'A one'; stub_line 'C three')"                    'A one|'
-judge_case 'a regex name'       VACUOUS    "$(stub_line 'AXone')"                                         'A.one'
+judge_case 'a regex name'       VACUOUS    "$(stub_ok 'A.one'; stub_line 'AXone')"                        'A.one'
+judge_case 'a case not reached' UNREACHED "$(stub_ok 'A one'; echo 'selftest: REFUSING -- no repo')"   'B two'
+judge_case 'one of two reached' UNREACHED "$(stub_ok 'A one')"                                       'A one|B two'
 judge_case 'an unknown name'    REFUSED    "$(stub_line 'A one')"                                         'Z nine'
 judge_case 'an untabbed FAIL'   UNREADABLE "$(stub_line 'A one'; echo 'FAIL  B two no tab')"              'A one'
 [ "$fail" = "0" ] || { echo "gate mutations: REFUSING -- the judge's own cases failed, so no arm below can be read." >&2; exit 2; }
