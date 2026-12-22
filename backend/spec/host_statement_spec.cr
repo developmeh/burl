@@ -184,7 +184,7 @@ describe "the asker's check of a statement (plan 2622, HK2)" do
     hst_with_home(home) do |host, gate, _db|
       host.host_statement = hst_held(home, host.host_key.pair)
       identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code, pin: false)
-      met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
+      met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
       met.statement.should_not be_nil
       Burl::Serve::Client.check_statement!(met, identity.public_key)
     end
@@ -195,7 +195,7 @@ describe "the asker's check of a statement (plan 2622, HK2)" do
     hst_with_home(home) do |host, gate, _db|
       host.host_statement = hst_held(home, Burl::Serve::HostKeyPair.generate)
       identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code, pin: false)
-      met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
+      met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
       expect_raises(Burl::Serve::Client::StatementRefused, Burl::Serve::Client.statement_refused(home.root.name)) do
         Burl::Serve::Client.check_statement!(met, identity.public_key)
       end
@@ -209,7 +209,7 @@ describe "the asker's check of a statement (plan 2622, HK2)" do
       host.host_statement = Burl::Serve::HostStatement::Held.new(home.root.fingerprint,
         Burl::Serve::HostStatement.make(other, host.host_key.pair, Time.utc.to_unix))
       identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code, pin: false)
-      met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
+      met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
       expect_raises(Burl::Serve::Client::StatementRefused) { Burl::Serve::Client.check_statement!(met, identity.public_key) }
     end
   end
@@ -218,7 +218,7 @@ describe "the asker's check of a statement (plan 2622, HK2)" do
     home = hst_signer("nixos")
     hst_with_home(home) do |host, gate, _db|
       host.host_statement = hst_held(home, host.host_key.pair)
-      met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
+      met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
       expect_raises(Burl::Serve::Client::StatementRefused) { Burl::Serve::Client.check_statement!(met, nil) }
     end
   end
@@ -227,7 +227,7 @@ describe "the asker's check of a statement (plan 2622, HK2)" do
     home = hst_signer("nixos")
     hst_with_home(home) do |host, gate, _db|
       identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code, pin: false)
-      met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
+      met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
       met.statement.should be_nil
       Burl::Serve::Client.check_statement!(met, identity.public_key)
     end
@@ -361,7 +361,7 @@ end
 # signed its key, and Accept signs it then.
 private def hst_older_meet(host : Burl::Serve::Host, gate : Burl::Serve::Gate) : Burl::PhoneEngine::PairChecking
   identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code, pin: false)
-  Burl::PhoneEngine::PairChecking.new(Burl::Serve::Client.pair_home(host.base_url, gate.code), identity.fingerprint,
+  Burl::PhoneEngine::PairChecking.new(Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url)), identity.fingerprint,
     host.base_url, identity.public_key)
 end
 

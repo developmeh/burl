@@ -55,7 +55,7 @@ describe "the connections burl makes to a host" do
   # typed it for a first meeting. Adding a person is one, by `GET /pair`.
   # `.identify` is the other, and says so in its own body.
   it "name the computer that was identified, except where a code meets one for the first time" do
-    unnamed_callers(File.join(__DIR__, "..", "src", "burl")).should eq(["serve/client_person_pair.cr: pair_home"])
+    unnamed_callers(File.join(__DIR__, "..", "src", "burl")).should eq(["serve/client_person_pair.cr: expected_at"])
   end
 
   it "name the host and port in the request, as an address with brackets does" do

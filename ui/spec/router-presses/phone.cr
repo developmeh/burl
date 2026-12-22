@@ -25,12 +25,12 @@ when "ask" # ask NOTEBOOK PHONE_KEY PHONE_NAME: leave a waiting request, then sa
   code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
   root = root_of(key, name)
   base = base_for(notebook)
-  home = Burl::Serve::Client.pair_home(base, code)
+  # The host key /host proves, as a phone passes it (plan 2622): the accepted answer may carry a statement for it.
+  met = Burl::Serve::Client.identify(base, code)
+  home = Burl::Serve::Client.pair_home(base, code, met: met)
   # The word a person would read off the router window, typed for them.
   checked = home.confirm(Burl::Identity::Words.list(home.fingerprint).not_nil![home.position]).not_nil!
-  # The host key /host proves, as a phone passes it (plan 2622): the accepted answer may carry a statement for it.
-  host_key = Burl::Serve::Client.identify(base, code).public_key
-  ticket = Burl::Serve::Client.pair_request(base, signer_store.signer(root), checked, host_key)
+  ticket = Burl::Serve::Client.pair_request(base, signer_store.signer(root), checked, met.public_key)
   puts "asked #{ticket.id}"
   STDOUT.flush
   300.times do

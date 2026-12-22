@@ -48,29 +48,31 @@ private def corrupt(&)
   expect_raises(Burl::Serve::Client::Corrupt, /over #{Burl::Serve::Client::MAX_ANSWER_TEXT} bytes/) { yield }
 end
 
-private def home_for_pairing : Burl::Serve::Client::PairHome
-  Burl::Serve::Client::PairHome.new(Burl::Identity::Root.new(Burl::Identity.fingerprint(Bytes.new(32, 3_u8)), Bytes.new(32, 3_u8), "home", ""), nil, "token")
+private def home_for_pairing(url : String) : Burl::Serve::Client::PairHome
+  Burl::Serve::Client::PairHome.new(Burl::Identity::Root.new(Burl::Identity.fingerprint(Bytes.new(32, 3_u8)), Bytes.new(32, 3_u8), "home", ""), nil, "token",
+    answered_by: OnChannel.met(url).public_key)
 end
 
 describe "the client caps every answer it buffers (L3 follow-up)" do
   it "refuses an oversize GET /pair answer" do
     with_oversize_host({"/pair" => 200}) do |url|
-      corrupt { Burl::Serve::Client.pair_home(url, "123456") }
+      corrupt { Burl::Serve::Client.pair_home(url, "123456", met: OnChannel.met(url)) }
     end
   end
 
   it "refuses an oversize POST /pair answer, accepted or refused" do
     {200, 403}.each do |status|
       with_oversize_host({"/pair" => status}) do |url|
-        corrupt { Burl::Serve::Client.pair_request(url, UncappedSigner.new, spec_checked(home_for_pairing)) }
+        corrupt { Burl::Serve::Client.pair_request(url, UncappedSigner.new, spec_checked(home_for_pairing(url))) }
       end
     end
   end
 
   it "refuses an oversize pair poll answer, accepted or refused" do
-    ticket = Burl::Serve::Client::PairTicket.new("abc", "poll", home_for_pairing.root, Bytes.new(64), nil)
     {200, 404}.each do |status|
       with_oversize_host({"/pair/abc" => status}) do |url|
+        home = home_for_pairing(url)
+        ticket = Burl::Serve::Client::PairTicket.new("abc", "poll", home.root, Bytes.new(64), answered_by: home.answered_by)
         corrupt { Burl::Serve::Client.pair_poll(url, ticket, "SHA256:me") }
       end
     end

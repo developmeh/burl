@@ -125,7 +125,7 @@ end
 private def pproof_desk_pair(db : Burl::Database, me : Burl::Identity::DeviceSigner, url : String,
                              shown : Burl::Identity::Root) : String
   identity, _ = Burl::Serve::Client.authenticate(url, PPROOF_CODE)
-  home = Burl::Serve::Client.pair_home(url, PPROOF_CODE)
+  home = Burl::Serve::Client.pair_home(url, PPROOF_CODE, met: OnChannel.met(url))
   checked = home.confirm(pproof_word(home, shown)) || return "stopped"
   ticket = Burl::Serve::Client.pair_request(url, me, checked, identity.public_key)
   Burl::Serve::Client.record_asked!(db.db, me.root, ticket)
@@ -203,7 +203,7 @@ describe "pairing asks the person at the asker for one of home's words before it
       pproof_home do |host, gate, home|
         me = pproof_signer("laptop")
         identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code)
-        met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
+        met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
         met.checks?.should be_true
         checked = met.confirm("  #{pproof_word(met, home.root).upcase} ").not_nil!
         ticket = Burl::Serve::Client.pair_request(host.base_url, me, checked, identity.public_key)
@@ -263,7 +263,7 @@ describe "pairing asks the person at the asker for one of home's words before it
 
   it "sends nothing to a home that shows no words to check" do
     pproof_asker(checks: false) do |db, me, _real, stand_in, url|
-      home = Burl::Serve::Client.pair_home(url, PPROOF_CODE)
+      home = Burl::Serve::Client.pair_home(url, PPROOF_CODE, met: OnChannel.met(url))
       home.checks?.should be_false
       expect_raises(Burl::Serve::Client::Error, Burl::Serve::Host::PAIR_HEADLESS) do
         home.confirm(pproof_word(home, stand_in.signer.root))
@@ -325,7 +325,7 @@ describe "home takes one machine's pair request for each code (plan 2583, PF8)" 
     pproof_env do |_app|
       pproof_home do |host, gate, _home|
         host.person_pairing = true
-        token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+        token = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url)).ask.not_nil!
         status = OnChannel.new(URI.parse(host.base_url)) do |http|
           headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token, Burl::Serve::Host::CODE_HEADER => "not a code",
                                   "Content-Type" => "application/json"}
@@ -341,8 +341,8 @@ describe "home takes one machine's pair request for each code (plan 2583, PF8)" 
   it "takes no request on a token it did not hand out" do
     pproof_env do |_app|
       pproof_home do |host, gate, home|
-        met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
-        forged = Burl::Serve::Client::PairHome.new(met.root, met.notebook, "0" * 32, met.position)
+        met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
+        forged = Burl::Serve::Client::PairHome.new(met.root, met.notebook, "0" * 32, met.position, answered_by: met.answered_by)
         refused = expect_raises(Burl::Serve::Client::Refused) do
           Burl::Serve::Client.pair_request(host.base_url, pproof_signer("laptop"), forged.confirm(pproof_word(forged, home.root)).not_nil!)
         end

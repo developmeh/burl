@@ -31,6 +31,16 @@ module OnChannel
     OpenSSL::SSL::Socket::Client.new(tcp, Burl::Serve::HomeChannel.client_context, sync_close: true)
   end
 
+  # The computer at `url` as an asker that met it knows it: by the key that
+  # answers there, whichever it is.
+  def self.met(url : String) : Burl::Serve::Client::Identity
+    uri = URI.parse(url)
+    connection = socket(uri.hostname.not_nil!, uri.port.not_nil!)
+    key = Burl::Serve::HomeChannel.key_of(connection).not_nil!
+    connection.close rescue nil
+    Burl::Serve::Client::Identity.new(nil, Burl::Serve::HostKeyPair.fingerprint_of(key), public_key: key)
+  end
+
   def self.exec(method : String, url : String, headers : HTTP::Headers? = nil,
                 body : HTTP::Client::BodyType = nil) : HTTP::Client::Response
     uri = URI.parse(url)

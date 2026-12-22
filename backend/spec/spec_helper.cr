@@ -406,7 +406,7 @@ end
 
 # Meets home with `code`, types its word and sends the request.
 def spec_pair_request(base_url : String, code : String, signer : Burl::Identity::Signs) : Burl::Serve::Client::PairTicket
-  Burl::Serve::Client.pair_request(base_url, signer, spec_checked(Burl::Serve::Client.pair_home(base_url, code)))
+  Burl::Serve::Client.pair_request(base_url, signer, spec_checked(Burl::Serve::Client.pair_home(base_url, code, met: OnChannel.met(base_url))))
 end
 
 # The phone's Pair with the word typed: meets home, then sends.

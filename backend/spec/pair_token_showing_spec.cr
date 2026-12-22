@@ -56,7 +56,7 @@ end
 # person reads it off home's screen.
 private def token_show_checked(host : Burl::Serve::Host, gate : Burl::Serve::Gate,
                                home : Burl::Identity::DeviceSigner) : Burl::Serve::Client::Confirmed
-  answer = Burl::Serve::Client.pair_home(host.base_url, gate.code)
+  answer = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
   answer.confirm(Burl::Identity::Words.list(home.root.fingerprint).not_nil![answer.position]).not_nil!
 end
 

@@ -46,6 +46,11 @@ private def ccs_pairing(dir : String, url : String, home : Burl::Identity::Devic
   paired
 end
 
+# A computer met before, by its key.
+private def ccs_met(pair : Burl::Serve::HostKeyPair) : CcsClient::Identity
+  CcsClient::Identity.new(nil, pair.fingerprint, "nixos", public_key: pair.public_key)
+end
+
 # The header names of one HTTP request, as it was sent.
 private def ccs_headers(request : String) : Array(String)
   request.partition("\r\n\r\n")[0].lines.skip(1).map(&.partition(':')[0])
@@ -84,7 +89,7 @@ describe "a computer that has not updated (plan 2622, CH7)" do
               "Send what differs"  => -> { CcsClient.send_up(url, CCS_CODE, db, [root]); nil },
               "sync's tree"        => -> { CcsClient.sync_tree(url, signed, [root], [] of String); nil },
               "sync's copy"        => -> { CcsClient.fork(url, signed, stable_id, pulled); nil },
-              "Pair"               => -> { CcsClient.pair_home(url, CCS_CODE); nil },
+              "Pair"               => -> { CcsClient.pair_home(url, CCS_CODE, met: ccs_met(pair)); nil },
               "Add a person"       => -> { CcsClient.person_home(url, CCS_CODE); nil },
               "the phone's Pair"   => -> { Burl::PhoneEngine.pair_meet(url, CCS_CODE); nil },
               "the phone's Offer"  => -> { Burl::PhoneEngine.offer(url, CCS_CODE); nil },
@@ -178,11 +183,12 @@ describe "a computer that answers under another key than the one kept (plan 2622
               expect_raises(CcsClient::ReplyNotProved) { CcsClient.authenticate(url, link) }
               expect_raises(Burl::Serve::KnownHosts::Mismatch) { CcsClient.roots(url, CCS_CODE) }
               expect_raises(Burl::Serve::KnownHosts::Mismatch) { CcsClient.send(url, CCS_CODE, file) }
-              expect_raises(Burl::Serve::KnownHosts::Mismatch) { CcsClient.pair_home(url, CCS_CODE) }
+              expect_raises(CcsClient::ReplyNotProved) { CcsClient.pair_home(url, CCS_CODE, met: ccs_met(kept)) }
+              expect_raises(Burl::Serve::KnownHosts::Mismatch) { CcsClient.person_home(url, CCS_CODE) }
             end
           end
         end
-        keeper.kept.size.should eq(5)
+        keeper.kept.size.should eq(6)
         keeper.kept.sum(&.size).should eq(0)
       end
     end
@@ -285,6 +291,37 @@ describe "a signed request before its computer was identified (plan 2622, CH7)" 
         end
       end
     end
+  end
+end
+
+describe "a pairing request (plan 2622, CH7)" do
+  # Each carries a code, a token or a signature.
+  it "is not sent without the key its computer was met under" do
+    me, home = ChannelRig.signer("laptop"), ChannelRig.signer("nixos").root
+    unmet = CcsClient::PairHome.new(home, nil, "0" * 32)
+    machine = CcsClient::PairTicket.new("1", "poll", home, Bytes.new(64))
+    person = CcsClient::PersonTicket.new("1", "poll", home)
+    keyless = CcsClient::Identity.new(nil, "v2:none", "nixos")
+    verbs = {
+      "pair_home"      => ->(url : String) { CcsClient.pair_home(url, CCS_CODE, met: keyless); nil },
+      "pair_request"   => ->(url : String) { CcsClient.pair_request(url, me, spec_checked(unmet)); nil },
+      "pair_poll"      => ->(url : String) { CcsClient.pair_poll(url, machine, me.root.fingerprint); nil },
+      "person_request" => ->(url : String) { CcsClient.person_request(url, CCS_CODE, me, unmet); nil },
+      "person_poll"    => ->(url : String) { CcsClient.person_poll(url, person); nil },
+      "person_answer"  => ->(url : String) { CcsClient.person_answer(url, person, allowed: true); nil },
+    }
+    ByteKeeper.open(pair: Burl::Serve::HostKeyPair.generate) do |url, keeper|
+      verbs.each { |name, ask| {name, ccs_raised { ask.call(url) }.class}.should eq({name, ArgumentError}) }
+      keeper.kept.should be_empty
+    end
+  end
+
+  it "keeps what its computer was met with when another word is asked for" do
+    met = CcsClient::PairHome.new(ChannelRig.signer("nixos").root, "a1" * 16, "0" * 32, 1, nonce: "b2" * 16, answered_by: Bytes.new(32, 7_u8))
+    asking = met.asking(4)
+    asking.position.should eq(4)
+    {asking.root, asking.notebook, asking.ask, asking.nonce, asking.statement, asking.answered_by}.should eq(
+      {met.root, met.notebook, met.ask, met.nonce, met.statement, met.answered_by})
   end
 end
 

@@ -110,6 +110,12 @@ private def secpp_machine_pair(host : Burl::Serve::Host, headers : HTTP::Headers
   OnChannel.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
 end
 
+# A home that is known by its root and by the key that answers at `url`, and
+# gave no number: one from before the number.
+private def secpp_root_home(url : String, root : Burl::Identity::Root) : Burl::Serve::Client::PairHome
+  Burl::Serve::Client::PairHome.new(root, nil, answered_by: OnChannel.met(url).public_key)
+end
+
 describe "Adding a person by code: the code Show a code shows (REVIEW 2558 item 6)" do
   # Show a code has a code of its own that adds a person and does nothing
   # else: no pull, no key, no sign-in. This is the acceptance for finding 1.
@@ -381,7 +387,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
       built = secpp_unsent_request(host, dana)
-      token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+      token = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url)).ask.not_nil!
       headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token, Burl::Serve::Host::CODE_HEADER => "not a code",
                               "Content-Type" => "application/json"}
       answer = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
@@ -400,7 +406,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
     secpp_serve(lenovo) do |host, gate, _db|
       built = secpp_unsent_request(host, dana)
       headers = secpp_shown(host)
-      headers[Burl::Serve::Host::PAIR_ASK_HEADER] = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+      headers[Burl::Serve::Host::PAIR_ASK_HEADER] = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url)).ask.not_nil!
       headers["Content-Type"] = "application/json"
       answer = OnChannel.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
       answer.status_code.should eq(401)
@@ -415,7 +421,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
   it "takes no machine's request on a token once it serves nothing but Show a code" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
-      token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+      token = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url)).ask.not_nil!
       riding = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token}
       # Control: on the host as it stands the token is taken, and the
       # request gets as far as its half being read.
@@ -465,7 +471,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
       home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
       notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
       home.notebook.should eq(notebook)
-      secpp_keeps { |url, _kept| Burl::Serve::Client.person_request(url, host.person_code.not_nil!, dana, home) }
+      secpp_keeps(host.host_key.pair) { |url, _kept| Burl::Serve::Client.person_request(url, host.person_code.not_nil!, dana, home) }
       dana.signed.should eq([Burl::Serve::Host.person_statement(notebook, dana.fingerprint, lenovo.fingerprint,
         home.nonce.not_nil!, "dana-mbp")])
     end
@@ -476,7 +482,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
   it "control: signs the older statement for a home that gives no number" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_keeps(Burl::Serve::HostKeyPair.generate) do |url, kept|
-      Burl::Serve::Client.person_request(url, "000000", dana, lenovo.root)
+      Burl::Serve::Client.person_request(url, "000000", dana, secpp_root_home(url, lenovo.root))
       dana.signed.should eq([Burl::Serve::Host.person_legacy_statement(dana.fingerprint, lenovo.fingerprint)])
       JSON.parse(kept.first).as_h.has_key?("nonce").should be_false
     end

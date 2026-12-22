@@ -95,7 +95,7 @@ describe "Serve::Client::Refused (plan 2542, WORDS)" do
   it "says neither for a host's other sentences" do
     gate = Burl::Serve::Gate.new
     with_crw_host(gate) do |host|
-      refused = crw_refusal { Burl::Serve::Client.pair_home(host.base_url, gate.code) }
+      refused = crw_refusal { Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url)) }
       refused.said_nothing?.should be_false
       refused.not_showing?.should be_false
       refused.message.should eq("the host answered 409: #{Burl::Serve::Host::PAIR_IDENTITY_OFF}")

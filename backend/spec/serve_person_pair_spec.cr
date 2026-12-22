@@ -114,6 +114,12 @@ private def person_typer_allow!(host : Burl::Serve::Host, theirs : Burl::Databas
   Burl::Serve::Client.person_answer(host.base_url, ticket, allowed: true)
 end
 
+# A home that is known by its root and by the key that answers at `url`, and
+# gave no number: one from before the number.
+private def person_root_home(url : String, root : Burl::Identity::Root) : Burl::Serve::Client::PairHome
+  Burl::Serve::Client::PairHome.new(root, nil, answered_by: OnChannel.met(url).public_key)
+end
+
 describe "Serve person pairing (plan 411, PAIR-PERSON)" do
   it "shows both sides the same two rows of words, and each Allow writes that side's record only" do
     with_person_pair do |host, gate, home, theirs, lenovo, dana|
@@ -164,7 +170,7 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
       ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.person_home(host.base_url, wrong) }
       ex.status.should eq(401)
       ex = expect_raises(Burl::Serve::Client::Refused) do
-        Burl::Serve::Client.person_request(host.base_url, wrong, dana, PersonPairKey.new("lenovo").root)
+        Burl::Serve::Client.person_request(host.base_url, wrong, dana, person_root_home(host.base_url, PersonPairKey.new("lenovo").root))
       end
       ex.status.should eq(401)
       host.person_requests.should be_empty
@@ -187,7 +193,7 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
       end
       ex.message.should eq("that key is this machine's.")
       expect_raises(Burl::Serve::Client::Refused, /cannot add itself/) do
-        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, lenovo, lenovo.root)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, lenovo, person_root_home(host.base_url, lenovo.root))
       end
 
       # Linked: dana-mbp is one of lenovo's linked machines in lenovo's file.
@@ -242,7 +248,7 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
     with_person_pair do |host, gate, home, theirs, _lenovo, dana|
       elsewhere = PersonPairKey.new("lenovo").root
       ex = expect_raises(Burl::Serve::Client::Refused) do
-        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana, elsewhere)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana, person_root_home(host.base_url, elsewhere))
       end
       ex.status.should eq(400)
       impostor = PersonPairImpostor.new(dana.root, PersonPairKey.new("mallory"))
@@ -269,7 +275,7 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
   it "takes an answer only with the request's poll secret" do
     with_person_pair do |host, gate, _home, _theirs, _lenovo, dana|
       ticket = person_ask(host, gate, dana)
-      forged = Burl::Serve::Client::PersonTicket.new(ticket.id, "0" * 64, ticket.home)
+      forged = Burl::Serve::Client::PersonTicket.new(ticket.id, "0" * 64, ticket.home, ticket.answered_by)
       ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.person_answer(host.base_url, forged, allowed: true) }
       ex.status.should eq(404)
       host.person_requests.first.asker_allowed?.should be_false
