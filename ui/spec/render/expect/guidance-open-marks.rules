@@ -1,0 +1,11 @@
+# The control for guidance-folded-no-marks: GUIDANCE open, with its one
+# mark, a small square, beside the note above that it belongs to.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+guidance_row 0 ->[ show ]
+guidance_row 1 ->from above:
+guidance_row 2 ->Welcome
+region context.guidance 580 28 220 88
+region context.backlinks 580 122 220 66

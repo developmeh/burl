@@ -1,0 +1,10 @@
+# BUG FOLDEDROWS (plan 285, note 2874): GUIDANCE folded on a note with one
+# note with guidance above it. The section is its header and nothing else,
+# and BACKLINKS starts right under it. The mark for the row above used to be
+# drawn over BACKLINKS; the golden is what shows it gone.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+region context.guidance 580 28 220 22
+region context.backlinks 580 56 220 66

@@ -7059,6 +7059,13 @@ guidance-accept-offer	expand-all,down,down,down,down
 guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-box
 guidance-editing	expand-all,down,toggle-guidance-box,click:486:92
 
+# BUG FOLDEDROWS (Paul, 2026-12-21): Welcome gets guidance, accepted here, so
+# its child Getting started has a note above to mark, then a click folds
+# GUIDANCE. No mark is left over the sections below the header.
+guidance-folded-no-marks	expand-all,toggle-guidance-box,edit-guidance,type:Answer in plain words.,toggle-guidance-box,toggle-guidance-box,accept-guidance,down,click:650:39
+# The control: the same frame with GUIDANCE open, its one mark beside its row.
+guidance-open-marks	expand-all,toggle-guidance-box,edit-guidance,type:Answer in plain words.,toggle-guidance-box,toggle-guidance-box,accept-guidance,down
+
 # `[ hide ]` pressed while the box is being edited (Paul, 2026-09-24:
 # "I cannot hide guidance if guidance is being edited"). Ruled: hide
 # SAVES and then hides, through the exit Escape takes. The first frame
