@@ -539,6 +539,16 @@ describe Burl::UI::Footer do
     end
   end
 
+  describe ".shorten_middle" do
+    it "keeps both ends of a text that does not fit, and a text that does whole" do
+      wide = ->(s : String) { s.size }
+      Burl::UI::Footer.shorten_middle("burl.example.com", 16, &wide).should eq("burl.example.com")
+      Burl::UI::Footer.shorten_middle("burl.example.com", 15, &wide).should eq("burl.ex..le.com")
+      Burl::UI::Footer.shorten_middle("burl.example.com", 8, &wide).should eq("bur..com")
+      Burl::UI::Footer.shorten_middle("burl.example.com", 1, &wide).should eq("b..")
+    end
+  end
+
   describe ".truncate" do
     # A stand-in for `App#measure_text` -- proportional on purpose (an
     # 'i' is narrower than everything else), so a spec that passed only

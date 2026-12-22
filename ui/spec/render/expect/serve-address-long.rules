@@ -9,3 +9,5 @@ region_within panel.serve.caret panel.serve.field
 region_count panel.serve.field_text 1
 region_within panel.serve.field_text panel.serve.field
 region_ink panel.serve.field_text
+# The warning at an https:// address is whole, however long the name in it is.
+web_server The web server at studio-workstation-in-the-back-office.example.internal can read and change what passes, the code included. burl cannot check the computer behind it.

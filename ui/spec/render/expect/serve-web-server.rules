@@ -1,7 +1,8 @@
 # Plan 2622, CH8 (REVIEW 2916): an https:// address, no key kept for it. The
-# warning is drawn in two lines under the code field, and nothing was asked.
+# whole warning is drawn under the code field, and nothing was asked.
 mode Serve
 field_text https://burl.example.com
 pull_error none
-region_count panel.serve.web-server 2
+web_server The web server at burl.example.com can read and change what passes, the code included. burl cannot check the computer behind it.
+region_within panel.serve.web-server panel.serve
 region_count panel.serve.field_text 1

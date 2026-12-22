@@ -1,0 +1,12 @@
+# Plan 2622, CH8 (REVIEW 2916) at 500x300: the list gives way to the warning,
+# and the code, the address, the whole warning and Pair are in the box.
+mode Identity
+identity step machines
+identity person_stage type
+identity person_error ""
+identity person_web_server The web server at burl.example.com can read and change what passes, the code included. burl cannot check the computer behind it.
+region_count panel.identity.pair_row 0
+region_within panel.identity.pair_code_field panel.identity
+region_within panel.identity.pair_addr_field panel.identity
+region_within panel.identity.pair_web_server panel.identity
+region_within panel.identity.pair_go panel.identity

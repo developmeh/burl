@@ -87,6 +87,37 @@ describe "the Serve panel at an https address (plan 2622, CH8)" do
   end
 end
 
+# Seven pixels a character, so 60 of them are a full line in the panel.
+private def swc_lines(url : String, width : Int32 = 420) : Array(String)
+  warning = Burl::Serve::Client.web_server_warning(url, code: true).not_nil!
+  Burl::UI::App.web_server_lines(warning, url, width) { |s| s.size * 7 }
+end
+
+describe "the warning at an https address, as drawn (plan 2622, CH8)" do
+  it "says every word, on as many lines as that takes" do
+    swc_app do |_, _, _|
+      {420, 368, 200}.each do |width|
+        lines = swc_lines("https://burl.example.com", width)
+        lines.join(' ').should eq(SWC_NEVER_MET)
+        lines.all? { |line| line.size * 7 <= width }.should be_true
+      end
+    end
+  end
+
+  it "shortens the middle of a name that is wider than a line, and no word" do
+    swc_app do |_, _, _|
+      name = "a-workstation-#{"in-the-back-office-" * 8}.example.internal"
+      lines = swc_lines("https://#{name}:8443/notes")
+      lines.all? { |line| line.size * 7 <= 420 }.should be_true
+      said = lines.join(' ')
+      said.should match(/\AThe web server at a-workstation-in\S+\.\.\S+\.example\.internal can read and change what passes, /)
+      said.should end_with("the code included. burl cannot check the computer behind it.")
+      # One line holds the name, as full as it goes.
+      lines.max_of(&.size).should eq(60)
+    end
+  end
+end
+
 # Every other request says which computer was identified before it.
 describe "a code sent to a computer that was not identified (plan 2622, CH7)" do
   it "is the first question of adding a person, and nothing else in the window" do

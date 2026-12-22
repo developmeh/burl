@@ -4682,7 +4682,7 @@ class Rules
            "disc_looking", "disc_rows", "disc_row"
         disc_expectation(parts, line)
       when "send_title", "send_stage", "send_error", "send_note", "send_buttons", "send_lines", "send_line",
-           "send_paired", "pull_error", "pull_host_lines", "pull_host_line"
+           "send_paired", "pull_error", "pull_host_lines", "pull_host_line", "web_server"
         send_expectation(parts, line)
       when "body_drawn"
         # What the read-only structural view actually laid out, one
@@ -6866,6 +6866,8 @@ class Rules
   #   send_stage <ask|related|sending>
   #   send_error <the red refusal, whole>
   #   pull_error <Pull's red line under the fields, whole>
+  #   web_server <text>                  the warning at an https:// address,
+  #                                      its lines that are whole in view
   #   pull_host_lines <count>            Pull's host line, as wrapped
   #   pull_host_line <i> <text>
   #   send_note <the host's answer to a send that landed, whole>

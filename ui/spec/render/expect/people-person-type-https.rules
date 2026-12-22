@@ -6,4 +6,8 @@ identity pairing true
 identity person_stage type
 identity person_error ""
 region_count panel.identity.pair_addr_field 1
+identity person_web_server The web server at burl.example.com can read and change what passes, the code included. burl cannot check the computer behind it.
+region_count panel.identity.pair_row 3
 region_count panel.identity.pair_web_server 1
+region_within panel.identity.pair_web_server panel.identity
+region_within panel.identity.pair_go panel.identity

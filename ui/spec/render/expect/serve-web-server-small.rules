@@ -1,0 +1,14 @@
+# Plan 2622, CH8 (REVIEW 2916) at 500x300: the field typed into and the whole
+# warning are in view together.
+mode Serve
+pull_error none
+web_server The web server at studio-workstation-in-the-back-office.example.internal can read and change what passes, the code included. burl cannot check the computer behind it.
+serve_focus_in_band
+region_count panel.serve.field 2
+
+# The serve panel is a modal drawn over the panes, so it covers part of
+# both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.serve 1
+covered_by_design context.header_rule panel.serve 1
+covered_by_design body.path panel.serve 1
+covered_by_design context.switch panel.serve 1
