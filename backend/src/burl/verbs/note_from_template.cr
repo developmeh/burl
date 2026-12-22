@@ -177,7 +177,7 @@ module Burl
         template = notes.find(args.note(notes, "template")).not_nil!
         under = notes.find(parent).not_nil!
         if under.read_only?
-          raise Refused.new("note #{parent} (#{under.title.inspect}) is archived, so it is read-only; nothing was made")
+          raise Refused.new("note #{parent} (#{under.title.inspect}) is #{under.read_only_word}, so it is read-only; nothing was made")
         end
         day = NoteFromTemplate.run_day(args)
         fields = row_fields(args)

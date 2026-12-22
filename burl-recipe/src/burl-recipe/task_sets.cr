@@ -245,11 +245,12 @@ module BurlRecipe
 
     NOTE_STATUS_WORDS = %(status is "archived" or "live".)
 
-    # The notes whose status is `status`, "archived" or "live". Raises
+    # The notes whose status is `status`, "archived" or "live". One in
+    # Deleted is neither (burl-coordinator, 2026-12-22). Raises
     # `Refused` for any other word, which lint marks first.
     def self.notes_with_status(notes : Notes, status : String) : Notes
       raise Refused.new(NOTE_STATUS_WORDS) unless NOTE_STATUSES.includes?(status)
-      Notes.new(notes.items.select { |n| n.archived == (status == "archived") })
+      Notes.new(notes.items.select { |n| !n.deleted && n.archived == (status == "archived") })
     end
 
     # A matching query with each date word after a due key made that day:

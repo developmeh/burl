@@ -48,8 +48,9 @@ module BurlRecipe
 
   # One note of a list `Notes of` gives: its id, which a note slot takes,
   # its title, by which the run panel labels it and `with title` keeps it,
-  # and whether it is archived, which `with status` reads (RL8 unit 5c).
-  record NoteItem, id : Int64, title : String, archived : Bool
+  # and whether it is archived, or in Deleted, which `with status` reads
+  # (RL8 unit 5c). One in Deleted is neither live nor archived.
+  record NoteItem, id : Int64, title : String, archived : Bool, deleted : Bool = false
 
   # The notes directly under a note, in tree order, archived ones
   # included (`Notes of {x: note}`; REVIEW 2772 Q3), or a list of them.

@@ -121,7 +121,7 @@ module Burl
         {from, to}.each do |id|
           note = notes.find(id).not_nil!
           if note.read_only?
-            raise Refused.new("note #{id} (#{note.title.inspect}) is archived, so it is read-only; nothing was moved")
+            raise Refused.new("note #{id} (#{note.title.inspect}) is #{note.read_only_word}, so it is read-only; nothing was moved")
           end
           unless note.format == Tasks::FORMAT
             raise Refused.new("note #{id} (#{note.title.inspect}) has format #{note.format.inspect}; " \

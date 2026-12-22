@@ -93,7 +93,7 @@ module Burl
         task = BurlRecipe::Task.from_json_any(item) || raise Refused.new("Add rows was given something that is not a task")
         to = args.note(notes, "n")
         note = notes.find(to).not_nil!
-        raise Refused.new("#{note.title} is archived, so it is read-only") if note.read_only?
+        raise Refused.new("#{note.title} is #{note.read_only_word}, so it is read-only") if note.read_only?
         raise Refused.new("#{note.title} has no table") unless note.format == "markdown"
         {task, to}
       end

@@ -94,7 +94,7 @@ module Burl
         from = task.note
         {from, to}.each do |id|
           note = notes.find(id) || raise Refused.new("No note with id #{id}")
-          raise Refused.new("#{note.title} is archived, so it is read-only") if note.read_only?
+          raise Refused.new("#{note.title} is #{note.read_only_word}, so it is read-only") if note.read_only?
           raise Refused.new("#{note.title} is not a todo.txt note") unless note.format == Tasks::FORMAT
         end
         {task, from, to}

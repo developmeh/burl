@@ -98,7 +98,7 @@ module Burl
         parent = args.note(notes, "parent")
         under = notes.find(parent).not_nil!
         if under.read_only?
-          raise Refused.new("note #{parent} (#{under.title.inspect}) is archived, so it is read-only; nothing was made")
+          raise Refused.new("note #{parent} (#{under.title.inspect}) is #{under.read_only_word}, so it is read-only; nothing was made")
         end
         title = Placeholders.fill(args.text("title"), Placeholders.values("", NoteFromTemplate.run_day(args)), false)
         raise Refused.new("a new note needs a title; nothing was made") if title.strip.empty?

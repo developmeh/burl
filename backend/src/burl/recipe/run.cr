@@ -222,7 +222,7 @@ module Burl
           found = @notes.find(note) || raise Verbs::Refused.new("No note with id #{note}")
           return rows(found) if kind.rows?
           if kind.notes?
-            return BurlRecipe::Notes.new(@notes.children(note).map { |n| BurlRecipe::NoteItem.new(n.id, n.title, n.archived?) })
+            return BurlRecipe::Notes.new(@notes.children(note).map { |n| BurlRecipe::NoteItem.new(n.id, n.title, n.archived?, deleted: n.deleted?) })
           end
           if kind.attachments?
             return BurlRecipe::Attachments.new(@notes.attachments.list(note).map { |a| BurlRecipe::Run::Attached.new(note, a.filename) })
