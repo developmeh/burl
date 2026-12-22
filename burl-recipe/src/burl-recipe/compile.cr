@@ -36,9 +36,10 @@ module BurlRecipe
       # A step that cannot be known before the run reaches it, because it
       # reads a name or a note that line `waits_on` sets. Line 0 is a value
       # you give, `name`. `writes` holds the notes it may write, so a later
-      # read waits on it too.
+      # read waits on it too. `adds` is what it will add to a note that line
+      # makes, when its text is known.
       record Deferred, step : Step, waits_on : Int32, name : String? = nil,
-        writes : Array(Int64) = [] of Int64
+        writes : Array(Int64) = [] of Int64, adds : Adds? = nil
 
       # A step that would fail, and why. A step given a set names the item
       # it fails at.
@@ -80,14 +81,21 @@ module BurlRecipe
     # for: a step that reads one waits on line 0. The names steps bind
     # here are the compile's alone.
     private def compile_steps(steps : Array(Step), unset : Array(String) = [] of String) : Array(Plan::Node)
-      outer = @bindings
-      pass = Opened.new(steps, @bindings.dup)
+      outer, makers = @bindings, @makers
+      pass = Opened.new(steps, @bindings.dup, patterns: @patterns)
       unset.each { |name| pass.waiting[name] = 0 }
-      @bindings = pass.bindings
+      enter_scope(pass)
       steps.each { |step| place(pass, step, compile_step(step, pass.waiting)) }
       pass.plan
     ensure
       @bindings = outer if outer
+      @makers = makers if makers
+    end
+
+    private def enter_scope(pass : Opened) : Nil
+      @bindings = pass.bindings
+      @patterns = pass.patterns
+      @makers = pass.makers
     end
 
     # Steps being compiled in one scope: a recipe's, or those of one clause
@@ -105,6 +113,7 @@ module BurlRecipe
       getter word : String
       # As `Frame#patterns` has them.
       getter patterns : Hash(String, Filled)
+      getter makers = {} of String => Maker
       property at = 0
       property since = 0_i64
 
@@ -136,6 +145,7 @@ module BurlRecipe
         waiting[name] = node.waits_on
       else
         waiting[name] = step.line
+        @makers[name] = maker(step, node)
       end
     end
 
@@ -152,7 +162,8 @@ module BurlRecipe
 
     private def compile_step(step : Step, waiting : Hash(String, Int32)) : Plan::Node
       if name = waited_name(step, waiting)
-        return Plan::Deferred.new(step, waiting[name], name, reader?(step) ? [] of Int64 : slot_notes(step))
+        return Plan::Deferred.new(step, waiting[name], name, reader?(step) ? [] of Int64 : slot_notes(step),
+          adds: waiting[name] > 0 ? adds(step, name, waiting) : nil)
       end
       return compile_call(step) if step.verb_note
       return compile_read(step) if reader?(step)
@@ -223,11 +234,10 @@ module BurlRecipe
     # 2026-12-22, "No limit but what causes the crash?"). Each call's plan
     # holds the call on the rest where its step is, first, last or between.
     private def compile_clause(step : Step) : Plan::Call
-      outer, patterns, labels = @bindings, @patterns, @labels.size
+      outer, patterns, makers, labels = @bindings, @patterns, @makers, @labels.size
       open = [open_pass(step)]
       while pass = open.last?
-        @bindings = pass.bindings
-        @patterns = pass.patterns
+        enter_scope(pass)
         if following = pass.steps[pass.at]?
           passing(pass.plan) if following.rest
           unless following.rest && waited_name(following, pass.waiting).nil?
@@ -245,7 +255,7 @@ module BurlRecipe
           @labels.pop
           node = Plan::Call.new(pass.call || step, pass.plan, pass.empty, pass.label, pass.word)
           above = open.last? || return node
-          @bindings = above.bindings
+          enter_scope(above)
           rest = above.steps[above.at]
           wrote_since(above.since, rest.line)
           place(above, rest, node, marked: true)
@@ -255,6 +265,7 @@ module BurlRecipe
     ensure
       @bindings = outer if outer
       @patterns = patterns if patterns
+      @makers = makers if makers
       @labels.truncate(0, labels) if labels
     end
 
@@ -277,8 +288,9 @@ module BurlRecipe
         label = first_label(value)
         word = value.as?(SetValue).try(&.item_word) || "task"
       end
+      patterns = frame_patterns(step)
       @labels << {label || "", word}
-      Opened.new(steps, scope, step, empty, label, word, frame_patterns(step))
+      Opened.new(steps, scope, step, empty, label, word, patterns)
     end
 
     # A call on the rest is given a shorter list than the clause making it
@@ -339,7 +351,7 @@ module BurlRecipe
         end
       in Plan::Deferred
         reason = node.waits_on.zero? ? "needs a value for #{node.name}" : "known once line #{node.waits_on} has run"
-        Foresight.new(node.step, none, nothing, reason)
+        Foresight.new(node.step, none, nothing, reason, adds: node.adds)
       in Plan::Refused
         Foresight.new(node.step, none, nothing, node.reason, items: node.items, failed_item: node.failed_item)
       end

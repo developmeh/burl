@@ -409,11 +409,13 @@ module BurlRecipe
     # and one that would fail names the item it fails at (`failed_item`).
     # A `Tasks of` whose matching query held a date word carries the query
     # as it runs (`query`), which the preview shows under the step (frame
-    # rl6-match-01).
+    # rl6-match-01). `adds` is what a step that waits will add to a note not
+    # made yet, which the preview shows in place of `reason`.
     record Foresight, step : Step, changes : Array(Change), unpredicted : Array(String),
       reason : String? = nil, binds : String? = nil, bound : Value? = nil,
       items : Array(Item) = [] of Item, failed_item : Int32? = nil,
-      passes : Array(Pass) = [] of Pass, list_call : Bool = false, query : String? = nil
+      passes : Array(Pass) = [] of Pass, list_call : Bool = false, query : String? = nil,
+      adds : Adds? = nil
 
     # One item a list call goes through, as its preview shows it (RL8,
     # frame rl8-06): the item's label and what it is (`word`: "task",
@@ -814,6 +816,7 @@ module BurlRecipe
   end
 end
 
+require "./adds"
 require "./compile"
 require "./compile_writes"
 require "./planning"

@@ -70,7 +70,15 @@ module Burl
         lines << {0, "line #{sight.step.line}   #{sight.step.signature.label}", :bold}
         # A matching query that held a date word, as it runs (frame rl6-match-01).
         sight.query.try { |query| lines << {1, %(matching "#{query}"), :hint} }
-        if reason = sight.reason
+        if adds = sight.adds
+          # The text is known though its note is not made yet (REVIEW 2859,
+          # frame textblock-04).
+          many = adds.added.size
+          into = adds.title.try { |title| "#{title}, which line #{adds.made_on} makes" } || "the note line #{adds.made_on} makes"
+          lines << {1, "would add #{many} #{many == 1 ? "line" : "lines"} to #{into}:", :ink}
+          adds.added.each { |text| lines << {2, text.gsub('\t', "  "), :ok} }
+          false
+        elsif reason = sight.reason
           lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
           false
         elsif gives = recipe_gives_text(sight)
