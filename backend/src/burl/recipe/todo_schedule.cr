@@ -40,12 +40,13 @@ module Burl
         found
       end
 
-      # The first accepted recipe `text` links, or nil.
+      # The first accepted recipe `text` links, or nil. One in Archive or
+      # Deleted runs nothing (`Schedule.pending`).
       def self.recipe_in(notes : Notes, acceptance : Acceptance, text : String) : Note?
         WikiLinks.extract(text).each do |ref|
           id = notes.resolve_ref(ref) || next
           note = notes.find(id) || next
-          return note if note.format == FORMAT && acceptance.accepted?(id)
+          return note if note.format == FORMAT && !note.read_only? && acceptance.accepted?(id)
         end
         nil
       end

@@ -46,10 +46,12 @@ module Burl
       # due at `now` (wall-clock, as `due_occurrence` takes it): the work
       # of burl-ui's tick and of `recipes run-due`. An unaccepted recipe is
       # never due; lint mark E says so on the todo.txt line that links it.
+      # Nor is one in Archive or Deleted, accepted or not: `Notes#all` holds
+      # both, and putting a recipe away is how a person stops it.
       def self.pending(notes : Notes, acceptance : Acceptance, log : RunLog, now : Time) : Array(Pending)
         found = [] of Pending
         notes.all.each do |note|
-          next unless note.format == FORMAT
+          next if note.format != FORMAT || note.read_only?
           next unless acceptance.accepted?(note.id)
           parsed = BurlRecipe::Parser.note(note.body)
           rule = BurlRecipe::Schedule.rule_of(parsed) || next
