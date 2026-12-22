@@ -237,6 +237,50 @@ describe "closing with changes waiting (plan 2623 slice 4, frames q4-1 and q4-2)
     end
   end
 
+  # Predicted: the export kept beside them is run or named, never added, so
+  # the kept line leaves it out (burl-coordinator, 2026-12-21).
+  it "counts only the changes the next open adds in the kept line" do
+    wqcl_notebook do |_dir, path, kept, other|
+      wqcl_window(path) do |app|
+        wqcl_hold_lock(path) do
+          wqcl_two_changes(app, kept, other)
+          Burl::WriteQueue.for(app.db.db).not_nil!.append!("action", "", nil, %({"action":"export-markdown","path":"book","absolute":false}))
+          wqcl_quit(app)
+          shown = [] of String
+          40.times do
+            left = app.wqcl_frame!
+            shown << app.footer_save_state
+            break if left
+          end
+          shown.should contain(WQCL_KEPT_TWO)
+        end
+      end
+    end
+  end
+
+  # Predicted: with only an export waiting it closes at 5 s, no line up.
+  it "closes at 5 s with no kept line when only actions wait" do
+    wqcl_notebook do |_dir, path, _kept, _other|
+      wqcl_window(path) do |app|
+        wqcl_hold_lock(path) do
+          app.wqcl_frame!
+          Burl::WriteQueue.for(app.db.db).not_nil!.append!("action", "", nil, %({"action":"export-markdown","path":"book","absolute":false}))
+          wqcl_quit(app)
+          left_at = nil
+          40.times do |i|
+            left = app.wqcl_frame!
+            app.footer_save_state.should_not contain("kept in")
+            if left
+              left_at = i
+              break
+            end
+          end
+          (left_at.should_not(be_nil) * Burl::UI::App::HELD_PROBE_SECONDS).should be_close(5.0, 0.26)
+        end
+      end
+    end
+  end
+
   it "counts a note's typing not yet saved when Ctrl+Q is pressed" do
     wqcl_notebook do |_dir, path, kept, other|
       wqcl_window(path) do |app|
