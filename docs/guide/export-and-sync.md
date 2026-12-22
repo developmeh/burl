@@ -105,6 +105,17 @@ If changes you pulled from that computer still wait in **Proposals**, nothing is
 
 The host must be serving with "Let other devices send changes back" ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use **Import from a copy...** there. Command line: `burl-backend send`.
 
+## Sync with a paired computer
+
+Once this notebook is paired with a computer, and burl knows where it answers, the footer shows **Sync**, left of **nav** and **src**. Click it, and burl brings that computer's changes in, then sends yours. No code is asked for and no panel opens. The footer says what moved each way.
+
+- Changes that conflict with yours wait in **Proposals**, and yours are not sent until you answer them. Then click **Sync** again.
+- The button reads **Sync !** until a sync finishes whole. If one did not finish, open Serve to see why.
+- If you have a panel open, or another program is using the notebook, the changes are put in once that is over.
+- With two or more paired computers, Sync uses the one you last paired with, pulled from, sent to or synced with. Use Serve to reach another one.
+
+burl learns where a computer answers when you pair with it, or when you pull from it or send to it without a code. A computer that only connects to this one has no address here, so click Sync on that computer instead. The addresses are in a file called `synced.json`, in burl's settings folder. Delete the file to forget them.
+
 ## Serve several notebooks from one place: the router
 
 Serve shares the notebook that is open. To keep several notebooks available to your phone and other computers all the time, without a window open on each, attach them to the router: one background service that serves every attached notebook on one port (7374), each at its own address, `/n/` and the notebook's name, and each with its own six-digit code. The code for one notebook opens no other. The command line is `burl-backend router`; the router window and, on a Mac, the second app **burl router** manage it without typing.

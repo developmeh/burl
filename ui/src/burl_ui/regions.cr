@@ -356,6 +356,7 @@ module Burl
         footer.changes
         footer.bell
         footer.conflicts
+        footer.sync
         footer.proposals
         footer.mode
         menu

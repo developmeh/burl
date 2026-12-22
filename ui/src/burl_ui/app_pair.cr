@@ -48,16 +48,6 @@ module Burl
       # this frame, cleared by any other press, read on the release.
       @pair_pressed : String? = nil
 
-      # The (host-key fingerprint, address) pairs this machine has finished
-      # a signed transfer with in this session: those rows read "trusted"
-      # (design section 5 on note 1556; Paul: "Green after a real signed
-      # sync"). A completed fetch or send, not an admitted /roots -- a Send
-      # refused at the host or a Pull whose fetch failed is not a sync --
-      # and keyed by the address that synced, so an advert at another
-      # address claiming the same fingerprint stays amber (burl-support2 on
-      # 46cc5394, the coordinator's ruling). Never written anywhere.
-      @signed_synced = Set({String, String}).new
-
       @serve_stopped : Burl::Serve::Stopped? = nil
 
       # Render fixtures (`pair-pin-<state>` script steps, through
@@ -156,24 +146,11 @@ module Burl
         Burl::Identity::Link.notebook_of(@db.db)
       end
 
-      def signed_synced?(fingerprint : String?, address : String) : Bool
-        !fingerprint.nil? && @signed_synced.includes?({fingerprint, address})
-      end
-
       # What Pull and Send present: the code typed, or, with the field
       # empty, this machine's signature (`#pair_signed_credential`). Nil
       # when there is neither.
       def serve_credential(url : String, code : String) : Burl::Serve::Client::Credential?
         code.empty? ? pair_signed_credential(url) : code
-      end
-
-      # A signed transfer with `url` that completed: that host key at that
-      # address turns green. Called from the fetch's and the send's fiber
-      # once their bytes have gone and been answered.
-      def note_signed_sync!(credential : Burl::Serve::Client::Credential, url : String) : Nil
-        return unless credential.is_a?(Burl::Serve::Client::Signed)
-        address = sync_address(url) || return
-        @signed_synced << {credential.host_fingerprint, address}
       end
 
       # Pair: the asking machine's half of pair-client. It meets home and
@@ -307,6 +284,7 @@ module Burl
           begin
             Burl::Serve::Client.record_accepted!(@db.db, me, ticket, answer.home_half.not_nil!)
             pair_keep_new_key!(ticket, answer)
+            @pair_url.try { |url| note_sync_computer!(url) }
             @pair_message = "Pairing approved. Pull and Send now sign instead of asking for a code."
           rescue ex
             @pair_error = "Pairing approved, but its half could not be written here: #{ex.message}"

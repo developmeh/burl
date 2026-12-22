@@ -5797,6 +5797,8 @@ module Burl
         # A send that finished says so whether or not the Serve panel is
         # open, and stops holding Pull locked (`app_send.cr`).
         send_handoff!
+        # A sync goes on to its next half (`app_sync.cr`).
+        tend_sync!
         # The next SVG raster the last draw asked for, off the frame
         # (app_svg_jobs.cr). One is in flight at a time.
         pump_svgs!

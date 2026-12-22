@@ -119,6 +119,7 @@ module Burl
       # "pull-pin-related:<met|first|wide>" holds Pull's answer from a
       # computer that offers one (plan 2622, HK6d).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
+      # "sync-pin:<state>" does it for the footer's Sync (`#pin_sync!`).
       # "sign-key-pin-<state>" does it for the Sign button's (`#run_sign_key_pin`).
       private def run_disc_step(step : String) : Bool
         if step.starts_with?("disc:")
@@ -143,6 +144,8 @@ module Burl
           pin_pull_older!(step[15..])
         elsif step.starts_with?("pull-pin-related:")
           pin_pull_related!(step[17..])
+        elsif step.starts_with?("sync-pin:")
+          pin_sync!(step[9..])
         elsif step.starts_with?("pair-pin-")
           run_pair_pin(step[9..])
         elsif step.starts_with?("send-pin-")

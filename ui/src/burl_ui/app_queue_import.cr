@@ -60,7 +60,9 @@ module Burl
           return queue.set_aside_action!(action)
         rescue ex
           # Outside the action rescue, so said here, as a pull's is.
-          return say_refusal!(could_not_use_text(request.path, ex))
+          said = could_not_use_text(request.path, ex)
+          return if sync_not_merged?(request.path, said)
+          return say_refusal!(said)
         end
         copy_merged!(request.path, previewed, result, place) do
           queue_goes_on!
@@ -68,6 +70,7 @@ module Burl
           land_waiting!
         end
         import_editor_again!(place, caret) if caret
+        sync_merged!(request.path, result)
       end
     end
   end

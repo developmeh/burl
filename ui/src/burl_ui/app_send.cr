@@ -87,7 +87,7 @@ module Burl
       # "is a pull fetching" asks this, so a Send locks the fields and the
       # found list exactly as a fetch does (frame send-sending).
       def transfer_running? : Bool
-        @pull_stage == "fetching" || @send_stage == "sending"
+        @pull_stage == "fetching" || @send_stage == "sending" || sync_running?
       end
 
       # Clears this gesture's answer and messages. Pull's check calls it,
@@ -310,6 +310,12 @@ module Burl
         else
           "#{ex.class}: #{ex.message}"
         end
+      end
+
+      # What stopped a sync after their changes came in
+      # (`#show_sync_cause!`), in the place of a Send's own.
+      def show_send_error!(cause : String) : Nil
+        @send_error = cause
       end
 
       def send_refusal_text(url : String, ex : Burl::Serve::Client::Refused) : String

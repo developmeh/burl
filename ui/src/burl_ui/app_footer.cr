@@ -172,6 +172,8 @@ module Burl
         elsif in_footer_conflicts?(px, py)
           # Plan 2052 S7: the conflicts chip opens the Conflicts view.
           @actions["open-conflicts"].call
+        elsif in_footer_sync?(px, py)
+          @actions["sync"].call
         else
           return false
         end
@@ -349,7 +351,7 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       def footer_file_details : String
-        drag_status_text || sign_refusal_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || queue_last_time_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
+        drag_status_text || sign_refusal_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || sync_hover_text || unreadable_text || queue_last_time_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text || sync_running_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || unreadable_note_text || Footer.file_details(
           file_zone_size ? File.basename(@db.path) : nil, file_zone_size, @note_count,
           proposal_footer_text ? 0 : @queued_conflicts, @remarked_lines, seen_footer_text) +
@@ -367,6 +369,7 @@ module Burl
       def footer_file_error? : Bool
         shown = footer_file_details
         return true if (sign = sign_refusal_text) && shown == sign
+        return true if (sync_line = sync_hover_text) && shown == sync_line && shown != Footer::SYNC_ANSWER_FIRST
         return true if (note_line = unreadable_note_text) && shown == note_line
         refusal = link_status_refusal || return false
         link_status_text == refusal && shown == refusal

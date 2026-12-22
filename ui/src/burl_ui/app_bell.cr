@@ -168,9 +168,14 @@ module Burl
 
       # --- the bell (U2, U3) -------------------------------------------------
 
+      # Where the zones left of the chips and Sync end.
+      private def footer_chips_left : Int32
+        footer_mode_chips_left - footer_sync_room
+      end
+
       # The chips' left edge as the footer lays it out, from the same
       # answers its draw asks for.
-      private def footer_chips_left : Int32
+      private def footer_mode_chips_left : Int32
         save_w = measure_text(footer_save_state, FOOTER_FONT_SIZE)
         chips = footer_read_only? ? [{Footer::READ_ONLY, true}] : footer_chips
         widths = chips.map { |(label, _)| measure_text(label, FOOTER_FONT_SIZE) + 2 * FooterSurface::CHIP_PAD }

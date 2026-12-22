@@ -434,6 +434,12 @@ module Burl
           ex.is_a?(Burl::Serve::Client::OlderHome) || ex.is_a?(Burl::Serve::Client::HomeNotSigned)
       end
 
+      # What stopped a sync before this computer had their changes
+      # (`#show_sync_cause!`), in the place of a Pull's own.
+      def show_pull_error!(cause : String) : Nil
+        @pull_error = cause
+      end
+
       # `pull-pin-older:<computer>`: Pull's stop at a computer met for the
       # first time by code that offers no new key (frame F1), in the words
       # a real one gets.

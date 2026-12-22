@@ -2,6 +2,8 @@ require "raylib-cr/raygui"
 require "./app"
 require "./footer"
 require "./app_send"
+require "./app_sync"
+require "./app_sync_pins"
 require "./app_pair"
 require "./app_serve_click"
 # The deliberate reversal of ADR-0034 §6, done the way that section's own

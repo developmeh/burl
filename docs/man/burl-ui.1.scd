@@ -575,7 +575,7 @@ Support/burl/* on macOS. *XDG_CONFIG_HOME*, when set, wins on both.
 	The linked machines this one no longer admits by signature.
 *serve_host_key*, *serve_host_key_ed25519*, *serve_host_statement_*...
 	The Serve panel's keys; see *burl-backend*(1).
-*known_hosts*, *known_host_keys*, *recent_hosts*
+*known_hosts*, *known_host_keys*, *recent_hosts*, *synced.json*
 	The hosts the Serve panel has reached; see *burl-backend*(1).
 *shader_trust.json*
 	Which *.burl* files embedded shaders are trusted from. Written

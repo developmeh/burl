@@ -68,7 +68,7 @@ burl keeps preferences outside every notebook, in one folder per person:
 | Linux | `~/.config/burl` |
 | macOS | `~/Library/Application Support/burl` |
 
-If `XDG_CONFIG_HOME` is set, burl uses `$XDG_CONFIG_HOME/burl` on either platform. The folder holds `settings.json`, `device_id`, and, once you use Serve or Pull, `serve_host_key`, `serve_host_key_ed25519`, `known_hosts`, `known_host_keys` and `recent_hosts`, with one `serve_host_statement_...` file for each owner key that signed this computer's key. Locks and crash reports live in the platform's cache and log folders; the [burl-ui manual page](../man/burl-ui.1.scd) lists them with every environment variable burl reads.
+If `XDG_CONFIG_HOME` is set, burl uses `$XDG_CONFIG_HOME/burl` on either platform. The folder holds `settings.json`, `device_id`, and, once you use Serve or Pull, `serve_host_key`, `serve_host_key_ed25519`, `known_hosts`, `known_host_keys`, `recent_hosts` and `synced.json`, with one `serve_host_statement_...` file for each owner key that signed this computer's key. Locks and crash reports live in the platform's cache and log folders; the [burl-ui manual page](../man/burl-ui.1.scd) lists them with every environment variable burl reads.
 
 A missing or unreadable `settings.json` falls back to defaults. If it isn't valid JSON, burl renames it to `settings.json.bad-` plus the date and time before its next write, so you can copy your edits back. A value burl can't use stays in the file until you change that setting: a word where a number belongs is read as the default, and a number out of range as its nearest limit. A macOS app started from Finder or the Dock does not see shell environment variables, so change settings in the panel there.
 

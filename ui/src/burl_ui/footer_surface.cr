@@ -81,6 +81,11 @@ module Burl
         # when nothing is owed. Laid out before the file zone, so the count
         # is never cut.
         abstract def footer_conflict_chip(right : Int32, y : Int32, h : Int32) : Int32?
+        # Sync (plan 411, SYNCBUTTON), drawn by the host left of the mode
+        # chips, with its right edge at `right`; its left edge, or nil when
+        # this notebook has no computer to sync with. The bell and the
+        # conflicts chip move left of it.
+        abstract def footer_sync(right : Int32, y : Int32, h : Int32) : Int32?
       end
 
       # The `☰ menu` trigger's width. Wide enough for the label at
@@ -148,6 +153,14 @@ module Burl
         bell_x = @host.footer_bell(chips_x - PAD, rect.y, rect.h) || return chips_x
         canvas.record("footer.bell", RaylibCompose::Rect.new(bell_x, rect.y + 2, chips_x - PAD - bell_x, rect.h - 4))
         bell_x
+      end
+
+      # Sync at the chips' left edge, minus PAD, recorded as `footer.sync`.
+      # Where the zones left of it end now.
+      private def draw_sync(canvas : RaylibCompose::Canvas, rect : RaylibCompose::Rect, chips_x : Int32) : Int32
+        x = @host.footer_sync(chips_x - PAD, rect.y, rect.h) || return chips_x
+        canvas.record("footer.sync", RaylibCompose::Rect.new(x, rect.y + 2, chips_x - PAD - x, rect.h - 4))
+        x
       end
 
       # The conflicts chip PAD left of `right_of` (the bell, or the chips),
@@ -220,7 +233,8 @@ module Burl
           {x - CHIP_GAP - chips_x, 0}.max, rect.h - 4))
         @host.footer_changes_drawn(changes_rect)
 
-        zone_end = draw_bell(canvas, rect, chips_x)
+        zone_end = draw_sync(canvas, rect, chips_x)
+        zone_end = draw_bell(canvas, rect, zone_end)
         zone_end = draw_conflict_chip(canvas, rect, zone_end)
 
         file_x = menu.w + PAD

@@ -270,6 +270,9 @@ module Burl
           # (#464).
           "open-conflicts" => -> { open_conflicts_view! },
 
+          # Plan 411, SYNCBUTTON: the footer's Sync, named for the same reason.
+          "sync" => -> { sync_now! },
+
           # Format switching (ticket #2). One entry per format for the
           # same reason the four above are one per button: every entry
           # here is zero-argument, so "make this note todo.txt" and
