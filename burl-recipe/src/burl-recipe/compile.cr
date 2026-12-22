@@ -165,6 +165,7 @@ module BurlRecipe
     end
 
     private def compile_step(step : Step, waiting : Hash(String, Int32)) : Plan::Node
+      return skip_call(step) if step.verb_note && @skips_calls
       if name = waited_name(step, waiting)
         return Plan::Deferred.new(step, waiting[name], name, reader?(step) ? [] of Int64 : slot_notes(step),
           adds: waiting[name] > 0 ? adds(step, name, waiting) : nil)
@@ -178,7 +179,12 @@ module BurlRecipe
       Plan::Write.new(step, preview.changes, preview.unpredicted, preview.changes.map(&.note_id).uniq!,
         binds: binds, bound: bound)
     rescue ex : Refused | PathMissing
-      if line = place_written(step, ex)
+      refused(step, ex)
+    end
+
+    # The node of a step that cannot be compiled now, for `ex`.
+    private def refused(step : Step, ex : Exception) : Plan::Node
+      if line = place_written(step, ex) || skipped_line(step)
         return Plan::Deferred.new(step, line, nil, reader?(step) ? [] of Int64 : slot_notes(step))
       end
       Plan::Refused.new(step, "would fail: #{ex.message}", reader?(step) ? [] of Int64 : slot_notes(step))
@@ -190,14 +196,15 @@ module BurlRecipe
     # is, as any step that writes is.
     private def place_written(step : Step, ex : Exception) : Int32?
       return nil unless ex.is_a?(NotThere) || step.slots.any?(&.[0].part)
-      slot_notes(step).compact_map { |note| @written[note]? }.max?
+      slot_notes(step).compact_map { |note| written_line(note) }.max?
     end
 
     # A read of a note an earlier step writes waits on that step; any
     # other read is read now.
     private def compile_read(step : Step) : Plan::Node
       line = slot_notes(step).compact_map { |note| written_line(note) }.max?
-      return Plan::Deferred.new(step, line) if line
+      line = {line || 0, skipped_line(step) || 0}.max
+      return Plan::Deferred.new(step, line) unless line.zero?
       @passed = nil
       value = read_set(step)
       # A split that cannot be made fails here, so the preview says so.

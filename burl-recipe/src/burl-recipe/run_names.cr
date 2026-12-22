@@ -47,16 +47,46 @@ module BurlRecipe
     # asked for, or raises `GaveWay`.
     property before_step : Proc(Nil)? = nil
 
+    # Whether this compile skips every call to a verb, and the line of the
+    # last call it skipped.
+    @skips_calls = false
+    @skipped_call : Int32? = nil
+
     # Every name the recipe's own steps bind, in order, after the date
-    # words, read from a fresh plan. It writes nothing. A verb's names are
-    # its own, so a call's steps give none here.
+    # words, read from a fresh plan. It writes nothing.
+    #
+    # It goes into no verb (burl-coordinator, 2026-12-22). A verb's names
+    # are its own, so none is lost, and a call nests one level for each
+    # item of a list: 10000 tasks overflowed the stack, which ends the
+    # program and which nothing can rescue. What a verb writes is then not
+    # known, so a read of a note after a call waits on the call.
     def known_names : Array(Known)
       known = date_words.map { |word, value| Known.new(word, 0, value) }
-      compile.each { |node| known.concat(names_of(node)) }
+      @skips_calls, @skipped_call = true, nil
+      begin
+        compile.each { |node| known.concat(names_of(node)) }
+      ensure
+        @skips_calls = false
+        @skipped_call = nil
+      end
       known.map do |name|
         value = name.value
         value ? name.copy_with(fields: Known.fields_of(value, @host)) : name
       end
+    end
+
+    private def skip_call(step : Step) : Plan::Node
+      @skipped_call = step.line
+      Plan::Deferred.new(step, step.line)
+    end
+
+    # The line of the call `step` waits on, when one was skipped. A step
+    # that only splits or cuts a value reads no note, so it waits on none.
+    private def skipped_line(step : Step) : Int32?
+      line = @skipped_call || return nil
+      sig = step.signature
+      splits = TaskSets::DECOMPOSE.values.includes?(sig.name) || TaskSets::DESTRUCTURES.includes?(sig.name) || Find::CUTS.has_key?(sig.name)
+      line unless sig.origin.built_in? && splits
     end
 
     private def names_of(node : Plan::Node) : Array(Known)

@@ -20,12 +20,20 @@ module Burl
         recipes(body, format, vocabulary, note_id).each do |recipe|
           stop = marked.select { |line| recipe.lines.includes?(line) }.min?
           reads = stop ? recipe.reads.select { |read| read.line < stop } : recipe.reads
-          run = Run.new(notes, BurlRecipe::Run.planned(reads, recipe.all, vocabulary.library, note_id, body: recipe.text), vocabulary, today)
+          run = Run.new(notes, planned(reads, recipe, vocabulary, note_id), vocabulary, today)
           run.before_step = before_step
           names = run.known_names
           known.concat(known.empty? ? names : names.reject(&.line.zero?))
         end
         known
+      end
+
+      # `reads` planned with no verb's steps under a call, by starting at the
+      # depth where planning stops. `Run#known_names` goes into no verb, and
+      # planning them all could take without end: each call plans every call
+      # under it.
+      private def self.planned(reads : Array(BurlRecipe::StepRead), recipe : Source, vocabulary : Vocabulary, note_id : Int64) : Array(BurlRecipe::Run::Step)
+        BurlRecipe::Run.planned(reads, recipe.all, vocabulary.library, note_id, MAX_DEPTH, recipe.text)
       end
 
       # One recipe of a note: its own steps, every step they may call (`all`),
