@@ -4,7 +4,7 @@ require "./spec_helper"
 # example but the first two is given a computer that is made up.
 
 private MB = 1024_i64 * 1024
-private GB = 1024 * MB
+private GB = MB * 1024
 
 # A computer of 16 GB, whose floor is 1 GB: at each look it has the next of
 # `looks`, what is free and what burl holds, in MB, and then the last again.
@@ -14,7 +14,7 @@ private def mr_computer(*looks : {Int64 | Int32, Int64 | Int32}, &)
   Burl::MemoryRoom.every = Time::Span.zero
   Burl::MemoryRoom.sampler = -> do
     free, used = left.size > 1 ? left.shift : left[0]
-    Burl::MemoryRoom::Sample.new(free.to_i64 * MB, 16 * GB, used.to_i64 * MB).as(Burl::MemoryRoom::Sample?)
+    Burl::MemoryRoom::Sample.new(free.to_i64 * MB, GB * 16, used.to_i64 * MB).as(Burl::MemoryRoom::Sample?)
   end
   yield
 ensure
@@ -30,7 +30,7 @@ private MR_TWICE = "Verb: Tell each of {t: task}\n  Doc: Tells one.\n  t: the ta
 describe Burl::MemoryRoom do
   it "reads what this computer has free" do
     sample = Burl::MemoryRoom.now.not_nil!
-    sample.total.should be > 256 * MB
+    sample.total.should be > MB * 256
     sample.free.should be > 0
     sample.free.should be <= sample.total + sample.used
     sample.used.should be > 0
@@ -65,7 +65,7 @@ describe Burl::MemoryRoom do
   end
 
   it "keeps a sixteenth for the rest of the computer, between 512 MB and 2 GB" do
-    {4 * GB, 16 * GB, 64 * GB}.map { |total| Burl::MemoryRoom.floor(total) }.should eq({512 * MB, 1 * GB, 2 * GB})
+    {GB * 4, GB * 16, GB * 64}.map { |total| Burl::MemoryRoom.floor(total) }.should eq({MB * 512, GB * 1, GB * 2})
   end
 
   # Predicted: a computer that is full already stops nothing small, one with
