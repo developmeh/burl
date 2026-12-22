@@ -63,3 +63,28 @@ extensible predicate sqlIdentifierQuote(string name);
  * default (plan 2542, R3).
  */
 extensible predicate pathComponentCheck(string type, string method);
+
+/**
+ * Holds if a call named `name`, made on `<context>.params`, gives a part
+ * of the HTTP request, where `<context>` is a request context
+ * (`requestBlockCall`, `requestContextParameter`): the value is an "HTTP
+ * request" source (RemoteTaint, LocalTaint's stops, WireToSink). No
+ * default: with no row here the rule matches nothing.
+ */
+extensible predicate requestParamsPart(string name);
+
+/**
+ * Holds if the block parameter at `position`, counted from 0, of a block
+ * given to a call named `name` is a request context: `get "/x" do |env|`
+ * is `("get", 0)`. The call may have a receiver. No default.
+ */
+extensible predicate requestBlockCall(string name, int position);
+
+/**
+ * Holds if a method parameter is a request context when its name is
+ * `name`, or `name` is `*`, and the last name of its written type ends
+ * with `typeEnding`, or `typeEnding` is `-` and it has no written type:
+ * `("env", "-")` is `def page(env)`, and `("*", "Context")` is
+ * `def page(c : HTTP::Server::Context)`. No default.
+ */
+extensible predicate requestContextParameter(string name, string typeEnding);

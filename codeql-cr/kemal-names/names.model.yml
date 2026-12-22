@@ -1,0 +1,58 @@
+# Kemal's names for the three request-context predicates of
+# ql/lib/SecurityNames.qll: --additional-packs=<ql>:<this directory>
+# --model-packs=burl/crystal-kemal-names. Measured on the ground-truth
+# bench (truth/run.sh passes it) and not part of the pack for others; see
+# README.md here.
+extensions:
+  # What Kemal's ParamParser gives of a request (src/kemal/param_parser.cr).
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: requestParamsPart
+    data:
+      - ["url"]
+      - ["query"]
+      - ["body"]
+      - ["json"]
+      - ["files"]
+      - ["all_files"]
+      - ["raw_body"]
+  # The calls of src/kemal/dsl.cr that take a block, and which of the
+  # block's parameters is the context.
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: requestBlockCall
+    data:
+      - ["get", 0]
+      - ["post", 0]
+      - ["put", 0]
+      - ["patch", 0]
+      - ["delete", 0]
+      - ["options", 0]
+      - ["query", 0]
+      - ["ws", 1]
+      - ["sse", 1]
+      - ["error", 0]
+      - ["before_all", 0]
+      - ["before_get", 0]
+      - ["before_post", 0]
+      - ["before_put", 0]
+      - ["before_patch", 0]
+      - ["before_delete", 0]
+      - ["before_options", 0]
+      - ["before_query", 0]
+      - ["after_all", 0]
+      - ["after_get", 0]
+      - ["after_post", 0]
+      - ["after_put", 0]
+      - ["after_patch", 0]
+      - ["after_delete", 0]
+      - ["after_options", 0]
+      - ["after_query", 0]
+  # A helper that is handed the context: `def page(env)`, or a parameter
+  # of any name typed HTTP::Server::Context.
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: requestContextParameter
+    data:
+      - ["env", "-"]
+      - ["*", "Context"]

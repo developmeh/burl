@@ -48,3 +48,15 @@ extensions:
       pack: burl/crystal-all
       extensible: pathComponentCheck
     data: []
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: requestParamsPart
+    data: []
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: requestBlockCall
+    data: []
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: requestContextParameter
+    data: []

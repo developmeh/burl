@@ -318,6 +318,12 @@ predicate isSource(Ast::AstNode n, string what) {
     isRequest(c.getObj()) and
     what = "HTTP request"
     or
+    // `env.params.query`: a part of the request, read from a request context.
+    requestParamsPart(c.getName()) and
+    isRequestContext(c.getObj().(Ast::Call).getObj()) and
+    c.getObj().(Ast::Call).getName() = "params" and
+    what = "HTTP request"
+    or
     exists(c.getObj()) and
     c.getName() = ["query_one", "query_one?", "query_all", "scalar"] and
     what = "database row"
@@ -329,6 +335,45 @@ private predicate isRequest(Ast::AstNode n) {
   n.(Ast::Var).getName() = ["request", "req"] or
   n.(Ast::Call).getName() = "request" or
   n.(Ast::InstanceVar).getName() = "@request"
+}
+
+/**
+ * Holds if `read` reads a request context: the parameter, at a place
+ * `requestBlockCall` names, of a block `read` is in, where no block
+ * nearer to `read` has a parameter of that name; or a parameter of the
+ * method `read` is in that `requestContextParameter` names. Where the
+ * variable comes from decides, so a local, an instance variable and the
+ * parameter of any other block are none. With no row in the two
+ * predicates this holds for nothing.
+ */
+private predicate isRequestContext(Ast::Var read) {
+  exists(Ast::Call route, Ast::Block b, int position |
+    requestBlockCall(route.getName(), position) and
+    b = route.getBlock() and
+    b.getArgs(position).getName() = read.getName() and
+    insideBlock(read, b) and
+    not exists(Ast::Block nearer |
+      insideBlock(nearer, b) and
+      insideBlock(read, nearer) and
+      nearer.getArgs(_).getName() = read.getName()
+    )
+  )
+  or
+  exists(Ast::Def d, Ast::Arg param, string name, string typeEnding |
+    requestContextParameter(name, typeEnding) and
+    d = enclosingDef(read) and
+    param = d.getArgs(_) and
+    param.getName() = read.getName() and
+    (name = param.getName() or name = "*")
+  |
+    typeEnding = "-" and not exists(param.getRestriction())
+    or
+    exists(Ast::Path type, int last |
+      type = param.getRestriction() and
+      last = max(int i | exists(type.getNames(i))) and
+      type.getNames(last).matches("%" + typeEnding)
+    )
+  )
 }
 
 /**

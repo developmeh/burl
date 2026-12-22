@@ -1,0 +1,7 @@
+name: burl/crystal-kemal-names
+version: 0.0.1
+library: true
+extensionTargets:
+  burl/crystal-all: "*"
+dataExtensions:
+  - "*.model.yml"

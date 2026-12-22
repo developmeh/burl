@@ -169,6 +169,7 @@
       # `just codeql-dist-try` runs them.
       distCheck = pkgs.runCommand "codeql-cr-dist-check" { } ''
         bash ${./dist/readme-check.sh} ${dist}
+        bash ${./dist/names-check.sh} ${dist}
 
         # Five planted faults, each of which must be refused by name.
         plant() {
@@ -199,6 +200,26 @@
         refused "sample taken out of the pack" 'names $pack/sample, which the pack does not hold'
         plant && rm planted/LICENSE
         refused "license taken out of the pack" 'lists LICENSE, which the pack does not hold'
+
+        # names-check.sh: a row planted in one of the three request-context
+        # lists, and Kemal's model pack copied in, must each be refused.
+        names_refused() {
+          local label="$1" name="$2"
+          if bash ${./dist/names-check.sh} planted > /dev/null 2> planted.err; then
+            echo "codeql-cr-dist: the planted $label was not refused" >&2
+            exit 1
+          fi
+          grep -qF "$name" planted.err || {
+            echo "codeql-cr-dist: the planted $label was refused without saying: $name" >&2
+            cat planted.err >&2
+            exit 1
+          }
+          echo "planted $label: refused"
+        }
+        plant && sed -i '/extensible: requestBlockCall/{n;s/.*/    data:\n      - ["get", 0]/}' planted/ql/lib/ext/names.model.yml
+        names_refused "row in a request-context list" 'requestBlockCall has rows in the pack for others'
+        plant && mkdir planted/kemal-names && cp ${./kemal-names/qlpack.yml} planted/kemal-names/qlpack.yml
+        names_refused "Kemal model pack in the pack" 'holds the model pack burl/crystal-kemal-names'
         touch $out
       '';
 
