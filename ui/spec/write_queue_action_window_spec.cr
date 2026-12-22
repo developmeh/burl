@@ -15,6 +15,13 @@ class Burl::UI::App
     @jobs = jobs
   end
 
+  # One frame's landing budget. Every window here lifts it, so an example
+  # about what a landing does holds on a loaded machine, where the rename
+  # alone can use up the 8 ms (`wqcw_budget`, s34).
+  def wqx_budget(budget : Time::Span) : Nil
+    @queue_frame_budget = budget
+  end
+
   # One drain, past the probe's cadence, as `#update` runs it.
   def wqx_probe! : Nil
     @elapsed += HELD_PROBE_SECONDS
@@ -82,6 +89,7 @@ private def wqx_window(&)
       app = Burl::UI::App.new(notes, db)
       launch = WqxLaunch.new
       app.wqx_jobs = WqxJobs.new(launch.launcher)
+      app.wqx_budget(1.hour)
       yield app, launch, dir, path, second
     ensure
       db.close
@@ -148,6 +156,30 @@ describe "an export while changes wait for the lock (plan 2623 slice 5a)" do
     end
   end
 
+  # A slow or busy computer: the rename alone uses the frame's budget.
+  it "starts the export one probe later, and once, when the rename uses the budget" do
+    wqx_window do |app, launch, _dir, path, second|
+      app.spec_select!(second)
+      wqx_hold_lock(path) do
+        wqx_frame(app) { app.spec_step("rename,type:Groceries,rename-commit") }
+        app.wqx_probe!
+        wqx_export_markdown(app)
+      end
+      app.wqx_budget(Time::Span.zero)
+      app.wqx_probe!
+      launch.pending.should be_empty
+      app.queue_waiting?.should be_true
+      app.wqx_probe!
+      launch.pending.size.should eq(1)
+      launch.run_next
+      app.jobs.apply_finished
+      app.wqx_probe!
+      launch.pending.should be_empty
+      app.queue_waiting?.should be_false
+      app.footer_save_state.should eq("exported book-markdown")
+    end
+  end
+
   it "runs an export at once when nothing waits, as before" do
     wqx_window do |app, launch, _dir, _path, _second|
       wqx_export_markdown(app)
@@ -183,6 +215,7 @@ private def wqx_reopened(path : String, &)
     app = Burl::UI::App.new(notes, db)
     launch = WqxLaunch.new
     app.wqx_jobs = WqxJobs.new(launch.launcher)
+    app.wqx_budget(1.hour)
     yield app, launch, notes
   ensure
     db.close
