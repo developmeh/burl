@@ -111,6 +111,11 @@ describe "Delete" do
       verb = Burl::Verbs.find("delete.note").not_nil!
       verb.run(notes, args)
       verb.preview(notes, args).changes.should be_empty
+      # A recipe skips a step with nothing to change, so this calls the step
+      # itself: a second delete does nothing, and so does its undo.
+      again = verb.run(notes, args)
+      verb.undo(notes, again.undo)
+      Burl::Deleted.deleted?(notes, old).should be_true
     end
   end
 
