@@ -1528,15 +1528,14 @@ module Burl
         Definition.new(
           name: "burl_attachment_add",
           title: "Attach a file to a note",
-          description: "Attach a file from disk to a note, from any folder this server's " \
-                       "user can read. The path is read on the " \
-                       "machine running this server, which is the machine holding the " \
-                       "database — not wherever the file came up in conversation. Files " \
-                       "at or below link_threshold_mb (50 by default) are copied into the " \
-                       ".burl itself; a larger one is recorded as a shortcut to its path, " \
-                       "which is never read or copied and stops working if that file is " \
-                       "later moved or deleted. The result says which of the two happened, " \
-                       "and source_path in it is the file taken, with links followed. " \
+          description: "Attach a file to a note, from any folder this server's " \
+                       "user can read. The path is on the machine running this server, " \
+                       "not wherever the file came up in conversation. A file " \
+                       "up to link_threshold_mb (50 by default) is copied into the " \
+                       ".burl; a larger one is recorded as a shortcut to its path, " \
+                       "which is never read or copied and stops working if the file is " \
+                       "moved or deleted. The result says which, and its source_path " \
+                       "is the file taken, with links followed. " \
                        "A note cannot hold two attachments with the same filename.",
           input_schema: <<-JSON
             {"type":"object",
@@ -1748,8 +1747,8 @@ module Burl
                        "that with \"Import from a copy...\" in burl. The path must " \
                        "name a copy that shares history with this database; a " \
                        ".burl from another database, or one that shares no named " \
-                       "tree, is rejected. So is one outside this notebook's own " \
-                       "folder and the --attach-root folders.\n\n" \
+                       "tree, is rejected, as is one outside this notebook's " \
+                       "folder and any --attach-root.\n\n" \
                        "Reports changed notes (kind: created, deleted, moved, " \
                        "renamed, retitled, restyled, guidance, remark, archived, " \
                        "unarchived) " \
@@ -1939,13 +1938,11 @@ module Burl
           description: "Create a new, empty .burl database file at an absolute path on the " \
                        "machine running this server. IT IS NOT OPENED: this server keeps " \
                        "serving the database it was launched with, and every other tool here " \
-                       "still acts on that one — notes written after this call go to the old " \
-                       "database, not the new one. Someone has to point an MCP client at the " \
-                       "new file for an assistant to reach it. The new database has zero notes " \
-                       "but is complete: schema applied, and a valid .burl from the moment it " \
-                       "exists. The parent directory must already exist, in this " \
-                       "notebook's own folder or an --attach-root folder, and an " \
-                       "existing file is never overwritten.",
+                       "still acts on that one, so later notes go there too. An assistant " \
+                       "reaches the new file only once someone points an MCP client at it. " \
+                       "The new database has no notes but is a complete, valid .burl. Its " \
+                       "folder must exist, and be in this notebook's " \
+                       "folder or an --attach-root. An existing file is never overwritten.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
