@@ -111,6 +111,103 @@ describe "a computer behind a web server on it (plan 2622, CH8)" do
   end
 end
 
+# A phone's record for `home` at `url`, by the fingerprint `pinned`, with the
+# new key `kept`; the phone's credential there.
+private def cws_paired(dir : String, url : String, home : Burl::Identity::DeviceSigner, phone : Burl::Identity::DeviceSigner,
+                       pinned : String, kept : String?) : CwsClient::Signed
+  made_at = kept ? 1_800_000_000_i64 : nil
+  host = Burl::PhoneEngine::PairedHost.new(pinned, url, kept, kept ? home.root.fingerprint : nil, made_at)
+  paired = Burl::PhoneEngine::Paired.new(home.root.fingerprint, "nixos", home.root.public_key, pinned, url,
+    Time.utc(2026, 12, 22), "a1" * 16, [host])
+  Burl::PhoneEngine.keep_record!(dir, paired)
+  Burl::PhoneEngine.bind!(File.join(dir, "notebook"), paired, dir)
+  Burl::PhoneEngine.credential(File.join(dir, "notebook"), dir, phone, url)
+end
+
+private def cws_records(dir : String) : Array(String)
+  Dir.glob(File.join(dir, "**", "*.json")).sort!.map { |path| File.read(path) }
+end
+
+# A phone keeps a computer's key in its pairing's record and has no pin for
+# an https address, so the record alone stops it there.
+describe "a paired phone at an https address (plan 2622, CH8)" do
+  it "syncs with the computer whose key its record keeps" do
+    cws_behind do |home, url, rig, dir|
+      path = File.join(dir, "phone.burl")
+      Burl::PhoneEngine.pull_first(url, home.gate.code, home.note.stable_id, path)
+      Burl::Serve::KnownHosts.fingerprint_for("localhost").should be_nil
+      credential = cws_paired(dir, url, home.signer, home.phone, home.pair.fingerprint, home.pair.fingerprint)
+      before = cws_records(dir)
+      engine = Burl::PhoneEngine.open(path, "pixel", dir)
+      begin
+        engine.sync(url, credential, home.note.stable_id).answers.should eq(0)
+      ensure
+        engine.close
+      end
+      rig.passed.map(&.first).should contain("GET /roots")
+      cws_records(dir).should eq(before)
+      cws_kept.should eq({nil, nil})
+    end
+  end
+
+  it "stops at a computer whose key is not signed" do
+    ChannelRig.config do |dir|
+      ChannelRig.home(sign: false) do |home|
+        WebServerRig.open(home.url) do |url, rig|
+          credential = cws_paired(dir, url, home.signer, home.phone, home.pair.fingerprint, nil)
+          stop = expect_raises(CwsClient::HomeNotSigned) { CwsClient.authenticate(url, credential) }
+          stop.message.should eq("nixos has not signed its key. Sign its key on nixos, then sync again. Nothing was sent or fetched.")
+          rig.passed.map(&.first).should eq(["GET /nonce", "GET /host"])
+        end
+      end
+    end
+  end
+
+  # The answer is another computer's, proved by that computer's own key. In
+  # the second round it also sends the old key the pairing was made by, which
+  # every asker was once given.
+  it "stops at a computer whose key is not the one its record keeps" do
+    ChannelRig.config do |dir|
+      home, phone = ChannelRig.signer("nixos"), ChannelRig.signer("Galaxy S24")
+      kept, old = Burl::Serve::HostKeyPair.generate, Burl::Serve::HostKey.generate
+      {nil, old}.each do |sent|
+        other = Burl::Serve::HostKeyPair.generate
+        server = HTTP::Server.new do |context|
+          next context.response.print(Random::Secure.hex(16)) if context.request.path == "/nonce"
+          nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]
+          sent.try { |key| context.response.headers[Burl::Serve::Host::PROOF_HEADER] = key.proof(nonce) }
+          context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] = other.sign_reply("GET", "/host", 200, nonce)
+          said = {"v" => JSON::Any.new(1_i64), "name" => JSON::Any.new("nixos"),
+                  "host_public_key" => JSON::Any.new(Base64.strict_encode(other.public_key))}
+          sent.try { |key| said["key"] = JSON::Any.new(key.hex) }
+          context.response.print(said.to_json)
+        end
+        port = server.bind_tcp("127.0.0.1", 0).port
+        spawn { server.listen }
+        Fiber.yield
+        begin
+          WebServerRig.open("http://127.0.0.1:#{port}") do |url, rig|
+            credential = cws_paired(dir, url, home, phone, sent ? old.fingerprint : kept.fingerprint, kept.fingerprint)
+            before = cws_records(dir)
+            stop = sent ? Burl::Serve::KnownHosts::Mismatch : CwsClient::OtherHost
+            raised = begin
+              CwsClient.authenticate(url, credential)
+              nil
+            rescue ex
+              ex
+            end
+            raised.class.should eq(stop)
+            rig.passed.map(&.first).should eq(["GET /nonce", "GET /host"])
+            cws_records(dir).should eq(before)
+          end
+        ensure
+          server.close
+        end
+      end
+    end
+  end
+end
+
 describe "the warning at an https address (plan 2622, CH8)" do
   it "says what the web server can do, by what is kept and what is sent" do
     ChannelRig.config do

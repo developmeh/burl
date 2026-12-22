@@ -132,6 +132,21 @@ describe "a computer that has not updated (plan 2622, CH7)" do
     end
   end
 
+  # A key that is none reads as no key: such a link is never good at whoever
+  # answers.
+  it "is not even asked for a link whose key is no key" do
+    good = "ab" * 32
+    CcsClient::Bearer.from_link("#{CCS_TOKEN}?key=#{good}").key.should eq(good)
+    ByteKeeper.open(pair: Burl::Serve::HostKeyPair.generate) do |url, keeper|
+      {good[0, 63], good + "0", "zz" * 32, good.upcase, "#{good}%0a", "", "v2:abc"}.each do |key|
+        link = CcsClient::Bearer.from_link("#{CCS_TOKEN}?key=#{key}")
+        {key, link.token, link.key}.should eq({key, CCS_TOKEN, nil})
+        expect_raises(CcsClient::OlderHome) { CcsClient.authenticate(url, link) }
+      end
+      keeper.kept.should be_empty
+    end
+  end
+
   it "is asked under the path of the one notebook of several" do
     ByteKeeper.open do |url, keeper|
       expect_raises(CcsClient::OlderHome) { CcsClient.authenticate("#{url}/n/recipes", CCS_CODE) }
@@ -230,6 +245,44 @@ describe "a computer that answers under another key than the one kept (plan 2622
         File.write(named, File.read_lines(named).reject(&.starts_with?("127.0.0.1 ")).join { |line| "#{line}\n" })
         CcsClient.authenticate(home.url, home.gate.code)[1].should eq(Burl::Serve::KnownHosts::Verdict::Pinned)
         Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(home.pair.fingerprint)
+      end
+    end
+  end
+end
+
+describe "a signed request before its computer was identified (plan 2622, CH7)" do
+  # Only the first request, `GET /host`, may meet whoever answers.
+  it "is not sent, by any verb, for a pairing or for a computer known by an old key" do
+    ChannelRig.config do |dir|
+      ccs_copy do |db, stable_id|
+        phone, home = ChannelRig.signer("Galaxy S24"), ChannelRig.signer("nixos")
+        ccs_file(db) do |file|
+          pair = Burl::Serve::HostKeyPair.generate
+          ByteKeeper.open(pair: pair) do |url, keeper|
+            ccs_pairing(dir, url, home, pair)
+            paired = Burl::PhoneEngine.credential(File.join(dir, "notebook"), dir, phone, url)
+            old_name = CcsClient::Signed.new(phone, Burl::Serve::HostKey.generate.fingerprint, "nixos")
+            root, pulled = db.merkle.root_hash.not_nil!, File.join(dir, "pulled.burl")
+            {paired, old_name}.each do |signed|
+              verbs = {
+                "send"      => -> { CcsClient.send(url, signed, file); nil },
+                "send_up"   => -> { CcsClient.send_up(url, signed, db, [root]); nil },
+                "fork"      => -> { CcsClient.fork(url, signed, stable_id, pulled); nil },
+                "fresh?"    => -> { CcsClient.fresh?(url, signed, stable_id, "x"); nil },
+                "sync_ack"  => -> { CcsClient.sync_ack(url, signed, stable_id, "x"); nil },
+                "sync_tree" => -> { CcsClient.sync_tree(url, signed, [root], [] of String); nil },
+                "roots"     => -> { CcsClient.roots(url, signed); nil },
+                "fetch"     => -> { CcsClient.fetch(url, signed, pulled); nil },
+                "blob?"     => -> { CcsClient.blob?(url, signed, "0" * 64); nil },
+              }
+              verbs.each { |name, ask| {name, ccs_raised(&ask).class}.should eq({name, ArgumentError}) }
+            end
+            keeper.kept.should be_empty
+            # The control: the first request does go there.
+            expect_raises(CcsClient::Refused) { CcsClient.identify(url, paired) }
+            keeper.plain.map(&.lines.first).should eq(["GET /nonce HTTP/1.1", "GET /host HTTP/1.1"])
+          end
+        end
       end
     end
   end

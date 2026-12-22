@@ -44,8 +44,9 @@ module ChannelRig
     end
   end
 
-  # A computer that serves one notebook, linked with `phone`, its key signed.
-  def self.home(mount : String = "", host_key : Burl::Serve::HostKey = Burl::Serve::HostKey.generate, & : Home ->)
+  # A computer that serves one notebook, linked with `phone`, its key signed
+  # unless `sign` is false.
+  def self.home(mount : String = "", sign : Bool = true, host_key : Burl::Serve::HostKey = Burl::Serve::HostKey.generate, & : Home ->)
     with_test_db do |db|
       note = Burl::Notes.new(db.db).create(nil, "Active", body: "What the phone holds.")
       db.save
@@ -59,7 +60,7 @@ module ChannelRig
         host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
           home_root: -> { me.root.as(Burl::Identity::Root?) }, stopped: ->(_fp : String) { false }, pairing: true,
           host_key: host_key, mount: mount)
-        spec_sign_key!(host, me)
+        spec_sign_key!(host, me) if sign
         host.bind("127.0.0.1", 0)
         spawn { host.listen }
         Fiber.yield

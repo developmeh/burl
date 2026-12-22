@@ -80,7 +80,7 @@ describe "the client caps every answer it buffers (L3 follow-up)" do
     credential = Burl::Serve::Client::Signed.new(UncappedSigner.new, "SHA256:home")
     {200, 403}.each do |status|
       with_oversize_host({"/nonce" => status}) do |url|
-        corrupt { Burl::Serve::Client.roots(url, credential) }
+        corrupt { Burl::Serve::Client.identify(url, credential) }
       end
     end
   end

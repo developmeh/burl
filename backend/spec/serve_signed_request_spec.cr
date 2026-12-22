@@ -736,10 +736,10 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
     end
   end
 
-  it "is refused with the host's sentence when it signs for another host key, or as a stranger" do
+  it "stops at another host key than the one it names, and is refused with the host's sentence as a stranger" do
     with_signed_home do |s|
-      wrong_host = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), "SHA256:another-home")
-      expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, wrong_host) }
+      wrong_host = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), Burl::Serve::HostKeyPair.generate.fingerprint)
+      expect_raises(Burl::Serve::Client::ReplyNotProved) { Burl::Serve::Client.roots(s.host.base_url, wrong_host) }
       stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.pair.fingerprint)
       expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
     end

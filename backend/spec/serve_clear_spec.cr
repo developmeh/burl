@@ -62,6 +62,33 @@ describe "a burl that asks with no channel (plan 2622, CH8)" do
     end
   end
 
+  # A route is a browser's only when it is listed, so a new one is turned
+  # away until somebody lists it.
+  it "is told so, with no credential, at every route that is not listed as a browser's" do
+    ChannelRig.home do |home|
+      open = CLR::BROWSER_ROUTES.map(&.[1]) + ["/host"]
+      closed = CLR::ROUTES.reject { |route| open.includes?(route) }.map(&.sub(":hash", "0" * 64).sub(":id", "1"))
+      closed.should_not be_empty
+      closed.each do |route|
+        {"GET", "POST"}.each do |method|
+          {method, route, clr_ask(home, method, route, body: method == "POST" ? "{}" : nil).status_code}.should eq({method, route, 426})
+        end
+      end
+    end
+  end
+
+  # Everything the notebook's page asks for or links to is listed.
+  it "is not what the notebook's page asks for" do
+    ChannelRig.home do |home|
+      signed_in = clr_ask(home, "POST", "/session", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, "code=#{home.gate.code}")
+      page = clr_ask(home, "GET", "/", HTTP::Headers{"Cookie" => signed_in.headers["Set-Cookie"].split(';').first}).body
+      asked = page.scan(/<a href="([^"]+)"/).map { |found| {"GET", found[1]} } + page.scan(/action="([^"]+)"/).map { |found| {"POST", found[1]} }
+      asked.should contain({"GET", "/burl"})
+      asked.should contain({"POST", "/receive"})
+      asked.each { |ask| {ask, CLR::BROWSER_ROUTES.includes?(ask)}.should eq({ask, true}) }
+    end
+  end
+
   it "has its code used up, so whoever read it on the way cannot use it" do
     ChannelRig.home do |home|
       code = home.code
