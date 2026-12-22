@@ -399,3 +399,32 @@ describe "a Find that finds nothing now" do
     finds_nothing(host, steps).map(&.[0]).should eq [5]
   end
 end
+
+describe "a quote that remembers what it found" do
+  # Predicted: the ids after the words are no part of what is looked for:
+  # no mark, and the host is asked for the words alone, in a query and in
+  # words, and the tokens still span the whole quote (slice 3, note 2892).
+  it "is read without its ids" do
+    thing, heading = "a" * 32, "b" * 32
+    query = "\"h2[Costs] > table::#{thing}::#{heading}\""
+    named = "heading named \"Costs::#{heading}\""
+    [{query, "h2[Costs] > table"}, {named, "Costs"}].each do |place, words|
+      find_marks("  Find #{place} in [[Plan]] as got").should be_empty
+      host = FindHost.new
+      find_run(host, "  Find #{place} in [[Plan]] as got")
+      ask = host.asked[0][1]
+      (ask.query || ask.words).not_nil!.text.should eq words
+      reads = BurlRecipe::Calls.step_reads("Recipe: R\n  Find #{place} in [[Plan]] as got", find_vocabulary(host))
+      token = reads[0].slots.map(&.[1]).find!(&.kind.quoted?)
+      {token.text, token.ids.try(&.last)}.should eq({words, heading})
+      (token.stop - token.start).should eq place.size - (place.index('"') || 0)
+    end
+  end
+
+  # Predicted: two colons in a name are the name's own.
+  it "keeps a name's own colons" do
+    host = FindHost.new
+    find_run(host, %(  Find heading named "Why:: now" in [[Plan]] as got))
+    host.asked[0][1].words.not_nil!.text.should eq "Why:: now"
+  end
+end
