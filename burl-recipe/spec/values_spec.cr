@@ -155,6 +155,13 @@ describe "A word that is a column of the step's row and a bound name" do
     host.given.should be_empty
     title_given(row + %(  Tasks of [[Inbox]] as people\n  Tell "{Who}" from call)).should eq "{Who}"
   end
+
+  # Predicted: a bound name the row has no column for means that name, so
+  # the step runs with its value.
+  it "leaves a name that is no column of the row to its value" do
+    row = "  Rows of [[Plan]] as all\n  Decompose all as call and rest\n"
+    title_given(row + %(  Count all as total\n  Tell "One of {total}" from call)).should eq "One of 1"
+  end
 end
 
 describe "A text block under a step" do
