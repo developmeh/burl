@@ -282,7 +282,7 @@ module Burl
         state = recipe_state!
         return say_status!("A run is paused: continue or stop it first.") if recipe_paused?(state)
         id = @body_note_id.not_nil!
-        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, @body_editor.text), recipe_run_day)
+        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, @body_editor.text), recipe_run_day, pressed: true)
         recipe_conditions!(run)
         state.run = nil
         state.undone = false
@@ -567,7 +567,7 @@ module Burl
           return nil
         end
         id = recipe_subject_id.not_nil!
-        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, recipe_subject_text), recipe_run_day)
+        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, recipe_subject_text), recipe_run_day, pressed: true)
         recipe_conditions!(run)
         state.run = run
         state.planned = recipe_plan_hash(recipe_subject_text)

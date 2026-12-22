@@ -59,7 +59,7 @@ module Burl
         if clash = samples.find { |s| under_test.any? { |n| n.title.compare(s.title, case_insensitive: true) == 0 } }
           return failed("Sample [[#{clash.title}]] has the same title as this recipe or a verb it uses. Rename the sample.")
         end
-        host = Run::VerbsHost.new(@notes, @vocabulary, @examples_dir)
+        host = Run::VerbsHost.new(@notes, @vocabulary, @examples_dir, pressed: true)
         scratch = host.scratch("#{@note.stable_id}-#{index + 1}", samples + under_test).as(Run::VerbsHost)
         begin
           before = scratch.notes.all.to_h { |n| {n.id, n} }

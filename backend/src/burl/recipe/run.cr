@@ -54,10 +54,10 @@ module Burl
         count == 1 ? "1 problem" : "#{count} problems"
       end
 
-      # `scheduled` says that the recipe's schedule started this run, and no
-      # person did.
-      def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time, scheduled : Bool = false)
-        super(VerbsHost.new(notes, vocabulary, scheduled: scheduled), steps, today)
+      # `pressed` says that a person started this run and reads what it does.
+      # A run that does not say so is held to what a scheduled one may do.
+      def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time, pressed : Bool = false)
+        super(VerbsHost.new(notes, vocabulary, pressed: pressed), steps, today)
         # Every preview and run of a recipe comes through here.
         self.room = MemoryRoom.asked
       end
@@ -94,7 +94,7 @@ module Burl
         count = vocabulary.verb_problems(verb_id)
         return problems(count) if count > 0
         picked = verb.clauses[clause]? || return "This verb has no clause #{clause + 1}."
-        new(notes, verb_steps(vocabulary, verb_id, picked.line), vocabulary, today).preview_given(picked.slots, values)
+        new(notes, verb_steps(vocabulary, verb_id, picked.line), vocabulary, today, pressed: true).preview_given(picked.slots, values)
       end
 
       # The host a run asks: this notebook's built-in verbs, its notes and
@@ -114,7 +114,7 @@ module Burl
         # `examples_dir` is where `#scratch` puts each example's notebook.
         def initialize(@notes : Notes, @vocabulary : Vocabulary,
                        @examples_dir : String = VerbsHost.examples_dir,
-                       @database : Database? = nil, @path : String? = nil, @scheduled : Bool = false)
+                       @database : Database? = nil, @path : String? = nil, @pressed : Bool = false)
         end
 
         def verb?(verb : String) : Bool
@@ -304,7 +304,7 @@ module Burl
             notes = Notes.new(database.db)
             samples.each { |sample| notes.create(nil, sample.title, sample.body, format: sample.format) }
             database.save
-            VerbsHost.new(notes, Vocabulary.of(notes), @examples_dir, database, path)
+            VerbsHost.new(notes, Vocabulary.of(notes), @examples_dir, database, path, @pressed)
           rescue exception
             database.close
             raise exception
@@ -316,11 +316,11 @@ module Burl
           @database.try(&.close)
         end
 
-        # The step's arguments, and `_run_scheduled` in a scheduled run: a
-        # hidden one, as the run's own `_run_today` is.
+        # The step's arguments, and `_run_pressed` when a person started
+        # it: a hidden one, as the run's own `_run_today` is.
         private def given(args : JSON::Any) : Verbs::Args
-          return Verbs::Args.new(args) unless @scheduled
-          Verbs::Args.new(JSON::Any.new(args.as_h.merge({"_run_scheduled" => JSON::Any.new(true)})))
+          return Verbs::Args.new(args) unless @pressed
+          Verbs::Args.new(JSON::Any.new(args.as_h.merge({"_run_pressed" => JSON::Any.new(true)})))
         end
 
         private def forward(verb : String) : Verbs::VerbForward

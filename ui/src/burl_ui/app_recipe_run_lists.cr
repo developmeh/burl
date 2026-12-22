@@ -165,7 +165,7 @@ module Burl
         reader = Burl::Database.open_reader(path)
         begin
           notes = Burl::Notes.new(reader.db)
-          run = Burl::Recipe::Run.new(notes, plan, Burl::Recipe::Vocabulary.of(notes, {id, text}), day)
+          run = Burl::Recipe::Run.new(notes, plan, Burl::Recipe::Vocabulary.of(notes, {id, text}), day, pressed: true)
           run.progress = ->(line : Int32, count : Int32, label : String, word : String, said : Array(BurlRecipe::Run::Said)) do
             counting.report(RecipeCounting::Report.new(line, count, label, word, said))
             nil

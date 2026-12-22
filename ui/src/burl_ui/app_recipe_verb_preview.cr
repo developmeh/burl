@@ -180,7 +180,7 @@ module Burl
         # The runner's own date words (`today`, `yesterday`, `tomorrow`, and
         # `{today}` inside text): REVIEW 1651 item 3, "the same rules the
         # recipe runner will use".
-        words = Burl::Recipe::Run.new(@notes, [] of Burl::Recipe::Run::Step, vocabulary, recipe_run_day)
+        words = Burl::Recipe::Run.new(@notes, [] of Burl::Recipe::Run::Step, vocabulary, recipe_run_day, pressed: true)
         recipe_verb_slots.each do |slot|
           text = recipe_verb_value_text(state, slot.name).strip
           next if text.empty?

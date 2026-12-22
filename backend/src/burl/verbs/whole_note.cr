@@ -14,10 +14,10 @@ module Burl
         !args.raw["_run_today"]?.nil?
       end
 
-      # Whether the recipe runs on its schedule, with nobody there to read a
-      # preview.
-      def self.scheduled?(args : Args) : Bool
-        args.raw["_run_scheduled"]?.try(&.as_bool?) || false
+      # Whether a recipe runs with nobody there to read a preview, as on its
+      # schedule: any run but one a person pressed.
+      def self.unwatched?(args : Args) : Bool
+        recipe?(args) && !args.raw["_run_pressed"]?.try(&.as_bool?)
       end
 
       # Raises `Refused` for a note that has guidance, or has some under it:
@@ -32,7 +32,7 @@ module Burl
       end
 
       # The change a preview names for `note` and each note under it that has
-      # an open question, which goes with it. On a schedule it raises
+      # an open question, which goes with it. With nobody watching it raises
       # `Refused` for the first: the question would leave the list unseen.
       def self.open_questions(notes : Notes, note : Note, args : Args, does : String) : Array(Change)
         return [] of Change unless recipe?(args)
@@ -41,7 +41,7 @@ module Burl
           open = BurlMd.questions(each.body).count(&.state.unanswered?)
           next if open == 0
           count = open == 1 ? "1 open question" : "#{open} open questions"
-          if scheduled?(args)
+          if unwatched?(args)
             raise Refused.new("#{each.title} has #{count}, and a scheduled recipe #{does}s no note that has one")
           end
           Change.new(each.id, "question", nil, count)
