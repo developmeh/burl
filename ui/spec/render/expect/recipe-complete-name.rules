@@ -29,10 +29,15 @@
 # "Ren" in order in its form (Row, notE, Note; rank 2) and sorts before
 # rows.add_one_in, so the family row shows that form.
 # Twelve since the same epic added Replace: "Ren" is in Replace text of a
-# note in order (rank 2), which sorts after task.move by name, so it is row
-# 8 and burl's own rows move down one.
+# note in order (rank 2), which sorts after Add a row by name, so it is row
+# 7. Move attachment, whose doc alone holds it (rank 3), and burl's own rows
+# move down one.
 # Thirteen since the same epic added Rows from, which has "Ren" in order in
 # its pattern (Rows, notes, taking; rank 2). Reading steps come last.
+# Still thirteen since the same epic added Add rows from a list of notes,
+# which has "Ren" in order (Rows, notE, Notes; rank 2). Every Add rows is one
+# row, which now shows that form: it is burl's own and sorts first of those,
+# so it is row 9 (read in the render at c1b60c55).
 mode EditBody
 body_text Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren
 recipe_complete_open true
@@ -45,8 +50,9 @@ recipe_complete_row 3 Make note {title: text} under {parent: note} from template
 recipe_complete_row 4 Make todo.txt note {title: text} under {parent: note}  built-in  note.make_todotxt
 recipe_complete_row 5 Archive {id: note}  built-in  note.archive
 recipe_complete_row 6 Add a row to {n: note} from {x: note}  built-in  rows.add_note
-recipe_complete_row 8 Replace text of {n: note} with {t: text}  built-in  text.replace_note
-recipe_complete_row 9 Add rows to table named {tb: text} in {n: note} from {t: tasks}  built-in
+recipe_complete_row 7 Replace text of {n: note} with {t: text}  built-in  text.replace_note
+recipe_complete_row 8 Move attachment {file: attachment} of {note: note} to {to: note}  built-in  attachment.move
+recipe_complete_row 9 Add rows to {n: note} from {t: notes}  built-in
 recipe_complete_row 10 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
 recipe_complete_row 11 Move tasks from {from: note} to {to: note}  built-in
 recipe_complete_row 12 Rows from {x: notes} taking {k: text}  built-in

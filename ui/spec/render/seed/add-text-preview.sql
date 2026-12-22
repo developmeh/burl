@@ -1,6 +1,9 @@
--- Epic RECIPES 2: the recipe Start the week reads the tasks of the notes under Projects, makes Week 52 and adds two lines to it. Projects holds a markdown note, a plain one and a todo.txt one. All new notes.
+-- Epic RECIPES 2: the recipe Start the week reads the tasks of the notes under Projects, makes Week 52 and adds two lines to it. Projects holds a markdown note, a plain one and a todo.txt one. All new notes. Tasks are read from a note's lines, so each note Projects holds has its block too.
 INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90080, NULL, 'A0', 'Start the week', '0000000000000000000000000000c880', 'recipe', 'Recipe: Start the week' || char(10) || '  Notes of [[Projects]] as pages' || char(10) || '  Tasks of pages with status "open" as open' || char(10) || '  Make markdown note "Week 52" under [[Projects]] as week' || char(10) || '  Add text to week:' || char(10) || '    """' || char(10) || '    ## Monday' || char(10) || '    - [ ] Plan the week' || char(10) || '    """')
 INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90081, NULL, 'A1', 'Projects', '0000000000000000000000000000c881', 'markdown', '')
 INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90082, 90081, 'A0', 'Garden', '0000000000000000000000000000c882', 'markdown', '- [ ] Buy soil')
 INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90083, 90081, 'A1', 'Sketch', '0000000000000000000000000000c883', 'plain', 'A bed by the wall')
 INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90084, 90081, 'A2', 'Study move', '0000000000000000000000000000c884', 'todotxt', 'Call the mover')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES (90082, 'b01', '- [ ] Buy soil', '0000000000000000000000000000c8a1')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES (90083, 'b01', 'A bed by the wall', '0000000000000000000000000000c8a2')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES (90084, 'b01', 'Call the mover', '0000000000000000000000000000c8a3')
