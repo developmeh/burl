@@ -155,9 +155,11 @@ describe "the window while another process holds the write lock (ADR-0074, plan 
         wq_hold_lock(path) do
           wq_frame(app) { app.spec_step("rename,type:Groceries,rename-commit") }
           app.queue_waiting?.should be_true
-          started = Time.instant
+          # The mechanism, not a wall clock, which a loaded machine fails: the
+          # landing began under the frame's 0 ms timeout, not the 5 s one.
+          Burl::WriteTransaction.forget_last_scoped_begin!
           app.wq_probe!
-          (Time.instant - started).should be < 1.second
+          Burl::WriteTransaction.last_scoped_begin.should eq({Fiber.current, 0})
           app.queue_waiting?.should be_true
         end
         app.wq_drain_all!
