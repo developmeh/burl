@@ -76,11 +76,38 @@ describe "Burl::WriteQueue's actions (plan 2623 slice 5a)" do
       first = wqa_action(queue, "export-markdown")
       wqa_queued(path) { notes.rename(note.id, "Groceries") }
       second = wqa_action(queue, "export-html")
-      landed = queue.land!(notes, skip_actions: true)
+      landed = queue.land!(notes, skip_through: second)
       landed.emptied.should be_true
       landed.action.should be_nil
       landed.skipped_actions.map(&.seq).should eq([first, second])
       wqa_title(notes, note.id).should eq("Groceries")
+    end
+  end
+
+  # Predicted: one clicked since the open stops the landing as any does,
+  # and the one before it is still named.
+  it "skips only the actions up to the one the close left last" do
+    wqa_file do |path, _db, notes, note, queue|
+      left = wqa_action(queue, "export-markdown")
+      wqa_queued(path) { notes.rename(note.id, "Groceries") }
+      clicked = wqa_action(queue, "export-html")
+      landed = queue.land!(notes, skip_through: left)
+      landed.skipped_actions.map(&.seq).should eq([left])
+      landed.action.not_nil!.seq.should eq(clicked)
+      wqa_title(notes, note.id).should eq("Groceries")
+    end
+  end
+
+  # Predicted: the refused try leaves it to the next, which names it once.
+  it "names a skipped action once when the lock refused the first try" do
+    wqa_file do |path, _db, notes, _note, queue|
+      left = wqa_action(queue, "export-markdown")
+      holding_the_write_lock(path) do
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          expect_raises(Burl::WriteRefused) { queue.land!(notes, skip_through: left) }
+        end
+      end
+      queue.land!(notes, skip_through: left).skipped_actions.map(&.seq).should eq([left])
     end
   end
 

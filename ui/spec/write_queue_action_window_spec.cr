@@ -178,6 +178,24 @@ private def wqx_reopened(path : String, &)
   end
 end
 
+# The next open, after a close left a rename and `verbs`, before its first
+# landing. Yields the window, the launcher and the path.
+private def wqx_left(verbs : Array(String), &)
+  previous = ENV["BURL_UI_SETTINGS"]?
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    path = File.join(dir, "book.burl")
+    created = Burl::Database.create(path)
+    second = Burl::Notes.new(created.db).create(nil, "Second", "a line").id
+    created.save
+    created.close
+    wqx_leave_queue!(path, second, verbs)
+    wqx_reopened(path) { |app, launch, _notes| yield app, launch, path }
+  ensure
+    previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+  end
+end
+
 describe "the next open after a close left exports waiting (plan 2623 slice 5a, REVIEW 2685)" do
   it "adds the edits, runs none of the exports, and names them in the order they were clicked" do
     with_test_dir do |dir|
@@ -235,6 +253,32 @@ describe "the next open after a close left exports waiting (plan 2623 slice 5a, 
       ensure
         previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
       end
+    end
+  end
+
+  # Predicted: refused at the first try, with the lock taken just after the
+  # open, it is still not run once the lock frees.
+  it "runs none of them when the lock refuses the first landing" do
+    wqx_left(["export-markdown"]) do |app, launch, path|
+      wqx_hold_lock(path) { wqx_frame(app) { app.wqx_probe! } }
+      launch.pending.should be_empty
+      2.times { app.wqx_probe! }
+      launch.pending.should be_empty
+      app.footer_save_state.should eq("not run after closing: Export Markdown")
+    end
+  end
+
+  # Predicted: the one from last time is named, and the one clicked now runs.
+  it "runs an export clicked since the open, before the changes from last time landed" do
+    wqx_left(["export-html"]) do |app, launch, _path|
+      wqx_export_markdown(app)
+      launch.pending.should be_empty
+      app.wqx_probe!
+      launch.pending.size.should eq(1)
+      launch.run_next
+      app.jobs.apply_finished
+      Dir.exists?(File.join(File.dirname(app.db.path), "book-markdown")).should be_true
+      Dir.exists?(File.join(File.dirname(app.db.path), "book-export-html")).should be_false
     end
   end
 end
