@@ -457,6 +457,39 @@
             ulimit -s
             ${lib.concatMapStringsSep "\n" (try: "timeout 200 burl-perf-listdepth ${try} 2>&1 | tee -a $out/log || true") tries}
           '';
+
+        # What Find costs over many notes (epic RECIPES 2, note 2883).
+        # perf/findpass.cr says how. Built from backend/, as burl-perf-synth.
+        findpassTool = pkgs.stdenv.mkDerivation {
+          pname = "burl-perf-findpass";
+          version = burlVersion;
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
+              ./findpass.cr
+            ];
+          };
+          nativeBuildInputs = [ pkgs.crystal ];
+          buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+          buildPhase = ''
+            cd backend
+            ${vendorShards}
+            export BURL_VERSION=${burlVersion}
+            crystal build ../perf/findpass.cr -o burl-perf-findpass --release
+          '';
+          installPhase = ''
+            mkdir -p $out/bin
+            cp burl-perf-findpass $out/bin/
+          '';
+        };
+        findpassMeasure = findpassMeasureWith { };
+        findpassMeasureWith = { stamp ? "1", pages ? "1000", notes ? "5000", passes ? "20" }: pkgs.runCommand "findpass-measure-${stamp}"
+          { nativeBuildInputs = [ findpassTool ]; } ''
+          export HOME=$TMPDIR/home
+          mkdir -p $HOME $out
+          burl-perf-findpass ${pages} ${notes} ${passes} | tee $out/log
+        '';
       };
     };
 }
