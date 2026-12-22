@@ -76,3 +76,11 @@ describe "BurlRecipe::Attach, a code fence" do
       .should eq ["Close this code fence with a line holding only ```"]
   end
 end
+
+describe BurlRecipe::Run::Spot do
+  it "reaches a verb and comes back as it was" do
+    spot = BurlRecipe::Run::Spot.new(3_i64, BurlRecipe::Kind::Heading, "a1", ["a1", "a2", "a3"], ["a2", "a3"])
+    BurlRecipe::Run::Spot.from_json_any(spot.to_json_any).should eq spot
+    BurlRecipe::Run::Spot.from_json_any(JSON.parse(%({"note": 3}))).should be_nil
+  end
+end

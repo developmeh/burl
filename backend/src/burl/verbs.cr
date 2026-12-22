@@ -98,7 +98,12 @@ module Burl
       # verb text (`BurlRecipe::Stdlib`), whose clause for a list calls the
       # verb's step for one item (plan 430, RL8 unit 4b1). Its MCP tool and
       # the search still read `pattern`.
-      recipe : Bool = true
+      recipe : Bool = true,
+      # The slots a recipe step writes with more than one value: a place in
+      # a note, several values joined by `and`, or a text as typed (epic
+      # RECIPES 2; `BurlRecipe::Shape`), by the slot's name. Such a verb is
+      # not an MCP tool, whose arguments are one value each.
+      shapes : Hash(String, BurlRecipe::Shape) = {} of String => BurlRecipe::Shape
 
     # A refusal a verb raises, one change a preview predicts, and what
     # running a verb would change: burl-recipe's since RL3c1 (plan 430),
@@ -141,6 +146,24 @@ module Burl
                             "(#{found.map(&.kind.to_s.downcase).join(", ")}); rename one in burl first")
         end
         found.first
+      end
+
+      # The one thing in a note a place names, found by the run (`Shape::Place`).
+      def place(key : String) : BurlRecipe::Run::Spot
+        value = @raw[key]? || raise Refused.new("Missing required argument: #{key}")
+        BurlRecipe::Run::Spot.from_json_any(value) || raise Refused.new("#{key} must be a place in a note")
+      end
+
+      # The values of a slot that takes several (`Shape::Each`), in order.
+      def texts(key : String) : Array(String)
+        list = @raw[key]?.try(&.as_a?) || raise Refused.new("Missing required argument: #{key}")
+        list.map { |value| value.as_s? || raise Refused.new("#{key} must be strings") }
+      end
+
+      # The code fence that gave text `key`, its two fence lines included, or
+      # nil when a quote or a text block did. `#text` is what is inside it.
+      def fence(key : String) : String?
+        @raw["#{key}.fence"]?.try(&.as_s?)
       end
 
       def text(key : String) : String

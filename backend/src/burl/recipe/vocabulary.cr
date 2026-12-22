@@ -36,7 +36,7 @@ module Burl
       # carries.
       def self.signatures(built_ins : Array(Verbs::Spec)) : Array(BurlRecipe::Signature)
         built_ins.select(&.recipe).map do |spec|
-          BurlRecipe::Signature.new(spec.pattern, spec.name, spec.result, BurlRecipe::Origin::BuiltIn)
+          BurlRecipe::Signature.new(spec.pattern, spec.name, spec.result, BurlRecipe::Origin::BuiltIn, shapes: spec.shapes)
         end
       end
 

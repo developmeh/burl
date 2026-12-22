@@ -8,6 +8,17 @@ module BurlRecipe
       def to_json_any : JSON::Any
         JSON.parse({"note" => note, "kind" => kind.to_s.downcase, "line" => line, "lines" => lines, "inside" => inside}.to_json)
       end
+
+      # The place a verb was given, back from `#to_json_any`. Nil when the
+      # value is not one.
+      def self.from_json_any(value : JSON::Any) : Spot?
+        fields = value.as_h? || return nil
+        note = fields["note"]?.try(&.as_i64?) || return nil
+        kind = fields["kind"]?.try(&.as_s?).try { |word| Kind.parse?(word) } || return nil
+        line = fields["line"]?.try(&.as_s?) || return nil
+        lines, inside = {"lines", "inside"}.map { |key| fields[key]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String }
+        new(note, kind, line, lines, inside)
+      end
     end
 
     # What a step asks a note for: a type and how it is told apart, or a
