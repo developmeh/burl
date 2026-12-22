@@ -111,6 +111,14 @@ describe "Burl::WriteQueue's actions (plan 2623 slice 5a)" do
     end
   end
 
+  it "does not count an action among the edits waiting" do
+    wqa_file do |path, _db, notes, note, queue|
+      wqa_queued(path) { notes.rename(note.id, "Groceries") }
+      wqa_action(queue, "export-markdown")
+      {queue.changes_waiting, queue.edits_waiting}.should eq({2, 1})
+    end
+  end
+
   it "counts an action as one change waiting" do
     wqa_file do |path, _db, notes, note, queue|
       wqa_queued(path) { notes.rename(note.id, "Groceries") }

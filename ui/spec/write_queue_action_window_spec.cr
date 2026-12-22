@@ -281,4 +281,12 @@ describe "the next open after a close left exports waiting (plan 2623 slice 5a, 
       Dir.exists?(File.join(File.dirname(app.db.path), "book-export-html")).should be_false
     end
   end
+
+  # Predicted: the rename was added and the exports were not.
+  it "counts only the changes that were added" do
+    wqx_left(["export-markdown", "export-html"]) do |app, _launch, path|
+      app.wqx_probe!
+      app.footer_file_details.should eq("#{File.basename(path)} - 1 change from last time added")
+    end
+  end
 end

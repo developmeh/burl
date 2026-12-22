@@ -6,3 +6,4 @@
 mode Tree
 row 1 title Groceries
 footer_save not run after closing: Export Markdown, Publish HTML, Export SQL
+footer_file scenario.burl - 1 change from last time added
