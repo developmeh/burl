@@ -24,8 +24,8 @@ class Burl::UI::App
     spec_step("type:s")
   end
 
-  def rrsa_run! : Nil
-    Burl::WriteTransaction.with_busy_timeout(0) { recipe_bar_act!("recipe-run") }
+  def rrsa_run!(action : String = "recipe-run") : Nil
+    Burl::WriteTransaction.with_busy_timeout(0) { recipe_bar_act!(action) }
   end
 
   def rrsa_panel : RecipePanel?
@@ -33,7 +33,7 @@ class Burl::UI::App
   end
 end
 
-private def rrsa_window(gated : Bool = true, &)
+private def rrsa_window(second : Bool = false, gated : Bool = true, &)
   Burl::Recipe::Acceptance.gates_runs = gated
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
   with_test_dir do |dir|
@@ -43,13 +43,14 @@ private def rrsa_window(gated : Bool = true, &)
     db = Burl::Database.create(path)
     notes = Burl::Notes.new(db.db)
     notes.create(nil, "Lists")
-    recipe = notes.create(nil, "Weekly", %(Recipe: Weekly\n  Make markdown note "First" under [[Lists]]), format: "recipe")
+    more = second ? %(\n  Make markdown note "Other" under [[Lists]]) : ""
+    recipe = notes.create(nil, "Weekly", %(Recipe: Weekly\n  Make markdown note "First" under [[Lists]]) + more, format: "recipe")
     Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
     db.save
     app = Burl::UI::App.new(notes, db)
     begin
       app.rrsa_open!(recipe.id)
-      made = -> { db.db.query_all("SELECT title FROM notes WHERE title IN ('First', 'Firsts')", as: String) }
+      made = -> { db.db.query_all("SELECT title FROM notes WHERE title IN ('First', 'Firsts', 'Other')", as: String) }
       yield app, path, made
     ensure
       app.close_database!
@@ -88,6 +89,29 @@ describe "a run of a recipe typed into since it was accepted (plan 2623, 5b)" do
       app.rrsa_run!
       made.call.should be_empty
       app.rrsa_panel.should eq(Burl::UI::App::RecipePanel::Accept)
+    end
+  end
+
+  {"step through" => "recipe-step", "step into" => "recipe-step-into"}.each do |name, action|
+    it "does the same by #{name}" do
+      rrsa_window do |app, _path, made|
+        app.rrsa_type!
+        app.rrsa_run!(action)
+        made.call.should be_empty
+        app.rrsa_panel.should eq(Burl::UI::App::RecipePanel::Accept)
+      end
+    end
+  end
+
+  # Predicted: a paused run goes on from the text it was planned from, so
+  # typing into it stops it there, as it did.
+  it "does not go on with a paused run once typed into" do
+    rrsa_window(second: true) do |app, _path, made|
+      app.rrsa_run!("recipe-step")
+      made.call.should eq(["First"])
+      app.rrsa_type!
+      app.rrsa_run!("recipe-run")
+      made.call.should eq(["First"])
     end
   end
 
