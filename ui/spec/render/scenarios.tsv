@@ -10051,9 +10051,13 @@ wlog-kept-move-not-moved	down,delete,delete-confirm	10	1280x800
 #                                the export, and the save zone says so
 #   queue-actions-not-run-three  frame q5-2: the rename, two exports and an
 #                                Import from a copy, none of them run
+#   queue-recipe-run-after-edits a run of a recipe clicked behind a rename while
+#                                the lock is held until frame 8: the rename
+#                                lands, then the recipe runs once; at frame 40
 queue-export-after-edits	down,rename,type:Groceries,rename-commit,export-markdown,browse-confirm	40	1280x800
 queue-actions-not-run-one	down	4	1280x800
 queue-actions-not-run-three	down	4	1280x800
+queue-recipe-run-after-edits	down,down,down,rename,type:Groceries,rename-commit,up,up,up,recipe-run	40	1280x800
 # Note 2910, slice BADDATE (frame date-2-mark): a date that is not a date in
 # a todo.txt note has the misspelled word's wave under it, and one sentence
 # when the pointer rests on it.

@@ -1,0 +1,14 @@
+# Plan 2623 slice 5b (ADR-0074 section 4): another program holds the lock
+# until frame 8 (`external/queue-recipe-run-after-edits.hold`), Second root
+# note is renamed, then the recipe above it is run. The run waits in the
+# queue behind the rename: when the lock frees the rename lands, then the
+# recipe runs once, and its panel is the one a click with a free lock leaves.
+# Photographed at frame 40.
+mode Tree
+selected 0
+row 0 title Date the inbox
+row 1 title Inbox 2026-08-23
+row 3 title Groceries
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_step 0 ok  line 2  Rename  written
