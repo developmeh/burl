@@ -291,6 +291,57 @@ describe "scheduler_kept_running?" do
   end
 end
 
+# A phone names the copy its next pull replaces (`retire=`). Home forgets it
+# only once the new fork is made: forgotten before a fork that was then
+# refused, a copy the phone still held had no base here any more (plan 1507,
+# BUG FORKREASON).
+describe "retire= on a fork that is refused" do
+  {Burl::Serve::Host::FORK_ROUTE, Burl::Serve::Host::SYNC_ROUTE}.each do |route|
+    it "keeps the old copy's record until a new fork is made, on #{route}" do
+      with_home_file do |path, sid|
+        reading(path) do |home|
+          id = Burl::Notes.new(home.db).resolve_stable_id(sid).not_nil!
+          with_scratch_path do |old|
+            held = Burl::Fork.write!(home, id, old, reason: Burl::Fork::SERVED_REASON, holder: Burl::Fork::CODE_HOLDER)
+            with_scratch_path(".sh") do |exe|
+              with_scratch_path(".spool") do |spool|
+                Dir.mkdir_p(spool)
+                File.write(exe, "#!/bin/sh\necho 'burl-backend: not today' >&2\nexit 2\n")
+                File.chmod(exe, 0o755)
+                gate = Burl::Serve::Gate.new
+                host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil, forks_enabled: true, fork_exe: exe)
+                host.bind("127.0.0.1", 0)
+                spawn { host.listen }
+                Fiber.yield
+                begin
+                  ask = -> do
+                    HTTP::Client.post("#{host.base_url}#{route}?note=#{sid}&retire=#{held.copy_id}&root=#{held.root}",
+                      headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+                  end
+                  refused = ask.call
+                  refused.status_code.should eq(409)
+                  refused.body.should contain("not today")
+                  home.merkle.root_hash_named("fork:#{held.copy_id}").should eq(held.root)
+                  Burl::Copies.published?(home.db, held.copy_id).should be_true
+
+                  # The same request once the fork can be made: this one retires.
+                  File.delete(exe)
+                  made = ask.call
+                  made.status_code.should eq(200)
+                  made.headers[Burl::Serve::Host::RETIRED_HEADER].should eq("#{held.copy_id} forgotten")
+                  Burl::Copies.published?(home.db, held.copy_id).should be_false
+                ensure
+                  host.close
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 describe "POST /fork with a child process" do
   it "keeps the scheduler running while the child builds, and records the fork" do
     with_fake_child_host(1.2) do |home, host, gate, sid, built|
