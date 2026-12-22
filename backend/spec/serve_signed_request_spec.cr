@@ -526,6 +526,8 @@ describe "POST /sync/tree from a paired machine" do
       session = HTTP::Headers{"Cookie" => sreq_session(s)}
       over.rewind
       HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: session, body: over).status_code.should eq(413)
+      # The next code, since the sign-in used this one up.
+      coded[Burl::Serve::Host::CODE_HEADER] = s.gate.code(Time.utc + Burl::Totp::STEP_SECONDS.seconds)
       under = IO::Memory.new(sreq_tree_body(s))
       HTTP::Client.post("#{s.host.base_url}/sync/tree", headers: coded, body: under).status_code.should eq(200)
     end

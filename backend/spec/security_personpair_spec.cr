@@ -39,8 +39,8 @@ private class SecPPPinnedGate < Burl::Serve::Gate
     super()
   end
 
-  def admit(code : String?, at : Time = Time.utc) : Burl::Serve::Gate::Verdict
-    super(code, @at)
+  def admit(code : String?, at : Time = Time.utc, use_up : Bool = false) : Burl::Serve::Gate::Verdict
+    super(code, @at, use_up)
   end
 end
 

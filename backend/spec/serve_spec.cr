@@ -53,8 +53,8 @@ private class PinnedGate < Burl::Serve::Gate
     super()
   end
 
-  def admit(code : String?, at : Time = Time.utc) : Burl::Serve::Gate::Verdict
-    super(code, @at)
+  def admit(code : String?, at : Time = Time.utc, use_up : Bool = false) : Burl::Serve::Gate::Verdict
+    super(code, @at, use_up)
   end
 end
 
@@ -1110,7 +1110,8 @@ describe Burl::Serve do
       with_host do |_db, host, gate|
         headers = signed_in_cookie(host, gate)
         headers["Authorization"] = "Bearer not.a.token"
-        headers[Burl::Serve::Host::CODE_HEADER] = gate.code
+        # The next code, since the sign-in used this one up; it is right too.
+        headers[Burl::Serve::Host::CODE_HEADER] = gate.code(Time.utc + Burl::Totp::STEP_SECONDS.seconds)
         HTTP::Client.get("#{host.base_url}/burl", headers: headers).status_code.should eq(401)
       end
     end

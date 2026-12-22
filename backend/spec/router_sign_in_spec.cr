@@ -182,8 +182,10 @@ describe "a browser's sign-in on a router waits for Allow (PF4)" do
     with_sign_in_host(gate) do |host|
       gate.show!
       base = "#{host.base_url}#{SIGN_IN_MOUNT}"
-      Burl::Serve::SignIns::CAP.times { sign_in_post(base, SIGN_IN_MOUNT, gate.code)[0].status_code.should eq(200) }
-      full, token = sign_in_post(base, SIGN_IN_MOUNT, gate.code)
+      # The first by the form; the rest as it would add them, since a code signs in one browser.
+      sign_in_post(base, SIGN_IN_MOUNT, gate.code)[0].status_code.should eq(200)
+      (Burl::Serve::SignIns::CAP - 1).times { |n| host.sign_ins.not_nil!.wait!("nonce-#{n}", "127.0.0.1").should_not be_nil }
+      full, token = sign_in_post(base, SIGN_IN_MOUNT, gate.code(Time.utc + Burl::Totp::STEP_SECONDS.seconds))
       full.status_code.should eq(429)
       full.body.should contain("too many sign-ins are waiting; try again in a few minutes")
       token.should be_nil
