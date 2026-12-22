@@ -170,15 +170,16 @@ module BurlRecipe
       ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) } + Made.signatures
     end
 
-    # `Tasks of`, for a note and for a list, its filters read after it
-    # (`FilterTail`; RL8 unit 6b): one signature a kind.
+    # `Tasks of`, for a note, a list of tasks and a list of notes, its
+    # filters read after it (`FilterTail`; RL8 unit 6b): one signature a kind.
     def self.tasks_of : Array(Signature)
-      {"note", "tasks"}.map { |kind| Signature.new("Tasks of {x: #{kind}}", TASKS, Kind::Tasks, Origin::BuiltIn, filters: FILTERS) }.to_a
+      {"note", "tasks", "notes"}.map { |kind| Signature.new("Tasks of {x: #{kind}}", TASKS, Kind::Tasks, Origin::BuiltIn, filters: FILTERS) }.to_a
     end
 
-    # `Notes of`, for a note and for a list, its filters read after it.
+    # `Notes of`, for a note, a list of notes and a list of tasks, its
+    # filters read after it.
     def self.notes_of : Array(Signature)
-      {"note", "notes"}.map { |kind| Signature.new("Notes of {x: #{kind}}", NOTES, Kind::Notes, Origin::BuiltIn, filters: NOTE_FILTERS) }.to_a
+      {"note", "notes", "tasks"}.map { |kind| Signature.new("Notes of {x: #{kind}}", NOTES, Kind::Notes, Origin::BuiltIn, filters: NOTE_FILTERS) }.to_a
     end
 
     def self.reader?(name : String) : Bool
@@ -189,14 +190,14 @@ module BurlRecipe
     # (RL8 unit 5c). No line holds "ren": the step list's golden for "Ren"
     # offers none of them.
     DOCS = {
-      TASKS => %(Gives the tasks at the top level of a todo.txt note, open and done, or the tasks of a list. ) +
+      TASKS => %(Gives the tasks at the top level of a todo.txt note, open and done, or of each note in a list, or the tasks of a list. ) +
                %(Filters: with status "open" or "done", with project, not in [[note]], ) +
                %(not in [[note]] by "column", matching "+home due:{today}"; without in place of with ) +
                %(leaves them out, as without status "done"; join several with and.),
       ROWS        => "Gives the rows of a note's first table.",
       FIND_TABLE  => "Gives the rows of the table under a note's heading of that name.",
       ATTACHMENTS => "Gives a note's attached files as a list, in the order the note lists them.",
-      NOTES       => %(Gives the notes directly under a note, in tree order, archived ones included, or the notes of a list. ) +
+      NOTES       => %(Gives the notes directly under a note, in tree order, archived ones included, or the notes of a list, or the notes a list of tasks is in. ) +
                %(Filters: with title, with title like "2026-??-??", with title matching "Week [0-9]+", ) +
                %(with status "archived" or "live"; without in place of with leaves them out; join them with and.),
       DESTRUCTURE => "Names a row's cells, in column order, or a task's parts by name: #{PARTS.join(", ")}.",

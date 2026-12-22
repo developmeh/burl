@@ -74,6 +74,17 @@ module Burl
           given
         end
 
+        # Each note of `ids`, in their order, by one query.
+        def notes(ids : Array(Int64)) : BurlRecipe::Notes
+          found = {} of Int64 => BurlRecipe::NoteItem
+          @notes.session.query(<<-SQL, ids.to_json) do |rs|
+            SELECT id, title, archived FROM notes WHERE id IN (SELECT value FROM json_each(?))
+            SQL
+            rs.each { id = rs.read(Int64); found[id] = BurlRecipe::NoteItem.new(id, rs.read(String), rs.read(Int64) != 0) }
+          end
+          BurlRecipe::Notes.new(ids.map { |id| found[id]? || raise BurlRecipe::Refused.new("No note with id #{id}") })
+        end
+
         # `found` as the list a name holds: headings, lines, code blocks,
         # tasks, or the rows of every table there, in one list.
         private def items(looked : Looked, found : Array(BurlMd::Thing), type : String) : BurlRecipe::Run::Value

@@ -108,6 +108,13 @@ module BurlRecipe
         raise Refused.new("this notebook cannot find things in a note")
       end
 
+      # Each of `ids`, in their order, as the items a list of notes holds, by
+      # one read. Raises `Refused` for a note that is gone; a host that holds
+      # no notes refuses every one.
+      def notes(ids : Array(Int64)) : Notes
+        raise Refused.new("this notebook cannot list notes")
+      end
+
       # Where a value a name holds is now. Raises `Refused` when it is gone.
       def spot(value : Value) : Spot
         raise Refused.new("this notebook cannot find things in a note")
@@ -540,38 +547,6 @@ module BurlRecipe
       dated == written ? nil : dated
     end
 
-    # `Tasks of`: a note's top-level tasks, open and done, or the list it
-    # is given, then each filter the step wrote, every one holding.
-    private def tasks_filtered(values : Hash(String, Value), patterns : Hash(String, Filled)) : Tasks
-      x = values["x"]
-      tasks = x.is_a?(Int64) ? TaskSets.top(tasks_of(x)) : given_tasks(x)
-      values["s"]?.try { |s| tasks = TaskSets.with_status(tasks, s.as?(String) || "") }
-      values["p"]?.try { |p| tasks = TaskSets.with_project(tasks, p.as?(String) || "") }
-      if note = values["n"]?
-        tasks = tasks_not_in(tasks, note, values["c"]?.try(&.as?(String)), values.has_key?("c"))
-      end
-      patterns["m"]?.try { |m| tasks = matching(tasks, m) }
-      values["xs"]?.try { |s| tasks = TaskSets.without(tasks, TaskSets.with_status(tasks, s.as?(String) || "")) }
-      values["xp"]?.try { |p| tasks = TaskSets.without(tasks, TaskSets.with_project(tasks, p.as?(String) || "")) }
-      tasks
-    end
-
-    # `Notes of`: a note's children, archived ones included, or the list it
-    # is given, then each filter the step wrote, every one holding.
-    private def notes_filtered(values : Hash(String, Value), patterns : Hash(String, Filled)) : Notes
-      x = values["x"]
-      notes = x.is_a?(Int64) ? notes_of(x) : (x.as?(Notes) || raise PathMissing.new("notes are needed here"))
-      values["s"]?.try { |s| notes = TaskSets.notes_with_status(notes, s.as?(String) || "") }
-      values["t"]?.try { |t| notes = TaskSets.notes_with_title(notes, t.as?(String) || "") }
-      patterns["l"]?.try { |l| notes = TaskSets.notes_with_title_like(notes, l) }
-      patterns["r"]?.try { |r| notes = TaskSets.notes_with_title_matching(notes, r) }
-      values["xs"]?.try { |s| notes = TaskSets.without(notes, TaskSets.notes_with_status(notes, s.as?(String) || "")) }
-      values["xt"]?.try { |t| notes = TaskSets.without(notes, TaskSets.notes_with_title(notes, t.as?(String) || "")) }
-      patterns["xl"]?.try { |l| notes = TaskSets.without(notes, TaskSets.notes_with_title_like(notes, l)) }
-      patterns["xr"]?.try { |r| notes = TaskSets.without(notes, TaskSets.notes_with_title_matching(notes, r)) }
-      notes
-    end
-
     # The notes directly under note `id`, in tree order, by the host.
     private def notes_of(id : Int64) : Notes
       @host.collection(id, Kind::Notes).as?(Notes) ||
@@ -824,6 +799,7 @@ require "./run_frames"
 require "./run_room"
 require "./run_sets"
 require "./run_values"
+require "./run_filters"
 require "./run_find"
 require "./run_rows"
 require "./run_gate"
