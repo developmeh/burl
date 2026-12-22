@@ -73,6 +73,16 @@ describe "Fork... on a note (plan 412, F1)" do
     end
   end
 
+  # Predicted: names too long for the row are cut to its width, with no space
+  # before the dots. No window is open here, so the example gives the widths:
+  # a character is one wide.
+  it "cuts the named notes to the row they are on" do
+    named = "Plan, its child, Roadmap"
+    {24 => named, 23 => "Plan, its child, Roa...", 20 => "Plan, its child,...", 10 => "Plan, i...", 9 => "Plan,...", 2 => "P..."}.each do |width, shown|
+      Burl::UI::App.fit_line(named, width, &.size).should eq(shown)
+    end
+  end
+
   it "changes the count and the named notes when a box changes, before anything is written" do
     with_fork_app do |app, db, dir|
       app.fork_spec_step("fork")

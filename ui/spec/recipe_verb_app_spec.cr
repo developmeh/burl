@@ -182,6 +182,22 @@ private RV_TALL = RV_VERB + (1..40).map { |n| "\n  # #{n}. A line of explanation
 # and refused until the end has been drawn once" (frames f3-scroll-top and
 # f3-scroll-end).
 describe "Plan 430 slice 4a, the accept panel over a reach taller than it" do
+  # Predicted: a line breaks at its spaces, each piece as full as fits; a word
+  # wider than the panel stays whole on a line of its own, with no empty line
+  # before it. No window is open here, so the example gives the widths: a
+  # character is one wide.
+  it "breaks a long line at its spaces" do
+    text = "Moves each open task to Today"
+    {29 => [text],
+     28 => ["Moves each open task to", "Today"],
+     10 => ["Moves each", "open task", "to Today"],
+      9 => ["Moves", "each open", "task to", "Today"],
+      3 => ["Moves", "each", "open", "task", "to", "Today"]}.each do |room, lines|
+      Burl::UI::App.wrap_words(text, room, &.size).should eq(lines)
+    end
+    Burl::UI::App.wrap_words("", 10, &.size).should eq([""])
+  end
+
   # Predicted: opened, the panel shows its top with rows hidden below,
   # "accept" is dimmed and the bar says why, and accept refuses, accepting
   # nothing. PgDn to the end hides nothing below and makes it live; back
