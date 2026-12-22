@@ -1,0 +1,13 @@
+# Epic RECIPES 2 (REVIEW 2859; note 2883): the preview of Add text shows the
+# lines it will add to a note an earlier step makes, with that note's title
+# and the line that makes it. Tasks of a list of notes counts the plain note
+# it passed over (burl-coordinator, 2026-12-22). Nothing is written.
+mode Tree
+row 0 title Start the week
+recipe_run_panel preview
+recipe_run_line gives 3 notes: Garden, Sketch, Study move
+recipe_run_line gives 2 tasks from 3 notes: Buy soil, Call the mover; 1 cannot hold tasks
+recipe_run_line would make Week 52 under Projects
+recipe_run_line would add 2 lines to Week 52, which line 4 makes:
+recipe_run_line ## Monday
+recipe_run_line - [ ] Plan the week

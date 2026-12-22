@@ -9859,6 +9859,9 @@ rl8-attachments-preview	recipe-preview,recipe-list-toggle	4	1280x800
 # with its Doc line, each slot's kind and that it writes nothing.
 rl5c-complete-readers	edit-body,select-all,clipboard:Recipe: Start my day\n  Rename [[Second root note]] to "Done" as today_note\n  Destructure,paste	4	1280x800
 rl5c-notes-of-preview	recipe-preview,recipe-list-toggle	4	1280x800
+# Epic RECIPES 2: preview shows the lines Add text will add to a note an
+# earlier step makes, and counts a note a list step passed over.
+add-text-preview	recipe-preview	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the

@@ -11,7 +11,7 @@ private class FindHost < BurlRecipe::Run::Host
   getter given = [] of JSON::Any
   property found = {} of Int64 => BurlRecipe::Run::Value
 
-  TITLES = {1_i64 => "Plan", 2_i64 => "Inbox", 3_i64 => "Raw", 9_i64 => "Pages"}
+  TITLES = {1_i64 => "Plan", 2_i64 => "Inbox", 3_i64 => "Raw", 7_i64 => "Mixed", 9_i64 => "Pages"}
 
   def things(notes : Array(Int64), ask : BurlRecipe::Run::Ask) : Hash(Int64, BurlRecipe::Run::Value)
     @asked << {notes, ask}
@@ -21,6 +21,10 @@ private class FindHost < BurlRecipe::Run::Host
   def collection(note : Int64, kind : BurlRecipe::Kind) : BurlRecipe::Run::Value
     case kind
     when .notes?
+      if note == 7
+        formats = {1_i64 => "markdown", 2_i64 => "todotxt", 3_i64 => "plain"}
+        return BurlRecipe::Notes.new(formats.map { |id, format| BurlRecipe::NoteItem.new(id, TITLES[id], false, format) })
+      end
       BurlRecipe::Notes.new([BurlRecipe::NoteItem.new(1_i64, "Plan", false), BurlRecipe::NoteItem.new(2_i64, "Inbox", false)])
     when .attachments?
       BurlRecipe::Attachments.new(["a.png", "b.pdf"].map { |name| BurlRecipe::Run::Attached.new(note, name) })
@@ -303,5 +307,43 @@ describe "Tasks of notes and Notes of tasks" do
   it "marks a step given one task" do
     find_marks(%(  Tasks of [[Inbox]] as all\n  Decompose all as one and rest\n  Tasks of one as x))
       .should contain("Tasks of takes several tasks, but one is one (line 3)")
+  end
+end
+
+# burl-coordinator, 2026-12-22, for Paul to change: in a list, a note whose
+# format can hold none of what is asked for gives nothing and the step goes
+# on. One such note named alone is marked, as before.
+describe "A note in a list that cannot hold what is asked for" do
+  # Predicted: only the notes that can hold a task, and a heading, are asked.
+  it "is passed over by Tasks of and by Find in words" do
+    host = FindHost.new
+    host.found = {2_i64 => find_tasks(2_i64, "Call").as(BurlRecipe::Run::Value)}
+    run = find_run(host, %(  Notes of [[Mixed]] as pages\n  Tasks of pages as all\n  Find h2 in pages as parts))
+    run.records.none?(&.outcome.failed?).should be_true
+    run.bindings["all"].as(BurlRecipe::Tasks).items.map(&.text).should eq ["Call"]
+    host.asked.map(&.[0]).should eq [[1_i64, 2_i64], [1_i64]]
+    lines = FindHost.new
+    find_run(lines, %(  Notes of [[Mixed]] as pages\n  Find line in pages as text))
+    lines.asked.map(&.[0]).should eq [[1_i64, 2_i64, 3_i64]]
+    find_marks(%(  Find heading in [[Inbox]] as h)).should eq ["Inbox is a todo.txt note, so it has no headings."]
+  end
+
+  # Predicted: every note is asked, since each reads a query its own way.
+  it "is asked when the step has a query" do
+    host = FindHost.new
+    find_run(host, %(  Notes of [[Mixed]] as pages\n  Rows from pages taking count "h2" as counts))
+    host.asked.map(&.[0]).should eq [[1_i64, 2_i64, 3_i64]]
+  end
+
+  # Predicted: the preview of a step that passed notes over says how many of
+  # how many, and of what; a step that passed over none says nothing.
+  it "is counted in the preview" do
+    body = %(Recipe: R\n  Notes of [[Mixed]] as pages\n  Tasks of pages as all\n  Find table in pages as rows\n  Notes of [[Pages]] as known\n  Tasks of known as rest)
+    host = FindHost.new
+    vocabulary = find_vocabulary(host)
+    reads = BurlRecipe::Calls.step_reads(body, vocabulary)
+    run = BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads, reads, vocabulary, nil), Time.utc(2026, 12, 22))
+    run.preview.map { |sight| sight.passed.try { |passed| {passed.notes, passed.over, passed.what} } }
+      .should eq [nil, {3, 1, "tasks"}, {3, 2, "tables"}, nil, nil]
   end
 end

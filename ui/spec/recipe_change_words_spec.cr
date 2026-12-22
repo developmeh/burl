@@ -55,6 +55,24 @@ describe "the run panel's words for a made note and a moved file" do
     end
   end
 
+  # Predicted: the notes of a list that can hold no task are counted after
+  # the tasks, and a list whose notes all can is not counted.
+  it "says how many notes of a list a step passed over" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      box = notes.create(nil, "Box")
+      notes.create(box.id, "Inbox", body: "Call", format: "todotxt")
+      notes.create(box.id, "Raw", body: "Call", format: "plain")
+      recipe = notes.create(nil, "Make", "Recipe: Make\n  Notes of [[Box]] as pages\n  Tasks of pages as all\n" +
+                                         "  Find table in pages as rows", format: "recipe")
+      db.save
+      lines = Burl::UI::App.new(notes, db).cw_preview!(recipe.id)
+      lines.should contain("gives 2 notes: Inbox, Raw")
+      lines.should contain("gives 1 task from 2 notes: Call; 1 cannot hold tasks")
+      lines.should contain("gives 0 rows from 2 notes; 2 cannot hold tables")
+    end
+  end
+
   # Predicted: one line naming the file, where it leaves and where it
   # goes; no rename line with a blank name.
   it "says a Move attachment step moves the file from one note to another" do
