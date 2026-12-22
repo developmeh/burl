@@ -79,13 +79,17 @@ module Burl
       end
 
       # `.recognized` for the host at `base_url`, by its lines in `known`
-      # and `keys`.
+      # and `keys`. `roots` count only for a kept key line, which names the
+      # one root it moves on. With an old key pinned and no line, they are
+      # every computer this file is linked with, and a statement by one of
+      # them does not say that computer is the one pinned here. So a host
+      # that sends no old key does not match such a pin.
       def self.recognized_at(base_url : String, identity : Client::Identity, roots : Array(Identity::Root),
                              known : String = KnownHosts.path, keys : String = self.path) : Client::Identity
         host = KnownHosts.host_of(base_url) || return identity
         pin = KnownHosts.fingerprint_for(host, known) || return identity
         held = entry_for(host, known, keys).try { |entry| Held.new(entry.fingerprint, entry.root, entry.made_at) }
-        recognized(identity, pin, held, roots)
+        recognized(identity, pin, held, held ? roots : [] of Identity::Root)
       end
 
       private def self.signed_no_earlier?(identity : Client::Identity, public_key : Bytes, held : Held,
