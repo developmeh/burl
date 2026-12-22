@@ -4,6 +4,10 @@
 # renaming or retyping a verb is an edit here too.
 attachment.move	Move attachment {file: attachment} of {note: note} to {to: note}	burl_attachment_move	writes	file:attachment note:note to:note
 attachment.rename	Rename attachment {file: attachment} of {note: note} to {name: text}	burl_attachment_rename	writes	file:attachment note:note name:text
+delete.note	Delete {n: note}	(no tool)	writes	n:note
+delete.place	Delete {p: text}	(no tool)	writes	p:text
+delete.text	Delete text of {p: text}	(no tool)	writes	p:text
+delete.text_note	Delete text of {n: note}	(no tool)	writes	n:note
 note.archive	Archive {id: note}	burl_note_archive	writes	id:note
 note.from_template	Make note {title: text} under {parent: note} from template {template: note}	burl_note_from_template	writes	title:text parent:note template:note
 note.from_template_one	Make note {title: text} under {parent: note} from template {template: note} with {row: row}	(no tool)	writes	title:text parent:note template:note row:row
