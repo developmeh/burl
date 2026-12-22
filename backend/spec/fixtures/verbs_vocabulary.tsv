@@ -20,3 +20,19 @@ seen.clear_all	Clear all {list: text}	(no tool)	writes	list:text
 task.move	Move open tasks of {project: text} from {from: note} to {to: note}	burl_task_move_to_note	writes	project:text from:note to:note
 tasks.move	Move {t: tasks} to {n: note}	(no tool)	writes	t:tasks n:note
 tasks.move_one	Move {t: task} to {n: note}	(no tool)	writes	t:task n:note
+text.add_after	Add text {t: text} after {p: text}	(no tool)	writes	t:text p:text
+text.add_after_below	Add text after {p: text} {t: text}	(no tool)	writes	p:text t:text
+text.add_after_literal	Add text {t: text} after {p: text} with literal	(no tool)	writes	t:text p:text
+text.add_after_literal_below	Add text after {p: text} with literal {t: text}	(no tool)	writes	p:text t:text
+text.add_before	Add text {t: text} before {p: text}	(no tool)	writes	t:text p:text
+text.add_before_below	Add text before {p: text} {t: text}	(no tool)	writes	p:text t:text
+text.add_before_literal	Add text {t: text} before {p: text} with literal	(no tool)	writes	t:text p:text
+text.add_before_literal_below	Add text before {p: text} with literal {t: text}	(no tool)	writes	p:text t:text
+text.add_note	Add text {t: text} to {n: note}	(no tool)	writes	t:text n:note
+text.add_note_below	Add text to {n: note} {t: text}	(no tool)	writes	n:note t:text
+text.add_note_literal	Add text {t: text} to {n: note} with literal	(no tool)	writes	t:text n:note
+text.add_note_literal_below	Add text to {n: note} with literal {t: text}	(no tool)	writes	n:note t:text
+text.add_place	Add text {t: text} to {p: text}	(no tool)	writes	t:text p:text
+text.add_place_below	Add text to {p: text} {t: text}	(no tool)	writes	p:text t:text
+text.add_place_literal	Add text {t: text} to {p: text} with literal	(no tool)	writes	t:text p:text
+text.add_place_literal_below	Add text to {p: text} with literal {t: text}	(no tool)	writes	p:text t:text
