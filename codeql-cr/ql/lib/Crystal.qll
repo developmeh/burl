@@ -67,6 +67,30 @@ class ParseError extends @diagnostic {
   string toString() { result = this.getMessage() }
 }
 
+/**
+ * Macro code the extractor parsed and did not read: the body of a
+ * `{% if %}`, `{% for %}` or `{% verbatim %}` block (`isBlock`), or of a
+ * `macro` definition. No call or assignment written inside it is in the
+ * tables the queries read, so a query that reports nothing here has not
+ * looked. One row for each outermost piece.
+ */
+class UnreadMacroCode extends @diagnostic {
+  UnreadMacroCode() {
+    diagnostics(this, _, ["macro-block-not-read", "macro-definition-not-read"], _, _, _)
+  }
+
+  predicate isBlock() { diagnostics(this, _, "macro-block-not-read", _, _, _) }
+
+  Location getLocation() { diagnostics(this, _, _, _, _, result) }
+
+  /** Gets the number of lines from the first to the last of it. */
+  int getLines() {
+    result = this.getLocation().getEndLine() - this.getLocation().getStartLine() + 1
+  }
+
+  string toString() { diagnostics(this, _, _, result, _, _) }
+}
+
 /** A method call, matched by name only: nothing says which def it reaches. */
 class Call extends @call {
   string getName() { calls(this, result, _, _, _, _) }

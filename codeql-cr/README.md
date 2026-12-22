@@ -220,6 +220,19 @@ name. `ql/lib/Macros.qll` has classes for those, and three queries under
 `ql/src/macros/` list them: `MacroDefinitions`, `InlineMacros` and
 `PossibleMacroCalls`.
 
+The code inside a `{% if %}`, `{% for %}` or `{% verbatim %}` block, and
+inside a `macro` definition, is text to the extractor: the file parses,
+and no call or assignment written there is in the tables the other
+queries read. So that such a file does not pass for one that was read
+whole, the extractor's last line counts them,
+
+    codeql-cr-extractor: 5 file(s), 0 did not parse, 1 macro block(s) of 5 line(s) in 1 file(s) not read, 1 macro definition(s) of 5 line(s) not read
+
+and each one is a row of `UnreadMacroCode` (`ql/lib/Crystal.qll`), which
+`ql/src/macros/UnreadMacroCode.ql` lists with its lines. A block inside a
+block is counted once, as the outer one. A clean answer from a query
+covers what is outside these lines only.
+
 What a macro expands to is known only to the compiler, once it has
 type-checked a program. `expanded/` is a separate tool that asks it and
 prints each expansion's text, and the extractor can load that into a
