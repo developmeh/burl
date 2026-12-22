@@ -48,7 +48,19 @@ module Burl
       # and the send path all answer a host not yet proven, so none may
       # buffer what that host chooses to send.
       private def self.capped(answer : HTTP::Client::Response) : HTTP::Client::Response
-        HTTP::Client::Response.new(answer.status, answer.body_io?.try { |io| read_capped(io) }, answer.headers)
+        HTTP::Client::Response.new(answer.status, answer.body_io? ? read_whole(answer) : nil, answer.headers)
+      end
+
+      # The body of `answer`, read to the cap. One that ends before the
+      # length its headers give is a lost connection, as headers that end
+      # early are: Crystal hands over what there was and says nothing.
+      private def self.read_whole(answer : HTTP::Client::Response) : String
+        text = read_capped(answer.body_io)
+        length = answer.headers["Content-Length"]?.try(&.to_i64?)
+        if length && text.bytesize < length && !answer.headers.has_key?("Transfer-Encoding")
+          raise IO::EOFError.new("Unexpected end of http response") # rule:cutanswer
+        end
+        text
       end
 
       # A notebook id a host states, or nil. Home's id is 32 lowercase hex

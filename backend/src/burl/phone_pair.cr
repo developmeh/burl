@@ -545,6 +545,8 @@ module Burl
     # person starts this phone on home and changes the address again.
     # Home on an older burl, or with a key its owner has not signed, stops
     # a sync, so it stops this too, with the sentence for it and nothing saved.
+    # A home that got a new key its root signed for as well as a new address
+    # stops with `KEY_CHANGED`: the person pairs again.
     # Nobody answering raises `Serve::Client::Unreachable`
     # and saves nothing. A notebook that is not paired has nothing to sign
     # with, and is refused.
@@ -568,7 +570,7 @@ module Burl
       return AddressMove::Stopped if stopped
       return AddressMove::Other unless identity && identity.notebook == paired.notebook
       kept = paired.hosts.find { |host| host.host_fingerprint == paired.host_fingerprint } || return AddressMove::Other
-      return AddressMove::Other unless kept.keeps?(identity)
+      return AddressMove::Other unless kept.keeps?(identity) || signed_by_home?(paired, kept, new_url, identity)
       identity = identity.copy_with(fingerprint: kept.host_fingerprint)
       meeting = new_key_meeting(store, paired, kept, identity) || return AddressMove::Other
       # rule:movefollows -- an address is saved only where the next sync goes on.
@@ -581,6 +583,35 @@ module Burl
         PairedHost.new(host.host_fingerprint, new_url, host.new_fingerprint, host.root, host.made_at)
       end))
       AddressMove::Same
+    end
+
+    # Whether the computer at a new address, which answered under a key the
+    # record does not hold, is home on a statement by home's root.
+    #
+    # Where the record holds a new key, it never is: every computer under
+    # that root has such a statement, so it does not say which one this is.
+    # That raises, and a person who meant it pairs again. False there when
+    # another computer in the record holds the key that answered.
+    #
+    # Where it holds none, it is, as in a sync at an unchanged address: the
+    # record names home by an old key, which no updated computer sends, and
+    # has nothing else to know it by. Only for a record of one computer that
+    # says which notebook it is for, and not behind a web server, which could
+    # write that notebook's id itself. The owner's other computer with the
+    # same notebook is then taken for home, at an address a person typed.
+    private def self.signed_by_home?(paired : Paired, kept : PairedHost, new_url : String, identity : Serve::Client::Identity) : Bool
+      return false if paired.hosts.any? { |host| host != kept && host.keeps?(identity) }
+      unmet = kept.held.nil? && !kept.host_fingerprint.starts_with?(Serve::HostKeyPair::FINGERPRINT_PREFIX)
+      may_move = paired.hosts.size == 1 && !paired.notebook.nil? && !Serve::Client.https?(new_url)
+      if unmet && may_move && identity.key.nil? && identity.statement.nil?
+        # Home as it answers until its owner signs, or any other computer
+        # that sends no statement: a sentence, not a match.
+        raise Serve::Client::HomeNotSigned.new(paired.home_name, Serve::Client::MOVE_NOT_SIGNED) # rule:movednotsigned
+      end
+      seen = Serve::KnownHostKeys.recognized(identity, kept.host_fingerprint, kept.held, [paired.home_root])
+      return false unless seen.fingerprint == kept.host_fingerprint
+      raise Serve::KnownHosts::Mismatch.new(key_changed(paired.home_name)) unless unmet # rule:movedkey
+      may_move                                                                          # rule:movedunmet
     end
 
     # The credential a paired notebook syncs with at `base_url`: `signer`,

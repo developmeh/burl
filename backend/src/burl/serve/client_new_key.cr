@@ -121,7 +121,9 @@ module Burl
 
       # The pin check `.authenticate` makes, once a first meeting that must
       # stop has stopped (`.refuse_first_meeting!`). With `pin` false
-      # nothing is pinned here, and the caller decides.
+      # nothing is pinned here, and the caller decides. A pairing's record
+      # may name its host by an old key while the pin at the address is the
+      # new one: a pin that is the key the handshake proved matches.
       private def self.check_pin!(base_url : String, identity : Identity, code : Credential, known : String,
                                   keys : String, pin : Bool) : KnownHosts::Verdict
         refuse_first_meeting!(base_url, identity, code, known) if pin
@@ -129,7 +131,17 @@ module Burl
         unless code.is_a?(Signed) # rule:signedstops
           return pin_met!(base_url, identity.fingerprint, pin: pin, known: known, keys: keys, shown: shown)
         end
+        return KnownHosts::Verdict::Matched if pinned_as_proved?(base_url, identity, known) # rule:pinproved
         KnownHosts.check!(base_url, identity.fingerprint, known, pin: pin && !https?(base_url), shown: shown)
+      end
+
+      # Whether the pin at `base_url` is the new key the handshake proved.
+      # Behind a web server no handshake proves one.
+      private def self.pinned_as_proved?(base_url : String, identity : Identity, known : String) : Bool
+        return false if https?(base_url)
+        host = KnownHosts.host_of(base_url) || return false
+        pinned = KnownHosts.fingerprint_for(host, known) || return false
+        pinned == identity.new_fingerprint
       end
 
       # Pins the host a person typed a code for, or opened an import link of,

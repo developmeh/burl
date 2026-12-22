@@ -88,11 +88,30 @@ module Burl
       end
 
       # Refuses the host that answered unless it is the one named: by
-      # `expect`, or with none by a paired credential.
+      # `expect`, or with none by a paired credential. A paired credential's
+      # host is the one its record, or this machine's pin, recognized: a home
+      # that moved to a later key its root signed for keeps the name it was
+      # paired under.
       private def self.check_named!(base_url : String, code : Credential, expect : String?, identity : Identity) : Nil
         named = expect || paired_host(code) || return
+        return if expect.nil? && identity.fingerprint == named # rule:recognizedname
+        if expect.nil? && code.is_a?(Signed) && (home = code.home_name) && not_signed_yet?(base_url, code, identity)
+          raise HomeNotSigned.new(home) # rule:notsignedyet
+        end
         offered = offered_as(identity, named)
         raise OtherHost.new(other_host_sentence(base_url, code, expect, offered, named)) unless named == offered
+      end
+
+      # Whether nothing can tell yet that `identity` is the home `code`'s
+      # pairing is with: the record holds no new key and names home by an old
+      # one, and the answer has neither an old key nor a statement, as an
+      # updated home's has until its owner signs its key. This picks what a
+      # person reads. It does not say that home answered: any computer that
+      # sends no statement comes here, and nothing is sent to it or kept.
+      private def self.not_signed_yet?(base_url : String, code : Signed, identity : Identity) : Bool
+        pairing = code.pairing || return false
+        return false if code.host_fingerprint.starts_with?(HostKeyPair::FINGERPRINT_PREFIX) || pairing.met?(base_url)
+        identity.key.nil? && identity.statement.nil?
       end
 
       # What `identity` offered, in the spelling of the fingerprint
