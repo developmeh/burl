@@ -1842,11 +1842,10 @@ module Burl
         unless loopback?(address.address)
           # Said out loud rather than left to be inferred. ADR-0034's
           # security section is a set of bounded claims and this is the
-          # moment every one of them starts applying: the channel is not
-          # encrypted, the code authenticates the client to this host and
-          # not this host to the client, and anyone who can see this
-          # screen can fetch the whole database.
-          stdout.puts "this is reachable from the network; the transfer is not encrypted"
+          # moment every one of them starts applying: a page in a browser
+          # is not encrypted, what another burl asks is, and anyone who can
+          # see this screen can fetch the whole database.
+          stdout.puts "this is reachable from the network; browser pages are not encrypted"
         end
         if receive
           # The one line that used to be an unconditional claim and is
@@ -2369,6 +2368,8 @@ module Burl
     private def self.host_identity(base_url : String, code : String,
                                    flags : Hash(String, String),
                                    stdout : IO) : Serve::Client::Identity
+      # Before anything is sent, so that it can still be stopped.
+      Serve::Client.web_server_warning(base_url, code: true).try { |line| stdout.puts line; stdout.flush }
       identity, verdict = Serve::Client.authenticate(base_url, code, flags["fingerprint"]?)
       # The host's new key when it offers one, as its own screen shows.
       shown = identity.shown_fingerprint
@@ -2386,8 +2387,9 @@ module Burl
         # line above it and the reader should be able to tell.
         stdout.puts "host #{shown} (not pinned: #{base_url} names no host)"
       in Serve::KnownHosts::Verdict::Unpinned
-        # `authenticate` pins by default, and this caller asks for nothing else.
-        raise "a network verb left #{base_url} unpinned"
+        # Only an `https://` address is left so: nothing is kept from
+        # behind a web server.
+        stdout.puts "host #{shown} (not pinned: a web server answers at #{base_url})"
       end
       if verdict.matched? && (identity.meeting.try(&.learned?) || identity.meeting.try(&.moved?))
         stdout.puts Serve::Client.new_key_line(identity.name || Serve::KnownHosts.host_of(base_url) || base_url)

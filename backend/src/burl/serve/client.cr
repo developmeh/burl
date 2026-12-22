@@ -31,7 +31,18 @@ module Burl
       # An import link's single-use token (#520), sent as
       # `Authorization: Bearer`. What the host lets it buy is the host's
       # decision (`Host#admit`); this only says how to present it.
-      record Bearer, token : String
+      #
+      # `key` is the new key the link names, in hex: the one that must
+      # answer for this pull, where no other is kept for the host.
+      record Bearer, token : String, key : String? = nil do
+        # The part of an import link after its address: `<token>?key=<hex>`.
+        # A link from a computer that has not updated names no key.
+        def self.from_link(text : String) : Bearer
+          token, _, query = text.partition('?')
+          key = URI::Params.parse(query)["key"]?
+          new(token, key.try { |hex| hex if hex.matches?(/\A[0-9a-f]{64}\z/) })
+        end
+      end
 
       # What authenticates a request: a six-digit code, as every caller
       # before #520 passes it, or an import link's `Bearer`. A plain
@@ -188,12 +199,23 @@ module Burl
       #
       # Behind the gate, so the code goes first -- `HostKey`'s comment
       # argues why that ordering is the right one and what it costs.
-      def self.identify(base_url : String, code : Credential) : Identity
+      #
+      # The new key is the one the channel was answered under; a body that
+      # names another is not that host's. A kept key that differs stops a
+      # code or a link before it is sent (`.first_expected`).
+      def self.identify(base_url : String, code : Credential, known : String = KnownHosts.path,
+                        keys : String = KnownHostKeys.path) : Identity
         nonce = Random::Secure.hex(16)
-        response = get(base_url, "/host", code, nonce)
+        response, answered_by = in_words_for(code) do
+          asked(base_url, "/host", code, first_expected(base_url, code, known, keys), nonce)
+        end
         parsed = JSON.parse(response.body)
         key = offered_key(base_url, parsed)
-        public_key = offered_public_key(base_url, parsed)
+        stated = offered_public_key(base_url, parsed)
+        if answered_by && stated && stated != answered_by # rule:handshakekey
+          raise ReplyNotProved.new(reply_not_proved(KnownHosts.host_of(base_url) || base_url))
+        end
+        public_key = answered_by || stated
         fingerprint = key ? HostKey.fingerprint_of(key) : public_key.try { |half| HostKeyPair.fingerprint_of(half) }
         raise Unverified.new("#{base_url} answered /host with no key") unless fingerprint
         HostKeyTrace.chose(public_key)
@@ -230,6 +252,9 @@ module Burl
       # new key stops before the pin (`.check_pin!`). With `pin` false
       # nothing is pinned here, and the caller decides.
       #
+      # A host behind a web server (an `https://` address) is compared with
+      # what is kept for it and never pinned, and nothing about it is kept.
+      #
       # Once the host matches its pin, its new key is met
       # (`KnownHostKeys.meet!`, or the credential's `pairing`) under `roots`,
       # the roots a caller trusts this host under, and a `Signed` caller at a
@@ -240,7 +265,7 @@ module Burl
                             known_hosts : String = KnownHosts.path, *, pin : Bool = true,
                             roots : Array(Burl::Identity::Root) = [] of Burl::Identity::Root,
                             keys : String = KnownHostKeys.path) : {Identity, KnownHosts::Verdict}
-        answered = identify(base_url, code)
+        answered = identify(base_url, code, known_hosts, keys)
         identity = recognized(base_url, answered, code, roots, known_hosts, keys)
         # A fingerprint a person read is compared with what the host sent.
         check_named!(base_url, code, expect, expect ? answered : identity)
@@ -320,15 +345,11 @@ module Burl
       def self.send(base_url : String, code : Credential, file : String,
                     progress : Proc(Int64, Int64, Nil)? = nil, proved : Identity? = nil) : Sent
         size = File.size(file)
-        uri = URI.parse(base_url)
-        # With an IPv6 literal's brackets, the form a Host header takes; the
-        # connection is made without them (`dialed`).
-        host = uri.host || raise Error.new("#{base_url} names no host")
-        port = uri.port || 80
         body_sha256 = code.is_a?(Signed) ? file_sha256(file) : SignedRequest::EMPTY_BODY
         target = at(base_url, Host::RECEIVE_ROUTE)
-        headers = headers(base_url, code, "POST", target, body_sha256: body_sha256, content_length: size)
-        headers["Host"] = "#{host}:#{port}"
+        headers, expected = headers(base_url, code, "POST", target, expected_at(base_url, code, proved),
+          body_sha256: body_sha256, content_length: size)
+        addressed!(headers, base_url)
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
         ask_keepalive(headers)
@@ -339,7 +360,7 @@ module Burl
         # so reads are bound only once the host has shown it keeps alive
         # (`limit_after_first_byte`).
         response = begin
-          dialed(uri) do |socket|
+          dialed(base_url, expected) do |socket|
             whole = begin
               File.open(file, "rb") do |file_io|
                 body = progress ? CountingReader.new(file_io, size, progress) : file_io
@@ -376,7 +397,7 @@ module Burl
       def self.roots(base_url : String, code : Credential,
                      identity : Identity? = nil) : Roots
         nonce = identity ? Random::Secure.hex(16) : nil
-        response = get(base_url, "/roots", code, nonce)
+        response = get(base_url, "/roots", code, expected_at(base_url, code, identity), nonce)
         if identity && nonce
           verify_proof!(base_url, response, identity.key, nonce, identity.public_key, at(base_url, "/roots"))
         end
@@ -469,7 +490,7 @@ module Burl
 
         nonce = identity ? Random::Secure.hex(16) : nil
         route = at(base_url, "#{Host::FILE_PREFIX}#{hash}")
-        request_headers = headers(base_url, code, "GET", route, nonce)
+        request_headers, expected = headers(base_url, code, "GET", route, expected_at(base_url, code, identity), nonce)
         if start > 0
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = %("#{hash}")
@@ -481,7 +502,7 @@ module Burl
         written = 0_i64
         interrupted = nil.as(IO::Error?)
 
-        connected(base_url) do |http|
+        connected(base_url, expected) do |http|
           http.get(route, headers: request_headers) do |response|
             unless response.success? || response.status_code == 404
               detail = begin
@@ -681,13 +702,14 @@ module Burl
 
         nonce = identity ? Random::Secure.hex(16) : nil
         route = at(base_url, "/burl")
-        request_headers = ask_gzip(headers(base_url, code, "GET", route, nonce), gzip)
+        request_headers, expected = headers(base_url, code, "GET", route, expected_at(base_url, code, identity), nonce)
+        ask_gzip(request_headers, gzip)
         if start > 0 && (tag = validator)
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = tag
         end
 
-        connected(base_url) do |http|
+        connected(base_url, expected) do |http|
           http.get(route, headers: request_headers) do |response|
             unless response.success?
               # A streamed response has no `body`, so the host's own
@@ -962,20 +984,6 @@ module Burl
         total = total_text.to_i64?
         return nil unless first && last && total
         {first: first, last: last, total: total}
-      end
-
-      private def self.get(base_url : String, path : String, code : Credential,
-                           nonce : String? = nil) : HTTP::Client::Response
-        target = at(base_url, path)
-        # Before the connection: a signed request asks for its nonce on one of its own.
-        asked = headers(base_url, code, "GET", target, nonce)
-        response = silent_is_unreachable(base_url) do
-          connected(base_url) do |http|
-            get_capped(http, target, asked)
-          end
-        end
-        raise refusal(response) unless response.success?
-        response
       end
     end
   end

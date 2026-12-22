@@ -17,13 +17,11 @@ module Burl
     # that call puts the original output back. `Host#refuse` does not use
     # it.
     module ReplySignature
-      # Proves and signs `context`'s reply when the request asked with a
-      # nonce: the old key's proof now, the signature at the first write.
-      # Called once the caller is admitted, on the GET routes and on each
-      # POST route, so a reply before admission carries neither.
+      # Signs `context`'s reply at its first write when the request asked
+      # with a nonce. Called once the caller is admitted, on the GET routes and on each
+      # POST route, so a reply before admission carries none.
       def self.when_asked(context : HTTP::Server::Context, host_key : HostKey) : Nil
         nonce = context.request.headers[Host::NONCE_HEADER]? || return
-        context.response.headers[Host::PROOF_HEADER] = host_key.proof(nonce)
         install(context.response, host_key.pair, context.request.method, context.request.resource, nonce)
       end
 

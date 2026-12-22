@@ -22,7 +22,7 @@ module Burl
       #
       # `peek` fills the socket's own read buffer, so no byte is consumed
       # and the parse that follows reads it from there.
-      private def self.limit_after_first_byte(socket : TCPSocket) : Nil
+      private def self.limit_after_first_byte(socket : Wire) : Nil
         socket.read_timeout = nil
         socket.peek
         socket.read_timeout = idle_timeout
@@ -40,7 +40,7 @@ module Burl
       # usually written its answer before it closed. A host that began
       # answering and then went quiet for the idle limit leaves a file it
       # took whole in an unknown state, as a dropped connection does.
-      private def self.read_answer(socket : TCPSocket, whole : Bool, base_url : String) : HTTP::Client::Response?
+      private def self.read_answer(socket : Wire, whole : Bool, base_url : String) : HTTP::Client::Response?
         limit_after_first_byte(socket)
         # The block form hands over the answer with its body still on the
         # socket; without a block the whole body is buffered first.

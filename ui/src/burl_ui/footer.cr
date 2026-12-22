@@ -822,16 +822,12 @@ module Burl
       # urgent fact than its size or its note count, and the two would
       # not fit this zone's width together in any case.
       #
-      # `reachable` is a second field rather than folded into the first
-      # one, and present only when it is true -- ADR-0034's own security
-      # section states the channel is not encrypted as a bounded claim
-      # for the person reading it to act on, and a zone that only ever
-      # said `serving ...` would bury the one word that tells a loopback
-      # session apart from one the whole LAN can reach.
+      # Nothing here says whether the network can reach the notebook: the
+      # address does, and what is not encrypted is on the Serve panel
+      # (Paul, REVIEW 2916).
       def self.serving_status(address : String, port : Int32, code : String,
-                              seconds_remaining : Int32, reachable : Bool) : String
-        text = "serving #{address}:#{port}#{SEPARATOR}code #{code} (#{seconds_remaining}s)"
-        reachable ? "#{text}#{SEPARATOR}not encrypted" : text
+                              seconds_remaining : Int32) : String
+        "serving #{address}:#{port}#{SEPARATOR}code #{code} (#{seconds_remaining}s)"
       end
 
       # `could not save - another program is writing`,

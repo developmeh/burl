@@ -50,6 +50,26 @@ module Burl
         context
       end
 
+      # What an asker needs to open the channel. Its certificate is checked
+      # by no authority: the asker compares the key in it (`.key_of`), and
+      # TLS 1.3 has whoever answers prove that it holds the secret half.
+      def self.client_context : OpenSSL::SSL::Context::Client
+        context = OpenSSL::SSL::Context::Client.insecure
+        done!(LibSSL.ssl_ctx_ctrl(context.to_unsafe, MIN_PROTO, TLS13, nil), "SSL_CTX_set_min_proto_version")
+        context.verify_mode = OpenSSL::SSL::VerifyMode::NONE
+        context
+      end
+
+      # The public key `socket` was answered under, or nil when it is no key
+      # a burl serves with.
+      def self.key_of(socket : OpenSSL::SSL::Socket::Client) : Bytes?
+        key = LibCrypto.x509_get_public_key(socket.peer_certificate.to_unsafe)
+        return nil if key.null?
+        OpenSSL::PKey::Ed25519.new(key, true).raw_public_key
+      rescue OpenSSL::Error
+        nil
+      end
+
       # Whether `context`'s request came over the channel. Read off the
       # connection itself, so no header a caller sends can say so.
       def self.carries?(context : HTTP::Server::Context) : Bool

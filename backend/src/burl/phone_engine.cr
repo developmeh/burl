@@ -744,7 +744,7 @@ module Burl
       live = payload.live || raise Refused.new("home's sync carried no live tree")
       SyncExchange.apply!(@db, payload)
       SyncExchange.switch!(@db, live) do |hash|
-        Serve::Client.blob?(base_url, code, hash) || raise Refused.new("home no longer holds attachment #{hash[0, 12]}...")
+        Serve::Client.blob?(base_url, code, hash, proved) || raise Refused.new("home no longer holds attachment #{hash[0, 12]}...")
       end
       Serve::Client.sync_ack(base_url, code, stable_id, forked.copy_id, proved: proved)
       forked

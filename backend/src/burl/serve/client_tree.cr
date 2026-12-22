@@ -29,12 +29,12 @@ module Burl
         # sends what it can hold (plan 2622's trace, `Migrate.peer_format`).
         body = {want: want, held: held, format: Migrate::CURRENT_VERSION}.to_json
         sha = code.is_a?(Signed) ? SignedRequest.body_sha256(body) : SignedRequest::EMPTY_BODY
-        signed = headers(base_url, code, "POST", target, body_sha256: sha, content_length: body.bytesize.to_i64)
+        signed, expected = headers(base_url, code, "POST", target, expected_at(base_url, code, proved), body_sha256: sha, content_length: body.bytesize.to_i64)
         request_headers = ask_keepalive(ask_gzip(signed, true))
         nonce = ask_proof(request_headers, proved)
         request_headers["Content-Type"] = "application/json"
         answer = silent_is_unreachable(base_url) do
-          connected(base_url) do |http|
+          connected(base_url, expected) do |http|
             http.post(target, headers: request_headers, body: body) do |response|
               status, reason = settled(response.status_code, response.status.description, response.headers)
               next nil if status == 404 # rule:treefallback

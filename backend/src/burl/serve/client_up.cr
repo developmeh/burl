@@ -53,12 +53,14 @@ module Burl
         target = at(base_url, Host::SYNC_UP_ROUTE)
         size = body.bytesize.to_i64
         sha = code.is_a?(Signed) ? SignedRequest.body_sha256(body) : SignedRequest::EMPTY_BODY
-        request_headers = ask_keepalive(headers(base_url, code, "POST", target, body_sha256: sha, content_length: size))
+        request_headers, expected = headers(base_url, code, "POST", target, expected_at(base_url, code, proved),
+          body_sha256: sha, content_length: size)
+        ask_keepalive(request_headers)
         nonce = ask_proof(request_headers, proved)
         request_headers["Content-Type"] = "application/json"
         request_headers["Content-Length"] = size.to_s
         silent_is_unreachable(base_url) do
-          connected(base_url) do |http|
+          connected(base_url, expected) do |http|
             sent = progress ? CountingReader.new(IO::Memory.new(body), size, progress) : body
             http.post(target, headers: request_headers, body: sent) do |response|
               status, reason = settled(response.status_code, response.status.description, response.headers)
@@ -100,12 +102,13 @@ module Burl
         target = "#{at(base_url, Host::SYNC_UP_FILE_ROUTE)}?digest=#{digest}"
         size = bytes.size.to_i64
         sha = code.is_a?(Signed) ? OpenSSL::Digest.new("SHA256").update(bytes).final.hexstring : SignedRequest::EMPTY_BODY
-        request_headers = headers(base_url, code, "POST", target, body_sha256: sha, content_length: size)
+        request_headers, expected = headers(base_url, code, "POST", target, expected_at(base_url, code, proved),
+          body_sha256: sha, content_length: size)
         request_headers["Content-Type"] = "application/octet-stream"
         request_headers["Content-Length"] = size.to_s
         nonce = ask_proof(request_headers, proved)
         silent_is_unreachable(base_url) do
-          connected(base_url) do |http|
+          connected(base_url, expected) do |http|
             response = post_capped(http, target, request_headers, bytes)
             unless (200..299).includes?(response.status_code)
               raise refused(response.status_code, response.status.description, response.body.strip, response.headers)

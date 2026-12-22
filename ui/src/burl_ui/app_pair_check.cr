@@ -114,7 +114,7 @@ module Burl
         Burl::Serve::Client.require_offered_key!(url, identity)
         @pair_host_fingerprint = identity.fingerprint
         @pair_host_public_key = identity.public_key
-        home = Burl::Serve::Client.pair_home(url, code)
+        home = Burl::Serve::Client.pair_home(url, code, met: identity)
         if home.checks?
           Burl::Serve::Client.require_signed_key!(home)
           return home
@@ -130,7 +130,7 @@ module Burl
       private def pair_pin_host!(url : String, home : Burl::Serve::Client::PairHome? = nil) : Nil
         fingerprint = @pair_host_fingerprint || raise Burl::Serve::Client::Error.new("Press Pair to start again.")
         home.try { |met| Burl::Serve::Client.check_statement!(met, @pair_host_public_key) }
-        Burl::Serve::KnownHosts.check!(url, fingerprint)
+        Burl::Serve::Client.pin_met!(url, fingerprint)
       end
 
       # Keeps the new key of the home that accepted, under its root, once
@@ -242,8 +242,9 @@ module Burl
 
       # What Pull and Send sign with when the code field is empty: this
       # file's root, for the host key this machine pinned at `url`. Nil
-      # with identity off or nothing pinned, and the check then asks for a
-      # code as it always has. Nil too when the root this host's new key
+      # with identity off, nothing pinned, or only an old key pinned, which
+      # no host sends any more, and the check then asks for a code as it
+      # always has. Nil too when the root this host's new key
       # is kept under has its key ended in this file: the line loses that
       # root (`KnownHostKeys.drop_root!`) and this host is met by code.
       def pair_signed_credential(url : String) : Burl::Serve::Client::Signed?
@@ -256,6 +257,8 @@ module Burl
             Burl::Serve::KnownHostKeys.drop_root!(root)
             return nil
           end
+        elsif !pinned.starts_with?(Burl::Serve::HostKeyPair::FINGERPRINT_PREFIX)
+          return nil # rule:oldpinasks
         end
         Burl::Serve::Client::Signed.new(identity_store.signer(me), pinned)
       end

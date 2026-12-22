@@ -25,6 +25,9 @@ module Burl
         # Whether a new key is kept for the computer at `base_url`.
         abstract def met?(base_url : String) : Bool
 
+        # The fingerprint of that new key, or nil.
+        abstract def kept_fingerprint(base_url : String) : String?
+
         # What `identity` does to what is kept for `base_url`: the same
         # rules as `KnownHostKeys.meet!`.
         abstract def meet!(base_url : String, identity : Identity) : KnownHostKeys::Meeting
@@ -122,8 +125,40 @@ module Burl
       private def self.check_pin!(base_url : String, identity : Identity, code : Credential, known : String,
                                   keys : String, pin : Bool) : KnownHosts::Verdict
         refuse_first_meeting!(base_url, identity, code, known) if pin
-        KnownHosts.check!(base_url, identity.fingerprint, known, pin: pin,
-          shown: changed_new_keys(base_url, identity, known, keys))
+        shown = changed_new_keys(base_url, identity, known, keys)
+        unless code.is_a?(Signed) # rule:signedstops
+          return pin_met!(base_url, identity.fingerprint, pin: pin, known: known, keys: keys, shown: shown)
+        end
+        KnownHosts.check!(base_url, identity.fingerprint, known, pin: pin && !https?(base_url), shown: shown)
+      end
+
+      # Pins the host a person typed a code for, or opened an import link of,
+      # by `fingerprint`, or compares it with its pin, as `KnownHosts.check!`
+      # does. With only an old key pinned there, a host that sends none is
+      # met again as at first (Paul, question 5): its new key replaces the
+      # pin and the answer is `Matched`, so what a person reads is
+      # `.new_key_line`. A host that sends an old key is compared by it, and
+      # stops when it differs. Behind a web server nothing is pinned, and a
+      # host with only an old key pinned goes on.
+      def self.pin_met!(base_url : String, fingerprint : String, *, pin : Bool = true, known : String = KnownHosts.path,
+                        keys : String = KnownHostKeys.path, shown : {String, String}? = nil) : KnownHosts::Verdict
+        pin &&= !https?(base_url)
+        host = KnownHosts.host_of(base_url)
+        unless host && met_again?(host, fingerprint, known, keys)
+          return KnownHosts.check!(base_url, fingerprint, known, pin: pin, shown: shown)
+        end
+        return KnownHosts::Verdict::Unpinned unless pin
+        KnownHosts.unpin!(host, known)
+        KnownHosts.check!(base_url, fingerprint, known)
+        KnownHosts::Verdict::Matched
+      end
+
+      # Whether only an old key is pinned for `host`, with no new one kept
+      # beside it, and `fingerprint` is a new key's.
+      private def self.met_again?(host : String, fingerprint : String, known : String, keys : String) : Bool
+        return false unless fingerprint.starts_with?(HostKeyPair::FINGERPRINT_PREFIX)
+        pinned = KnownHosts.fingerprint_for(host, known) || return false
+        !pinned.starts_with?(HostKeyPair::FINGERPRINT_PREFIX) && KnownHostKeys.entry_for(host, known, keys).nil? # rule:oldpinonly
       end
 
       # The new key kept for the host at `base_url` and the other one
@@ -170,7 +205,8 @@ module Burl
         meeting = if pairing
                     pairing.meet!(base_url, identity)
                   else
-                    KnownHostKeys.meet!(base_url, identity, roots, known, keys, signed_only: code.is_a?(Signed))
+                    KnownHostKeys.meet!(base_url, identity, roots, known, keys, signed_only: code.is_a?(Signed),
+                      keep: !https?(base_url))
                   end
         if code.is_a?(Signed) && !meeting.new_key? # rule:syncneedsstatement
           raise HomeNotSigned.new(code.home_name || computer_name(base_url, identity))

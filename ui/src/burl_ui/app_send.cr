@@ -144,7 +144,7 @@ module Burl
           @send_checked_db = @db.path
           @send_stage = "related"
         rescue ex
-          @send_error = send_failure_text(url, ex)
+          @send_error = paired_key_differs(url, code, ex) || send_failure_text(url, ex)
         end
       end
 

@@ -78,6 +78,10 @@ module Burl
       # Where a pulled file came from (ADR-0055), handed to the drain for
       # the shortcuts it carries. Nil for a copy picked in the browser.
       @merge_preview_origin : String? = nil
+
+      # What the pull that fetched the copy says about the computer it came
+      # from, on the line under the file's name (`App#pull_new_key_line`).
+      @merge_preview_met : String? = nil
       # Whether the previewed copy's record was rebuilt for the preview, on the
       # person's say (plan 2542; `app_import_unsigned.cr`). Apply says it again.
       @merge_preview_rebuild : Bool = false
@@ -119,18 +123,19 @@ module Burl
       # reasoning `#browse_hint_error?`'s own comment states. Reported
       # twice as "the feature is broken" when the only thing actually
       # wrong was the colour it was drawn in.
-      def preview_copy!(path : String, origin : String? = nil, rebuild : Bool = false) : Nil
+      def preview_copy!(path : String, origin : String? = nil, rebuild : Bool = false, met : String? = nil) : Nil
         flush_body! if @body_autosaver.dirty?
         report, rebuilt = rebuild ? @db.import_report_rebuilt(path) : {@db.import_report(path), false}
 
         if report.nothing_to_do
-          @browse_notice = report.detail || "import successful, no changes"
+          @browse_notice = [met, report.detail || "import successful, no changes"].compact.join(" ")
           return
         end
 
         @merge_preview = report
         @merge_preview_path = path
         @merge_preview_origin = origin
+        @merge_preview_met = met
         @merge_preview_rebuild = rebuilt
         @merge_preview_note = nil
         close_file_browser!
@@ -373,6 +378,7 @@ module Burl
         @merge_preview = nil
         @merge_preview_path = nil
         @merge_preview_origin = nil
+        @merge_preview_met = nil
         @merge_preview_rebuild = false
         @merge_preview_note = nil
       end
@@ -478,6 +484,10 @@ module Burl
         end
         draw_preview_line(source, left, row, MENU_FONT_SIZE, Palette.text)
         row += MERGE_PREVIEW_LINE_H
+        if met = @merge_preview_met
+          draw_preview_line(Footer.truncate(met, text_w) { |s| measure_text(s, MENU_FONT_SIZE) }, left, row, MENU_FONT_SIZE, Palette.text)
+          row += MERGE_PREVIEW_LINE_H
+        end
 
         summary = "#{report.notes.size} note change(s), " \
                   "#{report.block_change_count} block change(s), " \

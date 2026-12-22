@@ -13,7 +13,9 @@ module Burl
     module Client
       # A person request's handle on the asker: what to poll and answer
       # with, and the root of the burl that showed the code.
-      record PersonTicket, id : String, poll : String, home : Burl::Identity::Root
+      # `answered_by` is the key the channel was answered under when it did
+      # (nil behind a web server), which every later request must meet.
+      record PersonTicket, id : String, poll : String, home : Burl::Identity::Root, answered_by : Bytes? = nil
 
       # The other burl's root, for today's code (`GET /pair?kind=person`),
       # with its notebook and the number it gave for one request. A burl
@@ -21,6 +23,8 @@ module Burl
       # `Host::REFUSED_NOT_SHOWING`.
       def self.person_home(base_url : String, code : String) : PairHome
         pair_home(base_url, code, "#{Host::PAIR_ROUTE}?kind=person")
+      rescue ex : OlderHome
+        raise OlderHome.new(ex.computer, PAIR_NEEDS_UPDATE)
       end
 
       # Asks the other burl to add `signer`'s root as a person, for today's
@@ -49,9 +53,9 @@ module Burl
             nonce.try { |given| json.field "nonce", given } if notebook
           end
         end
-        response = person_post(base_url, Host::PAIR_ROUTE, HTTP::Headers{Host::CODE_HEADER => code}, body)
+        response = person_post(base_url, Host::PAIR_ROUTE, HTTP::Headers{Host::CODE_HEADER => code}, body, home.answered_by, home.name)
         parsed = JSON.parse(response.body)
-        PersonTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root)
+        PersonTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root, home.answered_by)
       end
 
       # The same, for a home known only by its root: it gave no number.
@@ -64,7 +68,7 @@ module Burl
       # "refused" (it rejected). A request that expired raises `Refused`
       # with status 404.
       def self.person_poll(base_url : String, ticket : PersonTicket) : String
-        response = person_get(base_url, "#{Host::PAIR_PREFIX}#{ticket.id}", HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll})
+        response = person_get(base_url, "#{Host::PAIR_PREFIX}#{ticket.id}", HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll}, ticket)
         JSON.parse(response.body)["status"].as_s
       end
 
@@ -72,13 +76,14 @@ module Burl
       # withdrew its request (false, P4's Cancel).
       def self.person_answer(base_url : String, ticket : PersonTicket, allowed : Bool) : Nil
         person_post(base_url, "#{Host::PAIR_PREFIX}#{ticket.id}", HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll},
-          {answer: allowed ? "allowed" : "withdrawn"}.to_json)
+          {answer: allowed ? "allowed" : "withdrawn"}.to_json, ticket.answered_by, ticket.home.name)
       end
 
-      private def self.person_post(base_url : String, route : String, headers : HTTP::Headers, body : String) : HTTP::Client::Response
+      private def self.person_post(base_url : String, route : String, headers : HTTP::Headers, body : String,
+                                   answered_by : Bytes?, name : String) : HTTP::Client::Response
         headers["Content-Type"] = "application/json"
         response = begin
-          connected(base_url) do |http|
+          connected(base_url, answered_by.try { |key| Expected.of(key, name) }) do |http|
             post_capped(http, at(base_url, route), headers, body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -88,9 +93,9 @@ module Burl
         response
       end
 
-      private def self.person_get(base_url : String, route : String, headers : HTTP::Headers) : HTTP::Client::Response
+      private def self.person_get(base_url : String, route : String, headers : HTTP::Headers, ticket : PersonTicket) : HTTP::Client::Response
         response = begin
-          connected(base_url) do |http|
+          connected(base_url, ticket.answered_by.try { |key| Expected.of(key, ticket.home.name) }) do |http|
             get_capped(http, at(base_url, route), headers)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError

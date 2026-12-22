@@ -29,13 +29,6 @@ module Burl
       # What the specs shorten. Read once per connection.
       class_property idle_timeout : Time::Span = IDLE_TIMEOUT
 
-      # Puts the inactivity limit on an HTTP client that opens its own
-      # connection (`over_https`).
-      def self.bound(http : HTTP::Client) : Nil
-        http.read_timeout = idle_timeout
-        http.write_timeout = idle_timeout
-      end
-
       # A host that took the connection and went silent is no host that
       # answers: the same refusal as one that never picked up.
       def self.silent_is_unreachable(base_url : String, &)

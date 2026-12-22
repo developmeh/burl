@@ -347,33 +347,39 @@ module Burl
     # notebook that came from another home, that is reported in
     # `elsewhere` and no pair request is sent to this one.
     #
-    # A computer met for the first time whose `/host` offers no new key
-    # (plan 2622, HK6c, Q5) is answered with `stop` and nothing else, and
-    # nothing is pinned: `UPDATE_TO_JOIN` when this phone keeps a pairing
-    # for the notebook it serves, `ADD_NEEDS_UPDATE` otherwise. GET /pair is
-    # read first, so that pairing is known; it sends nothing `/host` did
-    # not. At one pinned before, a phone with a key asks for no word and
-    # the add goes on unpaired, with Pair's sentence as its `problem` (Q3).
-    # At a home that has not signed its key it does the same, with
+    # A computer that does not answer on the channel has not updated: the
+    # answer is `stop`, `ADD_NEEDS_UPDATE` with its address, and it was sent
+    # nothing (plan 2622, CH7). Behind a web server such a computer is known
+    # only by its `/host`. Met for the first time it is answered with `stop`
+    # too: `UPDATE_TO_JOIN` when this phone keeps a pairing for the notebook
+    # it serves, which GET /pair says, `ADD_NEEDS_UPDATE` otherwise. At one
+    # pinned before, a phone with a key asks for no word and the add goes on
+    # unpaired, with Pair's sentence as its `problem` (Q3). At a home that
+    # has not signed its key it does the same, with
     # `Serve::Client::PAIR_NOT_SIGNED` (plan 2622, CH6).
     def self.connect(base_url : String, code : String, store : String, signer : Identity::Signs?,
                      dir : String? = nil) : Connected
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
+      identity = begin
+        reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }[0]
+      rescue ex : Serve::Client::OlderHome
+        # Nothing was asked of it, so all that is known is its address.
+        return Connected.new(nil, nil, "", nil, nil, nil, stop: older_sentence(ex.computer, ADD_NEEDS_UPDATE))
+      end
       older = older_met_first(base_url, identity, code)
       home = begin
-        reach(base_url) { Serve::Client.pair_home(base_url, code) }
+        reach(base_url) { Serve::Client.pair_home(base_url, code, met: identity) }
       rescue ex : Serve::Client::Refused
         # A notebook the router serves cannot pair until ROUTER-3 (409), and
         # a home with identity off never can. The add goes on unpaired.
         raise ex unless ex.status == 409
         return add_stopped(nil, identity, older, ADD_NEEDS_UPDATE) if older
-        Serve::KnownHosts.check!(base_url, identity.fingerprint)
+        Serve::Client.pin_met!(base_url, identity.fingerprint)
         return Connected.new(nil, nil, identity.fingerprint, nil, nil, ex.detail)
       end
       kept = pairing(store, Key.new(home.fingerprint, home.notebook))
       return add_stopped(home, identity, older, kept ? UPDATE_TO_JOIN : ADD_NEEDS_UPDATE) if older
       if dir && (was = bound_home(dir, store)) && was.fingerprint != home.fingerprint
-        Serve::KnownHosts.check!(base_url, identity.fingerprint)
+        Serve::Client.pin_met!(base_url, identity.fingerprint)
         return Connected.new(home.root, home.notebook, identity.fingerprint, nil, nil, nil, was)
       end
       problem = nil
@@ -389,7 +395,7 @@ module Burl
                  else
                    PairChecking.new(home, identity.fingerprint, base_url, identity.public_key)
                  end
-      Serve::KnownHosts.check!(base_url, identity.fingerprint) unless checking
+      Serve::Client.pin_met!(base_url, identity.fingerprint) unless checking
       Connected.new(home.root, home.notebook, identity.fingerprint, kept, checking, problem)
     end
 
@@ -453,11 +459,13 @@ module Burl
     # F5b). One that has not signed its key stops before the word is asked
     # for, with nothing pinned (`Serve::Client::HomeNotSigned`).
     def self.pair_meet(base_url : String, code : String) : PairChecking
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
+      identity, _ = reach(base_url) do
+        in_phone_words(Serve::Client::PAIR_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code, pin: false) }
+      end
       Serve::Client.require_offered_key!(base_url, identity)
-      home = reach(base_url) { Serve::Client.pair_home(base_url, code) }
+      home = reach(base_url) { Serve::Client.pair_home(base_url, code, met: identity) }
       Serve::Client.require_signed_key!(home) if home.checks?
-      Serve::KnownHosts.check!(base_url, identity.fingerprint) unless home.checks?
+      Serve::Client.pin_met!(base_url, identity.fingerprint) unless home.checks?
       PairChecking.new(home, identity.fingerprint, base_url, identity.public_key)
     end
 
@@ -474,9 +482,9 @@ module Burl
     def self.pair_send(checking : PairChecking, typed : String, signer : Identity::Signs) : PairAsking?
       checked = checking.home.confirm(typed) || return nil
       Serve::Client.check_statement!(checking.home, checking.host_public_key)
-      Serve::KnownHosts.check!(checking.address, checking.host_fingerprint, pin: false)
+      Serve::Client.pin_met!(checking.address, checking.host_fingerprint, pin: false)
       ticket = reach(checking.address) { Serve::Client.pair_request(checking.address, signer, checked, checking.host_public_key) }
-      Serve::KnownHosts.check!(checking.address, checking.host_fingerprint)
+      Serve::Client.pin_met!(checking.address, checking.host_fingerprint)
       PairAsking.new(ticket, checking.host_fingerprint, checking.address)
     end
 
@@ -554,6 +562,8 @@ module Burl
         nil
       rescue Serve::Client::Refused
         return AddressMove::Other
+      rescue Serve::Client::HomeNeedsUpdate
+        raise Serve::Client::OlderHome.new(paired.home_name, Serve::Client::MOVE_NEEDS_UPDATE)
       end
       return AddressMove::Stopped if stopped
       return AddressMove::Other unless identity && identity.notebook == paired.notebook
@@ -589,7 +599,7 @@ module Burl
     # Where a pairing record keeps the new key of each computer it syncs
     # with (`Serve::Client::Pairing`). A computer with none kept learns one
     # only on a statement by home's root; one with a key kept moves only on
-    # a statement by that root made no earlier, and otherwise stops as a
+    # a statement by that root made later, and otherwise stops as a
     # changed key. `kept_address`, when given, is the address the record keeps
     # the computer under, for one asked at another.
     class RecordPins < Serve::Client::Pairing
@@ -597,7 +607,11 @@ module Burl
       end
 
       def met?(base_url : String) : Bool
-        !!PhoneEngine.pairing(@store, @key).try(&.host_at(@kept_address || base_url)).try(&.new_fingerprint)
+        !!kept_fingerprint(base_url)
+      end
+
+      def kept_fingerprint(base_url : String) : String?
+        PhoneEngine.pairing(@store, @key).try(&.host_at(@kept_address || base_url)).try(&.new_fingerprint)
       end
 
       def recognized(base_url : String, identity : Serve::Client::Identity) : Serve::Client::Identity
@@ -616,20 +630,22 @@ module Burl
         statement = identity.statement
         signed = statement && Serve::HostStatement.verify?(root, public_key, statement) ? statement : nil
         kept = host.new_fingerprint
+        # Behind a web server nothing is kept, and a kept key that differs stops.
+        web_server = Serve::Client.https?(base_url)
         if kept.nil?
           return Serve::KnownHostKeys::Meeting::OldKeyOnly unless signed
-          replace!(paired, host, PairedHost.new(host.host_fingerprint, host.address, offered, root.fingerprint, signed.made_at))
+          replace!(paired, host, PairedHost.new(host.host_fingerprint, host.address, offered, root.fingerprint, signed.made_at)) unless web_server
           return Serve::KnownHostKeys::Meeting::Learned
         end
         same_root = host.root == root.fingerprint
         if kept == offered
           return Serve::KnownHostKeys::Meeting::OldKeyOnly unless same_root || signed # rule:recordroot
-          if signed && (!same_root || signed.made_at > (host.made_at || 0_i64))
+          if signed && !web_server && (!same_root || signed.made_at > (host.made_at || 0_i64))
             replace!(paired, host, PairedHost.new(host.host_fingerprint, host.address, kept, root.fingerprint, signed.made_at))
           end
           return Serve::KnownHostKeys::Meeting::Matched
         end
-        if same_root && signed && signed.made_at >= (host.made_at || 0_i64)
+        if !web_server && same_root && signed && signed.made_at > (host.made_at || 0_i64) # rule:laterrecord
           replace!(paired, host, PairedHost.new(host.host_fingerprint, host.address, offered, host.root, signed.made_at))
           return Serve::KnownHostKeys::Meeting::Moved
         end

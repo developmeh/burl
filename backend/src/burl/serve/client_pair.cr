@@ -20,7 +20,9 @@ module Burl
         notebook : String? = nil,
         # The host key `/host` proved when home was met, and the statement `GET /pair` carried for it
         # (plan 2622, HK2): the accepted poll's statement is checked against both.
-        host_public_key : Bytes? = nil, statement : HostStatement::Sent? = nil
+        host_public_key : Bytes? = nil, statement : HostStatement::Sent? = nil,
+        # The key the channel was answered under when home sent its root: it answers every poll too.
+        answered_by : Bytes? = nil
 
       # What `GET /pair` answered: home's root, and the notebook it serves.
       # `ask` is the token a request to this home rides on, and
@@ -38,10 +40,14 @@ module Burl
         # Home's root saying it serves with the host key that answered (plan 2622, HK2), or nil
         # from a home that sent none (`Client.check_statement!`).
         getter statement : HostStatement::Sent?
+        # The key the channel was answered under, nil behind a web server: the request and every poll
+        # of this pairing must meet it again.
+        getter answered_by : Bytes?
 
         def initialize(@root : Burl::Identity::Root, @notebook : String?, @ask : String? = nil,
                        @position : Int32 = Random::Secure.rand(Burl::Identity::Words::COUNT),
-                       *, @nonce : String? = nil, @statement : HostStatement::Sent? = nil)
+                       *, @nonce : String? = nil, @statement : HostStatement::Sent? = nil,
+                       @answered_by : Bytes? = nil)
         end
 
         # Home's root as it was before `GET /pair` named a notebook: a caller that wants only the
@@ -101,16 +107,18 @@ module Burl
       record PairAnswer, status : String, home_half : Bytes?, statement : HostStatement::Sent? = nil
 
       # Home's root, for today's code (`GET /pair`). Its key must have the
-      # fingerprint it claims.
-      def self.pair_home(base_url : String, code : String, route : String = Host::PAIR_ROUTE) : PairHome
-        response = get(base_url, route, code)
+      # fingerprint it claims. `met` is the host `/host` proved just before,
+      # which must answer this too.
+      def self.pair_home(base_url : String, code : String, route : String = Host::PAIR_ROUTE, *, met : Identity? = nil) : PairHome
+        response, answered_by = asked(base_url, route, code, expected_at(base_url, code, met))
         json = JSON.parse(response.body)
         root = parse_pair_root(json)
         raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
         notebook = notebook_id(json["notebook"]?.try(&.as_s?))
         ask = json["ask"]?.try(&.as_s?) if json["check"]?.try(&.as_bool?)
         nonce = json["nonce"]?.try(&.as_s?).try { |given| given if given.matches?(/\A[0-9a-f]{32}\z/) }
-        PairHome.new(root, notebook, ask, nonce: nonce, statement: HostStatement.from_json(json["host_statement"]?))
+        PairHome.new(root, notebook, ask, nonce: nonce, statement: HostStatement.from_json(json["host_statement"]?),
+          answered_by: answered_by)
       end
 
       # Asks home to link with `signer`'s root: signs this machine's half
@@ -130,7 +138,7 @@ module Burl
         body = {root: {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name},
                 half: Base64.strict_encode(half)}.to_json
         response = begin
-          connected(base_url) do |http|
+          connected(base_url, home.answered_by.try { |key| Expected.of(key, home.name) }) do |http|
             post_capped(http, at(base_url, Host::PAIR_ROUTE), HTTP::Headers{Host::PAIR_ASK_HEADER => ask, "Content-Type" => "application/json"}, body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -138,14 +146,15 @@ module Burl
         end
         raise refusal(response) unless response.success?
         parsed = JSON.parse(response.body)
-        PairTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root, half, home.notebook, host_public_key, home.statement)
+        PairTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root, half, home.notebook, host_public_key, home.statement,
+          home.answered_by)
       end
 
       # One poll. An accepted answer's half must verify as home's signature
       # for this machine, or the answer is refused here.
       def self.pair_poll(base_url : String, ticket : PairTicket, me : String) : PairAnswer
         response = begin
-          connected(base_url) do |http|
+          connected(base_url, ticket.answered_by.try { |key| Expected.of(key, ticket.home.name) }) do |http|
             get_capped(http, at(base_url, "#{Host::PAIR_PREFIX}#{ticket.id}"), HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll})
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError

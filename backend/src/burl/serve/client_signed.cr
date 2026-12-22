@@ -20,22 +20,28 @@ module Burl
         "#{URI.parse(base_url).path.rstrip('/')}#{route}"
       end
 
-      # The headers that authenticate `method path` at `base_url`. A
+      # The headers that authenticate `method path` at `base_url`, and the
+      # key the request they are for must meet: `expected`, or with none for
+      # a `Signed` credential the key that gave the nonce, which is the one
+      # the signature names. A
       # `Signed` credential costs a round trip for the nonce and a
       # signature from the agent, per request; `body_sha256` is what a
       # signed `POST` covers, and `content_length`, when given, is signed
       # in the head signature home checks before it reads the body.
       private def self.headers(base_url : String, code : Credential, method : String, path : String,
+                               expected : Expected?,
                                nonce : String? = nil,
                                body_sha256 : String = SignedRequest::EMPTY_BODY,
-                               content_length : Int64? = nil) : HTTP::Headers
+                               content_length : Int64? = nil) : {HTTP::Headers, Expected?}
         built = case code
                 in Bearer then HTTP::Headers{"Authorization" => "Bearer #{code.token}"}
                 in String then HTTP::Headers{Host::CODE_HEADER => code}
-                in Signed then signed_headers(base_url, code, method, path, body_sha256, content_length)
+                in Signed
+                  signed, expected = signed_headers(base_url, code, method, path, expected, body_sha256, content_length)
+                  signed
                 end
         built[Host::NONCE_HEADER] = nonce if nonce
-        built
+        {built, expected}
       end
 
       # Whether two addresses name the same host and port.
@@ -47,13 +53,16 @@ module Burl
         false
       end
 
-      private def self.signed_headers(base_url : String, code : Signed, method : String, path : String,
-                                      body_sha256 : String, content_length : Int64?) : HTTP::Headers
+      private def self.signed_headers(base_url : String, code : Signed, method : String, path : String, expected : Expected?,
+                                      body_sha256 : String, content_length : Int64?) : {HTTP::Headers, Expected?}
         if (made_for = code.address) && !same_address?(made_for, base_url)
           raise ArgumentError.new("a credential made for #{made_for} signs nothing for #{base_url}")
         end
         response = begin
-          connected(base_url) do |http|
+          connected(base_url, expected) do |http, answered_by|
+            # What is signed names the key that answered, so it is good at
+            # no other host.
+            expected ||= answered_by.try { |key| Expected.of(key, code.home_name || KnownHosts.host_of(base_url) || base_url) } # rule:signsanswered
             get_capped(http, at(base_url, Host::SIGNED_NONCE_ROUTE), HTTP::Headers.new)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -61,13 +70,15 @@ module Burl
         end
         raise refusal(response) unless response.success?
         signed_nonce = response.body.strip
-        statement = SignedRequest.statement(method, path, body_sha256, code.host_fingerprint, signed_nonce)
+        web_server = https?(base_url)
+        named = expected.try(&.fingerprint) || (kept_name(base_url, code) if web_server) || code.host_fingerprint
+        statement = SignedRequest.statement(method, path, body_sha256, named, signed_nonce, web_server: web_server)
         built = SignedRequest.headers(code.signer.root.fingerprint, signed(base_url, code, statement), signed_nonce)
         if length = content_length
-          head = SignedRequest.head_statement(method, path, length, code.host_fingerprint, signed_nonce)
+          head = SignedRequest.head_statement(method, path, length, named, signed_nonce, web_server: web_server)
           built[SignedRequest::HEAD_SIGNATURE_HEADER] = Base64.strict_encode(signed(base_url, code, head))
         end
-        built
+        {built, expected}
       end
 
       # The host fingerprint a paired machine's credential carries, or nil

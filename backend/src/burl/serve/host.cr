@@ -508,6 +508,7 @@ module Burl
         # server does not name: both answer before admission, and the list
         # is for a caller the gate has admitted (security pass 1, N1).
         path = served_route(context) || return
+        return if turned_away_in_clear?(context, path)
 
         # `NON_GET_ROUTES`, dispatched before the method gate below
         # refuses everything else that is not `GET` -- see that array's
@@ -662,7 +663,7 @@ module Burl
         end
       end
 
-      # `Secure` is deliberately absent: the channel is cleartext
+      # `Secure` is deliberately absent: a browser's page is not encrypted
       # (ADR-0034's own Security section says so and always has), and a
       # browser refuses to *send* a `Secure` cookie back over plain HTTP --
       # setting it here would mint a cookie that silently never returns
@@ -1196,6 +1197,7 @@ require "./host_drain"
 require "./host_sync"
 require "./host_sync_up"
 require "./host_call"
+require "./host_clear"
 require "./host_code_show"
 require "./host_reads"
 require "./host_sign_in"

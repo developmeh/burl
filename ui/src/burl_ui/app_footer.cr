@@ -485,7 +485,7 @@ module Burl
                        redraw_next_wall_second
                        {host.gate.code, host.gate.seconds_remaining}
                      end
-        Footer.serving_status(address.address, address.port, code, left, !address.loopback?)
+        Footer.serving_status(address.address, address.port, code, left)
       end
 
       # `changed by another program - cannot read it yet`, once

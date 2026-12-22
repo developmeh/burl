@@ -15,6 +15,13 @@ module Burl
     module SignedRequest
       TAG = "burl request v1"
 
+      # The tags of a request asked at an `https://` address, which a web
+      # server passes on to home unencrypted: who reads it there cannot use
+      # it on the channel, nor the other way round. Home picks the tag by
+      # how the request reached it, never by what a header says.
+      WEB_SERVER_TAG      = "burl request through a web server v1"
+      WEB_SERVER_HEAD_TAG = "burl request head through a web server v1"
+
       SIGNER_HEADER    = "X-Burl-Signer"
       SIGNATURE_HEADER = "X-Burl-Signature"
       NONCE_HEADER     = "X-Burl-Signed-Nonce"
@@ -29,9 +36,9 @@ module Burl
       end
 
       def self.statement(method : String, path : String, body_sha256 : String,
-                         host_fingerprint : String, nonce : String) : Bytes
+                         host_fingerprint : String, nonce : String, *, web_server : Bool = false) : Bytes
         SshAgent::Writer.build do |w|
-          w.string(TAG)
+          w.string(web_server ? WEB_SERVER_TAG : TAG) # rule:road
           w.string(method.upcase)
           w.string(path)
           w.string(body_sha256)
@@ -54,9 +61,9 @@ module Burl
       HEAD_SIGNATURE_HEADER = "X-Burl-Head-Signature"
 
       def self.head_statement(method : String, path : String, content_length : Int64,
-                              host_fingerprint : String, nonce : String) : Bytes
+                              host_fingerprint : String, nonce : String, *, web_server : Bool = false) : Bytes
         SshAgent::Writer.build do |w|
-          w.string(HEAD_TAG)
+          w.string(web_server ? WEB_SERVER_HEAD_TAG : HEAD_TAG) # rule:headroad
           w.string(method.upcase)
           w.string(path)
           w.string(content_length.to_s)

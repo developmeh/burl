@@ -164,6 +164,10 @@ module Burl
       # it (ADR-0055 ruling 3): the listed row's name, else the address's
       # host. Set when the fetch starts, read when the preview opens.
       @pull_origin : String? = nil
+
+      # The new-key line of a link pull, which goes from the fetch to the
+      # preview with no step between where a person could read it.
+      @pull_met : String? = nil
       @pull_bytes : Int64 = 0
       @pull_total : Int64? = nil
       @pull_done : Bool = false
@@ -214,6 +218,8 @@ module Burl
         @pull_error = nil
         @pull_failed = nil
         @pull_via_link = true
+        @pull_origin = nil
+        @pull_met = nil
         @pull_identity = nil
         @pull_fingerprint = nil
         @pull_url_field.clear
@@ -240,7 +246,7 @@ module Burl
         # when it did not.
         url_host = host.includes?(':') && !host.starts_with?('[') ? "[#{host}]" : host
         base = "http://#{url_host}:#{port}"
-        bearer = Burl::Serve::Client::Bearer.new(source.token)
+        bearer = Burl::Serve::Client::Bearer.from_link(source.token)
         destination = pull_destination_for(base)
         @pull_destination = destination
         @pull_bytes = 0
@@ -248,12 +254,18 @@ module Burl
         @pull_done = false
         @pull_stage = "fetching"
         Dir.mkdir_p(File.dirname(destination))
+        link_pull!(base, bearer, destination)
+      end
+
+      # The link's own fetch, on a fiber: who answers, then the file.
+      private def link_pull!(base : String, bearer : Burl::Serve::Client::Bearer, destination : String) : Nil
         spawn do
           begin
             identity, verdict = Burl::Serve::Client.authenticate(base, bearer)
             @pull_identity = identity
             @pull_fingerprint = identity.shown_fingerprint
-            @pull_verdict = pull_verdict_label(verdict)
+            @pull_verdict = pull_verdict_label(verdict, identity, base)
+            @pull_met = pull_new_key_line(verdict, identity, base)
             budget = Burl::YieldBudget.new
             Burl::Serve::Client.fetch(base, bearer, destination,
               identity: identity,
@@ -333,15 +345,23 @@ module Burl
       # new key it was not known by, the new-key line.
       private def pull_verdict_label(verdict : Burl::Serve::KnownHosts::Verdict, identity : Burl::Serve::Client::Identity? = nil,
                                      url : String = "") : String
-        if identity && verdict.matched? && (identity.meeting.try(&.learned?) || identity.meeting.try(&.moved?))
-          return Burl::Serve::Client.new_key_line(identity.name || Burl::Serve::KnownHosts.host_of(url) || url)
+        if identity && (line = pull_new_key_line(verdict, identity, url))
+          return line
         end
         case verdict
         in Burl::Serve::KnownHosts::Verdict::Matched    then "pinned"
         in Burl::Serve::KnownHosts::Verdict::Pinned     then "new; pinned now"
         in Burl::Serve::KnownHosts::Verdict::Unpinnable then "not pinned: that address names no host"
-        in Burl::Serve::KnownHosts::Verdict::Unpinned   then "not pinned yet"
+        in Burl::Serve::KnownHosts::Verdict::Unpinned   then "not pinned: a web server answers there"
         end
+      end
+
+      # The new-key line, or nil when the host was known by that key or met
+      # for the first time.
+      private def pull_new_key_line(verdict : Burl::Serve::KnownHosts::Verdict, identity : Burl::Serve::Client::Identity,
+                                    url : String) : String?
+        return nil unless verdict.matched? && (identity.meeting.try(&.learned?) || identity.meeting.try(&.moved?))
+        Burl::Serve::Client.new_key_line(identity.name || Burl::Serve::KnownHosts.host_of(url) || url)
       end
 
       # Clears Pull's answer and its refusal. Send's check calls it, so only
@@ -400,7 +420,7 @@ module Burl
           # written for a terminal and is the sentence a person needs
           # here too. Anything else is named by class, on
           # `#start_serving!`'s shape.
-          @pull_error = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
+          @pull_error = paired_key_differs(url, code, ex) || (pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}")
           @pull_error = disc_other_host_text("Nothing was fetched.") || @pull_error if ex.is_a?(Burl::Serve::Client::OtherHost)
         end
       end
@@ -463,6 +483,7 @@ module Burl
         # from the frame's own fiber: the listing is not the fetch's to read.
         name = disc_pull_name
         @pull_origin = name || pull_host_of(url)
+        @pull_met = nil
         @pull_bytes = 0
         @pull_total = nil
         @pull_done = false
@@ -611,7 +632,7 @@ module Burl
         row += PULL_LINE_H
         draw_pull_field(@pull_code_field, left, row, 120, @pull_focus == "code" && @send_stage != "sending")
         @pull_code_rect = {left, row, 120, PULL_FIELD_H}
-        row += PULL_FIELD_H + 4
+        row = draw_web_server_warning(left, row + PULL_FIELD_H + 4, text_w)
         draw_text("Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
         row + PULL_LINE_H
       end
@@ -832,7 +853,7 @@ module Burl
         @pull_stage = "ask"
         flush_body! if @body_autosaver.dirty?
         begin
-          preview_copy!(destination, origin: @pull_origin)
+          preview_copy!(destination, origin: @pull_origin, met: @pull_met)
         rescue ex
           error = could_not_use_text(destination, ex)
           pull_failed_back!(error)

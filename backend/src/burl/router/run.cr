@@ -163,7 +163,7 @@ module Burl
       private def self.announce(address : Socket::IPAddress, service : Service, stdout : IO) : Nil
         stdout.puts "router on http://#{address.address}:#{address.port}, control socket #{service.socket_path}"
         unless address.loopback?
-          stdout.puts "this is reachable from the network; the transfer is not encrypted"
+          stdout.puts "this is reachable from the network; browser pages are not encrypted"
         end
         service.rows.each { |row| stdout.puts line(row) }
         stdout.flush

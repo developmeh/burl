@@ -1049,7 +1049,7 @@ module Burl
           row += SERVE_LINE_H
           if reachable
             draw_text(Footer.truncate(
-              "reachable from the network -- the transfer is not encrypted",
+              "reachable from the network -- browser pages are not encrypted",
               text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
               x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, SERVE_WARNING)
             row += SERVE_LINE_H

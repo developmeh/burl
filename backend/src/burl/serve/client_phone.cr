@@ -51,7 +51,6 @@ module Burl
           # (`Migrate.peer_format`); /fork sends a whole file, which has none.
           params.add "format", Migrate::CURRENT_VERSION.to_s if route == Host::SYNC_ROUTE
         end
-        uri = URI.parse(base_url)
         # In a directory of its own beside the destination, as a pull keeps
         # its partial (`client_partials.cr`, plan 2542 ATREST M2).
         pull_dir = pull_dir_for(destination)
@@ -59,15 +58,14 @@ module Burl
         temp = File.join(pull_dir, "fork.part")
         File.delete?(temp)
         target = "#{at(base_url, route)}?#{query}"
-        host = uri.host || raise Error.new("#{base_url} names no host")
-        port = uri.port || 80
-        request_headers = ask_keepalive(ask_gzip(headers(base_url, code, "POST", target), gzip))
+        request_headers, expected = headers(base_url, code, "POST", target, expected_at(base_url, code, proved))
+        ask_keepalive(ask_gzip(request_headers, gzip))
         nonce = ask_proof(request_headers, proved)
-        request_headers["Host"] = "#{host}:#{port}"
+        addressed!(request_headers, base_url)
         # Written by hand, as `.send` is, so the wait for the build is not
         # bound until the host shows it keeps alive (`limit_after_first_byte`).
         response = begin
-          dialed(uri) do |socket|
+          dialed(base_url, expected) do |socket|
             HTTP::Request.new("POST", target, request_headers).to_io(socket)
             socket.flush
             limit_after_first_byte(socket)
@@ -138,7 +136,7 @@ module Burl
         end
         path = "#{Host::FRESH_ROUTE}?#{query}"
         nonce = Random::Secure.hex(16) if proved.try(&.public_key)
-        response = get(base_url, path, code, nonce)
+        response = get(base_url, path, code, expected_at(base_url, code, proved), nonce)
         check_reply!(base_url, proved, nonce, "GET", at(base_url, path), response.status_code, response.headers)
         true
       rescue ex : Refused
@@ -149,7 +147,7 @@ module Burl
       # Every note's title, parent first, proved to come from `identity`.
       def self.titles(base_url : String, code : Credential, identity : Identity) : Array(Title)
         nonce = Random::Secure.hex(16)
-        response = get(base_url, Host::TITLES_ROUTE, code, nonce)
+        response = get(base_url, Host::TITLES_ROUTE, code, expected_at(base_url, code, identity), nonce)
         verify_proof!(base_url, response, identity.key, nonce, identity.public_key, at(base_url, Host::TITLES_ROUTE))
         JSON.parse(response.body)["notes"].as_a.map do |row|
           Title.new(id: row["id"].as_s, parent: row["parent"].as_s?,
@@ -168,10 +166,10 @@ module Burl
           params.add "copy", copy_id
         end
         target = "#{at(base_url, Host::SYNC_ACK_ROUTE)}?#{query}"
-        request_headers = headers(base_url, code, "POST", target)
+        request_headers, expected = headers(base_url, code, "POST", target, expected_at(base_url, code, proved))
         nonce = ask_proof(request_headers, proved)
         response = silent_is_unreachable(base_url) do
-          connected(base_url) do |http|
+          connected(base_url, expected) do |http|
             http.post(target, headers: request_headers)
           end
         end

@@ -92,7 +92,9 @@ module Burl
       RECEIVE_HEADER = "X-Burl-Receive"
 
       # The signed arm (design section 3 on note 1556). The nonce is spent
-      # first, so it is gone even when what follows refuses; then
+      # first, so it is gone even when what follows refuses. The request
+      # must name this computer by its new key, and say the road it came by
+      # (`SignedRequest::WEB_SERVER_TAG`). Then
       # `#signed_by` asks the rest. `body_sha256` is the empty body's for a
       # GET. A push goes through `#signed_head_admit` and
       # `#signed_body_admit?` instead. The verdict, and the signer when the
@@ -101,16 +103,10 @@ module Burl
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
         return {Signed::Refused, nil} unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.statement(context.request.method, context.request.resource,
-          body_sha256, asked_as(context), nonce)
+          body_sha256, @host_key.pair.fingerprint, nonce, web_server: !HomeChannel.carries?(context))
         verdict, signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
         @signed_seen[signer] = Time.utc if verdict.admitted? && signer
         {verdict, signer}
-      end
-
-      # The fingerprint a signed request must name this computer by: over the
-      # channel the host key that proved it, otherwise the older one.
-      private def asked_as(context : HTTP::Server::Context) : String
-        HomeChannel.carries?(context) ? @host_key.pair.fingerprint : @host_key.fingerprint # rule:channelname
       end
 
       # `#admit`, answered for a route with nothing more to say: true when
@@ -189,7 +185,7 @@ module Burl
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
         return Signed::Refused unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.head_statement(context.request.method, context.request.resource,
-          content_length, asked_as(context), nonce)
+          content_length, @host_key.pair.fingerprint, nonce, web_server: !HomeChannel.carries?(context))
         verdict, signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER)
         return verdict unless verdict.admitted? && signer
         {signer, nonce}
@@ -201,7 +197,7 @@ module Burl
       private def signed_body_admit?(context : HTTP::Server::Context, signer : String, nonce : String,
                                      body_sha256 : String) : Bool
         statement = SignedRequest.statement(context.request.method, context.request.resource,
-          body_sha256, asked_as(context), nonce)
+          body_sha256, @host_key.pair.fingerprint, nonce, web_server: !HomeChannel.carries?(context))
         verdict, by = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
         return false unless verdict.admitted? && by == signer
         @signed_seen[signer] = Time.utc

@@ -13,7 +13,7 @@ module Burl
     # A line counts only while known_hosts holds a line for that host with
     # the same old fingerprint, so this file never pins anything by itself.
     # A line with a root moves to another new key only on that root's
-    # statement, made no earlier than the one it holds. A line with none
+    # statement, made later than the one it holds. A line with none
     # never moves; it gains a root only on that root's statement for the
     # key it already holds, and a line whose root was ended never does.
     # A first line is appended; a change rewrites the file by a temp file
@@ -77,7 +77,7 @@ module Burl
         public_key = identity.public_key || return identity
         same = if held
                  held.fingerprint == HostKeyPair.fingerprint_of(public_key) ||
-                   signed_no_earlier?(identity, public_key, held, roots)
+                   signed_later?(identity, public_key, held, roots)
                else
                  pin == HostKeyPair.fingerprint_of(public_key) ||
                    (identity.key.nil? && signed_by_any?(identity, public_key, roots))
@@ -99,11 +99,11 @@ module Burl
         recognized(identity, pin, held, held ? roots : [] of Identity::Root)
       end
 
-      private def self.signed_no_earlier?(identity : Client::Identity, public_key : Bytes, held : Held,
-                                          roots : Array(Identity::Root)) : Bool
+      private def self.signed_later?(identity : Client::Identity, public_key : Bytes, held : Held,
+                                     roots : Array(Identity::Root)) : Bool
         statement = identity.statement || return false
         root = roots.find { |candidate| candidate.fingerprint == held.root } || return false
-        statement.made_at >= (held.made_at || 0_i64) && HostStatement.verify?(root, public_key, statement)
+        statement.made_at > (held.made_at || 0_i64) && HostStatement.verify?(root, public_key, statement)
       end
 
       private def self.signed_by_any?(identity : Client::Identity, public_key : Bytes, roots : Array(Identity::Root)) : Bool
@@ -129,14 +129,16 @@ module Burl
       # offers no new key where one is kept. With `signed_only`, for an
       # asker that types no code, a key is kept, or matches, only under a
       # root: a line a code made counts once one of `roots` signs for it.
+      # With `keep` false, for a host behind a web server, nothing is
+      # written, and a kept key that differs always stops.
       def self.meet!(base_url : String, identity : Client::Identity, roots : Array(Identity::Root),
-                     known : String = KnownHosts.path, keys : String = self.path, *, signed_only : Bool = false) : Meeting
+                     known : String = KnownHosts.path, keys : String = self.path, *, signed_only : Bool = false, keep : Bool = true) : Meeting
         host = KnownHosts.host_of(base_url) || return Meeting::NoNewKey
         return Meeting::NoNewKey unless KnownHosts.fingerprint_for(host, known) == identity.fingerprint
         entry = entry_for(host, known, keys)
         public_key = identity.public_key
         unless public_key
-          raise changed(host, entry.fingerprint, "none", keys) if entry
+          raise changed(host, entry.fingerprint, "none", removed_from(entry, known, keys)) if entry
           return Meeting::NoNewKey
         end
         offered = HostKeyPair.fingerprint_of(public_key)
@@ -145,27 +147,27 @@ module Burl
         signed = root && statement
         unless entry
           return Meeting::OldKeyOnly if (signed_only || !roots.empty?) && signed.nil?
-          append!(keys, Entry.new(host, identity.fingerprint, offered, signed && root.try(&.fingerprint), signed.try(&.made_at)))
+          append!(keys, Entry.new(host, identity.fingerprint, offered, signed && root.try(&.fingerprint), signed.try(&.made_at))) if keep
           return Meeting::Learned
         end
         same_root = root && entry.root == root.fingerprint
         if entry.fingerprint == offered
           if same_root && signed && signed.made_at > (entry.made_at || 0_i64)
-            replace!(keys, known, entry, entry.copy_with(made_at: signed.made_at))
+            replace!(keys, known, entry, entry.copy_with(made_at: signed.made_at)) if keep
           elsif root && signed && entry.root.nil? && entry.ended.nil?
             # A line with no root gains the root whose statement names the
             # key it already holds; its key stays as it is.
-            replace!(keys, known, entry, entry.copy_with(root: root.fingerprint, made_at: signed.made_at))
+            replace!(keys, known, entry, entry.copy_with(root: root.fingerprint, made_at: signed.made_at)) if keep
           elsif signed_only && signed.nil? && roots.none? { |held| held.fingerprint == entry.root } # rule:lineroot
             return Meeting::OldKeyOnly
           end
           return Meeting::Matched
         end
-        if same_root && signed && signed.made_at >= (entry.made_at || 0_i64)
+        if keep && same_root && signed && signed.made_at > (entry.made_at || 0_i64) # rule:laterstatement
           replace!(keys, known, entry, entry.copy_with(fingerprint: offered, made_at: signed.made_at))
           return Meeting::Moved
         end
-        raise changed(host, entry.fingerprint, offered, keys)
+        raise changed(host, entry.fingerprint, offered, removed_from(entry, known, keys))
       end
 
       # Every line under `root` loses its root, so none of them moves again
@@ -176,7 +178,14 @@ module Burl
         rewrite!(keys, known, lines.map { |entry| entry.root == root ? entry.copy_with(root: nil, made_at: nil, ended: root) : entry })
       end
 
-      private def self.changed(host : String, kept : String, offered : String, keys : String) : KnownHosts::Mismatch
+      # The file whose line for a host is removed to meet it again: its key
+      # line, unless the pin beside it is that new key too.
+      private def self.removed_from(entry : Entry, known : String, keys : String) : String
+        entry.old_fingerprint.starts_with?(HostKeyPair::FINGERPRINT_PREFIX) ? known : keys
+      end
+
+      # The stop at a host that offers another new key than the one kept.
+      def self.changed(host : String, kept : String, offered : String, keys : String) : KnownHosts::Mismatch
         KnownHosts::Mismatch.new(
           "the host key for #{host} changed: kept #{kept}, offered #{offered}. " \
           "Nothing was fetched. If this is not the machine you meant, stop; if it is, " \
