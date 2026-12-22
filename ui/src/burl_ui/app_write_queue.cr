@@ -159,6 +159,7 @@ module Burl
           queue.append!("cancel", queued.note, nil, "{}", cancel: last[1])
         end
         @queued_body_flush = {id, queued.seq}
+        remember_queued_todo_lines!(id)
         queue_wait_started!
         @body_autosaver.saved
         @queue_line = nil
@@ -204,6 +205,7 @@ module Burl
         @queued_body_flush = nil if result.emptied
         queue_actions_landed!(queue, result)
         return if result.landed == 0 && aside.empty?
+        record_landed_todo_lines! if result.emptied
         # A change set aside says so first: its text is in the recovered
         # folder. Otherwise a move the notebook did not take says why
         # (REVIEW 2768).

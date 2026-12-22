@@ -18,7 +18,7 @@ module Burl
       # the very text object (held, so its identity cannot be reused). This
       # is asked per row of a frame, so it is an identity check and never a
       # hash of the text.
-      @todo_marks_key : {Int64, Int64}? = nil
+      @todo_marks_key : {Int64, Int64, String}? = nil
       @todo_marks_text : String? = nil
       # The marks of the open note by task index (the 0-based ordinal among
       # its non-blank lines, which is `Todotxt.parse`'s own).
@@ -45,10 +45,10 @@ module Burl
       def todo_reading_marks : Hash(Int32, Burl::Recipe::Issue)
         return NO_TODO_MARKS unless todo_reading_marks? && (id = @body_note_id)
         text = body_text
-        key = {id, @db.commits}
+        key = {id, @db.commits, schedule_today}
         return @todo_marks if key == @todo_marks_key && @todo_marks_text.same?(text)
         begin
-          issues = Burl::Recipe::TodoLint.check(text, @notes, Burl::Recipe::Acceptance.new(@db.db, @notes))
+          issues = todo_marks_of(text)
           lines = text.split('\n')
           marks = {} of Int32 => Burl::Recipe::Issue
           issues.each do |issue|
@@ -90,25 +90,29 @@ module Burl
 
       # The mark under task line `first` of `lines`: the bar on its first
       # row and the reason on rows of their own under its last, each with
-      # its own bar (item 2).
-      private def todo_mark_rows!(lines : Array(StyledLine), first : Int32, issue : Burl::Recipe::Issue) : Nil
+      # its own bar (item 2). A line that waits is drawn in amber, with a run
+      # button after the last word (app_todo_waits.cr).
+      private def todo_mark_rows!(lines : Array(StyledLine), first : Int32, issue : Burl::Recipe::Issue, index : Int32) : Nil
         head = lines[first]
+        ink = issue.waits ? RUN_CHANGED : LINT_INK
         spans = head.spans.dup
         spans[0] = spans[0].copy_with(x: 0)
-        lines[first] = StyledLine.new([todo_lint_bar(head.indent)] + spans, head.indent, head.clip)
-        room = {body_text_width - head.indent - LINT_REASON_INDENT, 80}.max
+        lines[first] = StyledLine.new([todo_lint_bar(head.indent, ink)] + spans, head.indent, head.clip)
+        button = issue.waits ? FIX_GAP + todo_run_button_w : 0
+        room = {body_text_width - head.indent - LINT_REASON_INDENT - button, 80}.max
         wrap_lint_reason(issue.message, room).each do |piece|
           lines << StyledLine.new([
-            todo_lint_bar(head.indent),
-            StyledSpan.new(piece, LINT_INK, MENU_FONT_SIZE, x: LINT_REASON_INDENT, dy: 2),
+            todo_lint_bar(head.indent, ink),
+            StyledSpan.new(piece, ink, MENU_FONT_SIZE, x: LINT_REASON_INDENT, dy: 2),
           ], head.indent)
           @todo_reason_rows_built += 1
         end
+        lines[-1] = with_todo_run_button(lines[-1], index) if issue.waits
       end
 
       # The bar: a box pinned into the gutter, beside the line's row.
-      private def todo_lint_bar(indent : Int32) : StyledSpan
-        StyledSpan.new("", LINT_INK, @settings.font_size, x: 1 - BODY_GUTTER_W - indent,
+      private def todo_lint_bar(indent : Int32, ink : Raylib::Color) : StyledSpan
+        StyledSpan.new("", ink, @settings.font_size, x: 1 - BODY_GUTTER_W - indent,
           box: SpanBox.new(dy: -1, w: LINT_BAR_W, h: ROW_HEIGHT - 2), under: true)
       end
 

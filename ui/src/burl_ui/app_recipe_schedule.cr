@@ -56,15 +56,27 @@ module Burl
         @schedule_checked = stamp
         # An error in the check is a failed action's (`#dispatch_guarded`):
         # said in the footer and on stderr, and the window goes on.
-        dispatch_guarded("run due recipes", -> { check_due!(now); nil })
+        dispatch_guarded("run due recipes", -> { check_due!(now); say_todo_lines_unrecorded!; nil })
       end
 
-      private def check_due!(now : Time) : Nil
+      # The due-check at once, for a todo.txt line a person pressed run on
+      # (app_todo_waits.cr).
+      private def run_pressed_due! : Nil
+        now = schedule_now
+        @schedule_checked = Burl::Recipe::Schedule.stamp(now)
+        check_due!(now, by_hand: true)
+      end
+
+      # `by_hand` after a press: the footer leaves out the time (frame
+      # due-2), and the pane is read again even when nothing ran, since the
+      # line may be ticked for a run made before.
+      private def check_due!(now : Time, by_hand : Bool = false) : Nil
         refusing("run due recipes") do
           done = run_due_unqueued(now).try(&.reject(&.held)) || next
-          next if done.empty?
+          next if done.empty? && !by_hand
           reload_from_disk!
-          message = recipe_timer_ran_message(done) || Burl::RecipeTimer::Notice.due_check_text(done)
+          next if done.empty?
+          message = recipe_timer_ran_message(done) || Burl::RecipeTimer::Notice.due_check_text(done, timed: !by_hand)
           done.any?(&.outcome.==("failed")) ? say_refusal!(message) : say_status!(message)
         end
       end

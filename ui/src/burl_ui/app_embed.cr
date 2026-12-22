@@ -577,6 +577,7 @@ module Burl
         result = Burl::TaskWrite.new(@notes).complete_line(tick.stable_id, tick.text, virtual_today,
           infer_creation: TODAY_OVERRIDE.nil?)
         if result.status.written? && block
+          record_ticked_todo_line!(block.note_id, result)
           @tail_autosaver.edited
           reload_note_after_virtual_write!(block.note_id)
         end

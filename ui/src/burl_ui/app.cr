@@ -3712,6 +3712,7 @@ module Burl
         merge = begin
           @notes.atomically do
             flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
+            record_edited_todo_lines!(flushed)
             spans_written = write_rich_spans!(id, flushed)
             flushed
           end

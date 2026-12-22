@@ -376,7 +376,11 @@ burl runs the recipe by itself, with one condition: you have accepted it on this
 
 The run bar's right-hand side says where the schedule stands: `next Wed 07:00 - not run yet`, `due 07:00 - not run yet`, `ran 07:00 - next Thu 07:00`, `ran 09:12, due 07:00 - next Thu 07:00` for a run more than five minutes late, `missed 07:00, skipped - next Thu 07:00`, or `failed 07:00 - see history`. Click it to open the schedule panel, which shows the `Schedule:` line and every run, newest first. Each run is a record in the notebook, so when two computers ran the same occurrence the panel lists both.
 
-A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line. A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run", and a line that links a recipe in Archive or Deleted gets one that says so.
+A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line.
+
+This is for the lines you wrote yourself, in burl-ui on this computer. A line that came another way waits when it is due: one written by an assistant or a script, or one that came in with a merge or from another computer. So does a line of yours whose recipe, `due:` or `rec:` was changed that way. The line then says "This computer has no record that you wrote this line, so it waits for you.", with a *run* button. Press it to run the recipe and tick the line; from then on the line, and the next ones burl writes from it, are yours. When the next one is already due, it waits for its own press. To run nothing, tick the line or delete it. `recipes due` leaves out the lines that wait. The due lines that were already in a notebook when this version of burl first opened it count as yours, if you had accepted a recipe there.
+
+A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run", and a line that links a recipe in Archive or Deleted gets one that says so.
 
 ## Run recipes while burl is closed
 

@@ -1,5 +1,6 @@
 require "./app"
 require "./app_todo_lint"
+require "./app_todo_waits"
 require "./app_bad_dates"
 require "./app_structured_view"
 require "burl-backend/burl"
@@ -221,8 +222,8 @@ module Burl
           spans = mark_bad_dates(todo_spans_with_source(todo, size, index, source), todo, index)
           append_wrapped(lines, spans, todo_indent_px(todo, size))
           # Slice 6b: the lint mark, on the unticked line that schedules an
-          # unaccepted recipe (app_todo_lint.cr).
-          marks[index]?.try { |issue| todo_mark_rows!(lines, first, issue) }
+          # unaccepted recipe or waits for a press (app_todo_lint.cr).
+          marks[index]?.try { |issue| todo_mark_rows!(lines, first, issue, index) }
           # Plan 2052 S2b: a conflicted task's mark, and its card under it
           # when it is the unfolded one (app_conflict_card.cr).
           reading_todo_conflict!(lines, first, index)

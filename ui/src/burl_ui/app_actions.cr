@@ -244,6 +244,7 @@ module Burl
         # lets a golden photograph a task being ticked at all.
         MAX_TODO_TOGGLES.times do |i|
           actions[App.todo_toggle_action(i)] = -> { toggle_todo!(i); nil }
+          actions[App.todo_run_action(i)] = -> { run_waiting_todo!(i); nil }
         end
         # An embed card's open box (plan note 188, "Tick through the
         # embed"), on the same pattern: a click and a scripted

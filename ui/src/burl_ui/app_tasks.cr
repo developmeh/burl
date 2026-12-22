@@ -538,6 +538,7 @@ module Burl
         return unless address = ref.note.address(index)
         result = Burl::TaskWrite.new(@notes).complete(address, !task.todo!.done, virtual_today,
           infer_creation: TODAY_OVERRIDE.nil?)
+        record_ticked_todo_line!(address.note_id, result)
         after_virtual_write!(result, address)
       end
 

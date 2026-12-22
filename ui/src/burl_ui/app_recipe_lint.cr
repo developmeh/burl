@@ -87,7 +87,7 @@ module Burl
         # A todo.txt line's mark reads which recipes this machine has
         # accepted, which is a row and not a note: the commit count says
         # when it may have changed.
-        key = {id, text.hash, todo_lint_shown? ? "#{recipe_inputs(id)}:#{@db.commits}" : recipe_inputs(id)}
+        key = {id, text.hash, todo_lint_shown? ? "#{recipe_inputs(id)}:#{@db.commits}:#{schedule_today}" : recipe_inputs(id)}
         if key != @recipe_lint_key
           # Defensive. Linting resolves the recipe's links through the
           # database's open connection, which keeps working while the
@@ -98,7 +98,7 @@ module Burl
           # the key stays unset, so it lints again once the notebook is back.
           begin
             issues = if todo_lint_shown?
-                       Burl::Recipe::TodoLint.check(text, @notes, Burl::Recipe::Acceptance.new(@db.db, @notes))
+                       todo_marks_of(text)
                      else
                        recipe_marks(text, @body_format || "", recipe_vocabulary(id, text), id)
                      end
@@ -239,6 +239,7 @@ module Burl
       # of a problem (Paul, REVIEW 2114 item 2, frame rl2-03).
       private def recipe_row_ink(row : Int32) : Raylib::Color
         issues = @recipe_lint_rows[row]? || return LINT_INK
+        return RUN_CHANGED if issues.all?(&.waits)
         issues.all?(&.info) ? Palette.muted : LINT_INK
       end
 
