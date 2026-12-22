@@ -6,7 +6,7 @@ module Burl
       # The computer a scenario pinned: no scenario has one to pair with.
       @sync_pinned : Burl::Serve::SyncRecord::Entry? = nil
 
-      # "sync-pin:<state>" holds the footer's Sync as a sync with "Studio
+      # `sync-pin:<state>` holds the footer's Sync as a sync with "Studio
       # Mac" leaves it, with no computer behind it (plan 411, SYNCBUTTON):
       # ready, running, done, failed, half or waits.
       def pin_sync!(state : String) : Nil
