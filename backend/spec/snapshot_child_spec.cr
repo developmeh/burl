@@ -46,6 +46,14 @@ describe "Burl::SnapshotChild" do
     end
   end
 
+  it "raises the reason when tracing fails after it" do
+    snc_stub("echo 'burl-backend: /x.burl already exists; snapshot never overwrites' >&2\n" \
+             "echo 'burl-backend: tracing failing -- TlsVerifyFailed: x' >&2\nexit 1") do |exe|
+      error = expect_raises(Burl::SnapshotChild::Refused) { Burl::SnapshotChild.write!(exe, "/home.burl", "/x.burl") }
+      error.message.should eq("/x.burl already exists; snapshot never overwrites")
+    end
+  end
+
   it "says unavailable for an executable that is not there" do
     expect_raises(Burl::SnapshotChild::Unavailable) do
       Burl::SnapshotChild.write!("/nonexistent/burl-backend", "/home.burl", "/dest.burl")

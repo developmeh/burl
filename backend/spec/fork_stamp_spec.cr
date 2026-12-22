@@ -175,6 +175,28 @@ describe "Burl::Fork::Child" do
     end
   end
 
+  # Tracing prints as the child exits, so its line comes after the reason.
+  it "gives the reason when tracing fails after it, whatever tracing prints" do
+    Burl::Trace::Said.each do |said|
+      with_scratch_path(".sh") do |refuses|
+        File.write(refuses, "#!/bin/sh\necho 'burl-backend: the guidance is not accepted' >&2\n" \
+                            "echo '#{Burl::Trace.line("burl-backend", said, "TlsVerifyFailed")}' >&2\nexit 2\n")
+        File.chmod(refuses, 0o755)
+        error = expect_raises(Burl::Fork::Error) { Burl::Fork::Child.build(refuses, "/home.burl", "sid", "/dest.burl") }
+        error.message.should eq("the guidance is not accepted")
+      end
+    end
+  end
+
+  it "says the fork could not be written when tracing printed the only line" do
+    with_scratch_path(".sh") do |refuses|
+      File.write(refuses, "#!/bin/sh\necho 'burl-backend: tracing failing -- TlsVerifyFailed: x' >&2\nexit 2\n")
+      File.chmod(refuses, 0o755)
+      error = expect_raises(Burl::Fork::Error) { Burl::Fork::Child.build(refuses, "/home.burl", "sid", "/dest.burl") }
+      error.message.should eq("the fork could not be written")
+    end
+  end
+
   it "says unavailable for a burl-backend too old to know --stamp" do
     with_scratch_path(".sh") do |old|
       File.write(old, "#!/bin/sh\necho 'burl-backend: unknown option \"--stamp=false\"; this command takes --children' >&2\nexit 2\n")

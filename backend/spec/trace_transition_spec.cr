@@ -126,3 +126,47 @@ describe Burl::Trace do
     end
   end
 end
+
+# A program that starts `burl-backend` and reads why it failed off its stderr
+# must not take one of tracing's lines for the reason (plan 1507, BUG
+# FORKREASON): the phone said "tracing failing -- TlsVerifyFailed" when the
+# guidance above the note was not accepted.
+describe "Burl::Trace.line?" do
+  it "knows every line tracing can print, from either program" do
+    Burl::Trace::Said.each do |said|
+      Burl::Trace.line?(Burl::Trace.line("burl-backend", said, "a detail")).should be_true
+      Burl::Trace.line?(Burl::Trace.line("burl-mcp", said)).should be_true
+    end
+  end
+
+  it "knows the line for every state of the export" do
+    failing = Burl::OTel::Health.new
+    failing.record_failure(Burl::OTel::FailureKind::ConnectionFailed, "refused")
+    working = Burl::OTel::Health.new
+    working.record_success(1, 0)
+    rejecting = Burl::OTel::Health.new
+    rejecting.record_partial_success(1, 1, "1 rejected")
+    {failing, working, rejecting, Burl::OTel::Health.new}.each do |health|
+      Burl::Trace.line?(Burl::Trace.transition_line("burl-backend", health)).should be_true
+    end
+  end
+
+  # What a `burl-backend` of an earlier release prints, word for word: the
+  # program that reads it can be newer.
+  it "knows the lines as released programs print them" do
+    [
+      "burl-backend: tracing working -- 1 span(s) sent, 0 dropped",
+      "burl-backend: tracing partly rejected -- 2 rejected: no",
+      "burl-backend: tracing failing -- TlsVerifyFailed: certificate verify failed",
+      "burl-backend: tracing has exported nothing yet",
+      "burl-backend: tracing not enabled: no such ca_file",
+      "burl-backend: could not flush tracing: IO::Error",
+    ].each { |line| Burl::Trace.line?(line).should be_true }
+  end
+
+  it "leaves a reason that only mentions tracing" do
+    Burl::Trace.line?(%(burl-backend: no note "tracing failing -- why")).should be_false
+    Burl::Trace.line?("burl-backend: tracing.burl already exists").should be_false
+    Burl::Trace.line?("").should be_false
+  end
+end
