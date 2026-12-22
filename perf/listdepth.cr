@@ -30,8 +30,8 @@ OWN = <<-TEXT
     ts: the tasks
   TEXT
 
-LAST   = "    Log each of t\n    Log each of others"
-MIDDLE = "    Log each of others\n    Log each of t"
+LAST   = "  Log each of t\n  Log each of others"
+MIDDLE = "  Log each of others\n  Log each of t"
 
 def recipe(kind : String) : String
   steps = case kind
@@ -84,8 +84,9 @@ end
 
 def stands?(kind : String, how : String, items : Int32) : Bool
   said = IO::Memory.new
-  status = Process.run(Process.executable_path.not_nil!, ["once", kind, how, items.to_s], output: said, error: Process::Redirect::Close)
-  puts(status.success? ? "  #{said.to_s.strip}" : "  #{kind} #{how} #{items} items: ended with #{status.exit_reason}")
+  status = Process.run(Process.executable_path.not_nil!, ["once", kind, how, items.to_s], output: said, error: said)
+  lines = said.to_s.lines
+  puts(status.success? ? "  #{lines.last?}" : "  #{kind} #{how} #{items} items: ended with #{status.exit_reason}, #{lines.first?}")
   STDOUT.flush
   status.success?
 end
