@@ -319,13 +319,9 @@ module Burl
                     progress : Proc(Int64, Int64, Nil)? = nil, proved : Identity? = nil) : Sent
         size = File.size(file)
         uri = URI.parse(base_url)
-        # Two spellings of one host. `hostname` is what a socket connects
-        # to: an IPv6 literal without its brackets. `host` keeps them, which
-        # is the form a Host header takes. Connecting with `host` failed a
-        # lookup for "[::1]" and read as Unreachable from a host that had
-        # just answered /roots (burl-support's G1, measured).
+        # With an IPv6 literal's brackets, the form a Host header takes; the
+        # connection is made without them (`dialed`).
         host = uri.host || raise Error.new("#{base_url} names no host")
-        hostname = uri.hostname || host
         port = uri.port || 80
         body_sha256 = code.is_a?(Signed) ? file_sha256(file) : SignedRequest::EMPTY_BODY
         target = at(base_url, Host::RECEIVE_ROUTE)
@@ -340,28 +336,25 @@ module Burl
         # for the host's answer is the merge, which has no sane fixed limit,
         # so reads are bound only once the host has shown it keeps alive
         # (`limit_after_first_byte`).
-        socket = begin
-          TCPSocket.new(hostname, port, connect_timeout: CONNECT_TIMEOUT).tap { |connected| connected.write_timeout = idle_timeout }
+        response = begin
+          dialed(uri) do |socket|
+            whole = begin
+              File.open(file, "rb") do |file_io|
+                body = progress ? CountingReader.new(file_io, size, progress) : file_io
+                HTTP::Request.new("POST", target, headers, body).to_io(socket)
+              end
+              socket.flush
+              true
+            rescue IO::Error
+              false
+            end
+            # Read even after a failed write: a host that refused early
+            # has usually written its answer before it closed.
+            answer = read_answer(socket, whole, base_url)
+            answer || raise(whole ? Dropped.new(dropped_sentence(base_url)) : Interrupted.new(interrupted_sentence(base_url)))
+          end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           raise Unreachable.new(unreachable_sentence(base_url))
-        end
-        response = begin
-          whole = begin
-            File.open(file, "rb") do |file_io|
-              body = progress ? CountingReader.new(file_io, size, progress) : file_io
-              HTTP::Request.new("POST", target, headers, body).to_io(socket)
-            end
-            socket.flush
-            true
-          rescue IO::Error
-            false
-          end
-          # Read even after a failed write: a host that refused early
-          # has usually written its answer before it closed.
-          answer = read_answer(socket, whole, base_url)
-          answer || raise(whole ? Dropped.new(dropped_sentence(base_url)) : Interrupted.new(interrupted_sentence(base_url)))
-        ensure
-          socket.close
         end
         raise refusal(response) unless settled_success?(response)
 
@@ -480,15 +473,13 @@ module Burl
           request_headers["If-Range"] = %("#{hash}")
         end
 
-        uri = URI.parse(base_url)
         bytes = nil.as(Bytes?)
         missing = false
         total = nil.as(Int64?)
         written = 0_i64
         interrupted = nil.as(IO::Error?)
 
-        HTTP::Client.new(uri) do |http|
-          bound(http)
+        connected(base_url) do |http|
           http.get(route, headers: request_headers) do |response|
             unless response.success? || response.status_code == 404
               detail = begin
@@ -694,9 +685,7 @@ module Burl
           request_headers["If-Range"] = tag
         end
 
-        uri = URI.parse(base_url)
-        HTTP::Client.new(uri) do |http|
-          bound(http)
+        connected(base_url) do |http|
           http.get(route, headers: request_headers) do |response|
             unless response.success?
               # A streamed response has no `body`, so the host's own
@@ -975,13 +964,12 @@ module Burl
 
       private def self.get(base_url : String, path : String, code : Credential,
                            nonce : String? = nil) : HTTP::Client::Response
-        uri = URI.parse(base_url)
         target = at(base_url, path)
+        # Before the connection: a signed request asks for its nonce on one of its own.
+        asked = headers(base_url, code, "GET", target, nonce)
         response = silent_is_unreachable(base_url) do
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            bound(http)
-            get_capped(http, target, headers(base_url, code, "GET", target, nonce))
+          connected(base_url) do |http|
+            get_capped(http, target, asked)
           end
         end
         raise refusal(response) unless response.success?
@@ -999,6 +987,7 @@ require "./client_new_key"
 require "./client_signed"
 require "./client_refused"
 require "./client_wire"
+require "./client_connection"
 require "./client_keepalive"
 require "./client_tree"
 require "./client_partials"

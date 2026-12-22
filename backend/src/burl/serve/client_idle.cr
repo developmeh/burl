@@ -29,7 +29,8 @@ module Burl
       # What the specs shorten. Read once per connection.
       class_property idle_timeout : Time::Span = IDLE_TIMEOUT
 
-      # Puts the inactivity limit on one HTTP connection.
+      # Puts the inactivity limit on an HTTP client that opens its own
+      # connection (`over_https`).
       def self.bound(http : HTTP::Client) : Nil
         http.read_timeout = idle_timeout
         http.write_timeout = idle_timeout

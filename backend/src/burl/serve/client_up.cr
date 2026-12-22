@@ -50,7 +50,6 @@ module Burl
       # land, the file drains to nothing to do.
       private def self.post_up(base_url : String, code : Credential, body : String,
                                progress : Proc(Int64, Int64, Nil)?, proved : Identity? = nil) : Sent | Array(String) | Nil
-        uri = URI.parse(base_url)
         target = at(base_url, Host::SYNC_UP_ROUTE)
         size = body.bytesize.to_i64
         sha = code.is_a?(Signed) ? SignedRequest.body_sha256(body) : SignedRequest::EMPTY_BODY
@@ -59,9 +58,7 @@ module Burl
         request_headers["Content-Type"] = "application/json"
         request_headers["Content-Length"] = size.to_s
         silent_is_unreachable(base_url) do
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            bound(http)
+          connected(base_url) do |http|
             sent = progress ? CountingReader.new(IO::Memory.new(body), size, progress) : body
             http.post(target, headers: request_headers, body: sent) do |response|
               status, reason = settled(response.status_code, response.status.description, response.headers)
@@ -100,7 +97,6 @@ module Burl
       # One attachment's bytes, for the upload that named them.
       private def self.send_up_file(base_url : String, code : Credential, digest : String, bytes : Bytes,
                                     proved : Identity? = nil) : Nil
-        uri = URI.parse(base_url)
         target = "#{at(base_url, Host::SYNC_UP_FILE_ROUTE)}?digest=#{digest}"
         size = bytes.size.to_i64
         sha = code.is_a?(Signed) ? OpenSSL::Digest.new("SHA256").update(bytes).final.hexstring : SignedRequest::EMPTY_BODY
@@ -109,9 +105,7 @@ module Burl
         request_headers["Content-Length"] = size.to_s
         nonce = ask_proof(request_headers, proved)
         silent_is_unreachable(base_url) do
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            bound(http)
+          connected(base_url) do |http|
             response = post_capped(http, target, request_headers, bytes)
             unless (200..299).includes?(response.status_code)
               raise refused(response.status_code, response.status.description, response.body.strip, response.headers)

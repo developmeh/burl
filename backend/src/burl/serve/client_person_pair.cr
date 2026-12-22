@@ -78,9 +78,7 @@ module Burl
       private def self.person_post(base_url : String, route : String, headers : HTTP::Headers, body : String) : HTTP::Client::Response
         headers["Content-Type"] = "application/json"
         response = begin
-          HTTP::Client.new(URI.parse(base_url)) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            Client.bound(http)
+          connected(base_url) do |http|
             post_capped(http, at(base_url, route), headers, body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -92,9 +90,7 @@ module Burl
 
       private def self.person_get(base_url : String, route : String, headers : HTTP::Headers) : HTTP::Client::Response
         response = begin
-          HTTP::Client.new(URI.parse(base_url)) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            Client.bound(http)
+          connected(base_url) do |http|
             get_capped(http, at(base_url, route), headers)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError

@@ -129,11 +129,8 @@ module Burl
         end
         body = {root: {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name},
                 half: Base64.strict_encode(half)}.to_json
-        uri = URI.parse(base_url)
         response = begin
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            Client.bound(http)
+          connected(base_url) do |http|
             post_capped(http, at(base_url, Host::PAIR_ROUTE), HTTP::Headers{Host::PAIR_ASK_HEADER => ask, "Content-Type" => "application/json"}, body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -147,11 +144,8 @@ module Burl
       # One poll. An accepted answer's half must verify as home's signature
       # for this machine, or the answer is refused here.
       def self.pair_poll(base_url : String, ticket : PairTicket, me : String) : PairAnswer
-        uri = URI.parse(base_url)
         response = begin
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            Client.bound(http)
+          connected(base_url) do |http|
             get_capped(http, at(base_url, "#{Host::PAIR_PREFIX}#{ticket.id}"), HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll})
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError

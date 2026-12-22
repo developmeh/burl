@@ -52,11 +52,8 @@ module Burl
         if (made_for = code.address) && !same_address?(made_for, base_url)
           raise ArgumentError.new("a credential made for #{made_for} signs nothing for #{base_url}")
         end
-        uri = URI.parse(base_url)
         response = begin
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            Client.bound(http)
+          connected(base_url) do |http|
             get_capped(http, at(base_url, Host::SIGNED_NONCE_ROUTE), HTTP::Headers.new)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError

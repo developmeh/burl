@@ -67,9 +67,7 @@ module Burl
         # Written by hand, as `.send` is, so the wait for the build is not
         # bound until the host shows it keeps alive (`limit_after_first_byte`).
         response = begin
-          socket = TCPSocket.new(uri.hostname || host, port, connect_timeout: CONNECT_TIMEOUT)
-          begin
-            socket.write_timeout = idle_timeout
+          dialed(uri) do |socket|
             HTTP::Request.new("POST", target, request_headers).to_io(socket)
             socket.flush
             limit_after_first_byte(socket)
@@ -84,8 +82,6 @@ module Burl
               File.open(temp, "wb", perm: PARTIAL_MODE) { |file| receive(bounded(base_url, answer.body_io, announced), file, announced || 0_i64, progress) }
               answer
             end || raise(Error.new("#{base_url} closed the connection without answering"))
-          ensure
-            socket.close
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           File.delete?(temp)
@@ -171,14 +167,11 @@ module Burl
           params.add "note", stable_id
           params.add "copy", copy_id
         end
-        uri = URI.parse(base_url)
         target = "#{at(base_url, Host::SYNC_ACK_ROUTE)}?#{query}"
         request_headers = headers(base_url, code, "POST", target)
         nonce = ask_proof(request_headers, proved)
         response = silent_is_unreachable(base_url) do
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            bound(http)
+          connected(base_url) do |http|
             http.post(target, headers: request_headers)
           end
         end

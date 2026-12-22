@@ -24,7 +24,6 @@ module Burl
       def self.sync_tree(base_url : String, code : Credential, want : Array(String),
                          held : Array(String),
                          progress : Proc(Int64, Int64?, Nil)? = nil, proved : Identity? = nil) : TreeAnswer?
-        uri = URI.parse(base_url)
         target = at(base_url, Host::SYNC_TREE_ROUTE)
         # `format`: the notebook format this build writes, so a newer home
         # sends what it can hold (plan 2622's trace, `Migrate.peer_format`).
@@ -35,9 +34,7 @@ module Burl
         nonce = ask_proof(request_headers, proved)
         request_headers["Content-Type"] = "application/json"
         answer = silent_is_unreachable(base_url) do
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            bound(http)
+          connected(base_url) do |http|
             http.post(target, headers: request_headers, body: body) do |response|
               status, reason = settled(response.status_code, response.status.description, response.headers)
               next nil if status == 404 # rule:treefallback
