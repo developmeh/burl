@@ -4,8 +4,8 @@ require "./spec_helper"
 # the stack, which closes burl, since each item was compiled and run inside
 # the one before. A verb whose last step calls it on the rest of its list
 # now goes round in a loop, burl's own and a person's alike (Paul: "we do
-# tail recusriosn"), and one that calls itself before its last step stops at
-# a fixed depth with a sentence. Each example says what was predicted.
+# tail recusriosn"), and one that calls itself before its last step keeps
+# the items that wait in burl's own memory. Each example says what was predicted.
 
 private DEPTH_ITEMS = 10_000
 
@@ -134,6 +134,30 @@ private def depth_run(host : DepthHost, step : String, verbs : String, marked : 
   BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, 9_i64, body: body, made: made), Time.utc(2026, 12, 22))
 end
 
+# The marks on a recipe that calls `verbs`' clause for a list.
+private def depth_marks(verbs : String) : Array(String)
+  host = DepthHost.new(1)
+  resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
+  vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [
+    BurlRecipe::Signature.new("Add a row to {n: note} from {t: task}", "row.add_one", nil, BurlRecipe::Origin::BuiltIn),
+  ])
+  body = "Recipe: R\n  Tasks of [[Inbox]] as new\n  Log each of new#{verbs}"
+  BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 9_i64, title: "R").run.reject(&.info).map(&.message)
+end
+
+# `Log each of`, whose call on the rest is given the whole list again: the
+# plan of a sound verb, with that one word changed under it.
+private def depth_unshorter(host : DepthHost) : BurlRecipe::Run
+  run = depth_run(host, "Log each of new", DEPTH_LAST)
+  call = run.records[1].step
+  list = call.list.not_nil!
+  list.inner = list.inner.map do |step|
+    next step unless step.rest
+    step.copy_with(slots: step.slots.map { |slot, token| {slot, token.text == "others" ? token.copy_with(text: "ts") : token} })
+  end
+  run
+end
+
 describe "a list of any length" do
   # Predicted: one pass and one change an item, in order, nothing written.
   it "is previewed whole" do
@@ -227,39 +251,171 @@ describe "a list of any length" do
 end
 
 describe "a verb that calls itself before its last step" do
-  # Predicted: as long a list as the limit is previewed and run, the last
-  # item first, since each waits for the ones after it.
-  it "goes through as many items as the limit" do
-    many = BurlRecipe::Run::LIST_ITEMS
-    host = DepthHost.new(many)
-    depth_run(host, "Log each of new", DEPTH_MIDDLE).preview[1].reason.should be_nil
+  # Predicted: every item is previewed and written, the last first, since
+  # each waits for the ones after it, and one undo takes them all back.
+  # Before, each waiting item took room on the program's stack, and a fixed
+  # number of them stopped the call (Paul, 2026-12-22: "No limit but what
+  # causes the crash?").
+  it "goes through a list of any length" do
+    host = DepthHost.new(DEPTH_ITEMS)
+    sight = depth_run(host, "Log each of new", DEPTH_MIDDLE).preview[1]
+    {sight.reason, sight.passes.size, sight.changes.size}.should eq({nil, DEPTH_ITEMS, DEPTH_ITEMS})
+    sight.changes.map(&.after).should eq host.tasks.item_labels.reverse
     run = depth_run(host, "Log each of new", DEPTH_MIDDLE)
     run.run!
     run.status.done?.should be_true
     host.wrote.map(&.[1]).should eq host.tasks.item_labels.reverse
-  end
-
-  # Predicted: the preview and the run say one sentence, and nothing is
-  # written.
-  it "stops with a sentence past it" do
-    host = DepthHost.new(DEPTH_ITEMS)
-    said = "\"Log each of\" calls itself before its last step, so it can go through 100 items at most. Make that call its last step."
-    depth_run(host, "Log each of new", DEPTH_MIDDLE).preview[1].reason.should eq "would fail: #{said}"
-    run = depth_run(host, "Log each of new", DEPTH_MIDDLE)
-    run.run!
-    run.status.failed?.should be_true
-    run.records[1].reason.should eq said
+    run.undo!
     host.wrote.should be_empty
   end
 
-  # Predicted: the preview cannot see past the first note, so it is the run
-  # that counts its calls, stops, and keeps nothing.
-  it "stops a run whose preview could not count its calls" do
+  # Predicted: compiled a pass at a time as it runs, it is no deeper.
+  it "goes through it when each call waits on a note the step before makes" do
     host = DepthHost.new(DEPTH_ITEMS)
     run = depth_run(host, "Chain new after [[Today]]", depth_waiting("  Chain others after made\n  Move t to made"))
     run.run!
+    run.records[1].reason.should be_nil
+    run.status.done?.should be_true
+    host.wrote.size.should eq 2 * DEPTH_ITEMS
+  end
+
+  # Predicted: the last item fails first, since it is written first, so
+  # nothing is kept; the first item fails last, and nothing is kept either.
+  it "keeps nothing when an item fails" do
+    {0, DEPTH_ITEMS - 1}.each do |at|
+      host = DepthHost.new(DEPTH_ITEMS)
+      host.stuck = "Task #{at} +home"
+      run = depth_run(host, "Log each of new", DEPTH_MIDDLE)
+      run.run!
+      run.status.failed?.should be_true
+      host.wrote.should be_empty
+      run.records[1].reason.not_nil!.should end_with "Task #{at} +home cannot move"
+      run.records[1].leaves.count(&.outcome.not_kept?).should eq DEPTH_ITEMS - 1 - at
+    end
+  end
+
+  # Predicted: a read after the call on the rest waits on that call's line
+  # for a note any item under it writes, on its own step's line for a note
+  # written after the call, and on none for a note nothing writes.
+  it "reads after the call on the rest wait on its line" do
+    steps = "  Log each of others\n  Tasks of [[Today]] as before\n  Move t to [[Today]]\n  Tasks of [[Today]] as moved\n  Tasks of [[Log]] as still"
+    run = depth_run(DepthHost.new(3), "Log each of new", depth_verb(steps))
+    node = run.compile[1].as(BurlRecipe::Run::Plan::Unrolled)
+    node.passes[0..1].each do |pass|
+      call = pass.plan.index! { |inner| inner.is_a?(BurlRecipe::Run::Plan::Call) }
+      line = pass.plan[call].as(BurlRecipe::Run::Plan::Call).step.line
+      after = pass.plan[(call + 1)..]
+      after[0].as(BurlRecipe::Run::Plan::Deferred).waits_on.should eq line
+      after[2].as(BurlRecipe::Run::Plan::Deferred).waits_on.should eq line + 2
+      after[3].should be_a(BurlRecipe::Run::Plan::Read)
+    end
+  end
+end
+
+# A clause for a list that calls itself is marked unless its list gets
+# shorter at every call (SPEC 3, *Going through a list*). `forms` below are
+# the steps of that clause, whose list is `ts`.
+private DEPTH_ENDS = {
+  "the rest of its list"             => "  Decompose ts as t and others\n  Log each of t\n  Log each of others",
+  "the rest after a name held empty" => "  Decompose ts as _ and others\n  Log each of others",
+  "a rest of the rest"               => "  Decompose ts as t and others\n  Log each of t\n  Decompose others as u and more\n  Log each of u\n  Log each of more",
+  "three at a time"                  => "  Decompose ts as t and u and others\n  Log each of t\n  Log each of u\n  Log each of others",
+  "the rest of the open ones"        => "  Tasks of ts with status \"open\" as open\n  Decompose open as t and others\n  Log each of t\n  Log each of others",
+  "a filter that splits"             => "  Tasks of ts with status \"open\" as t and others\n  Log each of t\n  Log each of others",
+}
+private DEPTH_ENDLESS = {
+  "the rest of a list it reads"    => "  Tasks of [[Inbox]] as again\n  Decompose again as t and others\n  Log each of t\n  Log each of others",
+  "the same, before its last step" => "  Tasks of [[Inbox]] as again\n  Decompose again as t and others\n  Log each of others\n  Log each of t",
+  "a read that splits"             => "  Tasks of [[Inbox]] as t and others\n  Log each of t\n  Log each of others",
+  "one it reads, beside its own"   => "  Decompose ts as t and mine\n  Tasks of [[Inbox]] not in [[Today]] as u and others\n  Log each of t\n  Log each of u\n  Log each of others",
+}
+
+private def depth_clause(steps : String) : String
+  "\n\nVerb: Log each of {t: task}\n  Doc: Logs one task.\n  t: the task\n  Add a row to [[Log]] from t\n\n" \
+  "Verb: Log each of {ts: tasks}\n  Doc: Logs some.\n  ts: the tasks\n#{steps}\n\n" \
+  "Verb: Log each of {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks"
+end
+
+describe "a verb that would never end" do
+  # Predicted: no mark, and each runs to its end.
+  it "is not one whose list gets shorter at every call" do
+    DEPTH_ENDS.each do |form, steps|
+      depth_marks(depth_clause(steps)).should eq([] of String), form
+      # Six open tasks: a whole number of twos and of ones.
+      run = depth_run(DepthHost.new(6), "Log each of new", depth_clause(steps))
+      run.run!
+      {form, run.records[1].reason}.should eq({form, nil})
+    end
+  end
+
+  # Predicted: the call is marked with the words burl has for a verb that
+  # calls itself, on that step. Before, none was marked, and the first went
+  # round until memory was full.
+  it "is marked when it goes on with a list it reads for itself" do
+    DEPTH_ENDLESS.each do |form, steps|
+      {form, depth_marks(depth_clause(steps))}.should eq({form, [
+        "Cycle: Log each of (tasks) calls itself here. A verb may call itself only to go on with the rest of a list.",
+      ]})
+    end
+  end
+
+  # Predicted: no mark, though the work doubles with every item (Paul,
+  # 2026-12-22: "Allowed, with no mark, as today"). Four items move once
+  # for the first, twice for the second, and so on: 15 times.
+  it "is not one that goes on with the rest twice" do
+    verbs = depth_clause("  Decompose ts as t and others\n  Log each of others\n  Log each of t\n  Log each of others")
+    depth_marks(verbs).should be_empty
+    host = DepthHost.new(4)
+    depth_run(host, "Log each of new", verbs).preview[1].changes.size.should eq 15
+    run = depth_run(host, "Log each of new", verbs)
+    run.run!
+    run.records[1].reason.should be_nil
+    host.wrote.size.should eq 15
+  end
+
+  # Predicted: the verbs of the notebook's design notes, the guide and the
+  # demo that go through a list keep having no mark.
+  it "is none of the verbs written so far" do
+    host = DepthHost.new(1)
+    resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
+    built_ins = [
+      BurlRecipe::Signature.new("Use {n: note}", "use.note", nil, BurlRecipe::Origin::BuiltIn),
+      BurlRecipe::Signature.new("Use {t: task}", "use.task", nil, BurlRecipe::Origin::BuiltIn),
+      BurlRecipe::Signature.new("Use {r: row}", "use.row", nil, BurlRecipe::Origin::BuiltIn),
+      BurlRecipe::Signature.new("Use {f: attachment}", "use.file", nil, BurlRecipe::Origin::BuiltIn),
+    ]
+    {
+      {"File {items: tasks} into {dest: note}", "items", "File task into dest", "File others into dest", "task"},
+      {"Make pages for {team: rows} under {parent: note}", "team", "Make pages for person under parent", "Make pages for others under parent", "person"},
+      {"Move each of {files: attachments} to {dest: note}", "files", "Move each of file to dest", "Move each of others to dest", "file"},
+      {"List {pages: notes} in section {s: text} of {parent: note}", "pages", "List page in section s of parent", "List others in section s of parent", "page"},
+      {"Log {ts: tasks}", "ts", "Log t", "Log others", "t"},
+      {"Archive all of {projects: notes}", "projects", "Archive all of project", "Archive all of others", "project"},
+    }.each do |pattern, list, one, rest, item|
+      slots = pattern.scan(/\{(\w+): (\w+)\}/)
+      metas = slots.map { |slot| "  #{slot[1]}: a slot\n" }.join
+      kind = slots[0][2]
+      own = pattern.sub(": #{kind}}", ": #{kind.rchop('s')}}").sub("{#{list}:", "{#{item}:")
+      body = "Verb: #{own}\n  Doc: One.\n#{metas.sub("  #{list}:", "  #{item}:")}  Use #{item}\n\n" \
+             "Verb: #{pattern}\n  Doc: Some.\n#{metas}  Decompose #{list} as #{item} and others\n  #{one}\n  #{rest}\n\n" \
+             "Verb: #{pattern.sub(": #{kind}}", ": no #{kind}}")}\n  Doc: None.\n#{metas}".chomp
+      vocabulary = BurlRecipe::Vocabulary.new([{9_i64, "V", body}], resolve, built_ins)
+      marks = BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 9_i64, title: "V").run.reject(&.info).map(&.message)
+      {pattern, marks}.should eq({pattern, [] of String})
+    end
+  end
+
+  # Predicted: were such a verb planned all the same, the preview and the
+  # run stop at the first call whose list did not get shorter, with the
+  # mark's words, and nothing is written.
+  it "stops when it is planned as a call on the rest all the same" do
+    said = "A verb may call itself only to go on with the rest of a list."
+    host = DepthHost.new(3)
+    depth_unshorter(host).preview[1].reason.not_nil!.should end_with said
+    run = depth_unshorter(host)
+    run.run!
     run.status.failed?.should be_true
-    run.records[1].reason.not_nil!.should end_with "it can go through 100 items at most. Make that call its last step."
+    run.records[1].reason.not_nil!.should end_with said
     host.wrote.should be_empty
   end
 
