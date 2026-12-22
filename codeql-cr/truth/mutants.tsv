@@ -118,5 +118,11 @@ scope-parameter-block	lib/SecuritySyntax.qll	  blockWithParameter(result, name) 
 scope-replaces-in-block-only	lib/LocalFlow.qll	    insideBlock(read, b)	    any()	remote/block_may_not_run flawed; LocalTaint fixture (again, after the block)	-
 scope-block-replacement	lib/LocalFlow.qll	  localWrite(scope, name, k) and writes(k, name, _, true) and runsWithBlock(k, b)	  none()	remote/kemal_rewritten and remote/block_rewrites_shared fixed	-
 scope-outer-block	lib/SecuritySyntax.qll	predicate isOuterBlock(Ast::Block n) { not inMethod(n) }	predicate isOuterBlock(Ast::Block n) { none() }	remote/kemal_two_routes and remote/kemal_two_numbers fixed, remote/two_handlers flawed	-
-guard-scope	lib/SecuritySinks.qll	  scopeOf(a) = scopeAround(b)	  any()	remote/two_handlers and remote/kemal_other_route flawed	-
 tls-local-scope	src/security/code-scanning/TlsValidationOff.ql	      localScope(read, name) = localScope(a, name) and	      scopeOf(read) = scopeOf(a) and	tls/top_level_context flawed	-
+guard-later-statement	lib/SecuritySinks.qll	    exists(Ast::AstNode later | laterStatement(g, later) and use = later.getAChild*())	    any()	path/check_in_branch flawed	-
+guard-unchanged	lib/SecuritySinks.qll	  not changedBetween(test, localOfKey(name), use)	  any()	path/check_then_rewritten flawed	-
+guard-block-parameter	lib/SecuritySyntax.qll	    b.getArgs(_).(Ast::Var).getName() = name and b = use.getParent+() and not b = test.getParent+()	    none()	path/check_hidden_by_block flawed	-
+guard-later-write	lib/SecuritySyntax.qll	    not startsBefore(w, test)	    none()	remote/check_then_written_later flawed	-
+guard-edge-test	lib/SecuritySinks.qll	  not isEdgeTestOfFixedText(result)	  any()	path/prefix_test flawed	-
+guard-bang-call	lib/SecuritySyntax.qll	    c.getName().regexpMatch("[a-z_][A-Za-z0-9_]*!") and c.getName() != "not_nil!" or	    none() or	UncheckedPathJoin fixture (changed_in_place)	-
+guard-setter	lib/SecuritySyntax.qll	    c.getName().regexpMatch("[a-z_][A-Za-z0-9_]*=") or	    none() or	UncheckedPathJoin fixture (set_after_the_check)	-

@@ -45,7 +45,8 @@ Why a family misses a flaw:
 | `block` | The value goes through a block: a yield, `String.build`. |
 | `source` | The input is one the model does not have as a source. |
 | `sink` | The use is one the model does not have as a sink. |
-| `test-rule` | A test-named call on the value anywhere in the method counts as a check, whatever is done with its answer. |
+| `test-rule` | A test-named call that guards the use counts as a check whatever it tests: what a pattern admits, and which way the test points, are not read. |
+| `later-write` | A local is given the value later in the text than its read, in a block that can run first. |
 | `stop-too-wide` | A stop passes over a value that can still do harm. |
 | `same-name-constant` | The constant is assigned where the database does not hold it (a macro block, a dependency), and another constant of the same last name is a hash of fixed text: constants are matched by last name. |
 

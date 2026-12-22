@@ -399,3 +399,79 @@ end
   leaf = ARGV[2]
   File.read(File.join("/srv/pages", leaf))
 end
+
+# A check inside a branch that may not run guards nothing after it: alert.
+def checked_in_a_branch(root : String, name : String, strict : Bool)
+  if strict
+    raise ArgumentError.new("not a name") unless name.matches?(/\A[a-z]+\z/)
+  end
+  File.read(File.join(root, name))
+end
+
+# Checked, then given another value: alert. Checked again after: none.
+def written_after_the_check(root : String, name : String, other : String)
+  raise ArgumentError.new("not a name") unless name.matches?(/\A[a-z]+\z/)
+  name = other
+  File.read(File.join(root, name))
+  raise ArgumentError.new("not a name") unless name.matches?(/\A[a-z]+\z/)
+  File.read(File.join(root, name))
+end
+
+# A call that changes the text in place, between the check and the use: alert.
+def changed_in_place(root : String, name : String, other : String)
+  raise ArgumentError.new("not a name") unless name.matches?(/\A[a-z]+\z/)
+  name.gsub!("a", other)
+  File.read(File.join(root, name))
+end
+
+# A setter on the record whose getter was checked: alert.
+def set_after_the_check(root : String, record, other : String)
+  raise ArgumentError.new("not a name") unless record.label.matches?(/\A[a-z]+\z/)
+  record.label = other
+  File.read(File.join(root, record.label))
+end
+
+# not_nil! changes nothing: no alert.
+def read_between(root : String, name : String)
+  raise ArgumentError.new("not a name") unless name.matches?(/\A[a-z]+\z/)
+  name.not_nil!
+  File.read(File.join(root, name))
+end
+
+NOTE_PREFIX = "note-"
+
+# Only how the name begins or ends is tested, against fixed text: alerts.
+# Against a value that is not fixed text it stays a test: no alert.
+def edge_tested(root : String, name : String, base : String)
+  return unless name.starts_with?("note-")
+  File.read(File.join(root, name))
+  return unless name.ends_with?(".md") && name.starts_with?(NOTE_PREFIX)
+  File.read(File.join(root, name))
+  return unless name.starts_with?(base)
+  File.read(File.join(root, name))
+end
+
+# A block parameter with the checked local's name is not the checked value: alert.
+def hidden_by_a_block(root : String, name : String, names : Array(String))
+  if name.matches?(/\A[a-z]+\z/)
+    names.each { |name| File.read(File.join(root, name)) }
+  end
+end
+
+# Outside any method: checked, used in a block, and given another value
+# later in the text, which the block can run after: alert.
+shown = ARGV[3]
+raise ArgumentError.new("not a page") unless shown.matches?(/\A[a-z]+\z/)
+1.times do
+  File.read(File.join("/srv/pages", shown))
+end
+shown = ARGV[4]
+
+# A check outside any method says nothing of a method's own value of the
+# same name: alert.
+titled = ARGV[5]
+raise ArgumentError.new("not a page") unless titled.matches?(/\A[a-z]+\z/)
+
+def named_like_the_script(titled : String)
+  File.read(File.join("/srv/pages", titled))
+end

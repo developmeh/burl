@@ -52,3 +52,12 @@
 | test.cr | 374 | given_parameter | File.join | host |
 | test.cr | 380 | cut_unchecked | File.join | cut |
 | test.cr | 400 | (no def) | File.join | leaf |
+| test.cr | 408 | checked_in_a_branch | File.join | name |
+| test.cr | 415 | written_after_the_check | File.join | name |
+| test.cr | 424 | changed_in_place | File.join | name |
+| test.cr | 431 | set_after_the_check | File.join | record.label |
+| test.cr | 447 | edge_tested | File.join | name |
+| test.cr | 449 | edge_tested | File.join | name |
+| test.cr | 457 | hidden_by_a_block | File.join | name |
+| test.cr | 466 | (no def) | File.join | shown |
+| test.cr | 476 | named_like_the_script | File.join | titled |

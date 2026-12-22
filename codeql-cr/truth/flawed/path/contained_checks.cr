@@ -42,7 +42,7 @@ class RawOrContainedFiles
     full = File.expand_path(File.join(@root, wanted))
     raise ArgumentError.new("outside the folder") unless full.starts_with?("#{@root}/")
     full = wanted if context.request.query_params.has_key?("raw")
-    context.response.print File.read(full)
+    context.response.print File.read(full) # the value as given
   end
 end
 

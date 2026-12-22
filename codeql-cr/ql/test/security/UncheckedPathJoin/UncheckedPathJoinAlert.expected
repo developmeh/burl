@@ -42,3 +42,12 @@
 | test.cr:374:14:374:43 | Call | Path joined from an unchecked value (File.join): host. |
 | test.cr:380:14:380:42 | Call | Path joined from an unchecked value (File.join): cut. |
 | test.cr:400:13:400:41 | Call | Path joined from an unchecked value (File.join): leaf. |
+| test.cr:408:13:408:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:415:13:415:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:424:13:424:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:431:13:431:41 | Call | Path joined from an unchecked value (File.join): record.label. |
+| test.cr:447:13:447:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:449:13:449:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:457:35:457:55 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:466:13:466:42 | Call | Path joined from an unchecked value (File.join): shown. |
+| test.cr:476:13:476:43 | Call | Path joined from an unchecked value (File.join): titled. |
