@@ -7,7 +7,7 @@ require "./spec_helper"
 private class NamesHost < BurlRecipe::Run::Host
   getter reads = 0
   getter wrote = 0
-  getter inbox = ["Buy stamps +home", "Call plumber +home", "Read a book +fun"]
+  property inbox = ["Buy stamps +home", "Call plumber +home", "Read a book +fun"]
 
   def collection(note : Int64, kind : BurlRecipe::Kind) : BurlRecipe::Run::Value
     @reads += 1
@@ -78,6 +78,42 @@ end
 private def known(host : NamesHost, steps : String) : Hash(String, BurlRecipe::Run::Known)
   names_run(host, steps).known_names.to_h { |k| {k.name, k} }
 end
+
+# `steps` as a recipe note with `verbs` under it, its private verbs: the
+# recipe's own steps are planned, as a pass plans them.
+private def called(host : NamesHost, steps : String, verbs : String) : {Hash(String, BurlRecipe::Run::Known), Int32}
+  resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
+  built_ins = [
+    BurlRecipe::Signature.new("Rename {id: note} to {title: text}", "note.retitle", BurlRecipe::Kind::Note, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Pin {t: task} to {n: note}", "tasks.pin", nil, BurlRecipe::Origin::BuiltIn),
+  ]
+  vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, built_ins)
+  text = "Recipe: R\n#{steps}\n#{verbs}"
+  reads = BurlRecipe::Calls.step_reads(text, vocabulary)
+  own = reads.select(&.block.== 1)
+  own.size.should eq steps.strip.lines.size
+  asked = 0
+  run = BurlRecipe::Run.new(host, BurlRecipe::Run.planned(own, reads, vocabulary, nil, body: text), Time.utc(2026, 8, 23))
+  run.before_step = -> { asked += 1; nil }
+  {run.known_names.to_h { |k| {k.name, k} }, asked}
+end
+
+private FILE_VERB = <<-TEXT
+  Verb: File {items: tasks} into {dest: note}
+    Doc: Files the first, then the rest.
+    items: the tasks
+    dest: where they go
+    Decompose items as task and others
+    Pin task to dest
+    File others into dest
+
+  Verb: File {items: no tasks} into {dest: note}
+    Doc: Nothing is left.
+    items: the tasks
+    dest: where they go
+  TEXT
+
+private TIDY_VERB = "Verb: Tidy {x: note}\n  Doc: Tidies.\n  x: the note\n  Rename x to \"Done\""
 
 private READ = "  Tasks of [[Inbox]] with status \"open\" as late\n"
 
@@ -159,5 +195,64 @@ describe "BurlRecipe::Run#known_names" do
     run.before_step = -> { asked += 1; raise BurlRecipe::Run::GaveWay.new if asked == 2; nil }
     expect_raises(BurlRecipe::Run::GaveWay) { run.known_names }
     host.reads.should eq 1
+  end
+
+  # burl-coordinator, 2026-12-22, after a pass over 10000 open tasks
+  # overflowed the stack: a list call nests one level per item, a stack
+  # overflow cannot be rescued, and a pass runs with nobody asking. Before
+  # the change this example ends the whole spec run. Predicted: the pass is
+  # asked once for each of the recipe's own steps, so it entered no verb.
+  it "does not go through a list, however long" do
+    host = NamesHost.new
+    host.inbox = Array.new(20_000) { |i| "Task #{i}" }
+    names, asked = called(host, READ + "  File late into [[Today]]\n" + READ.sub("late", "after"), FILE_VERB)
+    names["late"].value.as(BurlRecipe::Tasks).count.should eq 20_000
+    names["after"].value.should be_nil
+    names["after"].waits_on.should eq 3
+    asked.should eq 3
+    host.wrote.should eq 0
+  end
+
+  # Strict: the pass does not know what a verb writes, so any note may
+  # have changed by then. What was read before the call stays known, and so
+  # does what is taken from it, since neither reads a note again.
+  it "gives every read of a note after a call the line of the call" do
+    names, _ = called(NamesHost.new, READ + "  Tidy [[Today]]\n  Decompose late as next and others\n" + READ.sub("late", "again"), TIDY_VERB)
+    names["late"].value.as(BurlRecipe::Tasks).count.should eq 3
+    names["next"].value.as(BurlRecipe::Task).text.should eq "Buy stamps +home"
+    names["again"].waits_on.should eq 3
+  end
+
+  # The last call above the read, not the first.
+  it "names the nearest call when there are several" do
+    names, _ = called(NamesHost.new, "  Tidy [[Today]]\n  Tidy [[Inbox]]\n" + READ, TIDY_VERB)
+    names["late"].waits_on.should eq 3
+  end
+
+  # Line 3 waits on the name line 2 sets, and still writes what nobody knows.
+  it "counts a call that is itself waiting on a name" do
+    names, _ = called(NamesHost.new, "  Rename [[Today]] to \"Done\" as box\n  Tidy box\n" + READ, TIDY_VERB)
+    names["late"].waits_on.should eq 3
+  end
+
+  # A step that would fail as the notes are now may pass once the call has
+  # run, so its name waits and gives no reason.
+  it "does not say a read after a call would fail" do
+    names, _ = called(NamesHost.new, "  Tidy [[Today]]\n  Tasks of [[Team]] with status \"open\" as crew", TIDY_VERB)
+    names["crew"].reason.should be_nil
+    names["crew"].waits_on.should eq 2
+  end
+
+  # The skip is the pass's alone: a preview of the same run still goes in.
+  it "leaves a later preview of the run whole" do
+    host = NamesHost.new
+    resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
+    vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve,
+      [BurlRecipe::Signature.new("Rename {id: note} to {title: text}", "note.retitle", BurlRecipe::Kind::Note, BurlRecipe::Origin::BuiltIn)])
+    text = "Recipe: R\n  Tidy [[Today]]\n\n#{TIDY_VERB}"
+    reads = BurlRecipe::Calls.step_reads(text, vocabulary)
+    run = BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil, body: text), Time.utc(2026, 8, 23))
+    run.known_names
+    run.compile[0].should be_a(BurlRecipe::Run::Plan::Call)
   end
 end

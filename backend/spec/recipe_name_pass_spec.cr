@@ -87,4 +87,32 @@ describe Burl::Recipe::NamePass do
       end
     end
   end
+
+  # burl's own Move, on the list that overflowed the stack (measured
+  # 2026-12-22 with 10000 open tasks).
+  it "does not go through a long list" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Inbox", Array.new(12_000) { |i| "Task #{i}" }.join('\n'), format: "todotxt")
+      notes.create(nil, "Today", "", format: "todotxt")
+      known = np_known(notes, "Recipe: R\n#{NP_LATE}  Move late to [[Today]]\n" + NP_LATE.sub("late", "after"))
+      known.map(&.name).should eq ["late", "after"]
+      known[0].value.as(BurlRecipe::Tasks).count.should eq 12_000
+      known[1].waits_on.should eq 3
+    end
+  end
+
+  # Planning a call plans every call under it, so ten verbs that each call
+  # the next eight times are 8**9 steps. Predicted: the pass plans none of
+  # them. Before the change this example does not end.
+  it "plans no verb's steps, so verbs that call many others cost nothing" do
+    with_test_db do |db|
+      verbs = (1..10).map do |k|
+        steps = k == 10 ? "  Rename x to \"Done\"" : Array.new(8, "  Wide#{k + 1} x").join('\n')
+        "Verb: Wide#{k} {x: note}\n  Doc: D\n  x: the note\n#{steps}"
+      end
+      known = np_known(np_notes(db), "Recipe: R\n  Wide1 [[Today]]\n#{NP_LATE}\n" + verbs.join("\n\n"))
+      known.map { |name| {name.name, name.waits_on} }.should eq [{"late", 2}]
+    end
+  end
 end
