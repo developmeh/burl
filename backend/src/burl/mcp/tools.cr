@@ -264,8 +264,9 @@ module Burl
       # default resolves the real one, from `/proc`.
       @announcer : Announcer
 
-      # Where a path named by a tool call may lie: the notebook's own
-      # directory plus any `--attach-root` (see `PathRoots`).
+      # Where a path given to `burl_merge_report` or
+      # `burl_database_create` may lie: the notebook's own directory plus
+      # any `--attach-root` (see `PathRoots`).
       @path_roots : PathRoots
 
       def initialize(@notes : Notes, @db : Database, announcer : Announcer? = nil,
@@ -1527,13 +1528,15 @@ module Burl
         Definition.new(
           name: "burl_attachment_add",
           title: "Attach a file to a note",
-          description: "Attach a file from disk to a note.The path is read on the " \
+          description: "Attach a file from disk to a note, from any folder this server's " \
+                       "user can read. The path is read on the " \
                        "machine running this server, which is the machine holding the " \
                        "database — not wherever the file came up in conversation. Files " \
                        "at or below link_threshold_mb (50 by default) are copied into the " \
                        ".burl itself; a larger one is recorded as a shortcut to its path, " \
                        "which is never read or copied and stops working if that file is " \
-                       "later moved or deleted. The result says which of the two happened. " \
+                       "later moved or deleted. The result says which of the two happened, " \
+                       "and source_path in it is the file taken, with links followed. " \
                        "A note cannot hold two attachments with the same filename.",
           input_schema: <<-JSON
             {"type":"object",
@@ -1745,7 +1748,8 @@ module Burl
                        "that with \"Import from a copy...\" in burl. The path must " \
                        "name a copy that shares history with this database; a " \
                        ".burl from another database, or one that shares no named " \
-                       "tree, is rejected.\n\n" \
+                       "tree, is rejected. So is one outside this notebook's own " \
+                       "folder and the --attach-root folders.\n\n" \
                        "Reports changed notes (kind: created, deleted, moved, " \
                        "renamed, retitled, restyled, guidance, remark, archived, " \
                        "unarchived) " \
@@ -1939,8 +1943,9 @@ module Burl
                        "database, not the new one. Someone has to point an MCP client at the " \
                        "new file for an assistant to reach it. The new database has zero notes " \
                        "but is complete: schema applied, and a valid .burl from the moment it " \
-                       "exists. The parent directory must already exist, and an existing file " \
-                       "is never overwritten.",
+                       "exists. The parent directory must already exist, in this " \
+                       "notebook's own folder or an --attach-root folder, and an " \
+                       "existing file is never overwritten.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

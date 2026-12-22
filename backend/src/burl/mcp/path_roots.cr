@@ -1,15 +1,15 @@
 module Burl
   module MCP
-    # The directories a path named by a tool call must lie under.
+    # The directories a path given to `burl_merge_report` or
+    # `burl_database_create` must lie under.
     #
-    # A model calls `burl_attachment_add`, `burl_merge_report` and
-    # `burl_database_create` with a path of its own choosing, and it acts
-    # on text anyone with write access to a notebook can put there. Without
-    # a rule, one of those tools reads (or creates) a file anywhere the
-    # server's user can, and an attachment then travels with the notebook.
-    # The rule: a path is accepted only when its resolved location lies
-    # under the notebook's own directory or under a directory given with
-    # `--attach-root DIR` when burl-mcp started.
+    # A model calls them with a path of its own choosing, and it acts on
+    # text anyone with write access to a notebook can put there. The rule:
+    # a path is accepted only when its resolved location lies under the
+    # notebook's own directory or under a directory given with
+    # `--attach-root DIR` when burl-mcp started. The flag's name is from
+    # when `burl_attachment_add` followed the rule too; that tool now takes
+    # a file from any folder (Paul, 2026-12-21).
     #
     # Resolution is by `File.realpath`, so `..` and symlinks are followed
     # before the comparison and cannot carry a path past a root.
@@ -22,7 +22,7 @@ module Burl
       # A root that does not exist is dropped: it can contain nothing.
       def initialize(notebook_path : String, extra : Array(String) = [] of String)
         dirs = [File.dirname(File.expand_path(notebook_path))] + extra
-        @roots = dirs.compact_map { |dir| real(dir) }.tap(&.uniq!)
+        @roots = dirs.compact_map { |dir| PathRoots.resolve(dir) }.tap(&.uniq!)
       end
 
       # `--attach-root DIR` (repeatable) taken out of `argv`: the
@@ -49,7 +49,7 @@ module Burl
       # else nil. The caller reads the returned path, so what is read is
       # what was checked and not what was named.
       def resolve_existing(path : String) : String?
-        resolved = real(path) || return nil
+        resolved = PathRoots.resolve(path) || return nil
         within?(resolved) ? resolved : nil
       end
 
@@ -58,7 +58,7 @@ module Burl
       # dangling one would be written through).
       def resolve_new(path : String) : String?
         return nil if File.symlink?(path)
-        dir = real(File.dirname(path)) || return nil
+        dir = PathRoots.resolve(File.dirname(path)) || return nil
         return nil unless within?(dir)
         File.join(dir, File.basename(path))
       end
@@ -69,11 +69,14 @@ module Burl
 
       # One sentence naming the roots, for a refusal.
       def refusal(path : String) : String
-        "#{path} is outside the places burl-mcp may read or write: " \
-        "#{@roots.join(", ")}. Start burl-mcp with #{FLAG} DIR to allow another directory"
+        "#{path} is outside the folders where burl_merge_report and burl_database_create " \
+        "may read or create a notebook: #{@roots.join(", ")}. Start burl-mcp with " \
+        "#{FLAG} DIR to allow another folder"
       end
 
-      private def real(path : String) : String?
+      # `path` with every link and `..` followed, or nil when nothing is
+      # there or a folder on the way cannot be entered.
+      def self.resolve(path : String) : String?
         File.realpath(path)
       rescue File::Error
         nil

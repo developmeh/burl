@@ -371,8 +371,10 @@ module Burl
         attachment.kind.to_s.downcase
       end
 
-      private def write_attachment(json : JSON::Builder, attachment : Attachment) : Nil
+      # `source_path` is the file an attach took, written only there.
+      private def write_attachment(json : JSON::Builder, attachment : Attachment, source_path : String? = nil) : Nil
         json.object do
+          source_path.try { |path| json.field "source_path", path }
           json.field "note_id", attachment.note_id
           json.field "filename", attachment.filename
           json.field "kind", kind_name(attachment)

@@ -83,15 +83,13 @@ module Burl
         # transport means the client launched this process, so the path
         # resolves on the machine holding the `.burl`.
         #
-        # The roots rule comes first, so the answer never says whether a
-        # file exists outside them (plan 1967, F1). `path` is replaced by
-        # its resolved form, so what is read is what was checked.
-        unless File.exists?(path)
-          raise ToolFailure.new(@path_roots.refusal(path)) unless @path_roots.within?(File.expand_path(path))
-          raise ToolFailure.new("No file at #{path} on the machine running burl-mcp, " \
-                                "which is the machine holding this database")
-        end
-        path = @path_roots.resolve_existing(path) || raise ToolFailure.new(@path_roots.refusal(path))
+        # Any folder will do (Paul, 2026-12-21); `PathRoots` is for the
+        # other two tools that take a path. `path` is replaced by its
+        # resolved form, and the answer names it, so a link is shown as
+        # the file it leads to.
+        path = PathRoots.resolve(path) ||
+               raise ToolFailure.new("No file at #{path} on the machine running burl-mcp, " \
+                                     "which is the machine holding this database")
         if File.directory?(path)
           raise ToolFailure.new("#{path} is a directory; attach its files one at a time")
         end
@@ -123,10 +121,13 @@ module Burl
             link_threshold_mb: threshold, mime: mime, filename: filename)
         rescue ex : Attachments::Refused
           # A filename that is not one (plan 430 backlog (f)): `filename`
-          # is the one argument here a model writes freely.
+          # is an argument a model writes freely. Or a path that names a
+          # device or a pipe.
           raise ToolFailure.new(ex.message || "#{filename.inspect} is not a filename")
+        rescue ex : File::Error
+          raise ToolFailure.new("burl-mcp cannot read #{path}: #{ex.os_error.try(&.message) || ex.message}")
         end
-        JSON.build { |json| write_attachment(json, attachment) }
+        JSON.build { |json| write_attachment(json, attachment, source_path: path) }
       end
 
       # Detaching — the one tool here with no undo behind it, which is a

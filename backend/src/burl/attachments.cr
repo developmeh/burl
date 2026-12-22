@@ -225,14 +225,16 @@ module Burl
       end
     end
 
+    # Attaches the file at `path`: its bytes, or for one over
+    # `link_threshold_mb` only its path. Raises `Refused` for anything but a
+    # regular file, asked of the opened file and not of the path, so what is
+    # checked is what is read. A device or a pipe has no end to read to.
     def add_file(note_id : Int64, path : String, link_threshold_mb : Int32,
                  mime : String? = nil, filename : String = File.basename(path)) : Attachment
       raise OpenNotebookError.new(path) if Database.held_by_this_process?(path)
-      if File.size(path) > link_threshold_mb.to_i64 * 1024 * 1024
-        add_shortcut(note_id, path, filename)
-      else
-        add(note_id, filename, File.open(path, &.getb_to_end), mime)
-      end
+      limit = link_threshold_mb.to_i64 * 1024 * 1024
+      bytes = Attachments.regular_file_bytes(path, limit)
+      bytes ? add(note_id, filename, bytes, mime) : add_shortcut(note_id, path, filename)
     end
 
     # Embeds `bytes` under `note_id`, in whichever tier the schema allows
@@ -1259,5 +1261,6 @@ module Burl
 end
 
 require "./attachment_names"
+require "./attachment_source"
 require "./attachments_budget"
 require "./attachments_keep"

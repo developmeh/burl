@@ -54,7 +54,7 @@ def usage
   STDERR.puts "an existing burl database. Launched by an MCP client, not by hand."
   STDERR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
   STDERR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
-  STDERR.puts "--attach-root DIR lets file tools read and create files under DIR; repeatable. By default only the notebook's own directory."
+  STDERR.puts "--attach-root DIR lets burl_merge_report and burl_database_create use notebooks under DIR; repeatable. By default only the notebook's own folder. burl_attachment_add needs no DIR: it takes a file from any folder."
   exit 1
 end
 

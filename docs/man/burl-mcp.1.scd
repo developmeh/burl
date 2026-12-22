@@ -33,14 +33,19 @@ are attributed to "burl-mcp on <host>".
 A name of 32 hexadecimal characters is refused, because that is how a
 person's device id reads.
 
-*--attach-root* _DIR_ lets the tools that take a file path reach _DIR_.
-Repeat it for more than one directory. *burl_attachment_add* and
-*burl_merge_report* read a file, and *burl_database_create* writes a new
-one, only when the file lies under the directory holding _PATH_ or under a
-_DIR_ given this way. A path is resolved first, so a symlink or a *..* in
-it cannot carry a file past a directory. A path outside them is refused
-with a message naming the allowed directories. For example, to let an
-assistant attach files from ~/archive:
+*--attach-root* _DIR_ lets *burl_merge_report* and *burl_database_create*
+reach _DIR_. Repeat it for more than one directory. *burl_merge_report*
+reads a notebook, and *burl_database_create* writes a new one, only when
+the file lies under the directory holding _PATH_ or under a _DIR_ given
+this way. A path is resolved first, so a symlink or a *..* in it cannot
+carry a file past a directory. A path outside them is refused with a
+message naming the allowed directories.
+
+*burl_attachment_add* does not need this option. It attaches a file from
+any directory the user running *burl-mcp* can read, and its answer names
+the file with symlinks followed. It refuses a device or a pipe.
+
+For example, to let an assistant preview a merge from a copy in ~/archive:
 
 	burl-mcp /path/to/notes.burl --attach-root ~/archive
 
