@@ -12,6 +12,7 @@ require "./blobs"
 require "./gate"
 require "./host_key"
 require "./import_token"
+require "./log_line"
 require "./web"
 require "../discovery"
 
@@ -1169,13 +1170,13 @@ module Burl
         context.response.content_type = "text/plain"
         context.response.print(message)
         context.response.print('\n')
-        log("#{status} #{context.request.path} -- #{message}")
+        log("#{status} #{LogLine.path(context.request.path)} -- #{message}")
       end
 
       private def log(line : String) : Nil
         io = @log
         return unless io
-        io.puts(@mount.empty? ? "burl-serve: #{line}" : "burl-serve #{@mount}: #{line}")
+        io.puts(LogLine.of(@mount.empty? ? "burl-serve: #{line}" : "burl-serve #{@mount}: #{line}"))
         io.flush
       end
     end
