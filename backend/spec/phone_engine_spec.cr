@@ -181,6 +181,43 @@ describe Burl::PhoneEngine do
     end
   end
 
+  # Android gives an app no folder for temporary files, so SQLite has to be
+  # told of one. The files are read off this process's open files, because
+  # SQLite unlinks each one as soon as it is made.
+  it "has SQLite make its temporary files in the app's own folder, and leaves none there" do
+    kept = LibSQLite3.temp_directory
+    saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"}.map { |v| {v, ENV[v]?} }
+    with_scratch_path(".app") do |app|
+      folder = File.join(app, "state", "sqlite-temp")
+      # A copy opened before the app's folder is named, as `pending_at` may.
+      DB.open("sqlite3::memory:") do |db|
+        db.exec("SELECT 1")
+        Dir.mkdir_p(folder)
+        File.write(File.join(folder, "etilqs_left"), "")
+        Burl::PhoneEngine.home!(app)
+        Dir.children(folder).should be_empty
+
+        db.using_connection do |one|
+          one.exec("PRAGMA temp.cache_size = 10")
+          one.exec("CREATE TEMP TABLE big AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) SELECT randomblob(50000) AS b FROM n")
+          {% if flag?(:linux) %}
+            open_files = Dir.children("/proc/self/fd").compact_map { |fd| File.readlink("/proc/self/fd/#{fd}") rescue nil }
+            open_files.count(&.starts_with?("#{folder}/etilqs_")).should be > 0
+          {% end %}
+          Dir.children(folder).should be_empty
+        end
+
+        # Gone while the app runs: the next call that names it makes it again.
+        FileUtils.rm_rf(folder)
+        Burl::PhoneEngine.home!(app)
+        File.info(folder).permissions.value.should eq(0o700)
+      end
+    ensure
+      LibSQLite3.temp_directory = kept
+      saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+    end
+  end
+
   it "refuses a phone with no name, rather than writing as localhost" do
     with_scratch_path do |path|
       Burl::Database.create(path).close
