@@ -150,6 +150,25 @@ describe "Burl::UI::SvgRefs refusing what is not a picture, and what is outside 
   # Named outright, /proc is outside the folder, and "not found" like any
   # other outside path (Paul's (b) wording; burl-ff's re-read). Its files
   # read as empty and are not, which is why it is refused at all.
+  it "does not find a path with a zero byte, a file: URL that does not parse, or a path in a folder it may not enter" do
+    with_svg_dir do |dir|
+      shut = File.join(dir, "shut")
+      Dir.mkdir(shut)
+      File.write(File.join(shut, "a.png"), "x")
+      File.chmod(shut, 0o000)
+      begin
+        ["wide\u0000card.png", "/wide\u0000card.png", "file:///wide\u0000card.png", "file://host:port/a.png",
+         "shut/a.png"].each do |href|
+          ref = Burl::UI::SvgRefs.classify(href, dir)
+          ref.kind.should eq(Burl::UI::SvgRefs::Kind::Path)
+          ref.found?.should be_false
+        end
+      ensure
+        File.chmod(shut, 0o700)
+      end
+    end
+  end
+
   it "does not find /proc named outright from the SVG's folder" do
     File.info?("/proc/self/environ").try(&.file?).should be_true
     with_svg_dir do |dir|
