@@ -61,8 +61,8 @@ module BurlRecipe
     CLEARS = {CLEAR_DUE, CLEAR_PRIORITY, CLEAR_CELL}
 
     # `Delete` of each thing in a list, a verb for each kind.
-    DELETES = {Kind::Tasks => -1017_i64, Kind::Headings => -1018_i64, Kind::Lines => -1019_i64,
-               Kind::Codes => -1020_i64, Kind::Notes => -1021_i64}
+    # The ids -1017 to -1020 were this for other lists, which are built-ins now.
+    DELETES = {Kind::Notes => -1021_i64}
 
     ADDS_ROWS = {ADD_ROWS, ADD_ROWS_IN, ADD_ROWS_ROWS, ADD_ROWS_ROWS_IN, ADD_ROWS_NOTES, ADD_ROWS_NOTES_IN}
 
@@ -281,57 +281,6 @@ module BurlRecipe
         Verb: Clear priority of {t: no tasks}
           Doc: Nothing is left.
           t: the tasks to change
-        TEXT
-      # The rest goes first, from the last item back: a list may hold a
-      # heading and one inside it, or a task and its subtask, and the inner
-      # one is there only until the outer one goes.
-      {DELETES[Kind::Tasks], "Delete", <<-TEXT},
-        Verb: Delete {t: tasks}
-          Doc: Deletes each task, with its subtasks.
-          t: the tasks to delete
-          Decompose t as task and others
-          Delete others
-          Delete task
-
-        Verb: Delete {t: no tasks}
-          Doc: Nothing is left.
-          t: the tasks to delete
-        TEXT
-      {DELETES[Kind::Headings], "Delete", <<-TEXT},
-        Verb: Delete {t: headings}
-          Doc: Deletes each heading, with its section.
-          t: the headings to delete
-          Decompose t as heading and others
-          Delete others
-          Delete heading
-
-        Verb: Delete {t: no headings}
-          Doc: Nothing is left.
-          t: the headings to delete
-        TEXT
-      {DELETES[Kind::Lines], "Delete", <<-TEXT},
-        Verb: Delete {t: lines}
-          Doc: Deletes each line.
-          t: the lines to delete
-          Decompose t as line and others
-          Delete others
-          Delete line
-
-        Verb: Delete {t: no lines}
-          Doc: Nothing is left.
-          t: the lines to delete
-        TEXT
-      {DELETES[Kind::Codes], "Delete", <<-TEXT},
-        Verb: Delete {t: codes}
-          Doc: Deletes each code block.
-          t: the code blocks to delete
-          Decompose t as code and others
-          Delete others
-          Delete code
-
-        Verb: Delete {t: no codes}
-          Doc: Nothing is left.
-          t: the code blocks to delete
         TEXT
       # A note in Deleted is left there, so notes go in order: a parent
       # takes the notes under it along.

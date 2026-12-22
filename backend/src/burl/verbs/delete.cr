@@ -87,11 +87,7 @@ module Burl
           return index_of(lines, spot.inside.first, note)...(index_of(lines, spot.inside.last, note) + 1)
         end
         stop = spot.kind.task? ? indented_end(lines, own) : index_of(lines, spot.lines.last? || spot.line, note) + 1
-        # The blank line after it goes too when there is one before it, or
-        # the two would stand together.
-        apart = own == 0 || lines[own - 1][1].blank?
-        stop += 1 if note.format == "markdown" && !spot.kind.task? && apart && lines[stop]?.try(&.[1].blank?)
-        own...stop
+        spot.kind.task? ? own...stop : with_blank(note, lines, own...stop)
       end
     end
 

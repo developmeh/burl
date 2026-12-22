@@ -22,6 +22,18 @@ module Burl
         found || raise Refused.new("#{task.text} is no longer a task in #{note.title}")
       end
 
+      # Each of `tasks` with the index in `lines` it is on, in their order. The
+      # note is parsed once for them all. Raises when one is not there.
+      def self.places(note : Note, lines : Array(BodyWrite::Line), tasks : Array(BurlRecipe::Task)) : Array({Int32, BurlRecipe::Task})
+        all = tasks(note, Blocks.join(lines.map(&.[1])))
+        by_id = all.to_h { |each| {lines[each.line][0], each.line} }
+        tasks.map do |task|
+          line = task.id ? by_id[task.id]? : all.find(&.raw.== task.line).try(&.line)
+          raise Refused.new("#{task.text} is no longer a task in #{note.title}") unless line
+          {line, task}
+        end
+      end
+
       # The tasks of `body`, a question's heading left out.
       def self.tasks(note : Note, body : String) : Array(Tasks::Task)
         unless note.format.in?(Tasks::FORMAT, Tasks::MARKDOWN_FORMAT)

@@ -121,8 +121,17 @@ module Burl
         # task is found by its line as it was read, as the task verbs find
         # one.
         def spot(value : BurlRecipe::Run::Value) : BurlRecipe::Run::Spot
-          note, type, name = held(value)
-          looked = look(note)
+          spots([value])[0]
+        end
+
+        # The same for each of `values`, whose notes are read once.
+        def spots(values : Array(BurlRecipe::Run::Value)) : Array(BurlRecipe::Run::Spot)
+          read = look(values.map { |value| held(value)[0] }.uniq!).to_h { |looked| {looked.id, looked} }
+          values.map { |value| spot(value, read[held(value)[0]]) }
+        end
+
+        private def spot(value : BurlRecipe::Run::Value, looked : Looked) : BurlRecipe::Run::Spot
+          _, type, name = held(value)
           at = if value.is_a?(BurlRecipe::Task)
                  value.id.try { |line_id| looked.ids.index(line_id) } || looked.lines.index(value.line)
                else

@@ -102,6 +102,27 @@ module Burl
         (own + 1...lines.size).find { |i| lines[i][1].blank? || indent(lines[i][1]) <= depth } || lines.size
       end
 
+      # `gone`, the lines a heading, a code block, a table or a line takes with
+      # it, and the blank line after it when there is one before it too, or
+      # the two would stand together.
+      protected def with_blank(note : Note, lines : Array(Line), gone : Range(Int32, Int32)) : Range(Int32, Int32)
+        return gone unless note.format == "markdown"
+        apart = gone.begin == 0 || lines[gone.begin - 1][1].blank?
+        apart && lines[gone.end]?.try(&.[1].blank?) ? gone.begin...(gone.end + 1) : gone
+      end
+
+      # `things` in the order of their lines, one inside another left out: it
+      # goes with that one. The block gives a thing's lines, which are inside
+      # another's or apart from them, never across their end.
+      protected def outermost(things : Array(T), & : T -> Range(Int32, Int32)) : Array(T) forall T
+        reached = 0
+        things.map { |thing| {thing, yield thing} }.sort_by!(&.[1].begin).compact_map do |thing, lines|
+          next if lines.begin < reached
+          reached = lines.end
+          thing
+        end
+      end
+
       private def indent(text : String) : Int32
         text.size - text.lstrip.size
       end

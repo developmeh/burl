@@ -101,28 +101,11 @@ module Burl
                               "#{Verbs.format_word(goal.format)} note; tasks move between notes of one kind")
           end
           lines = books[id] ||= lines_of(notes, id)
-          all = TaskLines.tasks(note, Blocks.join(lines.map(&.[1])))
-          by_id = all.to_h { |each| {lines[each.line][0], each.line} }
-          own.map do |task|
-            line = task.id ? by_id[task.id]? : all.find(&.raw.== task.line).try(&.line)
-            raise Refused.new("#{task.text} is no longer a task in #{note.title}") unless line
-            {task, Block.new(id, line...indented_end(lines, line), task.text)}
-          end
+          TaskLines.places(note, lines, own).map { |line, task| {task, Block.new(id, line...indented_end(lines, line), task.text)} }
         end.to_h
         blocks = tasks.map { |task| found[task] }.uniq!
-        heads = blocks.group_by(&.note).transform_values { |own| outer(own.map(&.lines)) }
-        blocks.select { |block| heads[block.note].includes?(block.lines.begin) }
-      end
-
-      # Where the ranges begin that are inside no other: one is inside another
-      # or apart from it, never across its end.
-      private def outer(ranges : Array(Range(Int32, Int32))) : Set(Int32)
-        reached = 0
-        ranges.sort_by(&.begin).compact_map do |range|
-          next if range.begin < reached
-          reached = range.end
-          range.begin
-        end.to_set
+        kept = blocks.group_by(&.note).flat_map { |_, own| outermost(own, &.lines) }.to_set
+        blocks.select { |block| kept.includes?(block) }
       end
 
       # The index in the goal's lines that the tasks go in at.

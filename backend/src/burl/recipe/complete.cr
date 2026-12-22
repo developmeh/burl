@@ -76,7 +76,7 @@ module Burl
       # Move, of tasks and of one, to a heading and before a task.
       MOVE_TASKS = Family.new(Verbs::TasksPlace::FAMILY, Verbs::TasksPlace::SHOWN)
 
-      DELETE_SUMMARY = "Takes a thing away, or empties it with text of. A note goes to Deleted."
+      DELETE_SUMMARY = "Takes a thing or each thing of a list away, or empties it with text of. A note goes to Deleted."
 
       # The family `sig` belongs to: the five `Make <format> note` built-ins,
       # named by their registry names; the wordings of `Add text` and of

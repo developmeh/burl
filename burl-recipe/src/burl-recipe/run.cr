@@ -120,6 +120,12 @@ module BurlRecipe
         raise Refused.new("this notebook cannot find things in a note")
       end
 
+      # `#spot` of each of `values`. A host that reads a note for each may
+      # read it once for them all.
+      def spots(values : Array(Value)) : Array(Spot)
+        values.map { |value| spot(value) }
+      end
+
       # Read-only lookups a condition or an `Expect` line checks (slice
       # RL6). Each has a body, so a host that runs no conditions need not
       # answer them; it reads as a notebook with nothing in it.
@@ -698,9 +704,17 @@ module BurlRecipe
     # The list `token` gives, for a kind a built-in takes whole.
     private def whole_list(slot : Slot, token : Token) : JSON::Any?
       return all_rows(slot, token) if slot.kind.rows?
-      return nil unless slot.kind.tasks?
-      tasks = slot_value(slot, token).as?(Tasks) || raise PathMissing.new("tasks are needed here")
-      JSON::Any.new(tasks.items.map(&.to_json_any))
+      case value = slot_value(slot, token)
+      when Tasks    then JSON::Any.new(value.items.map(&.to_json_any))
+      when Headings then places(value.items)
+      when Lines    then places(value.items)
+      when Codes    then places(value.items)
+      end
+    end
+
+    # Where each of `items` is now, as a verb is given a place.
+    private def places(items : Array) : JSON::Any
+      JSON::Any.new(@host.spots(items.map(&.as(Value))).map(&.to_json_any))
     end
 
     # Every row of the list `token` gives, as a verb is given one. The rows
