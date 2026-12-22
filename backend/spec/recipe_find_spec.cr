@@ -201,3 +201,11 @@ describe "Find in a list of notes" do
     end
   end
 end
+
+describe "An indented code block" do
+  # Predicted: with no fence, its first line is inside it too.
+  it "has all of its lines inside it" do
+    lines_found(["a", "", "    ls", "    pwd", "", "end"], "code").should eq [{[2, 3], [2, 3]}]
+    lines_found(["```sh", "ls", "```"], "code").should eq [{[0, 1, 2], [1]}]
+  end
+end

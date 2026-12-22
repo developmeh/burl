@@ -27,7 +27,12 @@ describe BurlMd::Outline do
     outlined(BurlMd::Thing::Kind::Line, *lines).first.should eq({0, 0, "## Costs", [] of String})
   end
 
-  it "reads an indented block as lines" do
-    outlined(BurlMd::Thing::Kind::Code, "a", "", "    b").should be_empty
+  # Predicted: the block has no language, and ends at its last line that is
+  # not blank; a heading written in it is not one (note 2877).
+  it "reads an indented block as a code block with no language" do
+    lines = {"a", "", "    ls", "", "    # not a heading", "", "", "end"}
+    outlined(BurlMd::Thing::Kind::Code, *lines).should eq [{2, 4, "ls\n\n# not a heading", [] of String}]
+    outlined(BurlMd::Thing::Kind::Line, *lines).map(&.[2]).should eq ["a", "end"]
+    BurlMd.outline(body(*lines)).find!(&.kind.code?).language.should eq ""
   end
 end
