@@ -139,9 +139,15 @@ module Burl
         end
       end
 
-      # Stops every preview still counting: the notebook is closing.
+      # Stops every preview still counting: another notebook opens.
       private def stop_recipe_counts! : Nil
         @recipe_runs.each_value { |state| stop_recipe_count!(state) if state.counting }
+      end
+
+      # Ends their work and leaves what is shown: burl is closing, and
+      # `#write_manifest` describes the last frame after this.
+      private def end_recipe_counts! : Nil
+        @recipe_runs.each_value(&.counting.try(&.stop!))
       end
 
       private def stop_recipe_count!(state : RecipeRunState) : Nil
