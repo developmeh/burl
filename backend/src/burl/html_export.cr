@@ -8,6 +8,7 @@ require "./wiki_links"
 require "./citations"
 require "./attachment"
 require "./attachment_destinations"
+require "./export_name"
 require "./html_export_questions"
 require "./html_export_todo"
 require "./html_export_page"
@@ -607,16 +608,13 @@ module Burl
     end
 
     # `name`, or `name-2`, `name-3`... before its extension, whichever is
-    # not in `taken`, a set of `name_key`s.
+    # not in `taken`, a set of `name_key`s, and never a side file's name
+    # (`ExportName.final`).
     def self.unique_file_name(name : String, taken : Set(String)) : String
-      return name unless taken.includes?(name_key(name))
+      name = ExportName.final(name)
       extension = File.extname(name)
       stem = extension.empty? ? name : name[0, name.size - extension.size]
-      n = 2
-      while taken.includes?(name_key("#{stem}-#{n}#{extension}"))
-        n += 1
-      end
-      "#{stem}-#{n}#{extension}"
+      ExportName.unique(stem, extension, taken)
     end
 
     # `<id>-<title>.html`, with everything a filesystem would object to

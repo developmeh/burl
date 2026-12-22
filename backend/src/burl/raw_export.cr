@@ -2,6 +2,7 @@ require "uri"
 require "./attachment"
 require "./attachment_destinations"
 require "./citations"
+require "./export_name"
 require "./html_export"
 require "./markdown_code"
 require "./note"
@@ -96,13 +97,17 @@ module Burl
         cleaned = HtmlExport.clean_file_name(note.title)
         base = note.title.strip.in?("", ".", "..") || cleaned.matches?(/\A[-\s.]*\z/) ? "untitled" : cleaned
         ext = extension_for(note)
+        # A code note's extension is its writer's, so it could name anything;
+        # the others end in `.md` or `.txt`.
+        code = note.format == "code"
         kids = children[note.id]?
         held = attachments[note.id]? || [] of Attachment
         if (kids && !kids.empty?) || !held.empty?
-          folder = unique(base, "", taken)
+          folder = ExportName.unique(base, "", taken, side_rule: false)
           taken << HtmlExport.name_key(folder)
           inner_dir = join(dir, folder)
           file_name = "#{folder}#{ext}"
+          file_name = ExportName.final(file_name) if code
           inner = Set{HtmlExport.name_key(file_name)}
           place_in(inner_dir, order.call(kids || [] of Note), children, attachments, inner, places, order)
           named = held.map do |attachment|
@@ -112,7 +117,7 @@ module Burl
           end
           places[note.id] = Place.new(join(inner_dir, file_name), named)
         else
-          name = unique(base, ext, taken)
+          name = ExportName.unique(base, ext, taken, side_rule: code)
           taken << HtmlExport.name_key(name)
           places[note.id] = Place.new(join(dir, name), [] of {Attachment, String})
         end
@@ -126,17 +131,6 @@ module Burl
       full = File.expand_path(path)
       raise ArgumentError.new("not allowed to write #{path.inspect}: it is outside the export") unless full.starts_with?("#{root}/")
       full
-    end
-
-    # `stem` + `ext`, or `stem-2` + `ext` and on, whichever is not taken,
-    # compared as `HtmlExport.name_key` compares them.
-    private def self.unique(stem : String, ext : String, taken : Set(String)) : String
-      return "#{stem}#{ext}" unless taken.includes?(HtmlExport.name_key("#{stem}#{ext}"))
-      n = 2
-      while taken.includes?(HtmlExport.name_key("#{stem}-#{n}#{ext}"))
-        n += 1
-      end
-      "#{stem}-#{n}#{ext}"
     end
 
     # A path as a link destination: `#` and `%` percent-encoded, because a

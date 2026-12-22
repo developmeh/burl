@@ -9,7 +9,7 @@ How to get notes out of burl, hand a copy of a notebook to another machine, and 
 Menu F10 offers three exports (SQL, Markdown, and a copy without attachments) and **Publish HTML...**, each into a file or folder you choose. The window stays usable while it runs and the footer shows "exporting...".
 
 - **Export SQL...** writes the whole notebook as an SQL script.
-- **Export Markdown...** writes every note as its own file in its own format: `.md` for markdown, `.txt` for plain and todo.txt, a code note's own extension. The tree becomes folders: a note with children or attachments is a folder holding its own file, with its attachments beside it. A `[[link]]` becomes a relative markdown link.
+- **Export Markdown...** writes every note as its own file in its own format: `.md` for markdown, `.txt` for plain and todo.txt, a code note's own extension. The tree becomes folders: a note with children or attachments is a folder holding its own file, with its attachments beside it. A `[[link]]` becomes a relative markdown link. An attachment or a code note whose name would read as a database's side file is written under a changed name (in Publish HTML, attachments only): `trip.burl.png` becomes `trip_burl.png`, and `trip.db-wal` becomes `trip.db-wal.txt`.
 - **Without attachments...** writes a smaller `.burl` that keeps each attachment's name and size but not its contents. The original is untouched.
 - **Publish HTML...** writes a static site (`index.html` plus a page per note), drawn as burl draws your notes. The chooser asks for relative or absolute links. Notes titled Header and Footer, directly under the top note, become the header and footer of every page and get no page of their own. Command line: `burl-backend publish-html`.
 
