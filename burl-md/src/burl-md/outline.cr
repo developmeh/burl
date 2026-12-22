@@ -5,7 +5,7 @@ require "./named_table"
 
 module BurlMd
   # One thing in a note, as a recipe finds it (epic RECIPES 2, note 2883): a
-  # heading, a table, a fenced code block or a line, with the lines it takes
+  # heading, a table, a code block or a line, with the lines it takes
   # and the headings it is under.
   struct Thing
     enum Kind
@@ -17,7 +17,7 @@ module BurlMd
 
     getter kind : Kind
     # The first of its lines, 0-based, and the last: a heading's own line, a
-    # table's rows, a code block's with its fences.
+    # table's rows, a code block's with its fences when it has them.
     getter line : Int32
     getter last : Int32
     # A heading's words, less a mark such as `{board}` at its end; a code
@@ -46,14 +46,18 @@ module BurlMd
     end
   end
 
-  # What a note holds, in its order: top-level headings, tables and fenced
-  # code blocks, and each line that is not blank. A line in a code block is
+  # What a note holds, in its order: top-level headings, tables and code
+  # blocks, and each line that is not blank. A line in a code block is
   # none of these, so nothing inside one is found (SPEC 2, *Finding things
   # in a note*).
   module Outline
-    # A line that opens a fenced code block. An indented one has no fence, and
-    # is read as the lines it is.
+    # A line that opens a fenced code block. An indented one has no fence, so
+    # it has no language and its first line is its text (note 2877).
     FENCE = /\A {0,3}(?:```|~~~)/
+
+    def self.fenced?(line : String) : Bool
+      line.matches?(FENCE)
+    end
 
     def self.read(body : String) : Array(Thing)
       lines = body.split('\n')
@@ -67,9 +71,12 @@ module BurlMd
           if type.heading?
             headings[at] = {Boards.level_of(node), Boards.words_of(node), Math.max(last_of(node, line_of) || at, at)}
           elsif type.code_block?
-            next unless lines[at].matches?(FENCE)
             last = last_of(node, line_of) || lines.size - 1
             last = {last, at}.max
+            # The blank lines under an indented block are not its own.
+            while !fenced?(lines[at]) && last > at && lines[last].blank?
+              last -= 1
+            end
             codes[at] = {last, (Doc.literal(node) || "").chomp, String.new(Doc::Lib.cmark_node_get_fence_info(node)).strip}
           end
         end

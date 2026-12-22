@@ -272,8 +272,9 @@ module Burl
           in .table?
             inside = (thing.line + 2)..last
           in .code?
-            closed = last > thing.line && looked.lines[last].matches?(/\A {0,3}(?:`{3,}|~{3,})\s*\z/)
-            inside = (thing.line + 1)..(closed ? last - 1 : last)
+            fenced = BurlMd::Outline.fenced?(looked.lines[thing.line])
+            closed = fenced && last > thing.line && looked.lines[last].matches?(/\A {0,3}(?:`{3,}|~{3,})\s*\z/)
+            inside = (fenced ? thing.line + 1 : thing.line)..(closed ? last - 1 : last)
           in .line?
           end
           BurlRecipe::Run::Spot.new(looked.id, BurlRecipe::Places.kind(type), looked.ids[thing.line],

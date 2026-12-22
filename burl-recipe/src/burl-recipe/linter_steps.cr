@@ -25,6 +25,7 @@ module BurlRecipe
       sig = giving(sig, slots)
       place_problems(slots, line)
       find_problems(sig, slots, line)
+      table_text(sig, slots, line)
       taking_problems(sig, slots, line)
       @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names)
       @fields = fields(slots)
@@ -255,7 +256,7 @@ module BurlRecipe
       # the step that takes it checks.
       return if slot.part.try(&.role.field?)
       if slot.part.try(&.role.held?) && !token.kind.word?
-        return add(line, token.start, token.stop, Places::NOT_A_PLACE)
+        return add(line, token.start, token.stop, note_replaced(sig, token) || Places::NOT_A_PLACE)
       end
       case token.kind
       in TokenKind::Link then link(sig, slot, token, line)
