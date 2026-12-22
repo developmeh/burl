@@ -61,10 +61,10 @@ module BurlRecipe
     # words, read from a fresh plan. It writes nothing.
     #
     # It goes into no verb (burl-coordinator, 2026-12-22). A verb's names
-    # are its own, so none is lost, and a call nests one level for each
-    # item of a list: 10000 tasks overflowed the stack, which ends the
-    # program and which nothing can rescue. What a verb writes is then not
-    # known, so a read of a note after a call waits on the call.
+    # are its own, so none is lost, and a list calls its verb for each of
+    # its items: with thousands of them that takes too long for a pass that
+    # runs while a person types. What a verb writes is then not known, so a
+    # read of a note after a call waits on the call.
     def known_names : Array(Known)
       known = date_words.map { |word, value| Known.new(word, 0, value) }
       @skips_calls, @skipped_call = true, nil
