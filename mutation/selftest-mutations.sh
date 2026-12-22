@@ -204,6 +204,7 @@ try_set() {  # try_set <label> <case|case|...> <file> <sed-expr>
 # said here rather than silently skipped, so a missing arm and an
 # inapplicable one are not the same absence.
 
+try 'fixtures: upkeep off'  'fixtures: a commit packs nothing' mutation/selftest-gate.sh 's|^export GIT_CONFIG_COUNT=.*|:|'
 try 'results-missing check' 'writer: empty results'     mutation/survivors.sh 's|^\[ -s "\$R" \] .*|:|'
 try 'commit equality'       'writer: wrong commit'      mutation/survivors.sh 's|^if \[ "\$(git -C "\$W" rev-parse "\$AT")" .*|if false; then|'
 try 'token_present (drift)' 'writer: a drifted site'    mutation/survivors.sh 's|^      if ! token_present .*|      if false; then|'
@@ -409,7 +410,7 @@ try 'stdin hash (taut)'      'writer: md5sum reads no stdin' mutation/lib.sh   '
 # the one that exited 0 (which is still refused).
 try_set 'baseline count (taut)' 'outcome: a full run cut short|outcome: a full run short, exit 0' mutation/lib.sh       's|if \[ "\$n" -eq "\$want" \]; then echo RAN|if [ "$n" -eq "$n" ]; then echo RAN|'
 try 'full crash (taut)'        'outcome: a full run cut short'   mutation/lib.sh       's|\[ "\$n" -lt "\$want" \]; then|[ "$n" -lt "$n" ]; then|'
-try 'streak threshold (taut)'  'streak: three quiet crashes refuse'       mutation/lib.sh       's|-ge "\$MUT_CRASH_STREAK_MAX" \]; then|-ge "$((MUT_CRASH_STREAK + 1))" ]; then|'
+try_set 'streak threshold (taut)' 'streak: three quiet crashes refuse|streak: three empty files refuse|streak: three missing files refuse' mutation/lib.sh       's|-ge "\$MUT_CRASH_STREAK_MAX" \]; then|-ge "$((MUT_CRASH_STREAK + 1))" ]; then|'
 try 'stillborn threshold (taut)' 'stillborn: the control runs at the fifth' mutation/lib.sh   's|-ge "\$MUT_STILLBORN_STREAK_MAX" \]; then|-ge "$((MUT_STILLBORN_STREAK + 1))" ]; then|'
 try 'watch: version (taut)'    'watch: an old burl-mcp is refused'   mutation/run-watch.sh 's#"\$MCP_MIN" "\$v" | sort -V#"$MCP_MIN" "$MCP_MIN" | sort -V#'
 echo
