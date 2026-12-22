@@ -103,10 +103,13 @@ module BurlRecipe
       getter empty : Bool
       getter label : String?
       getter word : String
+      # As `Frame#patterns` has them.
+      getter patterns : Hash(String, Filled)
       property at = 0
       property since = 0_i64
 
-      def initialize(@steps, @bindings, @call = nil, @empty = false, @label = nil, @word = "item")
+      def initialize(@steps, @bindings, @call = nil, @empty = false, @label = nil, @word = "item",
+                     @patterns = {} of String => Filled)
       end
     end
 
@@ -220,10 +223,11 @@ module BurlRecipe
     # 2026-12-22, "No limit but what causes the crash?"). Each call's plan
     # holds the call on the rest where its step is, first, last or between.
     private def compile_clause(step : Step) : Plan::Call
-      outer, labels = @bindings, @labels.size
+      outer, patterns, labels = @bindings, @patterns, @labels.size
       open = [open_pass(step)]
       while pass = open.last?
         @bindings = pass.bindings
+        @patterns = pass.patterns
         if following = pass.steps[pass.at]?
           passing(pass.plan) if following.rest
           unless following.rest && waited_name(following, pass.waiting).nil?
@@ -250,6 +254,7 @@ module BurlRecipe
       raise Refused.new("nothing to compile")
     ensure
       @bindings = outer if outer
+      @patterns = patterns if patterns
       @labels.truncate(0, labels) if labels
     end
 
@@ -273,7 +278,7 @@ module BurlRecipe
         word = value.as?(SetValue).try(&.item_word) || "task"
       end
       @labels << {label || "", word}
-      Opened.new(steps, scope, step, empty, label, word)
+      Opened.new(steps, scope, step, empty, label, word, frame_patterns(step))
     end
 
     # A call on the rest is given a shorter list than the clause making it

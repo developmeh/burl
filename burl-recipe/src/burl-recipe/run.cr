@@ -372,6 +372,7 @@ module BurlRecipe
       @bindings = {} of String => Value
       date_words.each { |word, value| @bindings[word] = value }
       @kinds = date_kinds
+      @patterns = {} of String => Filled
       @frames = [Frame.new(@records, @bindings, nil, @kinds)]
     end
 

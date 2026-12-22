@@ -10,8 +10,11 @@ module BurlRecipe
       getter bindings : Hash(String, Value)
       getter call : Record?
       getter kinds : Hash(String, Kind)
+      # What the call typed and what a value filled in, for each slot of
+      # text (`Run#frame_patterns`).
+      getter patterns : Hash(String, Filled)
 
-      def initialize(@records, @bindings, @call, @kinds = {} of String => Kind)
+      def initialize(@records, @bindings, @call, @kinds = {} of String => Kind, @patterns = {} of String => Filled)
       end
 
       def next_record : Record?
@@ -166,6 +169,7 @@ module BurlRecipe
       @frames = [top]
       @bindings = top.bindings
       @kinds = top.kinds
+      @patterns = top.patterns
       @status = Status::Stopped
     end
 
@@ -292,10 +296,12 @@ module BurlRecipe
     private def enter(record : Record) : Bool
       scope = frame_bindings(record.step)
       kinds = frame_kinds(record.step)
+      patterns = frame_patterns(record.step)
       compile_entered(record)
       @bindings = scope
-      @frames << Frame.new(record.children, scope, record, kinds)
+      @frames << Frame.new(record.children, scope, record, kinds, patterns)
       @kinds = kinds
+      @patterns = patterns
       true
     rescue ex : Refused | PathMissing
       fail(record, ex.message || "refused")
@@ -309,6 +315,7 @@ module BurlRecipe
       frame = @frames.pop
       @bindings = @frames.last.bindings
       @kinds = @frames.last.kinds
+      @patterns = @frames.last.patterns
       call = frame.call || return
       # A call on the rest leaves its changes to the list call, which has
       # them all: kept at each item, they would grow as the list squared.
@@ -347,6 +354,24 @@ module BurlRecipe
         scope[slot.name] = slot_value(slot, token)
       end
       scope
+    end
+
+    # What each slot of text is given, told apart into what the call typed
+    # and what a value filled in, for a step of the verb that reads the slot
+    # as a query or a glob (SPEC 2, *A value never changes what a step
+    # means*). A name given alone is a value, unless it is the calling
+    # verb's own slot, handed on.
+    private def frame_patterns(step : Step) : Hash(String, Filled)
+      given = {} of String => Filled
+      step.slots.each do |slot, token|
+        next if !slot.kind.text? || token.kind.json?
+        given[slot.name] = if token.kind.word?
+                             @patterns[token.text]? || Filled.new([{written(slot_value(slot, token)) || "", true}])
+                           else
+                             filled(slot, token)
+                           end
+      end
+      given
     end
 
     # The kinds a verb note's frame starts with: the date words, and each

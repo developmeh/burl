@@ -83,8 +83,11 @@ module BurlRecipe
 
     # The pattern `token` gives `slot`, which knows what was typed from what
     # a value says. A name alone is words, unless it is the verb's own slot,
-    # which holds the pattern its caller wrote (`Slot#words`).
+    # which holds the pattern its caller wrote (`Slot#words`), with what a
+    # value filled in there still only text.
     private def filled(slot : Slot, token : Token) : Filled
+      given = token.kind.word? && !slot.words ? @patterns[token.text]? : nil
+      return given if given
       if token.kind.quoted? && !slot.literal
         parts = [] of {String, Bool}
         at = 0
