@@ -100,7 +100,7 @@ module Burl
         if under.read_only?
           raise Refused.new("note #{parent} (#{under.title.inspect}) is #{under.read_only_word}, so it is read-only; nothing was made")
         end
-        title = Placeholders.fill(args.text("title"), Placeholders.values("", NoteFromTemplate.run_day(args)), false)
+        title = WikiLinks.as_read(Placeholders.fill(args.text("title"), Placeholders.values("", NoteFromTemplate.run_day(args)), false))
         raise Refused.new("a new note needs a title; nothing was made") if title.strip.empty?
         {parent, title}
       end

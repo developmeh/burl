@@ -7,8 +7,12 @@ module Burl
     # step and that step's change (run-step-*-ruled, run-stopped,
     # run-failed). Text is the chrome font, as the frames draw it.
     class App
-      # A preview's lines, each `{indent, text, ink}`.
+      # A preview's lines, each `{indent, text, ink}`, a link as it reads.
       def recipe_preview_lines(state : RecipeRunState) : Array({Int32, String, Symbol})
+        recipe_sight_rows(state).map { |indent, text, ink| {indent, Burl::WikiLinks.as_read(text), ink} }
+      end
+
+      private def recipe_sight_rows(state : RecipeRunState) : Array({Int32, String, Symbol})
         lines = [] of {Int32, String, Symbol}
         day = recipe_run_day
         # tomorrow only when a step uses it (REVIEW 2786 Q3; frame rl6-match-01).
@@ -291,7 +295,12 @@ module Burl
       # to a verb note, what step and step into would do instead of a
       # change (vn-step-at-verb); inside one, which verb and where it was
       # called from, first (vn-step-into).
+      # A link stands as it reads.
       def recipe_detail_lines(state : RecipeRunState, run : Burl::Recipe::Run) : Array({String, Symbol})
+        recipe_detail_rows(state, run).map { |text, ink| {Burl::WikiLinks.as_read(text), ink} }
+      end
+
+      private def recipe_detail_rows(state : RecipeRunState, run : Burl::Recipe::Run) : Array({String, Symbol})
         lines = [] of {String, Symbol}
         focus = recipe_focus(run)
         call = run.frames.last.call
@@ -403,7 +412,8 @@ module Burl
       private def recipe_set_first(labels : Array(String), count : Int32) : String
         room = @body_pane_width - @body_pane_width * 43 // 100 - RUN_PAD - 18
         shown = ""
-        labels.each_with_index do |label, k|
+        # Before a label is cut, or a part of an id could be left.
+        labels.map { |label| Burl::WikiLinks.as_read(label) }.each_with_index do |label, k|
           trial = shown.empty? ? label : "#{shown}, #{label}"
           rest = k + 1 < count ? ", ..." : ""
           if measure_text(trial + rest, MENU_FONT_SIZE) <= room

@@ -388,7 +388,8 @@ module BurlRecipe
 
     private def fail(record : Record, reason : String) : Nil
       record.outcome = Outcome::Failed
-      record.reason = reason
+      # The panel and the run history show a reason as it is.
+      record.reason = BurlMd::WikiLinks.as_read(reason)
       record.bindings = @bindings.dup
       record.kinds = @kinds.dup
     end

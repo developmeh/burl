@@ -44,19 +44,10 @@ module Burl
       # `example` is the line of the note's `Example:` header.
       def initialize(@notes : Notes, @vocabulary : Vocabulary, @note : Note, @example : Int32,
                      @today : Time, @examples_dir : String = Run::VerbsHost.examples_dir)
-        @body = ExampleRun.unbound(@note.body)
-      end
-
-      # `body` with each link's id taken out, so it names its note by title
-      # alone. An id names a note of this notebook, which the throwaway one
-      # does not hold; there a link names a sample, the note under test or
-      # a verb note copied beside it, by title.
-      def self.unbound(body : String) : String
-        out = body
-        WikiLinks.extract(body).select(&.bound?).sort_by!(&.id_at).reverse_each do |ref|
-          out = out[0, ref.id_at] + out[ref.id_end..]
-        end
-        out
+        # An id names a note of this notebook, which the throwaway one does
+        # not hold; there a link names a sample, the note under test or a
+        # verb note copied beside it, by title.
+        @body = WikiLinks.as_read(@note.body)
       end
 
       def run! : Result
@@ -146,7 +137,7 @@ module Burl
         end
         seen.compact_map do |verb_id|
           verb = @notes.find(verb_id) || next
-          BurlRecipe::SampleNote.new(verb.title, verb.format, ExampleRun.unbound(verb.body))
+          BurlRecipe::SampleNote.new(verb.title, verb.format, WikiLinks.as_read(verb.body))
         end
       end
 

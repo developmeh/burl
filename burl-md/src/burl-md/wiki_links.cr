@@ -283,6 +283,18 @@ module BurlMd
       refs
     end
 
+    # `text` with each link as it reads: `[[Plan::<id>]]` is `[[Plan]]`. For
+    # text burl shows as it is, such as a title or a line of the run panel;
+    # a body keeps the ids, which its view hides.
+    def self.as_read(text : String) : String
+      return text unless text.includes?(ID_SEPARATOR)
+      out = text
+      extract(text).select(&.bound?).sort_by!(&.id_at).reverse_each do |ref|
+        out = out[0, ref.id_at] + out[ref.id_end..]
+      end
+      out
+    end
+
     # Every link in `body` once, in first-appearance order -- what a
     # reconciler wants, and ordered rather than a `Set` so that anything
     # built from it (an error message, a test) is deterministic.

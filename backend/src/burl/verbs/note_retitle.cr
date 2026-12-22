@@ -36,7 +36,7 @@ module Burl
       # undo can take those back too.
       def run(notes : Notes, args : Args) : Done
         id = args.note(notes, "id")
-        title = args.text("title")
+        title = WikiLinks.as_read(args.text("title"))
         before = notes.find(id).not_nil!.title
         done = nil.as(Done?)
         begin
@@ -83,7 +83,7 @@ module Burl
       def preview(notes : Notes, args : Args) : Preview
         id = args.note(notes, "id")
         before = notes.find(id).try(&.title)
-        title, bodies = notes.rename_preview(id, args.text("title"))
+        title, bodies = notes.rename_preview(id, WikiLinks.as_read(args.text("title")))
         changes = [] of Change
         changes << Change.new(id, "title", before, title) unless before == title
         bodies.keys.sort!.each do |note_id|

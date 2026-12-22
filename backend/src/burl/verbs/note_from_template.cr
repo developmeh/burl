@@ -185,7 +185,7 @@ module Burl
         # A row's fields fill `{field}` in the title too, as in the
         # template: `Make note "{name}" ... with {row: row}` (plan 430, RL4;
         # RL8 unit 4b1). The run's day words win over a field so named.
-        title = Placeholders.fill(args.text("title"), fields.merge(Placeholders.values("", day)), false)
+        title = WikiLinks.as_read(Placeholders.fill(args.text("title"), fields.merge(Placeholders.values("", day)), false))
         raise Refused.new("a new note needs a title; nothing was made") if title.strip.empty?
         values = fields.merge(Placeholders.values(title, day))
         planned = [] of Planned
@@ -195,7 +195,7 @@ module Burl
 
       private def walk(notes : Notes, note : Note, depth : Int32, path : Array(String),
                        values : Hash(String, String), planned : Array(Planned), top : String? = nil) : Nil
-        title = top || Placeholders.fill(note.title, values, false)
+        title = top || WikiLinks.as_read(Placeholders.fill(note.title, values, false))
         literal = LITERAL_CODE && note.format == "markdown"
         planned << Planned.new(note.id, path, depth, title, Placeholders.fill(note.body, values, literal),
           note.format, note.extension, note.icon)

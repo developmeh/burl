@@ -136,7 +136,7 @@ module Burl
         if archived.read_only?
           raise Refused.new("note #{note} (#{archived.title.inspect}) is #{archived.read_only_word}, so it is read-only; nothing was renamed")
         end
-        {note, args.attachment(notes, note, "file"), args.text("name")}
+        {note, args.attachment(notes, note, "file"), WikiLinks.as_read(args.text("name"))}
       end
 
       # Each note holding the file, with the file as that note lists it:
