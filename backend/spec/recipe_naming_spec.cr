@@ -19,7 +19,7 @@ private record NamedStep, pattern : String, writes : Bool, result : BurlRecipe::
 end
 
 private NAMING_LISTS  = [BurlRecipe::Kind::Tasks, BurlRecipe::Kind::Rows, BurlRecipe::Kind::Attachments, BurlRecipe::Kind::Notes]
-private NAMING_ACTION = %w[move make rename archive add clear set delete]
+private NAMING_ACTION = %w[move make rename archive add clear set delete replace]
 private NAMING_SHAPE  = %w[decompose destructure]
 # The one reader not named for its list (Paul, 2026-12-21: "Find thus does
 # feel better", then "so stick with find"): it finds by a name what the
