@@ -20,7 +20,7 @@ module Burl
         recipes(body, format, vocabulary, note_id).each do |recipe|
           stop = marked.select { |line| recipe.lines.includes?(line) }.min?
           reads = stop ? recipe.reads.select { |read| read.line < stop } : recipe.reads
-          run = Run.new(notes, planned(reads, recipe, vocabulary, note_id), vocabulary, today)
+          run = Run.new(notes, planned(reads, recipe, vocabulary, note_id), vocabulary, today, pressed: true)
           run.before_step = before_step
           names = run.known_names
           known.concat(known.empty? ? names : names.reject(&.line.zero?))
