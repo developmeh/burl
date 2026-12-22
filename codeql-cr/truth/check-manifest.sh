@@ -33,7 +33,7 @@ header=$'case\tfile\tline\tanchor\tclass\tsource_kind\tsyntax\ttaint\tengine\tca
 miss_causes=" one-call other-object block source sink test-rule stop-too-wide check-in-other-route same-name-constant "
 false_causes=" bound-value-as-sql no-check-stop no-stop-through-local check-on-call check-on-result one-sided-basename table-lookup false-source name-match-build by-design-syntax check-in-callee taint-lacks-syntax-stop wrong-kind local-from-other-route same-name-constant "
 
-declare -A cases=()
+declare -A cases=() named=()
 n=0
 while IFS=$'\t' read -r -a f; do
   n=$((n + 1))
@@ -42,6 +42,7 @@ while IFS=$'\t' read -r -a f; do
   [ "${#f[@]}" -eq 11 ] || { fail "$where: ${#f[@]} columns, not 11"; continue; }
   c=${f[0]} file=${f[1]} line=${f[2]} anchor=${f[3]} class=${f[4]} kind=${f[5]} cause=${f[9]}
   cases[$c]=1
+  named[$file]=1
   case "$class" in sql | shell | path | tls | hash) ;; *) fail "$where: class '$class'" ;; esac
   case "$kind" in remote | local | none | pending:link) ;;
   *) fail "$where: source_kind '$kind'" ;;
@@ -73,7 +74,7 @@ done <"$truth/cases.tsv"
 
 while IFS= read -r file; do
   rel=${file#"$truth"/}
-  cut -f2 "$truth/cases.tsv" | grep -qxF -- "$rel" || fail "$rel: no row of cases.tsv names it"
+  [ -n "${named[$rel]:-}" ] || fail "$rel: no row of cases.tsv names it"
   if grep -qi 'burl' "$file"; then fail "$rel: names the project this set was written in"; fi
 done < <(find "$truth/flawed" "$truth/fixed" -name '*.cr' | sort)
 
