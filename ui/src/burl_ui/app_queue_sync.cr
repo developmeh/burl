@@ -8,13 +8,14 @@ module Burl
     #
     # Once a frame, a queue with something appended since the last sync
     # hands over a file of its own (`Burl::WriteQueue#take_sync`), and a
-    # job runs the `fsync` on the jobs context, so a crash of the machine
+    # job runs the `fsync` on a context of its own, where no long job is
+    # ahead of it (`Jobs::SYNC_CONTEXT`), so a crash of the machine
     # loses at most the last frame or so of changes. One sync at a time:
     # while one runs, appends wait for the next. Letting go of the queue
     # syncs once more: on a job when the window goes on to another
     # notebook, and at once when it closes, with nothing more to draw.
     class App
-      QUEUE_SYNC_JOB = "queue-sync"
+      QUEUE_SYNC_JOB = Jobs::SYNC
 
       # **Every write to this ivar is in this file** (`checks.burl-seams`).
       #

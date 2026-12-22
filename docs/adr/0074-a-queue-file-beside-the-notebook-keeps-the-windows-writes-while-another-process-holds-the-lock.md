@@ -99,7 +99,7 @@ Every other line is one entry. **An entry is a `write_log` row** (ADR-0070 secti
 - **Record kinds**, one per kind ADR-0069 names (settings, remarks, shortcuts, attachments and the rest), as R1 requires: each carries that kind's typed arguments, and lands by calling the kind's own method again. Q3 queues everything, so the queue needs these where the write log does not yet. Each is added by its own slice, and a new kind is a new `burl_queue` number.
 - **Actions**: `kind` `action`, `change` naming the action and its arguments (section 4).
 
-**Written append-only, and synced off the frame.** The window appends a line with one `write(2)` on the frame, which costs microseconds and lands in the page cache, so a crash of burl alone loses nothing. An `fsync` runs off the frame, on the jobs context (`jobs.cr`, ADR-0051), at most 0.25 s after an append. A crash of the machine can therefore lose the last quarter-second of typing. A last line with no `\n`, or one that is not JSON, is a torn append and is dropped at replay.
+**Written append-only, and synced off the frame.** The window appends a line with one `write(2)` on the frame, which costs microseconds and lands in the page cache, so a crash of burl alone loses nothing. An `fsync` runs off the frame, as a job (`jobs.cr`, ADR-0051) on a context of its own, so a long export or preview does not hold it back, at most 0.25 s after an append. A crash of the machine can therefore lose the last quarter-second of typing. A last line with no `\n`, or one that is not JSON, is a torn append and is dropped at replay.
 
 **Considered: write the entries into `write_log` inside the .burl.** It fails at the first entry: the append is itself a write, and the lock is what refuses it. ADR-0070 section 5 already says so.
 

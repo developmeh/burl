@@ -5,11 +5,11 @@ module Burl
     #
     # **What crosses is a closure the frame runs, never shared state.** A
     # job's work runs in `CONTEXT`, a `Concurrent` execution context of
-    # its own, on another thread. Its last act is to return a proc, and
-    # that proc runs only at `#apply_finished`, which the frame loop calls
-    # once per frame beside its one `Fiber.yield`. So `App`'s ivars are
-    # only ever touched on the frame's thread, and nobody has to audit
-    # which of them a worker can reach (ADR-0051's 406).
+    # its own, on another thread (the queue file's sync in `SYNC_CONTEXT`).
+    # Its last act is to return a proc, and that proc runs only at
+    # `#apply_finished`, which the frame loop calls once per frame beside
+    # its one `Fiber.yield`. So `App`'s ivars are only ever touched on the
+    # frame's thread, and nobody has to audit which of them a worker can reach (ADR-0051's 406).
     #
     # The hazard that leaves, and it is the ADR's own "Fails": a job's
     # *work* closure capturing something mutable that the frame keeps
@@ -24,11 +24,19 @@ module Burl
     # worker's only contact with this object is one send on `@done`. That
     # is why there is no lock in this file.
     class Jobs
-      # One for every job. Concurrent, not Parallel: the jobs run one at
-      # a time on its one thread, which is the shape every consumer so
+      # One for every job but `SYNC`. Concurrent, not Parallel: the jobs run
+      # one at a time on its one thread, which is the shape every consumer so
       # far wants (one export at a time), and leaves the default context
       # (the frame's) exactly as `Burl::Runtime` asserts it (ADR-0049).
       CONTEXT = Fiber::ExecutionContext::Concurrent.new("burl-jobs")
+
+      # The job that syncs the window's queue file to disk (ADR-0074), which
+      # must not wait for another job: a preview over a long list took 61 s
+      # (2026-12-22), and until the sync runs, a crash of the machine loses
+      # what was typed. So it has a context of its own, which starts no
+      # thread until the first sync.
+      SYNC         = "queue-sync"
+      SYNC_CONTEXT = Fiber::ExecutionContext::Concurrent.new("burl-queue-sync")
 
       # A finished job: its name, and the proc the frame runs.
       record Done, name : String, apply : Proc(Nil)
@@ -38,16 +46,15 @@ module Burl
       # finishes must fail the scenario, not hang it.
       DRAIN_DEADLINE = 60.seconds
 
-      # Starts `body` somewhere off the caller. The default launches into
-      # `CONTEXT`; a spec can pass its own.
-      def self.default_launcher : Proc(Proc(Nil), Nil)
-        ->(body : Proc(Nil)) do
-          CONTEXT.spawn(name: "burl-job") { body.call }
-          nil
-        end
+      # Starts `body`, the work of the job called `name`, off the caller.
+      def self.launch(name : String, body : Proc(Nil)) : Nil
+        context = name == SYNC ? SYNC_CONTEXT : CONTEXT
+        context.spawn(name: "burl-job") { body.call }
       end
 
-      def initialize(@launch : Proc(Proc(Nil), Nil) = Jobs.default_launcher)
+      # `launch` starts every job's work, `SYNC`'s too, in place of
+      # `.launch`: a spec's way to say when a job runs.
+      def initialize(@launch : Proc(Proc(Nil), Nil)? = nil)
         # Unbuffered would make a worker wait for the frame's next turn
         # to hand over its result; a small buffer lets it finish and go.
         @done = Channel(Done).new(16)
@@ -63,7 +70,7 @@ module Burl
       def submit(name : String, &work : -> Proc(Nil)) : Nil
         @running[name] += 1
         done = @done
-        @launch.call(-> do
+        body = -> do
           apply = begin
             work.call
           rescue ex
@@ -71,7 +78,8 @@ module Burl
           end
           done.send(Done.new(name, apply))
           nil
-        end)
+        end
+        (launch = @launch) ? launch.call(body) : Jobs.launch(name, body)
       end
 
       # The one apply point. Runs every finished result whose job is not
