@@ -1,0 +1,61 @@
+require "./spec_helper"
+require "../src/burl/serve"
+
+# Which paired computers a notebook syncs with, and how the last sync ended
+# (plan 411, SLICE SYNCBUTTON). Helpers are prefixed `syr_`.
+
+private alias SyrEnded = Burl::Serve::SyncRecord::Ended
+
+private def syr_record(&)
+  dir = File.tempname("burl-sync-record")
+  Dir.mkdir_p(dir)
+  begin
+    yield Burl::Serve::SyncRecord.new(File.join(dir, "config")), File.join(dir, "n.burl")
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
+private SYR_T = Time.utc(2026, 12, 22, 9, 0, 0)
+
+describe Burl::Serve::SyncRecord do
+  it "keeps the whole address, the last used computer first, for that notebook alone" do
+    syr_record do |record, notebook|
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7374/n/plans/", SYR_T)
+      record.used!(notebook, "SHA256:b", "Desk", "http://desk:7373", SYR_T + 1.hour)
+      record.used!("#{notebook}-other", "SHA256:c", "Third", "http://third:7373", SYR_T + 2.hours)
+      record.computers(notebook).map { |c| {c.name, c.url} }
+        .should eq([{"Desk", "http://desk:7373"}, {"Studio Mac", "http://studio:7374/n/plans/"}])
+
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:9000/n/plans/", SYR_T + 3.hours)
+      record.computers(notebook).map(&.url).should eq(["http://studio:9000/n/plans/", "http://desk:7373"])
+    end
+  end
+
+  it "keeps how a sync ended until the next sync, through a pull or a send by hand" do
+    syr_record do |record, notebook|
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T)
+      record.computers(notebook).first.ended.should eq(SyrEnded::Never)
+
+      record.ended!(record.computers(notebook).first, SyrEnded::Half, cause: "it said no", theirs: "aa", at: SYR_T + 1.hour)
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T + 2.hours)
+      entry = record.computers(notebook).first
+      {entry.ended, entry.cause, entry.theirs}.should eq({SyrEnded::Half, "it said no", "aa"})
+
+      record.ended!(entry, SyrEnded::Whole, at: SYR_T + 3.hours)
+      entry = record.computers(notebook).first
+      {entry.ended, entry.cause, entry.theirs}.should eq({SyrEnded::Whole, nil, "aa"})
+    end
+  end
+
+  it "is this user's file alone, and one it cannot read holds no computers" do
+    syr_record do |record, notebook|
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T)
+      File.info(record.path).permissions.value.should eq(0o600)
+      File.write(record.path, "{ not json")
+      record.computers(notebook).should be_empty
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T)
+      record.computers(notebook).size.should eq(1)
+    end
+  end
+end
