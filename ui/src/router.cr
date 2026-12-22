@@ -168,7 +168,7 @@ module Burl
         # `terminated?` stays false for a service that has already exited (the real-display pass saw the
         # window sit on "Starting..." after the service had refused and gone).
         Fiber.yield
-        exited = launcher.exit_status.try { |status| "burl-backend stopped (exit #{status.exit_code}): #{launcher.last_line}" }
+        exited = launcher.exit_status.try { |status| "burl-backend stopped (exit #{status.exit_code})#{launcher.last_line.try { |line| ": #{line}" }}" }
         panels.attempt = attempt.poll(state.running, exited)
       end
 

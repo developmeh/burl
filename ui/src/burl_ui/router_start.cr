@@ -1,4 +1,5 @@
 require "burl-backend/burl/paths"
+require "burl-backend/burl/trace"
 
 module Burl
   module UI
@@ -95,10 +96,14 @@ module Burl
           process
         end
 
-        # The last line the service wrote to its log, for a sentence about why it stopped.
+        # The last line the service wrote to its log, for a sentence about why it stopped. Tracing
+        # writes there too, and its lines are never the reason (`Trace.line?`).
         def last_line : String?
           return nil unless File.file?(@log_path)
-          File.read_lines(@log_path).reverse_each { |line| return line.strip unless line.strip.empty? }
+          File.read_lines(@log_path).reverse_each do |line|
+            said = line.strip
+            return said unless said.empty? || Burl::Trace.line?(said)
+          end
           nil
         end
       end
