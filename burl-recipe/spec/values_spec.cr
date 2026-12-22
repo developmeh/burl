@@ -180,4 +180,21 @@ describe "A value is only ever text" do
     values_run(host, %(  Mine "+home") + verb)
     host.asked.map(&.[0]).should eq ["+home"]
   end
+
+  # Predicted: what the caller typed is the query, and what a value filled
+  # in there is words, through a verb that hands its slot on too.
+  it "tells typed from filled in a quote passed to a verb" do
+    inner = "\n\nVerb: Mine {q: text}\n  Doc: Reads.\n  q: What.\n  Tasks of [[Inbox]] matching q as got"
+    outer = "\n\nVerb: Ours {p: text}\n  Doc: Hands it on.\n  p: What.\n  Mine p"
+    {"Mine", "Ours"}.each do |verb|
+      host = ValuesHost.new
+      host.inbox = ["Pay +home", "Pay +home twice"]
+      values_run(host, FIRST + %(  #{verb} "(A) {late}") + inner + outer)
+      host.asked.map(&.[0]).uniq!.should eq ["(A)"]
+      host = ValuesHost.new
+      host.inbox = ["Pay +home"]
+      values_run(host, FIRST + "  #{verb} late.text" + inner + outer)
+      host.asked.should be_empty
+    end
+  end
 end
