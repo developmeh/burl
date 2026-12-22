@@ -411,18 +411,24 @@ module Burl
       # edge").
       private def recipe_set_first(labels : Array(String), count : Int32) : String
         room = @body_pane_width - @body_pane_width * 43 // 100 - RUN_PAD - 18
+        App.first_labels(labels, count, room) { |text| measure_text(text, MENU_FONT_SIZE) }
+      end
+
+      # `#recipe_set_first` for a column `room` wide, where the block gives a
+      # text's width.
+      def self.first_labels(labels : Array(String), count : Int32, room : Int32, & : String -> Int32) : String
         shown = ""
         # Before a label is cut, or a part of an id could be left.
         labels.map { |label| Burl::WikiLinks.as_read(label) }.each_with_index do |label, k|
           trial = shown.empty? ? label : "#{shown}, #{label}"
           rest = k + 1 < count ? ", ..." : ""
-          if measure_text(trial + rest, MENU_FONT_SIZE) <= room
+          if yield(trial + rest) <= room
             shown = trial
             next
           end
           return "#{shown}, ..." unless shown.empty?
           cut = label
-          while cut.size > 1 && measure_text("#{cut}...", MENU_FONT_SIZE) > room
+          while cut.size > 1 && yield("#{cut}...") > room
             cut = cut[0...-1]
           end
           return "#{cut}..."
