@@ -23,10 +23,12 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
   # signatures read it; its Doc line names the filters. Decompose's tasks
   # clause answers too, ranked as every built-in is: its registry name,
   # tasks.decompose, starts with the query, and it sorts first by its words.
-  # Count's tasks clause ranks below both, "tasks" being inside its pattern.
+  # Count, First of and Last of rank below both, "tasks" being inside the
+  # pattern each shows, and Notes of last, since only its Doc line says it.
   it "offers Tasks of once, by its base form, with its filters in its Doc line" do
     offers = readers_offered("Tasks").select { |o| reader_offer?(o) }
-    offers.map(&.signature.pattern).should eq(["Decompose {x: tasks}", "Tasks of {x: note}", "Count {x: tasks}"])
+    offers.map(&.signature.pattern).should eq(["Decompose {x: tasks}", "Tasks of {x: note}", "Count {x: tasks}",
+                                               "First of {x: tasks}", "Last of {x: tasks}", "Notes of {x: note}"])
     offers[1].doc[0][1].should contain(%(with status "open" or "done"))
     offers[1].doc.last.should eq({"Writes", "nothing"})
   end
@@ -72,10 +74,11 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
       .should contain("a task's parts by name: text, words, project, projects, context, contexts, due, priority, status, created, completed")
   end
 
-  # Predicted: "Ren" (recipe-complete-name) still offers no reading step,
-  # so that golden stays put; "Re" (recipe-complete-many) offers no Find.
-  it "offers no reading step for Ren" do
-    readers_offered("Ren").none? { |o| reader_offer?(o) }.should be_true
+  # Predicted: "Ren" (recipe-complete-name) finds one reading step, Rows
+  # from, whose words hold r, e and n in that order, the rule every built-in
+  # is ranked by; "Re" (recipe-complete-many) offers no Find.
+  it "offers only Rows from for Ren" do
+    readers_offered("Ren").select { |o| reader_offer?(o) }.map(&.signature.label).should eq ["Rows from"]
     readers_offered("Re").none?(&.signature.pattern.starts_with?("Find")).should be_true
   end
 end
