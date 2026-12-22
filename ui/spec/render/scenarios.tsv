@@ -9979,10 +9979,8 @@ u7-04-hover-marked	pointer:440:106,wait:1	4	1280x800
 u7-05-hover-two	pointer:440:150,wait:1	4	1280x800
 
 # RL9a (slice 2478; REVIEW 2792): a step's pinned table name hidden in the
-# editor (rl9a-pinned-hidden), a note's {table} headings in its reading view
-# (rl9a-table-headings), and a step whose table is gone (rl9a-gone).
+# editor (rl9a-pinned-hidden), and a step whose table is gone (rl9a-gone).
 rl9a-pinned-hidden	edit-body	4	1280x800
-rl9a-table-headings	down	4	1280x800
 rl9a-gone	frame:1	4	1280x800
 # Plan 2542, TRUSTFIX-T3 (Paul, REVIEW 2561): removing a note's guidance
 # waits for a press. Note 2's guidance is accepted in the seed; the box's

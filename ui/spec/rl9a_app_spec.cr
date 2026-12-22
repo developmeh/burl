@@ -4,9 +4,8 @@ require "../src/burl_ui/*"
 
 # Plan 430, RL9a (slice 2478; Paul, 2026-12-21, REVIEW 2792): a recipe step's
 # table name is pinned to its heading's line id when the recipe is saved,
-# and the editor hides the id as it hides a link's (Q3); a `{table}`
-# heading's marker is hidden in the reading view and kept in the source
-# (Q5), and a heading with no table under it says so there (Q2). Helpers
+# and the editor hides the id as it hides a link's (Q3); a step
+# in a note's own fence is linted again once its table is saved. Helpers
 # are prefixed `r9_`, because every UI spec file shares one binary.
 class Burl::UI::App
   def r9_select!(id : Int64) : Nil
@@ -19,10 +18,6 @@ class Burl::UI::App
     @window_w = 1280
     @window_h = 800
     apply_pane_row!(@splitter.position)
-  end
-
-  def r9_drawn : Array(String)
-    (structured_body_lines || [] of StyledLine).map { |line| line.spans.map(&.text).join }
   end
 
   def r9_flush! : Nil
@@ -58,6 +53,12 @@ class Burl::UI::App
     snap_caret_out_of_link!(before)
   end
 
+  # Every mark of the text as it is now, the caret's line included.
+  def r9_marks : Array(String)
+    refresh_recipe_lint!
+    @recipe_lint_all.values.flatten.map(&.message)
+  end
+
   def r9_col : Int32
     @body_editor.cursor.col
   end
@@ -71,8 +72,8 @@ class Burl::UI::App
   end
 end
 
-private R9_LOG = "## Filed calls {table}\n| Task | Date |\n|---|---|\n| Call the bank | 2026-12-08 |\n\n" \
-                 "## Empty {table}\nNothing yet."
+private R9_LOG = "## Filed calls\n| Task | Date |\n|---|---|\n| Call the bank | 2026-12-08 |\n\n" \
+                 "## Empty\nNothing yet."
 
 describe "RL9a: a table's id hidden in a step (REVIEW 2792 Q3)" do
   id = "0123456789abcdef0123456789abcdef"
@@ -93,29 +94,10 @@ describe "RL9a: a table's id hidden in a step (REVIEW 2792 Q3)" do
     line = %(  Rows of [[Calls log::#{id}]] with table "Filed::#{id}" as filed)
     Burl::UI::BodyDisplay.runs(line).map { |(at, size)| line[at, size] }.should eq ["::#{id}", "::#{id}"]
     Burl::UI::BodyDisplay.runs(%(  Rows of [[Calls log]] with table "Filed calls" as f)).should be_empty
+    # An id this burl does not know, before the heading's, is hidden too.
+    two = %(  Rows of [[Calls log]] with table "Filed::#{id}::#{id}" as f)
+    Burl::UI::BodyDisplay.runs(two).map { |(at, size)| two[at, size] }.should eq ["::#{id}::#{id}"]
     Burl::UI::BodyDisplay.runs(%(  Rename [[Calls log]] to "Filed::#{id}")).should be_empty
-  end
-end
-
-describe "RL9a: a {table} heading in the reading view (REVIEW 2792 Q2, Q5)" do
-  # Predicted: the marker is hidden in the reading view; a heading with no
-  # table under it is followed by its sentence; the source keeps the text.
-  it "hides the marker, and says when a heading has no table" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      log = notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
-      db.save
-      app = Burl::UI::App.new(notes, db)
-      app.r9_window!
-      app.r9_select!(log.id)
-      drawn = app.r9_drawn
-      drawn.should contain "Filed calls"
-      drawn.should contain "Empty"
-      drawn.none?(&.includes?("{table}")).should be_true
-      drawn.should contain "Empty has no table under it."
-      drawn.should_not contain "Filed calls has no table under it."
-      notes.find(log.id).not_nil!.body.should contain "## Filed calls {table}"
-    end
   end
 end
 
@@ -135,7 +117,7 @@ describe "RL9a: a recipe's table name pinned when it is saved" do
       app.run_script("edit-body")
       app.r9_append!(%(\n  Rows of [[Calls log]] with table "Filed calls" as filed))
       app.r9_flush!
-      heading = notes.blocks.of(log.id).find!(&.text.== "## Filed calls {table}").stable_id
+      heading = notes.blocks.of(log.id).find!(&.text.== "## Filed calls").stable_id
       stored = notes.find(recipe.id).not_nil!.body
       stored.should contain %(with table "Filed calls::#{heading}")
       app.r9_buffer.should eq stored
@@ -236,6 +218,29 @@ describe "RL9a: a pinned table name edited in the step (plan 430, for 1.85)" do
   end
 end
 
+describe "RL9: a step in a note's own fence (plan 430, for 1.85)" do
+  # Predicted: a table typed above a step that names it leaves the step
+  # marked while the note is unsaved, since a table is looked up in the
+  # saved note, and the save takes the mark away with nothing typed after.
+  it "loses its mark when the note's own table is saved" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      log = notes.create(nil, "Calls log", format: "markdown",
+        body: %(## Archive\n| Task | Date |\n|---|---|\n| x | y |\n\n```recipe\nRows of [[Calls log]] with table "Filed calls" as f\n```\n))
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.r9_window!
+      app.r9_select!(log.id)
+      app.run_script("edit-body")
+      app.r9_marks.size.should eq 1
+      app.r9_set_line!(0, "## Filed calls")
+      app.r9_marks.size.should eq 1
+      app.r9_flush!
+      app.r9_marks.should be_empty
+    end
+  end
+end
+
 describe "RL9b: a renamed heading reaches the recipe it pins (slice 2478, AC 5a)" do
   # Predicted: renaming the Filed calls heading in Calls log's editor and
   # saving rewrites the pinned recipe; opening the recipe then shows the
@@ -252,7 +257,7 @@ describe "RL9b: a renamed heading reaches the recipe it pins (slice 2478, AC 5a)
       app.r9_window!
       app.r9_select!(log.id)
       app.run_script("edit-body")
-      app.r9_set_line!(0, "## Calls filed {table}")
+      app.r9_set_line!(0, "## Calls filed")
       app.r9_flush!
       app.run_script("escape")
       app.r9_select!(recipe.id)

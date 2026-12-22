@@ -91,8 +91,8 @@ describe "Plan 430 recipe-lint perf, the kept lint" do
   # from scratch. Each step picks an edit, and whether it lands here or
   # from a second connection; a step of each kind changes what the lint
   # reads (a verb's phrase, title, kind or archived state, a link target's
-  # title or existence) or changes nothing it reads (a plain note's body,
-  # the recipe's own autosave). The counts at the end say the fixture
+  # title or existence, a markdown note) or changes nothing it reads (the
+  # recipe's own autosave). The counts at the end say the fixture
   # fired: the marks really changed along the way, and the kept answer
   # was really reused, so the equality is not one fresh lint compared
   # with another.
@@ -205,6 +205,31 @@ describe "Plan 430 recipe-lint perf, a note's own autosave" do
       app.recipe_vocabulary(page.id, text).should be(before)
       notes.set_body(verb.id, lp_verb(LP_PHRASES[1]))
       app.recipe_vocabulary(page.id, text).should_not be(before)
+    end
+  end
+
+  # Predicted: a markdown note's headings name tables, with no mark to say
+  # which note has one, so a write to any markdown note moves the inputs:
+  # the step is marked when its table's heading goes, and clean again when
+  # it is back. A write to a plain note moves nothing.
+  it "lints again when another markdown note changes, for its headings name tables" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      table = "\n| Task | Date |\n|---|---|\n| x | y |"
+      log = notes.create(nil, "Log", "## Filed#{table}", format: "markdown")
+      plain = notes.create(nil, "Plain", "nothing", format: "plain")
+      recipe = notes.create(nil, "Lint memo", %(Recipe: R\n  Rows of [[Log]] with table "Filed" as f), format: "recipe")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.lp_load!(recipe.id)
+      app.lp_lint_all.should be_empty
+      digest = app.recipe_inputs(recipe.id)
+      notes.set_body(plain.id, "something")
+      app.recipe_inputs(recipe.id).should eq(digest)
+      lp_elsewhere(db, app) { |other| other.set_body(log.id, "## Archive#{table}") }
+      app.lp_lint_all.size.should eq 1
+      notes.set_body(log.id, "## Filed#{table}")
+      app.lp_lint_all.should be_empty
     end
   end
 

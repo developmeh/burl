@@ -1,13 +1,13 @@
 require "./spec_helper"
 
 # Plan 430, RL9b (slice 2478, *Ruled*; burl-coordinator, 2026-12-21): a
-# recipe pinned to a {table} heading follows the heading. After a save of
+# recipe pinned to a table's heading follows the heading. After a save of
 # the table's note, a renamed heading's name is written into the step (AC
 # 5a) and a re-made heading's id is (AC 2), in place and invisibly; a save
-# of a note with no {table} looks for nothing. Each example says what was
+# of a note no recipe pins looks no further than its links. Each example says what was
 # predicted.
 
-private RS_LOG = "## Filed calls {table}\n| Task | Date |\n|---|---|\n| Call the bank @calls | 2026-12-08 |"
+private RS_LOG = "## Filed calls\n| Task | Date |\n|---|---|\n| Call the bank @calls | 2026-12-08 |"
 
 private def rs_setup(db) : {Burl::Notes, Burl::Note, Burl::Note, String}
   notes = Burl::Notes.new(db.db)
@@ -21,7 +21,7 @@ end
 # The note's lines, the heading's text changed and its id kept, as the
 # editor's save sends them (`BodyBlocks.flush!`).
 private def rs_rename(notes : Burl::Notes, log : Burl::Note, to : String) : Nil
-  lines = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text.starts_with?("## ") ? "## #{to} {table}" : b.text} }
+  lines = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text.starts_with?("## ") ? "## #{to}" : b.text} }
   notes.set_body_lines(log.id, lines)
 end
 
@@ -62,7 +62,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       notes, log, recipe, heading = rs_setup(db)
       tools = Burl::MCP::Tools.new(notes, db)
       base = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id":#{log.id}}))))["hash"].as_s
-      tools.call("burl_note_set_line", JSON.parse(%({"id":#{log.id},"stable_id":#{heading.to_json},"text":"## Calls filed {table}","base":#{base.to_json}})))
+      tools.call("burl_note_set_line", JSON.parse(%({"id":#{log.id},"stable_id":#{heading.to_json},"text":"## Calls filed","base":#{base.to_json}})))
       notes.blocks.of(log.id).first.stable_id.should eq heading
       notes.find(recipe.id).not_nil!.body.should contain %(with table "Calls filed::#{heading}")
       rs_reads(notes, recipe).should eq ["Call the bank @calls"]
@@ -130,7 +130,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       after.updated_at.should eq before.updated_at
       own = notes.find(log.id).not_nil!.body
       own.should contain %(with table "Calls filed::#{heading}")
-      own.should start_with "## Calls filed {table}"
+      own.should start_with "## Calls filed"
     end
   end
 
@@ -158,17 +158,64 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
     end
   end
 
-  # Predicted (burl-coordinator's gate): a save of a markdown note with no
-  # {table} looks for no recipe; one with a {table} heading looks once.
-  it "looks for recipes only after a save of a note holding a {table} heading" do
+  # Predicted (burl-coordinator's gate, 2026-12-21, REVIEW 2867 Q6): a save
+  # of a note no pinned recipe links stops at that read, a table in it or
+  # not; one a recipe pins goes on, once.
+  it "looks for recipes only after a save of a note a pinned recipe links" do
     with_test_db do |db|
       notes, log, _, _ = rs_setup(db)
-      plain = notes.create(nil, "Plain", format: "markdown", body: "Some text.")
+      other = notes.create(nil, "Other log", format: "markdown", body: RS_LOG)
+      notes.create(nil, "Reads the first", format: "recipe", body: "Recipe: Reads the first\n  Rows of [[Other log]] as r")
       before = notes.table_resync_queries
-      notes.set_body(plain.id, "Other text.")
+      notes.set_body(other.id, RS_LOG + "\n| Call the shop | 2026-12-09 |")
       notes.table_resync_queries.should eq before
       rs_rename(notes, log, "Calls filed")
       notes.table_resync_queries.should eq before + 1
+    end
+  end
+
+  # Predicted: a heading renamed to words a quote cannot hold leaves the
+  # step as it was, readable, and its id still finds the table.
+  it "leaves the step when a quote cannot hold the heading's new name" do
+    with_test_db do |db|
+      notes, log, recipe, heading = rs_setup(db)
+      [%(The "late" calls), "Calls {today}", "Calls of [[Ana]]"].each do |name|
+        rs_rename(notes, log, name)
+        notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed calls::#{heading}")
+        rs_reads(notes, recipe).should eq ["Call the bank @calls"]
+        rs_marks(notes, recipe).should be_empty
+      end
+    end
+  end
+
+  # Predicted: an id this burl does not know, before the heading's, is kept
+  # when the name is rewritten, and the table is found by the last.
+  it "keeps an id it does not know in front of the heading's" do
+    with_test_db do |db|
+      notes, log, recipe, heading = rs_setup(db)
+      unknown = "0" * 32
+      notes.set_body(recipe.id, notes.find(recipe.id).not_nil!.body.sub("::#{heading}", "::#{unknown}::#{heading}"))
+      rs_reads(notes, recipe).should eq ["Call the bank @calls"]
+      rs_rename(notes, log, "Calls filed")
+      notes.find(recipe.id).not_nil!.body.should contain %(with table "Calls filed::#{unknown}::#{heading}")
+      rs_reads(notes, recipe).should eq ["Call the bank @calls"]
+    end
+  end
+
+  # Predicted: where many notes are linked again at once, as after a merge,
+  # a recipe whose own link is written after its table's note still follows
+  # a heading renamed meanwhile. The control: with no link, the rename alone
+  # does not reach it.
+  it "follows a rename once every link is in, when notes are linked again" do
+    with_test_db do |db|
+      notes, log, recipe, heading = rs_setup(db)
+      db.db.exec "DELETE FROM links"
+      rs_rename(notes, log, "Calls filed")
+      notes.find(recipe.id).not_nil!.body.should contain %("Filed calls::#{heading}")
+      notes.relinking do
+        [log, recipe].each { |note| notes.sync_links!(note.id, notes.find(note.id).not_nil!.body) }
+      end
+      notes.find(recipe.id).not_nil!.body.should contain %("Calls filed::#{heading}")
     end
   end
 end
