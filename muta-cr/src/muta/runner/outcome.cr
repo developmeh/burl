@@ -218,13 +218,15 @@ module Muta
       # testcase recorded before it died. One with none of the three
       # cannot be told from the toolchain failing to start, which is not
       # the mutant at all.
-      def self.explained?(crash : String) : Bool
-        text = File.read(crash)
-        !(text.matches?(/^# crashed: exit \d+, signal -$/m) &&
-          text.matches?(/^# signature: none$/m) &&
-          text.matches?(/^# testcases recorded 0,/m))
-      rescue File::Error
-        true
+      #
+      # Each has to be found, not merely fail to say "none": a full disk
+      # leaves the file empty or missing, and that explains nothing.
+      def self.explained?(crash : String?) : Bool
+        return false unless crash
+        text = File.read(crash) rescue ""
+        text.matches?(/^# crashed: exit \d+, signal [^-\n]/m) ||
+          text.matches?(/^# signature: #{SIGNATURES}/m) ||
+          text.matches?(/^# testcases recorded [1-9]/m)
       end
 
       # `# memory: ...` from a memory.tsv, or a line saying there was none.

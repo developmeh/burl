@@ -23,14 +23,14 @@ module Muta
 
       def record(verdict : String, crash : String?) : Nil
         return if NO_SPEC_RAN.includes?(verdict)
-        if verdict == "CRASHED" && crash && !Outcome.explained?(crash)
+        if verdict == "CRASHED" && !Outcome.explained?(crash)
           @count += 1
         else
           @count = 0
         end
         return if @count < @max
         raise Refusal.new("#{@count} CRASHED rows in a row died with no signal, no crash signature and " \
-                          "no testcase (last: #{crash}). That is the environment failing, not the mutants, " \
+                          "no testcase (last: #{crash || "no crash.txt named"}). That is the environment failing, not the mutants, " \
                           "and every row after it would score the same", 10)
       end
     end

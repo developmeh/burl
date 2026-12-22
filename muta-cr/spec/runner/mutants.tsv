@@ -40,10 +40,13 @@ kernel-sampled-pid-missed	kernel: a kill of a sampled pid inside the run's windo
 kernel-late-victim-missed	kernel: an unsampled crystal-run-* at oom_score_adj 1000 is this run's	src/muta/runner/outcome.cr	(m[2].starts_with?("crystal-run-") && adj == "1000")	false
 kernel-neighbour-claimed	kernel: a neighbour's kill inside the window is counted and not claimed	src/muta/runner/outcome.cr	if hit.nil? && (	if hit.nil? || (
 kernel-unreadable-is-none	kernel: a log this user may not read is said, not read as no kill	src/muta/runner/outcome.cr	log = kernel_log.call(started)	log = kernel_log.call(started) || ""
-crash-streak-off	crash streak: three unexplained crashes in a row refuse with 10	src/muta/runner/streaks.cr	def initialize(@max : Int32 = 3)	def initialize(@max : Int32 = 99)
-crash-streak-signal-counts	crash streak: a crash that names its signal does not count	src/muta/runner/outcome.cr	!(text.matches?(/^# crashed: exit \d+, signal -$/m) &&	!(
-crash-streak-signature-counts	crash streak: a crash with a signature in its log does not count	src/muta/runner/outcome.cr	          text.matches?(/^# signature: none$/m) &&
-crash-streak-testcase-counts	crash streak: a crash that recorded a testcase does not count	src/muta/runner/outcome.cr	text.matches?(/^# testcases recorded 0,/m))	true)
+crash-streak-off	crash streak: three unexplained crashes in a row refuse with 10|crash streak: three crashes whose file is empty refuse with 10|crash streak: three crashes whose file is missing refuse with 10|crash streak: three crashes that name no file refuse with 10	src/muta/runner/streaks.cr	def initialize(@max : Int32 = 3)	def initialize(@max : Int32 = 99)
+crash-streak-signal-counts	crash streak: a crash that names its signal does not count	src/muta/runner/outcome.cr	text.matches?(/^# crashed: exit \d+, signal [^-\n]/m) ||
+crash-streak-signature-counts	crash streak: a crash with a signature in its log does not count	src/muta/runner/outcome.cr	text.matches?(/^# signature: #{SIGNATURES}/m) ||
+crash-streak-testcase-counts	crash streak: a crash that recorded a testcase does not count	src/muta/runner/outcome.cr	text.matches?(/^# testcases recorded [1-9]/m)	false
+crash-streak-empty-explains	crash streak: three crashes whose file is empty refuse with 10|crash streak: three crashes whose file is missing refuse with 10	src/muta/runner/outcome.cr	[1-9]/m)	[1-9]/m) || text.empty?
+crash-streak-missing-explains	crash streak: three crashes whose file is missing refuse with 10	src/muta/runner/outcome.cr	File.read(crash) rescue ""	File.read(crash) rescue "# testcases recorded 1"
+crash-streak-unnamed-explains	crash streak: three crashes that name no file refuse with 10	src/muta/runner/outcome.cr	return false unless crash	return true unless crash
 crash-streak-unscored-resets	crash streak: a row that ran no spec leaves the count where it is	src/muta/runner/streaks.cr	return if NO_SPEC_RAN.includes?(verdict)
 crash-streak-never-resets	crash streak: a row that ran resets the count	src/muta/runner/streaks.cr	          @count = 0	          @count += 0
 stillborn-streak-off	stillborn streak: the fifth in a row builds the unmutated tree once|stillborn streak: a tree that does not build unmutated refuses with 11	src/muta/runner/streaks.cr	def initialize(@max : Int32 = 5)	def initialize(@max : Int32 = 99)
