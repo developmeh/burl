@@ -138,6 +138,25 @@ describe "a scheduled run whose write lock is taken after its claim" do
     end
   end
 
+  # Predicted (epic RECIPES 2): the call that goes on with it is not the one
+  # that started it, and what it writes is the recipe's all the same, not
+  # the person's whose window it is.
+  it "is recorded as the recipe's writes when a later call goes on with it" do
+    with_due do |due|
+      person = Burl::Attribution::Writer.new("paul", "ui", Burl::Attribution.host)
+      due.notes.written_by(person) do
+        pass = Burl::Recipe::Schedule::Pass.new
+        due.log.after_claim = -> { due.hold }
+        expect_raises(Burl::WriteRefused) { due.run(pass) }
+        due.log.after_claim = nil
+        due.free
+        due.run(pass, RSL_NOW + 1.minute).map(&.outcome).should eq(["ran"])
+      end
+      due.made.should eq(["First", "Second"])
+      due.db.db.query_all("SELECT DISTINCT author, client FROM attribution_writes", as: {String, String}).should eq([{"recipe Weekly", "mcp"}])
+    end
+  end
+
   # Predicted: the timer and `recipes run-due` pass none, so the call itself
   # goes back to the run, and answers it as run.
   it "is finished inside the call when no pass is given" do

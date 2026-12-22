@@ -227,4 +227,17 @@ describe "Tasks of notes and Notes of tasks, in a notebook" do
       expect_raises(BurlRecipe::Refused, "No note with id 999") { host.notes([999_i64]) }
     end
   end
+
+  # Predicted: a note in Deleted says so here as it does from `Notes of`, so
+  # `with status` picks it for neither word.
+  it "says which of the notes are in Deleted" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      kept = notes.create(nil, "Kept", body: "text")
+      gone = notes.create(nil, "Gone", body: "text")
+      Burl::Deleted.trash!(notes, gone.id)
+      host = Burl::Recipe::Run::VerbsHost.new(notes, Burl::Recipe::Vocabulary.of(notes))
+      host.notes([gone.id, kept.id]).items.map { |n| {n.title, n.deleted} }.should eq [{"Gone", true}, {"Kept", false}]
+    end
+  end
 end
