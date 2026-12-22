@@ -98,9 +98,9 @@ private record RdueWindow, app : Burl::UI::App, path : String, db : Burl::Databa
     db.db.query_all("SELECT title FROM notes WHERE title IN ('First', 'Second') ORDER BY title", as: String)
   end
 
-  # The title of the note each of them is under.
-  def parents : Array(String)
-    db.db.query_all("SELECT p.title FROM notes n JOIN notes p ON p.id = n.parent_id WHERE n.title IN ('First', 'Second') ORDER BY n.title", as: String)
+  # Which of `titles` the notebook has now, in order.
+  def has(*titles : String) : Array(String)
+    titles.to_a.select { |title| db.db.query_one("SELECT COUNT(*) FROM notes WHERE title = ?", title, as: Int64) > 0 }
   end
 
   # What the recipe's bar and history say.
@@ -128,9 +128,8 @@ private record RdueWindow, app : Burl::UI::App, path : String, db : Burl::Databa
 end
 
 # A window at 07:01 on a notebook whose accepted recipe is due at 07:00, and
-# a second connection to take the write lock with. The recipe writes under
-# [[Lists]]; `parent` is the title that note has when the window opens.
-private def rdue_window(parent : String = "Lists", &)
+# a second connection to take the write lock with.
+private def rdue_window(&)
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
@@ -138,8 +137,9 @@ private def rdue_window(parent : String = "Lists", &)
     path = File.join(dir, "n.burl")
     db = Burl::Database.create(path)
     notes = Burl::Notes.new(db.db)
-    notes.create(nil, parent)
+    notes.create(nil, "Lists")
     notes.create(nil, "Kept")
+    notes.create(nil, "Plans")
     recipe = notes.create(nil, "Weekly lists", "Recipe: Weekly lists\n  Schedule: every day at 07:00\n" + RDUE_STEPS, format: "recipe")
     Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
     db.save
@@ -206,28 +206,30 @@ describe "a recipe that falls due while the write lock is held (plan 2623, 5b R7
     end
   end
 
-  # The run reads what the person changed, and starts after all of it. The
-  # recipe writes under [[Lists]], and no note has that name until the
-  # second waiting rename lands. With no time in a frame for more than one
-  # landing, the lock is free for a whole probe while that rename waits.
+  # The run finds what the person changed, all of it. With no time in a
+  # frame for more than one landing, the lock is free for a whole probe
+  # while the second rename still waits, and the run must not start then.
   # Two things hold the run there: the window does not look at what is due,
   # and `WriteTransaction.open` refuses a write while changes wait. This
   # fails with both gone.
-  it "starts after every waiting change has landed, and reads what they changed" do
-    rdue_window(parent: "Plans") do |win|
+  it "starts after every waiting change has landed, and finds what they changed" do
+    rdue_window do |win|
+      found = [] of String
+      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = -> { found = win.has("Groceries", "Trips"); nil }
       win.hold
       win.rename_kept!
-      win.rename_kept!("Plans", to: "Lists")
+      win.rename_kept!("Plans", to: "Trips")
       win.app.rdue_frame!
       win.app.rdue_budget(Time::Span.zero)
       win.free
       win.app.rdue_frame!
       win.app.rdue_changes_waiting.should eq(1)
+      win.has("Groceries", "Trips").should eq(["Groceries"])
       win.records.should be_empty
       win.app.rdue_frame!
       win.queued.should be_empty
+      found.should eq(["Groceries", "Trips"])
       win.records.should eq([{"ran", 2}])
-      win.parents.should eq(["Lists", "Lists"])
     end
   end
 
