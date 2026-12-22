@@ -9895,6 +9895,9 @@ rl5-failed	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800
 # Plan 430 READSTEP (SLICE note 2847, frame readstep-01): rl5-paused's
 # notebook one step sooner, paused after a read with another read next.
 readstep-paused	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step	4	1280x800
+# Frame readstep-02 A and B: a call to a verb note whose steps only read.
+readverb-preview	recipe-preview	4	1280x800
+readverb-paused	recipe-accept,recipe-accept-confirm,recipe-step	4	1280x800
 # Plan 430 RL8 unit 1 (SLICE 2467 AC 8, frame rl8-08): preview is a compile
 # pass. Line 4 moves the Inbox tasks into Today, so line 5, which reads
 # Today, and line 6, which reads what line 5 binds, both wait on line 4

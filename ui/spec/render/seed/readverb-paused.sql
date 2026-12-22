@@ -1,0 +1,7 @@
+-- Plan 430 READSTEP, frame readstep-02 B: a call to a verb note whose steps only read.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Morning look', '0000000000000000000000000000c500', 'recipe', 'Recipe: Morning look' || char(10) || '  Doc: Reads the Inbox before the day starts.' || char(10) || '  Look over [[Inbox]]' || char(10) || '  Tasks of [[Inbox]] as inbox')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A1', 'Inbox', '0000000000000000000000000000c501', 'todotxt', '')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000c501'), 'b01', 'Buy stamps +home', '0000000000000000000000000000c601')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000c501'), 'b02', 'Call plumber +home', '0000000000000000000000000000c602')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000c501'), 'b03', 'Read a book +fun', '0000000000000000000000000000c603')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A2', 'Look over', '0000000000000000000000000000c502', 'recipe', 'Verb: Look over {n: note}' || char(10) || '  Doc: Reads a note''s tasks.' || char(10) || '  n: the note' || char(10) || '  Tasks of n with status "open" as open' || char(10) || '  Tasks of open with project "home" as home')

@@ -1,0 +1,8 @@
+# Plan 430 READSTEP, frame readstep-02 A (SLICE note 2847, AC 2): a call to a
+# verb note whose steps only read says "only reads" in a preview (REVIEW
+# 2848), not that a write had nothing left to do.
+mode Tree
+recipe_run_panel preview
+recipe_run_line line 3   Look over
+recipe_run_line only reads
+recipe_run_line Running it would change nothing.

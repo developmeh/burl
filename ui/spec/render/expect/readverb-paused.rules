@@ -1,0 +1,10 @@
+# Plan 430 READSTEP, frame readstep-02 B (SLICE note 2847, AC 2): after the
+# same call ran, STEPS says "read" and THIS STEP'S CHANGE "only reads"
+# (REVIEW 2848). What its steps found is under its own bindings, as before.
+mode Tree
+recipe_run_panel steps
+recipe_run_step 0 ok  line 3  Look over  read
+recipe_run_step 1 >  line 4  Tasks of
+recipe_run_line line 3 called Look over, which ran 2 steps:
+recipe_run_line only reads
+recipe_run_line Its own bindings, gone when it returned:
