@@ -642,6 +642,8 @@ module Burl
           draw_recipe_hover
           # So does the box over a date that is not one (app_bad_dates.cr).
           draw_bad_date_box
+          # A name's card (slice NAMES), never open with the step's.
+          draw_recipe_name_card
         in .tree_pane?
           # A reaching edge band's part in the column, behind its text
           # (REVIEW 1947 B, app_edge_band.cr); nothing unless a bound shader

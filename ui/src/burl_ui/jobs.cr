@@ -138,6 +138,12 @@ module Burl
         @running[name] > 0 || @parked.any?(&.name.==(name))
       end
 
+      # Whether a job not called `name` has been submitted and has not
+      # finished. A parked one has, so it holds nobody up.
+      def others?(name : String) : Bool
+        @running.any? { |running, _| running != name }
+      end
+
       private def land(finished : Done) : Bool
         @running[finished.name] -= 1
         @running.delete(finished.name) if @running[finished.name] <= 0

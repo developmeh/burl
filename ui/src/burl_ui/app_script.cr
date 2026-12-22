@@ -1262,6 +1262,8 @@ module Burl
           wait_bad_date(seconds)
           # ...and a recipe step card's (RL8 unit 7).
           wait_recipe_hover(seconds)
+          # ...and the pass that reads a recipe's names (slice NAMES).
+          wait_recipe_names(seconds)
           return
         end
         unless action = @actions[step]?

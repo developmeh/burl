@@ -39,7 +39,9 @@ module Burl
       # this rule too (1104, burl-coordinator's ruling, 2026-11-01).
       class Hover(T)
         getter shown : T? = nil
-        @row : T? = nil
+
+        # The row the pointer is on, before and after its rest.
+        getter row : T? = nil
         @rested = 0.0
         @dismissed = false
 

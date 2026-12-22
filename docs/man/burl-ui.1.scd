@@ -198,6 +198,9 @@ Editing keys:
 	In a recipe note or a recipe fence, opens the step list for the step
 	on the caret's line, with that step first. On macOS press Ctrl+Space,
 	since Cmd+Space opens Spotlight.
+*Ctrl/Cmd+I*
+	In a recipe note or a recipe fence, shows what the name at the caret
+	holds. Any key or click closes the card.
 
 Links:
 

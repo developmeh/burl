@@ -8,6 +8,7 @@ require "./body_rows"
 require "./body_tokens"
 require "./app_recipe_lint"
 require "./app_verb_links"
+require "./app_recipe_names"
 require "./app_recipe_complete"
 require "./app_table_pins"
 require "./app_recipe_run"
@@ -2907,7 +2908,7 @@ module Burl
         if key_input.mods.accel?
           dispatch_keys(Keys::Chain::EditorChords) do |row|
             case row.action
-            when "note-find", "next-action", "prev-action", "recipe-complete-open"
+            when "note-find", "next-action", "prev-action", "recipe-complete-open", "recipe-name-card"
               # Only the body finds in its note (plan 410 slice 2, frame F2)
               # and has open items (plan 1501, NEXTACTION). In a guidance or
               # remark editor the row is not taken, so the chain goes on.
@@ -3473,6 +3474,7 @@ module Burl
         @drawn_body_links.clear
         @drawn_body_verbs.clear
         @drawn_bad_dates.clear
+        @name_boxes.clear
         forget_citation_markers!
         @drawn_body_images.clear
         begin_svg_wants!
@@ -3741,7 +3743,8 @@ module Burl
           # A step's verb words are cut out of these runs as `:verb` (plan
           # 430, VERBLINKS item 1, app_verb_links.cr). Regular face, so the
           # faces measured below are unchanged by the cut.
-          kind_runs = rich ? nil : overlay_verb_runs(token_runs(wl, line_tokens[wl.logical_row]), wl, verb_runs)
+          # Its names are cut out after them (slice NAMES, app_recipe_names.cr).
+          kind_runs = rich ? nil : overlay_name_runs(overlay_verb_runs(token_runs(wl, line_tokens[wl.logical_row]), wl, verb_runs), wl)
           faces = kind_runs ? face_ranges(kind_runs) : rich_segment_face_ranges(wl)
           runs = if kind_runs
                    kind_runs.map do |(from, to, kind)|
@@ -3924,6 +3927,7 @@ module Burl
             # `#rich_face`. The glyphs drawn in a face and the columns
             # measured in it stay the same question asked twice rather
             # than two answers that have to be kept in step.
+            draw_name_ground(wl, from, run_text, run_x, y, color, face, kind)
             draw_text(run_text, run_x, y, @settings.font_size, color, face)
             draw_verb_rule(wl, from, run_text, run_x, y, color, face, kind)
             # What says "link" in a richtext body instead of the colour

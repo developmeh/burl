@@ -580,6 +580,9 @@ module Burl
         # RL8 unit 7 (Paul, REVIEW 2793 Q1, "Ctrl+Space"): the step list,
         # reopened on the line the caret is on.
         row rows, c, 0, Key::Space, "recipe-complete-open", A, S | L
+        # Slice NAMES (2026-12-21): what the name at the caret holds. The
+        # tree's Accel+I, the icon picker, is another chain's.
+        row rows, c, 0, Key::I, "recipe-name-card", A, S | L
       end
 
       # The editors' other keys, each polled before the motions and chords.

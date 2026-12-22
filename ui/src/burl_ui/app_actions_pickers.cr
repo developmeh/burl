@@ -65,6 +65,7 @@ module Burl
           "recipe-complete-tab"     => -> { tab_recipe_complete! },
           "recipe-complete-dismiss" => -> { dismiss_recipe_complete! },
           "recipe-complete-open"    => -> { reopen_recipe_complete! },
+          "recipe-name-card"        => -> { toggle_recipe_name_card! },
 
           # A recipe's RUN bar and panel (plan 430 slice 3, app_recipe_run.cr),
           # scriptable so every run state can be photographed.

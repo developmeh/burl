@@ -6489,6 +6489,8 @@ module Burl
         settle_author_card
         settle_bad_date
         settle_recipe_hover
+        # After it, so a pass is asked for once a frame in every mode.
+        recipe_names_tick!(frame_seconds)
 
         # After the mode dispatch, because it describes what a click
         # *would* do and the mode is what decides that (ticket #17):

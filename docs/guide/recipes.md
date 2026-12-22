@@ -29,6 +29,10 @@ A ```` ```recipe ```` fence in a markdown note holds steps too. burl marks its l
 
 To see what a step already written does, rest the pointer on its line for a second. A card opens under it with the step's pattern, where it comes from, and the same description the list of steps shows. For a step that calls one of your verb notes, the card has a link that opens the note. On a line no step reads, the card shows the step burl's mark suggests, and on a line two verbs read, it shows both. To swap a written step for another, put the caret on its line and press Ctrl+Space, on macOS too: the list of steps opens with the line's own step first, and Enter puts the one you choose in its place. Ctrl+Z brings the old line back.
 
+Names are drawn in a color of their own, in quotes too, and so are `{today}` and the other date words. A word that should be a name but keeps the plain color is one no earlier step sets, often a typing mistake. While you edit, putting the caret on a name lights every place that uses it.
+
+To see what a name holds before you run anything, rest the pointer on it for a second, or put the caret on it while editing and press Ctrl/Cmd+I. A list shows how many items it has and the first three. One item, such as a task or a note, shows each of its fields. burl reads these values shortly after you stop typing and writes nothing, and the card says when they were read. A name set by a step that writes, such as the note `Make note` makes, may have no value yet: its card says which line has to run first. While you step through a recipe, and after it has run, the card shows that run's values. A recipe with a mark shows values only for the names set above the first marked line. Names inside `Example:` and `Background:` blocks have no color or card. In a recipe fence, both work only while you edit the note.
+
 [Every step burl has](#every-step-burl-has) lists the built-in steps. A notebook can add steps of its own (see [Write your own step](#write-your-own-step-a-verb-note)).
 
 ## Find things in a note

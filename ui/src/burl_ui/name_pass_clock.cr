@@ -45,6 +45,12 @@ module Burl
         @give_way.get == 1
       end
 
+      # The open note holds no recipe, so a pass that started is not wanted.
+      def leave : Nil
+        @key = nil
+        @give_way.set(1) if @started
+      end
+
       # The pass for `key` finished.
       def landed(key : K) : Nil
         @started = nil

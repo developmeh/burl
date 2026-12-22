@@ -1,0 +1,320 @@
+require "./app"
+require "./name_card"
+require "./name_pass_clock"
+require "./tree_tooltip"
+
+module Burl
+  module UI
+    # A recipe's names (plan 430, slice NAMES; Paul, 2026-12-21: "tooltips
+    # and syntax highlighting to show whats a bound variable and its
+    # preview value"). A name has an ink of its own in the text, every
+    # place of the one at the pointer or the caret is lit, and a card under
+    # it shows what it holds: after a second's rest of the pointer, or on
+    # Ctrl+I at the caret (frames names-01 to names-09).
+    #
+    # The places are `BurlRecipe::Names.places`. The values come from a pass
+    # off the frame that compiles the open recipe as a preview does, and
+    # writes nothing (`Recipe::NamePass`). `NamePassClock` says when.
+    class App
+      NAMES_JOB = "recipe-names"
+
+      # How strongly a lit place's background takes the name ink, of 255.
+      NAME_LIT = 56_u8
+
+      # One name as the frame drew it: the pointer is tested against these,
+      # so a card belongs to exactly the glyphs under it.
+      record NameBox, x : Int32, y : Int32, w : Int32, h : Int32, place : BurlRecipe::Names::Place
+
+      # What a pass depends on: the open note, its text, and every write to
+      # the notebook, this window's (`commits`) or another's.
+      alias NamesKey = {Int64, UInt64, Int64, Int64}
+
+      @name_places_key : {Int64, UInt64, String, String}? = nil
+      @name_places = [] of BurlRecipe::Names::Place
+      @name_boxes = [] of NameBox
+      @name_clock = NamePassClock(NamesKey).new
+      # What the last pass read, for which note, and when.
+      @names_known = [] of BurlRecipe::Run::Known
+      @names_note : Int64? = nil
+      @names_read_at = ""
+      @name_hover = TreeTooltip::Hover(BurlRecipe::Names::Place).new
+      # The name Ctrl+I opened the card for, until the next key or click.
+      @name_key_place : BurlRecipe::Names::Place? = nil
+      @name_card_memo : { {BurlRecipe::Names::Place, NamesKey, String, Int32}, NameCard }? = nil
+
+      # --- where the names are ---------------------------------------------
+
+      # The names of the open recipe note or of a markdown note's fences;
+      # none for any other note. Kept as `#verb_step_reads` is.
+      def recipe_name_places : Array(BurlRecipe::Names::Place)
+        id = @body_note_id
+        format = @body_format || ""
+        return [] of BurlRecipe::Names::Place unless id && verb_runs_shown?
+        text = @body_editor.text
+        key = {id, text.hash, format, recipe_inputs(id)}
+        return @name_places if key == @name_places_key
+        @name_places_key = key
+        library = recipe_vocabulary(id, text).library
+        @name_places = if format == Burl::Recipe::FORMAT
+                         BurlRecipe::Names.places(text, library, id)
+                       else
+                         Burl::Recipe.fences(text).flat_map do |fence|
+                           BurlRecipe::Names.places(fence.lines.join('\n'), library, id, fence: true, first: fence.first)
+                         end
+                       end
+      end
+
+      # The name at 0-based `row` and column `col` of the text.
+      def recipe_name_at(row : Int32, col : Int32, caret = false) : BurlRecipe::Names::Place?
+        BurlRecipe::Names.at(recipe_name_places, row + 1, col, caret)
+      end
+
+      # Every place of the name the card is for or the pointer is on, else
+      # of the one at the caret while editing.
+      def recipe_names_lit : Array(BurlRecipe::Names::Place)
+        place = recipe_name_shown || @name_hover.row || recipe_name_at_caret || return [] of BurlRecipe::Names::Place
+        BurlRecipe::Names.uses(recipe_name_places, place)
+      end
+
+      private def recipe_name_at_caret : BurlRecipe::Names::Place?
+        return nil unless @mode == Mode::EditBody
+        cursor = @body_editor.cursor
+        recipe_name_at(cursor.row, cursor.col, caret: true)
+      end
+
+      # --- the ink ----------------------------------------------------------
+
+      # Gives a segment's name columns the name ink's kind, as
+      # `#overlay_verb_runs` does a verb's words. The two inks are
+      # `Palette.recipe_name` and `Palette.fence_name`.
+      def overlay_name_runs(kind_runs : Array({Int32, Int32, Symbol}),
+                            wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Symbol})
+        columns = recipe_name_places.select(&.line.== wl.logical_row + 1).map { |place| {place.start, place.stop} }
+        cut_runs(kind_runs, wl, columns, @body_format == Burl::Recipe::FORMAT ? :name : :fence_name)
+      end
+
+      # One drawn run, before its text: a name's box is kept for the
+      # pointer, and its ground lit when it is a use of the current name.
+      private def draw_name_ground(wl : RaylibWidgets::TextEditor::WrappedLine, from : Int32, text : String,
+                                   x : Int32, y : Int32, color : Raylib::Color, face : Fonts::Face, kind : Symbol?) : Nil
+        return unless kind == :name || kind == :fence_name
+        at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
+        place = recipe_name_at(at.row, at.col) || return
+        w = measure_text(text, @settings.font_size, face)
+        @name_boxes << NameBox.new(x, y, w, ROW_HEIGHT, place)
+        return unless recipe_names_lit.includes?(place)
+        Raylib.draw_rectangle(x - 1, y - 2, w + 2, ROW_HEIGHT - 2, Raylib::Color.new(r: color.r, g: color.g, b: color.b, a: NAME_LIT))
+      end
+
+      # --- the pass ---------------------------------------------------------
+
+      # One frame of `seconds`: starts a pass when one is due, and tells one
+      # that has started to give way when something else is waiting.
+      def recipe_names_tick!(seconds : Float64) : Nil
+        key = names_key
+        return @name_clock.leave if key.nil? || recipe_name_places.empty?
+        return unless @name_clock.tick(key, seconds, quiet: !@jobs.others?(NAMES_JOB), running: recipe_run_going?)
+        path, text, format, day, clock = @db.path, @body_editor.text, @body_format || "", recipe_run_day, @name_clock
+        @jobs.submit(NAMES_JOB) do
+          known = App.recipe_names_job(path, text, format, key[0], day, clock)
+          -> { recipe_names_landed!(key, known) }
+        end
+      end
+
+      # The work, off the frame, on a read-only handle of its own (ADR-0050
+      # B). Nil when it gave way. A pass nobody asked for must not close the
+      # window, so one that fails says why and answers no values.
+      def self.recipe_names_job(path : String, text : String, format : String, id : Int64, day : Time,
+                                clock : NamePassClock(NamesKey)) : Array(BurlRecipe::Run::Known)?
+        give_way = -> : Nil { raise BurlRecipe::Run::GaveWay.new if clock.give_way? }
+        give_way.call
+        reader = Burl::Database.open_reader(path)
+        begin
+          Burl::Recipe::NamePass.known(Burl::Notes.new(reader.db), text, format, id, day, give_way)
+        ensure
+          reader.close
+        end
+      rescue BurlRecipe::Run::GaveWay
+        nil
+      rescue ex
+        STDERR.puts "burl: the names of note #{id} could not be read: #{ex.message}"
+        [] of BurlRecipe::Run::Known
+      end
+
+      private def recipe_names_landed!(key : NamesKey, known : Array(BurlRecipe::Run::Known)?) : Nil
+        return @name_clock.gave_way unless known
+        @name_clock.landed(key)
+        @names_known = known
+        @names_note = key[0]
+        @names_read_at = recipe_run_clock
+        @name_card_memo = nil
+      end
+
+      private def names_key : NamesKey?
+        id = @body_note_id || return nil
+        return nil unless @body_format == Burl::Recipe::FORMAT || @body_format == "markdown"
+        {id, @body_editor.text.hash, @db_data_version, @db.commits}
+      end
+
+      # A run between two steps, or a preview still counting.
+      private def recipe_run_going? : Bool
+        state = recipe_run_state || return false
+        !state.counting.nil? || state.run.try(&.status.paused?) || false
+      end
+
+      private def wait_recipe_names(seconds : Float64) : Nil
+        recipe_names_tick!(0.0)
+        recipe_names_tick!(seconds)
+      end
+
+      # --- the card ---------------------------------------------------------
+
+      # The name whose card shows, or nil.
+      def recipe_name_shown : BurlRecipe::Names::Place?
+        @name_key_place || @name_hover.shown
+      end
+
+      # Ctrl+I: the card for the name at the caret, or away again.
+      def toggle_recipe_name_card! : Nil
+        @name_key_place = @name_key_place ? nil : recipe_name_at_caret
+      end
+
+      private def close_recipe_name_card! : Nil
+        @name_key_place = nil
+      end
+
+      # One frame with the pointer on row `row`, and on the name at `place`
+      # if any. One card at a time: a name's on the name, the step's
+      # elsewhere, and going from one to the other starts the rest again.
+      def recipe_pointer_tick!(row : Int32?, place : BurlRecipe::Names::Place?, seconds : Float64, dismiss : Bool) : Nil
+        before = @name_hover.row
+        recipe_hover_moved! if @name_hover.tick(place, seconds, dismiss) || before != @name_hover.row
+        recipe_hover_tick!(place ? nil : row, seconds, dismiss)
+      end
+
+      # The name drawn under the pointer.
+      private def recipe_name_under(x : Int32, y : Int32) : BurlRecipe::Names::Place?
+        @name_boxes.find { |box| x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h }.try(&.place)
+      end
+
+      def recipe_name_card_for(place : BurlRecipe::Names::Place) : NameCard
+        key = names_key || return NameCard.of(place, nil, NameCard::From.before_change, step: "", marked: nil)
+        run = recipe_names_run
+        memo_key = {place, key, @names_read_at, run ? run.records.count { |record| !record.outcome.pending? } : -1}
+        if (memo = @name_card_memo) && memo[0] == memo_key
+          return memo[1]
+        end
+        known, from = recipe_name_value(place, key, run)
+        card = NameCard.of(place, known, from, step: recipe_name_step(place.bound), marked: recipe_marked_above(place))
+        @name_card_memo = {memo_key, card}
+        card
+      end
+
+      # The run whose values a card shows: one that has started and is at
+      # the recipe's own steps, not inside a verb.
+      private def recipe_names_run : Burl::Recipe::Run?
+        run = recipe_run_state.try(&.run) || return nil
+        run if run.frames.size <= 1 && run.records.any? { |record| !record.outcome.pending? }
+      end
+
+      private def recipe_name_value(place : BurlRecipe::Names::Place, key : NamesKey, run : Burl::Recipe::Run?) : {BurlRecipe::Run::Known?, NameCard::From}
+        if run && !place.bound.zero? && (value = run.bindings[place.name]?)
+          fields = BurlRecipe::Run::Known.fields_of(value, run.host)
+          return {BurlRecipe::Run::Known.new(place.name, place.bound, value, fields: fields), NameCard::From.run}
+        end
+        from = @name_clock.fresh?(key) ? NameCard::From.preview(@names_read_at) : NameCard::From.before_change
+        return {nil, from} unless @names_note == key[0]
+        found = @names_known.find { |known| known.name == place.name && known.line == place.bound }
+        # A line added above the step moved it since the pass: its name
+        # still says which value is its own, when only one step sets it.
+        unless found || @name_clock.fresh?(key)
+          same = @names_known.select(&.name.== place.name)
+          found = same.first if same.size == 1
+        end
+        {found, from}
+      end
+
+      # The step that sets a name, as the card repeats it: without its `as`,
+      # its brackets and the ids a link hides.
+      private def recipe_name_step(line : Int32) : String
+        return "" if line.zero?
+        recipe_step_text(line).sub(/\s+as\s+[\w\s]+\z/, "").gsub(/\[\[(.*?)(?:::[^\]]*)?\]\]/, "\\1")
+      end
+
+      # The first marked line of the name's block at or above the step that
+      # sets it: the pass stops there.
+      private def recipe_marked_above(place : BurlRecipe::Names::Place) : Int32?
+        @recipe_lint_all.compact_map do |row, issues|
+          line = row + 1
+          line if line >= place.block && line <= place.bound && issues.any? { |issue| !issue.info }
+        end.min?
+      end
+
+      # The card's lines as the manifest gives them.
+      def recipe_name_card_lines(card : NameCard) : Array(String)
+        ["#{card.name}  #{card.detail}"] + card.rows.map { |cells| cells.reject(&.empty?).join("  ") } + card.footer
+      end
+
+      # --- drawing the card -------------------------------------------------
+
+      NAME_CARD_GAP = 14
+
+      def draw_recipe_name_card : Nil
+        place = recipe_name_shown || return
+        box = @name_boxes.find(&.place.== place) || return
+        anchor = recipe_hover_anchor(place.line - 1) || return
+        card = recipe_name_card_for(place)
+        size = @settings.font_size
+        columns = name_card_columns(card)
+        inner = {measure_text(card.name, size) + 3 * LINK_PICKER_PAD + measure_text(card.detail, MENU_FONT_SIZE), columns.sum,
+                 card.footer.max_of? { |line| measure_text(line, MENU_FONT_SIZE) } || 0}.max
+        w = (inner + 2 * LINK_PICKER_PAD).clamp(RC_MIN_W, {@body_pane_width - 2, RC_MIN_W}.max)
+        h = ROW_HEIGHT + (card.rows.size + card.footer.size) * RC_DOC_ROW + 3 * LINK_PICKER_PAD + 4
+        bottom = anchor[1]
+        y = bottom + LINK_PICKER_GAP
+        y = box.y - h - LINK_PICKER_GAP if y + h > content_h
+        y = y.clamp(0, {content_h - h, 0}.max)
+        x = box.x.clamp(@body_pane_x, {@body_pane_x + @body_pane_width - w, @body_pane_x}.max)
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
+        draw_thin_outline(x, y, w, h, link_picker_border_color)
+        draw_name_card_head(card, x, y + LINK_PICKER_PAD, w)
+        draw_name_card_rows(card, columns, x, y + LINK_PICKER_PAD + ROW_HEIGHT + LINK_PICKER_PAD, w)
+      end
+
+      private def draw_name_card_head(card : NameCard, x : Int32, top : Int32, w : Int32) : Nil
+        ink = @body_format == Burl::Recipe::FORMAT ? Palette.recipe_name : Palette.fence_name
+        draw_text(card.name, x + LINK_PICKER_PAD, top, @settings.font_size, ink)
+        dw = measure_text(card.detail, MENU_FONT_SIZE)
+        draw_text(card.detail, x + w - LINK_PICKER_PAD - dw, top + 2, MENU_FONT_SIZE, link_picker_detail_color)
+        draw_hrule(x, top + ROW_HEIGHT - 2, w)
+      end
+
+      private def draw_name_card_rows(card : NameCard, columns : Array(Int32), x : Int32, top : Int32, w : Int32) : Nil
+        right = x + w - LINK_PICKER_PAD
+        card.rows.each do |cells|
+          cx = x + LINK_PICKER_PAD
+          cells.each_with_index do |cell, k|
+            muted = cells.size > 1 && (k.zero? || cell == "empty")
+            shown = elide_to(cell, {right - cx, 0}.max, MENU_FONT_SIZE)
+            draw_text(shown, cx, top, MENU_FONT_SIZE, muted ? link_picker_detail_color : Chrome.ink)
+            cx += columns[k]? || 0
+          end
+          top += RC_DOC_ROW
+        end
+        card.footer.each do |line|
+          draw_text(line, x + LINK_PICKER_PAD, top + 2, MENU_FONT_SIZE, link_picker_detail_color)
+          top += RC_DOC_ROW
+        end
+      end
+
+      # Each column's width, its gap to the next included.
+      private def name_card_columns(card : NameCard) : Array(Int32)
+        count = card.rows.max_of?(&.size) || 0
+        Array.new(count) do |k|
+          widest = card.rows.max_of { |cells| cells[k]?.try { |cell| measure_text(cell, MENU_FONT_SIZE) } || 0 }
+          widest + (k == count - 1 ? 0 : NAME_CARD_GAP)
+        end
+      end
+    end
+  end
+end

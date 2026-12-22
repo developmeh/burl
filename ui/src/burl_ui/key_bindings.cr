@@ -351,6 +351,7 @@ module Burl
         # RL8 unit 7: last, so it is the last row of its group and no row
         # above it moves in the bindings view.
         "recipe-complete-open" => "Open the step list on this line",
+        "recipe-name-card"     => "Show what the name at the caret holds",
       }
 
       # Words a row also answers to in the filter, beyond its label, its

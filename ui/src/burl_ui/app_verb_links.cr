@@ -104,9 +104,16 @@ module Burl
                             wl : RaylibWidgets::TextEditor::WrappedLine,
                             frame : VerbRuns) : Array({Int32, Int32, Symbol})
         verbs = frame[wl.logical_row]? || return kind_runs
+        cut_runs(kind_runs, wl, verbs.map { |(from, to, _)| {from, to} }, :verb)
+      end
+
+      # `kind_runs` with the buffer columns `columns`, in order, given `ink`.
+      private def cut_runs(kind_runs : Array({Int32, Int32, Symbol}), wl : RaylibWidgets::TextEditor::WrappedLine,
+                           columns : Array({Int32, Int32}), ink : Symbol) : Array({Int32, Int32, Symbol})
+        return kind_runs if columns.empty?
         seg_start = wl.start_col
         seg_end = seg_start + wl.text.size
-        cuts = verbs.compact_map do |(from, to, _)|
+        cuts = columns.compact_map do |(from, to)|
           a = display_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, from)).col
           b = display_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, to)).col
           a = {a, seg_start}.max
@@ -120,7 +127,7 @@ module Burl
           cuts.each do |(a, b)|
             next if b <= at || a >= to
             out << {at, a, kind} if a > at
-            out << { {a, at}.max, {b, to}.min, :verb }
+            out << { {a, at}.max, {b, to}.min, ink }
             at = {b, to}.min
           end
           out << {at, to, kind} if at < to

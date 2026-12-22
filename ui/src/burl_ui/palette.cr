@@ -459,6 +459,20 @@ module Burl
         color(@@current.base0C)
       end
 
+      # A name a recipe binds, wherever it stands: `late`, `{late}` and
+      # `{today}` (plan 430, slice NAMES; burl-coordinator's choice for
+      # Paul to try, 2026-12-21, frame names-10). `base0B` is the slot
+      # furthest from the text, link, verb and mark inks in every shipped
+      # theme. A fence's plain words are drawn in it already, so there a
+      # name takes `base0D`.
+      def self.recipe_name : Raylib::Color
+        color(@@current.base0B)
+      end
+
+      def self.fence_name : Raylib::Color
+        color(@@current.base0D)
+      end
+
       # A todo.txt `@context`: `@phone`, `@errands`, `@desk`. The ink
       # for a token that says *when, where or with what* -- a condition
       # on doing a thing rather than a name for one.
@@ -812,7 +826,7 @@ module Burl
         @@token_colors ||= build_token_colors
       end
 
-      # Mapping the editing view's twelve kinds onto the roles above: ten
+      # Mapping the editing view's fourteen kinds onto the roles above: twelve
       # prose, code and recipe roles plus `text` for `:plain` -- there is no
       # `:background` kind, because a kind is ink.
       #
@@ -834,6 +848,8 @@ module Burl
           :code          => code,
           :link          => link,
           :verb          => verb,
+          :name          => recipe_name,
+          :fence_name    => fence_name,
           :plain         => text,
           :keyword       => code_keyword,
           :string        => code_string,

@@ -69,6 +69,15 @@ module Burl
                 end
               end
             end
+            # The names lit in the text, as `line:start`, and the open card's
+            # lines (slice NAMES).
+            j.field "names" do
+              named = recipe_name_shown.try { |place| recipe_name_card_for(place) }
+              j.object do
+                j.field("lit") { j.array { recipe_names_lit.each { |place| j.string("#{place.line}:#{place.start}") } } }
+                j.field("card") { j.array { (named ? recipe_name_card_lines(named) : [] of String).each { |line| j.string(line) } } }
+              end
+            end
           end
         end
       end

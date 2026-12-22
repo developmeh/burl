@@ -119,20 +119,27 @@ module Burl
         body_position_at(mx, my).try(&.row)
       end
 
+      # The card a frame shows changed, so it needs a redraw.
+      private def recipe_hover_moved! : Nil
+        @recipe_hover_changed = true
+      end
+
       # Called beside `#tick_author_card`, in the reading view and the editor.
       private def tick_recipe_hover : Nil
         pointer = author_card_pointer
         row = pointer.try { |(x, y)| recipe_hover_row_at(x, y) }
         dismiss = !row.nil? && tree_tooltip_dismissed?
-        recipe_hover_tick!(row, frame_seconds, dismiss)
+        close_recipe_name_card! if tree_tooltip_dismissed?
+        place = row && pointer ? recipe_name_under(pointer[0], pointer[1]) : nil
+        recipe_pointer_tick!(row, place, frame_seconds, dismiss)
         if row && @recipe_hover_waited > 0
-          recipe_hover_tick!(row, @recipe_hover_waited, false)
+          recipe_pointer_tick!(row, place, @recipe_hover_waited, false)
           @recipe_hover_waited = 0.0
         end
       end
 
       private def settle_recipe_hover : Nil
-        recipe_hover_tick!(nil, 0.0, false) unless @recipe_hover_ticked
+        recipe_pointer_tick!(nil, nil, 0.0, false) unless @recipe_hover_ticked
         @recipe_hover_ticked = false
       end
 
