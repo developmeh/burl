@@ -88,6 +88,20 @@ describe Burl::Recipe::DueRead do
     end
   end
 
+  # Predicted: burl's own steps for a list are no verb notes, and ask for
+  # no accept.
+  it "runs a recipe that moves a list" do
+    with_test_db do |db|
+      due = DueCase.new(db, DR_STEP)
+      due.notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home")
+      today = due.notes.create(nil, "Today", format: "todotxt", body: "Walk")
+      due.notes.set_body(due.b.id, "Recipe: B#{DR_TIMED}\n  Tasks of [[Inbox]] matching \"+home\" as items\n  Move items to [[Today]]")
+      due.acceptance.accept!(due.b.id)
+      due.outcomes[1].should eq({"B", "ran", nil})
+      due.notes.find(today.id).not_nil!.body.should eq "Walk\nBuy stamps +home"
+    end
+  end
+
   # Predicted: A's own step puts B away, so B is skipped and says so, once.
   it "skips a recipe that an earlier one archived" do
     with_test_db do |db|
