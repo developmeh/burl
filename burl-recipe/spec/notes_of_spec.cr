@@ -152,6 +152,22 @@ describe "Notes of, for a note or a list (RL8 unit 5c)" do
     notes_of_titles(%(  Notes of [[Mixed]] with status "live" as got)).should eq ["Alpha", "Beta"]
   end
 
+  # Predicted (burl-coordinator, 2026-12-22): a note in Deleted is neither
+  # live nor archived, whichever mark it had before; with no status it is
+  # given, and without status "live" keeps it, not being live.
+  it "takes a note in Deleted for neither live nor archived" do
+    binned = BurlRecipe::Notes.new([
+      BurlRecipe::NoteItem.new(1_i64, "Live", false),
+      BurlRecipe::NoteItem.new(2_i64, "Archived", true),
+      BurlRecipe::NoteItem.new(3_i64, "Binned", false, deleted: true),
+      BurlRecipe::NoteItem.new(4_i64, "Archived, then binned", true, deleted: true),
+    ])
+    live = BurlRecipe::TaskSets.notes_with_status(binned, "live")
+    live.item_labels.should eq ["Live"]
+    BurlRecipe::TaskSets.notes_with_status(binned, "archived").item_labels.should eq ["Archived"]
+    BurlRecipe::TaskSets.without(binned, live).item_labels.should eq ["Archived", "Binned", "Archived, then binned"]
+  end
+
   # Predicted: with title keeps the notes titled so, ignoring case, and
   # two filters joined by and hold in either order.
   it "keeps the notes with a title, and joins filters with and" do

@@ -74,6 +74,20 @@ describe "Notes of, in a notebook (plan 430, RL8 unit 5c)" do
     end
   end
 
+  # Predicted (burl-coordinator, 2026-12-22): a note in Deleted still gives
+  # its children, and neither status picks one: they are in Deleted too.
+  it "gives a deleted note's children, neither live nor archived" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      projects = no_projects(notes)
+      Burl::Deleted.trash!(notes, projects.id)
+      notes.children(projects.id).all?(&.deleted?).should be_true
+      no_got(notes, "Recipe: R\n  Notes of [[Projects]] as got").map(&.[0]).should eq %w[Alpha Beta Gamma]
+      no_got(notes, %(Recipe: R\n  Notes of [[Projects]] with status "live" as got)).should be_empty
+      no_got(notes, %(Recipe: R\n  Notes of [[Projects]] with status "archived" as got)).should be_empty
+    end
+  end
+
   # Predicted: the Archive section's children are the notes archived at
   # the top, each archived; the section itself is not archived, and is not
   # one of them.
