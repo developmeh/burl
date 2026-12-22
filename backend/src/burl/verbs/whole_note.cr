@@ -5,9 +5,9 @@ require "./questions_kept"
 module Burl
   module Verbs
     # What a recipe does not do with a whole note, for the steps that move
-    # one, delete it or archive it (burl-coordinator, 2026-12-22; note 2898).
-    # It asks nothing of a call from outside a recipe run: `Archive` is the
-    # app's own and `burl_note_archive` too.
+    # one or delete it (burl-coordinator, 2026-12-22; note 2898). It asks
+    # nothing of a call from outside a recipe run. Archive runs like any other
+    # step (Paul, 2026-12-22, and REVIEW 2441).
     module WholeNote
       # Whether a recipe run makes this call. Every one carries the run's day.
       def self.recipe?(args : Args) : Bool

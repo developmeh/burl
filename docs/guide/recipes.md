@@ -442,12 +442,14 @@ When a condition skips a scheduled run, that day's run is done. burl records it 
 A recipe stops at a step that would do one of these things. The line says why, and a preview shows the same reason before you run.
 
 - **Answer a question.** A question is a heading marked `{single}` or `{multi}` with checkboxes under it, and a tick there is a person's answer (see [Answer a question](remarks-and-questions.md#answer-a-question)). A step does not tick an option, change the question's text, or put anything among its options or under one. It can add a new question to a note, or make a note with one from a template, when nothing in the question is ticked. To write one in a step, add `with literal`, as in [Add text to a note](#add-text-to-a-note), or burl takes `{single}` for a name to fill in.
-- **Change guidance.** [Guidance](ai-assistants.md#write-guidance-for-an-assistant) is what an assistant is told to follow in a part of the notebook. A recipe does not move, archive or delete a note that has guidance, or one with such a note under it, and adds no remark to a note that has guidance.
+- **Change guidance.** [Guidance](ai-assistants.md#write-guidance-for-an-assistant) is what an assistant is told to follow in a part of the notebook. A recipe does not move or delete a note that has guidance, or one with such a note under it, and adds no remark to a note that has guidance.
 
 Two more steps stop only on a schedule, when nobody is there to read a preview:
 
-- `Archive` or `Delete` on a note with an open question, or with one in a note under it. When you run the recipe yourself, the preview says `Plan has 1 open question`.
+- `Delete` on a note with an open question, or with one in a note under it. When you run the recipe yourself, the preview says `Plan has 1 open question`.
 - `Move ... under` on a note that would leave the guidance of the notes above it. When you run the recipe yourself, the preview names that guidance.
+
+`Archive` has no such limits: it archives a note with open questions or guidance, on a schedule too.
 
 ## Use a note as a template
 
