@@ -108,4 +108,15 @@ describe "a BEGIN IMMEDIATE another process's lock refuses (WriteTransaction.beg
       end
     end
   end
+
+  it "passes on an error that is not a held lock as it is" do
+    with_test_db do |db|
+      db.db.using_connection do |conn|
+        conn.exec "BEGIN"
+        error = expect_raises(SQLite3::Exception) { Burl::WriteTransaction.begin!(conn) }
+        error.should_not be_a(Burl::WriteRefused)
+        conn.exec "COMMIT"
+      end
+    end
+  end
 end

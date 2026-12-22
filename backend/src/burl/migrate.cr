@@ -481,7 +481,7 @@ module Burl
           # rather than assumed.
           conn.exec "PRAGMA foreign_keys = OFF"
           begin
-            conn.exec "BEGIN IMMEDIATE"
+            WriteTransaction.begin!(conn)
             begin
               # What this transaction has changed, read before any step
               # runs, for `#check_foreign_keys` at the bottom (plan 281,

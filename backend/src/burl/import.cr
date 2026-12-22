@@ -1160,7 +1160,7 @@ module Burl
       # `.prepare_file` reached `.read_file`, which asks them before its
       # adoption, the drain's first write (plan 285, UNKNOWNSCHEMA).
       db.db.using_connection do |conn|
-        conn.exec "BEGIN IMMEDIATE"
+        WriteTransaction.begin!(conn)
         begin
           store = Merkle.new(conn)
           require_base!(conn, base)

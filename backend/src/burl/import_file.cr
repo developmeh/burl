@@ -532,7 +532,7 @@ module Burl
     # them since. They are checked the same way, inside the lock.
     def self.adopt_file!(conn : DB::Connection, home : Merkle, store : Merkle,
                          theirs_root : String, checked : Set(Bytes)) : Nil
-      conn.exec "BEGIN IMMEDIATE"
+      WriteTransaction.begin!(conn)
       begin
         scope = file_scope(home, store, theirs_root)
         scope.each { |hash| check_file_one!(home, store, hash) unless checked.includes?(hash) }

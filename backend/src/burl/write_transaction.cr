@@ -884,6 +884,24 @@ module Burl
       reset_statements(conn)
     end
 
+    # `BEGIN IMMEDIATE` on a connection the caller already holds, for a
+    # transaction that cannot run inside `.open`: the import's two, on the
+    # connection its reads are on, and the migration's, which turns foreign
+    # keys off before it begins. The caller commits and rolls back.
+    #
+    # Refused by another connection's lock, it says so as `.open` does:
+    # `WriteRefused`, with no statement left active on `conn`, which goes on
+    # being used. A bare `BEGIN IMMEDIATE` left one, so the connection's next
+    # `COMMIT` failed (#316) and its reads stayed at one snapshot (#319).
+    # Any other error is passed on as it is.
+    def self.begin!(conn : DB::Connection) : Nil
+      conn.exec "BEGIN IMMEDIATE"
+    rescue ex : SQLite3::Exception
+      reset_statements(conn)
+      raise ex unless (ex.code & 0xff) == Database::SQLITE_BUSY
+      raise WriteRefused.new(ex)
+    end
+
     # Resets every prepared statement the connection is holding.
     #
     # The repair for #316, and the reason it is safe here and nowhere
