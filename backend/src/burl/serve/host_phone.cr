@@ -82,7 +82,6 @@ module Burl
         # against home's own record of that fork's base.
         root = params["root"]?
         return refuse(context, 400, "root= names a tree by its 64 hex digits") if root && !root.matches?(/\A[0-9a-f]{64}\z/)
-        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root, holder)} }
 
         # The build and the hash are the long part. With the client's
         # opt-in they run under the filler (`keeping_alive`), and the
@@ -103,7 +102,7 @@ module Burl
             Burl::PrivateTemp.remove_dir(private_dir)
           end
         end
-        deliver_spooled(context, FORK_ROUTE, stable_id, result, file, digest, retired)
+        deliver_spooled(context, FORK_ROUTE, stable_id, result, file, digest, params["retire"]?, root, holder)
       end
 
       # Opens the file at `path`, unlinks it (the open handle keeps it), and
@@ -133,9 +132,14 @@ module Burl
       # Streams a spooled file to the client with the fork's copy id, the
       # file's digest and what `retire=` did, and forgets the fork when the
       # download breaks short (`/fork`, and `/sync`'s payload).
+      #
+      # `retire` is the copy this pull replaces, and it is forgotten here, not
+      # when the request arrives: the new fork is made by now, so a refused
+      # one forgets nothing.
       private def deliver_spooled(context : HTTP::Server::Context, route : String, stable_id : String,
                                   result : Fork::Result, file : File, digest : Digest::SHA256,
-                                  retired : {String, Fork::Retired}?) : Nil
+                                  retire : String?, root : String?, holder : String) : Nil
+        retired = retire.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root, holder)} } # rule:retireaftermade
         response = context.response
         response.headers[COPY_HEADER] = result.copy_id
         response.headers[DIGEST_HEADER] = digest.final.hexstring

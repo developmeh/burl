@@ -97,7 +97,6 @@ module Burl
         return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
         root = params["root"]?
         return refuse(context, 400, "root= names a tree by its 64 hex digits") if root && !root.matches?(/\A[0-9a-f]{64}\z/)
-        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root, holder)} }
 
         result, file, digest = keeping_alive(context) do
           private_dir = Burl::PrivateTemp.dir(@spool) # REVIEW 1990 D6, widened
@@ -133,7 +132,7 @@ module Burl
             Burl::PrivateTemp.remove_dir(private_dir)
           end
         end
-        deliver_spooled(context, SYNC_ROUTE, stable_id, result, file, digest, retired)
+        deliver_spooled(context, SYNC_ROUTE, stable_id, result, file, digest, params["retire"]?, root, holder)
       end
 
       # A `/sync/tree` request's body, once the request is admitted, or nil
