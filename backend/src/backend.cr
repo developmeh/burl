@@ -66,10 +66,10 @@ if trace_resolved.enabled
     )
     Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(trace_exporter)
   rescue exception : Burl::OTel::ConfigurationError
-    STDERR.puts "burl-backend: tracing not enabled: #{exception.message}"
+    STDERR.puts Burl::Trace.line("burl-backend", :not_enabled, exception.message)
   end
 elsif refusal = trace_resolved.refusal
-  STDERR.puts "burl-backend: tracing not enabled: #{refusal}"
+  STDERR.puts Burl::Trace.line("burl-backend", :not_enabled, refusal)
 end
 
 # Plan 411, ID1-NAMES and ID1-ROOT: process state, for this header's reason,
@@ -91,7 +91,7 @@ status = Burl::CLI.run(ARGV)
 begin
   trace_exporter.try(&.shutdown)
 rescue exception
-  STDERR.puts "burl-backend: could not flush tracing: #{exception.class}"
+  STDERR.puts Burl::Trace.line("burl-backend", :not_flushed, "#{exception.class}")
 end
 
 exit status

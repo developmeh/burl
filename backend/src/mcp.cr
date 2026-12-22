@@ -140,10 +140,10 @@ if resolved.enabled
     # to fail to latch on, so the honest rendering here is the one
     # line it has -- stderr -- and tracing stays off, i.e.
     # `Burl::Trace.tracer` is left at `Tracer.disabled`.
-    STDERR.puts "burl-mcp: tracing not enabled: #{exception.message}"
+    STDERR.puts Burl::Trace.line("burl-mcp", :not_enabled, exception.message)
   end
 elsif refusal = resolved.refusal
-  STDERR.puts "burl-mcp: tracing not enabled: #{refusal}"
+  STDERR.puts Burl::Trace.line("burl-mcp", :not_enabled, refusal)
 end
 
 # Absolute now, while the working directory exists: a client may delete
@@ -267,7 +267,7 @@ ensure
   begin
     exporter.try(&.shutdown)
   rescue exception
-    STDERR.puts "burl-mcp: could not flush tracing: #{exception.class}: #{exception.message}"
+    STDERR.puts Burl::Trace.line("burl-mcp", :not_flushed, "#{exception.class}: #{exception.message}")
   ensure
     # Reached on EOF, which is the ordinary end of a session rather than an
     # exceptional one. Closing here matters more than it looks: with WAL

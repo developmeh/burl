@@ -68,6 +68,50 @@ module Burl
       !@@tracer.same?(Burl::OTel::Tracer.disabled)
     end
 
+    # What tracing can say on stderr. Every such line is built by `.line`
+    # and known again by `.line?`, so a program that reads a child's stderr
+    # for the reason it failed can leave tracing's lines out (plan 1507, BUG
+    # FORKREASON). The words are read by other releases of burl too: a
+    # changed opening keeps its old one in `.line?`.
+    enum Said
+      Working
+      Rejecting
+      Failing
+      Unused
+      NotEnabled
+      NotFlushed
+
+      def opening : String
+        case self
+        in .working?     then "tracing working"
+        in .rejecting?   then "tracing partly rejected"
+        in .failing?     then "tracing failing"
+        in .unused?      then "tracing has exported nothing yet"
+        in .not_enabled? then "tracing not enabled"
+        in .not_flushed? then "could not flush tracing"
+        end
+      end
+
+      # What stands between the opening and the detail.
+      def separator : String
+        not_enabled? || not_flushed? ? ": " : " -- "
+      end
+    end
+
+    # One of tracing's lines, always one line: a newline in `detail` would
+    # start a second one that `.line?` does not know.
+    def self.line(program : String, said : Said, detail : String? = nil) : String
+      detail = detail.try(&.gsub(/\s*[\r\n]+\s*/, " "))
+      detail ? "#{program}: #{said.opening}#{said.separator}#{detail}" : "#{program}: #{said.opening}"
+    end
+
+    # Whether `line` is one of tracing's own, from any of burl's programs.
+    # Only its start is asked, so a reason that mentions tracing is not one.
+    def self.line?(line : String) : Bool
+      text = line.sub(/\A[\w-]+: /, "")
+      Said.values.any? { |said| text.starts_with?(said.opening) }
+    end
+
     # ADR-0044 §7's third rendering: one line, on an edge, for the two
     # binaries that have no panel and no footer (#563 S7).
     #
@@ -102,11 +146,11 @@ module Burl
       health = record.snapshot
       case health.state
       in .working?
-        "#{program}: tracing working -- #{health.sent} span(s) sent, #{health.dropped} dropped"
+        line(program, Said::Working, "#{health.sent} span(s) sent, #{health.dropped} dropped")
       in .rejecting?
-        "#{program}: tracing partly rejected -- #{health.rejected} rejected: #{scrub(health.last_failure_detail)}"
+        line(program, Said::Rejecting, "#{health.rejected} rejected: #{scrub(health.last_failure_detail)}")
       in .failing?
-        "#{program}: tracing failing -- #{health.last_failure_kind}: #{scrub(health.last_failure_detail)}"
+        line(program, Said::Failing, "#{health.last_failure_kind}: #{scrub(health.last_failure_detail)}")
       in .unused?
         # Not reachable today: nothing sets `Unused`, so nothing can
         # transition *to* it. It is an arm rather than a `raise` because
@@ -114,7 +158,7 @@ module Burl
         # future member somebody's decision, and a reporter that aborts
         # the export fiber to complain about a state it did not expect
         # is a worse answer than a line.
-        "#{program}: tracing has exported nothing yet"
+        line(program, Said::Unused)
       end
     end
 

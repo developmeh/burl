@@ -1,5 +1,6 @@
 require "json"
 require "./fork"
+require "./trace"
 
 module Burl
   module Fork
@@ -57,10 +58,10 @@ module Burl
         end
       end
 
-      # The refusal's sentence off the child's stderr: its last line that
-      # is not tracing's note, without the program's name.
+      # The refusal's sentence off the child's stderr: its last line that is
+      # not one of tracing's (`Trace.line?`), without the program's name.
       def self.sentence(stderr : String) : String?
-        stderr.lines.map(&.strip).reject { |line| line.empty? || line.includes?("tracing working") }
+        stderr.lines.map(&.strip).reject { |line| line.empty? || Trace.line?(line) }
           .last?.try(&.sub(/\Aburl-backend: /, ""))
       end
     end
