@@ -24,7 +24,7 @@ private class DepthHost < BurlRecipe::Run::Host
   end
 
   def collection(note : Int64, kind : BurlRecipe::Kind) : BurlRecipe::Run::Value
-    @tasks
+    note == 1_i64 ? @tasks : BurlRecipe::Tasks.new(@tasks.head(1))
   end
 
   def verb?(verb : String) : Bool
@@ -106,6 +106,11 @@ private def depth_waiting(steps : String) : String
   "Verb: Chain {ts: no tasks} after {p: note}\n  Doc: Nothing is left.\n  ts: the tasks\n  p: the note before"
 end
 
+# A list whose one item goes through a long list of its own.
+private DEPTH_INSIDE = "\n\nVerb: Nest each of {t: task}\n  Doc: Logs every task of Inbox.\n  t: the task\n  Tasks of [[Inbox]] as all\n  Log each of all\n\n" \
+                       "Verb: Nest each of {ts: tasks}\n  Doc: The first, then the rest.\n  ts: the tasks\n  Decompose ts as t and others\n  Nest each of t\n  Nest each of others\n\n" \
+                       "Verb: Nest each of {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks" + DEPTH_LAST
+
 private DEPTH_AGAIN = DEPTH_LAST + "\n  Tasks of [[Inbox]] as more\n  Log each of more"
 
 private DEPTH_STEPS = {
@@ -140,6 +145,18 @@ describe "a list of any length" do
       {sight.passes[0].label, sight.passes[-1].label}.should eq({"Task 0 +home", "Task #{DEPTH_ITEMS - 1} +home"})
       host.wrote.should be_empty
     end
+  end
+
+  # Predicted: the one pass outside holds a write for each task inside.
+  it "is previewed and run whole inside another list's pass" do
+    host = DepthHost.new(DEPTH_ITEMS)
+    step = "Tasks of [[Today]] as one\n  Nest each of one"
+    sight = depth_run(host, step, DEPTH_INSIDE).preview[2]
+    {sight.reason, sight.passes.size, sight.passes[0].before.size}.should eq({nil, 1, DEPTH_ITEMS})
+    run = depth_run(host, step, DEPTH_INSIDE)
+    run.run!
+    run.status.done?.should be_true
+    host.wrote.map(&.[1]).should eq host.tasks.item_labels
   end
 
   # Predicted: a clause's steps count once, however long the list: the
