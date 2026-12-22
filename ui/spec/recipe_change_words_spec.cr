@@ -163,4 +163,13 @@ describe "the run panel's words for a made note and a moved file" do
         .should eq(["would move Call Ana to Done in Board", "would move Pay rent before Call Ana in Board"])
     end
   end
+
+  it "says what would be deleted from a note" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      plan = notes.create(nil, "Plan")
+      Burl::UI::App.new(notes, db).recipe_change_texts([Burl::Verbs::Change.new(plan.id, "deleted", "Draft: x", nil)])
+        .should eq(["would delete Draft: x from Plan"])
+    end
+  end
 end

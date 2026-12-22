@@ -84,6 +84,57 @@ describe "Delete" do
     de_plan("  Tasks of [[Plan]] as all\n  Delete all", "Call\n  Find the number\nPay", "todotxt").should eq ""
   end
 
+  # Predicted: one step and one write, however long the list is. One item at a
+  # time, it stopped past 1,000.
+  it "deletes a long list in one step" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      id = notes.create(nil, "Plan", format: "markdown", body: Array.new(1500) { |i| "Draft #{i}" }.join('\n') + "\nkeep").id
+      run = de_run(notes, "  Find line like \"Draft*\" in [[Plan]] as drafts\n  Delete drafts")
+      run.run!
+      run.records.compact_map(&.reason).should be_empty
+      run.records.size.should eq 2
+      notes.find(id).not_nil!.body.should eq "keep"
+    end
+  end
+
+  # Predicted: the preview names each thing that would go, one inside another
+  # with it and not again, and each note's body once.
+  it "deletes from several notes at once, and names each thing first" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      home = notes.create(nil, "Home").id
+      a = notes.create(home, "A", format: "markdown", body: "Draft 1\n\n## Log\nold\n\n### Deep\nmore").id
+      b = notes.create(home, "B", format: "markdown", body: "## Log\n\nend").id
+      run = de_run(notes, "  Notes of [[Home]] as pages\n  Find heading in pages as old\n  Delete old")
+      changes = run.preview.flat_map(&.changes)
+      changes.select(&.field.== "deleted").map { |change| {change.note_id, change.before} }.should eq [{a, "Log"}, {b, "Log"}]
+      changes.select(&.field.== "body").map(&.note_id).sort!.should eq [a, b].sort
+      run.run!
+      {a, b}.map { |id| notes.find(id).not_nil!.body }.should eq({"Draft 1\n", ""})
+      run.undo!
+      {a, b}.map { |id| notes.find(id).not_nil!.body }.should eq({"Draft 1\n\n## Log\nold\n\n### Deep\nmore", "## Log\n\nend"})
+    end
+  end
+
+  # Predicted: B's heading asks something, so A keeps its own too.
+  it "deletes all of a list or none of it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      home = notes.create(nil, "Home").id
+      a = notes.create(home, "A", format: "markdown", body: "## Old\nx").id
+      b = notes.create(home, "B", format: "markdown", body: "## Ship it? {single}\n\n- [ ] Yes").id
+      run = de_run(notes, "  Notes of [[Home]] as pages\n  Find heading in pages as old\n  Delete old")
+      run.run!
+      run.records.compact_map(&.reason).should eq ["B has the question \"Ship it?\", and a recipe does not change a question"]
+      {a, b}.map { |id| notes.find(id).not_nil!.body }.should eq({"## Old\nx", "## Ship it? {single}\n\n- [ ] Yes"})
+    end
+  end
+
+  it "deletes the code blocks of a list" do
+    de_plan("  Find code in [[Plan]] as blocks\n  Delete blocks", "a\n```sh\nls\n```\nb\n```\nx\n```\nc").should eq "a\nb\nc"
+  end
+
   # Predicted: a list that holds one thing, and one that holds none.
   it "deletes a list of one, and does nothing with an empty list" do
     de_plan("  Find line like \"Draft*\" in [[Plan]] as drafts\n  Delete drafts", "Draft 1\na").should eq "a"
@@ -163,10 +214,10 @@ describe "Delete" do
     end
   end
 
-  it "is offered as one Delete for a thing, and one for a list" do
+  it "is offered as one Delete for a thing or a list, and one for a list of notes" do
     with_test_db do |db|
       offers = Burl::Recipe::Complete.steps("Delete", Burl::Recipe::Vocabulary.of(Burl::Notes.new(db.db)))
-      offers.map(&.signature.pattern).select(&.starts_with?("Delete")).should eq ["Delete {p: text}", "Delete {t: tasks}"]
+      offers.map(&.signature.pattern).select(&.starts_with?("Delete")).should eq ["Delete {p: text}", "Delete {t: notes}"]
     end
   end
 end

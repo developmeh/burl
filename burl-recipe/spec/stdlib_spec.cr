@@ -175,12 +175,13 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
   # clause of Move open tasks of (RL8 unit 4b2) and of each Move tasks from
   # (RL8 unit 6), and the clause for a list and for none of Add rows with
   # table (RL9a), of the four Add rows from rows and from notes, and of
-  # the five Set and Clear, the five Delete and Move under.
+  # the five Set and Clear, Delete of notes and Move under. -1017 to
+  # -1020 were Delete of other lists, a built-in now.
   it "loads burl's own verbs into every vocabulary" do
     vocabulary = stdlib_vocabulary(stdlib_host)
     own = vocabulary.signatures.select(&.burl_own?)
-    own.compact_map(&.note_id).uniq!.sort!.should eq([-1024_i64, -1023_i64, -1022_i64, -1021_i64, -1020_i64, -1019_i64, -1018_i64, -1017_i64, -1016_i64, -1015_i64, -1014_i64, -1013_i64, -1012_i64, -1011_i64, -1010_i64, -1009_i64, -1008_i64, -1007_i64, -1006_i64, -1005_i64, -1004_i64, -1003_i64, -1002_i64, -1001_i64])
-    own.size.should eq(45)
+    own.compact_map(&.note_id).uniq!.sort!.should eq([-1024_i64, -1023_i64, -1022_i64, -1021_i64, -1016_i64, -1015_i64, -1014_i64, -1013_i64, -1012_i64, -1011_i64, -1010_i64, -1009_i64, -1008_i64, -1007_i64, -1006_i64, -1005_i64, -1004_i64, -1003_i64, -1002_i64, -1001_i64])
+    own.size.should eq(37)
   end
 
   # Predicted: a recipe's `Move new to [[Today]]` keeps its words and is now
