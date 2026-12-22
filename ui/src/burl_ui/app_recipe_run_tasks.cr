@@ -55,7 +55,7 @@ module Burl
       # How many tasks `record` acted on, counted once each: "2 tasks".
       def recipe_task_count(record : Burl::Recipe::Run::Record) : String?
         return nil unless task_set_step?(record.step)
-        labels = task_leaves(record).flat_map { |leaf| leaf.items.map(&.label) }.uniq!
+        labels = task_leaves(record).flat_map { |leaf| task_fates(leaf).map(&.label) }.uniq!
         labels.size == 1 ? "1 task" : "#{labels.size} tasks"
       end
 
@@ -73,9 +73,8 @@ module Burl
           return lines
         end
         words = {} of String => Array(String)
-        leaves.each do |leaf|
-          leaf.items.each { |item| (words[item.label] ||= [] of String) << task_change_words(leaf, item) }
-        end
+        fates = leaves.flat_map { |leaf| task_fates(leaf) }
+        fates.each { |fate| (words[fate.label] ||= [] of String) << fate.words }
         if words.empty?
           lines << {TASKS_NONE, :ink}
           return lines
@@ -84,12 +83,38 @@ module Burl
           lines << {label, :bold}
           said.uniq.each { |text| lines << {"#{App::SET_INDENT}#{text}", :ok} }
         end
-        moved = leaves.flat_map(&.items).select(&.done).map(&.label).uniq!
+        moved = fates.select(&.wrote).map(&.label).uniq!
         unless moved.empty?
           lines << {"", :ink}
           lines << {App.tasks_undo_text(moved.size), :ink}
         end
         lines
+      end
+
+      # What became of one task: its text, that in a few words, and whether
+      # the step wrote something for it.
+      private record TaskFate, label : String, words : String, wrote : Bool
+
+      # What became of each task `leaf` was given, in order. Delete and the
+      # moves to a place take a list whole and write each note once, so they
+      # have no items: their changes name each task.
+      private def task_fates(leaf : Burl::Recipe::Run::Record) : Array(TaskFate)
+        unless leaf.items.empty?
+          return leaf.items.map { |item| TaskFate.new(item.label, task_change_words(leaf, item), !item.done.nil?) }
+        end
+        named = leaf.changes.compact_map do |change|
+          text = change.before || next
+          title = recipe_note_title(change.note_id)
+          case change.field
+          when "deleted" then TaskFate.new(text, "deleted from #{title}", !leaf.done.nil?)
+          when "moved"   then TaskFate.new(text, "moved #{change.after} in #{title}", !leaf.done.nil?)
+          end
+        end
+        return named unless named.empty? && Burl::Verbs::TasksPlace::NAMES.includes?(leaf.step.signature.name)
+        leaf.step.slots.flat_map do |slot, token|
+          tasks = slot.kind.tasks? ? leaf.bindings[token.text]?.as?(BurlRecipe::Tasks) : nil
+          tasks ? tasks.item_labels.map { |text| TaskFate.new(text, "already there", false) } : [] of TaskFate
+        end
       end
 
       # What a step did to one task, in a few words.
