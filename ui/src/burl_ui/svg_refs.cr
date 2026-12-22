@@ -220,6 +220,10 @@ module Burl
           return Ref.new(href, Kind::Refused, real, shown: shown, reason: "not a picture: not copied")
         end
         Ref.new(href, Kind::Path, real, info.size.to_i64, shown: shown)
+      rescue ArgumentError | File::Error | URI::Error
+        # No path (a zero byte in it, a `file:` URL that does not parse), or
+        # one in a folder this user may not enter: not found.
+        Ref.new(href, Kind::Path, shown: href)
       end
 
       private def self.xml_unescape(text : String) : String

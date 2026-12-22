@@ -347,12 +347,27 @@ module Burl
           # @svg_offer_svg must never hide its SVG's row for good.
           next if @mode == Mode::SvgOffer && svg == @svg_offer_svg
           next unless dir = @settings.svg_origins[Settings.svg_origin_key(@db.path, svg.note_id, svg.filename)]?
-          next unless bytes = attachment_image_bytes(svg)
-          @svg_reoffer_scans += 1
-          next unless refs = SvgRefs.of(bytes, dir)
-          count = svg_offer_rows_for(refs, dir).count(&.copy?)
+          count = svg_reoffer_count(svg, dir)
           @svg_reoffers << SvgReoffer.new(svg, count, dir) if count > 0
         end
+      end
+
+      # How many pictures `svg`'s row would offer. This runs in a frame and
+      # not in an action, so an SVG whose pictures cannot be looked for is
+      # logged and gets no row. Errors the frame loop answers, and those
+      # that end burl from an action, go on as they are.
+      private def svg_reoffer_count(svg : Burl::Attachment, dir : String) : Int32
+        return 0 unless bytes = attachment_image_bytes(svg)
+        @svg_reoffer_scans += 1
+        return 0 unless refs = SvgRefs.of(bytes, dir)
+        svg_offer_rows_for(refs, dir).count(&.copy?)
+      rescue ex
+        raise ex if ex.is_a?(SQLite3::Exception) || loop_refusal?(ex) || fatal_in_action?(ex)
+        begin
+          @action_failure_io.puts "burl: could not look for the pictures #{svg.filename.inspect} names: #{ex.class}: #{ex.message.inspect}"
+        rescue IO::Error
+        end
+        0
       end
 
       # The row's text, as frame 1b-3 draws it: it sits straight under its
