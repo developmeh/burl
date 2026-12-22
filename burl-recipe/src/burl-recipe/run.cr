@@ -799,11 +799,11 @@ module BurlRecipe
 
     # The note "A > B > C" names: A a top-level note, B a child of A
     # titled so, and so on. Titles match as wiki links do, ignoring case.
-    # The path is split before its words in braces are filled, so a title
-    # that holds a > is still one title.
+    # The path is split before its words in braces are filled, and only at
+    # " > ", as `Linter` tells a path from text: "A->B" is one title.
     def resolve_path(path : String) : Int64
       parent = nil.as(Int64?)
-      titles = path.split('>').map { |title| expand(title.strip) }
+      titles = path.split(" > ").map { |title| expand(title.strip) }
       titles.each do |title|
         match = @host.child(parent, title)
         raise PathMissing.new("there is no note #{titles.join(" > ")}") unless match
