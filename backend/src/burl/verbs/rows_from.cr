@@ -16,6 +16,49 @@ module Burl
       finding.index
     end
 
+    # The cells row `row` gives, each by its column's place in `table`: an
+    # object's by its columns' names, a list's from the left. Raises for a
+    # column the table lacks and for more cells than it has columns.
+    def self.row_cells(row : JSON::Any, table : BurlMd::Table, note : Note) : Hash(Int32, String)
+      if named = row.as_h?
+        return named.to_h { |name, cell| {column_index(table, name, note), cell.as_s? || ""} }
+      end
+      list = row.as_a? || raise Refused.new("the step was given something that is not a row")
+      if list.size > table.columns
+        has = table.columns == 1 ? "1 column" : "#{table.columns} columns"
+        raise Refused.new("this row has #{list.size} cells, and the table in #{note.title} has #{has}")
+      end
+      list.each_with_index.to_h { |cell, k| {k, cell.as_s? || ""} }
+    end
+
+    def self.column_index(table : BurlMd::Table, name : String, note : Note) : Int32
+      table.header.index { |column| same_name?(column, name) } ||
+        raise Refused.new("the table in #{note.title} has no column #{name}; its columns are #{table.header.join(", ")}")
+    end
+
+    def self.same_name?(one : String, other : String) : Bool
+      one.compare(other, case_insensitive: true) == 0
+    end
+
+    # The day a run fills a Date column with: its own, whatever the clock
+    # says by now.
+    def self.run_day(args : Args) : String
+      args.raw["_run_today"]?.try(&.as_s?) || Time.local.to_s("%Y-%m-%d")
+    end
+
+    # The note a cell that is one link leads to, by its id.
+    LINK_ID = /\A\[\[.*::([0-9a-f]{32})\]\]\z/
+
+    # Whether a table's `cell` says `text`. A link is to the same note when
+    # its id is, whatever title either shows: a rename changes the title a
+    # link holds.
+    def self.cell_is?(cell : String, text : String) : Bool
+      given = text.strip
+      return true if cell == given || cell == BurlMd::TableSource.escape(given)
+      id = given[LINK_ID, 1]?
+      !id.nil? && cell[LINK_ID, 1]? == id
+    end
+
     # rows.add_row and rows.add_note: `Add a row to {n: note} from` a row or
     # a note, and the same to a named table (epic RECIPES 2, slice 2; SPEC 4,
     # *How a row meets a table*). A row whose cells have names goes in by
@@ -72,8 +115,8 @@ module Burl
         table = TableRows.table(lines, index) || raise NotThere.new("#{note.title} has no table")
         given = cells(notes, args, table, note)
         return Plan.new(note.id, "the table has this row") if table.rows.any? { |row| has?(row, given) }
-        day = args.raw["_run_today"]?.try(&.as_s?) || Time.local.to_s("%Y-%m-%d")
-        added = table.header.map_with_index { |name, k| given[k]? || (same?(name, "date") ? day : "") }
+        day = Verbs.run_day(args)
+        added = table.header.map_with_index { |name, k| given[k]? || (Verbs.same_name?(name, "date") ? day : "") }
         Plan.new(note.id, TableRows.add(lines, index, added).lines)
       rescue ex : BurlMd::Error
         raise Refused.new(ex.message || "the row could not be written")
@@ -83,18 +126,7 @@ module Burl
       private def cells(notes : Notes, args : Args, table : BurlMd::Table, note : Note) : Hash(Int32, String)
         return {0 => link(notes, args.note(notes, "x"))} if @from.note?
         row = args.raw["r"]? || raise Refused.new("Add a row takes its row from a recipe step")
-        if named = row.as_h?
-          return named.to_h do |name, cell|
-            at = table.header.index { |column| same?(column, name) } ||
-                 raise Refused.new("the table in #{note.title} has no column #{name}; its columns are #{table.header.join(", ")}")
-            {at, cell.as_s? || ""}
-          end
-        end
-        list = row.as_a? || raise Refused.new("Add a row was given something that is not a row")
-        if list.size > table.columns
-          raise Refused.new("this row has #{list.size} cells, and the table in #{note.title} has #{counted(table.columns)}")
-        end
-        list.each_with_index.to_h { |cell, k| {k, cell.as_s? || ""} }
+        Verbs.row_cells(row, table, note)
       end
 
       private def link(notes : Notes, id : Int64) : String
@@ -102,29 +134,8 @@ module Burl
         "[[#{note.title}::#{note.stable_id}]]"
       end
 
-      private def counted(columns : Int32) : String
-        columns == 1 ? "1 column" : "#{columns} columns"
-      end
-
       private def has?(row : BurlMd::Row, given : Hash(Int32, String)) : Bool
-        given.all? do |k, text|
-          cell = row.cell(k) || ""
-          cell == text.strip || cell == BurlMd::TableSource.escape(text.strip) || same_note?(cell, text)
-        end
-      end
-
-      # A link is to the same note when its id is, whatever title either
-      # shows: a rename changes the title a link holds.
-      private def same_note?(cell : String, text : String) : Bool
-        return false unless @from.note?
-        id = text[LINK_ID, 1]?
-        !id.nil? && cell[LINK_ID, 1]? == id
-      end
-
-      LINK_ID = /\A\[\[.*::([0-9a-f]{32})\]\]\z/
-
-      private def same?(one : String, other : String) : Bool
-        one.compare(other, case_insensitive: true) == 0
+        given.all? { |k, text| Verbs.cell_is?(row.cell(k) || "", text) }
       end
     end
   end

@@ -51,8 +51,12 @@ module BurlRecipe
     CLEAR_DUE      = -1015_i64
     CLEAR_PRIORITY = -1016_i64
 
-    SETS   = {SET_DUE, SET_PRIORITY, SET_STATUS}
-    CLEARS = {CLEAR_DUE, CLEAR_PRIORITY}
+    # The same of a column, on each row of a list.
+    SET_CELL   = -1022_i64
+    CLEAR_CELL = -1023_i64
+
+    SETS   = {SET_DUE, SET_PRIORITY, SET_STATUS, SET_CELL}
+    CLEARS = {CLEAR_DUE, CLEAR_PRIORITY, CLEAR_CELL}
 
     # `Delete` of each thing in a list, a verb for each kind.
     DELETES = {Kind::Tasks => -1017_i64, Kind::Headings => -1018_i64, Kind::Lines => -1019_i64,
@@ -340,6 +344,36 @@ module BurlRecipe
         Verb: Delete {t: no notes}
           Doc: Nothing is left.
           t: the notes to delete
+        TEXT
+      {SET_CELL, "Set", <<-TEXT},
+        Verb: Set {c: text} of {t: rows} to {v: text}
+          Doc: Writes the same text in one column of each row, in the table the rows are from.
+          c: the column, in quotes
+          t: the rows to change
+          v: the new text
+          Decompose t as row and others
+          Set c of row to v
+          Set c of others to v
+
+        Verb: Set {c: text} of {t: no rows} to {v: text}
+          Doc: Nothing is left.
+          c: the column, in quotes
+          t: the rows to change
+          v: the new text
+        TEXT
+      {CLEAR_CELL, "Clear", <<-TEXT},
+        Verb: Clear {c: text} of {t: rows}
+          Doc: Empties one column of each row, in the table the rows are from.
+          c: the column, in quotes
+          t: the rows to change
+          Decompose t as row and others
+          Clear c of row
+          Clear c of others
+
+        Verb: Clear {c: text} of {t: no rows}
+          Doc: Nothing is left.
+          c: the column, in quotes
+          t: the rows to change
         TEXT
     ]
 

@@ -55,6 +55,7 @@ module Burl
           end
         when "body"                          then "would rewrite the body of #{title} (#{recipe_line_delta(change)})"
         when "line"                          then "would rewrite line #{(change.line || 0) + 1} of #{title}: #{change.before} -> #{change.after}"
+        when "cell"                          then "would take #{change.before} out of #{title} (#{change.after})"
         when "created", "created attachment" then recipe_made_text(change, title)
         else                                      "would change #{change.field} of #{title}"
         end

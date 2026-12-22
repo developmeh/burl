@@ -688,9 +688,13 @@ module BurlRecipe
     private def arguments(step : Step) : JSON::Any?
       hash = {"_run_today" => JSON::Any.new(@today.to_s("%Y-%m-%d"))}
       step.slots.each do |slot, token|
-        # A set reaches a call as the caller holds it (`#frame_bindings`);
-        # no built-in takes one (RL8 unit 4b1).
-        next if slot.kind.set?
+        # A list reaches a call as the caller holds it (`#frame_bindings`).
+        # A built-in is given rows alone, all of them at once: `Replace
+        # rows` writes a table in one go (epic RECIPES 2).
+        if slot.kind.set?
+          hash[slot.name] = all_rows(slot, token) if slot.kind.rows? && step.signature.origin.built_in?
+          next
+        end
         if part = slot.part
           # A place goes as the one thing it finds, once for all its parts.
           hash[part.slot] = spot(step, part.slot).to_json_any unless hash.has_key?(part.slot)
@@ -702,10 +706,32 @@ module BurlRecipe
           # A fence goes twice: what is in it, and the fence whole. A name
           # with a dot is no slot's, so it can hide none.
           token.block.try { |under| hash["#{slot.name}.fence"] = JSON::Any.new(under.written) if under.fence }
+          read_from(slot, token).try do |note, line|
+            hash["#{slot.name}.note"] = JSON::Any.new(note)
+            hash["#{slot.name}.line"] = JSON::Any.new(line)
+          end
         end
       end
       check_attached!(step, hash)
       JSON::Any.new(hash)
+    end
+
+    # Every row of the list `token` gives, as a verb is given one. The rows
+    # typed under a step are filled once, where they are read (`#rows_of`).
+    private def all_rows(slot : Slot, token : Token) : JSON::Any
+      rows = token.kind.json? ? rows_of(token) : slot_value(slot, token).as?(Rows)
+      raise PathMissing.new("rows are needed here") unless rows
+      JSON::Any.new(rows.items.map(&.to_json_any))
+    end
+
+    # The note and the line the row a name holds was read from, for a step
+    # that writes to it. Nil for any other value, and for a row that was
+    # typed or declared.
+    private def read_from(slot : Slot, token : Token) : {Int64, String}?
+      return nil unless slot.kind.row? && bare?(token)
+      row = named(token.text).as?(Row) || return nil
+      note, line = row.note, row.id
+      note && line ? {note, line} : nil
     end
 
     # A step that names an attachment binding on a note it is not on fails

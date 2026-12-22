@@ -10,8 +10,8 @@ module Burl
       alias Line = {String?, String}
 
       # The note a step writes and the lines it would leave, or why it
-      # leaves the note as it is.
-      record Plan, note : Int64, lines : Array(Line) | String
+      # leaves the note as it is. `also` is what the preview says besides.
+      record Plan, note : Int64, lines : Array(Line) | String, also : Array(Change) = [] of Change
 
       # Plans the write and writes nothing. Raises `Refused`.
       abstract def plan(notes : Notes, args : Args) : Plan
@@ -46,7 +46,7 @@ module Burl
         lines = plan.lines
         note = notes.find(plan.note).not_nil!
         return Preview.new([] of Change, [] of String, ["#{note.title}: #{lines}"]) if lines.is_a?(String)
-        Preview.new([Change.new(plan.note, "body", note.body, Blocks.join(lines.map(&.[1])))], [] of String)
+        Preview.new([Change.new(plan.note, "body", note.body, Blocks.join(lines.map(&.[1])))] + plan.also, [] of String)
       end
 
       # Note `id`, when a step may write its body.

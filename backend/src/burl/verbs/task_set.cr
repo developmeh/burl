@@ -47,11 +47,13 @@ module Burl
         Status
       end
 
-      SET     = "task.set_"
-      CLEAR   = "task.clear_"
-      SHOWN   = {SET => "task.set_due", CLEAR => "task.clear_due"}
-      SUMMARY = {SET   => "Sets one field of a task: due, priority or status.",
-                 CLEAR => "Empties one field of a task: due or priority."}
+      SET   = "task.set_"
+      CLEAR = "task.clear_"
+      SHOWN = {SET => "task.set_due", CLEAR => "task.clear_due"}
+      # `Set` and `Clear` of a row's cell (`RowSet`) are in the same two rows.
+      CELLS   = {"table.set_cell" => SET, "table.clear_cell" => CLEAR}
+      SUMMARY = {SET   => "Sets one field of a task, due, priority or status, or one cell of a row, its column in quotes.",
+                 CLEAR => "Empties one field of a task, due or priority, or one cell of a row, its column in quotes."}
 
       VALUE = {Field::Due      => {Kind::Date, "The date, as {today} or 2026-12-31"},
                Field::Priority => {Kind::Text, "One letter, A to Z"},
@@ -65,7 +67,7 @@ module Burl
       # The start of the names of the steps one row of the step list stands
       # for, or nil for a verb that is none of these.
       def self.family(name : String) : String?
-        {SET, CLEAR}.find { |start| name.starts_with?(start) }
+        CELLS[name]? || {SET, CLEAR}.find { |start| name.starts_with?(start) }
       end
 
       getter verb_spec : Spec

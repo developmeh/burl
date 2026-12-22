@@ -51,8 +51,10 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
 | `Replace {p: text} with {t: text}`, where the first is a place in a note | Puts the text where a line, a heading with its section, a table or a code block is (see [Replace text](#replace-text)). | nothing |
 | `Replace text of {n: note} with {t: text}`, or of a place in a note | Keeps the note, heading or code block, and puts the text in place of what is in it. | nothing |
+| `Replace rows of table named {tb: text} in {n: note} with {t: rows}` | Puts these rows in the table in place of the ones it has (see [Replace a table's rows](#replace-a-tables-rows)). | nothing |
 | `Set due of {t: task} to {v: date}`, `Set priority of {t: task} to {v: text}` or `Set status of {t: task} to {v: text}` | Sets one field of a task, or of each task of a list (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | nothing |
 | `Clear due of {t: task}` or `Clear priority of {t: task}` | Empties that field of a task, or of each task of a list. | nothing |
+| `Set {c: text} of {r: row} to {v: text}` and `Clear {c: text} of {r: row}`, for a row or a list of rows | Writes or empties one cell of the row, in the table it was read from: `Set "Status" of call to "done"`. | nothing |
 | `Delete {n: note}`, or a place in a note, or a list | Moves a note to Deleted, or takes a heading, table, code block, line or task out of its note (see [Delete things](#delete-things)). | nothing |
 | `Delete text of {n: note}`, or of a place in a note | Empties the note, heading, table or code block, and leaves it there. | nothing |
 
@@ -350,12 +352,10 @@ In a markdown note, burl puts a blank line around a block where it would otherwi
 
 `Add a row to` adds one row, and `Add rows to` adds one for each item of a list:
 
-```
-Recipe: Log the calls
-  Add table "Filed calls" to [[Calls log]] with columns "Task" and "Who" and "Date"
-  Declare "Call the bank" and "Ana" as call
-  Add a row to table named "Filed calls" in [[Calls log]] from call
-```
+    Recipe: Log the calls
+      Add table "Filed calls" to [[Calls log]] with columns "Task" and "Who" and "Date"
+      Declare "Call the bank" and "Ana" as call
+      Add a row to table named "Filed calls" in [[Calls log]] from call
 
 The values `Declare` makes have no names, so they fill the columns from the left. Here the last column is left over, and because it is named Date it gets the day the recipe runs. A row read from another table, with `Rows of` or `Find table named`, goes in by its columns' names, in any order. When the table has no column of that name, or has fewer columns than the row has values, the run stops at that step.
 
@@ -367,31 +367,41 @@ A row that is in the table already is skipped, so the recipe can run every day. 
 
 A recipe that runs every day can keep one part of a note up to date:
 
-````
-Recipe: Status of the plan
-  Tasks of [[Inbox]] with status "open" as open
-  Count open as n
-  Replace text of heading named "Status" in [[Plan]] with:
-    """
-    {n} tasks are open on {today}.
-    """
-````
+    Recipe: Status of the plan
+      Tasks of [[Inbox]] with status "open" as open
+      Count open as n
+      Replace text of heading named "Status" in [[Plan]] with:
+        """
+        {n} tasks are open on {today}.
+        """
 
 `Replace text of` keeps the heading and replaces everything under it, down to the next heading of its level or higher. For a table, use `Replace rows`. For a code block it keeps the fence and its language, for a note it keeps the title, and for a task it keeps the box, the priority and the dates.
 
-`Replace` without `text of` replaces the thing itself: `Replace line like "Status: *" in [[Plan]] with "Status: done"` puts one line where another was, and a heading goes with its whole section. The step stops when the place is not in the note, or is there twice. So a line that is replaced with text its own pattern does not fit is found once, and the next run stops.
+`Replace` without `text of` replaces the thing itself: `Replace line like "Status: *" in [[Plan]] with "Status: done"` puts one line where another was, and a heading goes with its whole section. The step stops when the place is not in the note, or is there twice. If the new text does not match `like "Status: *"`, the next run does not find the line, and stops.
 
 The text is a quote, a text block or a code fence, as in [Add text to a note](#add-text-to-a-note), and `with literal` keeps its braces. A line that reads the same before and after stays the same line, so links to it and remarks on it stay.
 
+## Replace a table's rows
+
+This recipe keeps a table of the open tasks:
+
+    Recipe: Open tasks
+      Rows of [[Inbox table]] as open
+      Replace rows of table named "Open" in [[Plan]] with open
+
+After it runs, the table holds those rows and no others, in the same order. The heading and the columns stay. A row that has not changed is not written.
+
+A column that your rows do not give stays yours. Say the table has a column Notes and the rows only have Task and Due. A new row whose first cell is `Call Ana` keeps what you wrote in Notes for `Call Ana`. When no new row starts with `Call Ana`, that row goes, with its note. **preview** lists each cell that goes this way.
+
+The step does not make the table: `Add table` does. It stops when a row has a column the table does not have. An empty list leaves the table with its columns and no rows.
+
 ## Delete things
 
-```
-Recipe: Clear out the plan
-  Find line like "Draft: *" in [[Plan]] as drafts
-  Delete drafts
-  Delete text of heading named "Log" in [[Plan]]
-  Delete [[Old plan]]
-```
+    Recipe: Clear out the plan
+      Find line like "Draft: *" in [[Plan]] as drafts
+      Delete drafts
+      Delete text of heading named "Log" in [[Plan]]
+      Delete [[Old plan]]
 
 The first `Delete` takes every line of the list away. A list can also hold tasks, headings, code blocks or notes, and burl deletes all of it or none of it. A heading goes with its section, down to the next heading of its level or higher, and a task goes with the lines indented under it.
 
@@ -476,6 +486,8 @@ This is for the lines you wrote yourself, in burl-ui on this computer. A line th
 
 A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run", and a line that links a recipe in Archive or Deleted gets one that says so.
 
+Hold the pointer on a line a scheduled run wrote and burl says who wrote it: `recipe` and the recipe's title. A run you start yourself writes in your name.
+
 ## Run recipes while burl is closed
 
 burl-ui runs a schedule only while it is open. To run a notebook's schedules while burl is closed, put the notebook on this computer's timer list. A timer then looks every five minutes and runs what is due, as burl-ui does, and only the recipes you have accepted on this computer. When you next open the notebook, the footer says what ran while burl was closed.
@@ -531,6 +543,7 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I move each task only once?
 - How do I set a due date, or tick a task, from a recipe?
 - How do I replace a section, or keep one up to date?
+- How do I keep a table up to date without losing my own column?
 - How do I delete lines, a section or a note from a recipe?
 - How do I make a verb go through a list one item at a time?
 - How do I move every file attached to a note?

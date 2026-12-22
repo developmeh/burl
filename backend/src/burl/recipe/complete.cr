@@ -65,7 +65,7 @@ module Burl
       # Every wording of Replace.
       REPLACE = Family.new(Verbs::TextReplace::FAMILY, Verbs::TextReplace::SHOWN)
 
-      # Set and Clear of a task's field, and burl's own of a list of tasks.
+      # Set and Clear of a task's field or a row's cell, and burl's own of a list.
       SET_LIST   = Family.new("set_list", "Set due")
       CLEAR_LIST = Family.new("clear_list", "Clear due")
 
@@ -77,9 +77,9 @@ module Burl
 
       # The family `sig` belongs to: the five `Make <format> note` built-ins,
       # named by their registry names; the wordings of `Add text` and of
-      # `Replace`; burl's own
-      # two `Move tasks from`, by their ids; Add a row and Add rows to a named
-      # table (RL9a); Set and Clear of a field; and Delete; nil for any other step.
+      # `Replace`; burl's own two `Move tasks from`, by their ids; Add a row
+      # and Add rows to a named table (RL9a); Set and Clear, of a task's field
+      # or a row's cell; and Delete; nil for any other step.
       def self.family(sig : BurlRecipe::Signature) : Family?
         return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)
         return MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
