@@ -131,6 +131,23 @@ describe "Delete" do
     end
   end
 
+  # Predicted: as `Delete line like ...` in it is stopped, so is a list.
+  it "deletes no list from a recipe or a rich text note" do
+    {"recipe", "richtext"}.each do |format|
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        id = notes.create(nil, "Plan", format: format, body: "Draft one\nkeep").id
+        body = notes.find(id).not_nil!.body
+        {"  Find line like \"Draft*\" in [[Plan]] as old\n  Delete old", "  Delete line like \"Draft*\" in [[Plan]]"}.each do |steps|
+          run = de_run(notes, steps)
+          run.run!
+          run.records.compact_map(&.reason).map(&.ends_with?("text is deleted from a markdown, todo.txt, plain or code note")).should eq [true]
+          notes.find(id).not_nil!.body.should eq body
+        end
+      end
+    end
+  end
+
   it "deletes the code blocks of a list" do
     de_plan("  Find code in [[Plan]] as blocks\n  Delete blocks", "a\n```sh\nls\n```\nb\n```\nx\n```\nc").should eq "a\nb\nc"
   end
