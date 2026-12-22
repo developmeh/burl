@@ -432,12 +432,18 @@ module BurlRecipe
     # Each built-in step under `node` that would write, with its changes,
     # in run order.
     private def said(node : Plan::Node) : Array(Said)
-      case node
-      in Plan::Write                               then node.changes.empty? ? [] of Said : [Said.new(node.step.signature.name, node.changes)]
-      in Plan::Call                                then node.plan.flat_map { |inner| said(inner) }
-      in Plan::Unrolled                            then said(node.call)
-      in Plan::Read, Plan::Deferred, Plan::Refused then [] of Said
+      found = [] of Said
+      waiting = [node] of Plan::Node
+      while at = waiting.pop?
+        case at
+        in Plan::Write
+          found << Said.new(at.step.signature.name, at.changes) unless at.changes.empty?
+        in Plan::Call                                then at.plan.reverse_each { |inner| waiting << inner }
+        in Plan::Unrolled                            then waiting << at.call
+        in Plan::Read, Plan::Deferred, Plan::Refused then nil
+        end
       end
+      found
     end
   end
 end
