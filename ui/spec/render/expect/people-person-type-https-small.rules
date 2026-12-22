@@ -10,3 +10,10 @@ region_within panel.identity.pair_code_field panel.identity
 region_within panel.identity.pair_addr_field panel.identity
 region_within panel.identity.pair_web_server panel.identity
 region_within panel.identity.pair_go panel.identity
+
+# The box stands over the Identity panel, a modal drawn over the panes.
+covered_by_design tree.guidance_mark panel.identity 2
+covered_by_design body.path panel.identity 1
+covered_by_design context.rule panel.identity 1
+covered_by_design context.switch panel.identity 1
+covered_by_design context.header_rule panel.identity 1

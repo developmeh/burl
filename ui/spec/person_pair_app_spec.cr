@@ -363,6 +363,14 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
 end
 
 class Burl::UI::App
+  def ppapp_address!(typed : String) : Nil
+    @person_addr_field.set(typed)
+  end
+
+  def ppapp_address : String
+    @person_addr_field.text
+  end
+
   # P3 open on a list of exactly `rows`.
   def ppapp_listed!(rows : Array(Burl::Discovery::Listing::Row)) : Nil
     use_discovery_source!(Burl::Discovery::FakeListing.new(Burl::Discovery::Listing::Snapshot.new(
@@ -423,6 +431,30 @@ describe "the person picker and the row that was picked" do
       app.person_pick_row!(0)
       app.person_target.should eq({"http://192.168.1.40:7373", "lenovo"})
       app.person_pick_index.should eq(0)
+    end
+  end
+
+  # The code goes to what the box shows: the typed address with no row lit,
+  # or the lit row with no address typed.
+  it "lights no row while an address is typed, and a click on a row empties the address" do
+    with_ppapp do |app, _agent, _store, _db|
+      lenovo, nixos = ppapp_row("lenovo", "192.168.1.40", "len"), ppapp_row("nixos", "192.168.1.57", "nix")
+      app.trust_pair_type!
+      app.ppapp_listed!([lenovo, nixos])
+      app.person_pick_row!(0)
+      app.ppapp_address!("https://burl.example.com")
+      app.person_pick_index.should be_nil
+      app.person_target.should eq({"https://burl.example.com", "burl.example.com"})
+      app.person_pick_row!(1)
+      app.ppapp_address.should eq("")
+      app.person_pick_index.should eq(1)
+      app.person_target.should eq({"http://192.168.1.57:7373", "nixos"})
+      app.person_server_warning.should be_nil
+      # The pick is still there when a typed address is taken out again.
+      app.ppapp_address!("192.168.1.99")
+      app.person_pick_index.should be_nil
+      app.ppapp_address!("")
+      app.person_pick_index.should eq(1)
     end
   end
 
