@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "./support/app_helpers"
 require "../src/burl_ui/*"
+require "./support/unnamed_callers"
 
 # Plan 2622, CH7 and CH8: what the Serve panel says at an `https://` address
 # as soon as it is typed, and what an import link leaves on the screen.
@@ -83,6 +84,13 @@ describe "the Serve panel at an https address (plan 2622, CH8)" do
       app.web_server_warning.should eq(SWC_KEPT)
       app.pair_signs_at?("https://burl.example.com").should be_false
     end
+  end
+end
+
+# Every other request says which computer was identified before it.
+describe "a code sent to a computer that was not identified (plan 2622, CH7)" do
+  it "is the first question of adding a person, and nothing else in the window" do
+    unnamed_callers(File.join(__DIR__, "..", "src")).should eq(["burl_ui/app_person_pair.cr: person_home"])
   end
 end
 

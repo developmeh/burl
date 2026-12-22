@@ -138,7 +138,9 @@ module Burl
       # met again as at first (Paul, question 5): its new key replaces the
       # pin and the answer is `Matched`, so what a person reads is
       # `.new_key_line`. A host that sends an old key is compared by it, and
-      # stops when it differs. Behind a web server nothing is pinned, and a
+      # stops when it differs. The old pin is removed first, so if the new
+      # one cannot be written the next meeting is a first one. Behind a web
+      # server nothing is pinned, and a
       # host with only an old key pinned goes on.
       def self.pin_met!(base_url : String, fingerprint : String, *, pin : Bool = true, known : String = KnownHosts.path,
                         keys : String = KnownHostKeys.path, shown : {String, String}? = nil) : KnownHosts::Verdict

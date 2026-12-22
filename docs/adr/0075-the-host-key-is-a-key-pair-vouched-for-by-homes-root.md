@@ -79,14 +79,14 @@ Section 7 is that release. Where an asker keeps only a computer's old key, it ca
 
 The options above set encryption aside because it "does not by itself say which computer a person paired with". The key pair of section 1 now does that for a computer already met, so the two are used together (Paul, plan 2622, 2026-12-22).
 
-- An updated burl encrypts everything it sends to another burl: a pull, a send, a sync, a pairing and a typed code. The one exception is a web server, below.
+- An updated burl encrypts everything it sends to another burl: a pull, a send, a sync, a pairing and a typed code. There are two exceptions. A web server is one, below. The other is a question that carries nothing: when no encrypted connection comes about, burl asks unencrypted whether an older burl answers there, only to choose between "update burl" and "no answer".
 - The computer that serves proves, in the handshake, that it holds the key pair of section 1. The asker takes the key from there, never from a header or a body, and compares it with the one it kept before it sends anything. With a code or an import link it stops when they differ, and has sent nothing.
 - A paired asker sends no code. When the key differs from the one it kept, it asks one signed question to learn whether home's root signed the new key. That question carries its root's fingerprint and a signature that is good only at the key that answered, and no notebook text, name or code. It goes on when the root signed the new key later than the one kept, and stops otherwise.
 - An asker that has not updated is told to update: "Your burl is too old for <home>. Update it, then try again." A code or link that came unencrypted is used up.
 - When a person types a code for a computer they never met, there is no kept key to compare. The connection is encrypted, and the code does not prove which computer answered.
 - An import link names the key of the computer that made it, and the pull stops when another answers. The link does not say who made it.
 - A browser cannot check burl's key, so the page it opens stays unencrypted. Its sign-in works only from the address it was made at, and a code typed there works once.
-- At an `https://` address a web server ends the connection. burl says so before anything is sent: "The web server at <address> can read and change what passes, the code included." It keeps no key from there, and stops when a key it already keeps differs. The computer that serves takes such a request unencrypted only from its own loopback address, decided by the connection's address and never by a header (Paul, REVIEW 2916: "One on the same computer that serves"). A signature made for one road is not good on the other.
+- At an `https://` address a web server ends the connection. burl says so before anything is sent, for example: "The web server at <address> can read and change what passes, the code included." With no key kept it adds that burl cannot check the computer behind it, and with a pairing it leaves out the code. It keeps no key from there, and stops when a key it already keeps differs. The computer that serves takes such a request unencrypted only from its own loopback address, decided by the connection's address and never by a header (Paul, REVIEW 2916: "One on the same computer that serves"). A signature made for one road is not good on the other.
 - A computer whose key is not signed says so: "This computer's key is not signed yet. Phones and computers cannot pair, and paired ones cannot sync, until it is." It is signed in one of the places of section 3.
 
 ### Consequences
@@ -94,10 +94,12 @@ The options above set encryption aside because it "does not by itself say which 
 - Good: a machine that once pulled from a computer can no longer answer as it to a phone or desk that paired with that computer and has met its key pair.
 - Good: no notebook format step, and nothing in a `.burl` changes.
 - Bad: the update order matters. A computer that serves must be updated before its phones and desks, or they stop until it is; the release notes say so first.
-- Bad: until the old key ends, an asker that has not updated is as exposed as before.
+- Bad: until the old key ends, an asker that has not updated is as exposed as before. Amended 2026-12-22: with section 7 that time is over at a computer that has updated, which gives such an asker nothing.
 - Bad: one person's key on two computers trusts both. A key pair taken with a stolen config folder stays trusted until that person's key is ended, which ends it on every computer that uses it (Paul, question 6).
 - Good: a sync, a pairing and a typed code between two updated burls are encrypted (section 7).
 - Bad: a web server on another computer in front of burl no longer serves other burls, and an updated burl exchanges nothing with one that has not updated.
+- Bad: a port forwarder or a container on the computer that serves can make other computers' requests arrive from its loopback address. One that says it was asked at an `https://` address is then taken unencrypted. It still needs a code or a paired device's signature, as every request did in 1.84.
+- Bad: behind a web server every browser has the same address, so there a sign-in is not tied to the browser's own.
 - Neutral: the page a browser opens is not encrypted.
 
 ## References

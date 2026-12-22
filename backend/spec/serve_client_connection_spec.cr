@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl/serve"
 require "../src/burl/phone_engine"
+require "./support/unnamed_callers"
 
 # Plan 2622, CH2: every connection burl makes to a host is opened in
 # `serve/client_connection.cr`. Helpers are prefixed `scc_`.
@@ -48,6 +49,13 @@ describe "the connections burl makes to a host" do
     burl = File.expand_path("../src/burl", __DIR__)
     openers = scc_openers(burl).select { |path| path.starts_with?("serve/") || path.starts_with?("phone_") || path.starts_with?("discovery/") }
     openers.should eq(["discovery/lister.cr", "serve/client_connection.cr"])
+  end
+
+  # A code may go to a computer that was never identified, because a person
+  # typed it for a first meeting. Adding a person is one, by `GET /pair`.
+  # `.identify` is the other, and says so in its own body.
+  it "name the computer that was identified, except where a code meets one for the first time" do
+    unnamed_callers(File.join(__DIR__, "..", "src", "burl")).should eq(["serve/client_person_pair.cr: pair_home"])
   end
 
   it "name the host and port in the request, as an address with brackets does" do
