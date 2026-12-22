@@ -322,7 +322,9 @@ module Burl
           return {Footer.exporting(name, @export_queue.size, @export_failed), !@export_failed.nil?}
         end
         note = @export_note || return nil
-        if @body_autosaver.dirty? || @tail_autosaver.dirty? ||
+        # What the queue just landed is no new change (`#drain_queue!`): an
+        # export that waited behind it still says how it ended (frame q2-4).
+        if @body_autosaver.dirty? || (@tail_autosaver.dirty? && !@queue_armed_tail) ||
            @tail_autosaver.last_saved_at != @export_note_after
           @export_note = nil
           return nil
