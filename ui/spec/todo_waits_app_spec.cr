@@ -354,4 +354,30 @@ describe "a due todo.txt line in the window" do
       end
     end
   end
+
+  # Predicted: the same when an action clicked after it waits behind it. The
+  # landing that adds the text then stops before the action, and none that
+  # empties the queue follows. (Plan 2623 slice 5b: a run or an import waits
+  # so, and an export did before.)
+  it "is the person's when an action waited behind its save" do
+    twa_window("Walk") do |w|
+      DB.open("sqlite3://#{URI.encode_path(w.db.path)}") do |holder|
+        holder.using_connection do |conn|
+          conn.exec "BEGIN IMMEDIATE"
+          w.app.twa_edit!(0, TWA_LINE)
+          Burl::WriteTransaction.with_busy_timeout(0) { w.app.twa_save! }
+          # A run of a recipe that is gone by its turn: it does nothing.
+          run = {action: "recipe-run", note: "gone", title: "Gone", verb: "recipe-run", planned: "", fresh: true}
+          Burl::WriteQueue.for(w.db.db).not_nil!.append!("action", "", nil, run.to_json)
+          conn.exec "ROLLBACK"
+        end
+      end
+      20.times { w.app.twa_probe! if w.app.queue_waiting? }
+      w.app.queue_waiting?.should be_false
+      w.app.spec_detect_external_change!
+      w.app.twa_waiting.should be_empty
+      w.app.twa_due_check!
+      w.inbox_archived?.should be_true
+    end
+  end
 end
