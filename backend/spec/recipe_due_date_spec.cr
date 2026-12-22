@@ -7,12 +7,21 @@ require "../src/burl/cli"
 
 private DD_NOW = Time.utc(2099, 1, 5, 9, 0)
 
-# A run log that raises once, where `recipe`'s row is written as `outcome`.
+# A run log that raises once: where `at`'s recipe has its row written as the
+# outcome named, or, for "claimed", where the recipe is claimed.
 private class RaisingLog < Burl::Recipe::Schedule::TableRunLog
   property at : {String, String}? = nil
   property error : Exception = Exception.new("a fault in the example")
 
-  def record!(record : Burl::Recipe::Schedule::RunRecord, recipe_hash : String) : Bool
+  def claim!(recipe_stable_id : String, scheduled_for : String, device : String, ran_at : String, recipe_hash : String) : Bool
+    if @at == {recipe_stable_id, "claimed"}
+      @at = nil
+      raise error
+    end
+    super
+  end
+
+  def record!(record : Burl::Recipe::Schedule::RunRecord, recipe_hash : String, finish : Bool = true) : Bool
     if @at == {record.recipe_stable_id, record.outcome}
       @at = nil
       raise error
@@ -56,8 +65,10 @@ private class DueDates
     @notes.find(id).not_nil!.body.split('\n')
   end
 
-  def check : Array({String, String, String?})
-    Burl::Recipe::TodoSchedule.run_all!(@notes, @acceptance, @log, DD_NOW, "device-a")
+  # Given a `pass`, as the window gives one, a refusal by the lock is raised
+  # at once and the run is kept there.
+  def check(pass : Burl::Recipe::Schedule::Pass? = nil) : Array({String, String, String?})
+    Burl::Recipe::TodoSchedule.run_all!(@notes, @acceptance, @log, DD_NOW, "device-a", pass)
       .map { |done| {done.title, done.outcome, done.reason} }
   end
 
@@ -159,6 +170,30 @@ describe "a scheduled run that raises" do
     end
   end
 
+  # Predicted: the same for one that raises before its first step, with
+  # nothing written.
+  it "is recorded as failed when it raises before it starts" do
+    with_test_db do |db|
+      dates = DueDates.new(db, "\n  Schedule: every day at 07:00")
+      dates.log.at = {dates.first.stable_id, "claimed"}
+      dates.check.should eq [{"First", "failed", "stopped by an error: a fault in the example"}, {"Second", "ran", nil}]
+      JSON.parse(dates.log.list(dates.first.stable_id)[0].detail)["written"].should eq 0
+      dates.archived?("One").should be_false
+      dates.check.should be_empty
+    end
+  end
+
+  # Predicted: a note that may not be written is that run's own, not the
+  # notebook's: recorded, and the rest run.
+  it "is recorded as failed for a read-only note" do
+    with_test_db do |db|
+      dates = DueDates.new(db, "\n  Schedule: every day at 07:00")
+      dates.log.at = {dates.first.stable_id, "ran"}
+      error = dates.log.error = Burl::ReadOnly::Refused.new(1_i64, "One", Burl::ReadOnly::Write::Body)
+      dates.check.should eq [{"First", "failed", "stopped by an error: #{error.message}"}, {"Second", "ran", nil}]
+    end
+  end
+
   # Predicted: a line that cannot be ticked is told once, in the check that
   # ran its recipe. Later checks try the tick again and say nothing, and the
   # recipe does not run again.
@@ -177,13 +212,16 @@ describe "a scheduled run that raises" do
   end
 
   # Predicted: a refusal about the notebook is not one run's: it reaches
-  # the caller, which answers it.
+  # the caller, which answers it. The window's next check records the run,
+  # whose steps are not run again.
   it "passes a refused write on to the caller" do
     with_test_db do |db|
       dates = DueDates.new(db, "\n  Schedule: every day at 07:00")
       dates.log.at = {dates.first.stable_id, "ran"}
       dates.log.error = Burl::HeldElsewhereRefused.new
-      expect_raises(Burl::HeldElsewhereRefused) { dates.check }
+      pass = Burl::Recipe::Schedule::Pass.new
+      expect_raises(Burl::HeldElsewhereRefused) { dates.check(pass) }
+      dates.check(pass).should eq [{"First", "ran", nil}, {"Second", "ran", nil}]
     end
   end
 end

@@ -325,6 +325,25 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
     end
   end
 
+  # Predicted: a line that cannot be updated is told in place of its run
+  # that waited, and once.
+  it "is told once when its run waited and its line could not be updated" do
+    with_due(head: "") do |due|
+      todo = due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05", format: "todotxt")
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
+      expect_raises(Burl::WriteRefused) { due.run(pass) }
+      due.free
+      due.notes.before_step = -> { raise "a fault in the example" if due.made.size == 2 }
+      due.run(pass).map { |d| {d.outcome, d.reason} }.should eq([{"failed", "the line could not be updated: a fault in the example"}])
+      due.run(pass).should be_empty
+      due.notes.before_step = nil
+      due.run(pass).should be_empty
+      due.notes.find(todo.id).not_nil!.body.should start_with("x ")
+      due.records.should eq([{"ran", 2, nil}])
+    end
+  end
+
   # Predicted: the tick and the next line are one write, so no lock can
   # come between them. With the run already recorded, a call begins one.
   it "ticks its line and writes the next in one write" do
@@ -354,12 +373,46 @@ describe "the record of a scheduled run that never finishes (plan 2623, 5b R7)" 
     end
   end
 
-  # Predicted: an error that is not the lock leaves with the count kept.
+  # Predicted: an error that is this run's own ends it, recorded with what
+  # it met and the count kept, and nothing is left to finish.
   it "counts it when another error ends the run" do
     with_due do |due|
+      pass = Burl::Recipe::Schedule::Pass.new
       due.notes.after_step = -> { raise "after the first step" }
-      expect_raises(Exception, "after the first step") { due.run(Burl::Recipe::Schedule::Pass.new) }
+      due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"failed", 1, "stopped by an error: after the first step"}])
+      pass.started.should be_nil
       due.made.should eq(["First"])
+      due.records.should eq([{"failed", 1, "stopped by an error: after the first step"}])
+    end
+  end
+
+  # Predicted: the lock then refuses that record too. The run goes on to
+  # no step, the recipe changed meanwhile or not, and once the lock frees
+  # the record says what the step met.
+  it "runs no step again when the lock refuses the record of an error" do
+    {false, true}.each do |edited|
+      with_due do |due|
+        pass = Burl::Recipe::Schedule::Pass.new
+        due.notes.after_step = -> { due.notes.after_step = nil; due.hold; raise "after the first step" }
+        2.times { expect_raises(Burl::WriteRefused) { due.run(pass) } }
+        due.free
+        due.notes.set_body(due.recipe.id, "Recipe: Weekly\n  Archive [[Lists]]") if edited
+        due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"failed", 1, "stopped by an error: after the first step"}])
+        due.made.should eq(["First"])
+        due.records.should eq([{"failed", 1, "stopped by an error: after the first step"}])
+        due.run(pass).should be_empty
+      end
+    end
+  end
+
+  # Predicted: an error of the notebook's own is raised, with the count
+  # kept in the claim, and nothing is left to finish.
+  it "counts it when an error of the notebook's ends the run" do
+    with_due do |due|
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.notes.after_step = -> { raise DB::Error.new("the notebook's") }
+      expect_raises(DB::Error, "the notebook's") { due.run(pass) }
+      pass.started.should be_nil
       due.records.should eq([{"failed", 1, "stopped part way"}])
     end
   end
