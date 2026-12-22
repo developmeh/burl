@@ -330,3 +330,23 @@ item = "fixed"
   item = ENV["NOTES_ITEM"]
 end
 system("echo #{item}")
+
+# A method that gives back only fixed text, whatever it is given: no row.
+# One of the same class that may give back what it was given: a row.
+class Listing
+  def passed_over_fixed_flag
+    system("ls #{flag_named(ARGV[0])}")
+  end
+
+  def found_in_own_flag
+    system("ls #{flag_or_own(ARGV[1])}")
+  end
+
+  private def flag_named(name : String) : String
+    name == "long" ? "-l" : "-1"
+  end
+
+  private def flag_or_own(name : String) : String
+    name == "long" ? "-l" : name
+  end
+end

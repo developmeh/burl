@@ -27,3 +27,4 @@
 | test.cr | 307 | (no def) | shell | system command, shell | ENV | 305 | 1 | kept |
 | test.cr | 313 | (no def) | shell | system command, shell | ENV | 311 | 1 | outer |
 | test.cr | 324 | (no def) | shell | system command, shell | ENV | 319 | 1 | again |
+| test.cr | 342 | found_in_own_flag | shell | system command, shell | ARGV | 342 | 0 | (no local) |
