@@ -7,6 +7,14 @@ require "./spec_helper"
 # from the registry: one added later is run here without being named, and
 # one these values cannot make write fails its by-hand half, which says
 # to give it a value below.
+#
+# A scheduled half that ends in `WriteRefused` after about a minute is not
+# the lock: the verb opened its own write inside the counting one, and has
+# to say so (`VerbForward#own_window?`).
+#
+# Not compared: a note's history rows, and which notes read as new (only
+# how many). A list verb a recipe reaches through burl's own verb text is
+# run by that text, not by its own `run`.
 
 private RSV_NOW = Time.utc(2099, 1, 5, 7, 1)
 private RSV_DAY = Time.utc(2099, 1, 5)
