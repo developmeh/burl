@@ -263,9 +263,8 @@ check "6 and the LAN half says Filtered above it" grep -q 'state=Filtered rows=1
 iptables -A INPUT -p udp --dport 5353 -j ACCEPT
 watch_a 4 --recent-file="$OUT/a/config/burl/recent_hosts" \
   --known-hosts="$OUT/a/config/burl/known_hosts" >"$OUT/6b-a.txt"
-# The pin is B's old key; the key B printed is kept beside it.
-check "6b setup: the fetch pinned B in A's known_hosts, and kept the key B printed" bash -c \
-  "grep -q '^10.97.0.2 SHA256:' '$OUT/a/config/burl/known_hosts' && grep -q '^10.97.0.2 SHA256:[^ ]* $(fp_of "$OUT/6-b-serve.log") ' '$OUT/a/config/burl/known_host_keys'"
+check "6b setup: the fetch pinned B in A's known_hosts, by the key B printed" \
+  grep -qxF "10.97.0.2 $(fp_of "$OUT/6-b-serve.log")" "$OUT/a/config/burl/known_hosts"
 check "6b B is one row, found both ways" grep -q 'http://10.97.0.2:7374 sources=Lan|Recent ' "$OUT/6b-a.txt"
 check "6b and never two rows" bash -c "! grep -q 'rows=[2-9]' '$OUT/6b-a.txt'"
 stop "$b_pid"
