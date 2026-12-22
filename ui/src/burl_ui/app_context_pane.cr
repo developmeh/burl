@@ -621,15 +621,9 @@ module Burl
       end
 
       # Is this point on one of the section's rows, and which?
+      # Only the rows drawn: a folded section has none (BUG FOLDEDROWS).
       def guidance_context_row_at(px : Int32, py : Int32) : Int32?
-        return nil unless px >= @context_pane_x
-        top = context_guidance_top + ROW_HEIGHT
-        titles = guidance_context_titles
-        titles.size.times do |i|
-          y = top + i * ROW_HEIGHT - context_scroll_offset
-          return i if py >= y && py < y + ROW_HEIGHT
-        end
-        nil
+        context_list_row_at(context_guidance_top, guidance_context_section.shown_rows, px, py)
       end
 
       # A press: the button toggles, a link jumps.
@@ -2541,25 +2535,29 @@ module Burl
         titles = guidance_context_titles.map_with_index { |title, i| i < button ? title : "->#{title}" }
         draw_context_section(x, top, guidance_context_section, titles, "",
           record: @drawn_guidance_rows)
-        # The two shapes from the tree gutter, per ancestor row.
-        #
-        # **The same two shapes, drawn by the same helper**, because a
-        # person should learn one vocabulary: a small filled square is
-        # accepted, a tall thin bar is not. They differ by shape and
-        # size rather than by colour, which is #522's rule, and neither
-        # is dimmed -- unaccepted guidance is entirely real.
-        ancestors = guidance_ancestors
-        return if ancestors.empty?
+        guidance_context_marks.each do |(y, accepted)|
+          next unless context_band_visible?(y, ROW_HEIGHT)
+          draw_guidance_state_mark(x + CONTEXT_PAD, y, accepted)
+        end
+      end
+
+      # The two shapes from the tree gutter, per ancestor row: where each
+      # goes and whether it is the accepted one. None in a folded section,
+      # which draws no row to put them on (BUG FOLDEDROWS).
+      #
+      # **The same two shapes, drawn by the same helper**, because a
+      # person should learn one vocabulary: a small filled square is
+      # accepted, a tall thin bar is not. They differ by shape and
+      # size rather than by colour, which is #522's rule, and neither
+      # is dimmed -- unaccepted guidance is entirely real.
+      def guidance_context_marks : Array({Int32, Bool})
+        return [] of {Int32, Bool} if guidance_context_section.collapsed?
         # The button, then `from above:`, so the first ancestor is two
         # rows under the button and the header is one row above the
         # section's first row. Built from the same list the titles are,
         # so a row added to one cannot fall out of step with the other.
-        first = top + ROW_HEIGHT * (3 + button)
-        ancestors.each_with_index do |(_, _, accepted), i|
-          y = first + i * ROW_HEIGHT - context_scroll_offset
-          next unless context_band_visible?(y, ROW_HEIGHT)
-          draw_guidance_state_mark(x + CONTEXT_PAD, y, accepted)
-        end
+        first = context_guidance_top + ROW_HEIGHT * (3 + guidance_button_row)
+        guidance_ancestors.map_with_index { |(_, _, accepted), i| {first + i * ROW_HEIGHT, accepted} }
       end
 
       private def draw_context_section(x : Int32, y : Int32,
@@ -2672,14 +2670,14 @@ module Burl
 
       # Which BACKLINKS row is under the pointer, or nil.
       def backlink_row_at(px : Int32, py : Int32) : Int32?
-        context_list_row_at(context_backlinks_top, @backlinks.size, px, py)
+        context_list_row_at(context_backlinks_top, backlinks_section.shown_rows, px, py)
       end
 
       # Which LINKS OUT row is under the pointer, or nil. Indexes
       # `#links_out_rows`, so an index at or past `@links_out.size` is a
       # dangling link.
       def links_out_row_at(px : Int32, py : Int32) : Int32?
-        context_list_row_at(context_links_out_top, links_out_rows.size, px, py)
+        context_list_row_at(context_links_out_top, links_out_section.shown_rows, px, py)
       end
 
       private def context_list_row_at(top : Int32, count : Int32,
