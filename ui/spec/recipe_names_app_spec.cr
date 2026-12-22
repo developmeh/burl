@@ -51,10 +51,21 @@ class Burl::UI::App
   # The words of row `row` in the name ink, as the draw loop cuts them: in
   # the line as it is shown, without its hidden ids.
   def rn_inked(row : Int32) : Array({String, Symbol})
+    read_name_frame!
+    rn_row(row)
+  end
+
+  # Row `row`'s, from the names the frame read before its rows.
+  def rn_row(row : Int32) : Array({String, Symbol})
     line = Burl::UI::BodyDisplay.visible(rn_line(row), Burl::UI::BodyDisplay.runs(rn_line(row)))
     wl = RaylibWidgets::TextEditor::WrappedLine.new(row, 0, line)
     overlay_name_runs([{0, line.size, :plain}], wl)
       .select { |(_, _, kind)| kind != :plain }.map { |(from, to, kind)| {line[from...to], kind} }
+  end
+
+  # The text the kept names were read from.
+  def rn_read_from : UInt64?
+    @name_places_key.try(&.[1])
   end
 
   def rn_card(row : Int32, col : Int32) : Array(String)?
@@ -123,6 +134,23 @@ describe "names in a recipe's text" do
     with_test_db do |db|
       app, _, _ = rn_app(db, "````\n#{RN_FENCE}\n````", "markdown")
       app.rn_reading("Tasks of").map(&.[1]).should contain Burl::UI::Palette.code
+    end
+  end
+
+  # Reading the names joins and hashes the whole note, so a frame does it
+  # once and not for every row.
+  it "reads them once for a frame, and no row reads the note again" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db, "#{RN_FENCE}\nProse.", "markdown")
+      app.run_script("edit-body")
+      app.rn_inked(1).should eq [{"late", :name}]
+      read = app.rn_read_from
+      read.should_not be_nil
+      app.rn_type!("#{app.rn_line(0)}\n#{app.rn_line(1)}\n```\nOther prose.")
+      app.rn_row(1).should eq [{"late", :name}]
+      app.rn_read_from.should eq read
+      app.rn_inked(1).should eq [{"late", :name}]
+      app.rn_read_from.should_not eq read
     end
   end
 
