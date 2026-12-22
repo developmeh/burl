@@ -500,4 +500,26 @@ describe Burl::Attribution do
       Burl::DeviceId.shaped?("").should be_false
     end
   end
+
+  # Epic RECIPES 2. Predicted: a scheduled run's line, and the todo.txt line
+  # it ticks and the next one, are the recipe's, unsigned; what the person
+  # writes after it is theirs again. A run by hand is theirs too.
+  it "records a scheduled recipe's writes as the recipe's" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db, writer: HUMAN)
+      seed = Burl::Notes.new(db.db, writer: nil)
+      seed.create(nil, "Chores", format: "todotxt", body: "[[Tidy]] due:2099-01-05 rec:1d")
+      inbox = seed.create(nil, "Inbox", format: "todotxt", body: "").id
+      recipe = seed.create(nil, "Tidy", body: "Recipe: r\n  Schedule: every day at 07:00\n  Add text \"swept\" to [[Inbox]]", format: "recipe")
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
+      acceptance.accept!(recipe.id)
+      log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
+      before = at_lines(db)
+      Burl::Recipe::TodoSchedule.run_all!(notes, acceptance, log, Time.utc(2099, 1, 5, 7, 0), "device-a").map(&.outcome).should eq ["ran"]
+      notes.find(inbox).not_nil!.body.should contain "swept"
+      expect_recorded(db, before, Burl::Attribution.recipe("Tidy"))
+      db.db.query_one("SELECT count(*) FROM attribution_writes WHERE author = 'recipe Tidy' AND signature IS NOT NULL", as: Int64).should eq 0
+      notes.writer.should eq HUMAN
+    end
+  end
 end
