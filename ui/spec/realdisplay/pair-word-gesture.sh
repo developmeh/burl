@@ -27,7 +27,8 @@
 # ## What is real input, and what is scripted
 #
 # A `BURL_UI_SCRIPT` opens Serve on both sides, and on A turns the network
-# on, starts Serve and copies the code (only a step can read it). After
+# on, starts Serve, signs A's key (no computer pairs with one that is not
+# signed) and copies the code (only a step can read it). After
 # that everything is real input on B: the address and the code typed, Pair
 # clicked, the word typed with real keys and Continue clicked.
 #
@@ -188,7 +189,7 @@ word_of() { # fingerprint position
 }
 
 OPEN_B="file-menu,serve"
-OPEN_A="file-menu,serve,serve-lan-toggle,serve-start,frame:8,serve-copy-code"
+OPEN_A="file-menu,serve,serve-lan-toggle,serve-start,serve-sign-key,frame:8,serve-copy-code"
 
 # ---------------------------------------------------------------------
 # 0. Where things are on B, read off one manifest.

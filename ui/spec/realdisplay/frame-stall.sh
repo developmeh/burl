@@ -313,9 +313,11 @@ elif [ "$control" = fork ]; then
   sleep 4
   code="$(DISPLAY="$disp" xclip -o -selection clipboard 2>/dev/null)"
   case "$code" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) die "no six-digit code on the clipboard ('$code') -- the panel did not serve; refusing a verdict" ;; esac
+  # curl does not speak burl's encrypted connection. From this computer, with this header, it is let in as a web server
+  # in front of burl is, and the fork is built the same way.
   fork_start="$(date +%s%3N)"
   http="$(curl -s -m 300 -X POST -o "$work/fork.burl" -w '%{http_code}' \
-    -H "X-Burl-Code: $code" "http://127.0.0.1:7373/fork?note=$fork_note")"
+    -H "X-Burl-Code: $code" -H "X-Burl-Via-Https: 1" "http://127.0.0.1:7373/fork?note=$fork_note")"
   fork_end="$(date +%s%3N)"
   echo "fork_http: $http"
   echo "fork_bytes: $(stat -c %s "$work/fork.burl" 2>/dev/null || echo 0)"

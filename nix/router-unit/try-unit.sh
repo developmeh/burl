@@ -6,7 +6,7 @@
 # so "it works in my shell" proves nothing about it: this starts the router
 # exactly as the unit would, twice, and checks
 #   1. two attached notebooks answer under /n/<name>/, each gated (401 for
-#      a request without its code) and open with its own code (200);
+#      a request without its code) and open to burl with its own code;
 #   2. the bare port answers 404, naming no notebook;
 #   3. its host key and its key pair land in the scratch home's
 #      ~/.config, the pair at 0600, and a second start presents the same
@@ -91,10 +91,14 @@ check_serving() {
     [ "$(status_of "$url")" = 401 ] || { echo "FAIL: /n/$name/roots without a code did not answer 401"; exit 1; }
     code=$(code_of "$name")
     [ -n "$code" ] || { echo "FAIL: no code printed for $name"; cat "$work/router.log"; exit 1; }
-    [ "$(status_of -H "X-Burl-Code: $code" "$url")" = 200 ] || { echo "FAIL: /n/$name/roots with its code did not answer 200"; exit 1; }
+    # burl's own client, because a code is taken on burl's encrypted connection only.
+    rm -f "$work/$name-fetched.burl"
+    unit XDG_CONFIG_HOME="$work/asker" "$binary" fetch "http://127.0.0.1:$port/n/$name" "$work/$name-fetched.burl" --code="$code" \
+      > "$work/fetch.log" 2>&1 && [ -s "$work/$name-fetched.burl" ] \
+      || { echo "FAIL: /n/$name did not answer a fetch with its code"; cat "$work/fetch.log"; exit 1; }
   done
   [ "$(status_of "http://127.0.0.1:$port/roots")" = 404 ] || { echo "FAIL: the bare port did not answer 404"; exit 1; }
-  echo "ok: alpha and beta each answer under /n/<name>/, gated (401), open with their own code (200); the bare port is 404"
+  echo "ok: alpha and beta each answer under /n/<name>/, gated (401), open to a fetch with their own code; the bare port is 404"
 }
 
 start_as_unit

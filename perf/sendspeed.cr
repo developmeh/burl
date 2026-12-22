@@ -5,7 +5,7 @@
 #   sendspeed SRC BACKEND RUNS
 #
 # A `burl-backend serve --receive=true` host serves a copy of SRC on
-# localhost, over plain HTTP. Each run sends SRC whole with
+# localhost, over burl's encrypted connection. Each run sends SRC whole with
 # `Serve::Client.send`, the call Send makes, and times the upload (to the
 # last byte the hook sees) apart from the answer (the host's read of the
 # body's end and its drain). Hooks:
@@ -50,7 +50,7 @@ host = Process.new(backend, ["serve", host_copy, "--print-code", "--receive=true
   output: host_log, error: host_log)
 url = "http://127.0.0.1:7379"
 size = File.size(src)
-puts "source #{(size / 1_048_576.0).round(1)} MB, chunk #{IO::DEFAULT_BUFFER_SIZE} bytes, plain HTTP on localhost"
+puts "source #{(size / 1_048_576.0).round(1)} MB, chunk #{IO::DEFAULT_BUFFER_SIZE} bytes, encrypted, on localhost"
 
 begin
   {"none", "count", "frame", "frame-4mb", "frame-budget"}.each do |mode|

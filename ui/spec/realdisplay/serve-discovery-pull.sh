@@ -277,9 +277,8 @@ rd_click "$PULL_X" "$PULL_Y"
 sleep 2
 rd_shot after_right
 rd_check "4 B's code: the refusal is gone" no "$(rd_count_red after_right)"
-# B printed its key pair's fingerprint, which is kept beside the pin.
-rd_check_eq "4 Pull answered, and kept B's key" "10.97.0.2 $fp_b" \
-  "$(awk '{ print $1, $3 }' "$APP_CFG/burl/known_host_keys" 2>/dev/null | head -1)"
+rd_check_eq "4 Pull answered, and pinned the key B printed" "10.97.0.2 $fp_b" \
+  "$(head -1 "$APP_CFG/burl/known_hosts" 2>/dev/null)"
 # The same button is Fetch now.
 rd_click "$PULL_X" "$PULL_Y"
 pulled=""
