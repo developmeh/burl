@@ -1,3 +1,5 @@
+require "./questions_kept"
+
 module Burl
   module Verbs
     # What the steps that write into a note's body share (epic RECIPES 2,
@@ -19,7 +21,7 @@ module Burl
       def run(notes : Notes, args : Args) : Done
         done = nil.as(Done?)
         notes.atomically do
-          plan = plan(notes, args)
+          plan = checked_plan(notes, args)
           lines = plan.lines
           if lines.is_a?(String)
             done = Verbs.done(notes, plan.note, [] of Int64, {"note" => plan.note, "rows" => nil})
@@ -42,12 +44,23 @@ module Burl
       end
 
       def preview(notes : Notes, args : Args) : Preview
-        plan = plan(notes, args)
+        plan = checked_plan(notes, args)
         lines = plan.lines
         note = notes.find(plan.note).not_nil!
         return Preview.new([] of Change, [] of String, ["#{note.title}: #{lines}"]) if lines.is_a?(String)
         tables = Recipe::TableRefs.losing(notes, note, lines).map { |recipe, table| Change.new(note.id, "table", table, recipe) }
         Preview.new([Change.new(plan.note, "body", note.body, Blocks.join(lines.map(&.[1])))] + plan.also + tables, [] of String)
+      end
+
+      # The plan, once it leaves each question of the note as it is
+      # (`QuestionsKept`).
+      private def checked_plan(notes : Notes, args : Args) : Plan
+        plan = plan(notes, args)
+        lines = plan.lines
+        return plan if lines.is_a?(String)
+        note = notes.find(plan.note).not_nil!
+        QuestionsKept.check!(note.title, lines_of(notes, note.id), lines) if note.format == "markdown"
+        plan
       end
 
       # Note `id`, when a step may write its body.

@@ -39,7 +39,11 @@ module Burl
             when Tasks::FORMAT
               lines.each_with_index { |raw, n| BurlRecipe::TaskSets.task(id, raw, ids[n]).try { |task| found[n] = task } }
             when Tasks::MARKDOWN_FORMAT
-              MarkdownTasks.scan(lines.join('\n')).each do |item|
+              body = lines.join('\n')
+              # A question's options are its answer, and no tasks.
+              options = Verbs::QuestionsKept.marked?(body) ? Tasks.answer_lines(body) : Set(Int32).new
+              MarkdownTasks.scan(body).each do |item|
+                next if options.includes?(item.line)
                 said = item.after_sentinel.lstrip
                 said = "x #{said}" if item.checked && !said.starts_with?("x ")
                 depth = item.parent_line.try { |over| found[over]?.try(&.depth.succ) } || 0
