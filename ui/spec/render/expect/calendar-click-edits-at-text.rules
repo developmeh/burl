@@ -5,3 +5,6 @@
 mode EditBody
 body_caret before File the receipts
 footer_save unsaved - autosave in 5s
+
+# Note 2910: the editor draws a wave under each date that is not a date.
+bad_dates tomorrow 2026-13-45

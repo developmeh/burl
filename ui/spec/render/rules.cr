@@ -352,6 +352,10 @@ class Manifest
   getter launch_requests : Array(String) = [] of String
   # The tree tooltip, or nil for none and for a manifest that predates it.
   getter tree_tooltip : TreeTooltipInfo?
+  # The todo.txt dates this frame drew a wave under, and the sentence in the
+  # box that is open over one (note 2910). Empty for an older manifest.
+  getter bad_dates : Array(String) = [] of String
+  getter bad_date_box : String?
   getter author_card : AuthorCardInfo?
   getter mode : String
   getter body_lines : Int32
@@ -1559,6 +1563,8 @@ class Manifest
       TreeTooltipInfo.new(row: t["row"].as_i, title: t["title"].as_s,
         lines: t["lines"].as_a.map(&.as_s), bbox: t["bbox"].as_a.map(&.as_i))
     end
+    @bad_dates = j["bad_dates"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @bad_date_box = j["bad_date_box"]?.try(&.as_s?)
     @author_card = j["author_card"]?.try(&.as_h?).try do |c|
       AuthorCardInfo.new(tone: c["tone"].as_s, lines: c["lines"].as_a.map(&.as_s),
         bbox: c["bbox"].as_a.map(&.as_i),
@@ -3570,6 +3576,14 @@ class Rules
         else
           check "unknown tree_tooltip expectation #{line.inspect}" { false }
         end
+      when "bad_dates"
+        # `bad_dates none`, or each marked value in drawing order.
+        bd_want = parts[1]? == "none" ? [] of String : parts[1..]
+        check "expected waves under #{bd_want}, got #{@manifest.bad_dates}" { @manifest.bad_dates == bd_want }
+      when "bad_date_box"
+        # `bad_date_box none`, or the sentence in the open box.
+        bb_want = parts[1]? == "none" ? nil : line.split(' ', 2)[1]?
+        check "expected the bad date box #{bb_want.inspect}, got #{@manifest.bad_date_box.inspect}" { @manifest.bad_date_box == bb_want }
       when "author_card"
         # `author_card none`, `author_card at <x> <y> <w> <h>`, `author_card
         # tone <ink|amber|grey>`, `author_card detail_tone <tone>`, `author_card lines <K>`, `author_card line

@@ -10051,3 +10051,16 @@ wlog-kept-move-not-moved	down,delete,delete-confirm	10	1280x800
 queue-export-after-edits	down,rename,type:Groceries,rename-commit,export-markdown,browse-confirm	40	1280x800
 queue-actions-not-run-one	down	4	1280x800
 queue-actions-not-run-three	down	4	1280x800
+# Note 2910, slice BADDATE (frame date-2-mark): a date that is not a date in
+# a todo.txt note has the misspelled word's wave under it, and one sentence
+# when the pointer rests on it.
+# - bad-date-read       the reading view; a ticked line and a date that exists
+#                       have no wave
+# - bad-date-box        the pointer rests on 2026-02-30 and the box is open
+# - bad-date-edit       the editor, where a creation date is marked as well
+# - bad-date-with-lint  a line with a recipe this machine has not accepted
+#                       keeps its bar and its own sentence beside the wave
+bad-date-read	-	4	1280x800
+bad-date-box	pointer:640:117,frame:2,wait:1,wait:1	6	1280x800
+bad-date-edit	edit-body	4	1280x800
+bad-date-with-lint	-	4	1280x800

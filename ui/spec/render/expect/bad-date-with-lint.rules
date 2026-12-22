@@ -1,0 +1,12 @@
+# Note 2910: the line keeps the recipe's bar and sentence, and its date has
+# the wave. The two marks are apart: neither is there because of the other.
+mode Tree
+selected 0
+format todotxt
+body_text Run [[Tidy the inbox]] due:2026-02-30 rec:1d
+body_lines 2
+bad_dates 2026-02-30
+bad_date_box none
+recipe_lint_count 1
+recipe_lint 1:4-22 Tidy the inbox is not accepted on this machine, so this line will not run.
+recipe_reason_rows 1

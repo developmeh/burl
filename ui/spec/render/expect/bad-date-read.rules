@@ -1,0 +1,11 @@
+# Note 2910 (frame date-2-mark), the reading view: a wave under each date
+# that is not a date. The first line's date exists and the fourth line is
+# ticked, so neither has one. No row is added.
+mode Tree
+selected 0
+format todotxt
+body_text (A) Call Mom due:2026-08-30 @phone +family\nPay rent due:2026-13-01 rec:1m +home\nBook flights due:tomorrow @errands\nx Renew passport due:2026-02-31\nWater plants due:2026-02-30 rec:1d
+body_lines 5
+bad_dates 2026-13-01 tomorrow 2026-02-30
+bad_date_box none
+recipe_lint_count 0

@@ -1135,3 +1135,13 @@ describe "Todotxt::Reading" do
       .should be_empty
   end
 end
+
+describe "Todotxt.date_shaped?" do
+  it "is the shape .parse_date reads, for a day that exists and one that does not" do
+    {"2026-08-01", "2026-13-45", "2026-02-30"}.each { |value| Todotxt.date_shaped?(value).should be_true }
+    {"tomorrow", "30m", "2026-2-3", "2026-08-01x", ""}.each do |value|
+      Todotxt.date_shaped?(value).should be_false
+      Todotxt.parse_date(value).should be_nil
+    end
+  end
+end

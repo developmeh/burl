@@ -1,0 +1,8 @@
+# Note 2910 (frame date-2-mark): the pointer has rested on the last line's
+# date for more than a second, and the box says what is wrong with it.
+mode Tree
+selected 0
+format todotxt
+body_lines 5
+bad_dates 2026-13-01 tomorrow 2026-02-30
+bad_date_box 2026-02-30 is not a date.

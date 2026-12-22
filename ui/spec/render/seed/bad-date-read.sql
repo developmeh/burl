@@ -1,0 +1,2 @@
+-- Note 2910 (frame date-2-mark): three dates that are not dates, one on a ticked line, and one that exists.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Todo', '0000000000000000000000000000b910', 'todotxt', '(A) Call Mom due:2026-08-30 @phone +family' || char(10) || 'Pay rent due:2026-13-01 rec:1m +home' || char(10) || 'Book flights due:tomorrow @errands' || char(10) || 'x Renew passport due:2026-02-31' || char(10) || 'Water plants due:2026-02-30 rec:1d')
