@@ -84,6 +84,24 @@ private PG_PAGES = "Recipe: R\n" \
                    "  Doc: No one is left.\n" \
                    "  team: the rows"
 
+private PG_CLOSE = "Recipe: R\n" \
+                   "  Notes of [[Box]] as kids\n" \
+                   "  Close kids\n\n" \
+                   "Verb: Close {kid: note}\n" \
+                   "  Doc: Closes one note.\n" \
+                   "  kid: the note\n" \
+                   "  Add text \"Closed\" to kid\n" \
+                   "  Archive kid\n\n" \
+                   "Verb: Close {kids: notes}\n" \
+                   "  Doc: Closes the first, then the rest.\n" \
+                   "  kids: the notes\n" \
+                   "  Decompose kids as kid and others\n" \
+                   "  Close kid\n" \
+                   "  Close others\n\n" \
+                   "Verb: Close {kids: no notes}\n" \
+                   "  Doc: Nothing is left.\n" \
+                   "  kids: the notes"
+
 private def pg_team(notes : Burl::Notes, second : String) : {Burl::Note, Burl::Note}
   notes.create(nil, "Team", format: "markdown",
     body: "| name | due |\n| --- | --- |\n| Ana | 2026-12-01 |\n| #{second} | 2026-12-02 |\n| Cy | 2026-12-03 |")
@@ -173,15 +191,15 @@ describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
   end
 
   # Predicted: the second of two tasks with one text finds the first in
-  # Today and stays in the Inbox.
+  # Today, beside the one that was there, and stays in the Inbox.
   it "finds a task an earlier item moved already there" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       inbox = notes.create(nil, "Inbox", format: "todotxt", body: "Call Mom +home\n(A) Call Mom +home")
-      today = notes.create(nil, "Today", format: "todotxt", body: "")
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
       pg_done pg_run(notes, PG_MOVE)
       notes.find(inbox.id).not_nil!.body.should eq("(A) Call Mom +home")
-      notes.find(today.id).not_nil!.body.should eq("Call Mom +home")
+      notes.find(today.id).not_nil!.body.should eq("Walk +health\nCall Mom +home")
     end
   end
 
@@ -199,42 +217,43 @@ describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
   end
 
   # Predicted: each note gets its line and is archived after it. Written
-  # later, the line would meet an archived note, which takes none. The day
-  # it was changed is the day of that line, not the one the file had.
+  # later, the line would meet an archived note, which takes none.
   it "writes a note's lines before a step that archives it" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       box = notes.create(nil, "Box")
       kids = %w(One Two).map { |title| notes.create(box.id, title, format: "markdown", body: "Text") }
-      log = notes.create(nil, "Log", format: "markdown", body: "")
-      db.db.exec "UPDATE notes SET updated_at = '2020-01-05T12:00:00.000Z'"
-      pg_done pg_run(notes, <<-RECIPE)
-        Recipe: R
-          Notes of [[Box]] as kids
-          Close kids
-
-        Verb: Close {kid: note}
-          Doc: Closes one note.
-          kid: the note
-          Add text "Closed" to kid
-          Add text "{kid.updated}" to [[Log]]
-          Archive kid
-
-        Verb: Close {kids: notes}
-          Doc: Closes the first, then the rest.
-          kids: the notes
-          Decompose kids as kid and others
-          Close kid
-          Close others
-
-        Verb: Close {kids: no notes}
-          Doc: Nothing is left.
-          kids: the notes
-        RECIPE
+      pg_done pg_run(notes, PG_CLOSE)
       kids.each do |kid|
         after = notes.find(kid.id).not_nil!
         {after.archived?, after.body.lines.reject(&.empty?)}.should eq({true, ["Text", "Closed"]})
       end
+    end
+  end
+
+  # Predicted: a heading an earlier step wrote is found by its line's id, so
+  # each task's text goes under its own heading.
+  it "writes under a heading the same item made" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      pg_notes(notes)
+      log = notes.create(nil, "Log", format: "markdown", body: "Start")
+      pg_done pg_run(notes, pg_file("  Add text \"# {task}\" to [[Log]]\n  Add text \"Under {task}\" to heading named \"{task}\" in [[Log]]"))
+      notes.find(log.id).not_nil!.body.lines.reject(&.empty?).should eq(["Start", "# Buy stamps +home", "Under Buy stamps +home",
+                                                                         "# Ask [[Ann]] +home", "Under Ask [[Ann]] +home", "# Pay rent +home", "Under Pay rent +home"])
+    end
+  end
+
+  # Predicted: the day a note was changed is the day of the line the list
+  # gave it, not the one the file had.
+  it "reads the day a note was changed after an earlier step changed it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      box = notes.create(nil, "Box")
+      %w(One Two).each { |title| notes.create(box.id, title, format: "markdown", body: "Text") }
+      log = notes.create(nil, "Log", format: "markdown", body: "")
+      db.db.exec "UPDATE notes SET updated_at = '2020-01-05T12:00:00.000Z'"
+      pg_done pg_run(notes, PG_CLOSE.sub("  Archive kid", "  Add text \"{kid.updated}\" to [[Log]]"))
       days = notes.find(log.id).not_nil!.body.lines.reject(&.empty?)
       {days.size, days.any?(&.starts_with?("2020"))}.should eq({2, false})
     end
@@ -256,14 +275,14 @@ describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
     end
   end
 
-  # Predicted: text added under the table after each row moves nothing the
-  # next row needs: the rows stand together, and the lines follow in order.
+  # Predicted: two lines above the table before each row move it down, and
+  # the next row still goes under the last: the rows stand together.
   it "finds the table again after another step changed its note" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       pg_notes(notes)
       made = notes.create(nil, "Log", format: "markdown", body: "# Rows\n\n| Task |\n| --- |")
-      pg_done pg_run(notes, pg_file("  Add text \"Before {task}\" before heading named \"Rows\" in [[Log]]\n  Add a row to [[Log]] from task"))
+      pg_done pg_run(notes, pg_file("  Add text before heading named \"Rows\" in [[Log]]:\n    \"\"\"\n    Before {task}\n    and after\n    \"\"\"\n  Add a row to [[Log]] from task"))
       log = notes.find(made.id).not_nil!
       log.body.lines.select(&.starts_with?('|')).should eq(["| Task |", "| --- |", "| Buy stamps +home |", "| Ask [[Ann]] +home |", "| Pay rent +home |"])
       log.body.lines.count(&.starts_with?("Before")).should eq(3)
