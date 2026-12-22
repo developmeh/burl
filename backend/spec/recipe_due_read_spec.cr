@@ -102,6 +102,26 @@ describe Burl::Recipe::DueRead do
     end
   end
 
+  # Predicted: B calls a person's verb that moves a list by burl's own
+  # step. The verb is compared and burl's step is not, so B runs as
+  # accepted and is held once the verb has changed.
+  it "compares a verb note that uses one of burl's own steps" do
+    verb = "Verb: Bring {items: tasks} to {dest: note}\n  Doc: Brings them.\n  items: the tasks\n  dest: where they go\n  Move items to dest"
+    {false => {"ran", "Walk\nBuy stamps +home"}, true => {"skipped", "Walk"}}.each do |changed, (outcome, body)|
+      with_test_db do |db|
+        due = DueCase.new(db, DR_STEP)
+        due.notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home")
+        today = due.notes.create(nil, "Today", format: "todotxt", body: "Walk")
+        bring = due.notes.create(nil, "Bring", format: "recipe", body: verb)
+        due.notes.set_body(due.b.id, "Recipe: B#{DR_TIMED}\n  Tasks of [[Inbox]] matching \"+home\" as items\n  Bring items to [[Today]]")
+        due.acceptance.accept!(due.b.id)
+        due.log.on(due.a.stable_id, "ran") { due.notes.set_body(bring.id, verb + "\n  Archive dest") } if changed
+        due.outcomes[1][1].should eq outcome
+        due.notes.find(today.id).not_nil!.body.should eq body
+      end
+    end
+  end
+
   # Predicted: A's own step puts B away, so B is skipped and says so, once.
   it "skips a recipe that an earlier one archived" do
     with_test_db do |db|
