@@ -155,10 +155,20 @@ module BurlRecipe
 
     # `readings` less each that reads a link or a quote as the name of a
     # place, which only a name can be, while another reads the step too:
-    # `Add text "x" to "Journal"` takes the note Journal.
+    # `Add text "x" to "Journal"` takes the note Journal. A name that holds
+    # a list is a place only where no clause takes the list itself:
+    # `Delete drafts` is each of drafts, whether it holds none, one or more.
     private def placed(readings : Array(Reading)) : Array(Reading)
-      kept = readings.reject { |r| r[1].any? { |slot, token| !token.kind.word? && slot.part.try(&.role.held?) } }
+      whole = readings.any? { |r| r[1].any? { |slot, token| slot.part.nil? && listed?(token) && slot.takes?(form_kind(token)) } }
+      kept = readings.reject do |r|
+        r[1].any? { |slot, token| slot.part.try(&.role.held?) && (!token.kind.word? || (whole && listed?(token))) }
+      end
       kept.empty? ? readings : kept
+    end
+
+    # Whether `token` is a name that holds a list.
+    private def listed?(token : Token) : Bool
+      token.kind.word? && !!form_kind(token).try(&.set?)
     end
 
     # When no clause fits because a name in the step is not bound, the first
