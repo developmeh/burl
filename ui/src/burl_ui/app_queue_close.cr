@@ -27,7 +27,7 @@ module Burl
       @queue_close_since : Float64? = nil
       # When the kept line went up, or nil.
       @queue_close_kept_since : Float64? = nil
-      # How many changes the kept line names.
+      # How many changes the kept line names: those the next open adds.
       @queue_close_kept_count = 0
       # Ctrl+Q or X again: close now.
       @queue_close_now = false
@@ -61,8 +61,10 @@ module Burl
           return queue_close_traced!(landed: false)
         end
         if elapsed - since >= QUEUE_CLOSE_WAIT_SECONDS
+          # Only actions wait: none will be added, and the next open names them.
+          return queue_close_traced!(landed: false) if queue.edits_waiting == 0
           @queue_close_kept_since = elapsed
-          @queue_close_kept_count = queue.changes_waiting
+          @queue_close_kept_count = queue.edits_waiting
         end
         false
       end
