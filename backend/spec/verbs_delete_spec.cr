@@ -114,6 +114,24 @@ describe "Delete" do
     end
   end
 
+  # Predicted: Under goes with Old, so the second step finds it in Deleted,
+  # writes nothing and stops nothing. The undo brings both back.
+  it "leaves a note that went with the one above it, and goes on" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      old = notes.create(nil, "Old").id
+      under = notes.create(old, "Under").id
+      last = notes.create(nil, "Last").id
+      run = de_run(notes, "  Delete [[Old]]\n  Delete [[Under]]\n  Delete [[Last]]")
+      run.run!
+      run.records.compact_map(&.reason).should be_empty
+      {old, under, last}.each { |id| Burl::Deleted.deleted?(notes, id).should be_true }
+      notes.find(under).not_nil!.parent_id.should eq old
+      run.undo!
+      {old, under, last}.each { |id| Burl::Deleted.deleted?(notes, id).should be_false }
+    end
+  end
+
   it "deletes each note of a list, and refuses the Deleted section" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
