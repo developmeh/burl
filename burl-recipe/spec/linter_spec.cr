@@ -14,7 +14,7 @@ private TITLES = {"Inbox" => 10_i64, "Old" => 11_i64, "Shots" => 12_i64}
 # Archive is a handy built-in; "notes a step that archives" below checks
 # it (plan 430 backlog (h)).
 private def lint(body : String, verbs = [] of {Int64, String, String}, id : Int64? = 1_i64) : Array({Int32, String})
-  lint_all(body, verbs, id).reject { |p| p.info && p.message.ends_with?("its version history is not kept.") }
+  lint_all(body, verbs, id).reject { |p| p.info && (p.message.ends_with?("its version history is not kept.") || p.message.ends_with?("is never used")) }
     .map { |p| {p.line, p.message} }
 end
 

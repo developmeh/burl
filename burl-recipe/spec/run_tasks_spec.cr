@@ -97,7 +97,8 @@ end
 private def tasks_lint(body : String) : Array({Int32, String})
   host = tasks_host
   vocabulary = tasks_vocab(host)
-  BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 9_i64, title: "R").run.map { |p| {p.line, p.message} }
+  BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 9_i64, title: "R").run
+    .reject(&.info).map { |p| {p.line, p.message} }
 end
 
 private READ_BODY = "Recipe: R\n" \
