@@ -4,6 +4,7 @@ require "./import"
 require "./conflicts"
 require "./notes"
 require "./tasks"
+require "./terminal_text"
 require "./stats"
 require "./drain_audit"
 require "./guidance_repair"
@@ -542,7 +543,7 @@ module Burl
     # lane-busywrites). A method rather than a second rescue arm, which
     # took `.run` past `checks.burl-shape`'s 60 code lines.
     private def self.refusal_line(e : Exception) : String
-      return e.message.to_s unless e.is_a?(WriteRefused)
+      return TerminalText.message(e.message.to_s) unless e.is_a?(WriteRefused)
       "another program is writing to this file, so nothing was written; try again"
     end
 
@@ -1137,7 +1138,7 @@ module Burl
       rows = text.lines
       rows = [""] if rows.empty?
       rows.each_with_index do |line, index|
-        stdout.puts "  #{(index.zero? ? name : "").ljust(6)} | #{line}"
+        stdout.puts "  #{(index.zero? ? name : "").ljust(6)} | #{TerminalText.message(line)}"
       end
     end
 
@@ -1361,7 +1362,7 @@ module Burl
           notes = Notes.new(db.db)
           done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes), Recipe::Schedule::TableRunLog.new(db.db), now)
           db.save
-          stdout.print Recipe::Schedule.render_done(done)
+          stdout.print TerminalText.message(Recipe::Schedule.render_done(done))
         end
       end
       OK
@@ -2332,9 +2333,9 @@ module Burl
         end
 
         report = Serve::Rehydrate.apply!(db, url, code, identity, handles, resume: resume)
-        report.filled.each { |h| stdout.puts "filled  #{h.name_hint} (#{h.size_raw} bytes, sha256 verified)" }
-        report.already.each { |h| stdout.puts "present #{h.name_hint} (nothing to do)" }
-        report.unavailable.each { |h| stdout.puts "absent  #{h.name_hint} -- that host does not have it" }
+        report.filled.each { |h| stdout.puts "filled  #{TerminalText.line(h.name_hint)} (#{h.size_raw} bytes, sha256 verified)" }
+        report.already.each { |h| stdout.puts "present #{TerminalText.line(h.name_hint)} (nothing to do)" }
+        report.unavailable.each { |h| stdout.puts "absent  #{TerminalText.line(h.name_hint)} -- that host does not have it" }
 
         db.save unless report.filled.empty?
 

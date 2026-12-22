@@ -20,8 +20,11 @@ module Burl
     # it. Each note renamed is checked as this note is: not archived, and
     # not already holding another attachment of that name. A note's
     # attachments are named apart, and a drain matches them by name.
-    def rename(attachment : Attachment, name : String) : Nil
-      check_rename!(attachment, name)
+    #
+    # `restoring` is for an undo, which puts back a name the file had, and
+    # that may be an old one `.check_new_filename!` would refuse.
+    def rename(attachment : Attachment, name : String, restoring : Bool = false) : Nil
+      check_rename!(attachment, name, restoring)
       sharing = sharers(attachment)
       publishing(attachment.note_id, ReadOnly::Write::Attach) do |conn|
         sharing.each { |id| ReadOnly.check!(conn, id, ReadOnly::Write::Attach) }
@@ -69,14 +72,6 @@ module Burl
       end
     end
 
-    # Refuses a name no attachment may have, on every path that names
-    # one: each add and a rename (plan 430 backlog (f)).
-    #
-    # A tier-1 file's sqlar name is `notes/<id>/<filename>`, and
-    # `sqlite3 file.burl -A x` writes each row to its name as a path: a
-    # `/`, a NUL, `.` or `..` would put the file outside `notes/`, or
-    # nowhere, and an empty name would make `notes/<id>/` a directory
-    # entry (burl-support, 2026-11-18).
     # Attaches a copy of `attachment` to note `to`, under the same name,
     # without reading its bytes (plan 430 slice 1c; Paul, T-3: *"each
     # note's attachments come along ... a large file is shared, not
@@ -113,6 +108,15 @@ module Burl
       end
     end
 
+    # Refuses a name no attachment may have, on every path that names or
+    # carries one: each add, a rename, a drain and an upload (plan 430
+    # backlog (f)).
+    #
+    # A tier-1 file's sqlar name is `notes/<id>/<filename>`, and
+    # `sqlite3 file.burl -A x` writes each row to its name as a path: a
+    # `/`, a NUL, `.` or `..` would put the file outside `notes/`, or
+    # nowhere, and an empty name would make `notes/<id>/` a directory
+    # entry (burl-support, 2026-11-18).
     def self.check_filename!(name : String) : Nil
       raise Refused.new("an attachment needs a name") if name.strip.empty?
       if name.includes?('/') || name.includes?('\0') || name == ".." || name == "."
@@ -120,10 +124,22 @@ module Burl
       end
     end
 
+    # `.check_filename!`, and no control character: the rule for a name
+    # somebody gives a file now, by an add or a rename. Not for a name that
+    # arrives in a copy or is stored already. That name is part of what a
+    # sync compares, so it is kept as it is, and refusing it would refuse
+    # the whole sync.
+    def self.check_new_filename!(name : String) : Nil
+      check_filename!(name)
+      return unless name.each_char.any?(&.control?)
+      raise Refused.new("#{name.inspect} holds a control character, such as a tab or a line break, " \
+                        "which an attachment's name cannot have")
+    end
+
     # What `#rename` refuses, raised as `Refused`, written nowhere; a
     # preview asks it too.
-    def check_rename!(attachment : Attachment, name : String) : Nil
-      Attachments.check_filename!(name)
+    def check_rename!(attachment : Attachment, name : String, restoring : Bool = false) : Nil
+      restoring ? Attachments.check_filename!(name) : Attachments.check_new_filename!(name)
       raise Refused.new("#{attachment.filename.inspect} is already called that") if name == attachment.filename
       refuse_taken!(attachment.note_id, name)
       archived = [] of String

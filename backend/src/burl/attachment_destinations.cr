@@ -15,6 +15,11 @@ module Burl
   # percent-escapes are decoded; a scheme or a leading `/` is never an
   # attachment.
   module AttachmentDestinations
+    # What the `<...>` form cannot hold as written. A line break would end
+    # the line, and another control character would be in the note's text
+    # with nothing to show it.
+    NOT_IN_ANGLES = /[<>\\\p{Cc}]/
+
     # Whether `url` is something a note resolves against its attachments.
     def self.attachment_reference?(url : String) : Bool
       return false if url.empty?
@@ -96,7 +101,7 @@ module Burl
       replacements = {} of String => String?
       scan(body) { |url| !(replacements[url] = replace.call(url)).nil? }.each do |f|
         next unless text = replacements[f.url]?
-        written = text.matches?(/[<>\n\\]/) ? encode(text) : "<#{text}>"
+        written = text.matches?(NOT_IN_ANGLES) ? encode(text) : "<#{text}>"
         edits << {f.dest[0], f.dest[1], written}
       end
       apply(body, edits)
@@ -367,7 +372,7 @@ module Burl
       decoded = decode(url)
       folder = decoded.includes?('/') ? decoded[0..decoded.rindex!('/')] : ""
       target = folder + name
-      if raw.starts_with?('<') && !target.matches?(/[<>\n\\]/)
+      if raw.starts_with?('<') && !target.matches?(NOT_IN_ANGLES)
         "<#{target}>"
       else
         encode(target)
@@ -379,7 +384,7 @@ module Burl
     private def self.encode(target : String) : String
       String.build do |io|
         target.each_char do |c|
-          if c.ord <= 0x20 || c.ord == 0x7f || "()<>\\%".includes?(c)
+          if c == ' ' || c.control? || "()<>\\%".includes?(c)
             c.to_s.to_slice.each { |b| io << '%' << b.to_s(16, upcase: true).rjust(2, '0') }
           else
             io << c

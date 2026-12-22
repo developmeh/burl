@@ -17,8 +17,10 @@ module Burl
       end
 
       # `filename`, or `stem (2).ext`, `stem (3).ext` and so on: the first
-      # not in `taken`.
+      # not in `taken`. A control character becomes `-`, since a picture
+      # already stored may have one and a new attachment's name cannot.
       def self.free_name(filename : String, taken : Set(String)) : String
+        filename = filename.gsub { |char| char.control? ? '-' : char }
         return filename unless taken.includes?(filename)
         ext = File.extname(filename)
         stem = File.basename(filename, ext)

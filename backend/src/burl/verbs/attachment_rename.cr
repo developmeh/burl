@@ -100,7 +100,7 @@ module Burl
                   raise Refused.new("note #{note} has no attachment named #{data["new"].as_s.inspect} to rename back")
         refuse_sharers_changed!(notes, renamed, data)
         notes.atomically do
-          notes.attachments.rename(renamed, data["old"].as_s)
+          notes.attachments.rename(renamed, data["old"].as_s, restoring: true)
           data["bodies"].as_h.each do |id, rows|
             notes.set_body_lines(id.to_i64, rows.as_a.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} })
           end
