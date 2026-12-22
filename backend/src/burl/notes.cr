@@ -516,15 +516,16 @@ module Burl
     # Whether a guarded handle leaves `id` alone: the derived writes
     # that are not a person's verb -- binding a link id into a referrer
     # (`#bind_link_ids!`) and unbinding it on undo (`#unbind!`) -- skip
-    # an archived note rather than refusing the rename that caused them.
+    # an archived note, or one in Deleted, rather than refusing the make
+    # or the rename that caused them. It asks what `ReadOnly.check!` asks
+    # of the row, so no write it lets through is refused there.
+    private def skips_archived?(id : Int64) : Bool
+      guarded? && Notes.held_at_home?(@db, id)
+    end
+
     # A code note, whose text binding leaves alone (BUG CODEBIND).
     private def code_note?(id : Int64) : Bool
       @db.query_one?("SELECT format FROM notes WHERE id = :id", id, as: String) == "code"
-    end
-
-    private def skips_archived?(id : Int64) : Bool
-      return false unless guarded?
-      @db.query_one?("SELECT archived FROM notes WHERE id = :id", id, as: Bool) || false
     end
 
     # `#publishing`'s window with the hashing left to the caller.
@@ -3355,9 +3356,9 @@ module Burl
     def bind_link_ids!(id : Int64, body : String, & : WikiLinks::Ref -> String?) : String?
       bound, insertions = WikiLinks.bind(body) { |ref| yield ref }
       return nil if insertions.empty?
-      # An archived referrer keeps its text (plan 285, a rename binding
-      # into one was measured writing it): its link stays unbound, and its
-      # edges are still reconciled by the caller's `#sync_links!`.
+      # An archived referrer, or one in Deleted, keeps its text (plan 285,
+      # a rename binding into one was measured writing it): its link stays
+      # unbound, and its edges are still reconciled by the caller's `#sync_links!`.
       return nil if skips_archived?(id)
       # So does a code note (plan 285, BUG CODEBIND): its `[[...]]` is as
       # often the language's own syntax as a link -- TOML's `[[bin]]`, bash's
