@@ -111,6 +111,11 @@ private def stdlib_built_ins : Array(BurlRecipe::Signature)
     BurlRecipe::Signature.new("Add a row to table named {tb: text} in {n: note} from {r: row}", "row.add_row_in", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Add a row to {n: note} from {x: note}", "row.add_note", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Add a row to table named {tb: text} in {n: note} from {x: note}", "row.add_note_in", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Set due of {t: task} to {v: date}", "task.set_due", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Set priority of {t: task} to {v: text}", "task.set_priority", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Set status of {t: task} to {v: text}", "task.set_status", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Clear due of {t: task}", "task.clear_due", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Clear priority of {t: task}", "task.clear_priority", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Make note {title: text} under {parent: note} from template {template: note} with {row: row}",
       "note.make_one", nil, BurlRecipe::Origin::BuiltIn),
   ]
@@ -123,7 +128,7 @@ end
 private STDLIB_RECIPE = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  Move new to [[Today]]"
 
 describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
-  # Predicted: eleven verbs, each with its own id, every id in the band kept
+  # Predicted: sixteen verbs, each with its own id, every id in the band kept
   # for them, below zero, so none can name a note, which always has an id
   # above zero; and -1, the backend's "no note", is not one of them, nor
   # an id a waiting write takes, below -1_000_000.
@@ -135,7 +140,7 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
     BurlRecipe::Stdlib::BAND.begin.should be > -1_000_000
     ids.includes?(-1_i64).should be_false
     BurlRecipe::Stdlib.own?(-1_i64).should be_false
-    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of", "Move tasks from", "Move tasks from matching", "Add rows to table named", "Add rows", "Add rows to table named", "Add rows", "Add rows to table named"])
+    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of", "Move tasks from", "Move tasks from matching", "Add rows to table named", "Add rows", "Add rows to table named", "Add rows", "Add rows to table named", "Set due", "Set priority", "Set status", "Clear due", "Clear priority"])
     ids.all? { |id| BurlRecipe::Stdlib.own?(id) }.should be_true
     BurlRecipe::Stdlib.own?(1_i64).should be_false
     BurlRecipe::Stdlib.own?(nil).should be_false
@@ -165,12 +170,13 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
   # each list verb's clause for a list and for an empty list, and the one
   # clause of Move open tasks of (RL8 unit 4b2) and of each Move tasks from
   # (RL8 unit 6), and the clause for a list and for none of Add rows with
-  # table (RL9a), and of the four Add rows from rows and from notes.
+  # table (RL9a), of the four Add rows from rows and from notes, and of
+  # the five Set and Clear.
   it "loads burl's own verbs into every vocabulary" do
     vocabulary = stdlib_vocabulary(stdlib_host)
     own = vocabulary.signatures.select(&.burl_own?)
-    own.compact_map(&.note_id).uniq!.sort!.should eq([-1011_i64, -1010_i64, -1009_i64, -1008_i64, -1007_i64, -1006_i64, -1005_i64, -1004_i64, -1003_i64, -1002_i64, -1001_i64])
-    own.size.should eq(19)
+    own.compact_map(&.note_id).uniq!.sort!.should eq([-1016_i64, -1015_i64, -1014_i64, -1013_i64, -1012_i64, -1011_i64, -1010_i64, -1009_i64, -1008_i64, -1007_i64, -1006_i64, -1005_i64, -1004_i64, -1003_i64, -1002_i64, -1001_i64])
+    own.size.should eq(29)
   end
 
   # Predicted: a recipe's `Move new to [[Today]]` keeps its words and is now
