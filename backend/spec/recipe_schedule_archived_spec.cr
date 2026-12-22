@@ -43,7 +43,7 @@ describe "a scheduled recipe that was put away (plan 430, ACCEPTOFF)" do
 
   it "does not run from Deleted, though it was accepted" do
     sa_setup do |notes, recipe, inbox, acceptance, log|
-      notes.delete(recipe.id)
+      Burl::Deleted.trash!(notes, recipe.id)
       notes.find(recipe.id).not_nil!.deleted?.should be_true
       sa_run(notes, acceptance, log).should be_empty
       notes.find(inbox.id).not_nil!.title.should eq "Inbox"
