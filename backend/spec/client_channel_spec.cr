@@ -441,6 +441,32 @@ describe "a connection that is cut (plan 2622, CH7)" do
     end
   end
 
+  # Not an end but bytes the channel cannot read, as a connection that is
+  # changed on its way brings them.
+  it "is told as a lost connection where the channel breaks in the middle of the answer" do
+    server = TCPServer.new("127.0.0.1", 0)
+    pair = Burl::Serve::HostKeyPair.generate
+    spawn do
+      while tcp = server.accept?
+        begin
+          channel = StandIn.accept(tcp, pair)
+          HTTP::Request.from_io(channel)
+          channel << "HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"v\":1,"
+          channel.flush
+          tcp.write(Bytes.new(64, 0xff_u8))
+          tcp.flush
+          tcp.close
+        rescue IO::Error | OpenSSL::Error
+        end
+      end
+    end
+    begin
+      ccs_raised { CcsClient.identify("http://127.0.0.1:#{server.local_address.port}", CCS_CODE) }.should be_a(IO::Error)
+    ensure
+      server.close
+    end
+  end
+
   it "in the answer to a file that went whole says that it may have arrived" do
     sent = "HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"nothing_to_do\":true"
     ByteKeeper.open(->(_asked : String) { sent }, Burl::Serve::HostKeyPair.generate, closes: true) do |url, keeper|

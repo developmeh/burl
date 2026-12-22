@@ -224,6 +224,24 @@ describe "a phone's pairing record, at a computer known by its new key (plan 262
     end
   end
 
+  # A computer that still sends its old key is known by it, whatever new key
+  # it offers, so the statement alone decides about that one.
+  it "takes another new key beside the old one only on a statement later than the one it holds" do
+    kbn_dir do |store|
+      home, host = kbn_signer, Burl::Serve::HostKey.generate
+      paired = kbn_record(home, host, kept: true)
+      Burl::PhoneEngine.keep_record!(store, paired)
+      other = Burl::Serve::HostKeyPair.generate
+      [nil, kbn_said(home, other, KBN_AT - 1), kbn_said(home, other, KBN_AT)].each do |said|
+        expect_raises(Burl::Serve::KnownHosts::Mismatch) { kbn_phone_meet(store, paired, kbn_identity(other, host, said)) }
+        Burl::PhoneEngine.pairing(store, paired.key).not_nil!.to_json.should eq(paired.to_json)
+      end
+      kbn_phone_meet(store, paired, kbn_identity(other, host, kbn_said(home, other, KBN_AT + 1))).should eq(KbnMeeting::Moved)
+      now = Burl::PhoneEngine.pairing(store, paired.key).not_nil!.hosts.first
+      {now.new_fingerprint, now.made_at}.should eq({other.fingerprint, KBN_AT + 1})
+    end
+  end
+
   it "does not take a computer that sends another old key, also with a statement by home's root" do
     kbn_dir do |store|
       home, host = kbn_signer, Burl::Serve::HostKey.generate
