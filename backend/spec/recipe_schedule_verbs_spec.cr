@@ -1,0 +1,102 @@
+require "./spec_helper"
+
+# Every writing verb, run by a schedule as by hand (plan 2623 slice 5b, R7;
+# burl-coordinator, 2026-12-21). A scheduled step writes inside the window
+# that counts it, and a step by hand does not, so a verb that cannot run in
+# another write fails only on a schedule, as Clear all did. The verbs come
+# from the registry: one added later is run here without being named, and
+# one these values cannot make write fails its by-hand half, which says
+# to give it a value below.
+
+private RSV_NOW = Time.utc(2099, 1, 5, 7, 1)
+private RSV_DAY = Time.utc(2099, 1, 5)
+
+# What fills a verb's slots: a text or an attachment by its parameter's
+# name, and a note by its name, or by the verb's family and its name.
+private RSV_TEXTS = {"list" => "changes", "project" => "home", "name" => "b.txt", "file" => "a.txt"}
+private RSV_NOTES = {"from" => "Inbox", "to" => "Today", "note" => "Files", "template" => "Form",
+                     "tasks.n" => "Today", "rows.n" => "Filed"}
+
+# A recipe of one step that is `spec`'s pattern with its slots filled, after
+# the reads that give a slot its tasks or its row.
+private def rsv_recipe(spec : Burl::Verbs::Spec) : String
+  reads = [] of String
+  step = spec.params.reduce(spec.pattern) do |text, param|
+    value = case param.kind
+            when .text?, .attachment? then (RSV_TEXTS[param.name]? || "Made here").inspect
+            when .note?
+              title = RSV_NOTES["#{spec.name.partition('.')[0]}.#{param.name}"]? || RSV_NOTES[param.name]? || "Lists"
+              "[[#{title}]]"
+            when .tasks?
+              reads << "Tasks of [[Inbox]] as got"
+              "got"
+            when .task?
+              reads << "Tasks of [[Inbox]] as got" << "Decompose got as first and others"
+              "first"
+            when .row?
+              reads << "Rows of [[Filed]] as got" << "Decompose got as first and others"
+              "first"
+            else raise "no value here for a #{param.kind} slot, which #{spec.name} takes"
+            end
+    text.sub(/\{#{param.name}: [^}]+\}/, value)
+  end
+  "Recipe: Sweep\n  Schedule: every day at 07:00\n" + (reads + [step]).map { |line| "  #{line}" }.join('\n')
+end
+
+# A new notebook holding what the steps name, and the accepted recipe.
+private def rsv_notebook(body : String, &)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    Burl::Seen.new(db.db, notes).enable!
+    {"Lists" => "a line", "Form" => "Hello", "Files" => "a line"}.each { |title, text| notes.create(nil, title, text) }
+    notes.create(nil, "Inbox", "pay the bill +home\ncall the bank +home", format: "todotxt")
+    notes.create(nil, "Today", "water the plants", format: "todotxt")
+    notes.create(nil, "Filed", "| Task | Date |\n| --- | --- |\n| old | 2099-01-01 |")
+    notes.attachments.add_sqlar(notes.all.find!(&.title.== "Files").id, "a.txt", "text".to_slice)
+    recipe = notes.create(nil, "Sweep", body, format: "recipe")
+    acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
+    acceptance.accept!(recipe.id)
+    yield db, notes, recipe, acceptance
+  end
+end
+
+# What a run can change: each note but the recipe, its files, and how many
+# notes read as changed since the person looked.
+private def rsv_state(db : Burl::Database, notes : Burl::Notes) : {Array({String, String, Bool, String, Array(String)}), Int32}
+  all = notes.all.reject(&.title.== "Sweep").map do |note|
+    found = notes.find(note.id).not_nil!
+    {found.title, found.format, found.archived?, found.body, notes.attachments.list(note.id).map(&.filename)}
+  end
+  {all.sort_by! { |row| {row[0], row[3]} }, Burl::Seen.new(db.db, notes).unseen_ids.size}
+end
+
+describe "a writing verb on a schedule" do
+  Burl::Verbs::REGISTRY.map(&.verb_spec).select(&.writes).each do |spec|
+    it "does what it does by hand: #{spec.name}" do
+      body = rsv_recipe(spec)
+      by_hand = nil
+      written = 0
+      rsv_notebook(body) do |db, notes, recipe, _acceptance|
+        before = rsv_state(db, notes)
+        vocabulary = Burl::Recipe::Vocabulary.of(notes)
+        steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id)
+        fail "#{spec.name} did not plan: #{steps}\n#{body}" if steps.is_a?(String)
+        run = Burl::Recipe::Run.new(notes, steps, vocabulary, RSV_DAY)
+        run.run!
+        run.records.compact_map(&.reason).should be_empty
+        # The control: it had something to do, and did it.
+        written = run.steps_written
+        written.should eq(1)
+        by_hand = rsv_state(db, notes)
+        by_hand.should_not eq(before)
+      end
+      rsv_notebook(body) do |db, notes, recipe, acceptance|
+        log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
+        done = Burl::Recipe::TodoSchedule.run_all!(notes, acceptance, log, RSV_NOW, "device-a", nil)
+        done.map { |d| {d.outcome, d.written, d.reason} }.should eq([{"ran", written, nil}])
+        rsv_state(db, notes).should eq(by_hand)
+        log.list(recipe.stable_id).map { |row| {row.outcome, JSON.parse(row.detail)["written"].as_i} }.should eq([{"ran", written}])
+      end
+    end
+  end
+end

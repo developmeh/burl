@@ -26,12 +26,15 @@ private class AskedAcceptance < Burl::Recipe::Acceptance
   end
 end
 
-# A notebook that hands over around each step: once its write
+# A notebook that hands over around each step: before its write, and once it
 # has landed.
 private class SteppedNotes < Burl::Notes
   property after_step : Proc(Nil)? = nil
+  # Before a window begins, where another process could take the lock.
+  property before_step : Proc(Nil)? = nil
 
   def atomically(&)
+    @before_step.try(&.call)
     result = super { |conn| yield conn }
     @after_step.try(&.call)
     result
@@ -275,6 +278,49 @@ describe "the record of a scheduled run that never finishes (plan 2623, 5b R7)" 
       due.notes.set_body(due.recipe.id, "Recipe: Weekly\n  Schedule: every day at 07:00\n  Archive [[Lists]]")
       due.run(pass).map { |d| {d.outcome, d.written, d.reason} }.should eq([{"failed", 1, "stopped part way"}])
       due.records.should eq([{"failed", 1, "stopped part way"}])
+    end
+  end
+end
+
+# Clear all marks what it clears in a write of its own, so its count is a
+# write after it (burl-coordinator, 2026-12-21).
+describe "a scheduled Clear all (plan 2623, 5b R7)" do
+  steps = %(  Clear all "changes"\n  Make markdown note "First" under [[Lists]])
+
+  # Predicted: counted before the next step begins, which is refused.
+  it "is counted once it has cleared" do
+    with_due(steps: steps) do |due|
+      seen = Burl::Seen.new(due.db.db, due.notes)
+      seen.enable!
+      due.notes.create(nil, "Fresh")
+      due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
+      expect_raises(Burl::WriteRefused) { due.run }
+      seen.unseen_ids.should be_empty
+      due.records.should eq([{"failed", 1, "stopped part way"}])
+      due.free
+    end
+  end
+
+  # Predicted: the lock comes between the clear and its count. The claim
+  # is one short while the run waits, the clear is not run again, so a
+  # note made since stays new, and the finished record has both.
+  it "does not run again when the lock refuses its count" do
+    with_due(steps: steps) do |due|
+      seen = Burl::Seen.new(due.db.db, due.notes)
+      seen.enable!
+      due.notes.create(nil, "Fresh")
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.notes.before_step = -> { due.notes.before_step = nil; due.hold }
+      expect_raises(Burl::WriteRefused) { due.run(pass) }
+      seen.unseen_ids.should be_empty
+      due.made.should be_empty
+      due.free
+      due.records.should eq([{"failed", 0, "stopped part way"}])
+      later = due.notes.create(nil, "Later")
+      due.run(pass).map { |d| {d.outcome, d.written} }.should eq([{"ran", 2}])
+      due.made.should eq(["First"])
+      seen.unseen_ids.should contain(later.id)
+      due.records.should eq([{"ran", 2, nil}])
     end
   end
 end
