@@ -1,0 +1,10 @@
+# Plan 430 slice NAMES, frame names-04. Predicted: at rest on line 3's next, the card shows each of the task's fields, the
+# empty ones said to be empty, with project and not projects.
+mode Tree
+recipe_name_line next  a task, set on line 3
+recipe_name_line words  Buy stamps
+recipe_name_line project  home
+recipe_name_line context  empty
+recipe_name_line due  2026-08-18
+recipe_name_line note  Inbox
+row 0 title Late tasks

@@ -879,6 +879,8 @@ class Manifest
   getter recipe_hover_lines : Array(String)
   getter recipe_hover_line_row : Int32
   getter recipe_hover_below_row : Int32
+  getter recipe_name_lit : Array(String)
+  getter recipe_name_lines : Array(String)
   # The key bindings view's selected row, `"<mode> <actions>"`, or "" with
   # no row selected or the view not open (app_key_bindings.cr).
   getter kb_selected : String
@@ -1415,6 +1417,9 @@ class Manifest
     @recipe_hover_lines = hover.try(&.["lines"].as_a.map(&.as_s)) || [] of String
     @recipe_hover_line_row = hover.try(&.["line_row"]?.try(&.as_i)) || -1
     @recipe_hover_below_row = hover.try(&.["below_row"]?.try(&.as_i)) || -1
+    names = recipe.try(&.["names"]?)
+    @recipe_name_lit = names.try(&.["lit"].as_a.map(&.as_s)) || [] of String
+    @recipe_name_lines = names.try(&.["card"].as_a.map(&.as_s)) || [] of String
     kbj = j["key_bindings"]?
     kb_mode = kbj.try(&.["selected_mode"].as_s) || ""
     kb_actions = kbj.try(&.["selected"].as_s) || ""
@@ -5611,6 +5616,19 @@ class Rules
         rh_line = line.split(' ', 2)[1]? || ""
         check "expected step card line #{rh_line.inspect} among #{@manifest.recipe_hover_lines.inspect}" do
           @manifest.recipe_hover_lines.includes?(rh_line)
+        end
+      when "recipe_name_lit"
+        # Every lit place of a recipe's name, as `line:column`, in order;
+        # `none` when none is.
+        rn_want = line.split[1..].reject("none")
+        check "expected lit names at #{rn_want.inspect}, got #{@manifest.recipe_name_lit.inspect}" do
+          @manifest.recipe_name_lit == rn_want
+        end
+      when "recipe_name_line"
+        # One line of a name's card, as `recipe_name_card_lines` gives it.
+        rn_line = line.split(' ', 2)[1]? || ""
+        check "expected name card line #{rn_line.inspect} among #{@manifest.recipe_name_lines.inspect}" do
+          @manifest.recipe_name_lines.includes?(rn_line)
         end
       when "kb_selected"
         # The key bindings view's selected row by keymap mode and action

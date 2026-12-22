@@ -1,0 +1,6 @@
+# Plan 430 slice NAMES, frame names-05. Predicted: at rest on line 4's page, which the step makes only when it runs, the
+# card says so, with no time under it.
+mode Tree
+recipe_name_line page  a note, set on line 4
+recipe_name_line known once line 4 has run
+row 0 title Late tasks

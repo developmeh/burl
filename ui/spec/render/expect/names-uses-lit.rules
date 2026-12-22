@@ -1,0 +1,5 @@
+# Plan 430 slice NAMES, frame names-07. Predicted: in the editor, the caret after line 2's late lights its two places, and
+# no card opens.
+mode EditBody
+recipe_name_lit 2:43 3:12
+row 0 title Late tasks

@@ -1,0 +1,7 @@
+# Plan 430 slice NAMES, frame names-06. Predicted: at rest on line 6's none, the card says the list is empty and repeats
+# the step that found nothing, a link without its brackets.
+mode Tree
+recipe_name_line none  no tasks, set on line 6
+recipe_name_line line 6 found nothing:
+recipe_name_line Tasks of Empty with status "open"
+row 0 title Late tasks

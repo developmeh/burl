@@ -1,0 +1,12 @@
+# Plan 430 slice NAMES, frame names-03. Predicted: at rest on line 2's late, its card gives the count, the first three
+# tasks and when they were read, and line 3's use is lit too.
+mode Tree
+recipe_name_lit 2:43 3:12
+recipe_name_line late  4 tasks, set on line 2
+recipe_name_line 1  Buy stamps  due 2026-08-18
+recipe_name_line 3  Read a book
+recipe_name_line and 1 more
+recipe_name_line from the preview, 14:32
+# The control: the step has a card of its own, which stays closed.
+recipe_hover_row -1
+row 0 title Late tasks

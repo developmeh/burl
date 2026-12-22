@@ -1,0 +1,5 @@
+# Plan 430 slice NAMES, frame names-07 and names-03. Predicted: Ctrl+I opens the card for the name at the caret, with no pointer.
+mode EditBody
+recipe_name_lit 2:43 3:12
+recipe_name_line late  4 tasks, set on line 2
+row 0 title Late tasks
