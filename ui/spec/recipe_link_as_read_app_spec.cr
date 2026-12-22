@@ -32,13 +32,12 @@ end
 
 describe "a link in the run panel" do
   # Predicted: what a step gives, what it would make, the names it holds and
-  # the first items of a list all say [[Plan]], and no line has an id, also
-  # not a part of one where a long label is cut, as the second task's is.
+  # the first items of a list all say [[Plan]], and no line has an id.
   it "stands as it reads, without its note's id" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       id = notes.create(nil, "Plan").stable_id
-      notes.create(nil, "Inbox", "See [[Plan::#{id}]]\n#{"[[Plan::#{id}]] " * 12}", format: "todotxt")
+      notes.create(nil, "Inbox", "See [[Plan::#{id}]]\nRead [[Plan::#{id}]]", format: "todotxt")
       notes.create(nil, "Box")
       recipe = notes.create(nil, "Go", "Recipe: Go\n  Tasks of [[Inbox]] as all\n  Decompose all as one and others\n" \
                                        "  Make markdown note \"{one}\" under [[Box]]", format: "recipe")
@@ -51,5 +50,16 @@ describe "a link in the run panel" do
       after.should contain "+ make See [[Plan]] under Box"
       (preview + after).select(&.includes?("::")).should be_empty
     end
+  end
+
+  # Predicted: a label too long for the column is cut as it reads, so what is
+  # left holds no part of an id. No window is open here, so a character is one
+  # wide.
+  it "has its id taken out before a long label is cut" do
+    label = "Read [[Plan::#{"ab" * 16}]] and [[Plan::#{"cd" * 16}]]"
+    {40 => "Read [[Plan]] and [[Plan]]", 20 => "Read [[Plan]] and...", 12 => "Read [[Pl..."}.each do |room, shown|
+      Burl::UI::App.first_labels([label], 1, room, &.size).should eq shown
+    end
+    Burl::UI::App.first_labels([label, "Walk"], 5, 38, &.size).should eq "Read [[Plan]] and [[Plan]], Walk, ..."
   end
 end
