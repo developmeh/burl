@@ -90,7 +90,7 @@ labels_of() {  # labels_of <ok|FAIL> <gate output>: one label per line
 # judge <gate output> <case|case|...> <known labels, one per line>
 # Prints one verdict word, then a detail. Pure: it runs nothing.
 judge() {
-  local out="$1" set="$2" known="$3" c red entries n_red n_want missing=""
+  local out="$1" set="$2" known="$3" c red green entries n_red n_want missing="" unreached=""
   # On the raw string: $(...) strips trailing newlines, so a trailing `|`
   # would vanish from the split list before any check of it could run.
   case "$set" in '' | '|'* | *'|' | *'||'*) echo "REFUSED an empty entry in the set"; return ;; esac
@@ -104,10 +104,14 @@ judge() {
   if printf '%s\n' "$out" | grep '^FAIL ' | grep -qv "$(printf '\t')"; then
     echo "UNREADABLE a FAIL line carries no TAB after its label"; return
   fi
-  red="$(labels_of FAIL "$out")"
+  red="$(labels_of FAIL "$out")"; green="$(labels_of ok "$out")"
+  # Green only where its ok line was printed. A gate that ended before the
+  # case prints neither line, and that says nothing about the guard.
   while IFS= read -r c; do
-    printf '%s\n' "$red" | grep -qxF -- "$c" || missing="$missing \"$c\""
+    if printf '%s\n' "$red" | grep -qxF -- "$c"; then continue; fi
+    if printf '%s\n' "$green" | grep -qxF -- "$c"; then missing="$missing \"$c\""; else unreached="$unreached \"$c\""; fi
   done <<< "$entries"
+  if [ -n "$unreached" ]; then echo "UNREACHED these printed no line:$unreached"; return; fi
   if [ -n "$missing" ]; then echo "VACUOUS these stayed green:$missing"; return; fi
   n_red="$(printf '%s\n' "$red" | grep -c .)"; n_want="$(printf '%s\n' "$entries" | grep -c .)"
   if [ "$n_red" = "$n_want" ]; then echo "OK $n_want"; else echo "BROAD $n_red red, expected $n_want"; fi
@@ -139,9 +143,14 @@ judge_case 'an untabbed FAIL'   UNREADABLE "$(stub_line 'A one'; echo 'FAIL  B t
 # Every expectation below must be a label the unmutated gate printed.
 base_labels="$(labels_of ok "$base_out")"
 
-run_arm() {  # run_arm <file> <sed-expr>: the gate's output with one guard mutated; rc in $arm_rc
+# rc in $arm_rc, or UNEDITED where the edit changed nothing: the gate would
+# run whole, and its green would be read as a guard nothing tests. cmp
+# exits 1 for a difference only; a copy that failed makes it exit 2.
+run_arm() {  # run_arm <file> <sed-expr>: the gate's output with one guard mutated
   local file="$g/$1" expr="$2"
-  cp "$file" "$file.bak"; sed -i "$expr" "$file"
+  cp "$file" "$file.bak" && sed -i "$expr" "$file"
+  cmp -s "$file.bak" "$file"
+  if [ $? -ne 1 ]; then arm_out=""; arm_rc=UNEDITED; rm -f "$file.bak"; return; fi
   arm_out="$(timeout "$MUT_ARM_DEADLINE" bash "$g/mutation/selftest-gate.sh" 2>&1)"; arm_rc=$?
   cp "$file.bak" "$file"; rm -f "$file.bak"
 }
@@ -157,8 +166,19 @@ try() {  # try <label> <expected-case> <file> <sed-expr>
   if [ "$arm_rc" = "124" ]; then
     printf 'HUNG    %-30s the suite did not finish in %ss\n' "$1" "$MUT_ARM_DEADLINE"; fail=1; return
   fi
-  report "$1" "$(judge "$arm_out" "$2" "$base_labels")"
+  if [ "$arm_rc" = UNEDITED ]; then
+    printf 'UNEDITED %-29s its edit changed nothing in %s\n' "$1" "$3"; fail=1; return
+  fi
+  local v; v="$(judge "$arm_out" "$2" "$base_labels")"
+  report "$1" "$v"
+  case "$v" in UNREACHED*)
+    printf '        the gate exited %s; its last lines:\n' "$arm_rc"
+    printf '%s\n' "$arm_out" | tail -10 | sed 's/^/        | /' ;;
+  esac
 }
+# The control for UNEDITED, and it runs no gate.
+run_arm mutation/lib.sh 's|no line of lib.sh says this|x|'
+[ "$arm_rc" = UNEDITED ] || { echo "gate mutations: REFUSING -- an edit that changed nothing was not noticed." >&2; exit 2; }
 
 # A guard that is the only thing holding a NAMED SET of cases, each of
 # which must go red, and nothing else. fresh's allowlist is the one: the
@@ -266,10 +286,15 @@ try 'watch: write must succeed' 'watch: a failed write is retried'    mutation/r
 try 'watch: newest log, not dir' 'watch: the live run is the one picked'  mutation/run-watch.sh 's#ls -t \(.*\)/\*/supervisor\.log 2>/dev/null | head -n 1)"; r="\\\${r%/supervisor\.log}"#ls -td \1/*/ 2>/dev/null | head -n 1)"; r="\\${r%/}"#'
 try 'lock: flock missing named' 'run: no flock is named'  mutation/lib.sh      's#^  command -v flock >/dev/null || {#  true || {#'
 try 'readings: signature'    'readings: the signature is recorded' mutation/lib.sh     's|^  said="\$(grep -o -m1 -E "\$MUT_CRASH_SIGNATURES" "\$jdir/stdout.log" 2>/dev/null)"|  said="$(false)"|'
-try 'streak: threshold'      'streak: three quiet crashes refuse'        mutation/lib.sh     's|^  if \[ "\$MUT_CRASH_STREAK" -ge "\$MUT_CRASH_STREAK_MAX" \]; then|  if false; then|'
-try 'streak: signal explains' 'streak: an explained crash resets it'      mutation/lib.sh     "s|^  grep -q '^# crashed: exit \[0-9\]\*, signal -\$' \"\$c\" \|\| return 0\$|  :|"
-try 'streak: signature explains' 'streak: an explained crash resets it'   mutation/lib.sh     "s|^  grep -q '^# signature: none\$' \"\$c\" \|\| return 0\$|  :|"
-try 'streak: testcases explain' 'streak: an explained crash resets it'    mutation/lib.sh     "s|^  grep -q '^# testcases recorded 0,' \"\$c\" \|\| return 0\$|  :|"
+try_set 'streak: threshold' 'streak: three quiet crashes refuse|streak: three empty files refuse|streak: three missing files refuse' mutation/lib.sh     's|^  if \[ "\$MUT_CRASH_STREAK" -ge "\$MUT_CRASH_STREAK_MAX" \]; then|  if false; then|'
+try 'streak: signal explains' 'streak: an explained crash resets it'      mutation/lib.sh     "s|^  grep -qs '^# crashed: exit .*|  :|"
+try 'streak: signature explains' 'streak: an explained crash resets it'   mutation/lib.sh     's|^  grep -qsE "^# signature: .*|  :|'
+try 'streak: testcases explain' 'streak: an explained crash resets it'    mutation/lib.sh     "s|^  grep -qs '^# testcases recorded .*|  :|"
+# Each reading put back to its first shape, where "not found" explained.
+unread='streak: three empty files refuse|streak: three missing files refuse'
+try_set 'streak: unread, signal'    "$unread" mutation/lib.sh "s|^  grep -qs '^# crashed: exit .*|  grep -qs 'signal -\$' \"\$c\" \|\| return 0|"
+try_set 'streak: unread, signature' "$unread" mutation/lib.sh 's|^  grep -qsE "^# signature: .*|  grep -qs "^# signature: none" "$c" \|\| return 0|'
+try_set 'streak: unread, testcases' "$unread" mutation/lib.sh "s|^  grep -qs '^# testcases recorded .*|  grep -qs '^# testcases recorded 0,' \"\$c\" \|\| return 0|"
 try 'streak: reset'          'streak: an explained crash resets it'       mutation/lib.sh     's|^    MUT_CRASH_STREAK=0$|    :|'
 try 'entry: symlinked spec'  'entry: every spec crystal compiles'  mutation/lib.sh     "s|_spec.cr' -xtype f|_spec.cr' -type f|"
 # lane-mutation-532b: rows that ran no spec, and the STILLBORN control.

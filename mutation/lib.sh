@@ -791,11 +791,14 @@ MUT_CRASH_SIGNATURES='Invalid memory access|Stack overflow|Unhandled exception|A
 # testcase recorded before it died. One that has none of the three is
 # indistinguishable from the ENVIRONMENT failing -- `nix develop` unable
 # to start, a store lock, a full disk -- which is not the mutant at all.
+#
+# Each reading has to be found, not merely fail to say "none". A full disk
+# leaves crash.txt empty or missing, and that explains nothing.
 mut_crash_explained() {
   local c="$1"
-  grep -q '^# crashed: exit [0-9]*, signal -$' "$c" || return 0
-  grep -q '^# signature: none$' "$c" || return 0
-  grep -q '^# testcases recorded 0,' "$c" || return 0
+  grep -qs '^# crashed: exit [0-9]*, signal [^-]' "$c" && return 0
+  grep -qsE "^# signature: ($MUT_CRASH_SIGNATURES)" "$c" && return 0
+  grep -qs '^# testcases recorded [1-9]' "$c" && return 0
   return 1
 }
 

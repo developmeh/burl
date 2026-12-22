@@ -120,6 +120,8 @@ That is why the guards refuse instead of warning, and why they test for a
   short of the **baseline's** testcase count), a refusal for anything
   else, such as a full run that exits 0 short of that count. A crash
   is a row, never the end of the run, and neither a kill nor a survivor.
+  Three in a row with no signal, no signature and no testcase do end it,
+  and a `crash.txt` that is empty or missing counts as one of those.
 - `mut_write_entry` — the per-mutant build compiles exactly the files
   `crystal spec` does (`spec/**/*_spec.cr`). A `require "./**"` entry
   compiled every non-spec file under `spec/` too, and two of them broke
