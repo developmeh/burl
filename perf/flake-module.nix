@@ -420,6 +420,43 @@
           burl-perf-synth $TMPDIR/work/synth.burl ${notes} > $TMPDIR/synth.json
           burl-perf-sendingest $TMPDIR/work/synth.burl ${runs} | tee $out/log
         '';
+
+        # How long a list a recipe's preview and run each stand, and what
+        # they cost (plan 430). perf/listdepth.cr says how; `tries` holds
+        # its arguments, one try a line. Built from backend/, as
+        # burl-perf-synth.
+        listdepthTool = pkgs.stdenv.mkDerivation {
+          pname = "burl-perf-listdepth";
+          version = burlVersion;
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
+              ./listdepth.cr
+            ];
+          };
+          nativeBuildInputs = [ pkgs.crystal ];
+          buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+          buildPhase = ''
+            cd backend
+            ${vendorShards}
+            export BURL_VERSION=${burlVersion}
+            crystal build ../perf/listdepth.cr -o burl-perf-listdepth --release
+          '';
+          installPhase = ''
+            mkdir -p $out/bin
+            cp burl-perf-listdepth $out/bin/
+          '';
+        };
+        listdepthMeasure = listdepthMeasureWith { };
+        listdepthMeasureWith =
+          { stamp ? "1", tries ? [ "limit move preview" "limit rows preview" "limit own preview" "limit middle preview" "limit move run 4000" "limit own run 4000" ] }:
+          pkgs.runCommand "listdepth-measure-${stamp}" { nativeBuildInputs = [ listdepthTool ]; } ''
+            export HOME=$TMPDIR/home
+            mkdir -p $HOME $out
+            ulimit -s
+            ${lib.concatMapStringsSep "\n" (try: "timeout 300 burl-perf-listdepth ${try} 2>&1 | tee -a $out/log || true") tries}
+          '';
       };
     };
 }
