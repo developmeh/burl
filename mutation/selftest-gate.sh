@@ -35,6 +35,12 @@ expect_ok() {
   if "$@" >/dev/null 2>&1; then printf 'ok    %-34s\taccepts\n' "$label"
   else printf "FAIL  %-34s\trefused and should not:\n" "$label"; "$@" 2>&1 | sed 's/^/      /'; fail=1; fi
 }
+expect_eq() {                      # expect_eq <label> <want> <cmd...>
+  local label="$1" want="$2"; shift 2
+  local got; got="$("$@" 2>/dev/null)"
+  if [ "$got" = "$want" ]; then printf 'ok    %-34s\t%s\n' "$label" "$got"
+  else printf 'FAIL  %-34s\texpected %s, got %s\n' "$label" "$want" "${got:-<nothing>}"; fail=1; fi
+}
 
 # A SYNTHETIC repo to run the writer against -- built, not borrowed.
 #
@@ -80,6 +86,16 @@ git -C "$clean" init -q . \
        echo "  a tree nobody chose." >&2
        exit 2; }
 head="$(git -C "$clean" rev-parse HEAD)"
+# Two objects under objects/17/ are what git counts as many, so this commit
+# would pack the repo, and in the foreground, where the count can be read.
+upkeep="$tmp/upkeep"
+git clone -q "$clean" "$upkeep" \
+  && for x in x163 x453; do printf '%s' "$x" | git -C "$upkeep" hash-object -w --stdin >/dev/null || exit 2; done \
+  && git -C "$upkeep" -c gc.auto=1 -c gc.autoDetach=false -c maintenance.autoDetach=false \
+       -c user.email=selftest@burl -c user.name=selftest commit -q --allow-empty -m 'one more' \
+  || { echo "selftest: REFUSING -- could not build the upkeep fixture at $upkeep." >&2; exit 2; }
+expect_eq 'fixtures: a commit packs nothing' 'packs 0' \
+  bash -c 'printf "packs %s" "$(find "$1/.git/objects/pack" -name "*.pack" | wc -l)"' _ "$upkeep"
 fix="$here/fixtures/results-synthetic.tsv"
 real="$here/fixtures/results-40-at-122a8889.tsv"
 bash "$here/survivors.sh" "$fix" "$clean" "$head" whole > "$tmp/surv.tsv" || {
@@ -354,12 +370,6 @@ expect_ok      'chain: a later failure is by assertion' \
 # branch exists for, so neutering a branch turns exactly its own case red
 # (`selftest-mutations.sh`).
 . "$here/lib.sh"
-expect_eq() {                      # expect_eq <label> <want> <cmd...>
-  local label="$1" want="$2"; shift 2
-  local got; got="$("$@" 2>/dev/null)"
-  if [ "$got" = "$want" ]; then printf 'ok    %-34s\t%s\n' "$label" "$got"
-  else printf 'FAIL  %-34s\texpected %s, got %s\n' "$label" "$want" "${got:-<nothing>}"; fail=1; fi
-}
 junit() {                          # junit <dir> <testcases>
   mkdir -p "$1"; : > "$1/stdout.log"
   { echo '<testsuite>'; i=0; while [ "$i" -lt "$2" ]; do echo "<testcase name=\"t$i\"/>"; i=$((i+1)); done; echo '</testsuite>'; } > "$1/output.xml"
