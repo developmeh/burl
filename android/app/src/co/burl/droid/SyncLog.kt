@@ -116,7 +116,7 @@ object SyncLog {
             title = when {
                 kind == Kind.CANCELED -> "Canceled"
                 SyncWords.phoneTooOld(o.problem) -> SyncWords.PHONE_TOO_OLD_TITLE // REVIEW 2133 Q3
-                SyncWords.notSigned(o.problem) -> SyncWords.STOPPED_TITLE
+                SyncWords.stoppedHere(o.problem) -> SyncWords.STOPPED_TITLE
                 else -> "Sync did not finish"
             }
             line = SyncWords.problemLine(o.problem, home).trimEnd('.')

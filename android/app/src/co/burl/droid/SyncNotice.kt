@@ -33,7 +33,7 @@ object SyncNotice {
             -1 -> " Your answers wait on this phone."
             else -> " ${o.pending} answers wait on this phone."
         }
-        return Card(if (SyncWords.notSigned(o.problem)) SyncWords.STOPPED_TITLE else "Sync did not finish", "$note: ${SyncWords.problemLine(o.problem, home).trimEnd('.')}.$waits", null)
+        return Card(if (SyncWords.stoppedHere(o.problem)) SyncWords.STOPPED_TITLE else "Sync did not finish", "$note: ${SyncWords.problemLine(o.problem, home).trimEnd('.')}.$waits", null)
     }
 
     // z3: when Android ends the job. Said in plain words; nothing retries.

@@ -40,6 +40,9 @@ fun main() {
     check("a key not signed has its own title",
         SyncLog.entryFor(8_500, SyncOutcome.parse("error:nixos has not signed its key. Sign its key on nixos, then sync again.", 0), null, "nixos", "a", 1, true).title,
         "Sync stopped")
+    check("a computer to update has it too",
+        SyncLog.entryFor(8_600, SyncOutcome.parse("error:Update burl on nixos, then sync again.", 0), null, "nixos", "a", 1, true).title,
+        "Sync stopped")
     check("anything else as it was",
         SyncLog.entryFor(9_000, SyncOutcome.parse("error:something new.", 0), null, "nixos", "a", 1, true).line, "something new")
 

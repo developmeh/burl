@@ -395,6 +395,11 @@ fun main() {
     eq("2851: when the answers went up first, it says so and not that nothing was sent",
         SyncWords.refusalBanner(null, late, "nixos", "a", 1, 0, sent = 1).line,
         "$late Your answers reached nixos; this copy stays as it was.")
+    // A computer that has not updated stops this phone the same way.
+    val old = "Update burl on nixos, then sync again. Nothing was sent or fetched."
+    val update = SyncWords.refusalBanner(null, old, "nixos", "a", 1, 2)
+    check("a computer to update: Sync stopped", update.title == "Sync stopped")
+    eq("a computer to update: the sentence once, then what waits", update.line, "$old 2 answers wait on this phone.")
     check("2851: Try again, no why", stop.act == SyncWords.Act.TRY_AGAIN && stop.why == SyncWords.Why.NONE)
     // The control: a refusal home really made still reaches the fallback.
     check("item 5: other refusals unchanged", SyncWords.refusalBanner("other", "home said no", "nixos", "a", 0, 0).title ==

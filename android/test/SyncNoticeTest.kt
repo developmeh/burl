@@ -29,6 +29,8 @@ fun main() {
     val unsigned = "nixos has not signed its key. Sign its key on nixos, then sync again. Nothing was sent or fetched."
     val held = SyncNotice.result("Plans", SyncOutcome.parse("error:$unsigned", 1), "nixos")
     check("a key not signed has its own title", held.title == "Sync stopped")
+    check("a computer to update has it too", SyncNotice.result("Plans",
+        SyncOutcome.parse("error:Update burl on nixos, then sync again. Nothing was sent or fetched.", 1), "nixos").title == "Sync stopped")
     check("and its sentence", held.text == "Plans: $unsigned 1 answer waits on this phone.")
     val c = SyncNotice.result("Plans", SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED, 0), "nixos")
     check("a cancel is said so", c.title == "Sync canceled")
