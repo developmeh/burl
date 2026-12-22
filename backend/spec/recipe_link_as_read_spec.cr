@@ -65,8 +65,10 @@ describe "a link a recipe fills in, where burl shows text as it is" do
       notes, link = ar_notes(db)
       shape = notes.all.find! { |note| note.title == "Shape" }.id
       notes.create(shape, "Notes on {name}")
-      ar_run(notes, "  Make note \"New\" under [[Box]] from template [[Shape]] with:\n    | name |\n    | #{link} |")
+      run = ar_run(notes, "  Make note \"New\" under [[Box]] from template [[Shape]] with:\n    | name |\n    | #{link} |")
       ar_titles(notes).sort.should eq ["New", "Notes on [[Plan]]", "Notes on {name}"]
+      # And the preview, which lists the notes by their path, says the same.
+      run.records.flat_map(&.changes).map(&.before).should contain("New > Notes on [[Plan]]")
     end
   end
 
