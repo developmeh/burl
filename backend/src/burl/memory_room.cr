@@ -1,3 +1,5 @@
+require "./terminal_text"
+
 {% if flag?(:darwin) %}
   lib LibBurlSysctl
     fun sysctlbyname(name : LibC::Char*, oldp : Void*, oldlenp : LibC::SizeT*, newp : Void*, newlen : LibC::SizeT) : LibC::Int
@@ -61,7 +63,7 @@ module Burl
     protected def self.unguarded : Bool
       unless @@unguarded
         @@unguarded = true
-        STDERR.puts "burl: this computer does not say how much memory is free, so a recipe is not stopped when it runs out"
+        TerminalText::ERROR.puts "burl: this computer does not say how much memory is free, so a recipe is not stopped when it runs out"
       end
       false
     end
