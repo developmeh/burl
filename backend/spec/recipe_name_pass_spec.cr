@@ -46,17 +46,6 @@ describe Burl::Recipe::NamePass do
     end
   end
 
-  # Predicted: the note's card has the note. A person is there to press Run,
-  # which archives a note with an open question; only a scheduled run stops.
-  it "says of a note with an open question what Run would do, not a schedule" do
-    with_test_db do |db|
-      notes = np_notes(db)
-      notes.create(nil, "Plan", "## Which color? {single}\n\n- [ ] Red\n- [ ] Blue")
-      known = np_known(notes, "Recipe: R\n  Archive [[Plan]] as gone\n")
-      known.map { |name| {name.name, name.reason} }.should eq [{"gone", nil}]
-    end
-  end
-
   # Two fences are two recipes: each binds its own `late`, and a mark in
   # the first does not hide the second.
   it "reads each fence of a markdown note on its own" do

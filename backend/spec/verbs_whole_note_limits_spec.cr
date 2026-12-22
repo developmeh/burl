@@ -1,12 +1,12 @@
 require "./spec_helper"
 
 # Epic RECIPES 2: what a recipe does not do with a whole note
-# (burl-coordinator, 2026-12-22; note 2898). It moves no guidance to the
-# Archive or to Deleted, since that would change what an assistant obeys. A
-# note with an open question goes there when a person presses Run, and the
-# preview says so; on a schedule, where nobody would see the question leave
-# the list, the step stops. The app and burl-mcp archive as they did. Each
-# example says what was predicted.
+# (burl-coordinator, 2026-12-22; note 2898). It deletes no guidance, since
+# that would change what an assistant obeys. A note with an open question is
+# deleted when a person presses Run, and the preview says so; on a schedule,
+# where nobody would see the question leave the list, the step stops. Archive
+# runs like any other step (Paul, 2026-12-22, and REVIEW 2441). Each example
+# says what was predicted.
 
 private WL_ASKS = "## Which color? {single}\n\n- [ ] Red\n- [ ] Blue"
 
@@ -27,8 +27,8 @@ private def wl_gone?(notes : Burl::Notes, id : Int64) : Bool
   notes.find(id).not_nil!.archived? || Burl::Deleted.deleted?(notes, id)
 end
 
-describe "Guidance and a recipe that deletes or archives" do
-  {"Delete" => "delete", "Archive" => "archive"}.each do |word, does|
+describe "Guidance and a recipe that deletes" do
+  {"Delete" => "delete"}.each do |word, does|
     # Predicted: neither the note that has it nor the one above it goes.
     it "is not taken by #{word}, nor is a note it is under" do
       with_test_db do |db|
@@ -62,22 +62,27 @@ describe "Guidance and a recipe that deletes or archives" do
       end
     end
   end
+end
 
-  # Predicted: only a recipe is stopped. The verb is the app's Archive and
-  # `burl_note_archive` too.
-  it "is archived as before outside a recipe" do
+# Predicted: Archive has no stop of its own, on a schedule either.
+describe "Archive in a scheduled recipe" do
+  it "takes a note with guidance and an open question, and one above it" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      rules = notes.create(nil, "Rules").id
-      Burl::Guidance.new(db.db).set(rules, ["Ask first."])
-      Burl::Verbs.find("note.archive").not_nil!.run(notes, Burl::Verbs::Args.new(JSON.parse(%({"id":#{rules}}))))
-      wl_gone?(notes, rules).should be_true
+      top = notes.create(nil, "Top").id
+      plan = notes.create(top, "Plan", format: "markdown", body: WL_ASKS).id
+      Burl::Guidance.new(db.db).set(plan, ["Ask first."])
+      run = wl_run(notes, "  Archive [[Top]]", scheduled: true)
+      run.preview.flat_map(&.changes).map(&.field).should_not contain "question"
+      run.run!
+      wl_reasons(run).should be_empty
+      {top, plan}.each { |id| notes.find(id).not_nil!.archived?.should be_true }
     end
   end
 end
 
-describe "An open question and a recipe that deletes or archives" do
-  {"Delete" => "deletes", "Archive" => "archives"}.each do |word, does|
+describe "An open question and a recipe that deletes" do
+  {"Delete" => "deletes"}.each do |word, does|
     # Predicted: the count is of the note that asks, under the one named.
     it "is counted in the preview of #{word}, and goes when a person runs it" do
       with_test_db do |db|
@@ -116,7 +121,7 @@ describe "An open question and a recipe that deletes or archives" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
-      recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Plan]]", format: "recipe")
+      recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Schedule: every day at 07:00\n  Delete [[Plan]]", format: "recipe")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
       acceptance.accept!(recipe.id)
       log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
@@ -128,8 +133,8 @@ end
 
 # Predicted: a run previews each step first, so the check in the write itself
 # is reached only by a call without a run, with a run's arguments.
-describe "Delete and Archive called with a recipe run's arguments" do
-  {"delete.note" => "n", "note.archive" => "id"}.each do |name, slot|
+describe "Delete called with a recipe run's arguments" do
+  {"delete.note" => "n"}.each do |name, slot|
     it "stop in #{name} itself for guidance, and for an open question on a schedule" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
@@ -154,7 +159,7 @@ describe "A recipe a due todo.txt line runs" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
-      recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Archive [[Plan]]", format: "recipe")
+      recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Delete [[Plan]]", format: "recipe")
       notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05", format: "todotxt")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
       acceptance.accept!(recipe.id)
@@ -162,7 +167,7 @@ describe "A recipe a due todo.txt line runs" do
       done = Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
       done.map(&.outcome).should eq ["failed"]
       done[0].reason.to_s.should contain "Plan has 1 open question"
-      notes.find(plan).not_nil!.archived?.should be_false
+      wl_gone?(notes, plan).should be_false
     end
   end
 
@@ -173,7 +178,7 @@ describe "A recipe a due todo.txt line runs" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       notes.create(nil, "Plan", format: "markdown", body: WL_ASKS)
-      body = "Recipe: R\n  Archive [[Plan]]"
+      body = "Recipe: R\n  Delete [[Plan]]"
       recipe = notes.create(nil, "R", body: body, format: "recipe")
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       plan = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
