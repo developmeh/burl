@@ -654,7 +654,7 @@ module Burl
         (context.request.headers.get?("Cookie") || [] of String).any? do |header|
           found = nil
           HTTP::Cookie::Parser.parse_cookies(header) do |cookie|
-            found ||= cookie.value if cookie.name == name && sign_in_allowed?(cookie.value) && @gate.valid_session?(cookie.value)
+            found ||= cookie.value if cookie.name == name && sign_in_allowed?(cookie.value) && @gate.valid_session?(cookie.value, peer_of(context))
           end
           found.try { |token| context.response.cookies << session_cookie(token) }
           !found.nil?
@@ -747,14 +747,14 @@ module Burl
       # `POST /session`: the one route on this server that is not `GET`,
       # and the one thing it is careful never to be despite that --
       # `ROUTES`'s own comment says why this is an exception to §5
-      # rather than a relaxation of it. A code spent here is spent
-      # exactly as it would be against any other route (`@gate.admit`,
-      # unchanged); what is new is what a success does with it.
+      # rather than a relaxation of it. A code signs in one browser and is
+      # not taken again (`Gate#admit`'s `use_up`), and the sign-in works
+      # from the address it was made from.
       private def serve_session_exchange(context : HTTP::Server::Context) : Nil
         form = read_session_form(context) || return serve_session_refusal(context, 413, "that form is too large")
         code = HTTP::Params.parse(form)["code"]?
 
-        case serve_code_verdict(code)
+        case serve_code_verdict(code, use_up: true)
         in Gate::Verdict::Throttled
           serve_session_refusal(context, 429, "too many attempts for this code; wait for it to change")
         in Gate::Verdict::Denied
@@ -766,7 +766,7 @@ module Burl
           if list = sign_ins
             return serve_sign_in_wait(context, list)
           end
-          context.response.cookies << session_cookie(@gate.mint_session(passing: @person_pairing))
+          context.response.cookies << session_cookie(@gate.mint_session(passing: @person_pairing, from: peer_of(context)))
           context.response.status_code = 303
           context.response.headers["Location"] = "#{@mount}/"
           log("303 /session -> cookie minted")

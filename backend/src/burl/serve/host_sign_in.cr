@@ -34,7 +34,7 @@ module Burl
           HTTP::Cookie::Parser.parse_cookies(header) do |cookie|
             next unless cookie.name == name
             state = list.state(cookie.value.partition('.')[0])
-            return state if state && !state.allowed? && @gate.valid_session?(cookie.value)
+            return state if state && !state.allowed? && @gate.valid_session?(cookie.value, peer_of(context))
           end
         end
         nil
@@ -63,7 +63,7 @@ module Burl
       # `POST /session` with a right code on a router: the cookie is minted
       # as anywhere, and its sign-in waits for Allow.
       private def serve_sign_in_wait(context : HTTP::Server::Context, list : SignIns) : Nil
-        token = @gate.mint_session(passing: @person_pairing)
+        token = @gate.mint_session(passing: @person_pairing, from: peer_of(context))
         address = context.request.remote_address.try(&.to_s) || ""
         entry = list.wait!(token.partition('.')[0], address) || return serve_session_refusal(context, 429, SIGN_IN_FULL)
         context.response.cookies << session_cookie(token)

@@ -81,6 +81,10 @@ module Burl
         @session_seen = {} of String => Time
         # The nonces of live sessions minted as passing ones (`#mint_session`).
         @session_passing = Set(String).new
+        # A live session's nonce => the address it was made from.
+        @session_from = {} of String => String
+        # A code a browser signed in with => the step it was typed in.
+        @used = {} of String => Int64
         # `HTTP::Server` runs each connection in its own fiber, and in any
         # execution context with more than one scheduler those are not
         # serialised for us. Today they run in the default context, which
@@ -101,11 +105,19 @@ module Burl
         Totp::STEP_SECONDS - (at.to_unix % Totp::STEP_SECONDS).to_i
       end
 
-      def admit(code : String?, at : Time = Time.utc) : Verdict
+      # `use_up` is the browser's sign-in form's: the code it signs in with is
+      # not taken again, by the form or by anything else, while it would
+      # still be right (Paul, REVIEW 2858 item 2). It crossed the network
+      # unencrypted, so somebody else may have read it. A burl sends one code
+      # with each request of a pull, so what it sends does not use it up.
+      def admit(code : String?, at : Time = Time.utc, use_up : Bool = false) : Verdict
         step = Totp.counter_at(at)
         return not_showing! if @on_demand && code && !showing?
         @mutex.synchronize do
           forget_steps_before(step - Totp::SKEW_STEPS - 1)
+          # A code typed `SKEW_STEPS` before its own step is right until as
+          # many after it, so it is kept that long and no longer.
+          @used.reject! { |_, typed| typed + 2 * Totp::SKEW_STEPS < step }
           return Verdict::Throttled if @failures[step] >= @max_attempts
 
           # A request that carries no code is not a guess: it can never be
@@ -116,6 +128,10 @@ module Burl
           return Verdict::Denied unless code
 
           if Totp.valid?(@secret, code, at: at)
+            # Used before: the answer a wrong code gets, and not counted,
+            # because it is not a guess.
+            return Verdict::Denied if @used.has_key?(code) # rule:codeonce
+            @used[code] = step if use_up
             @showing_admitted += 1
             Verdict::Admitted
           else
@@ -163,13 +179,19 @@ module Burl
       # open on the host, Show a code today. It is honored like any other
       # until `#end_passing_sessions!`, which the host calls when that
       # closes, so the sign-in does not outlast what it was made under.
-      def mint_session(passing : Bool = false) : String
+      #
+      # `from` is the address it was made from, and it is honored only for a
+      # request from there (`#valid_session?`), so a copy of the cookie read
+      # off the network does nothing at another address.
+      def mint_session(passing : Bool = false, from : String = "") : String
         nonce = Random::Secure.hex(16)
         now = @clock.call
         @mutex.synchronize do
           @session_seen.reject! { |_, seen| now - seen > @session_idle }
           @session_passing.select! { |held| @session_seen.has_key?(held) }
+          @session_from.select! { |held, _| @session_seen.has_key?(held) }
           @session_seen[nonce] = now
+          @session_from[nonce] = from
           @session_passing << nonce if passing
         end
         "#{nonce}.#{session_mac(nonce)}"
@@ -186,15 +208,17 @@ module Burl
 
       # Whether `token` (a cookie's raw value, or nil for no cookie) was
       # minted by this gate's own `#mint_session`, not altered in transit,
-      # and seen within `@session_idle`. A yes counts as a visit and starts
-      # the idle span over. A token past the limit is forgotten, so setting
-      # the clock back cannot revive it.
+      # used from the address it was made from, and seen within
+      # `@session_idle`. A yes counts as a visit and starts the idle span
+      # over. A token past the limit is forgotten, so setting the clock back
+      # cannot revive it. From another address the answer is no and nothing
+      # changes: the browser it was made for stays signed in.
       #
       # Deliberately not routed through `#admit`: a session check costs
       # no attempt and burns no step, on the same reasoning `Totp.valid?`
       # already applies to a *correct* code -- the client that holds a
       # cookie already paid for it once, at the code prompt.
-      def valid_session?(token : String?) : Bool
+      def valid_session?(token : String?, from : String = "") : Bool
         return false unless token
         nonce, sep, mac = token.partition('.')
         return false if sep.empty? || nonce.empty? || mac.empty?
@@ -203,6 +227,7 @@ module Burl
         @mutex.synchronize do
           seen = @session_seen[nonce]?
           return false unless seen
+          return false unless @session_from[nonce]? == from # rule:sessionaddress
           if now - seen > @session_idle
             @session_seen.delete(nonce)
             return false

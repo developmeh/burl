@@ -83,9 +83,9 @@ module Burl
       # now, which is never Serve's to take, so every other answer is
       # Serve's gate's own. The code is compared, not admitted, so Serve's
       # traffic spends none of the person gate's attempts.
-      private def serve_code_verdict(code : String?) : Gate::Verdict
+      private def serve_code_verdict(code : String?, use_up : Bool = false) : Gate::Verdict
         return Gate::Verdict::Denied if @pairing_only
-        verdict = @gate.admit(code)
+        verdict = @gate.admit(code, use_up: use_up)
         return verdict unless verdict.admitted? && code
         person = @person_gate
         return verdict unless person && Totp.valid?(person.secret, code)
