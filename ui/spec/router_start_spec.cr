@@ -65,6 +65,23 @@ describe Burl::UI::RouterWindow::ServiceLauncher do
     end
   end
 
+  # The service prints tracing's lines to the same log, as it exits too
+  # (plan 1507, BUG FORKREASON).
+  it "leaves tracing's lines out of the last line, and has none when there is no other" do
+    dir = File.join(Dir.tempdir, "burl-launcher-#{Random::Secure.hex(6)}")
+    begin
+      Dir.mkdir_p(dir)
+      log = File.join(dir, "router.log")
+      launcher = Burl::UI::RouterWindow::ServiceLauncher.new(log, nil)
+      File.write(log, "burl-backend: the port is in use\nburl-backend: tracing failing -- TlsVerifyFailed: x\n\n")
+      launcher.last_line.should eq("burl-backend: the port is in use")
+      File.write(log, "burl-backend: tracing failing -- TlsVerifyFailed: x\n")
+      launcher.last_line.should be_nil
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
   it "has no last line before the service has written anything" do
     Burl::UI::RouterWindow::ServiceLauncher.new("/nonexistent-dir/router.log", nil).last_line.should be_nil
   end
