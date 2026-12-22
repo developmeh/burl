@@ -37,7 +37,8 @@ module Burl
     # ahead of them, and the notes it reads are as the notebook holds them,
     # without the waiting renames and moves. A write the lock refuses is
     # refused, never made an entry. `on: false` lifts it for a part that
-    # shows the window's own view again.
+    # shows the window's own view again. The records of the due lines a
+    # landing added are written so too, before the action they stopped at.
     def acting(on : Bool = true, &)
       outer, @acting = @acting, on ? Fiber.current : nil
       begin

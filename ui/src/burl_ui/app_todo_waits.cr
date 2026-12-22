@@ -151,7 +151,7 @@ module Burl
         @queued_todo_lines.clear
       end
 
-      # Once the queue is empty. A new line is found by its text, and only
+      # Once no edit waits in the queue. A new line is found by its text, and only
       # where one line of the note that was not there before reads so.
       private def record_landed_todo_lines! : Nil
         return if @queued_todo_lines.empty?

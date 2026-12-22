@@ -216,8 +216,11 @@ module Burl
         queue_last_time_landed!(queue)
         @queued_body_flush = nil if result.emptied
         queue_actions_landed!(queue, result)
+        # Once no edit waits: an action may, and no landing follows it when it
+        # was the last. The records belong to what landed, so they go ahead of
+        # it.
+        queue.acting { record_landed_todo_lines! } if queue.edits_waiting == 0
         return if result.landed == 0 && aside.empty?
-        record_landed_todo_lines! if result.emptied
         # A change set aside says so first: its text is in the recovered
         # folder. Otherwise a move the notebook did not take says why
         # (REVIEW 2768).
