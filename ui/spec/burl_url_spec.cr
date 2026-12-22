@@ -41,6 +41,14 @@ describe Burl::UI::BurlUrl do
       BU.parse("burl://open/").should be_nil
     end
 
+    it "refuses a zero byte in a path, a host or a token, which File.exists? raises on" do
+      expect_raises(ArgumentError, "null byte") { File.exists?("/home/paul/x\u0000.burl") }
+      BU.parse("burl://open/home/paul/x%00.burl").should be_nil
+      BU.parse("burl://import/lap%00top/abc").should be_nil
+      BU.parse("burl://import/laptop/ab%00c").should be_nil
+      BU.import_source("burl://import/localhost/ab%00c").should be_nil
+    end
+
     it "reads a note verb through NoteRef rather than re-spelling it" do
       request = BU.parse("burl://note/#{"a" * 32}")
       request.should be_a(BU::OpenNote)
@@ -270,6 +278,11 @@ describe Burl::UI::BurlUrl do
       # which would be the wrong file with the right name.
       BU.strip_file_scheme("file://otherbox/x.burl")
         .should eq("file://otherbox/x.burl")
+    end
+
+    it "leaves a path with a zero byte alone" do
+      BU.strip_file_scheme("file:///home/paul/x%00.burl").should eq("file:///home/paul/x%00.burl")
+      BU.strip_file_scheme("file://localhost/x%00.burl").should eq("file://localhost/x%00.burl")
     end
 
     it "leaves a plain path exactly as it found it" do
