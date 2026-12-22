@@ -4380,7 +4380,8 @@ module Burl
         # does not stop every frame's adoption (burl-fable item 4): the
         # other rows are adopted and the buffer is kept as typed, held for
         # the flush that merges it against its base (#270).
-        held = sign_paused? && (@body_autosaver.dirty? || body_differs_from_base?)
+        # Typing that waits in the queue behind a run is held the same way.
+        held = (sign_paused? && (@body_autosaver.dirty? || body_differs_from_base?)) || typing_waits_behind_run?
         flushed = @body_autosaver.dirty? && !held
         Burl::WriteTransaction.with_busy_timeout(0) { flush_body! } if flushed
 

@@ -58,6 +58,9 @@ module Burl
         # Whether this run, once finished, has been recorded in its
         # recipe's history as a run by hand (plan 430 backlog (h)).
         property recorded : Bool = false
+        # A queued run's, made while another note was open: kept until its
+        # recipe is opened, where the panel says how it went (slice 5b).
+        property unseen : Bool = false
         # The acceptance hash of the text this run was planned from (F5),
         # and of every verb note it reaches (slice 4a): links resolved to
         # note identity, so a link the run itself bound (a rename binds the
@@ -126,13 +129,13 @@ module Burl
 
       # The open recipe note's run state, if it has one.
       def recipe_run_state : RecipeRunState?
-        @body_note_id.try { |id| @recipe_runs[id]? }
+        recipe_subject_id.try { |id| @recipe_runs[id]? }
       end
 
       # Whether the open note shows a RUN bar: a recipe note that is not a
       # verb note.
       def recipe_run_bar? : Bool
-        @body_format == Burl::Recipe::FORMAT && !Burl::Recipe.verb_body?(@body_editor.text)
+        recipe_subject_format == Burl::Recipe::FORMAT && !Burl::Recipe.verb_body?(recipe_subject_text)
       end
 
       # A recipe's RUN panel or a verb note's preview (`#recipe_bar?`).
@@ -159,9 +162,9 @@ module Burl
 
       # The steps of the open recipe, or the reason none can run.
       private def recipe_plan : Array(Burl::Recipe::Run::Step) | String
-        id = @body_note_id || return "No note is open."
-        text = @body_editor.text
-        Burl::Recipe::Run.plan(text, @body_format || "", recipe_vocabulary(id, text), id)
+        id = recipe_subject_id || return "No note is open."
+        text = recipe_subject_text
+        Burl::Recipe::Run.plan(text, recipe_subject_format, recipe_vocabulary(id, text), id)
       end
 
       # What a run is planned from: the recipe's text and the verb notes it
@@ -178,7 +181,7 @@ module Burl
       end
 
       private def recipe_accepted? : Bool
-        id = @body_note_id || return false
+        id = recipe_subject_id || return false
         Burl::Recipe::Acceptance.new(@db.db, @notes).accepted?(id)
       end
 
@@ -267,8 +270,10 @@ module Burl
       end
 
       private def recipe_state! : RecipeRunState
-        id = @body_note_id.not_nil!
-        @recipe_runs[id] ||= RecipeRunState.new
+        id = recipe_subject_id.not_nil!
+        state = (@recipe_runs[id] ||= RecipeRunState.new)
+        state.unseen = true if id != @body_note_id
+        state
       end
 
       # --- actions ----------------------------------------------------------
@@ -307,8 +312,10 @@ module Burl
       def recipe_step! : Nil
         refusing("run the recipe") do
           state = recipe_runnable_state || return
-          fresh = recipe_ongoing_run(state).nil?
-          run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
+          ongoing = recipe_ongoing_run(state)
+          return if recipe_waits?(state, ongoing, "recipe-step")
+          fresh = ongoing.nil?
+          run = ongoing || recipe_start_run!(state) || return
           # Step-through stops on the conditions first, before any step
           # runs (rl6-06).
           recipe_steps!(state, run) { fresh && !run.conditions.empty? ? run.gate! : run.step! }
@@ -323,8 +330,10 @@ module Burl
       def recipe_step_into! : Nil
         refusing("run the recipe") do
           state = recipe_runnable_state || return
-          fresh = recipe_ongoing_run(state).nil?
-          run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
+          ongoing = recipe_ongoing_run(state)
+          return if recipe_waits?(state, ongoing, "recipe-step-into")
+          fresh = ongoing.nil?
+          run = ongoing || recipe_start_run!(state) || return
           # Step-through stops on the conditions first, before any step
           # runs (rl6-06).
           recipe_steps!(state, run) { fresh && !run.conditions.empty? ? run.gate! : run.step_into! }
@@ -338,7 +347,9 @@ module Burl
       def recipe_step_out! : Nil
         refusing("run the recipe") do
           state = recipe_runnable_state || return
-          run = recipe_ongoing_run(state) || return
+          ongoing = recipe_ongoing_run(state)
+          return if recipe_waits?(state, ongoing, "recipe-step-out")
+          run = ongoing || return
           recipe_steps!(state, run) { run.step_out! }
         end
       rescue RecipeRunHalt
@@ -348,7 +359,9 @@ module Burl
       def recipe_run! : Nil
         refusing("run the recipe") do
           state = recipe_runnable_state || return
-          run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
+          ongoing = recipe_ongoing_run(state)
+          return if recipe_waits?(state, ongoing, "recipe-run")
+          run = ongoing || recipe_start_run!(state) || return
           recipe_steps!(state, run) { run.run! }
         end
       rescue RecipeRunHalt
@@ -365,11 +378,11 @@ module Burl
       private def recipe_ongoing_run(state : RecipeRunState) : Burl::Recipe::Run?
         run = state.run || return nil
         return nil if run.finished?
-        if recipe_plan_hash(@body_editor.text) != state.planned
+        if recipe_plan_hash(recipe_subject_text) != state.planned
           say_status!("The recipe, or a verb note it calls, changed since this run started: stop it, or run it fresh.")
           raise RecipeRunHalt.new
         end
-        if (tag = state.undo_tag) && !@ctl.undo_top?(tag)
+        if @recipe_queued.nil? && (tag = state.undo_tag) && !@ctl.undo_top?(tag)
           say_status!("An edit was made after this run started: stop the run before going on.")
           raise RecipeRunHalt.new
         end
@@ -517,9 +530,9 @@ module Burl
       # --- the run's life -------------------------------------------------
 
       private def recipe_ready_to_read? : Bool
-        id = @body_note_id || return false
-        text = @body_editor.text
-        issues = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
+        id = recipe_subject_id || return false
+        text = recipe_subject_text
+        issues = Burl::Recipe.lint(text, recipe_subject_format, recipe_vocabulary(id, text), id)
         return true if issues.empty?
         say_status!("#{Burl::Recipe::Run.problems(issues.size)}: nothing runs until they are fixed.")
         false
@@ -532,7 +545,7 @@ module Burl
           recipe_accept_open!
           return nil
         end
-        flush_body! if @body_autosaver.dirty?
+        flush_body! if @body_autosaver.dirty? && @recipe_queued.nil?
         state = recipe_state!
         # A paused run whose recipe changed says so (`#recipe_ongoing_run`).
         return state if !gated || recipe_paused?(state) || recipe_screen_accepted?
@@ -546,9 +559,9 @@ module Burl
       # click, or typed while the lock keeps it in the window's queue, ran
       # without being accepted.
       private def recipe_screen_accepted? : Bool
-        note = @body_note_id.try { |id| @notes.find(id) } || return false
+        note = recipe_subject_id.try { |id| @notes.find(id) } || return false
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
-        recipe_accepted? && acceptance.hash_of(note.body) == acceptance.hash_of(@body_editor.text)
+        recipe_accepted? && acceptance.hash_of(note.body) == acceptance.hash_of(recipe_subject_text)
       end
 
       private def recipe_start_run!(state : RecipeRunState) : Burl::Recipe::Run?
@@ -557,11 +570,11 @@ module Burl
           say_status!(plan)
           return nil
         end
-        id = @body_note_id.not_nil!
-        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, @body_editor.text), recipe_run_day)
+        id = recipe_subject_id.not_nil!
+        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, recipe_subject_text), recipe_run_day)
         recipe_conditions!(run)
         state.run = run
-        state.planned = recipe_plan_hash(@body_editor.text)
+        state.planned = recipe_plan_hash(recipe_subject_text)
         state.undo_tag = nil
         state.undone = false
         # A count still running off the frame is dropped: its landing would
@@ -576,7 +589,7 @@ module Burl
       # The open recipe's `Skip if` and `Only if` lines, onto `run`
       # (slice RL6). A run you press is never late, so `missed` is false.
       private def recipe_conditions!(run : Burl::Recipe::Run) : Nil
-        run.conditions = Burl::Recipe::Run.conditions(BurlRecipe::Parser.note(@body_editor.text))
+        run.conditions = Burl::Recipe::Run.conditions(BurlRecipe::Parser.note(recipe_subject_text))
       end
 
       private def recipe_paused?(state : RecipeRunState) : Bool
@@ -589,7 +602,7 @@ module Burl
       # underneath what the run wrote, paused or not. Undoing it stops a
       # paused run.
       private def recipe_after_steps!(state : RecipeRunState) : Nil
-        reload_from_disk!
+        recipe_reload!
         run = state.run || return
         record_by_hand!(state, run)
         return unless run.wrote? && state.undo_tag.nil?
@@ -608,7 +621,7 @@ module Burl
       private def record_by_hand!(state : RecipeRunState, run : Burl::Recipe::Run) : Nil
         return if state.recorded || !run.finished?
         state.recorded = true
-        id = @body_note_id || return
+        id = recipe_subject_id || return
         note = @notes.find(id) || return
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
         Burl::Recipe::Schedule.record_by_hand(@notes, acceptance, Burl::Recipe::Schedule::TableRunLog.new(@db.db),
@@ -622,8 +635,8 @@ module Burl
       # apart from a finished run's undo entry, which undo keeps.
       def recipe_runs_follow_selection! : Nil
         @recipe_runs.reject! do |id, state|
-          state.landed_away = false if id == @body_note_id
-          next false if id == @body_note_id || state.counting || state.landed_away?
+          state.landed_away = state.unseen = false if id == @body_note_id
+          next false if id == @body_note_id || state.counting || state.landed_away? || state.unseen
           if recipe_paused?(state)
             state.panel = RecipePanel::None
             next false

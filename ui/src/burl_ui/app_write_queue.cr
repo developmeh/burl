@@ -98,22 +98,27 @@ module Burl
 
       # Slice 5a (ADR-0074 sections 4 and 5): the actions an open's landing
       # did not run, named until the next change or until one runs again
-      # (Paul, REVIEW 2685); and an action a landing stopped before, run.
+      # (Paul, REVIEW 2685); and an action a landing stopped before, to run
+      # once the window shows what landed (`#run_queue_action_due!`).
       private def queue_actions_landed!(queue : Burl::WriteQueue, result : Burl::WriteQueue::Landed) : Nil
         names = result.skipped_actions.compact_map { |line| queue_action_name(line) }
         unless names.empty?
           @queue_line = Footer.not_run_after_closing(names)
           queue_not_run!(names)
         end
-        result.action.try { |action| run_queue_action!(queue, action) }
+        queue_action_due!(result.action)
       end
 
       # From `#start_export!`: one of the actions the not-run line names runs
       # again, so the line, while it is still the one on show, goes.
       private def queue_action_ran!(purpose : BrowsePurpose) : Nil
+        queue_named_action_ran!(QUEUE_ACTION_NAMES[queue_action_verb(purpose)])
+      end
+
+      private def queue_named_action_ran!(name : String) : Nil
         return if @queue_not_run.empty?
         return unless @queue_line == Footer.not_run_after_closing(@queue_not_run)
-        return unless @queue_not_run.includes?(QUEUE_ACTION_NAMES[queue_action_verb(purpose)])
+        return unless @queue_not_run.includes?(name)
         @queue_line = nil
       end
 
@@ -174,6 +179,11 @@ module Burl
       # Once a frame, from `#update`, after the held probe: lands what
       # waits, on the probe's cadence, never waiting on the lock.
       private def drain_queue! : Nil
+        land_waiting!
+        run_queue_action_due!
+      end
+
+      private def land_waiting! : Nil
         # A gesture the controller kept in the queue (`EditController#take_queued`).
         @ctl.take_queued.try { |queued| note_queued!(queued) }
         # The footer's count (slice 3, `app_queue_count.cr`), whatever the

@@ -57,10 +57,35 @@ module Burl
         @queue_action_running
       end
 
+      # The action the last landing stopped before.
+      @queue_action_due : Burl::WriteQueue::Line? = nil
+
+      private def queue_action_due!(action : Burl::WriteQueue::Line?) : Nil
+        @queue_action_due = action
+      end
+
+      # From `#drain_queue!`, once the window shows what landed.
+      private def run_queue_action_due! : Nil
+        action = @queue_action_due || return
+        @queue_action_due = nil
+        @write_queue.try { |queue| run_queue_action!(queue, action) }
+      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+        # The lock again, before its mark moved: the next landing answers
+        # it again.
+      end
+
+      # An entry's action, whichever kind it is.
+      struct QueuedKind
+        include JSON::Serializable
+
+        getter action : String
+      end
+
       # The action a landing stopped before: its mark first, so it runs at
       # most once, then the export, as its click would have run it.
       private def run_queue_action!(queue : Burl::WriteQueue, action : Burl::WriteQueue::Line) : Nil
         queue.start_action!(@notes, action)
+        return run_queued_recipe!(queue, action) if QueuedKind.from_json(action.change).action == QUEUE_RECIPE_ACTION
         export = QueuedExport.from_json(action.change)
         purpose = queue_action_purpose(export.action) || return
         @queue_action_running = true
@@ -78,7 +103,9 @@ module Burl
       # The File menu's name of a kept action, or nil for one this build
       # does not know.
       private def queue_action_name(line : Burl::WriteQueue::Line) : String?
-        QUEUE_ACTION_NAMES[QueuedExport.from_json(line.change).action]?
+        kind = QueuedKind.from_json(line.change).action
+        return queue_recipe_name(QueuedRecipe.from_json(line.change).title) if kind == QUEUE_RECIPE_ACTION
+        QUEUE_ACTION_NAMES[kind]?
       rescue JSON::ParseException | TypeCastError
         nil
       end

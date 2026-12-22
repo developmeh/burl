@@ -153,11 +153,11 @@ module Burl
     end
 
     # Must a write on `session` wait behind the queue? Yes while entries
-    # wait, except inside the queue's own landing.
+    # wait, except inside the queue's own landing or an action it started.
     def self.ahead?(session : DB::Database | DB::Connection) : Bool
       return false if @@attached.empty?
       queue = self.for(session) || return false
-      queue.waiting? && !queue.landing?
+      queue.waiting? && !queue.landing? && !queue.acting?
     end
 
     # Is `refused` the lock, rather than anything else a write can meet?

@@ -28,7 +28,7 @@ module Burl
     private def waiting_queue : WriteQueue?
       return unless @show_waiting
       queue = WriteQueue.for(@db) || return
-      queue.landing? ? nil : queue
+      queue.landing? || queue.acting? ? nil : queue
     end
 
     # `found`, each note of the notebook's as a waiting rename, move,

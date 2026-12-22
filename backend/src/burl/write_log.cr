@@ -84,7 +84,7 @@ module Burl
                    from_parent : Int64? = nil, from_sort_key : String? = nil) : NoReturn
       raise ArgumentError.new("#{kind.inspect} is not a write_log kind") unless KINDS.includes?(kind)
       raise refused unless session.is_a?(DB::Database)
-      if (queue = WriteQueue.for(session)) && !queue.landing? && !queue.refusing? && (WriteQueue.lock?(refused) || queue.waiting?)
+      if (queue = WriteQueue.for(session)) && !queue.landing? && !queue.refusing? && !queue.acting? && (WriteQueue.lock?(refused) || queue.waiting?)
         queue!(queue, session, kind, note, base, change, refused, from_parent, from_sort_key)
       end
       raise refused unless refused.is_a?(NewerFileRefused | UnknownSchemaRefused)
