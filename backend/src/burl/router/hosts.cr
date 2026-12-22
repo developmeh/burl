@@ -125,11 +125,6 @@ module Burl
       # The host key every notebook is served under.
       getter host_key : Serve::HostKey
 
-      # The fingerprint of the host key every notebook is served under.
-      def host_fingerprint : String
-        @host_key.fingerprint
-      end
-
       # The statement stored for the root the file at `path` reads, when it
       # verifies for this host key; nil for none, or a file that reads no
       # root.
