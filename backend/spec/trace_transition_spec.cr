@@ -122,7 +122,7 @@ describe Burl::Trace do
       # And the write exists at all, so that deleting it does not make
       # the equality above green by arithmetic.
       io_puts_calls.should eq 1
-      code.should contain("io : IO = STDERR")
+      code.should contain("io : IO = TerminalText::ERROR")
     end
   end
 end
