@@ -383,6 +383,73 @@ describe "ending a preview from outside" do
   end
 end
 
+# Asks `run` for room `times` times before there is none, and counts.
+private def depth_room(run : BurlRecipe::Run, times : Int32) : Array(Int32)
+  asked = [0]
+  run.room = -> { (asked[0] += 1) <= times }
+  asked
+end
+
+private DEPTH_TWICE = depth_verb("  Log each of others\n  Log each of t\n  Log each of others")
+
+describe "a list that needs more memory than there is" do
+  # Predicted: thirty items gone through twice each are a thousand million
+  # passes. The preview stops at the one that finds no room, asks no more,
+  # shows no item, and says why.
+  it "stops the preview, which says so" do
+    host = DepthHost.new(30)
+    host.left = 1000
+    run = depth_run(host, "Log each of new", DEPTH_TWICE)
+    asked = depth_room(run, 200)
+    sight = run.preview[1]
+    {sight.reason, sight.passes.size, sight.changes.size}.should eq({"would fail: #{BurlRecipe::Run::NO_ROOM}", 0, 0})
+    asked[0].should eq 201
+    host.wrote.should be_empty
+  end
+
+  # Predicted: compiled at the start and again when it is come to, it is
+  # still asked for room once past the end, and writes nothing.
+  it "fails the run before it writes, and does not fill the memory twice" do
+    host = DepthHost.new(30)
+    host.left = 1000
+    run = depth_run(host, "Log each of new", DEPTH_TWICE)
+    asked = depth_room(run, 200)
+    run.run!
+    {run.status.failed?, run.records[1].reason}.should eq({true, BurlRecipe::Run::NO_ROOM})
+    asked[0].should eq 201
+    host.wrote.should be_empty
+  end
+
+  # Predicted: each of four items is asked for once as it is compiled and
+  # once as it is written. With room for all but the last two, the second
+  # list takes back what it wrote and the first keeps its four.
+  it "takes back what the list wrote, and keeps the lines before it" do
+    host = DepthHost.new(4)
+    run = depth_run(host, "Log each of new\n  Log each of new", DEPTH_LAST)
+    depth_room(run, 14)
+    until run.finished?
+      run.step!
+    end
+    run.records.map(&.reason).should eq [nil, nil, BurlRecipe::Run::NO_ROOM]
+    run.records[1].outcome.written?.should be_true
+    host.wrote.size.should eq 4
+    run.frames.size.should eq 1
+    run.undo!
+    host.wrote.should be_empty
+  end
+
+  # Predicted: a list inside another list's item is not stopped on its own,
+  # since the outer one writes all of its items or none.
+  it "stops the outermost list" do
+    host = DepthHost.new(3)
+    run = depth_run(host, "Nest each of new", DEPTH_INSIDE)
+    depth_room(run, 17)
+    run.run!
+    run.records[1].reason.should eq BurlRecipe::Run::NO_ROOM
+    host.wrote.should be_empty
+  end
+end
+
 describe "a verb that would never end" do
   # Predicted: no mark, and each runs to its end.
   it "is not one whose list gets shorter at every call" do
