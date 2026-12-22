@@ -52,9 +52,9 @@ private def verbs_snapshot(notes : Burl::Notes) : Hash(Int64, VerbsRow)
   end
 end
 
-# `body` with a change's runs of lines put in it.
+# `body` with a change's runs of lines put in it. An empty note has no line.
 private def verbs_with_runs(body : String, runs : Array(BurlRecipe::LineRun)) : String
-  lines = body.split('\n')
+  lines = body.empty? ? [] of String : body.split('\n')
   runs.reverse_each { |run| lines[run.line, run.went.size] = run.came }
   lines.join('\n')
 end
