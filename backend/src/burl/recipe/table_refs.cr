@@ -10,35 +10,63 @@ module Burl
     # exactly one heading to that heading's line id, as a link is pinned
     # to its note's (`Notes#bind_link_ids!`).
     module TableRefs
-      # One step's table name: the step's line, the quote's columns (its
-      # quotes included), the note, and the name as written.
-      record Ref, line : Int32, start : Int32, stop : Int32, note : Int64, text : String, reads : Bool
+      # One step's table name: the step's block and line, the quote's
+      # columns (its quotes included), the note, and the name as written.
+      record Ref, block : Int32, line : Int32, start : Int32, stop : Int32, note : Int64, text : String, reads : Bool
 
       def self.refs(body : String, format : String, vocabulary : Vocabulary, note_id : Int64? = nil) : Array(Ref)
-        Recipe.step_reads(body, format, vocabulary, note_id).compact_map do |read|
+        refs(Recipe.step_reads(body, format, vocabulary, note_id), vocabulary)
+      end
+
+      private def self.refs(reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Ref)
+        reads.compact_map do |read|
           tb = read.slots.find { |slot, _| slot.name == "tb" }.try(&.[1]) || next
           n = read.slots.find { |slot, _| slot.name == "n" }.try(&.[1]) || next
           next unless tb.kind.quoted? && (link = n.ref)
           note = vocabulary.resolve.call(link) || next
-          Ref.new(read.line, tb.start, tb.stop, note, tb.text, read.signature.name == BurlRecipe::TaskSets::FIND_TABLE)
+          Ref.new(read.block, read.line, tb.start, tb.stop, note, tb.text, read.signature.name == BurlRecipe::TaskSets::FIND_TABLE)
+        end
+      end
+
+      # A table an `Add table` step adds: the block and line of the step, the
+      # note and the name. A name with a word in braces is known only once
+      # the recipe runs, so it is none of these.
+      private record Adds, block : Int32, line : Int32, note : Int64, name : String
+
+      private def self.adds(reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Adds)
+        reads.compact_map do |read|
+          next unless read.signature.name == Verbs::TableAdd::NAME
+          name = read.slots.find { |slot, _| slot.name == "name" }.try(&.[1]) || next
+          link = read.slots.find { |slot, _| slot.name == "n" }.try(&.[1].ref) || next
+          note = vocabulary.resolve.call(link) || next
+          Adds.new(read.block, read.line, note, name.text) if name.kind.quoted?
         end
       end
 
       # A mark for each step whose table name finds no table: AC 5's
       # sentence, naming the recipe by its `Recipe:` line, two tables with
-      # the name, or a heading with none under it (REVIEW 2792 Q1, Q2).
+      # the name, or a heading with none under it (REVIEW 2792 Q1, Q2). A
+      # table that is not there is not marked when a step above adds it.
       def self.marks(notes : Notes, body : String, format : String, vocabulary : Vocabulary,
                      note_id : Int64? = nil) : Array(Issue)
         recipe = body.each_line.first?.try { |l| l.lstrip.lchop("Recipe:").strip if l.lstrip.starts_with?("Recipe:") }
-        refs(body, format, vocabulary, note_id).compact_map do |ref|
+        reads = Recipe.step_reads(body, format, vocabulary, note_id)
+        added = adds(reads, vocabulary)
+        refs(reads, vocabulary).compact_map do |ref|
           found = notes.find(ref.note) || next
           next unless found.format == "markdown"
           lines = TableNames.lines_of(notes, ref.note)
           finding = TableNames.find(lines, ref.text)
+          next if (finding.status.gone? || finding.status.empty?) && added.any? { |add| above?(add, ref, finding.name) }
           verb = ref.reads ? "reads" : "adds rows to"
           reason = TableNames.reason(finding, found.title, recipe || "This recipe", verb) || twice(lines, finding, found.title) || next
           Issue.new(ref.line, ref.start, ref.stop, reason)
         end
+      end
+
+      private def self.above?(add : Adds, ref : Ref, name : String) : Bool
+        add.block == ref.block && add.line < ref.line && add.note == ref.note &&
+          add.name.compare(name, case_insensitive: true) == 0
       end
 
       # Two headings with a pinned step's name, each over a table, mark it

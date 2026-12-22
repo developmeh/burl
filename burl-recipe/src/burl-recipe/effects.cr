@@ -12,6 +12,12 @@ module BurlRecipe
   class Refused < Exception
   end
 
+  # What a step needs is not in the note, such as a table by its name. An
+  # earlier step may be the one that puts it there, so a preview waits on
+  # that step (`Run#place_written`).
+  class NotThere < Refused
+  end
+
   # One change a preview predicts: `field` of note `note_id` goes from
   # `before` to `after`. Fields are `title`, `body`, `parent`,
   # `archived` and `attachment` (a filename leaving, arriving or

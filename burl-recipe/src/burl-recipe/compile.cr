@@ -163,18 +163,18 @@ module BurlRecipe
       Plan::Write.new(step, preview.changes, preview.unpredicted, preview.changes.map(&.note_id).uniq!,
         binds: binds, bound: bound)
     rescue ex : Refused | PathMissing
-      if line = place_written(step)
+      if line = place_written(step, ex)
         return Plan::Deferred.new(step, line, nil, reader?(step) ? [] of Int64 : slot_notes(step))
       end
       Plan::Refused.new(step, "would fail: #{ex.message}", reader?(step) ? [] of Int64 : slot_notes(step))
     end
 
-    # The line of the last step before `step` to write the note its place is
-    # in, or nil. A place not found there now may be there once that line has
-    # run, so the step waits on it. One found now is previewed as it is, as
-    # any step that writes is.
-    private def place_written(step : Step) : Int32?
-      return nil unless step.slots.any?(&.[0].part)
+    # The line of the last step before `step` to write the note its place or
+    # its table is in, or nil. One not found there now may be there once that
+    # line has run, so the step waits on it. One found now is previewed as it
+    # is, as any step that writes is.
+    private def place_written(step : Step, ex : Exception) : Int32?
+      return nil unless ex.is_a?(NotThere) || step.slots.any?(&.[0].part)
       slot_notes(step).compact_map { |note| @written[note]? }.max?
     end
 

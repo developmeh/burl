@@ -109,6 +109,7 @@ module Burl
     # running a verb would change: burl-recipe's since RL3c1 (plan 430),
     # where a recipe run carries them. The comments live there.
     alias Refused = BurlRecipe::Refused
+    alias NotThere = BurlRecipe::NotThere
     alias Change = BurlRecipe::Change
     alias Preview = BurlRecipe::Preview
 
@@ -357,6 +358,7 @@ require "./verbs/seen_clear_all"
 require "./verbs/tasks_move"
 require "./verbs/rows_add"
 require "./verbs/text_add"
+require "./verbs/table_add"
 
 module Burl
   module Verbs
@@ -379,6 +381,7 @@ module Burl
       TasksMoveOne.new,
       RowsAddOne.new,
       RowsAddOneIn.new,
+      TableAdd.new,
     ] of VerbForward) + FORMAT_WORDS.keys.map { |word| NoteMake.new(word).as(VerbForward) } + TextAdd.all
   end
 end

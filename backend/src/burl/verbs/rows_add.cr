@@ -107,7 +107,7 @@ module Burl
 
       private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : Array({String?, String})?
         lines = rows_of(notes, to)
-        table = TableRows.table(lines, which) || raise Refused.new("#{notes.find(to).try(&.title)} has no table")
+        table = TableRows.table(lines, which) || raise NotThere.new("#{notes.find(to).try(&.title)} has no table")
         # A cell spells a pipe `\|`.
         spelled = BurlMd::TableSource.escape(task.text)
         return nil if table.rows.any? { |row| BurlRecipe::TaskSets.text(row.cell(0) || "") == spelled }
@@ -204,7 +204,7 @@ module Burl
         ref = args.raw["tb"]?.try(&.as_s?) || raise Refused.new("Add a row to table named needs a table's name")
         finding = TableNames.find(TableNames.lines_of(notes, to), ref)
         reason = TableNames.reason(finding, notes.find(to).try(&.title) || "note #{to}")
-        raise Refused.new(reason) if reason
+        raise (finding.status.two? ? Refused : NotThere).new(reason) if reason
         finding.index
       end
     end
