@@ -115,6 +115,3 @@ task_counts 9 open - 0 done
 
 # Script autosave (Open, 2026-09-26): Escape flushed the body, so only the other autosaver is dirty. Red if a scripted escape re-marks the body after its flush (the start-only gate did, reading "... in 2s"): a real Escape never reaches update_edit_body's compare.
 footer_save unsaved - autosave in 5s
-
-# Note 2910: the calendar draws no wave; the list it stands in for does.
-bad_dates none

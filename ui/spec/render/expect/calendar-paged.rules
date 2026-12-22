@@ -56,3 +56,7 @@ body_drawn Sep 2026 2/6\nMTWTFSS\n31123456\n78910111213\n14151617181920\n2122232
 body_lines 18
 task_counts 9 open - 0 done
 footer_save unsaved - autosave in 5s
+
+# Note 2910: the calendar draws no wave. "tomorrow" is in view here, under
+# UNDATED, and has one in the list this view stands in for.
+bad_dates none
