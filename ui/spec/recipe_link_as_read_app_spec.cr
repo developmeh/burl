@@ -33,12 +33,12 @@ end
 describe "a link in the run panel" do
   # Predicted: what a step gives, what it would make, the names it holds and
   # the first items of a list all say [[Plan]], and no line has an id, also
-  # not a part of one where a long label is cut.
+  # not a part of one where a long label is cut, as the second task's is.
   it "stands as it reads, without its note's id" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       id = notes.create(nil, "Plan").stable_id
-      notes.create(nil, "Inbox", "See [[Plan::#{id}]]\n#{"Read all of " * 8}[[Plan::#{id}]]", format: "todotxt")
+      notes.create(nil, "Inbox", "See [[Plan::#{id}]]\n#{"[[Plan::#{id}]] " * 12}", format: "todotxt")
       notes.create(nil, "Box")
       recipe = notes.create(nil, "Go", "Recipe: Go\n  Tasks of [[Inbox]] as all\n  Decompose all as one and others\n" \
                                        "  Make markdown note \"{one}\" under [[Box]]", format: "recipe")
