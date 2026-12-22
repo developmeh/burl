@@ -1858,6 +1858,7 @@ module Burl
         else
           stdout.puts "routes #{Serve::Host::ROUTES.join(", ")} -- nothing here writes to #{positional[0]}"
         end
+        SignKeyCLI.not_signed_line(positional[0], identity.for_file(db.path), host_key).try { |line| stdout.puts line }
         stdout.flush
 
         spawn { host.listen }

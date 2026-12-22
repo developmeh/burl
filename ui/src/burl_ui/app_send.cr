@@ -283,7 +283,8 @@ module Burl
           disc_other_host_text("Nothing was sent.") || "#{ex.class}: #{ex.message}"
         when Burl::Serve::Client::Refused
           send_refusal_text(url, ex)
-        when Burl::Import::Refused, Burl::Serve::Client::Interrupted, Burl::Serve::Client::Dropped, Burl::Serve::Client::HomeNeedsUpdate
+        when Burl::Import::Refused, Burl::Serve::Client::Interrupted, Burl::Serve::Client::Dropped, Burl::Serve::Client::HomeNeedsUpdate,
+             Burl::Serve::Client::HomeNotSigned
           ex.message || ex.class.name
         when Burl::Serve::Client::OlderHome
           Burl::Serve::Client::OlderHome.new(ex.computer, Burl::Serve::Client::SEND_NEEDS_UPDATE).message || ""

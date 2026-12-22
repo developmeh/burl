@@ -754,7 +754,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	*Sign this computer's key* does the same in burl's window, and *router*
 	*sign-key* does it for the notebooks a router serves. Run it once, as the
 	user that runs *serve*. A running *serve* need not stop: it hands the
-	signature on from the next sync. It does not open _PATH_.
+	signature on from the next sync. It does not open _PATH_. Until the key is
+	signed, *serve* says so as it starts, and paired phones and computers
+	cannot sync.
 
 	Your ssh-agent signs, and asks you first if you set it to. With no agent,
 	or one that does not hold the key, the key's own file signs when it has no

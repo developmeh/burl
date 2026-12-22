@@ -245,12 +245,17 @@ module Burl
     # or none, where one is kept (plan 2622, HK7).
     private def self.same_new_key?(store : String, paired : Paired, host : PairedHost,
                                    identity : Serve::Client::Identity) : Bool
+      !new_key_meeting(store, paired, host, identity).nil?
+    end
+
+    # What `.same_new_key?`'s meeting came to, or nil where it is false.
+    private def self.new_key_meeting(store : String, paired : Paired, host : PairedHost,
+                                     identity : Serve::Client::Identity) : Serve::KnownHostKeys::Meeting?
       pins = RecordPins.new(store, paired.key, host.address)
-      return !pins.met?(host.address) unless identity.public_key
+      return pins.met?(host.address) ? nil : Serve::KnownHostKeys::Meeting::NoNewKey unless identity.public_key
       pins.meet!(host.address, identity)
-      true
     rescue Serve::KnownHosts::Mismatch
-      false
+      nil
     end
 
     # The credential an add with the kept pairing `paired` offers and pulls with
@@ -349,6 +354,8 @@ module Burl
     # read first, so that pairing is known; it sends nothing `/host` did
     # not. At one pinned before, a phone with a key asks for no word and
     # the add goes on unpaired, with Pair's sentence as its `problem` (Q3).
+    # At a home that has not signed its key it does the same, with
+    # `Serve::Client::PAIR_NOT_SIGNED` (plan 2622, CH6).
     def self.connect(base_url : String, code : String, store : String, signer : Identity::Signs?,
                      dir : String? = nil) : Connected
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
@@ -375,6 +382,9 @@ module Burl
                    nil
                  elsif identity.public_key.nil?
                    problem = older_sentence(computer_name(base_url, identity), Serve::Client::PAIR_NEEDS_UPDATE)
+                   nil
+                 elsif home.statement.nil? # rule:addneedsstatement
+                   problem = Serve::Client::HomeNotSigned.new(home.name, Serve::Client::PAIR_NOT_SIGNED).message
                    nil
                  else
                    PairChecking.new(home, identity.fingerprint, base_url, identity.public_key)
@@ -440,11 +450,13 @@ module Burl
     # sent to it until `.pair_send`. A computer whose `/host` offers no new
     # key has not updated, so it is asked nothing, pinned or not:
     # `Serve::Client::OlderHome` with Pair's sentence (plan 2622, HK6c,
-    # F5b).
+    # F5b). One that has not signed its key stops before the word is asked
+    # for, with nothing pinned (`Serve::Client::HomeNotSigned`).
     def self.pair_meet(base_url : String, code : String) : PairChecking
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
       Serve::Client.require_offered_key!(base_url, identity)
       home = reach(base_url) { Serve::Client.pair_home(base_url, code) }
+      Serve::Client.require_signed_key!(home) if home.checks?
       Serve::KnownHosts.check!(base_url, identity.fingerprint) unless home.checks?
       PairChecking.new(home, identity.fingerprint, base_url, identity.public_key)
     end
@@ -523,6 +535,8 @@ module Burl
     # cannot say which of those it is, as banner c7 says), is `Other` and
     # saves nothing. 403 stopped is `Stopped` and saves nothing either: the
     # person starts this phone on home and changes the address again.
+    # Home on an older burl, or with a key its owner has not signed, stops
+    # a sync, so it stops this too, with the sentence for it and nothing saved.
     # Nobody answering raises `Serve::Client::Unreachable`
     # and saves nothing. A notebook that is not paired has nothing to sign
     # with, and is refused.
@@ -546,7 +560,10 @@ module Burl
       kept = paired.hosts.find { |host| host.host_fingerprint == paired.host_fingerprint } || return AddressMove::Other
       return AddressMove::Other unless kept.keeps?(identity)
       identity = identity.copy_with(fingerprint: kept.host_fingerprint)
-      return AddressMove::Other unless same_new_key?(store, paired, kept, identity)
+      meeting = new_key_meeting(store, paired, kept, identity) || return AddressMove::Other
+      # rule:movefollows -- an address is saved only where the next sync goes on.
+      raise Serve::Client::OlderHome.new(paired.home_name, Serve::Client::MOVE_NEEDS_UPDATE) unless identity.public_key
+      raise Serve::Client::HomeNotSigned.new(paired.home_name, Serve::Client::MOVE_NOT_SIGNED) unless meeting.new_key?
       # Read again: a later new key home's root signed for is kept by now.
       paired = pairing(store, paired.key) || paired
       keep!(store, paired.with_hosts(paired.hosts.map do |host|
@@ -606,8 +623,9 @@ module Burl
         end
         same_root = host.root == root.fingerprint
         if kept == offered
-          if same_root && signed && signed.made_at > (host.made_at || 0_i64)
-            replace!(paired, host, PairedHost.new(host.host_fingerprint, host.address, kept, host.root, signed.made_at))
+          return Serve::KnownHostKeys::Meeting::OldKeyOnly unless same_root || signed # rule:recordroot
+          if signed && (!same_root || signed.made_at > (host.made_at || 0_i64))
+            replace!(paired, host, PairedHost.new(host.host_fingerprint, host.address, kept, root.fingerprint, signed.made_at))
           end
           return Serve::KnownHostKeys::Meeting::Matched
         end

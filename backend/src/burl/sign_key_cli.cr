@@ -25,6 +25,18 @@ module Burl
     NO_KEY       = ->(path : String) { "You have no key for #{path}. Run this as the user that runs serve." }
     NOT_SAVED    = ->(reason : String) { "Signed, but the signature could not be saved: #{reason}. Nothing changed." }
 
+    # What `serve` prints as it starts, while no statement is stored for the
+    # key it serves with.
+    SERVE_NOT_SIGNED = ->(path : String) { "This computer's key is not signed yet. Paired phones and computers cannot sync until it is. " \
+                                           "Run burl-backend sign-key #{path} to sign it." }
+
+    # `SERVE_NOT_SIGNED` for a serve of `path`, whose file reads `root`; nil
+    # once that root has signed, and with identity off, where nothing pairs.
+    def self.not_signed_line(path : String, root : Identity::Root?, host_key : Serve::HostKey) : String?
+      return nil unless root && Serve::HostStatement.stored(root, host_key.pair).nil?
+      SERVE_NOT_SIGNED.call(path)
+    end
+
     def self.run(path : String, identity : Identity::Store, stdout : IO, stderr : IO) : Int32
       raise Database::NotFoundError.new(path) unless File.exists?(path)
       raise CLI::NotANotebook.new(path, "sign") unless Database.database_file?(path)

@@ -408,7 +408,7 @@ module Burl
       # A refusal whose sentence is written for a person, shown as it is.
       private def pull_says_itself?(ex : Exception) : Bool
         ex.is_a?(Burl::Import::Refused) || ex.is_a?(Burl::Serve::Client::HomeNeedsUpdate) ||
-          ex.is_a?(Burl::Serve::Client::OlderHome)
+          ex.is_a?(Burl::Serve::Client::OlderHome) || ex.is_a?(Burl::Serve::Client::HomeNotSigned)
       end
 
       # `pull-pin-older:<computer>`: Pull's stop at a computer met for the

@@ -121,6 +121,7 @@ meet() { # HOST CLIENT: new files, both pairs, then everything twice
   h=$1 c=$2
   echo; echo "== host $h, desk and phone $c"
   setup; start_host "$h" || return
+  says "Signed this computer's key" "the host signs its key" as host be "$h" router sign-key
   paired shared "the desk" as desk peer "$c" pair "$t/desk/shared.burl" "http://127.0.0.1:$rport/n/shared" "$(router_code shared)" "$t/desk_key"
   paired pocket "the phone" as desk peer "$c" add "$t/phone" "http://127.0.0.1:$rport/n/pocket" "$(router_code pocket)" Active "$t/phone_key"
   everything 0; everything 1

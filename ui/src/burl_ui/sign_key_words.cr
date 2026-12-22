@@ -10,7 +10,7 @@ module Burl
       LABEL      = "Sign this computer's key"
       BUSY_LABEL = "Signing..."
 
-      NOT_SIGNED = "This computer's key is not signed yet. Paired phones and computers use the old key until it is."
+      NOT_SIGNED = "This computer's key is not signed yet. Phones and computers cannot pair, and paired ones cannot sync, until it is."
       WAITING    = "Waiting for your key. If it asks you to confirm, answer it there."
       SIGNED     = "This computer's key is signed."
       NO         = "Your key did not sign. Nothing changed."

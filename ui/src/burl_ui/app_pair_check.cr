@@ -115,7 +115,10 @@ module Burl
         @pair_host_fingerprint = identity.fingerprint
         @pair_host_public_key = identity.public_key
         home = Burl::Serve::Client.pair_home(url, code)
-        return home if home.checks?
+        if home.checks?
+          Burl::Serve::Client.require_signed_key!(home)
+          return home
+        end
         pair_pin_host!(url)
         # An older home shows no words to check, so nothing is sent to it.
         raise Burl::Serve::Client::Error.new(Burl::Serve::Host::PAIR_HEADLESS)
@@ -177,6 +180,13 @@ module Burl
       # The code is cleared, as for a word that did not match.
       private def pair_stop_older!(computer : String) : Nil
         @pair_stop = {PAIR_STOPPED, Burl::Serve::Client::OlderHome.new(computer, Burl::Serve::Client::PAIR_NEEDS_UPDATE).message || ""}
+        @pull_code_field.set("")
+      end
+
+      # The home at this address has not signed its key: its word was not
+      # asked for, and nothing was pinned, signed or sent (plan 2622, CH6).
+      private def pair_stop_unsigned!(ex : Burl::Serve::Client::HomeNotSigned) : Nil
+        @pair_stop = {PAIR_STOPPED, ex.message || ""}
         @pull_code_field.set("")
       end
 
@@ -253,24 +263,28 @@ module Burl
       # The roots Pull and Send trust the host at `url` under, with `code`
       # (`KnownHostKeys.meet!`). A key line with a root: that root alone,
       # as this file records it, so the host moves to another new key only
-      # on its statement; none when its key is ended here. Otherwise, for
-      # this machine's signature, every machine this file is linked with,
-      # both halves, whose key is not ended: a home paired before its new
-      # key was kept has no line yet, and keeps one only on a statement by
-      # one of them. A person this file trusts is not linked, so is never
-      # among them. A typed code trusts no root.
+      # on its statement; none when its key is ended here. For this
+      # machine's signature that root counts only while this file is
+      # linked with it. Otherwise it is every machine this file is linked
+      # with, both halves, whose key is not ended: a home paired before its
+      # new key was kept has no line yet, and keeps one only on a statement
+      # by one of them. So does one whose line another notebook's owner
+      # vouches for. A person this file trusts is not linked, so is never
+      # among them. A typed code trusts no root where no line has one.
       def pair_line_roots(url : String, code : Burl::Serve::Client::Credential) : Array(Burl::Identity::Root)
         none = [] of Burl::Identity::Root
         host = Burl::Serve::KnownHosts.host_of(url) || return none
-        if fingerprint = Burl::Serve::KnownHostKeys.entry_for(host).try(&.root)
-          return none if Burl::Identity::Link.revoked?(@db.db, fingerprint)
-          return Burl::Identity.root_held(@db.db, fingerprint).try { |root| [root] } || none
+        kept = Burl::Serve::KnownHostKeys.entry_for(host).try(&.root)
+        unless code.is_a?(Burl::Serve::Client::Signed)
+          return none if kept.nil? || Burl::Identity::Link.revoked?(@db.db, kept)
+          return Burl::Identity.root_held(@db.db, kept).try { |root| [root] } || none
         end
-        return none unless code.is_a?(Burl::Serve::Client::Signed)
         me = link_home || return none
-        Burl::Identity::Link.machines(@db.db, me.fingerprint).select(&.state.linked?).compact_map do |machine|
+        linked = Burl::Identity::Link.machines(@db.db, me.fingerprint).select(&.state.linked?).compact_map do |machine|
           Burl::Identity.root_held(@db.db, machine.fingerprint)
         end
+        line = linked.select { |root| root.fingerprint == kept }
+        line.empty? ? linked : line
       end
     end
   end

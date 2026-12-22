@@ -205,6 +205,9 @@ module Burl
         rescue ex : Burl::Serve::Client::OlderHome
           pair_end_check!
           pair_stop_older!(ex.computer)
+        rescue ex : Burl::Serve::Client::HomeNotSigned
+          pair_end_check!
+          pair_stop_unsigned!(ex)
         rescue ex
           pair_end_check!
           @pair_error = pair_failure_text(url, ex)

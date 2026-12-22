@@ -136,7 +136,7 @@ module Burl
 
       # The statement in `json`, or nil for none or one that is not whole.
       def self.from_json(json : JSON::Any?) : Sent?
-        json = json || return nil
+        json = json.try(&.as_h?) || return nil
         made_at = json["made_at"]?.try(&.as_i64?) || return nil
         signature = Base64.decode(json["signature"]?.try(&.as_s?) || return nil)
         Sent.new(made_at, signature)

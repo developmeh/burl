@@ -28,12 +28,19 @@ module Burl
       enum Meeting
         # The host offered no new key and none is kept for it.
         NoNewKey
-        # A paired asker met a new key with no statement by its root:
-        # nothing is kept and the old key goes on being checked.
+        # A paired asker met a new key no trusted root has signed for:
+        # nothing is kept, and the asker stops (`Client.meet_new_key!`).
         OldKeyOnly
         Learned
         Matched
         Moved
+
+        # Whether the new key the host offered is the one kept for it now. A
+        # caller with no code goes on only then; a meeting added later
+        # stops it until it is named here.
+        def new_key? : Bool
+          learned? || matched? || moved?
+        end
       end
 
       def self.path : String
@@ -119,9 +126,11 @@ module Burl
       # no line learns nothing until one of them has signed. Raises
       # `KnownHosts::Mismatch` when a kept new key is not the one offered
       # and no statement by the line's root moves it, or when the host
-      # offers no new key where one is kept.
+      # offers no new key where one is kept. With `signed_only`, for an
+      # asker that types no code, a key is kept, or matches, only under a
+      # root: a line a code made counts once one of `roots` signs for it.
       def self.meet!(base_url : String, identity : Client::Identity, roots : Array(Identity::Root),
-                     known : String = KnownHosts.path, keys : String = self.path) : Meeting
+                     known : String = KnownHosts.path, keys : String = self.path, *, signed_only : Bool = false) : Meeting
         host = KnownHosts.host_of(base_url) || return Meeting::NoNewKey
         return Meeting::NoNewKey unless KnownHosts.fingerprint_for(host, known) == identity.fingerprint
         entry = entry_for(host, known, keys)
@@ -135,7 +144,7 @@ module Burl
         root = statement.try { |sent| roots.find { |candidate| HostStatement.verify?(candidate, public_key, sent) } }
         signed = root && statement
         unless entry
-          return Meeting::OldKeyOnly if !roots.empty? && signed.nil?
+          return Meeting::OldKeyOnly if (signed_only || !roots.empty?) && signed.nil?
           append!(keys, Entry.new(host, identity.fingerprint, offered, signed && root.try(&.fingerprint), signed.try(&.made_at)))
           return Meeting::Learned
         end
@@ -147,6 +156,8 @@ module Burl
             # A line with no root gains the root whose statement names the
             # key it already holds; its key stays as it is.
             replace!(keys, known, entry, entry.copy_with(root: root.fingerprint, made_at: signed.made_at))
+          elsif signed_only && signed.nil? && roots.none? { |held| held.fingerprint == entry.root } # rule:lineroot
+            return Meeting::OldKeyOnly
           end
           return Meeting::Matched
         end

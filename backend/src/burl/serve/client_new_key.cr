@@ -47,12 +47,29 @@ module Burl
       # met one: `SYNC_NEEDS_UPDATE`.
       class HomeNeedsUpdate < Error; end
 
+      # A home that has not signed its new key, met by a paired asker
+      # (`.meet_new_key!`) or by Pair (`.require_signed_key!`). Nothing was
+      # sent beyond `/host` and `/pair`, and nothing was fetched or kept.
+      class HomeNotSigned < Error
+        getter home : String
+
+        def initialize(@home : String, sentence : String = SYNC_NOT_SIGNED)
+          super(sentence.gsub("<home>", Burl::Identity::Link.display_name(@home)))
+        end
+      end
+
       # A paired asker whose home's key is ended in its notebook: `KEY_ENDED`.
       class KeyEnded < Error; end
 
       KEY_ENDED         = "<home>'s key was ended in this notebook. Sync is stopped; pair again with a new key."
       SYNC_NEEDS_UPDATE = "Update burl on <home>, then sync again. Nothing was sent or fetched."
       NEW_KEY_LINE      = "<home> has a new key, kept now."
+
+      # Paul's sentence for a home that has not signed its key (plan 2622,
+      # CH6; REVIEW 2851, question 2), and the same one for a pairing.
+      SYNC_NOT_SIGNED = "<home> has not signed its key. Sign its key on <home>, then sync again. Nothing was sent or fetched."
+      PAIR_NOT_SIGNED = "<home> has not signed its key. Sign its key on <home>, then pair again."
+      MOVE_NOT_SIGNED = "<home> has not signed its key. Sign its key on <home>, then change the address again."
 
       def self.key_ended(home : String) : String
         KEY_ENDED.sub("<home>", home)
@@ -72,6 +89,7 @@ module Burl
       PULL_NEEDS_UPDATE = "Update burl on <computer>, then pull again."
       SEND_NEEDS_UPDATE = "Update burl on <computer>, then send again."
       PAIR_NEEDS_UPDATE = "Update burl on <home>, then pair again."
+      MOVE_NEEDS_UPDATE = "Update burl on <home>, then change the address again."
 
       # A computer that offers no new key, met where it may not be: by a
       # code or a link for the first time (`.refuse_first_meeting!`), or by
@@ -128,6 +146,13 @@ module Burl
         raise OlderHome.new(computer_name(base_url, identity), PAIR_NEEDS_UPDATE)
       end
 
+      # Pair's stop at a home that sent no statement for its key: its
+      # owner signs it there first (plan 2622, CH6). One that does not name
+      # the key is `.check_statement!`'s.
+      def self.require_signed_key!(home : PairHome) : Nil
+        raise HomeNotSigned.new(home.name, PAIR_NOT_SIGNED) unless home.statement # rule:pairneedsstatement
+      end
+
       private def self.computer_name(base_url : String, identity : Identity) : String
         identity.name || KnownHosts.host_of(base_url) || base_url
       end
@@ -135,12 +160,21 @@ module Burl
       # `identity`, which matched its pin, with what meeting its new key did:
       # a `Signed` caller at a home offering none stops (`.require_new_key!`),
       # and the key is met through the credential's `pairing` or, without
-      # one, `KnownHostKeys` under `roots`.
+      # one, `KnownHostKeys` under `roots`. A `Signed` caller also stops,
+      # with nothing kept, at a home whose new key no trusted root signed for,
+      # now or when it was kept (`HomeNotSigned`; plan 2622, CH6).
       def self.meet_new_key!(base_url : String, identity : Identity, code : Credential, roots : Array(Burl::Identity::Root),
                              known : String, keys : String) : Identity
         require_new_key!(base_url, identity, code, known, keys)
         pairing = code.as?(Signed).try(&.pairing)
-        meeting = pairing ? pairing.meet!(base_url, identity) : KnownHostKeys.meet!(base_url, identity, roots, known, keys)
+        meeting = if pairing
+                    pairing.meet!(base_url, identity)
+                  else
+                    KnownHostKeys.meet!(base_url, identity, roots, known, keys, signed_only: code.is_a?(Signed))
+                  end
+        if code.is_a?(Signed) && !meeting.new_key? # rule:syncneedsstatement
+          raise HomeNotSigned.new(code.home_name || computer_name(base_url, identity))
+        end
         identity.copy_with(meeting: meeting)
       end
 
