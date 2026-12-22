@@ -111,6 +111,9 @@ module Burl
         return false unless reach && recipe_hash == hash
         BurlRecipe::Accept.calls(note.body, vocabulary.library).all? do |call|
           reached(vocabulary.library, call.callee).all? do |id|
+            # burl's own list verbs are part of the app and no note, so
+            # there is nothing of theirs to accept.
+            next true if BurlRecipe::Stdlib.own?(id)
             verb = verbs[id]?
             !verb.nil? && reach[verb.stable_id]? == hash_of(verb.body, vocabulary.resolve)
           end
