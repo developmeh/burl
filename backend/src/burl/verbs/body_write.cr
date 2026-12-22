@@ -12,8 +12,10 @@ module Burl
       alias Line = {String?, String}
 
       # The note a step writes and the lines it would leave, or why it
-      # leaves the note as it is. `also` is what the preview says besides.
-      record Plan, note : Int64, lines : Array(Line) | String, also : Array(Change) = [] of Change
+      # leaves the note as it is. `also` is what the preview says besides, and
+      # `others` the lines of each other note the step writes with it.
+      record Plan, note : Int64, lines : Array(Line) | String, also : Array(Change) = [] of Change,
+        others : Array({Int64, Array(Line)}) = [] of {Int64, Array(Line)}
 
       # Plans the write and writes nothing. Raises `Refused`.
       abstract def plan(notes : Notes, args : Args) : Plan
@@ -26,20 +28,25 @@ module Burl
           if lines.is_a?(String)
             done = Verbs.done(notes, plan.note, [] of Int64, {"note" => plan.note, "rows" => nil})
           else
-            before = lines_of(notes, plan.note)
-            notes.set_body_lines(plan.note, lines)
-            done = Verbs.done(notes, plan.note, [plan.note], {"note" => plan.note, "rows" => before.map(&.to_a)})
+            books = [{plan.note, lines}] + plan.others
+            before = books.map { |id, _| {"note" => id, "rows" => lines_of(notes, id).map(&.to_a)} }
+            books.each { |id, written| notes.set_body_lines(id, written) }
+            done = Verbs.done(notes, plan.note, books.map(&.[0]), before[0].merge({"others" => before[1..]}))
           end
         end
         done.not_nil!
       end
 
-      # The note as it was, under its lines' own ids.
+      # Each note as it was, under its lines' own ids.
       def undo(notes : Notes, undo : JSON::Any) : Nil
         Verbs.check!(notes, undo)
-        rows = undo["data"]["rows"].as_a? || return
+        data = undo["data"]
+        return unless data["rows"].as_a?
         notes.atomically do
-          notes.set_body_lines(undo["data"]["note"].as_i64, rows.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} })
+          ([data] + (data["others"]?.try(&.as_a) || [] of JSON::Any)).each do |book|
+            rows = book["rows"].as_a.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} }
+            notes.set_body_lines(book["note"].as_i64, rows)
+          end
         end
       end
 
@@ -48,18 +55,25 @@ module Burl
         lines = plan.lines
         note = notes.find(plan.note).not_nil!
         return Preview.new([] of Change, [] of String, ["#{note.title}: #{lines}"]) if lines.is_a?(String)
-        tables = Recipe::TableRefs.losing(notes, note, lines).map { |recipe, table| Change.new(note.id, "table", table, recipe) }
-        Preview.new([Change.new(plan.note, "body", note.body, Blocks.join(lines.map(&.[1])))] + plan.also + tables, [] of String)
+        bodies, tables = [] of Change, [] of Change
+        ([{plan.note, lines}] + plan.others).each do |id, left|
+          book = notes.find(id).not_nil!
+          bodies << Change.new(id, "body", book.body, Blocks.join(left.map(&.[1])))
+          Recipe::TableRefs.losing(notes, book, left).each { |recipe, table| tables << Change.new(id, "table", table, recipe) }
+        end
+        Preview.new(bodies + plan.also + tables, [] of String)
       end
 
-      # The plan, once it leaves each question of the note as it is
+      # The plan, once it leaves each question of its notes as it is
       # (`QuestionsKept`).
       private def checked_plan(notes : Notes, args : Args) : Plan
         plan = plan(notes, args)
         lines = plan.lines
         return plan if lines.is_a?(String)
-        note = notes.find(plan.note).not_nil!
-        QuestionsKept.check!(note.title, lines_of(notes, note.id), lines) if note.format == "markdown"
+        ([{plan.note, lines}] + plan.others).each do |id, left|
+          note = notes.find(id).not_nil!
+          QuestionsKept.check!(note.title, lines_of(notes, id), left) if note.format == "markdown"
+        end
         plan
       end
 

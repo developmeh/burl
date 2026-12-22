@@ -667,10 +667,11 @@ module BurlRecipe
       hash = {"_run_today" => JSON::Any.new(@today.to_s("%Y-%m-%d"))}
       step.slots.each do |slot, token|
         # A list reaches a call as the caller holds it (`#frame_bindings`).
-        # A built-in is given rows alone, all of them at once: `Replace
-        # rows` writes a table in one go (epic RECIPES 2).
+        # A built-in is given rows and tasks, all of them at once: `Replace
+        # rows` and `Move ... to heading` write a note in one go (epic
+        # RECIPES 2).
         if slot.kind.set?
-          hash[slot.name] = all_rows(slot, token) if slot.kind.rows? && step.signature.origin.built_in?
+          whole_list(slot, token).try { |list| hash[slot.name] = list } if step.signature.origin.built_in?
           next
         end
         if part = slot.part
@@ -692,6 +693,14 @@ module BurlRecipe
       end
       check_attached!(step, hash)
       JSON::Any.new(hash)
+    end
+
+    # The list `token` gives, for a kind a built-in takes whole.
+    private def whole_list(slot : Slot, token : Token) : JSON::Any?
+      return all_rows(slot, token) if slot.kind.rows?
+      return nil unless slot.kind.tasks?
+      tasks = slot_value(slot, token).as?(Tasks) || raise PathMissing.new("tasks are needed here")
+      JSON::Any.new(tasks.items.map(&.to_json_any))
     end
 
     # Every row of the list `token` gives, as a verb is given one. The rows

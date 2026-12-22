@@ -73,13 +73,16 @@ module Burl
       DELETE      = Family.new("delete.", "delete.place")
       DELETE_LIST = Family.new("delete_list", "Delete")
 
+      # Move, of tasks and of one, to a heading and before a task.
+      MOVE_TASKS = Family.new(Verbs::TasksPlace::FAMILY, Verbs::TasksPlace::SHOWN)
+
       DELETE_SUMMARY = "Takes a thing away, or empties it with text of. A note goes to Deleted."
 
       # The family `sig` belongs to: the five `Make <format> note` built-ins,
       # named by their registry names; the wordings of `Add text` and of
       # `Replace`; burl's own two `Move tasks from`, by their ids; Add a row
       # and Add rows to a named table (RL9a); Set and Clear, of a task's field
-      # or a row's cell; and Delete; nil for any other step.
+      # or a row's cell; Move of tasks to a place; and Delete; nil for any other step.
       def self.family(sig : BurlRecipe::Signature) : Family?
         return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)
         return MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
@@ -89,6 +92,7 @@ module Burl
         return SET_LIST if BurlRecipe::Stdlib::SETS.includes?(sig.note_id)
         return CLEAR_LIST if BurlRecipe::Stdlib::CLEARS.includes?(sig.note_id)
         return DELETE_LIST if BurlRecipe::Stdlib::DELETES.values.includes?(sig.note_id)
+        return MOVE_TASKS if sig.origin.built_in? && Verbs::TasksPlace::NAMES.includes?(sig.name)
         return DELETE if sig.origin.built_in? && sig.name.starts_with?(DELETE.key)
         if sig.origin.built_in? && (start = Verbs::TaskSet.family(sig.name))
           return Family.new(start, Verbs::TaskSet::SHOWN[start])
@@ -125,6 +129,8 @@ module Burl
                     Verbs::TextReplace::FAMILY_SUMMARY
                   elsif start = Verbs::TaskSet.family(sig.name)
                     Verbs::TaskSet::SUMMARY[start]
+                  elsif family(sig) == MOVE_TASKS
+                    Verbs::TasksPlace::FAMILY_SUMMARY
                   elsif family(sig) == DELETE
                     DELETE_SUMMARY
                   end

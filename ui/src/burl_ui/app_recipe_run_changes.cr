@@ -47,6 +47,7 @@ module Burl
         when "parent"   then "would move #{title} under #{recipe_parent_title(change.after)}"
         when "guidance" then recipe_guidance_text(change, title)
         when "remark"   then "would add a remark to line #{(change.line || 0) + 1} of #{title}: #{change.after}"
+        when "moved"    then "would move #{change.before} #{change.after} in #{title}"
         when "attachment"
           if change.before.nil?
             "would add #{change.after} to #{title}"
