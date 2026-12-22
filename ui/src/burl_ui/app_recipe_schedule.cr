@@ -54,6 +54,12 @@ module Burl
         stamp = Burl::Recipe::Schedule.stamp(now)
         return if stamp == @schedule_checked && @due_pass.started.nil?
         @schedule_checked = stamp
+        # An error in the check is a failed action's (`#dispatch_guarded`):
+        # said in the footer and on stderr, and the window goes on.
+        dispatch_guarded("run due recipes", -> { check_due!(now); nil })
+      end
+
+      private def check_due!(now : Time) : Nil
         refusing("run due recipes") do
           done = run_due_unqueued(now).try(&.reject(&.held)) || next
           next if done.empty?

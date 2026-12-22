@@ -76,6 +76,14 @@ module Burl
             marked(TableRunLog.claim_detail(written)), recipe_stable_id, scheduled_for, device)
         end
 
+        # How many steps the claim on an occurrence says wrote, or 0.
+        def landed(recipe_stable_id : String, scheduled_for : String, device : String) : Int32
+          detail = @db.query_one?("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+            recipe_stable_id, scheduled_for, device, as: String)
+          return 0 unless detail && own_claim?(detail)
+          JSON.parse(detail)["written"]?.try(&.as_i?) || 0
+        end
+
         # Writes this machine's row; false when it already had one for the
         # occurrence (nothing changes). A row that is still this log's own
         # claim is finished instead: its outcome and detail are replaced,
@@ -228,6 +236,10 @@ module Burl
       # recorded as skipped, saying which. With `record_held` false it leaves
       # no record, so the occurrence is still due once it is accepted again.
       #
+      # A run that raises is recorded as failed, saying what it met, and the
+      # caller goes on to the next. What is about the notebook and not about
+      # this run (`notebook_fault?`) is raised, for the caller to answer.
+      #
       # `pass` keeps the run if the write lock stops it part way (`Pass`).
       def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note,
                               scheduled : String, ran_at : String, device : String, skip : Bool,
@@ -239,10 +251,12 @@ module Burl
       # The occurrence claimed and its run made, for `Pass#finish!`; or, with
       # nothing to run, what was recorded and told of it, and nil when another
       # runner on this computer has it. All that can raise or say there is
-      # nothing to run comes before the claim.
+      # nothing to run comes before the claim, so what raises here is
+      # recorded in one write, which leaves another runner's claim as it is.
       private def self.make_ready(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note, scheduled : String,
                                   ran_at : String, device : String, skip : Bool, late : Bool, pass : Pass,
                                   record_held : Bool) : Started | Done | Nil
+        day = parse_now(scheduled) || raise ArgumentError.new("#{scheduled} is not a time")
         read = DueRead.new(notes, acceptance, due)
         note, hash, vocabulary = read.note, read.hash, read.vocabulary
         if why = read.held
@@ -259,13 +273,20 @@ module Burl
           return settle!(pass, log, RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash,
             Done.new(note.title, scheduled, "failed", 0, plan))
         end
-        day = parse_now(scheduled).not_nil!
         run = Run.new(notes, plan, vocabulary, Time.utc(day.year, day.month, day.day))
         run.conditions = Run.conditions(BurlRecipe::Parser.note(note.body))
         run.late = late
         # Another runner on this computer has it (backlog (T1-a)): run nothing.
         return nil unless log.claim!(note.stable_id, scheduled, device, ran_at, hash)
         Started.new(read, scheduled, device, ran_at, run)
+      rescue ex
+        raise ex if notebook_fault?(ex)
+        reason = stopped_by(ex)
+        # The table takes no row without a hash. With no reading made, it is
+        # that of the text the due list had.
+        hash = read.try(&.hash) || Digest::SHA256.hexdigest(due.body)
+        settle!(pass, log, RunRecord.new(due.stable_id, scheduled, device, "failed", ran_at, {reason: reason, written: 0}.to_json), hash,
+          Done.new(due.title, scheduled, "failed", 0, reason))
       end
 
       # Nothing to run, so nothing to claim: one write records it, and it is
@@ -274,6 +295,19 @@ module Burl
         return nil unless log.record!(record, hash, finish: false)
         pass.done << done
         done
+      end
+
+      def self.stopped_by(ex : Exception) : String
+        "stopped by an error: #{ex.message.presence || ex.class}"
+      end
+
+      # Whether an error is about the notebook and not about one run: a write
+      # another program's lock turned away, a file held, replaced or damaged,
+      # a disk that failed. SQLite's own errors are these, and burl's
+      # refusals, which are subclasses of them; a read-only note is not.
+      def self.notebook_fault?(ex : Exception) : Bool
+        return false if ex.is_a?(ReadOnly::Refused)
+        ex.is_a?(SQLite3::Exception) || ex.is_a?(DB::Error) || ex.is_a?(MainFile::Error)
       end
     end
   end

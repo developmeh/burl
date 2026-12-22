@@ -20,11 +20,15 @@ module Burl
       DUE = /(?:\A|\s)due:(\d{4}-\d{2}-\d{2})(?=\s|\z)/
       REC = /(?:\A|\s)rec:(\+?)(\d+)([dbwmy])(?=\s|\z)/
 
+      # The largest `rec:` count that is read: 27 years of days.
+      REC_MOST = 9999
+
       # One due line: where it is and what it links.
       record Entry, note : Note, line : Int32, text : String, recipe : Note, due : String
 
       # The unticked todo.txt lines due on or before `today` (YYYY-MM-DD)
-      # that link a recipe accepted on this machine.
+      # that link a recipe accepted on this machine. A line whose date does not
+      # exist, or whose `rec:` leads to no date, is not due (`.dated?`).
       def self.entries(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
         found = [] of Entry
         notes.all.each do |note|
@@ -32,12 +36,19 @@ module Burl
           Blocks.split(note.body).each_with_index do |text, i|
             next if text.starts_with?("x ")
             due = text.match(DUE).try(&.[1]) || next
-            next if due > today
+            next if due > today || !dated?(text, due, today)
             recipe = recipe_in(notes, acceptance, text) || next
             found << Entry.new(note, i, text, recipe, due)
           end
         end
         found
+      end
+
+      # Whether `due` is a day of the calendar, and `text`'s `rec:`, if it has
+      # one, leads to another. Asked before anything is claimed or run.
+      def self.dated?(text : String, due : String, today : String) : Bool
+        return false unless Todotxt.parse_date(due)
+        !text.matches?(REC) || !next_due(text, due, today).nil?
       end
 
       # The first accepted recipe `text` links, or nil. One in Archive or
@@ -65,11 +76,13 @@ module Burl
 
       # The next due date for a line that carries `rec:`, or nil: `+N` counts
       # from the due date, plain `N` from the day it was done (`today`).
-      # d, b (business days), w, m and y, as todo.txt writes them.
+      # d, b (business days), w, m and y, as todo.txt writes them. Nil too for
+      # a count over `REC_MOST`, or one that ends past the last year there is.
       def self.next_due(text : String, due : String, today : String) : String?
         m = text.match(REC) || return nil
-        base = Time.parse(m[1].empty? ? today : due, "%F", Time::Location::UTC)
-        n = m[2].to_i
+        base = Todotxt.parse_date(m[1].empty? ? today : due) || return nil
+        n = m[2].to_i? || return nil
+        return nil if n > REC_MOST
         nxt = case m[3]
               when "d" then base + n.days
               when "w" then base + (7 * n).days
@@ -85,6 +98,8 @@ module Burl
                 day
               end
         nxt.to_s("%F")
+      rescue ArgumentError
+        nil
       end
 
       # Whether `note` already has a line linking `recipe` and due on `date`.
@@ -103,12 +118,13 @@ module Burl
       # `Blocks.new_stable_id` mints: its time is noon UTC on `due`, which
       # is that date in every zone within 11 hours of UTC, so the creation
       # date ADR-0031 reads off a line's id (`TaskDates.minted_on?`) is the
-      # occurrence's date. The rest is a hash of the three inputs.
+      # occurrence's date. A date before 1970 has no such time, and gets the
+      # earliest one. The rest is a hash of the three inputs.
       def self.next_line_id(recipe : Note, due : String, source : String) : String
         noon = Time.parse("#{due} 12:00", "%F %H:%M", Time::Location::UTC)
         hash = Digest::SHA256.hexdigest("#{recipe.stable_id}\n#{due}\n#{source}")
         variant = "89ab"[hash[3].to_i(16) % 4]
-        "#{noon.to_unix_ms.to_s(16).rjust(12, '0')}7#{hash[0, 3]}#{variant}#{hash[4, 15]}"
+        "#{Math.max(noon.to_unix_ms, 0_i64).to_s(16).rjust(12, '0')}7#{hash[0, 3]}#{variant}#{hash[4, 15]}"
       end
 
       # `recipes due`: the todo.txt lines that would run, one per line,
@@ -143,7 +159,9 @@ module Burl
             run_due!(notes, acceptance, log, now, device, pass)
             return pass.take_done!
           rescue ex
-            # Any other error ends the run, and its claim stays as it is.
+            # Any other error that leaves here is the notebook's
+            # (`Schedule.notebook_fault?`): it ends the run, and its claim
+            # stays as it is.
             pass.started = nil unless WriteQueue.lock?(ex)
             raise ex if pass.started.nil? || tries.zero?
             tries -= 1
@@ -160,17 +178,19 @@ module Burl
       # list anew. A recipe that no longer may run leaves its line unticked
       # and no record, as one that was never accepted does, so the line runs
       # once the recipe is accepted again. Until then `entries` leaves it out.
+      # A line whose tick raises is told as failed in the check that ran its
+      # recipe, and not again: it stays due, so each check tries it. The rest
+      # go on.
       def self.run_due!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
                         device : String = DeviceId.current, pass : Schedule::Pass = Schedule::Pass.new) : Array(Schedule::Done)
         today = now.to_s("%F")
-        done = [] of Schedule::Done
+        told = pass.done.size
         held = Set(Int64).new
         entries(notes, acceptance, today).each do |entry|
           next if held.includes?(entry.recipe.id) || !unchanged?(notes, entry)
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)
             ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
               Schedule.stamp(now), device, false, pass: pass, record_held: false)
-            done << ran if ran
             if ran.try(&.held)
               held << entry.recipe.id
               next
@@ -178,9 +198,14 @@ module Burl
           end
           # Both lines or neither: a ticked line is no entry, so a next line
           # the lock refused after the tick would never be written.
-          notes.atomically { tick!(notes, entry, today) }
+          begin
+            notes.atomically { tick!(notes, entry, today) }
+          rescue ex
+            raise ex if Schedule.notebook_fault?(ex)
+            pass.line_failed!(entry.recipe.title, "#{entry.due}T00:00", ex)
+          end
         end
-        done
+        pass.done[told..]
       end
 
       # Ticks the entry's line and writes the next one.

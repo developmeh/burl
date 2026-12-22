@@ -30,6 +30,13 @@ module Burl
           finished
         end
 
+        # The todo.txt line of an occurrence could not be updated: told in
+        # place of that it ran, when this pass ran it.
+        def line_failed!(title : String, scheduled : String, ex : Exception) : Nil
+          at = @done.rindex { |d| d.title == title && d.scheduled_for == scheduled && d.outcome != "failed" } || return
+          @done[at] = @done[at].copy_with(outcome: "failed", reason: "the line could not be updated: #{ex.message}")
+        end
+
         # What finished since the last call.
         def take_done! : Array(Done)
           @done.dup.tap { @done.clear }
@@ -42,6 +49,10 @@ module Burl
         @hash : String
         # Why the recipe may not go on, when nothing had been written.
         @held : String? = nil
+        # What a step or the record raised, when it was this run's own
+        # (`Schedule.notebook_fault?`). No step runs after it, though the
+        # lock refuses its record and the run is finished again.
+        @stopped_by : String? = nil
 
         # `read` is the one reading of the recipe that was compared with what
         # was accepted, and `run` was planned from it.
@@ -58,7 +69,7 @@ module Burl
         # nothing was written, and else stops where it is. A run that has
         # ended needs only its record.
         def look_again!(notes : Notes, acceptance : Acceptance) : Nil
-          return if @run.finished?
+          return if @run.finished? || @stopped_by
           now = DueRead.new(notes, acceptance, @note)
           return if now.held.nil? && now.accepted == @read.accepted
           @run.stop!
@@ -72,11 +83,27 @@ module Burl
         end
 
         # Runs the steps left, none when the run has ended, and records the
-        # occurrence. Raises what a step or the record raises.
+        # occurrence. An error that is this run's own is its end, and is
+        # recorded; one that is the notebook's, the lock's included, is raised.
         def finish!(notes : Notes, log : TableRunLog) : Done
           if why = @held
             return record!(log, "skipped", 0, why, {reason: why}.to_json)
           end
+          @stopped_by ? record_stopped!(log) : run_and_record!(notes, log)
+        rescue ex
+          raise ex if Schedule.notebook_fault?(ex) || @stopped_by
+          @stopped_by = Schedule.stopped_by(ex)
+          record_stopped!(log)
+        end
+
+        # The record of a run that raised: failed, with what it wrote. A step
+        # that raised after its write landed is counted by the claim alone.
+        private def record_stopped!(log : TableRunLog) : Done
+          written = Math.max(@run.steps_written, log.landed(@note.stable_id, @scheduled, @device))
+          record!(log, "failed", written, @stopped_by, {reason: @stopped_by, written: written}.to_json)
+        end
+
+        private def run_and_record!(notes : Notes, log : TableRunLog) : Done
           @run.landing = ->(conn : DB::Connection) do
             log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
           end
