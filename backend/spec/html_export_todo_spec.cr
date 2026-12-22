@@ -11,10 +11,11 @@ private def ht_note(id : Int64, title : String, body : String, format : String =
     stable_id: id.to_s.rjust(32, '0'))
 end
 
-private def ht_page(notes : Array(Burl::Note), id : Int64) : String
+private def ht_page(notes : Array(Burl::Note), id : Int64, phone : Bool = false) : String
   page = ""
   with_scratch_path(".html-export") do |directory|
-    Burl::HtmlExport.write(notes, directory, "spec.burl")
+    Burl::HtmlExport.write(notes, directory, "spec.burl", {} of String => Burl::HtmlExport::EmbeddedLine, nil,
+      {} of Int64 => Array(Burl::Attachment), answerable: phone) { }
     note = notes.find! { |n| n.id == id }
     page = File.read(File.join(directory, "notes", Burl::HtmlExport.filename_for(note)))
   end
@@ -75,6 +76,21 @@ describe "Burl::HtmlExport todo.txt list (BUG EXPORTKINDS)" do
                     ht_note(2, "Getting started", "x", "markdown")], 1)
     page.should contain(%(see <a class="burl-link burl-link--note" href="2-Getting%20started.html">Getting started</a></li>))
     page.should contain(%(<li class="burl-todo-gap">&nbsp;</li>))
+  end
+
+  # Note 2910 (slice BADDATE; Paul, 2026-12-22: "Phone should have date
+  # parity"). The desktop's publish is for visitors, who are not shown it.
+  it "marks a date that is not a date on the phone's page, and nothing on a published one" do
+    body = "2026-13-01 Pay rent due:2026-02-30 rec:1m\nBook flights due:tomorrow t:30m\nx Renew due:2026-02-31\nCall Mom due:2026-08-30"
+    notes = [ht_note(1, "Tasks", body)]
+    phone = ht_page(notes, 1, phone: true)
+    marked = phone.scan(/<span class="burl-todo-pair">(\w+):<span class="burl-todo-baddate" style="[^"]*wavy[^"]*">([^<]*)<\/span><\/span>/)
+    marked.map { |m| {m[1], m[2]} }.should eq([{"due", "2026-02-30"}, {"due", "tomorrow"}])
+    phone.scan("burl-todo-baddate").size.should eq(2)
+    published = ht_page(notes, 1)
+    published.should contain(%(<span class="burl-todo-pair">due:2026-02-30</span>))
+    published.should_not contain("burl-todo-baddate")
+    published.should_not contain("wavy")
   end
 
   it "leaves a plain note as source (the control)" do
