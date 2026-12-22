@@ -43,6 +43,7 @@ module BurlRecipe
       @frames.truncate(0, depth)
       @bindings = @frames.last.bindings
       @kinds = @frames.last.kinds
+      @patterns = @frames.last.patterns
       record.children = [] of Record
       record.node = nil
       fail(record, NO_ROOM)
