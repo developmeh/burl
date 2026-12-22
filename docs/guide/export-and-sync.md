@@ -101,6 +101,8 @@ To send the open notebook to a computer that is serving, use the same panel. Typ
 
 The host merges what arrives straight away. Changes that do not conflict land in its notebook. A line changed on both sides keeps the host's text and waits in the host's conflicts list, and the panel says how many are waiting. A fork is the usual thing to send home this way.
 
+If changes you pulled from that computer still wait in **Proposals**, nothing is sent until you answer them. Otherwise your version of those lines would replace theirs before you had chosen.
+
 The host must be serving with "Let other devices send changes back" ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use **Import from a copy...** there. Command line: `burl-backend send`.
 
 ## Serve several notebooks from one place: the router

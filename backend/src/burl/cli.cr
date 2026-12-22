@@ -2175,6 +2175,9 @@ module Burl
                                       "record history, so it shares none with that host. Nothing was sent")
           end
           base = Import.shared_base(db, answer.roots.map(&.hash), "Nothing was sent")
+          if waits = Proposals.send_waits(Proposals.waiting_from(db, answer.roots.map(&.hash))) # rule:sendwaits
+            raise Import::Refused.new("#{waits} burl-backend conflicts #{path} lists what waits")
+          end
           stdout.puts "related: a merge would use base #{short(base)}"
 
           # By diff first (design note 1930, "Up by diff"): the objects of

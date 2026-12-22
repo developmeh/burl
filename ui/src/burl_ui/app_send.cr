@@ -71,6 +71,9 @@ module Burl
       # An older host is sent the whole file, with today's words.
       @send_by_diff : Bool = false
       @send_held = [] of String
+      # Every root it named, held here or not: a tree pulled after the check
+      # was not held at it (`#send_waits?`).
+      @send_named = [] of String
       # The transfer in flight. `@send_done` is set last by the fiber, so
       # a frame that sees it can trust the fields above it.
       @send_url : String = ""
@@ -130,6 +133,8 @@ module Burl
           identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, roots: pair_line_roots(url, code))
           answer = Burl::Serve::Client.roots(url, code, identity)
           @send_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash), "Nothing was sent")
+          @send_named = answer.roots.map(&.hash)
+          return if send_waits?(@send_named) # rule:panelwaits
           @send_fingerprint = identity.shown_fingerprint
           @send_identity = identity
           @send_verdict = pull_verdict_label(verdict, identity, url)
@@ -146,6 +151,15 @@ module Burl
         rescue ex
           @send_error = paired_key_differs(url, code, ex) || send_failure_text(url, ex)
         end
+      end
+
+      # Whether changes from the computer that names the trees `named` wait
+      # in Proposals. Then nothing is sent, and the panel says so
+      # (`Burl::Proposals.waiting_from`).
+      private def send_waits?(named : Array(String)) : Bool
+        waits = Burl::Proposals.send_waits(Burl::Proposals.waiting_from(@db, named)) || return false
+        @send_error = waits
+        true
       end
 
       # "this fork came from this host" (note 1321, Q1): the open notebook
@@ -174,6 +188,11 @@ module Burl
         return unless @send_stage == "related"
         url = @pull_url_field.text.strip
         code = serve_credential(url, @pull_code_field.text.strip) || return retire_send_check!
+        # Asked again: a merge may have landed since the check.
+        if send_waits?(@send_named) # rule:panelwaitsnow
+          @send_stage = "ask"
+          return
+        end
         # The snapshot reads committed content, so typing the autosaver
         # has not written yet would stay behind.
         flush_body! if @body_autosaver.dirty?

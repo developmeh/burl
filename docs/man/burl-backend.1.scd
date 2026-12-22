@@ -826,7 +826,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	"Let other devices send changes back" ticked in *burl-ui*(1).
 	Asks the same question as *related* first and sends nothing to a
 	host that shares no history. Conflicts wait on the host for its
-	owner. _PATH_ is not changed.
+	owner. _PATH_ is not changed. Sends nothing while changes pulled
+	from that host wait in _PATH_: answer them (*conflicts*, *resolve*),
+	then send again.
 
 *absent* _PATH_
 	List the attachments a stripped export (*snapshot*
