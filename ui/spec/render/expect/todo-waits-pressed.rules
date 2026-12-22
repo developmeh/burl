@@ -1,0 +1,8 @@
+# REVIEW 2894, frame due-2-after-press: the line is ticked, the next one is written and waits for nothing, and the
+# mark and its gutter are gone.
+mode Tree
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-22 Run [[Tidy the inbox]] due:2026-08-22 rec:1d\nx 2026-08-23 2026-08-23 Run [[Tidy the inbox]] due:2026-08-23 rec:1d\nBuy milk @errands\nRun [[Tidy the inbox]] due:2026-08-24 rec:1d
+body_lines 5
+recipe_lint_count 0
+recipe_reason_rows 0

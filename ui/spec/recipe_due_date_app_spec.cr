@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
 require "./support/app_helpers"
+require "./support/todo_lines"
 
 # Plan 430, slice DUEDATE: the window's once-a-minute due-check, with a
 # todo.txt line whose date does not exist and with an error. Each `dd_`
@@ -52,6 +53,7 @@ describe "the window's due-check (plan 430, DUEDATE)" do
     it "runs nothing for #{date}, at this start and the next" do
       dd_app do |db, notes|
         todo = notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] #{date}")
+        spec_typed_lines!(notes, db, todo.id)
         2.times do
           app = Burl::UI::App.new(notes, db)
           app.dd_due_check!
@@ -66,7 +68,8 @@ describe "the window's due-check (plan 430, DUEDATE)" do
   # Predicted: the control. A date that exists runs, and the footer says so.
   it "runs a line whose date exists" do
     dd_app do |db, notes|
-      notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] due:2026-01-05")
+      todo = notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] due:2026-01-05")
+      spec_typed_lines!(notes, db, todo.id)
       app = Burl::UI::App.new(notes, db)
       app.dd_due_check!
       app.dd_status.should eq "Ran Tidy (00:00)"
@@ -79,7 +82,8 @@ describe "the window's due-check (plan 430, DUEDATE)" do
     dd_app do |db, notes|
       first = notes.create(nil, "Put away", format: "recipe", body: "Recipe: Put away\n  Archive [[Tidy]]")
       Burl::Recipe::Acceptance.new(db.db, notes).accept!(first.id)
-      notes.create(nil, "Todo", format: "todotxt", body: "Run [[Put away]] due:2026-01-05\nRun [[Tidy]] due:2026-01-05")
+      todo = notes.create(nil, "Todo", format: "todotxt", body: "Run [[Put away]] due:2026-01-05\nRun [[Tidy]] due:2026-01-05")
+      spec_typed_lines!(notes, db, todo.id)
       app = Burl::UI::App.new(notes, db)
       app.dd_due_check!
       app.dd_status.should eq "Ran Put away (00:00)"
@@ -128,7 +132,8 @@ describe "the window's due-check (plan 430, DUEDATE)" do
   # stderr, as a failed action's is, and the window goes on.
   it "survives an error in the check" do
     dd_app do |db, notes|
-      notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] due:2026-01-05")
+      todo = notes.create(nil, "Todo", format: "todotxt", body: "Run [[Tidy]] due:2026-01-05")
+      spec_typed_lines!(notes, db, todo.id)
       app = Burl::UI::App.new(notes, db)
       io = IO::Memory.new
       app.action_failure_io = io

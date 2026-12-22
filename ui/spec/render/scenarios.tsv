@@ -9523,6 +9523,10 @@ todo-lint-unaccepted-read	-	4	1280x800
 todo-lint-unaccepted-wrapped	-	4
 todo-lint-accepted-read	recipe-accept,down	4	1280x800
 todo-lint-read-then-edit	frame:3,edit-body	8	1280x800
+# REVIEW 2894 (frames due-1-waits, due-2-after-press): a due todo.txt line this computer has no record of waits, in amber with a run button; the press runs it, ticks it and writes the next one; the editing view has the sentence alone.
+todo-waits-read	recipe-accept,down	4	1280x800
+todo-waits-pressed	recipe-accept,down,todo-run:2	4	1280x800
+todo-waits-edit	recipe-accept,down,edit-body	4	1280x800
 # Plan 1857 STAMPS (ADR-0062, design F; Paul 2026-11-27, "1 A 2 A" and items
 # 1 to 4 A): a sticker is a spot on the note's page, in eighths of a cell
 # from the pane's left and the text's top. The clock first: a once-sticker

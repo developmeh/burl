@@ -1,0 +1,7 @@
+# REVIEW 2894: the editing view says the same under the line, with no button and no word underlined.
+mode EditBody
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-22 Run [[Tidy the inbox]] due:2026-08-22 rec:1d\nRun [[Tidy the inbox]] due:2026-08-23 rec:1d\nBuy milk @errands
+recipe_lint_count 1
+recipe_lint 3:4-4 This computer has no record that you wrote this line, so it waits for you.
+recipe_reason_rows 1

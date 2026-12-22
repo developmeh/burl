@@ -1,0 +1,12 @@
+# REVIEW 2894, frame due-1-waits: the due line with no record on this computer has the amber bar in the gutter
+# and the sentence under it, with a run button. The ticked line has neither. Nothing ran: the text is the seed's.
+mode Tree
+selected 1
+row 1 title Todo
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-22 Run [[Tidy the inbox]] due:2026-08-22 rec:1d\nRun [[Tidy the inbox]] due:2026-08-23 rec:1d\nBuy milk @errands
+body_lines 5
+recipe_lint_count 1
+recipe_lint 3:4-4 This computer has no record that you wrote this line, so it waits for you.
+recipe_reason_rows 1
+body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2 | todo-run:2 | todo-toggle:3
