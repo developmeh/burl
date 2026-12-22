@@ -240,7 +240,20 @@ module BurlRecipe
       local_line : Int32? = nil, split : Array(String) = [] of String,
       list : ListCall? = nil, rest : Bool = false, cut : String? = nil, skip : Bool = false,
       recipe : Int64? = nil,
-      tokens : Array(Token) = [] of Token
+      tokens : Array(Token) = [] of Token do
+      # Whether the step writes nothing whatever it is given: a built-in
+      # that reads, or a call to a verb whose every step does (plan 430,
+      # READSTEP). It goes by the steps as written, not by what ran, so a
+      # verb that reads and then moves no tasks is no reader. A list call
+      # has both its clauses' steps, and its call on the rest, which takes
+      # the same clauses, adds nothing. A call planned with no steps is not
+      # said to read: it has none, or they are past `MAX_DEPTH`.
+      def only_reads? : Bool
+        return signature.origin.built_in? && TaskSets.reader?(signature.name) if verb_note.nil?
+        steps = (list.try { |call| call.inner + call.empty } || inner).reject(&.rest)
+        !steps.empty? && steps.all?(&.only_reads?)
+      end
+    end
 
     # What one step did: its outcome, the reason when it failed, the
     # changes its preview named, what it could not predict, the

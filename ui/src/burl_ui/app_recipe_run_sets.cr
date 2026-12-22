@@ -136,7 +136,10 @@ module Burl
           return set_before_lines(state, run, upcoming)
         end
         return nil unless focus
-        return set_after_lines(run, focus) if set_step?(focus.step)
+        if set_step?(focus.step)
+          # One that only read its rows changed none (READSTEP).
+          return focus.step.only_reads? ? nil : set_after_lines(run, focus)
+        end
         note_row_lines(focus)
       end
 

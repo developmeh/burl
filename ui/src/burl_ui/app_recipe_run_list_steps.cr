@@ -210,14 +210,19 @@ module Burl
         return recipe_list_failed_lines(run, focus, node) if focus.outcome.failed?
         return nil unless focus.outcome.written? || focus.outcome.already_done? || focus.outcome.skipped?
         word = recipe_list_word(node)
+        # One that only reads wrote nothing, so it was no one write (frame
+        # readstep-02 D).
+        reads = recipe_gives_text(focus.step, focus.read) unless focus.outcome.skipped?
         lines = [{"THIS STEP'S CHANGE", :hint},
                  {"line #{focus.step.line} called #{focus.step.verb_title}, which went through " \
-                  "#{recipe_list_noun(node.passes.size, word)} in one write:", :hint}]
+                  "#{recipe_list_noun(node.passes.size, word)}#{reads ? "" : " in one write"}:", :hint}]
         all = state.lists_all.includes?(focus.step.line)
         shown, total = recipe_done_in_view(focus, all ? recipe_panel_rows : LIST_CHANGES_SHOWN)
         shown.each { |text| lines << {"+ #{text}", :ok} }
         lines << {"show all #{total} changes", :changes_all} if !all && total > shown.size
-        lines << {focus.reason || "nothing to do: it was already done", :ok} if total == 0
+        if total == 0
+          lines << (reads ? {reads, :hint} : {focus.reason || "nothing to do: it was already done", :ok})
+        end
         lines
       end
 

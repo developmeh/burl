@@ -101,11 +101,12 @@ module Burl
       # What a reading step gives, `value`, in its preview and in
       # step-through once it ran: "gives 3 tasks: Buy stamps +home, Call
       # plumber +home, Read a book +fun", "gives 0 files", or a row's first
-      # cell. Nil for a step that is no reading step, which says its changes.
+      # cell. A call to a verb whose steps only read hands back no value, so
+      # it "only reads" (REVIEW 2848; frame readstep-02). Nil for a step that
+      # may write, which says its changes.
       private def recipe_gives_text(step : Burl::Recipe::Run::Step, value : Burl::Recipe::Run::Value?,
                                     passed : Burl::Recipe::Run::Passed? = nil) : String?
-        sig = step.signature
-        return nil unless sig.origin.built_in? && BurlRecipe::TaskSets.reader?(sig.name)
+        return nil unless step.only_reads?
         case value
         when BurlRecipe::SetValue
           # Notes a list held that the step passed over are counted, so none
@@ -118,7 +119,7 @@ module Burl
         when BurlRecipe::Row  then "gives a row: #{value.key}"
         when BurlRecipe::Task then "gives a task: #{value.text}"
         when String           then "gives #{value}"
-        else                       "reads, writing nothing"
+        else                       "only reads"
         end
       end
 
@@ -253,7 +254,7 @@ module Burl
         case record.outcome
         in .read?         then lines << {"#{pad}ok  #{head}  #{recipe_read_count(record)}", :ok}
         in .written?      then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "written"}", :ok}
-        in .already_done? then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "already done"}", :ok}
+        in .already_done? then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || (record.step.only_reads? ? "read" : "already done")}", :ok}
         in .skipped?      then lines << {"#{pad}--  #{head}  #{record.reason}", :hint}
         in .failed?       then lines << {"#{pad}X  #{head}  #{recipe_list_failed_text(record) || "failed"}", :fail}
         in .not_kept?     then lines << {"#{pad}    #{head}  not kept", :hint}
@@ -533,7 +534,7 @@ module Burl
             out << {"line #{focus.step.line} called #{focus.step.verb_title}, which ran #{recipe_steps_word(ran)}:", :hint}
           end
           recipe_change_texts(focus.changes, step).each { |text| out << {"+ #{text.sub("would ", "")}", :ok} }
-          if focus.outcome.read? && (gives = recipe_gives_text(focus.step, focus.read))
+          if gives = recipe_gives_text(focus.step, focus.read)
             out << {gives, :hint}
           elsif focus.changes.empty?
             out << {"nothing to do: it was already done", :ok}

@@ -26,10 +26,10 @@ module Burl
       end
 
       # Whether `step` acts on tasks it is given: a built-in with a tasks
-      # slot, or a call to a verb that takes tasks. The steps that read
-      # tasks only bind them, so they are not.
+      # slot, or a call to a verb that takes tasks. A step that only reads
+      # them, or a verb whose steps do, is not (READSTEP).
       private def task_set_step?(step : Burl::Recipe::Run::Step) : Bool
-        return false if step.signature.origin.built_in? && BurlRecipe::TaskSets.reader?(step.signature.name)
+        return false if step.only_reads?
         step.slots.any? { |slot, _| slot.kind.tasks? }
       end
 
