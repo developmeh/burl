@@ -1508,6 +1508,7 @@ module Burl
         # that line says where the text went, and is the one thing on
         # screen that does (J1's rule, `#guidance_kept_this_frame?`).
         clear_status! unless db.path == @db.path || guidance_kept_this_frame?
+        forget_queued_todo_lines! unless db.path == @db.path
         # The kept sentence was about the notebook going (WLOG-8).
         forget_kept!
         # ADR-0074: the outgoing notebook's queue file stays for its next

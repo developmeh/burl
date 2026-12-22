@@ -146,6 +146,11 @@ module Burl
         @queued_todo_lines[id] = {todo_lines_before, lines}
       end
 
+      # Another notebook opens: these saves are not its notes'.
+      private def forget_queued_todo_lines! : Nil
+        @queued_todo_lines.clear
+      end
+
       # Once the queue is empty. A new line is found by its text, and only
       # where one line of the note that was not there before reads so.
       private def record_landed_todo_lines! : Nil
