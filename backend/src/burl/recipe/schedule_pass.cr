@@ -50,6 +50,12 @@ module Burl
           acceptance.accepted?(note.id) && acceptance.hash_of(note.body) == @hash
         end
 
+        # The recipe, occurrence and device, while no step has written: what
+        # `TableRunLog#waiting` leaves out. Nil once one has.
+        def waiting_key : {String, String, String}?
+          {@note.stable_id, @scheduled, @device} unless @run.wrote?
+        end
+
         # The steps left do not run; `#finish!` records what was written.
         def stop! : Nil
           @run.stop!
@@ -58,11 +64,14 @@ module Burl
         # Runs the steps left, none when the run has ended, and records the
         # occurrence. Raises what a step or the record raises.
         def finish!(notes : Notes, log : TableRunLog) : Done
+          @run.landing = ->(conn : DB::Connection) do
+            log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
+          end
           @run.run!
           if by = @run.skipped_by
             return record!(log, "skipped", 0, by.verdict.past, {reason: by.verdict.past}.to_json)
           end
-          written = @run.records.count(&.outcome.written?)
+          written = @run.steps_written
           failed = @run.records.find(&.outcome.failed?)
           reason = failed.try { |r| "line #{r.step.line}: #{r.reason}" }
           reason ||= "stopped part way" if @run.status.stopped?

@@ -32,14 +32,25 @@ module Burl
               FROM recipe_runs WHERE recipe_stable_id = ? ORDER BY scheduled_for DESC, device
             SQL
             RunRecord.new(row[0], row[1], row[2], row[3], row[4], row[5])
-          end
+          end.reject { |record| waiting == {record.recipe_stable_id, record.scheduled_for, record.device} }
         end
 
         # The detail of a claim (`#claim!`): what the row says until the run
         # finishes, and what it keeps if the run never does. A run that stops
         # part way is a failed run that kept what it wrote, and nothing
-        # retries it (ADR-0061), so the claim is already true about that.
-        CLAIM_DETAIL = %({"written": 0, "reason": "stopped part way", "claimed": true})
+        # retries it (ADR-0061), so the claim is already true about that:
+        # each step that writes counts itself in it (`#step_landed!`).
+        CLAIM_DETAIL = claim_detail(0)
+
+        def self.claim_detail(written : Int32) : String
+          %({"written": #{written}, "reason": "stopped part way", "claimed": true})
+        end
+
+        # An occurrence this machine's window keeps waiting for the write
+        # lock with nothing written yet (recipe, occurrence, device): `#list`
+        # leaves its claim out, so the schedule reads as it did before the
+        # run began, and not as failed (plan 2623 slice 5b, R7).
+        property waiting : {String, String, String}? = nil
 
         # Claims an occurrence for this machine before its steps run (plan 430
         # RECIPE-TIMERS, backlog (T1-a)): the row, as a failed run, inserted
@@ -49,26 +60,57 @@ module Burl
         # call claimed it.
         def claim!(recipe_stable_id : String, scheduled_for : String, device : String,
                    ran_at : String, recipe_hash : String) : Bool
-          record!(RunRecord.new(recipe_stable_id, scheduled_for, device, "failed", ran_at, CLAIM_DETAIL), recipe_hash)
+          record!(RunRecord.new(recipe_stable_id, scheduled_for, device, "failed", ran_at, CLAIM_DETAIL), recipe_hash, finish: false)
+        end
+
+        # The claim now says `written` steps wrote, on `conn`, the window of
+        # the step that is the last of them: the count lands with the step or
+        # not at all, so a run cut short by anything has the true one.
+        def step_landed!(conn : DB::Connection, recipe_stable_id : String, scheduled_for : String, device : String,
+                         written : Int32) : Nil
+          held = detail_of(conn, recipe_stable_id, scheduled_for, device)
+          return unless held && own_claim?(held)
+          conn.exec("UPDATE recipe_runs SET detail = ? WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+            marked(TableRunLog.claim_detail(written)), recipe_stable_id, scheduled_for, device)
         end
 
         # Writes this machine's row; false when it already had one for the
         # occurrence (nothing changes). A row that is still this log's own
         # claim is finished instead: its outcome and detail are replaced,
-        # and its ran_at (when the run started) kept. Matched on the claim's
-        # exact detail, as this log wrote it, so a finished row, or another
-        # runner's claim, is never overwritten.
-        def record!(record : RunRecord, recipe_hash : String) : Bool
+        # and its ran_at (when the run started) kept. A finished row, or a
+        # claim of the other kind of runner (the timer's, or not), is never
+        # overwritten. With `finish: false`, no claim is: the caller has none,
+        # so one it finds is another runner's.
+        def record!(record : RunRecord, recipe_hash : String, finish : Bool = true) : Bool
           wrote = false
           WriteTransaction.open(@db) do |conn|
-            hash = recipe_hash.empty? ? Bytes.empty : Merkle.bin(recipe_hash)
-            wrote = conn.exec("INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
-                              "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (recipe_stable_id, scheduled_for, device) " \
-                              "DO UPDATE SET outcome = excluded.outcome, detail = excluded.detail " \
-                              "WHERE recipe_runs.detail = ? AND excluded.detail <> ?", record.recipe_stable_id, record.scheduled_for, record.device,
-              record.outcome, record.ran_at, hash, marked(record.detail), marked(CLAIM_DETAIL), marked(CLAIM_DETAIL)).rows_affected > 0
+            held = detail_of(conn, record.recipe_stable_id, record.scheduled_for, record.device)
+            if held.nil?
+              hash = recipe_hash.empty? ? Bytes.empty : Merkle.bin(recipe_hash)
+              conn.exec("INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)", record.recipe_stable_id, record.scheduled_for, record.device,
+                record.outcome, record.ran_at, hash, marked(record.detail))
+              wrote = true
+            elsif finish && own_claim?(held)
+              conn.exec("UPDATE recipe_runs SET outcome = ?, detail = ? WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+                record.outcome, marked(record.detail), record.recipe_stable_id, record.scheduled_for, record.device)
+              wrote = true
+            end
           end
           wrote
+        end
+
+        private def detail_of(conn : DB::Connection, recipe_stable_id : String, scheduled_for : String, device : String) : String?
+          conn.query_one?("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+            recipe_stable_id, scheduled_for, device, as: String)
+        end
+
+        # Whether `detail` is a claim this kind of log wrote, whatever its
+        # count: the timer's say `while_closed`, and the others do not.
+        private def own_claim?(detail : String) : Bool
+          parsed = JSON.parse(detail).as_h? rescue nil
+          return false unless parsed && parsed["claimed"]?.try(&.as_bool?)
+          (parsed[WHILE_CLOSED]?.try(&.as_bool?) || false) == @while_closed
         end
 
         # The detail as written: unchanged, or with `"while_closed": true`
@@ -182,7 +224,7 @@ module Burl
                               late : Bool = false, pass : Pass = Pass.new) : Done?
         hash = acceptance.hash_of(note.body)
         if skip
-          log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, %({"reason": "skip if missed"})), hash)
+          log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, %({"reason": "skip if missed"})), hash, finish: false)
           return Done.new(note.title, scheduled, "skipped", 0, "skip if missed").tap { |d| pass.done << d }
         end
         vocabulary = Vocabulary.of(notes)
@@ -190,7 +232,7 @@ module Burl
         # Nothing to run, so nothing to claim: one write records it, unless
         # another runner on this computer has the occurrence.
         if plan.is_a?(String)
-          recorded = log.record!(RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash)
+          recorded = log.record!(RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash, finish: false)
           return recorded ? Done.new(note.title, scheduled, "failed", 0, plan).tap { |d| pass.done << d } : nil
         end
         # Another runner on this computer has it (backlog (T1-a)): run nothing.

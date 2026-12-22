@@ -70,11 +70,20 @@ module Burl
         log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
         run = -> { Burl::Recipe::TodoSchedule.run_all!(@notes, acceptance, log, now, pass: @due_pass) }
         (queue = @write_queue) ? queue.refusing { run.call } : run.call
-      rescue ex : Burl::WriteRefused
+      rescue ex
         raise ex unless Burl::WriteQueue.lock?(ex)
         @schedule_checked = nil
         @due_retry_at = elapsed + HELD_PROBE_SECONDS
         nil
+      end
+
+      # The run log as a person is shown it: a run this window keeps waiting
+      # with nothing written has not run yet, so its claim, which would read
+      # as failed, is left out.
+      private def shown_run_log : Burl::Recipe::Schedule::TableRunLog
+        log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
+        log.waiting = @due_pass.started.try(&.waiting_key)
+        log
       end
 
       # What the RUN bar says for the open recipe's schedule, or nil when it
@@ -87,7 +96,7 @@ module Burl
         # line can change with nothing else moving.
         redraw_next_wall_minute
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
-        Burl::Recipe::Schedule.status(rule, Burl::Recipe::Schedule::TableRunLog.new(@db.db), note.stable_id,
+        Burl::Recipe::Schedule.status(rule, shown_run_log, note.stable_id,
           Burl::DeviceId.current, schedule_now, acceptance.accepted_at(id))
       end
 
@@ -125,7 +134,7 @@ module Burl
       def recipe_history_rows : Array(Burl::Recipe::Schedule::HistoryRow)
         id = @body_note_id || return [] of Burl::Recipe::Schedule::HistoryRow
         note = @notes.find(id) || return [] of Burl::Recipe::Schedule::HistoryRow
-        Burl::Recipe::Schedule.history(Burl::Recipe::Schedule::TableRunLog.new(@db.db), note.stable_id, Burl::DeviceId.current)
+        Burl::Recipe::Schedule.history(shown_run_log, note.stable_id, Burl::DeviceId.current)
       end
 
       private def draw_recipe_history(top : Int32) : Nil

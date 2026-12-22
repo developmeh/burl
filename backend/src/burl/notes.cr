@@ -562,8 +562,11 @@ module Burl
     # this). It must never grow an archiving meaning: un-archiving stays
     # an unnamed pair of existing calls (`EditController#perform_move`'s
     # ruling), and this is only how that pair commits as one.
+    # `block` is given the window's connection, for a row that is not a
+    # note's and must land with the change (a scheduled run's count, plan
+    # 2623 R7).
     def atomically(&)
-      in_write_window { yield }
+      in_write_window { |conn| yield conn }
     end
 
     # A `note_log` row for `id` (ADR-0067), in a window of its own, or in

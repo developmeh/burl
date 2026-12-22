@@ -302,8 +302,10 @@ module Burl
     # `block`'s writes are refused by a held lock, as they are with no queue
     # attached, and none becomes an entry (plan 2623 slice 5b, R7): for a
     # scheduled run, which keeps its place and finishes once the lock frees.
+    # This fiber's alone, as `WriteTransaction.with_busy_timeout` is: the
+    # serve host writes from another, and its write is still queued.
     def refusing(&)
-      outer, @refusing = @refusing, true
+      outer, @refusing = @refusing, Fiber.current
       begin
         yield
       ensure
@@ -311,8 +313,12 @@ module Burl
       end
     end
 
-    # Is this inside `#refusing`?
-    getter? refusing = false
+    @refusing : Fiber? = nil
+
+    # Is this fiber inside `#refusing`?
+    def refusing? : Bool
+      @refusing.same?(Fiber.current)
+    end
 
     # The mark's key in `file_settings`.
     def key : String

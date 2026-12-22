@@ -56,6 +56,21 @@ module Burl
         super(VerbsHost.new(notes, vocabulary), steps, today)
       end
 
+      # Called with the window's connection as each writing step lands, in
+      # that step's own write: a scheduled run keeps its count so (plan 2623
+      # slice 5b, R7). A step that is taken back takes back what this wrote.
+      def landing=(landing : Proc(DB::Connection, Nil)?) : Nil
+        host.as(VerbsHost).landing = landing
+      end
+
+      # How many of the recipe's own steps wrote: a step that calls a verb
+      # note counts once any step in it has, finished or not. `landing`
+      # counts the step now being written too.
+      def steps_written(landing : Bool = false) : Int32
+        current = landing ? next_index : nil
+        records.each_with_index.count { |record, i| i == current || record.leaves.any?(&.outcome.written?) }
+      end
+
       # A verb note previewed on its own, its slots given `values` (REVIEW
       # 1528 item 5, Paul: "(b) Preview it with values you give"). There is
       # no run: a verb note runs when a recipe calls it, under that
@@ -103,8 +118,16 @@ module Burl
           forward(verb).preview(@notes, Verbs::Args.new(args))
         end
 
+        # What each writing step does in its own write before it commits
+        # (`Run#landing=`); nil for a run by hand, whose steps write as their
+        # verbs do.
+        property landing : Proc(DB::Connection, Nil)? = nil
+
         def run(verb : String, args : JSON::Any) : BurlRecipe::Done
-          forward(verb).run(@notes, Verbs::Args.new(args))
+          landing = @landing || return forward(verb).run(@notes, Verbs::Args.new(args))
+          @notes.atomically do |conn|
+            forward(verb).run(@notes, Verbs::Args.new(args)).tap { landing.call(conn) }
+          end
         end
 
         def undo(verb : String, undo : JSON::Any) : Nil
