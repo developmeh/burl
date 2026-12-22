@@ -376,6 +376,9 @@ keeps the switch as the receiving file has it, whichever side changed it.
 
 This is one key in one direction. A Save As copy still carries the switch
 both ways, as Paul chose, and a fork that drains home takes home's switch.
+Whether that should wait for a person at home was asked on 2026-12-22, and
+the answer, as burl-coordinator passed it on, was: "No, it goes off by
+itself, as today".
 
 Home tells a fork from a Save As copy by the tree it pinned when it wrote
 the fork (`Import.original_tree`), so removing `fork_of` from the copy
