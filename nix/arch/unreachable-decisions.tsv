@@ -59,4 +59,3 @@
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_dstaddr	A field of the C struct getifaddrs(3) fills, after the last one read. Kept so the binding is the whole struct and its size is the C size.
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_data	The last field of the C struct getifaddrs(3) fills. Kept so the binding is the whole struct and its size is the C size.
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#initialize	Generated for every lib struct. This one is never built in Crystal, only read through the pointers getifaddrs(3) returns.
-keep	src/burl/write_queue.cr Burl::WriteQueue#sync!	The fsync ADR-0074 section 1 runs off the frame, at most 0.25 s after an append. Its caller is burl-ui, which attaches the queue in plan 2623 slice 2; until then nothing calls it.
