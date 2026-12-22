@@ -173,4 +173,53 @@ describe "Plan 430 slice 4b, stepping through a call to a verb note" do
       app.vs_detail[0].should eq("INSIDE  Archive both, called from line 5")
     end
   end
+
+  # Predicted (frame rl8-12): stepped over as one write, a list verb's
+  # changes name what went through, never the note it went to. A task's move
+  # says the task; a row made from a note says the note it was made from.
+  it "names each task it moved and each note it made a row from" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      box = notes.create(nil, "Box")
+      notes.create(box.id, "Trip")
+      notes.create(box.id, "Garden")
+      notes.create(nil, "Inbox", "Buy stamps\nCall Mom", format: "todotxt")
+      notes.create(nil, "Today", "Walk the dog", format: "todotxt")
+      notes.create(nil, "Filed", "| Item |\n| --- |", format: "markdown")
+      { {"File", "task", "Move item to dest"}, {"Log", "note", "Add a row to dest from item"} }.each do |word, kind, step|
+        notes.create(nil, word, <<-TEXT, format: "recipe")
+          Verb: #{word} {item: #{kind}} into {dest: note}
+            Doc: Takes one.
+            item: the one to take
+            dest: where it goes
+            #{step}
+
+          Verb: #{word} {items: #{kind}s} into {dest: note}
+            Doc: Takes the first, then the rest.
+            items: the ones to take
+            dest: where they go
+            Decompose items as item and others
+            #{word} item into dest
+            #{word} others into dest
+
+          Verb: #{word} {items: no #{kind}s} into {dest: note}
+            Doc: Nothing is left.
+            items: the ones to take
+            dest: where they go
+          TEXT
+      end
+      db.save
+      {"Tasks of [[Inbox]] as all\n  File all into [[Today]]" => ["+ move Buy stamps to Today", "+ move Call Mom to Today"],
+       "Notes of [[Box]] as all\n  Log all into [[Filed]]"    => ["+ add a row to Filed: Trip", "+ add a row to Filed: Garden"]}.each_with_index do |(steps, said), at|
+        recipe = notes.create(nil, "Go #{at}", "Recipe: Go #{at}\n  #{steps}", format: "recipe")
+        db.save
+        app = Burl::UI::App.new(notes, db)
+        app.vs_window!
+        app.vs_load!(recipe.id)
+        app.vs_accept!
+        2.times { app.recipe_step! }
+        app.vs_detail.select(&.starts_with?("+ ")).should eq said
+      end
+    end
+  end
 end
