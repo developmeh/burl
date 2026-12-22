@@ -254,15 +254,18 @@ describe "the old key changed (plan 2622, HK6d, Paul's sentence S3)" do
     end
   end
 
-  it "keeps the old fingerprints in the sentence when the new key is the one kept" do
+  # The new key is the one that says who answered (plan 2622, CH3).
+  it "is no change when the new key is the one kept, and leaves the pin as it is" do
     hk6d_files do |known, keys|
       first = Hk6dHome.new
       first.listen { |url| hk6d_meet(url, known, keys) }
       # Another old key beside the same key pair.
       second = Hk6dHome.new(Burl::Serve::HostKey.new(Random::Secure.random_bytes(32), first.key.pair))
       second.listen do |url|
-        error = expect_raises(Burl::Serve::KnownHosts::Mismatch) { hk6d_meet(url, known, keys) }
-        error.message.to_s.should contain("changed: pinned #{first.key.fingerprint}, offered #{second.key.fingerprint}. ")
+        identity, verdict = hk6d_meet(url, known, keys)
+        verdict.should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+        identity.meeting.should eq(Burl::Serve::KnownHostKeys::Meeting::Matched)
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1", known).should eq(first.key.fingerprint)
       end
     end
   end
