@@ -1,5 +1,6 @@
 require "html"
 require "todotxt"
+require "./bad_dates"
 require "./wiki_links"
 
 module Burl
@@ -29,6 +30,11 @@ module Burl
     # not, and at worst leaves an unusual one as text.
     TODO_URL      = /\Ahttps?:\/\/\S+\z/
     TODO_TRAILING = ".,:;!?'\"*_~"
+
+    # The wave under a date that is not a date (note 2910), in the red of
+    # burl-ui's. On the phone's page alone, and written on the date itself,
+    # so the stylesheet every published page carries stays as it was.
+    TODO_BAD_DATE = %(<span class="burl-todo-baddate" style="text-decoration: underline wavy #c82828">)
 
     # `body` as a list of tasks, one per line; a blank line stays a gap.
     def self.todo_html(body : String, site : Site) : String
@@ -64,16 +70,17 @@ module Burl
     # word, coloured as `App#todo_spans` colours it.
     private def self.todo_text_html(io : IO, todo : Todotxt::TodoLine, site : Site) : Nil
       text = todo.text
+      bad = site.answerable ? BadDates.of(todo) : [] of BadDates::BadDate
       pos = 0
       WikiLinks.extract(text).each do |ref|
-        todo_words_html(io, todo, text[pos...ref.start])
+        todo_words_html(io, todo, text[pos...ref.start], bad)
         io << escaped_link(ref, site.resolve(ref), text)
         pos = ref.end_index
       end
-      todo_words_html(io, todo, text[pos..])
+      todo_words_html(io, todo, text[pos..], bad)
     end
 
-    private def self.todo_words_html(io : IO, todo : Todotxt::TodoLine, run : String) : Nil
+    private def self.todo_words_html(io : IO, todo : Todotxt::TodoLine, run : String, bad : Array(BadDates::BadDate)) : Nil
       run.split(' ').each_with_index do |word, i|
         io << ' ' unless i.zero?
         next if word.empty?
@@ -82,13 +89,28 @@ module Burl
         elsif kind = todo_tag(todo, word)
           io << "<span class=\"burl-todo-" << kind << "\">" << HTML.escape(word) << "</span>"
         elsif todo_pair?(todo, word)
-          io << "<span class=\"burl-todo-pair\">" << HTML.escape(word) << "</span>"
+          io << "<span class=\"burl-todo-pair\">"
+          todo_pair_html(io, word, bad)
+          io << "</span>"
         elsif todo_url?(word)
           io << "<a href=\"" << HTML.escape(word) << "\">" << HTML.escape(word) << "</a>"
         else
           io << HTML.escape(word)
         end
       end
+    end
+
+    # A pair's text, its value marked when it is one of the line's `bad`
+    # dates. Each is taken out as it is marked, so a second `due:` is not.
+    private def self.todo_pair_html(io : IO, word : String, bad : Array(BadDates::BadDate)) : Nil
+      key, _, value = word.partition(':')
+      at = bad.index { |date| date.key == key && date.value == value }
+      unless at
+        io << HTML.escape(word)
+        return
+      end
+      bad.delete_at(at)
+      io << HTML.escape(key) << ':' << TODO_BAD_DATE << HTML.escape(value) << "</span>"
     end
 
     # "project" or "context" when the line itself lists the word as one,
