@@ -163,9 +163,15 @@ module Burl
       end
 
       private def fit_line(text : String, width : Int32) : String
-        return text if measure_text(text, MENU_FONT_SIZE) <= width
+        App.fit_line(text, width) { |shown| measure_text(shown, MENU_FONT_SIZE) }
+      end
+
+      # `text` cut to `width` with an ellipsis, where the block gives a text's
+      # width.
+      def self.fit_line(text : String, width : Int32, & : String -> Int32) : String
+        return text if yield(text) <= width
         cut = text
-        while cut.size > 1 && measure_text(cut + Footer::ELLIPSIS, MENU_FONT_SIZE) > width
+        while cut.size > 1 && yield(cut + Footer::ELLIPSIS) > width
           cut = cut[0...-1]
         end
         cut.rstrip + Footer::ELLIPSIS

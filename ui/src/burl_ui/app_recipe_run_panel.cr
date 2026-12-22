@@ -585,10 +585,16 @@ module Burl
       # `text` broken at spaces into lines no wider than `room`, in the
       # panel's font: a long line wraps rather than running past the panel.
       def recipe_run_wrap(text : String, room : Int32) : Array(String)
+        App.wrap_words(text, room) { |line| measure_text(line, MENU_FONT_SIZE) }
+      end
+
+      # `text` broken at spaces into lines no wider than `room`, where the
+      # block gives a text's width. A word wider than that stays whole.
+      def self.wrap_words(text : String, room : Int32, & : String -> Int32) : Array(String)
         lines = [""]
         text.split(' ').each do |word|
           trial = lines[-1].empty? ? word : "#{lines[-1]} #{word}"
-          if measure_text(trial, MENU_FONT_SIZE) > room && !lines[-1].empty?
+          if yield(trial) > room && !lines[-1].empty?
             lines << word
           else
             lines[-1] = trial
