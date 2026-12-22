@@ -26,7 +26,7 @@ private def rru_find(notes : Burl::Notes, title : String) : Burl::Note
 end
 
 # Projects with one note under it, an Inbox of two tasks, an empty Today
-# and an Archive, so that no step has to make the section.
+# an Archive and a Deleted, so that no step has to make the section.
 private def rru_notebook(&)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
@@ -35,6 +35,7 @@ private def rru_notebook(&)
     notes.create(nil, "Inbox", "Buy soil\nRead [[Page]] again", format: "todotxt")
     notes.create(nil, "Today", format: "todotxt")
     notes.archive_section!
+    notes.deleted_section!
     yield db, notes
   end
 end
@@ -52,6 +53,8 @@ describe "undoing a run whose steps build on each other" do
     "renames a note, then makes one under it"   => [%(Rename [[Projects]] to "Work" as work), %(Make plain note "Page" under work)],
     "renames a note under one it made"          => [RRU_HOME, RRU_PAGE, %(Rename page to "Leaf")],
     "archives a note out of one it made"        => [RRU_HOME, RRU_PAGE, "Archive page"],
+    "moves a note out of one it made"           => [RRU_HOME, RRU_PAGE, "Move page under [[Today]]"],
+    "deletes a note out of one it made"         => [RRU_HOME, RRU_PAGE, "Delete page"],
     "moves tasks into a note under one it made" => [RRU_HOME, %(Make todo.txt note "List" under home as list),
                                                     "Move tasks from [[Inbox]] to list"],
     # The make binds the link in the line the first step moved.
