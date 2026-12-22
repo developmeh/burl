@@ -1,3 +1,5 @@
+require "./whole_note"
+
 module Burl
   module Verbs
     # note.archive: move a note and everything under it into the Archive
@@ -48,6 +50,7 @@ module Burl
         id = args.note(notes, "id")
         refuse_archived!(notes, id)
         note = notes.find(id).not_nil!
+        going(notes, note, args)
         done = nil.as(Done?)
         notes.atomically do
           archived = begin
@@ -111,11 +114,19 @@ module Burl
         plan.bodies.keys.sort!.each do |note_id|
           changes << Change.new(note_id, "body", notes.find(note_id).try(&.body), plan.bodies[note_id])
         end
+        changes.concat(going(notes, note, args))
         unpredicted = ["how many collapsed versions the history squash drops; " \
                        "it is counted only as it runs"]
         unpredicted << "the new #{Archive::SECTION_TITLE} section note itself" if plan.section.nil?
         unpredicted.concat(plan.unpredicted)
         Preview.new(changes, unpredicted)
+      end
+
+      # The open questions that go with the note, for the preview. Raises for
+      # a note a recipe leaves (`WholeNote`); outside a recipe it is empty.
+      private def going(notes : Notes, note : Note, args : Args) : Array(Change)
+        WholeNote.check_guidance!(notes, note, args, "archive")
+        WholeNote.open_questions(notes, note, args, "archive")
       end
 
       # The MCP's answer for an already-archived note, kept as it was: a

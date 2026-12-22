@@ -273,7 +273,7 @@ module Burl
           return settle!(pass, log, RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash,
             Done.new(note.title, scheduled, "failed", 0, plan))
         end
-        run = Run.new(notes, plan, vocabulary, Time.utc(day.year, day.month, day.day))
+        run = Run.new(notes, plan, vocabulary, Time.utc(day.year, day.month, day.day), scheduled: true)
         run.conditions = Run.conditions(BurlRecipe::Parser.note(note.body))
         run.late = late
         # Another runner on this computer has it (backlog (T1-a)): run nothing.

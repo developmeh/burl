@@ -990,10 +990,13 @@ module Burl
     # itself is never one of them.
     def carriers_above(note_id : Int64) : Array(Note)
       line, _ = span(Notes.new(@db).ancestors(note_id))
-      line.select do |note|
-        next false if note.id == note_id
-        !object_for(note.id).nil? || !of(note.id).empty? || removal_waiting?(note.stable_id)
-      end
+      line.select { |note| note.id != note_id && carries?(note) }
+    end
+
+    # Whether `note` holds guidance lines, a guidance text, or a removal that
+    # waits for a press. Whether this machine accepts them is not asked.
+    def carries?(note : Note) : Bool
+      !object_for(note.id).nil? || !of(note.id).empty? || removal_waiting?(note.stable_id)
     end
 
     private def stop_set(stable_ids : Array(String)) : Set(String)

@@ -54,8 +54,10 @@ module Burl
         count == 1 ? "1 problem" : "#{count} problems"
       end
 
-      def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time)
-        super(VerbsHost.new(notes, vocabulary), steps, today)
+      # `scheduled` says that the recipe's schedule started this run, and no
+      # person did.
+      def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time, scheduled : Bool = false)
+        super(VerbsHost.new(notes, vocabulary, scheduled: scheduled), steps, today)
         # Every preview and run of a recipe comes through here.
         self.room = MemoryRoom.asked
       end
@@ -112,7 +114,7 @@ module Burl
         # `examples_dir` is where `#scratch` puts each example's notebook.
         def initialize(@notes : Notes, @vocabulary : Vocabulary,
                        @examples_dir : String = VerbsHost.examples_dir,
-                       @database : Database? = nil, @path : String? = nil)
+                       @database : Database? = nil, @path : String? = nil, @scheduled : Bool = false)
         end
 
         def verb?(verb : String) : Bool
@@ -120,7 +122,7 @@ module Burl
         end
 
         def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
-          forward(verb).preview(@notes, Verbs::Args.new(args))
+          forward(verb).preview(@notes, given(args))
         end
 
         # What each writing step does in its own write before it commits
@@ -129,10 +131,10 @@ module Burl
         property landing : Proc(DB::Connection, Nil)? = nil
 
         def run(verb : String, args : JSON::Any) : BurlRecipe::Done
-          landing = @landing || return forward(verb).run(@notes, Verbs::Args.new(args))
+          landing = @landing || return forward(verb).run(@notes, given(args))
           return counted_after(verb, args, landing) if forward(verb).own_window?
           @notes.atomically do |conn|
-            forward(verb).run(@notes, Verbs::Args.new(args)).tap { landing.call(conn) }
+            forward(verb).run(@notes, given(args)).tap { landing.call(conn) }
           end
         end
 
@@ -142,7 +144,7 @@ module Burl
         # stops here rather than leave it to be run again, and the next
         # count or the finished record puts the number right.
         private def counted_after(verb : String, args : JSON::Any, landing : Proc(DB::Connection, Nil)) : BurlRecipe::Done
-          done = forward(verb).run(@notes, Verbs::Args.new(args))
+          done = forward(verb).run(@notes, given(args))
           begin
             @notes.atomically { |conn| landing.call(conn) }
           rescue ex : SQLite3::Exception
@@ -312,6 +314,13 @@ module Burl
         # Closes a throwaway notebook's connection; nothing for the open one.
         def close : Nil
           @database.try(&.close)
+        end
+
+        # The step's arguments, and `_run_scheduled` in a scheduled run: a
+        # hidden one, as the run's own `_run_today` is.
+        private def given(args : JSON::Any) : Verbs::Args
+          return Verbs::Args.new(args) unless @scheduled
+          Verbs::Args.new(JSON::Any.new(args.as_h.merge({"_run_scheduled" => JSON::Any.new(true)})))
         end
 
         private def forward(verb : String) : Verbs::VerbForward

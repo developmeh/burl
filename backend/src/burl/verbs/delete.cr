@@ -1,5 +1,6 @@
 require "./body_write"
 require "../deleted"
+require "./whole_note"
 
 module Burl
   module Verbs
@@ -126,6 +127,7 @@ module Burl
       def run(notes : Notes, args : Args) : Done
         id = checked(notes, args)
         return Verbs.done(notes, id, [] of Int64, {"id" => id, "parent" => nil, "sort_key" => nil, "flagged" => nil}) if Deleted.deleted?(notes, id)
+        going(notes, id, args)
         done = nil.as(Done?)
         notes.atomically do
           trashed = begin
@@ -155,7 +157,16 @@ module Burl
         id = checked(notes, args)
         note = notes.find(id).not_nil!
         return Preview.new([] of Change, [] of String, ["#{note.title}: already in Deleted"]) if Deleted.deleted?(notes, id)
-        Preview.new([Change.new(id, "parent", note.parent_id.try(&.to_s), Deleted::SECTION_TITLE)], [] of String)
+        moved = Change.new(id, "parent", note.parent_id.try(&.to_s), Deleted::SECTION_TITLE)
+        Preview.new([moved] + going(notes, id, args), [] of String)
+      end
+
+      # What goes with the note that the preview names. Raises for a note a
+      # recipe leaves (`WholeNote`).
+      private def going(notes : Notes, id : Int64, args : Args) : Array(Change)
+        note = notes.find(id).not_nil!
+        WholeNote.check_guidance!(notes, note, args, "delete")
+        WholeNote.open_questions(notes, note, args, "delete")
       end
 
       private def checked(notes : Notes, args : Args) : Int64
