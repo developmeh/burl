@@ -467,6 +467,7 @@
             fileset = lib.fileset.unions [
               ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
               ./listdepth.cr
+              ./listparts.cr
             ];
           };
           nativeBuildInputs = [ pkgs.crystal ];
@@ -476,12 +477,23 @@
             ${vendorShards}
             export BURL_VERSION=${burlVersion}
             crystal build ../perf/listdepth.cr -o burl-perf-listdepth --release
+            crystal build ../perf/listdepth.cr -o burl-perf-listparts --release -Dparts
           '';
           installPhase = ''
             mkdir -p $out/bin
-            cp burl-perf-listdepth $out/bin/
+            cp burl-perf-listdepth burl-perf-listparts $out/bin/
           '';
         };
+        # Where one item's time goes (note 2897 unit 1): the same tries, each
+        # with its parts. The runs without parts show what the timing adds.
+        listpartsMeasure = pkgs.runCommand "listparts-measure-1" { nativeBuildInputs = [ listdepthTool ]; } ''
+          export HOME=$TMPDIR/home
+          mkdir -p $HOME $out
+          for try in "move undo 500" "move undo 1000" "own undo 500" "own undo 1000" "pages undo 250" "pages undo 500"; do
+            timeout 100 burl-perf-listdepth once $try 2>&1 | tee -a $out/log || true
+            timeout 100 burl-perf-listparts once $try 2>&1 | tee -a $out/log || true
+          done
+        '';
         listdepthMeasure = listdepthMeasureWith { };
         listdepthMeasureWith =
           { stamp ? "1", tries ? [ "once move preview 1000" "once move preview 10000" "once rows preview 10000" "once own preview 10000" "once middle preview 10000" "once move run 1000" "once move run 2000" "once own run 1000" "once own run 2000" "once move undo 1000" "limit move run 10000" ] }:

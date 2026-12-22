@@ -1,4 +1,7 @@
 require "../backend/src/burl"
+{% if flag?(:parts) %}
+  require "./listparts"
+{% end %}
 
 # How long a list a recipe's preview and run each stand, and what they cost
 # (plan 430; burl-coordinator, 2026-12-22: a preview of 10000 tasks
@@ -8,9 +11,12 @@ require "../backend/src/burl"
 #   listdepth once KIND HOW ITEMS      one try, its time and memory
 #
 # KIND: move (burl's own Move), rows (Add rows), own (a person's verb that
-# calls itself last), middle (one that calls itself before its last step).
+# calls itself last), middle (one that calls itself before its last step),
+# pages (one that makes a note for each row of a table).
 # HOW: preview, run, or undo (a run, then its undo). Each try of `limit` is
 # this program again, since an overflow ends the process.
+#
+# Built with -Dparts it says where the time went too (perf/listparts.cr).
 OWN = <<-TEXT
 
 
@@ -33,7 +39,33 @@ OWN = <<-TEXT
 LAST   = "  Log each of t\n  Log each of others"
 MIDDLE = "  Log each of others\n  Log each of t"
 
+PAGES = <<-TEXT
+  Recipe: Late
+    Rows of [[Team]] as team
+    Make pages for team under [[People]]
+
+  Verb: Make pages for {person: row} under {parent: note}
+    Doc: Makes one page.
+    person: one row
+    parent: where it goes
+    Make note "{name}" under parent from template [[Person]] with person
+
+  Verb: Make pages for {team: rows} under {parent: note}
+    Doc: Makes the first page, then the rest.
+    team: the rows
+    parent: where they go
+    Decompose team as person and others
+    Make pages for person under parent
+    Make pages for others under parent
+
+  Verb: Make pages for {team: no rows} under {parent: note}
+    Doc: Nothing is left.
+    team: the rows
+    parent: where they go
+  TEXT
+
 def recipe(kind : String) : String
+  return PAGES if kind == "pages"
   steps = case kind
           when "move" then "  Move late to [[Today]]"
           when "rows" then "  Add rows to [[Log]] from late"
@@ -51,6 +83,11 @@ def once(kind : String, how : String, items : Int32) : Nil
     notes.create(nil, "Inbox", Array.new(items) { |i| "Task #{i} +home" }.join('\n'), format: "todotxt")
     notes.create(nil, "Today", "", format: "todotxt")
     notes.create(nil, "Log", "| Task |\n|---|")
+    if kind == "pages"
+      notes.create(nil, "Team", "| name | due |\n|---|---|\n" + Array.new(items) { |i| "| Person #{i} | 2026-12-01 |" }.join('\n'))
+      notes.create(nil, "People", "")
+      notes.create(nil, "Person", "Due: {due}")
+    end
     body = recipe(kind)
     note = notes.create(nil, "Late", body, format: "recipe")
     db.save
@@ -58,6 +95,8 @@ def once(kind : String, how : String, items : Int32) : Nil
     steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, note.id)
     abort "cannot run: #{steps}", 3 if steps.is_a?(String)
     run = Burl::Recipe::Run.new(notes, steps, vocabulary, Time.utc(2026, 12, 22))
+    collections = GC.prof_stats.gc_no
+    {% if flag?(:parts) %} Parts.start {% end %}
     start = Time.instant
     if how == "preview"
       sights = run.preview
@@ -69,13 +108,21 @@ def once(kind : String, how : String, items : Int32) : Nil
       said = "#{run.status}"
       if how == "undo" && reason.nil?
         ran = (Time.instant - start).total_seconds
+        {% if flag?(:parts) %}
+          puts "  the run:"
+          Parts.report(Time.instant - start)
+          Parts.start
+          start = Time.instant
+        {% end %}
         run.undo!
         said += ", ran in #{ran.round(2)} s, undone"
       end
     end
-    took = (Time.instant - start).total_seconds
+    span = Time.instant - start
+    took = span.total_seconds
+    {% if flag?(:parts) %} Parts.report(span) {% end %}
     top = File.read("/proc/self/status")[/VmHWM:\s+(\d+)/, 1].to_i // 1024
-    puts "#{kind} #{how} #{items} items: #{took.round(2)} s, #{top} MB, #{said}#{reason.try { |text| ", stopped: #{text}" }}"
+    puts "#{kind} #{how} #{items} items: #{took.round(2)} s, #{top} MB, #{GC.prof_stats.gc_no - collections} collections, #{said}#{reason.try { |text| ", stopped: #{text}" }}"
   ensure
     db.close
     File.delete?(path)
