@@ -256,4 +256,30 @@ describe "Burl::Database#export_html, attachments (BUG EXPORTIMG)" do
       end
     end
   end
+
+  # Opening a notebook does not check the names in it, so the export has to
+  # hold for one that no add or drain would take. A NUL ends a name when it
+  # is read back, so that one is only "nul".
+  it "writes an attachment inside its note's folder, whatever its stored name says" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Held", body: "text")
+      ["../../escaped.txt", "/absolute.txt", "..", "nul\0.txt"].each_with_index do |name, i|
+        added = notes.attachments.add(note.id, "plain-#{i}.txt", bytes("bytes #{i}"))
+        db.db.exec("UPDATE sqlar SET filename = ? WHERE name = ?", name, added.sqlar_name)
+      end
+
+      with_scratch_path("") do |scratch|
+        target = File.join(scratch, "a", "b", "out")
+        Dir.mkdir_p(File.dirname(target))
+        db.export_html(target)
+        held = File.join(target, "notes", "#{note.id}-files")
+        Dir.children(held).sort.should eq(["-absolute.txt", "..-..-escaped.txt", "attachment", "nul"])
+        File.read(File.join(held, "..-..-escaped.txt")).should eq("bytes 0")
+        Dir.children(scratch).should eq(["a"])
+        Dir.children(File.join(scratch, "a")).should eq(["b"])
+        Dir.children(File.join(scratch, "a", "b")).should eq(["out"])
+      end
+    end
+  end
 end

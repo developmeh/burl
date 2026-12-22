@@ -807,4 +807,36 @@ describe "Burl::Attachments#replace" do
       attachments.list(note.id).map(&.filename).should eq(["big.mov"])
     end
   end
+
+  describe ".regular_file_bytes" do
+    it "gives a file's bytes at the limit, and nil, unread, one byte over it" do
+      with_scratch_path(".txt") do |path|
+        File.write(path, "12345")
+        Burl::Attachments.regular_file_bytes(path, 5_i64).should eq("12345".to_slice)
+        Burl::Attachments.regular_file_bytes(path, 4_i64).should be_nil
+      end
+    end
+
+    it "gives an empty file as no bytes" do
+      with_scratch_path(".txt") do |path|
+        File.write(path, "")
+        Burl::Attachments.regular_file_bytes(path, 5_i64).should eq(Bytes.empty)
+      end
+    end
+
+    # A file under /proc says 0 bytes and gives what it has.
+    it "refuses a file that gives more than the limit after stating less" do
+      pending!("needs /proc (Linux)") unless File.exists?("/proc/self/status")
+      File.size("/proc/self/status").should eq(0)
+      expect_raises(Burl::Attachments::Refused, /more bytes than the size it states/) do
+        Burl::Attachments.regular_file_bytes("/proc/self/status", 5_i64)
+      end
+    end
+
+    it "names a path it cannot open" do
+      expect_raises(File::NotFoundError, /no-such-file/) do
+        Burl::Attachments.regular_file_bytes("/no-such-file", 5_i64)
+      end
+    end
+  end
 end

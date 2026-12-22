@@ -3892,8 +3892,6 @@ describe Burl::MCP::Tools do
     it "says whose filesystem a missing path was looked for on" do
       with_tools do |tools, notes, db|
         note = notes.create(nil, "Note")
-        # Inside the notebook's directory: a path outside it is refused
-        # before anyone learns whether a file is there (plan 1967, F1).
         here = File.dirname(db.path)
         # The model cannot know that the path resolves where the server
         # runs rather than where its conversation came from, so the
