@@ -2518,26 +2518,31 @@ module Burl
       # Drawn through `#draw_context_section` -- the same primitive
       # BACKLINKS and LINKS OUT use -- so the rows, their spacing and
       # their band clipping are one implementation rather than a second
-      # that has to be kept in step. The marks are painted over the
-      # rows afterwards, because that primitive draws text and this is
-      # the only section with a glyph per row.
-      #
-      # `CONTEXT_BACKLINK_MARKER` is `<-` and points AT the selected
-      # note; these point away from it, at a note above, so they get
-      # `->`. The frame draws them that way and the direction is the
-      # meaning.
+      # that has to be kept in step. The marks are painted afterwards,
+      # in the room `#guidance_context_rows` leaves for them, because
+      # that primitive draws text and this is the only section with a
+      # glyph per row.
       private def draw_guidance_context_section(x : Int32) : Nil
         top = context_guidance_top
-        # The from-home mark is a statement about this note, not a way
-        # to anywhere, so it is the one row drawn without the arrow, as
-        # the fork-opened frame draws it.
-        button = guidance_button_row
-        titles = guidance_context_titles.map_with_index { |title, i| i < button ? title : "->#{title}" }
-        draw_context_section(x, top, guidance_context_section, titles, "",
-          record: @drawn_guidance_rows)
+        rows = guidance_context_rows
+        draw_context_section(x, top, guidance_context_section, rows.map(&.[0]), "",
+          record: @drawn_guidance_rows, indents: rows.map(&.[1]))
         guidance_context_marks.each do |(y, accepted)|
           next unless context_band_visible?(y, ROW_HEIGHT)
           draw_guidance_state_mark(x + CONTEXT_PAD, y, accepted)
+        end
+      end
+
+      # Each row as it is drawn, and how far in its text starts. A note
+      # above starts one mark cell in, as its title does in the tree, and
+      # its mark is in that cell, where an arrow used to be under it
+      # (Paul, 2026-12-22, note 2874, choice A). The from-home mark and the
+      # `from above:` label lead nowhere and have no arrow.
+      def guidance_context_rows : Array({String, Int32})
+        button = guidance_button_row
+        guidance_context_titles.map_with_index do |title, i|
+          next {"->#{title}", 0} if i == button
+          {title, i > button + 1 ? @settings.font_size : 0}
         end
       end
 
@@ -2566,7 +2571,8 @@ module Burl
                                        record : Array(String)? = nil,
                                        dimmed_from : Int32? = nil,
                                        suffixes : Array(String)? = nil,
-                                       row_inks : Array(Raylib::Color?)? = nil) : Nil
+                                       row_inks : Array(Raylib::Color?)? = nil,
+                                       indents : Array(Int32)? = nil) : Nil
         # **Clipped per row now, at both edges** (#327). This used to
         # return outright when the label would land on the footer, and
         # that was right for a column that could not scroll: the label
@@ -2605,6 +2611,9 @@ module Burl
           break if y >= content_h
           if context_band_visible?(y, ROW_HEIGHT)
             dimmed = dimmed_from && index >= dimmed_from
+            # Moving the origin also narrows the row: both the pen and
+            # `#context_row_width` count from it.
+            row_x = x + (indents.try(&.[index]?) || 0)
             # A row with a suffix keeps it whole and gives up the title
             # instead (LINKS OUT's `(new)` / `(note missing)`, plan 188
             # Obs 2), fitted against the width `#draw_context_row` would
@@ -2614,7 +2623,7 @@ module Burl
             text = if suffix.empty?
                      "#{marker}#{title}"
                    else
-                     Footer.truncate_keeping(marker, title, suffix, context_row_width(x)) do |s|
+                     Footer.truncate_keeping(marker, title, suffix, context_row_width(row_x)) do |s|
                        measure_text(s, CONTEXT_FONT_SIZE)
                      end
                    end
@@ -2622,7 +2631,7 @@ module Burl
             # verb note in the verb ink and a built-in dimmed (plan 430,
             # VERBLINKS, frame VL-A).
             ink = row_inks.try(&.[index]?) || (dimmed ? context_section_color : context_text_color)
-            drawn = draw_context_row(x, y, text, ink)
+            drawn = draw_context_row(row_x, y, text, ink)
             # `record` therefore holds the rows that were *drawn*, which
             # is what it has always promised and now means something
             # narrower: the visible window, not the whole list. That is

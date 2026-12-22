@@ -111,6 +111,14 @@ describe "a folded GUIDANCE section (BUG FOLDEDROWS)" do
     end
   end
 
+  # Paul, 2026-12-22, note 2874, choice A.
+  it "leaves a mark's room before each note above, and draws no arrow there or on the label" do
+    cfr_app(backlinks: 1) do |app, _ids|
+      cell = app.settings.font_size
+      app.guidance_context_rows.should eq([{"->[ show ]", 0}, {"from above:", 0}, {"Rules", cell}, {"Drafts", cell}])
+    end
+  end
+
   it "leaves a click on the BACKLINKS header to BACKLINKS" do
     cfr_app(backlinks: 1) do |app, _ids|
       app.cfr_fold!("context.guidance")
