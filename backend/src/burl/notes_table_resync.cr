@@ -8,6 +8,9 @@ module Burl
     # or, for a pinned id no heading has, the id of the one heading that
     # carries the pinned name (AC 2). `Recipe::TableRefs.resync` decides.
     #
+    # A recipe in a markdown note's fence follows too, in the note itself or
+    # in one that links it: a step names its table's note by a link.
+    #
     # A save whose body holds no `{table}` reads nothing more: a rename and
     # a rebind each need a heading after the save, so a save that took the
     # last one out has none to resync (burl-recipeiter, DECIDED, 2026-12-21).
@@ -31,17 +34,19 @@ module Burl
       note = find(id) || return
       return unless note.format == "markdown"
       @table_resync_queries += 1
-      recipes = [] of {Int64, String}
-      @db.query(<<-SQL, Recipe::FORMAT) do |rs|
-        SELECT id, body FROM notes
-        WHERE format = :format AND archived = 0 AND body LIKE '%with table "%::%'
+      recipes = [] of {Int64, String, String}
+      @db.query(<<-SQL, Recipe::FORMAT, id, id) do |rs|
+        SELECT id, format, body FROM notes
+        WHERE archived = 0 AND body LIKE '%with table "%::%'
+          AND (format = ? OR (format = 'markdown' AND
+            (id = ? OR id IN (SELECT src_id FROM links WHERE dst_id = ? AND kind = 'ref'))))
         SQL
-        rs.each { recipes << {rs.read(Int64), rs.read(String)} }
+        rs.each { recipes << {rs.read(Int64), rs.read(String), rs.read(String)} }
       end
       return if recipes.empty?
       vocabulary = Recipe::Vocabulary.of(self)
-      recipes.each do |recipe, body|
-        rewritten = Recipe::TableRefs.resync(self, body, id, vocabulary) || next
+      recipes.each do |recipe, format, body|
+        rewritten = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe) || next
         rewrite_recipe_in_place!(recipe, rewritten)
       end
     rescue NewerFileRefused | UnknownSchemaRefused | WriteRefused | HeldElsewhereRefused | QueueAhead | Queued | ReadOnly::Refused
@@ -53,7 +58,8 @@ module Burl
     # `body` written over a recipe's lines in place: the same lines, so
     # the same blocks, their ids kept; its `updated_at` put back, since a
     # rewrite the person did not make is no edit of theirs, as a link
-    # rebind is not (`#bind_link_ids!`). A recipe note has no rich spans.
+    # rebind is not (`#bind_link_ids!`). Neither a recipe note nor a
+    # markdown one has rich spans.
     private def rewrite_recipe_in_place!(id : Int64, body : String) : Nil
       return if skips_archived?(id)
       updated_at = @db.query_one?("SELECT updated_at FROM notes WHERE id = :id", id, as: String) || return

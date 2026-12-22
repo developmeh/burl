@@ -57,13 +57,15 @@ module Burl
       # longer the step's takes the heading's text (AC 5a); a pinned id
       # that finds none, where exactly one heading in the note carries the
       # step's name, takes that heading's id (AC 2). Anything else is left
-      # as written, and marked (`.marks`).
-      def self.resync(notes : Notes, body : String, table_note : Int64, vocabulary : Vocabulary) : String?
+      # as written, and marked (`.marks`). `format` and `note_id` are the
+      # note's that holds `body`: a markdown note's recipes are its fences.
+      def self.resync(notes : Notes, body : String, table_note : Int64, vocabulary : Vocabulary,
+                      format : String = FORMAT, note_id : Int64? = nil) : String?
         table_lines = TableNames.lines_of(notes, table_note)
         named = BurlMd.named_tables(table_lines.map(&.[1]).join('\n'))
         lines = body.split('\n')
         changed = false
-        refs(body, FORMAT, vocabulary).reverse_each do |ref|
+        refs(body, format, vocabulary, note_id).reverse_each do |ref|
           next unless ref.note == table_note
           name, pinned = TableNames.split(ref.text)
           next unless pinned
