@@ -24,59 +24,6 @@ import SecuritySinks
 // CLI pairs every node with every other node of its method first: the
 // query took 4 minutes on burl's ui/src that way and takes 40 seconds
 // this way (2026-12-13).
-/** Holds if `n` is a method. A proc literal's `Def` is not one: its body belongs to the method around it. */
-private predicate isMethod(Ast::AstNode n) { n.(Ast::Def).getName() != "->" }
-
-/** Gets what shares its locals with `n`: the method `n` is in, or its file's root outside any. */
-pragma[nomagic]
-Ast::AstNode scopeOf(Ast::AstNode n) {
-  not exists(n.getParent()) and result = n
-  or
-  exists(Ast::AstNode parent | parent = n.getParent() |
-    isMethod(parent) and result = parent
-    or
-    not isMethod(parent) and result = scopeOf(parent)
-  )
-}
-
-/** Holds if `a` starts before `b` in the file. */
-bindingset[a, b]
-predicate startsBefore(Ast::AstNode a, Ast::AstNode b) {
-  exists(Location la, Location lb | la = a.getLocation() and lb = b.getLocation() |
-    la.getStartLine() < lb.getStartLine()
-    or
-    la.getStartLine() = lb.getStartLine() and la.getStartColumn() < lb.getStartColumn()
-  )
-}
-
-/**
- * Holds if the statement `w` gives the local `name` the value `value`.
- * `replaces` is false where the local keeps what it held: `x += value` and
- * `x << value`.
- */
-predicate writes(Ast::AstNode w, string name, Ast::AstNode value, boolean replaces) {
-  exists(Ast::Assign a | a = w |
-    name = a.getTarget().(Ast::Var).getName() and value = a.getValue() and replaces = true
-  )
-  or
-  exists(Ast::OpAssign a | a = w |
-    name = a.getTarget().(Ast::Var).getName() and value = a.getValue() and replaces = false
-  )
-  or
-  exists(Ast::MultiAssign m, int i | m = w and replaces = true |
-    name = m.getTargets(i).(Ast::Var).getName() and
-    (
-      value = m.getValues(i) and count(m.getValues(_)) = count(m.getTargets(_))
-      or
-      // `a, b = pair`: each local gets a piece of the one value.
-      value = m.getValues(0) and count(m.getValues(_)) = 1
-    )
-  )
-  or
-  exists(Ast::Call c | c = w and c.getName() = "<<" |
-    name = c.getObj().(Ast::Var).getName() and value = c.getArgs(0) and replaces = false
-  )
-}
 
 /** Holds if `n` is written inside `w`, a statement that gives a local a value. */
 pragma[nomagic]
@@ -115,16 +62,28 @@ private predicate alwaysRuns(Ast::AstNode n) {
   exists(Ast::Expressions e | e.getExpressions(_) = n and alwaysRuns(e))
 }
 
+/**
+ * Holds if `n` runs whenever the block `b` does, `b` a block in no
+ * method: it is a statement of the block's own body, in no branch, loop
+ * or inner block.
+ */
+pragma[nomagic]
+private predicate runsWithBlock(Ast::AstNode n, Ast::Block b) {
+  isOuterBlock(b) and b.getBody() = n
+  or
+  exists(Ast::Expressions e | e.getExpressions(_) = n and runsWithBlock(e, b))
+}
+
 /** Holds if the statement `w`, in `scope`, gives the local `name` a value. */
 pragma[nomagic]
 private predicate localWrite(Ast::AstNode scope, string name, Ast::AstNode w) {
-  writes(w, name, _, _) and scope = scopeOf(w)
+  writes(w, name, _, _) and scope = localScope(w, name)
 }
 
 /** Holds if `read`, in `scope`, reads the local or parameter `name`. */
 pragma[nomagic]
 private predicate localRead(Ast::AstNode scope, string name, Ast::Var read) {
-  read.getName() = name and not isTarget(read) and scope = scopeOf(read)
+  read.getName() = name and not isTarget(read) and scope = localScope(read, name)
 }
 
 /** Holds if the statement `k`, in `scope`, always runs and gives the local `name` a new value. */
@@ -133,7 +92,22 @@ private predicate replacement(Ast::AstNode scope, string name, Ast::AstNode k) {
   localWrite(scope, name, k) and writes(k, name, _, true) and alwaysRuns(k)
 }
 
-/** Holds if the local `name` is given a new value between `start` and `read`, by a statement that always runs. */
+/**
+ * Holds if the statement `k` gives the local `name` of `scope` a new
+ * value whenever the block `b` runs, `b` a block in no method.
+ */
+pragma[nomagic]
+private predicate blockReplacement(Ast::AstNode scope, string name, Ast::AstNode k, Ast::Block b) {
+  localWrite(scope, name, k) and writes(k, name, _, true) and runsWithBlock(k, b)
+}
+
+/**
+ * Holds if the local `name` is given a new value between `start` and
+ * `read`: by a statement that always runs, or by a statement of a block
+ * in no method that runs whenever that block does, for a `read` inside
+ * that block. A read outside the block still sees the earlier value, as
+ * the block may not run.
+ */
 bindingset[start, scope, name, read]
 private predicate replacedBetween(Ast::AstNode start, Ast::AstNode scope, string name, Ast::Var read) {
   exists(Ast::AstNode k |
@@ -141,6 +115,14 @@ private predicate replacedBetween(Ast::AstNode start, Ast::AstNode scope, string
     startsBefore(start, k) and
     startsBefore(k, read) and
     not insideWrite(read, k)
+  )
+  or
+  exists(Ast::AstNode k, Ast::Block b |
+    blockReplacement(scope, name, k, b) and
+    startsBefore(start, k) and
+    startsBefore(k, read) and
+    not insideWrite(read, k) and
+    insideBlock(read, b)
   )
 }
 

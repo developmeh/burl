@@ -96,7 +96,7 @@ predicate isNeverUsed(Ast::Assign a) {
   exists(string name | name = a.getTarget().(Ast::Var).getName() |
     not exists(Ast::Var read |
       read.getName() = name and
-      scopeOf(read) = scopeOf(a) and
+      localScope(read, name) = localScope(a, name) and
       startsBefore(a, read) and
       not read = any(Ast::Assign other).getTarget() and
       not isSetUp(read)

@@ -806,18 +806,20 @@ private predicate branchStops(Ast::AstNode b) {
 }
 
 /**
- * Holds if `a` and `b` are in the same method, or both outside any method,
- * as in a script. That they are in one file is left to `endsBefore` and
- * to a branch holding the use. `a` is bound where it is read, and `b`
- * is found from it: as a relation of its own, the second arm would pair
- * every node outside a method with every other.
+ * Holds if `a`, a check, is where `b` can be under it: both in the same
+ * method; or both outside any method, with `a` in the block `b` is in,
+ * in a block around that one, or at the root of `b`'s file. A check in
+ * one block outside a method says nothing of a use in another block.
+ * That `a` comes first is left to `endsBefore` and to a branch holding
+ * the use. `a` is bound where it is read, and `b` is found from it.
  */
 bindingset[a]
 private predicate sameScope(Ast::AstNode a, Ast::AstNode b) {
   enclosingDef(a) = enclosingDef(b)
   or
   not exists(enclosingDef(a)) and
-  not exists(enclosingDef(b))
+  not exists(enclosingDef(b)) and
+  scopeOf(a) = scopeAround(b)
 }
 
 /** Holds if `a` ends before `b` starts, in the same file. Both are bound where it is read. */

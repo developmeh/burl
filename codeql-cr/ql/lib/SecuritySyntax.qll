@@ -93,6 +93,58 @@ string scopeName(Ast::AstNode n) {
   not exists(enclosingDef(n)) and result = "(no def)"
 }
 
+// Scopes (plan 2818, the scope unit). Inside a method the method holds
+// its locals, blocks and all. Outside any method a block holds its own:
+// a local first written in a block is that block's, as in Crystal, and
+// two blocks that each write `id` first have two locals.
+/** Holds if `n` is a method. A proc literal's `Def` is not one: its body belongs to the method around it. */
+predicate isMethod(Ast::AstNode n) { n.(Ast::Def).getName() != "->" }
+
+/** Holds if `n` is written inside a method. */
+pragma[nomagic]
+private predicate inMethod(Ast::AstNode n) {
+  exists(Ast::AstNode parent | parent = n.getParent() | isMethod(parent) or inMethod(parent))
+}
+
+/** Holds if `n` is a block that is in no method: outside methods, a block holds locals of its own. */
+predicate isOuterBlock(Ast::Block n) { not inMethod(n) }
+
+/** Holds if `n` holds locals: a method, a file's root, or a block that is in no method. */
+private predicate holdsLocals(Ast::AstNode n) {
+  isMethod(n) or not exists(n.getParent()) or isOuterBlock(n)
+}
+
+/**
+ * Gets the nearest thing around `n` that holds locals: the method `n` is
+ * in; outside any method, the nearest block around `n`, or the file's
+ * root. A block's parameters are in the block. Which of these a local
+ * belongs to is `localScope`, below: a block also reads and
+ * writes the locals of the code around it.
+ */
+pragma[nomagic]
+Ast::AstNode scopeOf(Ast::AstNode n) {
+  not exists(n.getParent()) and result = n
+  or
+  exists(Ast::AstNode parent | parent = n.getParent() |
+    holdsLocals(parent) and result = parent
+    or
+    not holdsLocals(parent) and result = scopeOf(parent)
+  )
+}
+
+/**
+ * Gets `scopeOf(n)`, or a block or the root around it: every place whose
+ * locals `n` can read. It never leaves a method.
+ */
+pragma[nomagic]
+Ast::AstNode scopeAround(Ast::AstNode n) {
+  result = scopeOf(n)
+  or
+  exists(Ast::AstNode inner | inner = scopeAround(n) |
+    not isMethod(inner) and exists(inner.getParent()) and result = scopeOf(inner)
+  )
+}
+
 // Text the source fixes (plan 2542, follow-up A).
 /** Gets the last name of the constant or type `p`: `C` for `A::B::C`. */
 string lastName(Ast::Path p) { result = p.getNames(max(int i | exists(p.getNames(i)))) }
@@ -150,7 +202,7 @@ private predicate setsInDef(Ast::Def d, string name) {
   or
   exists(Ast::MultiAssign m | m.getTargets(_).(Ast::Var).getName() = name and enclosingDef(m) = d)
   or
-  exists(Ast::Block b | b.getArgs(_).getName() = name and enclosingDef(b) = d)
+  exists(Ast::Block b | b.getArgs(_).(Ast::Var).getName() = name and enclosingDef(b) = d)
 }
 
 /**
@@ -262,7 +314,7 @@ private predicate isFixedTextLocal(Ast::Var v) {
     not exists(Ast::MultiAssign m |
       m.getTargets(_).(Ast::Var).getName() = name and enclosingDef(m) = d
     ) and
-    not exists(Ast::Block b | b.getArgs(_).getName() = name and enclosingDef(b) = d) and
+    not exists(Ast::Block b | b.getArgs(_).(Ast::Var).getName() = name and enclosingDef(b) = d) and
     fixedWritesFrom(d, name, 0)
   )
 }
@@ -792,4 +844,116 @@ private predicate reachesUnfixedConstant(Ast::AstNode n) {
   exists(Ast::Path p | p = n | isUnfixedListConstantName(lastName(p)))
   or
   exists(Ast::AstNode m | fixedTextStep(n, m) and reachesUnfixedConstant(m))
+}
+
+// Locals: what gives one a value, and which scope it belongs to (plan
+// 2818, the scope unit). Here, not in LocalFlow.qll, so that the guard
+// rules of SecuritySinks.qll read them too.
+/** Holds if `a` starts before `b` in the file. */
+bindingset[a, b]
+predicate startsBefore(Ast::AstNode a, Ast::AstNode b) {
+  exists(Location la, Location lb | la = a.getLocation() and lb = b.getLocation() |
+    la.getStartLine() < lb.getStartLine()
+    or
+    la.getStartLine() = lb.getStartLine() and la.getStartColumn() < lb.getStartColumn()
+  )
+}
+
+/**
+ * Holds if the statement `w` gives the local `name` the value `value`.
+ * `replaces` is false where the local keeps what it held: `x += value` and
+ * `x << value`.
+ */
+predicate writes(Ast::AstNode w, string name, Ast::AstNode value, boolean replaces) {
+  exists(Ast::Assign a | a = w |
+    name = a.getTarget().(Ast::Var).getName() and value = a.getValue() and replaces = true
+  )
+  or
+  exists(Ast::OpAssign a | a = w |
+    name = a.getTarget().(Ast::Var).getName() and value = a.getValue() and replaces = false
+  )
+  or
+  exists(Ast::MultiAssign m, int i | m = w and replaces = true |
+    name = m.getTargets(i).(Ast::Var).getName() and
+    (
+      value = m.getValues(i) and count(m.getValues(_)) = count(m.getTargets(_))
+      or
+      // `a, b = pair`: each local gets a piece of the one value.
+      value = m.getValues(0) and count(m.getValues(_)) = 1
+    )
+  )
+  or
+  exists(Ast::Call c | c = w and c.getName() = "<<" |
+    name = c.getObj().(Ast::Var).getName() and value = c.getArgs(0) and replaces = false
+  )
+}
+
+/** Holds if the block `b` has a parameter called `name`. */
+pragma[nomagic]
+private predicate blockWithParameter(Ast::Block b, string name) {
+  isOuterBlock(b) and b.getArgs(_).(Ast::Var).getName() = name
+}
+
+/** Holds if a statement directly in `scope`, a block in no method or a file's root, gives the local `name` a value: `w`. */
+pragma[nomagic]
+private predicate writtenDirectlyIn(Ast::AstNode scope, string name, Ast::AstNode w) {
+  writes(w, name, _, _) and scope = scopeOf(w) and not isMethod(scope)
+}
+
+/** Holds if `n`, outside any method, reads or writes a local called `name`. */
+pragma[nomagic]
+private predicate namesOuterLocal(Ast::AstNode n, string name) {
+  (writes(n, name, _, _) or n.(Ast::Var).getName() = name) and
+  not isMethod(scopeOf(n))
+}
+
+/** Gets the nearest block around `n` that has a parameter called `name`: that parameter is what `name` means at `n`. */
+pragma[nomagic]
+private Ast::Block parameterBlock(Ast::AstNode n, string name) {
+  namesOuterLocal(n, name) and
+  result = scopeAround(n) and
+  blockWithParameter(result, name) and
+  not exists(Ast::Block nearer |
+    nearer = scopeAround(n) and
+    blockWithParameter(nearer, name) and
+    nearer != result and
+    result = scopeAround(nearer)
+  )
+}
+
+/** Holds if `scope`, around `n`, has a statement directly in it and before `n` that gives the local `name` a value. */
+pragma[nomagic]
+private predicate writtenBefore(Ast::AstNode n, string name, Ast::AstNode scope) {
+  namesOuterLocal(n, name) and
+  scope = scopeAround(n) and
+  exists(Ast::AstNode w | writtenDirectlyIn(scope, name, w) and startsBefore(w, n))
+}
+
+/**
+ * Gets the scope the local `name` belongs to where `n` reads or writes
+ * it. Inside a method, the method. Outside any: the nearest block around
+ * `n` with a parameter of that name; with none, the outermost of the
+ * root and the blocks around `n` that gave `name` a value before `n`, in
+ * a statement of its own; with none of those, the nearest block around
+ * `n`, or the root. So a local the code around a block wrote first is
+ * shared with the block, and one a block writes first is the block's.
+ */
+pragma[nomagic]
+Ast::AstNode localScope(Ast::AstNode n, string name) {
+  (writes(n, name, _, _) or n.(Ast::Var).getName() = name) and
+  isMethod(scopeOf(n)) and
+  result = scopeOf(n)
+  or
+  result = parameterBlock(n, name)
+  or
+  namesOuterLocal(n, name) and
+  not exists(parameterBlock(n, name)) and
+  (
+    writtenBefore(n, name, result) and
+    not exists(Ast::AstNode outer |
+      writtenBefore(n, name, outer) and outer != result and outer = scopeAround(result)
+    )
+    or
+    not writtenBefore(n, name, _) and result = scopeOf(n)
+  )
 }

@@ -426,6 +426,16 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
   taken to give back what it was given, so `checksum(name)` counts as
   holding `name`. It does not know which branch runs, so a local replaced
   in both arms of an `if` still counts as holding the earlier value.
+- **Outside a method a block holds its own locals; inside one it does
+  not.** In a script, a local first written in a block is that block's,
+  so two handlers or routes that each write `name` have two locals, and a
+  check in one says nothing of the other. A local the script wrote before
+  the block is shared with it, and a write that always runs in a block
+  replaces the value for the rest of that block only. Inside a method the
+  method is still one scope: two blocks of one method that reuse a name
+  share it, a check in one counts for the other, and a write in a block
+  never replaces. A class body's locals stay with the file, and a proc
+  literal's with the code around it.
 - **A queue of open requests is followed to its reader and no further.**
   A project can name the call that gives what the operating system handed
   it to open (`osHandoffCall` in `SecurityNames.qll`, no default), and

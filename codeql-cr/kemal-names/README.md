@@ -39,11 +39,6 @@ this: the library reads a call named `request` as a request already.
   `params.json["title"]`.
 - A method that takes the context under another name with no written
   type: `def call(context)`.
-- Every route block of a file is read as one scope, as all code outside a
-  method is. A check in one route clears a local of the same name in a
-  later route, and a local written in one route is read as reaching the
-  next. `truth/cases.tsv` counts both (`check-in-other-route`,
-  `local-from-other-route`).
 
 ## Known noise
 
