@@ -887,6 +887,7 @@ and the dates of the first and last of them.
 | Claude Fable 5.2 | 28 | 2026-11-20 | 2026-12-02 |
 | Claude Fable 5 | 15 | 2026-08-08 | 2026-08-31 |
 | Claude Opus 4.8 | 1 | 2026-09-14 | 2026-09-14 |
+| Claude Opus 5.6 | -- | 2026-12-21 | -- |
 | Claude Mythos 5.2 | -- | 2026-12-09 | -- |
 | Claude, via Claude Duet (model not recorded) | -- | 2026-12-12 | -- |
 
