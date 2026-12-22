@@ -70,6 +70,20 @@ describe "a scheduled run's items (plan 430, RL5)" do
     end
   end
 
+  # Predicted: Moved has the task with a pipe, which a cell spells `\|`, so
+  # `not in [[Moved]]` leaves it out and only the other one moves.
+  it "finds a task with a pipe in the table that has it" do
+    with_test_db do |db|
+      recipe = ri_setup(db)
+      notes = Burl::Notes.new(db.db)
+      notes.set_body(notes.all.find!(&.title.== "Inbox").id, "Tea | milk +home\nCall plumber +home")
+      notes.set_body(notes.all.find!(&.title.== "Moved").id, "| Task | Date |\n| --- | --- |\n| Tea \\| milk +home | 2099-01-04 |")
+      ri_run(db, recipe.stable_id, "device-a").map(&.outcome).should eq(["ran"])
+      ri_body(db, "Inbox").should eq("Tea | milk +home")
+      ri_body(db, "Today").should eq("Walk +health\nCall plumber +home")
+    end
+  end
+
   # Predicted (AC 4): each copy moves and logs both tasks while apart.
   # Draining both ways keeps both appends to Today and to Moved, so each
   # task is there twice in each,
