@@ -177,4 +177,32 @@ describe "opening an embedded attachment by its stored name" do
       File.read(opened).should eq("hello")
     end
   end
+
+  # The same attachment opened twice: the second open never meets the first
+  # one's file, and no other user can enter either folder.
+  it "writes each copy into a new folder that only this user can enter" do
+    so_app do |app, attachments, note_id, dir|
+      tmp = File.join(dir, "tmp")
+      Dir.mkdir_p(tmp)
+      attachments.add_sqlar(note_id, "outline.txt", "hello".to_slice)
+      attachment = attachments.list(note_id).first
+
+      so_with_tempdir(tmp) do
+        app.so_open!(attachment)
+        File.write(app.so_launched.first, "edited")
+        app.so_open!(attachment)
+      end
+
+      app.so_launched.size.should eq(2)
+      first, second = app.so_launched
+      File.read(first).should eq("edited")
+      File.read(second).should eq("hello")
+      folders = app.so_launched.map { |path| File.dirname(path) }
+      folders.uniq.size.should eq(2)
+      folders.each do |folder|
+        File.dirname(folder).should eq(tmp)
+        (File.info(folder).permissions.value & 0o777).should eq(0o700)
+      end
+    end
+  end
 end
