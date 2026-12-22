@@ -1,0 +1,9 @@
+# Plan 430, ACCEPTOFF: a recipe a todo.txt line schedules, never accepted.
+# Predicted: the bar keeps read and accept for the schedule and says
+# "schedule not accepted"; step through and run are not dimmed.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel none
+recipe_run_bar  | preview, step through, run, read and accept | schedule not accepted
+recipe_run_marks none

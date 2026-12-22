@@ -9941,6 +9941,10 @@ barhit-panel-read-close	recipe-accept,click:675:345	4	1280x800
 barhit-panel-edit-accept	click:700:106,recipe-accept,click:613:345	4	1280x800
 barhit-panel-edit-close	click:700:106,recipe-accept,click:675:345	4	1280x800
 
+# ACCEPTOFF (plan 430): run and step through wait for no acceptance, and a
+# recipe a todo.txt line schedules keeps read and accept for its schedule.
+acceptoff-todo-schedule	-	4	1280x800
+
 # BARHIT-SIBLINGS (plan 430 backlog): the other buttons a recipe draws, each
 # pressed at its drawn center in the reading view and in the editor after a
 # click into the text: a lint row's fix (line 4's, 842..869 x 121..138), the
