@@ -420,6 +420,7 @@ module Burl
         panel.serve.caret
         panel.serve.selection
         panel.serve.field_text
+        panel.serve.web-server
         panel.serve.send_line
         panel.serve.disc
         panel.serve.disc.list
@@ -483,6 +484,7 @@ module Burl
         panel.identity.pair_row
         panel.identity.pair_code_field
         panel.identity.pair_addr_field
+        panel.identity.pair_web_server
         panel.identity.pair_status
         panel.identity.pair_go
         panel.identity.pair_allow
