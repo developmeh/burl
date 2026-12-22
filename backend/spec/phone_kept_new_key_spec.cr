@@ -201,6 +201,24 @@ describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
       File.exists?(File.join(rig.app, "again.burl")).should be_false
     end
   end
+
+  # Home moved, and another notebook's record has the address it is at now.
+  it "stops an add by the new key a record keeps under home's old address" do
+    kpk_paired do |rig|
+      kept, host = rig.record, rig.record.hosts.first
+      Burl::PhoneEngine.keep_record!(rig.app, Burl::PhoneEngine::Paired.new(kept.home_fingerprint, kept.home_name, kept.home_public_key,
+        host.host_fingerprint, rig.url, kept.since, Random::Secure.hex(16), kept.hosts))
+      Burl::PhoneEngine.keep_record!(rig.app, kept.with_hosts([Burl::PhoneEngine::PairedHost.new(host.host_fingerprint,
+        "http://192.0.2.9:7373", host.new_fingerprint, host.root, host.made_at)]))
+      rig.forget_pins!
+      kept = rig.record
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port) do
+        rig.kept_at.should be_nil
+        expect_raises(Burl::Serve::KnownHosts::Mismatch) { rig.add!(kept) }
+      end
+      rig.record.to_json.should eq(kept.to_json)
+    end
+  end
 end
 
 describe "a change of address and home's new key (plan 2622, HK7 S2)" do
