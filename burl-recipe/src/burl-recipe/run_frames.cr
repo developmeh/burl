@@ -103,6 +103,13 @@ module BurlRecipe
       @status = Status::Stopped unless finished?
     end
 
+    # A step raised part way, as a write another process's lock refuses
+    # does: the run pauses before the step it stopped at, inside a verb
+    # note's frame when it was in one, and `#step!` or `#run!` goes on.
+    def interrupted! : Nil
+      @status = Status::Paused unless finished?
+    end
+
     # Whether any step wrote, a verb note's included, which is when
     # `#undo!` has work.
     def wrote? : Bool

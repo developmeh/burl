@@ -5,6 +5,7 @@ require "./app_recipe_run_lists"
 require "./app_recipe_run_list_steps"
 require "./app_recipe_run_changes"
 require "./app_recipe_schedule"
+require "./app_queue_recipe"
 require "./app_recipe_timer"
 require "./app_recipe_examples"
 require "./app_recipe_example_note"
@@ -310,8 +311,7 @@ module Burl
           run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
           # Step-through stops on the conditions first, before any step
           # runs (rl6-06).
-          fresh && !run.conditions.empty? ? run.gate! : run.step!
-          recipe_after_steps!(state)
+          recipe_steps!(state, run) { fresh && !run.conditions.empty? ? run.gate! : run.step! }
         end
       rescue RecipeRunHalt
       end
@@ -327,8 +327,7 @@ module Burl
           run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
           # Step-through stops on the conditions first, before any step
           # runs (rl6-06).
-          fresh && !run.conditions.empty? ? run.gate! : run.step_into!
-          recipe_after_steps!(state)
+          recipe_steps!(state, run) { fresh && !run.conditions.empty? ? run.gate! : run.step_into! }
         end
       rescue RecipeRunHalt
       end
@@ -340,8 +339,7 @@ module Burl
         refusing("run the recipe") do
           state = recipe_runnable_state || return
           run = recipe_ongoing_run(state) || return
-          run.step_out!
-          recipe_after_steps!(state)
+          recipe_steps!(state, run) { run.step_out! }
         end
       rescue RecipeRunHalt
       end
@@ -351,8 +349,7 @@ module Burl
         refusing("run the recipe") do
           state = recipe_runnable_state || return
           run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
-          run.run!
-          recipe_after_steps!(state)
+          recipe_steps!(state, run) { run.run! }
         end
       rescue RecipeRunHalt
       end
