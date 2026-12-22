@@ -11,8 +11,8 @@ not changed. This set checks that the answers are right.
 ## What is here
 
 - `flawed/` and `fixed/`, one folder per class: `sql`, `shell`, `path`,
-  `tls` (certificate validation turned off), `hash` (a secret in a weak
-  hash), `remote` (one case for each part of a request; the `kemal_*` cases
+  `url` (the host of an outgoing request), `tls` (certificate validation
+  turned off), `hash` (a secret in a weak hash), `remote` (one case for each part of a request; the `kemal_*` cases
   open with a stand-in for Kemal, so they compile with the standard
   library alone, and are counted with the names of `../kemal-names`),
   and `approx` (programs
@@ -23,7 +23,8 @@ not changed. This set checks that the answers are right.
   not be reported, with these columns:
   - `anchor`: text that the row's line holds, so that a line moved by an edit
     is caught;
-  - `class`: sql, shell, path, tls or hash. A tls or hash row has only a syntax query,
+  - `class`: sql, shell, path, url, tls or hash. The taint query of a url row
+    is `RequestForgery`. A tls or hash row has only a syntax query,
     `TlsValidationOff` or `WeakSecretHash`;
   - `source_kind`: remote, local, none, or pending until a kind is ruled;
   - what each family of queries must do there: the syntax query of the

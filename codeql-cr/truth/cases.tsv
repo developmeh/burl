@@ -268,3 +268,54 @@ path/helper_override	flawed/path/helper_override.cr	9	File.read(File.join("/srv/
 path/helper_override	fixed/path/helper_override.cr	9	File.read(File.join("/srv/pages", page_named(name)))	path	remote	must-not	must-not	-	-	the class and its subclass both give back fixed text
 sql/helper_raises	flawed/sql/helper_raises.cr	13	titles = @db.query_all(	sql	remote	must	must	-	-	a helper gives back any other name as it came
 sql/helper_raises	fixed/sql/helper_raises.cr	13	titles = @db.query_all(	sql	remote	known-false	known-false	-	syntax:by-design-syntax taint:call-keeps-argument	the helper gives back fixed text or raises, and a raise is not read as giving nothing back
+url/whole_url	flawed/url/whole_url.cr	11	HTTP::Client.get(url)	url	remote	-	must	-	-	the whole URL comes from the request
+url/whole_url	fixed/url/whole_url.cr	14	HTTP::Client.get(url)	url	remote	-	must-not	-	-	the URL is one of a constant list
+url/host_prefix	flawed/url/host_prefix.cr	11	HTTP::Client.post(	url	remote	-	must	-	-	the request gives the start of the URL
+url/host_prefix	fixed/url/host_prefix.cr	11	HTTP::Client.post(	url	remote	-	must-not	-	-	literal text ends the host before the value
+url/client_host	flawed/url/client_host.cr	11	HTTP::Client.new(host)	url	remote	-	must	-	-	the host comes from a header
+url/client_host	fixed/url/client_host.cr	12	HTTP::Client.new(host)	url	remote	-	must-not	-	-	an anchored regex fixes the end of the host
+url/unanchored_host	flawed/url/unanchored_host.cr	16	HTTP::Client.new(	url	remote	-	must	-	-	the host check has no anchors, so it passes on a part of the value
+url/unanchored_host	fixed/url/unanchored_host.cr	16	HTTP::Client.new(	url	remote	-	must-not	-	-	the same check from \A to \z
+url/websocket	flawed/url/websocket.cr	11	HTTP::WebSocket.new(	url	remote	-	must	-	-	the whole URL comes from the request
+url/websocket	fixed/url/websocket.cr	11	HTTP::WebSocket.new(	url	remote	-	must-not	-	-	a fixed host; the request gives the path
+url/path_on_fixed_client	flawed/url/path_on_fixed_client.cr	11	HTTP::Client.new(	url	remote	-	must-not	-	-	a lookalike: the host is fixed, and the request gives only the path
+url/open_prefix	flawed/url/open_prefix.cr	12	HTTP::Client.get(target)	url	remote	-	must	-	-	the prefix stops inside the host, so the host can go on
+url/open_prefix	fixed/url/open_prefix.cr	12	HTTP::Client.get(target)	url	remote	-	must-not	-	-	the prefix ends the host
+url/contains_host	flawed/url/contains_host.cr	13	HTTP::Client.new(uri)	url	remote	-	must	-	-	the name can be anywhere in the URL
+url/contains_host	fixed/url/contains_host.cr	13	HTTP::Client.new(uri)	url	remote	-	must-not	-	-	the host is compared with one name
+url/denied_host	flawed/url/denied_host.cr	12	HTTP::Client.new(host)	url	remote	-	must	-	-	one name is kept out and every other let in
+url/denied_host	fixed/url/denied_host.cr	12	HTTP::Client.new(host)	url	remote	-	must-not	-	-	one name is let in
+url/any_host	flawed/url/any_host.cr	12	HTTP::Client.new(host)	url	remote	-	must	-	-	the regex is anchored and lets every host in
+url/public_suffix	flawed/url/public_suffix.cr	12	HTTP::Client.new(host)	url	remote	-	known-miss	-	taint:stop-too-wide	anyone can register a name under co.uk; no list of such suffixes is kept
+url/numeric_host	flawed/url/numeric_host.cr	11	HTTP::Client.get(	url	remote	-	must	-	-	a number is a host: an address written in decimal
+url/numeric_host	fixed/url/numeric_host.cr	11	HTTP::Client.get(	url	remote	-	must-not	-	-	the number is in the path
+url/regex_constant	flawed/url/regex_constant.cr	14	HTTP::Client.new(host)	url	remote	-	must	-	-	the constant holds a regex with no anchors
+url/regex_constant	fixed/url/regex_constant.cr	14	HTTP::Client.new(host)	url	remote	-	must-not	-	-	the constant holds an anchored regex
+url/case_list	flawed/url/case_list.cr	15	HTTP::Client.new(host)	url	remote	-	must	-	-	the branch for every name not listed
+url/case_list	fixed/url/case_list.cr	13	HTTP::Client.new(host)	url	remote	-	must-not	-	-	the branch for the names listed
+url/constant_base	flawed/url/constant_base.cr	13	HTTP::Client.get(	url	remote	-	must	-	-	the constant stops inside the host, so the host can go on
+url/constant_base	fixed/url/constant_base.cr	13	HTTP::Client.get(	url	remote	-	must-not	-	-	the constant and the text after it end the host
+url/helper_text	flawed/url/helper_text.cr	12	HTTP::Client.get(url)	url	remote	-	must	-	-	a helper method lets the request name the host
+url/helper_text	fixed/url/helper_text.cr	12	HTTP::Client.get(url)	url	remote	-	must-not	-	-	the helper's text fixes the host
+url/helper_override	flawed/url/helper_override.cr	12	HTTP::Client.get(url)	url	remote	-	must	-	-	a class under this one overrides the helper and lets the request name the host
+url/helper_override	fixed/url/helper_override.cr	12	HTTP::Client.get(url)	url	remote	-	must-not	-	-	the helper and its override both fix the host
+url/helper_block	flawed/url/helper_block.cr	12	HTTP::Client.get(url)	url	remote	-	must	-	-	the block given to the helper lets the request name the host
+url/helper_block	fixed/url/helper_block.cr	12	HTTP::Client.get(url)	url	remote	-	known-false	-	taint:call-keeps-argument	the block's text fixes the host
+url/helper_other_file	flawed/url/helper_other_file.cr	15	HTTP::Client.get(url)	url	remote	-	must	-	-	a helper in another file lets the request name the host
+url/helper_other_file	fixed/url/helper_other_file.cr	15	HTTP::Client.get(url)	url	remote	-	known-false	-	taint:call-keeps-argument	a helper in another file fixes the host
+url/helper_ivar	flawed/url/helper_ivar.cr	14	HTTP::Client.get(url)	url	remote	-	must	-	-	the helper keeps the URL in an instance variable and gives that back
+url/helper_ivar	fixed/url/helper_ivar.cr	14	HTTP::Client.get(url)	url	remote	-	known-false	-	taint:call-keeps-argument	the helper's text fixes the host
+url/helper_other_file	flawed/url/helper_other_file_urls.cr	6	"https://#{part}	url	remote	-	must-not	-	-	the helper itself, which makes no request
+url/helper_other_file	fixed/url/helper_other_file_urls.cr	6	"https://api.example.com	url	remote	-	must-not	-	-	the helper itself, which makes no request
+url/helper_two_ways	flawed/url/helper_two_ways.cr	12	HTTP::Client.get(url)	url	remote	-	must	-	-	one of the two ways out of the helper lets the request name the host
+url/helper_two_ways	fixed/url/helper_two_ways.cr	12	HTTP::Client.get(url)	url	remote	-	must-not	-	-	both ways out of the helper fix the host
+url/helper_names	flawed/url/helper_names.cr	11	HTTP::Client.get(	url	remote	-	must	-	-	a helper gives any other name back as the host
+url/helper_names	fixed/url/helper_names.cr	11	HTTP::Client.get(	url	remote	-	must-not	-	-	every host the helper gives back is fixed text
+url/host_hidden_by_block	flawed/url/host_hidden_by_block.cr	13	HTTP::Client.new(host)	url	remote	-	must	-	-	the checked host is hidden by a block parameter of the same name, which is not checked
+url/host_hidden_by_block	fixed/url/host_hidden_by_block.cr	14	HTTP::Client.new(host)	url	remote	-	must-not	-	-	the block's parameter is checked itself
+url/host_set_after_check	flawed/url/host_set_after_check.cr	13	HTTP::Client.new(uri)	url	remote	-	must	-	-	the host is checked, then set to another from the request
+url/host_set_after_check	fixed/url/host_set_after_check.cr	13	HTTP::Client.new(uri)	url	remote	-	must-not	-	-	the host is set first, then checked; only the query is set after that
+url/helper_block_name	flawed/url/helper_block_name.cr	11	HTTP::Client.get(url)	url	remote	-	must	-	-	the helper gives back a block parameter that has the name of a local holding a fixed URL
+url/helper_block_name	fixed/url/helper_block_name.cr	11	HTTP::Client.get(url)	url	remote	-	must-not	-	-	both URLs the helper gives back have a fixed host
+url/helper_number	flawed/url/helper_number.cr	11	HTTP::Client.get(	url	remote	-	must	-	-	a helper gives a number back as the host: an address written in decimal
+url/helper_number	fixed/url/helper_number.cr	11	HTTP::Client.get(	url	remote	-	must-not	-	-	the number only picks between two fixed hosts

@@ -103,12 +103,13 @@ for id in $ci; do
   # pending.
   n=$(awk -F'\t' -v id="$id" '
     function syntax_id(cl) { return cl == "tls" ? "crystal/security/tls-validation-off-alert" : cl == "hash" ? "crystal/security/weak-secret-hash-alert" : cl == "sql" ? "crystal/security/sql-interpolation-alert" : cl == "shell" ? "crystal/security/shell-interpolation-alert" : "crystal/security/unchecked-path-join-alert" }
-    function taint_of(kind) {
+    function taint_of(cl, kind) {
+      if (cl == "url") return id == "crystal/security/request-forgery-alert"
       if (kind == "remote") return id == "crystal/security/remote-taint-alert"
       if (kind == "local") return id == "crystal/security/local-taint-alert"
       return id ~ /-taint-alert$/
     }
-    NR > 1 && (($7 == "known-false" && id == syntax_id($5)) || ($8 == "known-false" && taint_of($6))) { c++ }
+    NR > 1 && (($7 == "known-false" && id == syntax_id($5)) || ($8 == "known-false" && taint_of($5, $6))) { c++ }
     END { print c + 0 }' "$cases")
   [ "$n" = 0 ] || refuse "code-scanning.qls lists $id, and truth/cases.tsv has $n known-false row(s) in its family"
 done
