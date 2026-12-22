@@ -145,3 +145,32 @@ describe "Delete and Archive called with a recipe run's arguments" do
     end
   end
 end
+
+# Predicted: a due line in a todo.txt note runs its recipe as a schedule
+# does. Both go through one run (`Schedule.run_occurrence`), which the
+# window's tick, the timer and `run-due` all call.
+describe "A recipe a due todo.txt line runs" do
+  it "is a scheduled one" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
+      recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Archive [[Plan]]", format: "recipe")
+      notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05", format: "todotxt")
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
+      acceptance.accept!(recipe.id)
+      log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
+      done = Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
+      done.map(&.outcome).should eq ["failed"]
+      done[0].reason.to_s.should contain "Plan has 1 open question"
+      notes.find(plan).not_nil!.archived?.should be_false
+    end
+  end
+
+  # Predicted: neither hidden argument can be a verb's own slot, so no
+  # recipe's words set one.
+  it "has hidden arguments no verb can name" do
+    {"_run_today", "_run_scheduled"}.each do |name|
+      expect_raises(BurlRecipe::BadPattern, "names starting with _ are burl's") { BurlRecipe::Pattern.slots("Log {#{name}: text}") }
+    end
+  end
+end
