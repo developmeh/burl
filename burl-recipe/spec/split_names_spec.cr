@@ -136,6 +136,38 @@ describe "BurlRecipe, several names in one as" do
     kinds["due"].should eq BurlRecipe::Kind::Text
   end
 
+  # Paul, 2026-12-21: "we should have a way to throw away the rest without
+  # binding it". `_` takes its place in the list and binds nothing.
+  it "keeps nothing for _, in the middle and in last place" do
+    body = "Recipe: R\n  Tasks of [[Inbox]] as first and _\n  Tasks of [[Inbox]] as _ and second and _\n" \
+           "  Rows of [[Team]] as team\n  Decompose team as person and _\n  Destructure person as _ and due"
+    split_lint(body).should be_empty
+    split_kinds(body).keys.sort!.should eq ["due", "first", "person", "second", "team"]
+    run = split_run(body)
+    run.run!
+    run.bindings["first"].as(BurlRecipe::Task).text.should eq "Buy stamps +home"
+    run.bindings["second"].as(BurlRecipe::Task).text.should eq "Call plumber +home"
+    run.bindings["due"].should eq "2026-12-20"
+    run.bindings.has_key?("_").should be_false
+  end
+
+  # The control: `_` is still a place, so a list too short for it stops.
+  it "counts _ as one item before the last" do
+    run = split_run("Recipe: R\n  Tasks of [[Inbox]] as _ and _ and _ and rest")
+    run.run!
+    run.records[0].reason.should eq "Tasks of has 2 tasks; this needs at least 3"
+  end
+
+  it "marks _ where something reads it, and an as of _ alone" do
+    split_lint("Recipe: R\n  Tasks of [[Inbox]] as one and _\n  Move _ to [[Today]]").map(&.[1])
+      .should eq ["_ keeps nothing. Give it a name to use it."]
+    split_lint("Recipe: R\n  Tasks of [[Inbox]] as one and _\n  Rename [[Today]] to \"{_}\"").map(&.[1])
+      .should eq ["_ keeps nothing. Give it a name to use it."]
+    split_lint("Recipe: R\n  Tasks of [[Inbox]] as _").map(&.[1]).should eq ["as _ keeps nothing. Leave it out."]
+    split_lint("Recipe: R\n  Tasks of [[Inbox]] as one and _\n  Destructure one as words and _").map(&.[1])
+      .should eq ["Leave out _: a task's parts are taken by name, so there is none to pass over."]
+  end
+
   it "marks a name given twice in one as" do
     split_lint("Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as task and task")
       .should eq [{2, "task is named twice in this as."}]
