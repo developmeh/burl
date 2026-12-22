@@ -60,7 +60,7 @@ describe Burl::Verbs::LineRuns do
     random = Random.new(7)
     300.times do
       before = "abcdefgh"[0, random.rand(9)]
-      after = (before.chars.shuffle(random).first(random.rand(9)) + "XYZ".chars.first(random.rand(4))).shuffle(random).join
+      after = (before.chars.shuffle!(random).first(random.rand(9)) + "XYZ".chars.first(random.rand(4))).shuffle(random).join
       runs = Burl::Verbs::LineRuns.between(lr(before), lr(after))
       lr_apply(lr(before), runs).should eq lr(after).map(&.[1])
     end
