@@ -49,6 +49,8 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Add a row to {n: note} from {t: task}`, or from a row or a note; `Add a row to table named {tb: text} in {n: note} from ...` | Adds one row to a note's first table, or to the named one (see [Add rows to a table](#add-rows-to-a-table)). | nothing |
 | `Add text {t: text} to {n: note}`, or `to`, `before` or `after` a place in a note | Adds text to the end of a note, or to a place in it, every time it runs (see [Add text to a note](#add-text-to-a-note)). | nothing |
 | `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
+| `Replace {p: text} with {t: text}`, where the first is a place in a note | Puts the text where a line, a heading with its section, a table or a code block is (see [Replace text](#replace-text)). | nothing |
+| `Replace text of {n: note} with {t: text}`, or of a place in a note | Keeps the note, heading or code block, and puts the text in place of what is in it. | nothing |
 | `Set due of {t: task} to {v: date}`, `Set priority of {t: task} to {v: text}` or `Set status of {t: task} to {v: text}` | Sets one field of a task, or of each task of a list (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | nothing |
 | `Clear due of {t: task}` or `Clear priority of {t: task}` | Empties that field of a task, or of each task of a list. | nothing |
 | `Delete {n: note}`, or a place in a note, or a list | Moves a note to Deleted, or takes a heading, table, code block, line or task out of its note (see [Delete things](#delete-things)). | nothing |
@@ -361,6 +363,26 @@ A task goes into the first column as its text, and a note goes there as a link t
 
 A row that is in the table already is skipped, so the recipe can run every day. A task counts as there when the first column holds its text, and a note when the first column links to it, whatever its title is now. Any other row counts as there when every value it gives matches; a date the table filled in itself is not compared.
 
+## Replace text
+
+A recipe that runs every day can keep one part of a note up to date:
+
+````
+Recipe: Status of the plan
+  Tasks of [[Inbox]] with status "open" as open
+  Count open as n
+  Replace text of heading named "Status" in [[Plan]] with:
+    """
+    {n} tasks are open on {today}.
+    """
+````
+
+`Replace text of` keeps the heading and replaces everything under it, down to the next heading of its level or higher. For a table, use `Replace rows`. For a code block it keeps the fence and its language, for a note it keeps the title, and for a task it keeps the box, the priority and the dates.
+
+`Replace` without `text of` replaces the thing itself: `Replace line like "Status: *" in [[Plan]] with "Status: done"` puts one line where another was, and a heading goes with its whole section. The step stops when the place is not in the note, or is there twice. So a line that is replaced with text its own pattern does not fit is found once, and the next run stops.
+
+The text is a quote, a text block or a code fence, as in [Add text to a note](#add-text-to-a-note), and `with literal` keeps its braces. A line that reads the same before and after stays the same line, so links to it and remarks on it stay.
+
 ## Delete things
 
 ```
@@ -508,6 +530,7 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note for each row of a table?
 - How do I move each task only once?
 - How do I set a due date, or tick a task, from a recipe?
+- How do I replace a section, or keep one up to date?
 - How do I delete lines, a section or a note from a recipe?
 - How do I make a verb go through a list one item at a time?
 - How do I move every file attached to a note?

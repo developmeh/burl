@@ -360,6 +360,7 @@ require "./verbs/rows_add"
 require "./verbs/rows_from"
 require "./verbs/text_add"
 require "./verbs/delete"
+require "./verbs/text_replace"
 require "./verbs/table_add"
 require "./verbs/task_set"
 
@@ -386,6 +387,7 @@ module Burl
       RowsAddOneIn.new,
       TableAdd.new,
     ] of VerbForward) + FORMAT_WORDS.keys.map { |word| NoteMake.new(word).as(VerbForward) } + TextAdd.all + RowsAddFrom.all +
-               TaskSet.all + DeleteText.all + [NoteDelete.new.as(VerbForward)]
+               TaskSet.all + DeleteText.all + [NoteDelete.new.as(VerbForward)] +
+               TextReplace.all
   end
 end

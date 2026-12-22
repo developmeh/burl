@@ -62,6 +62,9 @@ module Burl
       # Every wording of Add text.
       ADD_TEXT = Family.new(Verbs::TextAdd::FAMILY, Verbs::TextAdd::SHOWN)
 
+      # Every wording of Replace.
+      REPLACE = Family.new(Verbs::TextReplace::FAMILY, Verbs::TextReplace::SHOWN)
+
       # Set and Clear of a task's field, and burl's own of a list of tasks.
       SET_LIST   = Family.new("set_list", "Set due")
       CLEAR_LIST = Family.new("clear_list", "Clear due")
@@ -73,13 +76,15 @@ module Burl
       DELETE_SUMMARY = "Takes a thing away, or empties it with text of. A note goes to Deleted."
 
       # The family `sig` belongs to: the five `Make <format> note` built-ins,
-      # named by their registry names; the wordings of `Add text`; burl's own
+      # named by their registry names; the wordings of `Add text` and of
+      # `Replace`; burl's own
       # two `Move tasks from`, by their ids; Add a row and Add rows to a named
       # table (RL9a); Set and Clear of a field; and Delete; nil for any other step.
       def self.family(sig : BurlRecipe::Signature) : Family?
         return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)
         return MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
         return ADD_TEXT if sig.origin.built_in? && Verbs::TextAdd.family?(sig.name)
+        return REPLACE if sig.origin.built_in? && Verbs::TextReplace.family?(sig.name)
         return ADD_ROWS if BurlRecipe::Stdlib::ADDS_ROWS.includes?(sig.note_id)
         return SET_LIST if BurlRecipe::Stdlib::SETS.includes?(sig.note_id)
         return CLEAR_LIST if BurlRecipe::Stdlib::CLEARS.includes?(sig.note_id)
@@ -116,6 +121,8 @@ module Burl
                     Verbs::NoteMake::FAMILY_SUMMARY
                   elsif Verbs::TextAdd.family?(sig.name)
                     Verbs::TextAdd::FAMILY_SUMMARY
+                  elsif Verbs::TextReplace.family?(sig.name)
+                    Verbs::TextReplace::FAMILY_SUMMARY
                   elsif start = Verbs::TaskSet.family(sig.name)
                     Verbs::TaskSet::SUMMARY[start]
                   elsif family(sig) == DELETE
