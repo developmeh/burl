@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/app_helpers"
 
 # Plan 430, RL8 unit 4b2 (burl-coordinator, 2026-12-20): burl's own `Move
 # open tasks of` rewrites each body once per task it moves, and its preview
