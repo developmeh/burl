@@ -19,47 +19,6 @@ Indentation says which header a line belongs to. Every line under `Recipe:` sits
 
 When a mark has only one right fix, burl can make it for you: its reason ends in a **fix** button, and the run bar's **fix** button fixes every such line at once. A fix indents a line to match the others, moves a `Doc:` or `Schedule:` line up above the first step, removes the space before a header, or indents a table or `"""` block under the step whose `:` it follows. These fixes move and indent lines and never change a word. One fix adds lines: when a verb goes on with the rest of a list but has no clause for an empty list, the fix writes that clause after the clause for the list. Ctrl+Z takes any fix back. A mark that could be fixed more than one way, such as a step ending in `:` with nothing under it, has no fix button. Like any edit, a fix to a recipe that runs on a schedule means you read and accept it again before its schedule runs.
 
-burl's built-in steps are in the table below. In each pattern, a braced slot such as `{id: note}` is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after `as` holds when the step ends with one.
-
-| Step | What it does | `as` holds |
-|---|---|---|
-| `Rename {id: note} to {title: text}` | Gives a note a new title. | the note |
-| `Archive {id: note}` | Archives a note and every note under it. | the note |
-| `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project, each with the lines indented under it, from one todo.txt note to the end of another. It runs `Tasks of ... with status "open" and project ...` and then `Move`, and **step into** shows those two steps. | nothing |
-| `Move tasks from {from: note} to {to: note}` and `Move tasks from {from: note} matching {q: text} to {to: note}` | Moves every task, open and done, each with the lines indented under it, from one todo.txt note to the end of another; with `matching`, only the tasks a search query matches. It runs `Tasks of` and then `Move`. | nothing |
-| `Rename attachment {file: attachment} of {note: note} to {name: text}` | Renames a file attached to a note. | the attachment |
-| `Move attachment {file: attachment} of {note: note} to {to: note}` | Moves a file attached to one note onto another. | the attachment |
-| `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). The step stops if a question in the template is already answered. The new note and every note under it keep the template's formats. A note with that title already under the parent counts as made, unless its format is not the template's: then the step fails and nothing is made. Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |
-| `Make todo.txt note {title: text} under {parent: note}`, and the same with `markdown`, `plain`, `rich text` or `code` in place of `todo.txt` | Makes an empty note of that format, the words the New note menu uses. A note with that title already under the parent counts as made, unless it has another format: then the step fails and nothing is made. | the new note |
-| `Clear all {list: text}` | Marks everything a list shows as new as seen, on this computer only: `"changes"` for notes changed since you looked, `"remarks"` for remarks new to you, or `"both"`. No note's text changes. | nothing |
-| `Tasks of {x: note}`, `Tasks of {x: notes}` or `Tasks of {x: tasks}`, then its filters | Gives the tasks at the top level of a todo.txt note or a markdown note's checkboxes, open and done, each with the lines indented under it. For a list of notes it gives the tasks of all of them, and for a list of tasks, those tasks. Filters keep some of them: `with status "open"` or `with status "done"`, `with project "home"`, `not in [[Filed]]` for the tasks a note does not have yet (a todo.txt note's tasks, or the first column of a note's table), `without status "done"` or `without project "home"` to leave those out, and `not in [[Filed]] by "Column"` to look in that column instead, and `matching "+home due:{today}"` for the tasks a search query matches, written as in search: `+project`, `@context`, `(A)`, `key:value`, `due_before:` or `due_after:` with a day (`today`, `tomorrow` and `yesterday` are the run's days there), `-` before one to leave it out, and other words as text. Join several with `and`, as in `with status "open" and project "home"`: every one must hold. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
-| `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
-| `Find table named {tb: text} in {n: note}` | Reads the rows of the table under the heading of that name (see below). | the rows |
-| `Find {what: text}`, as in `Find heading named "Log" in [[Plan]]` or `Find "h2[Costs] table" in [[Plan]]` | Finds things in a note, or in every note of a list, and always gives a list. In words, say the type, then how to tell it apart. The types are `heading`, `h1` to `h6`, `table`, `code`, `line`, `task`, `note` and `attachment`. `named` matches a whole name, `like` takes `*` and `?`, and `matching` takes a task search. A table or a code block is named by the heading above it, and a line and a task have no name, so they take `like`. In a query, write types with a pattern in brackets: a space means anywhere under a heading, and ` > ` means directly under it. In a todo.txt note a query is a task search, and in any other note it is a pattern for each line. Writes nothing. | a list of what it found, or a table's rows |
-| `First of {x: tasks}` and `Last of {x: tasks}`, or `First {n: text} of {x: tasks}` and `Last {n: text} of {x: tasks}`, for a list of any kind | Gives the first or last item of a list, or as many as you write, as in `First 3 of calls`. What it gives is still a list, in the same order. A list with fewer items gives what it has. Writes nothing. | the shorter list |
-| `Attachments of {n: note}` | Gives a note's attached files as a list, in the order the note lists them. Writes nothing. | the files |
-| `Notes of {x: note}`, `Notes of {x: notes}` or `Notes of {x: tasks}`, then its filters | Gives the notes directly under a note, in tree order, or the notes of a list. For a list of tasks it gives the note each task is in, each note once. Archived notes are included: under an archived note, or under the Archive section, every note is archived. Filters keep some of them: `with status "archived"` or `with status "live"`, `with title "Alpha"`, `with title like "2026-??-??"` and `with title matching "Week [0-9]+"`, each matching the whole title and ignoring case. Write `without` in place of `with` to leave those notes out. Join several with `and`. Writes nothing (see [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time)). | the notes |
-| `Decompose {x: tasks}`, `Decompose {x: rows}`, `Decompose {x: attachments}` or `Decompose {x: notes}` | Splits a list into names: `Decompose items as task and others` names the first task `task` and the rest `others`. Rows, files and notes split the same way. Write `_` in place of a name to throw that part away, as in `as task and _`. Writes nothing. | the names after `as` |
-| `Count {x: tasks}`, or any other list | Gives how many items the list has, as text: `Count late as n`, then `Add text "{n} late" to [[Log]]`. An empty list gives `0`. | the number |
-| `Declare {v: text} and {v: text} ...` | Makes one row of the values you write, as `Declare "Ana" and "{today}" as person`. Its cells have no names; `Destructure` names them in order. | the row |
-| `Destructure {r: row}` or `Destructure {t: task}` | Names a row's cells in column order: `Destructure person as name and due`. Fewer names take the first columns. A task's parts are named by name instead, in any order: `Destructure task as words and due`. Its parts are `text`, `words` (the text without `+project`, `@context` and `key:value`), `project` and `context` (the first one), `projects` and `contexts` (all of them, joined by commas), `due`, `priority`, `status` (`"open"` or `"done"`), `created` and `completed`. `due`, `created` and `completed` are dates. A part the task does not have is empty. Writes nothing. | the names after `as` |
-| `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
-| `Add rows to {n: note} from {t: tasks}`, or from rows or notes; `Add rows to table named {tb: text} in {n: note} from ...` | Adds a row for each item of the list to a note's first table, or to the named one. Each goes in as `Add a row to` puts one in. | nothing |
-| `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
-| `Add a row to {n: note} from {t: task}`, or from a row or a note; `Add a row to table named {tb: text} in {n: note} from ...` | Adds one row to a note's first table, or to the named one (see [Add rows to a table](#add-rows-to-a-table)). | nothing |
-| `Add text {t: text} to {n: note}`, or `to`, `before` or `after` a place in a note | Adds text to the end of a note, or to a place in it, every time it runs (see [Add text to a note](#add-text-to-a-note)). | nothing |
-| `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
-| `Replace {p: text} with {t: text}`, where the first is a place in a note | Puts the text where a line, a heading with its section, a table or a code block is (see [Replace text](#replace-text)). | nothing |
-| `Replace text of {n: note} with {t: text}`, or of a place in a note | Keeps the note, heading or code block, and puts the text in place of what is in it. | nothing |
-| `Replace rows of table named {tb: text} in {n: note} with {t: rows}` | Puts these rows in the table in place of the ones it has (see [Replace a table's rows](#replace-a-tables-rows)). | nothing |
-| `Set due of {t: task} to {v: date}`, `Set priority of {t: task} to {v: text}` or `Set status of {t: task} to {v: text}` | Sets one field of a task, or of each task of a list (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | nothing |
-| `Clear due of {t: task}` or `Clear priority of {t: task}` | Empties that field of a task, or of each task of a list. | nothing |
-| `Set {c: text} of {r: row} to {v: text}` and `Clear {c: text} of {r: row}`, for a row or a list of rows | Writes or empties one cell of the row, in the table it was read from: `Set "Status" of call to "done"`. | nothing |
-| `Delete {n: note}`, or a place in a note, or a list | Moves a note to Deleted, or takes a heading, table, code block, line or task out of its note (see [Delete things](#delete-things)). | nothing |
-| `Delete text of {n: note}`, or of a place in a note | Empties the note, heading, table or code block, and leaves it there. | nothing |
-
-To read a table other than a note's first, name it by the heading above it: `Find table named "Filed calls" in [[Calls log]] as filed`, in any mix of capitals. The heading needs no mark. The table is the first one between that heading and the next heading of its level or higher. When the recipe is saved, burl ties the step to that heading, so the step keeps finding the table after you change the heading's words, and burl writes the new words into the step. A table cut and pasted elsewhere in the same note is found again, and so is one you delete and make again under the same name. A step is marked when its name finds no heading, when two headings with that name each have a table, or when the heading has no table, and the recipe does not run until that is fixed.
-
 A value is one of three things. A `[[link]]` names a note. A `"quoted"` value is text, a file name, a date such as `"{today}"`, or a note's path such as `"Journal > {today}"`. A bare name, such as `today_note`, is a name an earlier step gave its result, by ending with `as today_note`. Inside a quoted value, `{today}` and `{yesterday}` are typed as written, braces included, and burl fills in the date.
 
 A step may start with `Given`, `When`, `Then` or `And`; burl reads the step after the word, so `Then Archive [[Old]]` does what `Archive [[Old]]` does. The word is optional and changes nothing.
@@ -70,7 +29,384 @@ A ```` ```recipe ```` fence in a markdown note holds steps too. burl marks its l
 
 To see what a step already written does, rest the pointer on its line for a second. A card opens under it with the step's pattern, where it comes from, and the same description the list of steps shows. For a step that calls one of your verb notes, the card has a link that opens the note. On a line no step reads, the card shows the step burl's mark suggests, and on a line two verbs read, it shows both. To swap a written step for another, put the caret on its line and press Ctrl+Space, on macOS too: the list of steps opens with the line's own step first, and Enter puts the one you choose in its place. Ctrl+Z brings the old line back.
 
-A notebook can add steps of its own, written as verb notes (next section).
+[Every step burl has](#every-step-burl-has) lists the built-in steps. A notebook can add steps of its own (see [Write your own step](#write-your-own-step-a-verb-note)).
+
+## Find things in a note
+
+`Find` looks in a note for headings, tables, code blocks, lines or tasks, and changes nothing:
+
+    Recipe: Look through the plan
+      Find heading like "Week *" in [[Plan]] as weeks
+      Find line like "Draft: *" in [[Plan]] as drafts
+      Find task matching "+home due:today" in [[Inbox]] as calls
+
+Each step says a type, how to tell it apart, and the note to look in. The name after `as` holds what was found. It is always a list, even when one thing was found or none.
+
+| Type | Told apart by |
+|---|---|
+| `heading`, or `h1` to `h6` for one level | `named` or `like` its words |
+| `table`, `code` | `named` or `like` the heading above it |
+| `line` | `like` its text |
+| `task` | `like` its text, or `matching` a task search |
+| `note`, `attachment` | `named` or `like` its title or file name, directly under or on the note |
+
+`named` matches the whole name. In `like`, `*` stands for any run of characters and `?` for one. Capitals do not matter in either. A type alone finds all of them: `Find heading in [[Plan]] as all`.
+
+A query in quotes says where to look inside a markdown note:
+
+    Recipe: Look under the costs
+      Find "h2[Costs] table" in [[Plan]] as costs
+      Find "h2[Costs] > h3" in [[Plan]] as parts
+
+The brackets hold a name or a pattern. A space means anywhere under that heading, and ` > ` means directly under it. In a todo.txt note a query is a task search, as in `Find "+home due:today" in [[Inbox]]`. In any other note it is a pattern for each line.
+
+`Find` also takes a list of notes, and gives one list of what is in all of them:
+
+    Recipe: Open calls in every project
+      Notes of [[Projects]] as pages
+      Find task like "Call *" in pages as calls
+
+A note that cannot hold what you ask for, such as a plain note when you ask for tasks, is passed over. The preview counts those: `gives 1 task from 2 notes: Call; 1 cannot hold tasks`.
+
+To read a table other than a note's first, name it by the heading above it: `Find table named "Filed calls" in [[Calls log]] as filed`, in any mix of capitals. The heading needs no mark. The table is the first one between that heading and the next heading of its level or higher. When the recipe is saved, burl ties the step to that heading, so the step keeps finding the table after you change the heading's words, and burl writes the new words into the step. A table cut and pasted elsewhere in the same note is found again, and so is one you delete and make again under the same name. A step is marked when its name finds no heading, when two headings with that name each have a table, or when the heading has no table, and the recipe does not run until that is fixed.
+
+## Take one thing from a list
+
+A step such as `Delete` or `Set` takes one thing or a whole list. To act on one thing, take it out of its list:
+
+    Recipe: Do the next call today
+      Find task matching "+home" in [[Inbox]] as next and _
+      Set due of next to "{today}"
+
+Two names after `as` split the list: the first name holds the first item and the last name holds the rest, which may be empty. `_` in place of a name throws that part away. When nothing was found there is no first item, and the run stops there: `Find has 0 tasks; this needs at least 1`.
+
+`First of` and `Last of` shorten a list instead, and what they give is still a list. An empty list stays empty and stops nothing:
+
+    Recipe: Move three calls
+      Tasks of [[Inbox]] with status "open" as open
+      First 3 of open as some
+      Move some to [[Today]]
+
+For the last item on its own, write `Last of open as latest and _`.
+
+One item has fields, written with a dot. A quote takes them in braces:
+
+    Recipe: Log the next call
+      Tasks of [[Inbox]] with status "open" as next and _
+      Add text "{next.words}, due {next.due}" to [[Log]]
+
+| One | Its fields |
+|---|---|
+| task | `text`, `words` (the text without its tags), `project`, `projects`, `context`, `contexts`, `due`, `priority`, `status`, `created`, `completed`, `note` |
+| note | `title`, `link`, `path`, `format`, `status`, `created`, `updated`, `parent`, `icon`, `extension` |
+| heading | `words`, `text` (what is under it), `level`, `note` |
+| code block | `language`, `text`, `note` |
+| line | `text`, `note` |
+| attachment | `name`, `note`, `type`, `added` |
+| table row | its columns, as `call.Who` or `call[Due date]` |
+
+## Make rows from a list
+
+`Rows from` makes table rows out of a list, taking the parts you name from each item. This recipe keeps a table of every second-level heading in your projects:
+
+    Recipe: Contents of the projects
+      Notes of [[Projects]] as pages
+      Rows from pages taking .link and "h2" as found
+      Add table "Contents" to [[Overview]] with columns "Note" and "Heading"
+      Replace rows of table named "Contents" in [[Overview]] with found
+
+After `taking`, a field starts with a dot, and `.link` is a link to the note. A query in quotes gives a row for each thing it finds, so a note with three such headings gives three rows, and a note with none gives no row. `count` before a query gives how many there are, 0 too, and one row for each note: `Rows from pages taking .link and count "h2" as counts`.
+
+The rows have no column names, so they fill a table from the left, in the order you wrote after `taking`. A table or a code block does not fit in a cell, so use `count` for those. Only notes can be searched with a query. From a list of tasks, headings or files, take fields: `Rows from calls taking .words and .due as rows`.
+
+## Work on a list of tasks
+
+A recipe can take the tasks of a todo.txt note as a list, keep the ones it wants, leave out the ones it has already handled, and act on the rest in one step:
+
+    Recipe: Move home tasks to Today
+      Doc: Moves each open +home task from the Inbox to today's note, once.
+      Tasks of [[Inbox]] with status "open" as inbox
+      Tasks of inbox with project "home" and not in [[Moved]] as new
+      Move and log new to [[Today]]
+
+    Verb: Move and log {items: tasks} to {dest: note}
+      Doc: Moves the tasks into a note and logs each in Moved.
+      items: the tasks to move
+      dest: where they go
+      Move items to dest
+      Add rows to [[Moved]] from items
+
+`Move and log` is a step of your own, written as a second block in the same note (see [Keep a verb inside one recipe](#keep-a-verb-inside-one-recipe)).
+
+`inbox` and `new` each hold a list of tasks. The first two steps only read. `Tasks of [[Inbox]]` takes the tasks at the top level of Inbox, open and done, each with the lines indented under it, and `with status "open"` keeps the open ones. `Tasks of inbox` filters that list the way a note is filtered: `with project "home"` keeps the ones tagged `+home`, and `and not in [[Moved]]` leaves out every task Moved already lists, so each task moves once, however often the recipe runs. Filters joined by `and` must all hold, in any order, so the two steps could be one: `Tasks of [[Inbox]] with status "open" and project "home" and not in [[Moved]] as new`. Moved is a note with a table whose first column is Task.
+
+Two tasks are the same when their text is. burl ignores the `x` and date of a done task, a priority such as `(A)`, the date a task was added, and extra spaces, so `x 2026-12-04 (A) Buy stamps +home` counts as `Buy stamps +home`.
+
+A step given tasks acts on each one. `Move` moves each task to the end of Today, and `Add rows to` adds a row for each to Moved, with the task in the first column and the run's day in its Date column. A task that is already there is left where it is.
+
+`Set` changes one field of each task, as `Set due of items to "{today}"`, and `Clear due of items` empties it. A due date is written as a date, such as `"{today}"` or `"2026-12-31"`; a priority is one letter; a status is `"done"` or `"open"`. `Set status of items to "done"` adds the dates a tick adds, and makes no next task for one that repeats. These steps work on todo.txt lines and on the checkboxes of a markdown note. When a list of tasks is in priority order, a `Set priority` that would break the order stops the run.
+
+The step does all of it or none of it. If one task cannot be moved, for example because its line changed while the recipe ran, nothing changes and the run stops there. **step through** shows each list's count with its first tasks, and after the step, CHANGES lists each task with what happened to it. One undo takes every task back. `Move` and `Add rows to` are burl's own verbs, each with a clause for one task and a clause for a list, as in [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time). **step into** on one shows burl's clauses and each task, read-only, and labeled burl's own.
+
+burl marks a step given one task where it takes several, or several where it takes one: `Pin takes one task, but new is several (line 3)`.
+
+To move tasks into a note the recipe makes, make it empty in the format it needs, and name it with `as`:
+
+    Recipe: Move home tasks to a new list
+      Make todo.txt note "Errands" under [[Lists]] as list
+      Move open tasks of "home" from [[Inbox]] to list
+
+The new Errands note takes Inbox's open `+home` tasks, and Inbox keeps the rest. A note made from a template already holds the template's tasks, so moving the same tasks into it leaves them where they are.
+
+`matching` reads a query the way search does: `Tasks of [[Inbox]] with status "open" and matching "+home due:today" as today` keeps the open `+home` tasks due on the run's day. After `due:`, `due_before:` and `due_after:`, the words `today`, `tomorrow` and `yesterday` are the run's day and the days either side of it, and the preview shows the query with the dates in place. `{today}` in the query works too: it is filled in before the query is read, as in any quoted value.
+
+To move tasks without reading them first, one line does both:
+
+    Recipe: Clear the inbox
+      Move tasks from [[Inbox]] to [[Today]]
+      Move tasks from [[Someday]] matching "due_before:tomorrow" to [[Today]]
+
+`Move tasks from` moves every task, open and done, each with the lines under it; with `matching` it moves only the tasks the query matches. It is `Tasks of` and then `Move`, nothing hidden.
+
+## Add text to a note
+
+`Add text` puts a line, or a block of lines, into a note:
+
+    Recipe: Log the day
+      Add text "{today}: started" to [[Log]]
+      Add text to heading named "Notes" in [[Plan]]:
+        """
+        ### {today}
+        - what I did
+        """
+      Add text to [[Install]]:
+        ```sh
+        echo "{not filled}"
+        ```
+
+- **Where it goes.** `to` a note adds at its end, and `to` a heading at the end of that heading's section, subheadings included. `to` a code block adds inside it. `before` and `after` a heading, a line, a task or a code block add beside it; `after` a heading is directly under it, and `after` a task is below the lines indented under it. When the place is not there, or two things fit it, the step stops and says so.
+- **What is filled in.** Names, fields and date words in braces are filled in a quote and in a `"""` block. A code fence is copied exactly, fence lines included, and nothing in it is filled in. In a code note, or inside a code block, only the lines between the fences are added. To keep the braces in a quote or a block, end the step with `with literal`: `Add text "{today}" to [[Log]] with literal`, or `Add text to [[Log]] with literal:` over a block.
+- **Every time.** The step adds its text each time the recipe runs, so a second run adds it again.
+- **Which notes.** Text goes into markdown, todo.txt, plain and code notes. In a todo.txt note each line is a task. The step stops at a note of another format, and at one that is archived or in Deleted.
+
+In a markdown note, burl puts a blank line around a block where it would otherwise run into the text beside it. A quote is one more line. One undo takes the run's text back out.
+
+## Add rows to a table
+
+`Add a row to` adds one row, and `Add rows to` adds one for each item of a list:
+
+    Recipe: Log the calls
+      Add table "Filed calls" to [[Calls log]] with columns "Task" and "Who" and "Date"
+      Declare "Call the bank" and "Ana" as call
+      Add a row to table named "Filed calls" in [[Calls log]] from call
+
+The values `Declare` makes have no names, so they fill the columns from the left. Here the last column is left over, and because it is named Date it gets the day the recipe runs. A row read from another table, with `Rows of` or `Find table named`, goes in by its columns' names, in any order. When the table has no column of that name, or has fewer columns than the row has values, the run stops at that step.
+
+A task goes into the first column as its text, and a note goes there as a link to it.
+
+A row that is in the table already is skipped, so the recipe can run every day. A task counts as there when the first column holds its text, and a note when the first column links to it, whatever its title is now. Any other row counts as there when every value it gives matches; a date the table filled in itself is not compared.
+
+## Replace text
+
+A recipe that runs every day can keep one part of a note up to date:
+
+    Recipe: Status of the plan
+      Tasks of [[Inbox]] with status "open" as open
+      Count open as n
+      Replace text of heading named "Status" in [[Plan]] with:
+        """
+        {n} tasks are open on {today}.
+        """
+
+`Replace text of` keeps the heading and replaces everything under it, down to the next heading of its level or higher. For a table, use `Replace rows`. For a code block it keeps the fence and its language, for a note it keeps the title, and for a task it keeps the box, the priority and the dates.
+
+`Replace` without `text of` replaces the thing itself: `Replace line like "Status: *" in [[Plan]] with "Status: done"` puts one line where another was, and a heading goes with its whole section. The step stops when the place is not in the note, or is there twice. If the new text does not match `like "Status: *"`, the next run does not find the line, and stops.
+
+The text is a quote, a text block or a code fence, as in [Add text to a note](#add-text-to-a-note), and `with literal` keeps its braces. A line that reads the same before and after stays the same line, so links to it and remarks on it stay.
+
+## Replace a table's rows
+
+This recipe keeps a table of the open tasks:
+
+    Recipe: Open tasks
+      Rows of [[Inbox table]] as open
+      Replace rows of table named "Open" in [[Plan]] with open
+
+After it runs, the table holds those rows and no others, in the same order. The heading and the columns stay. A row that has not changed is not written.
+
+A column that your rows do not give stays yours. Say the table has a column Notes and the rows only have Task and Due. A new row whose first cell is `Call Ana` keeps what you wrote in Notes for `Call Ana`. When no new row starts with `Call Ana`, that row goes, with its note. **preview** lists each cell that goes this way.
+
+The step does not make the table: `Add table` does. It stops when a row has a column the table does not have. An empty list leaves the table with its columns and no rows.
+
+## Delete things
+
+    Recipe: Clear out the plan
+      Find line like "Draft: *" in [[Plan]] as drafts
+      Delete drafts
+      Delete text of heading named "Log" in [[Plan]]
+      Delete [[Old plan]]
+
+The first `Delete` takes every line of the list away. A list can also hold tasks, headings, code blocks or notes, and burl deletes all of it or none of it. A heading goes with its section, down to the next heading of its level or higher, and a task goes with the lines indented under it.
+
+`Delete text of` keeps the thing and takes away what is in it: the lines under a heading, the lines of a code block, the rows of a table, or all of a note's text. A line or a task is nothing but its text, so for those write `Delete` alone.
+
+`Delete [[Old plan]]` moves the note to Deleted, with every note under it, and it stays there until you empty Deleted.
+
+When another recipe reads a table that a step takes away, the preview names that recipe: `would leave Weekly without the table Notes of Pay`. The same goes for `Replace`. Once the step has run, that recipe is marked, and it does not run until its table is back.
+
+The undo in the run bar brings back what a run deleted. A run started by a schedule has no undo, so try a recipe that deletes by hand before you give it one.
+
+## Make a note for each row of a table
+
+Add `with:` to a template step and put a table under it. The step makes one note for each row, and each row's fields fill the template's `{field}` placeholders:
+
+    Recipe: Add the team
+      Doc: A note under People for each new person.
+      Make note "{name}" under [[People]] from template [[Person]] with:
+        | name | due        |
+        | Ana  | 2026-12-01 |
+        | Ben  | {today}    |
+
+The table's first row names the fields. If the Person note's text says `Due: {due}`, this makes Ana and Ben under People, and Ben's note shows the run's date. A cell is filled in the same way as a quoted value, so `{today}` there is the day the run started. In the step's own quoted values, `{name}` is the row's field.
+
+The rows can be JSON instead, on the step's line:
+
+    Recipe: Add Ana
+      Make note "{name}" under [[People]] from template [[Person]] with {"name": "Ana", "due": "2026-12-01"}
+
+or in a `"""json` text block under it:
+
+    Recipe: Add two
+      Make note "{name}" under [[People]] from template [[Person]] with:
+        """json
+        [{"name": "Ana"}, {"name": "Ben"}]
+        """
+
+A single object makes one note, and a list of objects makes a note for each. A number, `true`, `false` or `null` in a field is used as written.
+
+The step makes all its notes or none. If one row fails, for example because a row has no name for the title, the step makes no notes and the run stops there. The run panel says which row failed. One undo removes every note the step made. **step through** shows the rows the step is given, with **show all** to see them filled in, and lists each row's change under it. The step is burl's own verb, with a clause for one row and a clause for a list of rows, as in [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time). **step into** on it shows burl's clauses and each row, read-only, and labeled burl's own.
+
+burl marks a row with the wrong number of cells, and JSON that does not parse or is not rows, saying what to fix.
+
+## Run a recipe
+
+A note whose format is recipe has a run bar under it.
+
+- **preview** goes through the steps and says what each would do. It writes nothing.
+- **read and accept** is on the bar of a recipe that runs on a schedule, while the bar reads `schedule not accepted`. The schedule runs only after you accept the recipe on this computer, and editing it asks again. Pressing **run** or **step through** needs no accepting. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
+- **step through** is a real run that pauses after each step and shows every name it has set.
+- **run** runs every step.
+
+In the preview, a step that reads says what it gives, as `gives 2 notes: Inbox, Raw`. A step that writes says what would change:
+
+- `would rewrite the body of Plan (+2 -1 lines)` counts the lines that would come and go.
+- `would add 2 lines to New, which line 2 makes:` is for a note that an earlier step makes, and the lines are listed under it.
+- `would leave Weekly without the table Notes of Pay` names another recipe that would stop working.
+
+A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. It refuses if a note the run wrote has changed since, or if you have done something else after the run. A run that a schedule started has no undo.
+
+## Try a recipe on sample notes
+
+An `Example:` block runs the recipe on notes you write out in the block, and says whether it did what you expected. It never touches your own notes:
+
+    Example: a task already in Filed is not filed again
+      Sample [[Inbox]]:
+        """todo.txt
+        Call the plumber +home
+        Buy stamps +home
+        """
+      Sample [[Filed]]:
+        """markdown
+        | task |
+        |---|
+        | Buy stamps +home |
+        """
+      Sample [[Today]]:
+        """todo.txt
+        """
+      Run
+      Expect [[Today]] has 1 open task
+      Expect [[Filed]] has 2 rows
+
+Each `Sample [[Title]]:` makes a note with that title, its text the lines between the `"""` marks. The word after the first `"""` is the note's format: `todo.txt`, `markdown` (the default), `plain`, `recipe` or `code`. `Run` runs the recipe. Steps written in the example run in order, before or after it.
+
+A `Background:` block holds samples and steps that every example in the note starts with. An example's own sample replaces a background sample with the same title.
+
+An `Expect` line says one of these:
+
+- `[[note]] has N open tasks` (or `done tasks`, `tasks`, `rows`, `children`), where N is a number, `no`, `at least N` or `at most N`
+- `[[note]] exists`, or `[[note]] has a child "title"`
+- `line N of [[note]] reads "text"`, or `cell <column> of row N of [[note]] reads "text"`
+- `the run changed nothing`, or `the run fails at line N`
+
+burl marks an `Expect` line it cannot check, and lists these forms in the mark.
+
+**examples (N)** on the run bar runs every example in the note. **run example** on an `Example:` line runs that one. The EXAMPLES panel lists each example as passed or failed. Select one to see each `Expect` line, and under a failed one what burl found: `Filed has 2 rows, not 3`. The `Example:` line and each `Expect` line get a green or red mark in the margin.
+
+An example runs in a notebook of its own, holding its samples, the recipe and the verb notes the recipe calls. Your notebook is not changed and nothing is recorded. The panel lists the notes the example left; click one to read it. They stay until that example runs again. Examples run only when you press the button, so after you edit the recipe the panel says its results are from before your last edit.
+
+## Run a recipe on a schedule
+
+A recipe that runs every weekday at 07:00 has this line under its `Recipe:` line, before its steps:
+
+    Recipe: Start the day
+      Schedule: every weekday at 07:00
+      Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
+
+The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optional `at HH:MM` (the day is `day`, `weekday` or a day's name, as in `Schedule: every monday at 07:00`), and `Schedule: cron "0 7 * * 1-5"` for anything else. Add `Skip if missed` on a line of its own when a run that comes late is worse than none. [Skip a run when there is nothing to do](#skip-a-run-when-there-is-nothing-to-do) has the other conditions.
+
+A schedule written as a `When` line, such as `When every day at 07:30`, schedules nothing. burl marks it with the line to write instead: `Write this schedule as "Schedule: every day at 07:30".`
+
+burl runs the recipe by itself, with one condition: you have accepted it on this computer. A recipe in Archive or Deleted never runs on its schedule. burl reads the recipe, and the verb notes it calls, when its turn comes: one that was changed or put away by then is skipped, and the schedule panel says why. burl-ui looks when it opens and once a minute, and runs each occurrence that is due and not yet recorded. An occurrence that was missed runs once, late, unless the recipe says `Skip if missed`. burl-ui never runs one while an editor is open or in a notebook it cannot write. To run them while burl is closed too, see [Run recipes while burl is closed](#run-recipes-while-burl-is-closed). From a terminal, `burl-backend recipes due PATH` lists what is due and writes nothing, and `burl-backend recipes run-due PATH` runs it.
+
+The run bar's right-hand side says where the schedule stands: `next Wed 07:00 - not run yet`, `due 07:00 - not run yet`, `ran 07:00 - next Thu 07:00`, `ran 09:12, due 07:00 - next Thu 07:00` for a run more than five minutes late, `missed 07:00, skipped - next Thu 07:00`, or `failed 07:00 - see history`. Click it to open the schedule panel, which shows the `Schedule:` line and every run, newest first. Each run is a record in the notebook, so when two computers ran the same occurrence the panel lists both.
+
+A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line.
+
+This is for the lines you wrote yourself, in burl-ui on this computer. A line that came another way waits when it is due: one written by an assistant or a script, or one that came in with a merge or from another computer. So does a line of yours whose recipe, `due:` or `rec:` was changed that way. The line then says "This computer has no record that you wrote this line, so it waits for you.", with a *run* button. Press it to run the recipe and tick the line; from then on the line, and the next ones burl writes from it, are yours. When the next one is already due, it waits for its own press. To run nothing, tick the line or delete it. `recipes due` leaves out the lines that wait. The due lines that were already in a notebook when this version of burl first opened it count as yours, if you had accepted a recipe there.
+
+A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run", and a line that links a recipe in Archive or Deleted gets one that says so.
+
+Hold the pointer on a line a scheduled run wrote and burl says who wrote it: `recipe` and the recipe's title. A run you start yourself writes in your name.
+
+## Run recipes while burl is closed
+
+burl-ui runs a schedule only while it is open. To run a notebook's schedules while burl is closed, put the notebook on this computer's timer list. A timer then looks every five minutes and runs what is due, as burl-ui does, and only the recipes you have accepted on this computer. When you next open the notebook, the footer says what ran while burl was closed.
+
+- **In burl.** In Settings, the row under the guidance row says *Run recipes when closed*. Press *Turn on* to add the open notebook to the list, and *Turn off* to take it off.
+- **From a terminal.** `burl-backend recipes timer on PATH` and `burl-backend recipes timer off PATH` do the same. `burl-backend recipes timer status` lists the notebooks, when the timer last looked at each, and the timer itself.
+- **In your system's configuration.** If you use home-manager, set `services.burl-recipes.enable` to true and `services.burl-recipes.notebooks` to the notebooks' paths, each starting with `/` or `~/`. home-manager then writes the list and the timer for you. Linux only. The list belongs to that configuration: Settings and `recipes timer on` and `off` leave it as it is, and you add or remove a notebook there. Settings' row then says what the timer does for the open notebook, and its *Show how* button points here.
+
+On Linux the timer is a systemd user timer, and on macOS a launchd agent.
+
+## Skip a run when there is nothing to do
+
+A recipe that files the inbox has nothing to do when the inbox is empty. A condition under its `Recipe:` line, before its steps, says so:
+
+    Recipe: File the inbox
+      Only if [[Inbox]] has at least 1 open task
+      Move open tasks of "home" from [[Inbox]] to [[Home]]
+
+`Only if <clause>` runs the recipe only when the clause is true. `Skip if <clause>` skips it when the clause is true. A recipe can have several of either. burl checks them in order before the first step, and the first one that stops the run skips all of it. A condition always covers the whole run, never one step.
+
+A clause is one of these:
+
+- `[[note]] has N open tasks` (or `done tasks`, `tasks`, `rows`, `children`), where N is a number, `no`, `at least N` or `at most N`. A plain number means exactly that many.
+- `[[note]] exists`, or `[[note]] has a child "title"`
+- `line N of [[note]] reads "text"`, or `cell <column> of row N of [[note]] reads "text"`
+- `missed`, which is true when a scheduled run comes late
+
+burl marks a condition it cannot read, and lists these forms in the mark.
+
+A skipped run writes nothing, and there is no button to run it anyway. To run it, change the note the condition reads, or the condition. The preview says `Run now, it would be skipped and nothing would change.`, and the run panel names the condition and what burl found: `Skipped: Inbox has 0 open tasks, not 1.`
+
+When a condition skips a scheduled run, that day's run is done. burl records it as skipped and does not try it again that day, even if the note changes. The schedule panel says why: `skipped at 07:00 because Inbox had 0 open tasks, not 1. Not run again that day.`
+
+## Use a note as a template
+
+Any note is a template. Making a note from one copies it, its children and its attachments, and fills in `{today}`, `{yesterday}` and `{title}` everywhere except inside code. Links among the template's children point at the copies. In a recipe run, `{today}` is the day the run started, even if it finishes after midnight.
+
+The `Make note ... from template ...` step is how a recipe uses a template. An [assistant](ai-assistants.md) can make a note from a template too, and has tools for every other step except Clear all, which only you or a recipe can run, so an assistant cannot clear what is new to you.
 
 ## Write your own step (a verb note)
 
@@ -246,288 +582,47 @@ A note's title can be matched by a pattern, where `?` is any one character and `
 
 A quoted value fills `{today}` and other `{word}`s before the step reads it, so write a regular expression without braces: `"Week [0-9]+"`, not `"Week [0-9]{2}"`.
 
-## Make a note for each row of a table
-
-Add `with:` to a template step and put a table under it. The step makes one note for each row, and each row's fields fill the template's `{field}` placeholders:
-
-    Recipe: Add the team
-      Doc: A note under People for each new person.
-      Make note "{name}" under [[People]] from template [[Person]] with:
-        | name | due        |
-        | Ana  | 2026-12-01 |
-        | Ben  | {today}    |
-
-The table's first row names the fields. If the Person note's text says `Due: {due}`, this makes Ana and Ben under People, and Ben's note shows the run's date. A cell is filled in the same way as a quoted value, so `{today}` there is the day the run started. In the step's own quoted values, `{name}` is the row's field.
-
-The rows can be JSON instead, on the step's line:
-
-    Recipe: Add Ana
-      Make note "{name}" under [[People]] from template [[Person]] with {"name": "Ana", "due": "2026-12-01"}
-
-or in a `"""json` text block under it:
-
-    Recipe: Add two
-      Make note "{name}" under [[People]] from template [[Person]] with:
-        """json
-        [{"name": "Ana"}, {"name": "Ben"}]
-        """
-
-A single object makes one note, and a list of objects makes a note for each. A number, `true`, `false` or `null` in a field is used as written.
-
-The step makes all its notes or none. If one row fails, for example because a row has no name for the title, the step makes no notes and the run stops there. The run panel says which row failed. One undo removes every note the step made. **step through** shows the rows the step is given, with **show all** to see them filled in, and lists each row's change under it. The step is burl's own verb, with a clause for one row and a clause for a list of rows, as in [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time). **step into** on it shows burl's clauses and each row, read-only, and labeled burl's own.
-
-burl marks a row with the wrong number of cells, and JSON that does not parse or is not rows, saying what to fix.
-
-## Work on a list of tasks
-
-A recipe can take the tasks of a todo.txt note as a list, keep the ones it wants, leave out the ones it has already handled, and act on the rest in one step:
-
-    Recipe: Move home tasks to Today
-      Doc: Moves each open +home task from the Inbox to today's note, once.
-      Tasks of [[Inbox]] with status "open" as inbox
-      Tasks of inbox with project "home" and not in [[Moved]] as new
-      Move and log new to [[Today]]
-
-    Verb: Move and log {items: tasks} to {dest: note}
-      Doc: Moves the tasks into a note and logs each in Moved.
-      items: the tasks to move
-      dest: where they go
-      Move items to dest
-      Add rows to [[Moved]] from items
-
-`inbox` and `new` each hold a list of tasks. The first two steps only read. `Tasks of [[Inbox]]` takes the tasks at the top level of Inbox, open and done, each with the lines indented under it, and `with status "open"` keeps the open ones. `Tasks of inbox` filters that list the way a note is filtered: `with project "home"` keeps the ones tagged `+home`, and `and not in [[Moved]]` leaves out every task Moved already lists, so each task moves once, however often the recipe runs. Filters joined by `and` must all hold, in any order, so the two steps could be one: `Tasks of [[Inbox]] with status "open" and project "home" and not in [[Moved]] as new`. Moved is a note with a table whose first column is Task.
-
-Two tasks are the same when their text is. burl ignores the `x` and date of a done task, a priority such as `(A)`, the date a task was added, and extra spaces, so `x 2026-12-04 (A) Buy stamps +home` counts as `Buy stamps +home`.
-
-A step given tasks acts on each one. `Move` moves each task to the end of Today, and `Add rows to` adds a row for each to Moved, with the task in the first column and the run's day in its Date column. A task that is already there is left where it is.
-
-`Set` changes one field of each task, as `Set due of items to "{today}"`, and `Clear due of items` empties it. A due date is written as a date, such as `"{today}"` or `"2026-12-31"`; a priority is one letter; a status is `"done"` or `"open"`. `Set status of items to "done"` adds the dates a tick adds, and makes no next task for one that repeats. These steps work on todo.txt lines and on the checkboxes of a markdown note. When a list of tasks is in priority order, a `Set priority` that would break the order stops the run.
-
-The step does all of it or none of it. If one task cannot be moved, for example because its line changed while the recipe ran, nothing changes and the run stops there. **step through** shows each list's count with its first tasks, and after the step, CHANGES lists each task with what happened to it. One undo takes every task back. `Move` and `Add rows to` are burl's own verbs, each with a clause for one task and a clause for a list, as in [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time). **step into** on one shows burl's clauses and each task, read-only, and labeled burl's own.
-
-burl marks a step given one task where it takes several, or several where it takes one: `Pin takes one task, but new is several (line 3)`.
-
-To move tasks into a note the recipe makes, make it empty in the format it needs, and name it with `as`:
-
-    Recipe: Move home tasks to a new list
-      Make todo.txt note "Errands" under [[Lists]] as list
-      Move open tasks of "home" from [[Inbox]] to list
-
-The new Errands note takes Inbox's open `+home` tasks, and Inbox keeps the rest. A note made from a template already holds the template's tasks, so moving the same tasks into it leaves them where they are.
-
-`matching` reads a query the way search does: `Tasks of [[Inbox]] with status "open" and matching "+home due:today" as today` keeps the open `+home` tasks due on the run's day. After `due:`, `due_before:` and `due_after:`, the words `today`, `tomorrow` and `yesterday` are the run's day and the days either side of it, and the preview shows the query with the dates in place. `{today}` in the query works too: it is filled in before the query is read, as in any quoted value.
-
-To move tasks without reading them first, one line does both:
-
-    Recipe: Clear the inbox
-      Move tasks from [[Inbox]] to [[Today]]
-      Move tasks from [[Someday]] matching "due_before:tomorrow" to [[Today]]
-
-`Move tasks from` moves every task, open and done, each with the lines under it; with `matching` it moves only the tasks the query matches. It is `Tasks of` and then `Move`, nothing hidden.
-
-## Add text to a note
-
-`Add text` puts a line, or a block of lines, into a note:
-
-    Recipe: Log the day
-      Add text "{today}: started" to [[Log]]
-      Add text to heading named "Notes" in [[Plan]]:
-        """
-        ### {today}
-        - what I did
-        """
-      Add text to [[Install]]:
-        ```sh
-        echo "{not filled}"
-        ```
-
-- **Where it goes.** `to` a note adds at its end, and `to` a heading at the end of that heading's section, subheadings included. `to` a code block adds inside it. `before` and `after` a heading, a line, a task or a code block add beside it; `after` a heading is directly under it, and `after` a task is below the lines indented under it. When the place is not there, or two things fit it, the step stops and says so.
-- **What is filled in.** Names, fields and date words in braces are filled in a quote and in a `"""` block. A code fence is copied exactly, fence lines included, and nothing in it is filled in. In a code note, or inside a code block, only the lines between the fences are added. To keep the braces in a quote or a block, end the step with `with literal`: `Add text "{today}" to [[Log]] with literal`, or `Add text to [[Log]] with literal:` over a block.
-- **Every time.** The step adds its text each time the recipe runs, so a second run adds it again.
-- **Which notes.** Text goes into markdown, todo.txt, plain and code notes. In a todo.txt note each line is a task. The step stops at a note of another format, and at one that is archived or in Deleted.
-
-In a markdown note, burl puts a blank line around a block where it would otherwise run into the text beside it. A quote is one more line. One undo takes the run's text back out.
-
-## Add rows to a table
-
-`Add a row to` adds one row, and `Add rows to` adds one for each item of a list:
-
-    Recipe: Log the calls
-      Add table "Filed calls" to [[Calls log]] with columns "Task" and "Who" and "Date"
-      Declare "Call the bank" and "Ana" as call
-      Add a row to table named "Filed calls" in [[Calls log]] from call
-
-The values `Declare` makes have no names, so they fill the columns from the left. Here the last column is left over, and because it is named Date it gets the day the recipe runs. A row read from another table, with `Rows of` or `Find table named`, goes in by its columns' names, in any order. When the table has no column of that name, or has fewer columns than the row has values, the run stops at that step.
-
-A task goes into the first column as its text, and a note goes there as a link to it.
-
-A row that is in the table already is skipped, so the recipe can run every day. A task counts as there when the first column holds its text, and a note when the first column links to it, whatever its title is now. Any other row counts as there when every value it gives matches; a date the table filled in itself is not compared.
-
-## Replace text
-
-A recipe that runs every day can keep one part of a note up to date:
-
-    Recipe: Status of the plan
-      Tasks of [[Inbox]] with status "open" as open
-      Count open as n
-      Replace text of heading named "Status" in [[Plan]] with:
-        """
-        {n} tasks are open on {today}.
-        """
-
-`Replace text of` keeps the heading and replaces everything under it, down to the next heading of its level or higher. For a table, use `Replace rows`. For a code block it keeps the fence and its language, for a note it keeps the title, and for a task it keeps the box, the priority and the dates.
-
-`Replace` without `text of` replaces the thing itself: `Replace line like "Status: *" in [[Plan]] with "Status: done"` puts one line where another was, and a heading goes with its whole section. The step stops when the place is not in the note, or is there twice. If the new text does not match `like "Status: *"`, the next run does not find the line, and stops.
-
-The text is a quote, a text block or a code fence, as in [Add text to a note](#add-text-to-a-note), and `with literal` keeps its braces. A line that reads the same before and after stays the same line, so links to it and remarks on it stay.
-
-## Replace a table's rows
-
-This recipe keeps a table of the open tasks:
-
-    Recipe: Open tasks
-      Rows of [[Inbox table]] as open
-      Replace rows of table named "Open" in [[Plan]] with open
-
-After it runs, the table holds those rows and no others, in the same order. The heading and the columns stay. A row that has not changed is not written.
-
-A column that your rows do not give stays yours. Say the table has a column Notes and the rows only have Task and Due. A new row whose first cell is `Call Ana` keeps what you wrote in Notes for `Call Ana`. When no new row starts with `Call Ana`, that row goes, with its note. **preview** lists each cell that goes this way.
-
-The step does not make the table: `Add table` does. It stops when a row has a column the table does not have. An empty list leaves the table with its columns and no rows.
-
-## Delete things
-
-    Recipe: Clear out the plan
-      Find line like "Draft: *" in [[Plan]] as drafts
-      Delete drafts
-      Delete text of heading named "Log" in [[Plan]]
-      Delete [[Old plan]]
-
-The first `Delete` takes every line of the list away. A list can also hold tasks, headings, code blocks or notes, and burl deletes all of it or none of it. A heading goes with its section, down to the next heading of its level or higher, and a task goes with the lines indented under it.
-
-`Delete text of` keeps the thing and takes away what is in it: the lines under a heading, the lines of a code block, the rows of a table, or all of a note's text. A line or a task is nothing but its text, so for those write `Delete` alone.
-
-`Delete [[Old plan]]` moves the note to Deleted, with every note under it, and it stays there until you empty Deleted.
-
-When another recipe reads a table that a step takes away, the preview names that recipe: `would leave Weekly without the table Notes of Pay`. The same goes for `Replace`. Once the step has run, that recipe is marked, and it does not run until its table is back.
-
-The undo in the run bar brings back what a run deleted. A run started by a schedule has no undo, so try a recipe that deletes by hand before you give it one.
-
-## Run a recipe
-
-A note whose format is recipe has a run bar under it.
-
-- **preview** lists what a run would change and writes nothing.
-- **read and accept** is on the bar of a recipe that runs on a schedule, while the bar reads `schedule not accepted`. The schedule runs only after you accept the recipe on this computer, and editing it asks again. Pressing **run** or **step through** needs no accepting. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
-- **step through** is a real run that pauses after each step and shows every name it has set.
-- **run** runs every step.
-
-A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. The one thing it does not bring back is the version history of a note the run archived. It refuses if a note the run wrote has changed since, or if you have done something else after the run.
-
-A list can be of any length. When going through one needs more memory than the computer has free, the preview or the run stops at that step and says `this step needs more memory than the computer has free, so burl stopped it. It wrote nothing.` What the steps before it wrote stays.
-
-## Try a recipe on sample notes
-
-An `Example:` block runs the recipe on notes you write out in the block, and says whether it did what you expected. It never touches your own notes:
-
-    Example: a task already in Filed is not filed again
-      Sample [[Inbox]]:
-        """todo.txt
-        Call the plumber +home
-        Buy stamps +home
-        """
-      Sample [[Filed]]:
-        """markdown
-        | task |
-        |---|
-        | Buy stamps +home |
-        """
-      Sample [[Today]]:
-        """todo.txt
-        """
-      Run
-      Expect [[Today]] has 1 open task
-      Expect [[Filed]] has 2 rows
-
-Each `Sample [[Title]]:` makes a note with that title, its text the lines between the `"""` marks. The word after the first `"""` is the note's format: `todo.txt`, `markdown` (the default), `plain`, `recipe` or `code`. `Run` runs the recipe. Steps written in the example run in order, before or after it.
-
-A `Background:` block holds samples and steps that every example in the note starts with. An example's own sample replaces a background sample with the same title.
-
-An `Expect` line says one of these:
-
-- `[[note]] has N open tasks` (or `done tasks`, `tasks`, `rows`, `children`), where N is a number, `no`, `at least N` or `at most N`
-- `[[note]] exists`, or `[[note]] has a child "title"`
-- `line N of [[note]] reads "text"`, or `cell <column> of row N of [[note]] reads "text"`
-- `the run changed nothing`, or `the run fails at line N`
-
-burl marks an `Expect` line it cannot check, and lists these forms in the mark.
-
-**examples (N)** on the run bar runs every example in the note. **run example** on an `Example:` line runs that one. The EXAMPLES panel lists each example as passed or failed. Select one to see each `Expect` line, and under a failed one what burl found: `Filed has 2 rows, not 3`. The `Example:` line and each `Expect` line get a green or red mark in the margin.
-
-An example runs in a notebook of its own, holding its samples, the recipe and the verb notes the recipe calls. Your notebook is not changed and nothing is recorded. The panel lists the notes the example left; click one to read it. They stay until that example runs again. Examples run only when you press the button, so after you edit the recipe the panel says its results are from before your last edit.
-
-## Run a recipe on a schedule
-
-A recipe that runs every weekday at 07:00 has this line under its `Recipe:` line, before its steps:
-
-    Recipe: Start the day
-      Schedule: every weekday at 07:00
-      Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
-
-The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optional `at HH:MM` (the day is `day`, `weekday` or a day's name, as in `Schedule: every monday at 07:00`), and `Schedule: cron "0 7 * * 1-5"` for anything else. Add `Skip if missed` on a line of its own when a run that comes late is worse than none. [Skip a run when there is nothing to do](#skip-a-run-when-there-is-nothing-to-do) has the other conditions.
-
-A schedule written as a `When` line, such as `When every day at 07:30`, schedules nothing. burl marks it with the line to write instead: `Write this schedule as "Schedule: every day at 07:30".`
-
-burl runs the recipe by itself, with one condition: you have accepted it on this computer. A recipe in Archive or Deleted never runs on its schedule. burl reads the recipe, and the verb notes it calls, when its turn comes: one that was changed or put away by then is skipped, and the schedule panel says why. burl-ui looks when it opens and once a minute, and runs each occurrence that is due and not yet recorded. An occurrence that was missed runs once, late, unless the recipe says `Skip if missed`. burl-ui never runs one while an editor is open or in a notebook it cannot write. To run them while burl is closed too, see [Run recipes while burl is closed](#run-recipes-while-burl-is-closed). From a terminal, `burl-backend recipes due PATH` lists what is due and writes nothing, and `burl-backend recipes run-due PATH` runs it.
-
-The run bar's right-hand side says where the schedule stands: `next Wed 07:00 - not run yet`, `due 07:00 - not run yet`, `ran 07:00 - next Thu 07:00`, `ran 09:12, due 07:00 - next Thu 07:00` for a run more than five minutes late, `missed 07:00, skipped - next Thu 07:00`, or `failed 07:00 - see history`. Click it to open the schedule panel, which shows the `Schedule:` line and every run, newest first. Each run is a record in the notebook, so when two computers ran the same occurrence the panel lists both.
-
-A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line.
-
-This is for the lines you wrote yourself, in burl-ui on this computer. A line that came another way waits when it is due: one written by an assistant or a script, or one that came in with a merge or from another computer. So does a line of yours whose recipe, `due:` or `rec:` was changed that way. The line then says "This computer has no record that you wrote this line, so it waits for you.", with a *run* button. Press it to run the recipe and tick the line; from then on the line, and the next ones burl writes from it, are yours. When the next one is already due, it waits for its own press. To run nothing, tick the line or delete it. `recipes due` leaves out the lines that wait. The due lines that were already in a notebook when this version of burl first opened it count as yours, if you had accepted a recipe there.
-
-A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run", and a line that links a recipe in Archive or Deleted gets one that says so.
-
-Hold the pointer on a line a scheduled run wrote and burl says who wrote it: `recipe` and the recipe's title. A run you start yourself writes in your name.
-
-## Run recipes while burl is closed
-
-burl-ui runs a schedule only while it is open. To run a notebook's schedules while burl is closed, put the notebook on this computer's timer list. A timer then looks every five minutes and runs what is due, as burl-ui does, and only the recipes you have accepted on this computer. When you next open the notebook, the footer says what ran while burl was closed.
-
-- **In burl.** In Settings, the row under the guidance row says *Run recipes when closed*. Press *Turn on* to add the open notebook to the list, and *Turn off* to take it off.
-- **From a terminal.** `burl-backend recipes timer on PATH` and `burl-backend recipes timer off PATH` do the same. `burl-backend recipes timer status` lists the notebooks, when the timer last looked at each, and the timer itself.
-- **In your system's configuration.** If you use home-manager, set `services.burl-recipes.enable` to true and `services.burl-recipes.notebooks` to the notebooks' paths, each starting with `/` or `~/`. home-manager then writes the list and the timer for you. Linux only. The list belongs to that configuration: Settings and `recipes timer on` and `off` leave it as it is, and you add or remove a notebook there. Settings' row then says what the timer does for the open notebook, and its *Show how* button points here.
-
-On Linux the timer is a systemd user timer, and on macOS a launchd agent.
-
-## Skip a run when there is nothing to do
-
-A recipe that files the inbox has nothing to do when the inbox is empty. A condition under its `Recipe:` line, before its steps, says so:
-
-    Recipe: File the inbox
-      Only if [[Inbox]] has at least 1 open task
-      Move open tasks of "home" from [[Inbox]] to [[Home]]
-
-`Only if <clause>` runs the recipe only when the clause is true. `Skip if <clause>` skips it when the clause is true. A recipe can have several of either. burl checks them in order before the first step, and the first one that stops the run skips all of it. A condition always covers the whole run, never one step.
-
-A clause is one of these:
-
-- `[[note]] has N open tasks` (or `done tasks`, `tasks`, `rows`, `children`), where N is a number, `no`, `at least N` or `at most N`. A plain number means exactly that many.
-- `[[note]] exists`, or `[[note]] has a child "title"`
-- `line N of [[note]] reads "text"`, or `cell <column> of row N of [[note]] reads "text"`
-- `missed`, which is true when a scheduled run comes late
-
-burl marks a condition it cannot read, and lists these forms in the mark.
-
-A skipped run writes nothing, and there is no button to run it anyway. To run it, change the note the condition reads, or the condition. The preview says `Run now, it would be skipped and nothing would change.`, and the run panel names the condition and what burl found: `Skipped: Inbox has 0 open tasks, not 1.`
-
-When a condition skips a scheduled run, that day's run is done. burl records it as skipped and does not try it again that day, even if the note changes. The schedule panel says why: `skipped at 07:00 because Inbox had 0 open tasks, not 1. Not run again that day.`
-
-## Use a note as a template
-
-Any note is a template. Making a note from one copies it, its children and its attachments, and fills in `{today}`, `{yesterday}` and `{title}` everywhere except inside code. Links among the template's children point at the copies. In a recipe run, `{today}` is the day the run started, even if it finishes after midnight.
-
-The `Make note ... from template ...` step is how a recipe uses a template. An [assistant](ai-assistants.md) can make a note from a template too, and has tools for every other step except Clear all, which only you or a recipe can run, so an assistant cannot clear what is new to you.
+## Every step burl has
+
+In each pattern, a braced slot such as `{id: note}` is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after `as` holds when the step ends with one.
+
+| Step | What it does | `as` holds |
+|---|---|---|
+| `Rename {id: note} to {title: text}` | Gives a note a new title. | the note |
+| `Archive {id: note}` | Archives a note and every note under it. | the note |
+| `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project, each with the lines indented under it, from one todo.txt note to the end of another. It runs `Tasks of ... with status "open" and project ...` and then `Move`, and **step into** shows those two steps. | nothing |
+| `Move tasks from {from: note} to {to: note}` and `Move tasks from {from: note} matching {q: text} to {to: note}` | Moves every task, open and done, each with the lines indented under it, from one todo.txt note to the end of another; with `matching`, only the tasks a search query matches. It runs `Tasks of` and then `Move`. | nothing |
+| `Rename attachment {file: attachment} of {note: note} to {name: text}` | Renames a file attached to a note. | the attachment |
+| `Move attachment {file: attachment} of {note: note} to {to: note}` | Moves a file attached to one note onto another. | the attachment |
+| `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). The step stops if a question in the template is already answered. The new note and every note under it keep the template's formats. A note with that title already under the parent counts as made, unless its format is not the template's: then the step fails and nothing is made. Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |
+| `Make todo.txt note {title: text} under {parent: note}`, and the same with `markdown`, `plain`, `rich text` or `code` in place of `todo.txt` | Makes an empty note of that format, the words the New note menu uses. A note with that title already under the parent counts as made, unless it has another format: then the step fails and nothing is made. | the new note |
+| `Clear all {list: text}` | Marks everything a list shows as new as seen, on this computer only: `"changes"` for notes changed since you looked, `"remarks"` for remarks new to you, or `"both"`. No note's text changes. | nothing |
+| `Tasks of {x: note}`, `Tasks of {x: notes}` or `Tasks of {x: tasks}`, then its filters | Gives the tasks at the top level of a todo.txt note or a markdown note's checkboxes, open and done, each with the lines indented under it. For a list of notes it gives the tasks of all of them, and for a list of tasks, those tasks. Filters keep some of them: `with status "open"` or `with status "done"`, `with project "home"`, `not in [[Filed]]` for the tasks a note does not have yet (a todo.txt note's tasks, or the first column of a note's table), `without status "done"` or `without project "home"` to leave those out, and `not in [[Filed]] by "Column"` to look in that column instead, and `matching "+home due:{today}"` for the tasks a search query matches, written as in search: `+project`, `@context`, `(A)`, `key:value`, `due_before:` or `due_after:` with a day (`today`, `tomorrow` and `yesterday` are the run's days there), `-` before one to leave it out, and other words as text. Join several with `and`, as in `with status "open" and project "home"`: every one must hold. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
+| `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
+| `Find table named {tb: text} in {n: note}` | Reads the rows of the table under the heading of that name (see [Find things in a note](#find-things-in-a-note)). | the rows |
+| `Find {what: text}`, as in `Find heading named "Log" in [[Plan]]` or `Find "h2[Costs] table" in [[Plan]]` | Finds headings, tables, code blocks, lines, tasks, notes or attachments in a note, or in every note of a list (see [Find things in a note](#find-things-in-a-note)). Writes nothing. | a list of what it found, or a table's rows |
+| `First of {x: tasks}` and `Last of {x: tasks}`, or `First {n: text} of {x: tasks}` and `Last {n: text} of {x: tasks}`, for a list of any kind | Gives the first or last item of a list, or as many as you write, in the same order (see [Take one thing from a list](#take-one-thing-from-a-list)). Writes nothing. | the shorter list |
+| `Rows from {x: notes} taking {k: text}`, or from a list of any kind | Makes rows from the parts it takes of each item, as `Rows from pages taking .link and "h2"` (see [Make rows from a list](#make-rows-from-a-list)). Writes nothing. | the rows |
+| `Attachments of {n: note}` | Gives a note's attached files as a list, in the order the note lists them. Writes nothing. | the files |
+| `Notes of {x: note}`, `Notes of {x: notes}` or `Notes of {x: tasks}`, then its filters | Gives the notes directly under a note, in tree order, or the notes of a list. For a list of tasks it gives the note each task is in, each note once. Archived notes are included: under an archived note, or under the Archive section, every note is archived. Filters keep some of them: `with status "archived"` or `with status "live"`, `with title "Alpha"`, `with title like "2026-??-??"` and `with title matching "Week [0-9]+"`, each matching the whole title and ignoring case. Write `without` in place of `with` to leave those notes out. Join several with `and`. Writes nothing (see [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time)). | the notes |
+| `Decompose {x: tasks}`, `Decompose {x: rows}`, `Decompose {x: attachments}` or `Decompose {x: notes}` | Splits a list into names: `Decompose items as task and others` names the first task `task` and the rest `others`. Rows, files and notes split the same way. Write `_` in place of a name to throw that part away, as in `as task and _`. Writes nothing. | the names after `as` |
+| `Count {x: tasks}`, or any other list | Gives how many items the list has, as text: `Count late as n`, then `Add text "{n} late" to [[Log]]`. An empty list gives `0`. | the number |
+| `Declare {v: text} and {v: text} ...` | Makes one row of the values you write, as `Declare "Ana" and "{today}" as person`. Its cells have no names; `Destructure` names them in order. | the row |
+| `Destructure {r: row}` or `Destructure {t: task}` | Names a row's cells in column order: `Destructure person as name and due`. Fewer names take the first columns. A task's parts are named by name instead, in any order: `Destructure task as words and due`. Its parts are `text`, `words` (the text without `+project`, `@context` and `key:value`), `project` and `context` (the first one), `projects` and `contexts` (all of them, joined by commas), `due`, `priority`, `status` (`"open"` or `"done"`), `created` and `completed`. `due`, `created` and `completed` are dates. A part the task does not have is empty. Writes nothing. | the names after `as` |
+| `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
+| `Add rows to {n: note} from {t: tasks}`, or from rows or notes; `Add rows to table named {tb: text} in {n: note} from ...` | Adds a row for each item of the list to a note's first table, or to the named one. Each goes in as `Add a row to` puts one in. | nothing |
+| `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
+| `Add a row to {n: note} from {t: task}`, or from a row or a note; `Add a row to table named {tb: text} in {n: note} from ...` | Adds one row to a note's first table, or to the named one (see [Add rows to a table](#add-rows-to-a-table)). | nothing |
+| `Add text {t: text} to {n: note}`, or `to`, `before` or `after` a place in a note | Adds text to the end of a note, or to a place in it, every time it runs (see [Add text to a note](#add-text-to-a-note)). | nothing |
+| `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
+| `Replace {p: text} with {t: text}`, where the first is a place in a note | Puts the text where a line, a heading with its section, a table or a code block is (see [Replace text](#replace-text)). | nothing |
+| `Replace text of {n: note} with {t: text}`, or of a place in a note | Keeps the note, heading or code block, and puts the text in place of what is in it. | nothing |
+| `Replace rows of table named {tb: text} in {n: note} with {t: rows}` | Puts these rows in the table in place of the ones it has (see [Replace a table's rows](#replace-a-tables-rows)). | nothing |
+| `Set due of {t: task} to {v: date}`, `Set priority of {t: task} to {v: text}` or `Set status of {t: task} to {v: text}` | Sets one field of a task, or of each task of a list (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | nothing |
+| `Clear due of {t: task}` or `Clear priority of {t: task}` | Empties that field of a task, or of each task of a list. | nothing |
+| `Set {c: text} of {r: row} to {v: text}` and `Clear {c: text} of {r: row}`, for a row or a list of rows | Writes or empties one cell of the row, in the table it was read from: `Set "Status" of call to "done"`. | nothing |
+| `Delete {n: note}`, or a place in a note, or a list | Moves a note to Deleted, or takes a heading, table, code block, line or task out of its note (see [Delete things](#delete-things)). | nothing |
+| `Delete text of {n: note}`, or of a place in a note | Empties the note, heading, table or code block, and leaves it there. | nothing |
 
 ## Questions this page answers
 
@@ -539,6 +634,9 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note from a template?
 - How do I make an empty todo.txt note and move tasks into it?
 - How do I add text to a note, or under a heading?
+- How do I find a heading, a line or a task in a note?
+- How do I act on only the first thing in a list?
+- How do I make a table of contents, or count headings?
 - How do I make a table and add rows to it?
 - How do I keep the tasks a search query matches?
 - How do I make a note for each row of a table?
