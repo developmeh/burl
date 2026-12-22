@@ -171,6 +171,36 @@ update_host() { h=new; echo "-- the host is updated"; start_host new; }
 # A code an older burl sent is used up, so the next one is waited for.
 update_client() { c=new; echo "-- the desk and the phone are updated"; sleep 61; }
 
+# Both sides go back to the older version, with the files the newer one wrote.
+go_back() { h=old c=old; echo "-- the host, the desk and the phone go back"; start_host old; }
+pins() { echo "$t/desk/config/burl/known_hosts"; }
+pinned() { # WANT: how the desk's one line for the host begins, after its name
+  if grep -q "^127\.0\.0\.1 $1" "$(pins)"; then ok "the desk keeps the host by a key that begins $1"
+  else bad "the desk keeps the host by a key that begins $1"; sed 's/^/          /' "$(pins)"; fi
+}
+# The desk met the host by its new key, which the older version does not compare: it says so, names the line, and with
+# the line out one pull with a code is a first meeting. PAIRED says whether they are paired.
+line_out() {
+  local paired=$1 plain="http://127.0.0.1:$sport"
+  step=$((step + 1))
+  pinned v2:
+  if [ "$paired" = paired ]; then
+    told "this machine's signature was refused here" "pull, signed," as desk peer "$c" pull "$t/desk/shared.burl" \
+      "http://127.0.0.1:$rport/n/shared" "$t/desk/back-signed-$step.burl" "$t/desk_key"
+  fi
+  told "remove the 127.0.0.1 line from $(pins)" "pull, with a code" as desk be "$c" pull "$t/desk/plain.burl" "$plain" \
+    "$t/desk/back-$step.burl" --code="$(serve_code)"
+  if [ -e "$t/desk/back-$step.burl" ]; then bad "a file came all the same"; else ok "no file came"; fi
+  sed -i '/^127\.0\.0\.1 /d' "$(pins)"; echo "-- the line is taken out"
+}
+# The phone's app is removed, with its key and all it kept, and the older one is installed.
+new_phone() {
+  rm -rf "${t:?}/phone" "${t:?}/phone_key" "${t:?}/phone_key.pub"; mkdir -p "$t/phone"
+  ssh-keygen -q -t ed25519 -N "" -C phone -f "$t/phone_key" || exit 1
+  echo "-- the phone starts anew"
+  paired pocket "the phone" as desk peer "$c" add "$t/phone" "http://127.0.0.1:$rport/n/pocket" "$(router_code pocket)" Active "$t/phone_key"
+}
+
 echo "old: $OLD_BE"; echo "new: $NEW_BE"
 begin old old && pair_both && everything 0
 update_host && apart paired
@@ -184,5 +214,15 @@ update_host && pair_both && everything 0
 begin new old && apart unpaired
 update_client && pair_both && everything 0
 begin new new && pair_both && everything 0 && everything 1
+# Going back, in the order of the release notes: met before the update, met or paired after it, and a line with an old key
+# alone (as 1.83 left it) that the update replaced when a code was typed.
+begin old old && pair_both && everything 0 && update_host && update_client && everything 1
+go_back && pinned SHA256: && by_code && by_key
+begin new new && pair_both && everything 0
+go_back && line_out paired && by_code && by_key && new_phone && by_phone 1
+begin old old && by_code && rm "$t/desk/config/burl/known_host_keys"
+pinned SHA256: && update_host && update_client
+says "has a new key, kept now." "related, with a code" as desk be "$c" related "$t/desk/plain.burl" "http://127.0.0.1:$sport" --code="$(serve_code)"
+go_back && line_out unpaired && by_code
 echo; echo "$fails failure(s)"
 [ "$fails" = 0 ]
