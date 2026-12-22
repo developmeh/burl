@@ -127,3 +127,50 @@ describe "Burl::WriteQueue's actions (plan 2623 slice 5a)" do
     end
   end
 end
+
+describe "Burl::WriteQueue#acting (plan 2623 slice 5b)" do
+  # Predicted: the action's write lands while a later rename waits, which
+  # refuses any other write, and its reads leave that rename out.
+  it "lets a started action write ahead of the entries after it, and read without them" do
+    wqa_file do |path, _db, notes, note, queue|
+      seq = wqa_action(queue, "recipe-run")
+      wqa_queued(path) { notes.rename(note.id, "Shopping") }
+      queue.start_action!(notes, queue.land!(notes).action.not_nil!)
+      seq.should eq(queue.mark)
+      notes.find(note.id).not_nil!.title.should eq("Shopping")
+      queue.acting do
+        notes.find(note.id).not_nil!.title.should eq("Alpha")
+        notes.create(nil, "Made")
+        queue.acting(on: false) { notes.find(note.id).not_nil!.title.should eq("Shopping") }
+      end
+      notes.session.query_one("SELECT COUNT(*) FROM notes WHERE title = 'Made'", as: Int64).should eq(1)
+      queue.waiting_entries.should eq(1)
+      queue.land!(notes)
+      wqa_title(notes, note.id).should eq("Shopping")
+    end
+  end
+
+  # Predicted: refused, and no entry of its own.
+  it "refuses an action's write under a held lock rather than keep it" do
+    wqa_file do |path, _db, notes, _note, queue|
+      holding_the_write_lock(path) do
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          queue.acting { expect_raises(Burl::WriteRefused) { notes.create(nil, "Made") } }
+        end
+      end
+      queue.waiting?.should be_false
+    end
+  end
+
+  it "is the fiber's that started the action" do
+    wqa_file do |_path, _db, _notes, _note, queue|
+      seen = Channel(Bool).new(1)
+      queue.acting do
+        spawn { seen.send(queue.acting?) }
+        seen.receive.should be_false
+        queue.acting?.should be_true
+      end
+      queue.acting?.should be_false
+    end
+  end
+end

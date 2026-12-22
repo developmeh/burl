@@ -3,8 +3,8 @@ require "../src/burl_ui/*"
 require "./support/app_helpers"
 
 # A run by hand whose step the write lock refuses (plan 2623 slice 5b, R1,
-# R9 and R10): the run pauses before that step, the first as any later one,
-# the footer says why, no step is left in the queue, and continue finishes
+# R9): taken after the click found it free, it pauses the run before that
+# step, the first as any later one, the footer says why, and continue finishes
 # the run with each step written once. The proof on master is
 # `write_queue_recipe_twice_spec.cr`, on lane-writequeue-runtwice.
 
@@ -43,6 +43,14 @@ private class WqrrNotes < Burl::Notes
 end
 
 class Burl::UI::App
+  # Called once a click has found the lock free, where another process
+  # could take it.
+  property wqrr_after_check : Proc(Nil)? = nil
+
+  private def recipe_waits?(state : RecipeRunState, ongoing : Burl::Recipe::Run?, verb : String) : Bool
+    previous_def.tap { |waits| @wqrr_after_check.try(&.call) unless waits }
+  end
+
   def wqrr_open!(title : String) : Nil
     @queue_frame_budget = 1.hour
     @tree.select_item(@db.db.query_one("SELECT id FROM notes WHERE title = ?", title, as: Int64))
@@ -141,7 +149,7 @@ describe "a run by hand whose first step the write lock refuses (plan 2623, 5b R
     {"makes a note" => WQRR_MAKE, "archives a note" => WQRR_ARCHIVE}.each do |kind, steps|
       it "pauses before a step that #{kind}, by #{name}, and continue finishes it" do
         wqrr_window(steps) do |win|
-          win.hold
+          win.app.wqrr_after_check = -> { win.app.wqrr_after_check = nil; win.hold }
           win.app.wqrr_click!(action)
           win.app.wqrr_bar.should eq({"step 0 of 2  .  real run, paused", ["step", "continue", "stop"]})
           win.app.wqrr_said.should eq(WQRR_REFUSED)
@@ -156,30 +164,6 @@ describe "a run by hand whose first step the write lock refuses (plan 2623, 5b R
           win.archived?.should eq(steps == WQRR_ARCHIVE)
         end
       end
-    end
-  end
-
-  # Predicted: `QueueAhead` said "recipe-run failed - see stderr" here.
-  it "says the same while a change waits, and continue finishes it once that lands" do
-    wqrr_window(WQRR_ARCHIVE) do |win|
-      win.hold
-      win.app.wqrr_open!("Kept")
-      begin
-        Burl::WriteTransaction.with_busy_timeout(0) { win.app.spec_step("rename,type:Groceries,rename-commit") }
-      rescue ex : Burl::Queued
-        win.app.note_queued!(ex)
-      end
-      win.queued.should eq(["rename"])
-      win.app.wqrr_open!("Weekly")
-      win.app.wqrr_click!("recipe-run")
-      win.app.wqrr_said.should eq(WQRR_REFUSED)
-      win.app.wqrr_bar[0].should eq("step 0 of 2  .  real run, paused")
-      win.queued.should eq(["rename"])
-      win.free
-      win.app.wqrr_land!
-      win.app.wqrr_click!("recipe-continue")
-      win.archived?.should be_true
-      win.made.should eq(["Second"])
     end
   end
 end
