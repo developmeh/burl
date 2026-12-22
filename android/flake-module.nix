@@ -282,7 +282,7 @@
           java -cp pictures-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar PicturesTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TapGate.kt test/TapGateTest.kt -d tapgate-test.jar
           java -cp tapgate-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TapGateTestKt
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncOutcome.kt test/SyncOutcomeTest.kt -d syncoutcome-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/Patterns.kt test/SyncOutcomeTest.kt -d syncoutcome-test.jar
           java -cp syncoutcome-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncOutcomeTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LocalNetwork.kt test/LocalNetworkTest.kt -d localnet-test.jar
           java -cp localnet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LocalNetworkTestKt

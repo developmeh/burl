@@ -36,6 +36,10 @@ object Patterns {
     const val NOTEBOOK_ID = "^nb[0-9]{1,6}$"
     const val ROUTER_PATH = "^/n/[a-z0-9-]{1,63}/$"
 
+    // SyncOutcome: the clause an engine's sentence has for a sync that sent
+    // nothing, as the end of a sentence or as one of its own.
+    const val NOT_SENT = ":? nothing was sent( or fetched)?(?=\\.)|(?<=\\.) Nothing was sent( or fetched)?\\."
+
     val ALL = listOf(SID, BURL_LINK, HEADING, QUOTE, LIST_ITEM, QUESTION_MARKER, WIKILINK, MD_LINK,
-        EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL, NOTEBOOK_ID, ROUTER_PATH)
+        EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL, NOTEBOOK_ID, ROUTER_PATH, NOT_SENT)
 }

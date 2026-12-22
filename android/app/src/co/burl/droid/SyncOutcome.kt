@@ -62,7 +62,7 @@ data class SyncOutcome(
 
         // The clause an engine's sentence ends in for a sync that sent
         // nothing, false once the answers have gone up.
-        private val NOT_SENT = Regex(":? nothing was sent( or fetched)?(?=\\.)|(?<=\\.) Nothing was sent( or fetched)?\\.")
+        private val NOT_SENT = Regex(Patterns.NOT_SENT)
 
         fun sentIn(answer: String): Int? =
             if (answer.startsWith("ok:") || SENT !in answer) null else answer.substringAfterLast(SENT).toIntOrNull()
