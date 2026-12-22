@@ -50,6 +50,14 @@ describe "a body rewritten more than once in one step (RL8 unit 4b2)" do
     Burl::UI::App.line_delta(change).should eq({2, 2})
   end
 
+  # Predicted: a line that left one place and came in another is one removed
+  # and one added, and a line in a run on both sides is not counted.
+  it "counts each place of a change given as its lines by itself" do
+    runs = [BurlRecipe::LineRun.new(0, ["a"], [] of String), BurlRecipe::LineRun.new(3, ["b", "c"], ["b", "a"])]
+    change = Burl::Verbs::Change.new(1_i64, "body", nil, nil, runs: runs)
+    Burl::UI::App.line_delta(change).should eq({1, 2})
+  end
+
   # Predicted: a change that is no body's is not counted.
   it "leaves out changes that are not a body's" do
     changes = [Burl::Verbs::Change.new(3_i64, "title", "Old", "New"), bd_body(1_i64, "a\nb", "a")]

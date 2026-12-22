@@ -43,6 +43,15 @@ describe Burl::Verbs::LineRuns do
     lr_runs("", "X").should eq [{0, "", "X"}]
   end
 
+  # Predicted: an empty note is one empty line to burl, and none to a person
+  # who counts the lines a step adds and takes.
+  it "has no line for an empty note" do
+    empty = [{"a", ""}.as(LrLine)]
+    Burl::Verbs::LineRuns.between(empty, lr("X")).should eq [BurlRecipe::LineRun.new(0, [] of String, ["text X"])]
+    Burl::Verbs::LineRuns.between(lr("b"), empty).should eq [BurlRecipe::LineRun.new(0, ["text b"], [] of String)]
+    Burl::Verbs::LineRuns.between(empty, empty).should be_empty
+  end
+
   # Predicted: the line that moved is the change, whichever way it went, and
   # the lines it moved past are in no run.
   it "keeps the lines that one moved past" do
