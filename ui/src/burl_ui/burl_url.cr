@@ -154,7 +154,7 @@ module Burl
 
         if rest.starts_with?(OPEN_VERB)
           path = decode(rest[OPEN_VERB.size..])
-          return nil if path.empty?
+          return nil if path.nil? || path.empty?
           # A path, not a URL -- a spelling rule, not a gate. Nothing
           # here would fetch `burl://open/https://host/x.burl` if it
           # were allowed through; it would be treated as a relative
@@ -200,12 +200,12 @@ module Burl
         # One segment, by the grammar above -- `.../<token>/more` is
         # not a longer token, it is a URL written against some other
         # verb's shape.
-        return nil if token.empty? || token.includes?('/')
+        return nil if token.nil? || token.empty? || token.includes?('/')
 
         return nil unless split = split_authority(authority)
         host, port = split
-        host = decode(host).downcase
-        return nil if host.empty?
+        host = decode(host).try(&.downcase)
+        return nil if host.nil? || host.empty?
         ImportSource.new(host, port, token)
       end
 
@@ -275,15 +275,16 @@ module Burl
       # A host part is dropped when it is empty or `localhost`, which
       # is the only shape a local file manager produces, and refused
       # otherwise -- `file://otherbox/x.burl` names a file on another
-      # machine and burl has no way to open that.
+      # machine and burl has no way to open that. So is one whose path
+      # `.decode` answers nil for.
       def self.strip_file_scheme(argument : String) : String
         return argument unless argument.starts_with?(FILE_SCHEME)
         rest = argument[FILE_SCHEME.size..]
         # `file:///path` -- empty host, the usual form.
-        return decode(rest) if rest.starts_with?('/')
+        return decode(rest) || argument if rest.starts_with?('/')
         host, slash, tail = rest.partition('/')
         return argument if slash.empty?
-        host == "localhost" ? decode("/#{tail}") : argument
+        host == "localhost" ? decode("/#{tail}") || argument : argument
       end
 
       # Minimal percent-decoding: `%NN` and nothing else.
@@ -294,8 +295,11 @@ module Burl
       # called `c++ notes.burl` is a real thing somebody has. A path
       # that arrives here has exactly one transformation applied to it
       # on the way out, so a round trip is something a spec can state.
-      private def self.decode(raw : String) : String
-        String.build do |io|
+      #
+      # Nil when a zero byte comes out: no path, host or token holds one,
+      # and `File.exists?` raises on it.
+      private def self.decode(raw : String) : String?
+        text = String.build do |io|
           i = 0
           while i < raw.bytesize
             if raw.byte_at(i) == '%'.ord && i + 2 < raw.bytesize &&
@@ -308,6 +312,7 @@ module Burl
             end
           end
         end
+        text.includes?('\0') ? nil : text
       end
     end
   end

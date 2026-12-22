@@ -1181,9 +1181,15 @@ module Burl
         Platform.start(exe, [url])
       end
 
+      # What the desktop handed over. A failure is an action's: said in the
+      # footer, logged, and the window stays.
       def receive_os_open!(entry : String) : Nil
         # Plan 1509 IDLECPU: handed in by the OS, not a key.
         async_changed!
+        dispatch_guarded("open-link", -> { open_os_entry!(entry) })
+      end
+
+      private def open_os_entry!(entry : String) : Nil
         if entry.starts_with?(BurlUrl::SCHEME + BurlUrl::IMPORT_VERB)
           receive_import_link!(entry)
           return
