@@ -97,15 +97,18 @@ module BurlRecipe
 
     # A place from `t` on: a type and how it is told apart, a type alone, or
     # a query, each `in` a note; or one name.
+    #
+    # A quote's ids come off here, before anything reads it, and stay with
+    # its token (`Remembered`).
     private def self.place(slot : Slot, source : Kind, tokens : Array(Token), t : Int32) : Array(Taken)
       ways = [] of Taken
-      token = tokens[t]
+      token = Remembered.read(tokens[t])
       type = token.text.downcase if token.kind.word? && Places::TYPES.includes?(token.text.downcase)
       if type
         how = tokens[t + 1]?.try { |word| word.text.downcase if word.kind.word? }
         words = tokens[t + 2]?
         if how && Places::HOWS.includes?(how) && words && word?(tokens[t + 3]?, "in") && (note = tokens[t + 4]?)
-          ways << Taken.new([{part(slot, Role::Words, type, how), words}, {part(slot, Role::Source, type, how, source), note}],
+          ways << Taken.new([{part(slot, Role::Words, type, how), Remembered.read(words)}, {part(slot, Role::Source, type, how, source), note}],
             [t, t + 1, t + 3], 5)
         end
       end

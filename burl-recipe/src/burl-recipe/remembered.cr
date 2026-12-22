@@ -16,6 +16,14 @@ module BurlRecipe
       {quote[0, m.begin], m[0].split(SEPARATOR).reject(&.empty?)}
     end
 
+    # A quote's token with its words alone as its text, and its ids beside
+    # them. It spans the whole quote still.
+    def self.read(token : Token) : Token
+      return token unless token.kind.quoted?
+      words, ids = split(token.text)
+      ids.empty? ? token : token.copy_with(text: words, ids: ids)
+    end
+
     def self.write(words : String, things : Array(String), headings : Array(String)) : String
       ([words] + things + headings).join(SEPARATOR)
     end

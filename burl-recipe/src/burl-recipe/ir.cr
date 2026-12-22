@@ -19,9 +19,10 @@ module BurlRecipe
   # `closed` is false for a quote or JSON value the line ends inside, so
   # the linter can mark where it opened. `ref` is set on a link, and `block`
   # on the text under a step. A field, `task.due` or `call[Due date]`, is a
-  # word (`Fields`).
+  # word (`Fields`). `ids` are what a place's quote remembers, taken off its
+  # `text` (`Remembered.read`).
   record Token, kind : TokenKind, text : String, start : Int32, stop : Int32,
-    ref : BurlMd::WikiLinks::Ref? = nil, closed : Bool = true, block : DocString? = nil
+    ref : BurlMd::WikiLinks::Ref? = nil, closed : Bool = true, block : DocString? = nil, ids : Array(String)? = nil
 
   # A table under a step: its first row names the fields, and each later
   # row is one item (ADR-0064, section 3).
