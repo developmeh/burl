@@ -32,6 +32,20 @@ class Burl::UI::App
     Burl::WriteTransaction.with_busy_timeout(0) { drain_queue! }
   end
 
+  # Merges made, and what runs before each: where another process could take
+  # the lock.
+  getter wqi_merged = 0
+  property wqi_before_merge : Proc(Nil)? = nil
+
+  private def merge_copy!(request : QueuedImport) : Burl::Import::Result
+    @wqi_before_merge.try(&.call)
+    previous_def.tap { @wqi_merged += 1 }
+  end
+
+  def wqi_jobs=(jobs : Jobs) : Nil
+    @jobs = jobs
+  end
+
   def wqi_mode : Mode
     @mode
   end
@@ -87,9 +101,17 @@ private record WqiWindow, app : Burl::UI::App, path : String, copy : String, db 
   end
 end
 
+# The queue file's own sync runs at once: only exports wait for the spec.
+private class WqiJobs < Burl::UI::Jobs
+  def submit(name : String, &work : -> Proc(Nil)) : Nil
+    return work.call.call if name == Burl::UI::App::QUEUE_SYNC_JOB
+    super(name, &work)
+  end
+end
+
 # A window on a notebook of three notes, a copy of it that has gained the
 # note "From the copy", and a second connection to take the write lock with.
-private def wqi_window(&)
+private def wqi_window(closes : Bool = true, &)
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
@@ -113,7 +135,8 @@ private def wqi_window(&)
         other.using_connection { |lock| yield WqiWindow.new(app, path, copy_path, db, lock) }
       end
     ensure
-      app.close_database!
+      # An example that ends the window itself leaves none to close.
+      app.close_database! if closes
     end
   ensure
     previous[0] ? (ENV["BURL_UI_SETTINGS"] = previous[0].not_nil!) : ENV.delete("BURL_UI_SETTINGS")
@@ -191,20 +214,6 @@ describe "Import from a copy behind waiting changes (plan 2623, 5b)" do
     end
   end
 
-  # Predicted: a merge rebuilds the window, so it waits for the panel.
-  it "waits for an open panel to be closed" do
-    wqi_window do |win|
-      win.held { win.app.wqi_import!(win.copy) }
-      win.app.wqi_mode = Burl::UI::App::Mode::Settings
-      2.times { win.app.wqi_probe! }
-      win.title?("From the copy").should be_false
-      win.app.wqi_mode.should eq(Burl::UI::App::Mode::Settings)
-      win.app.wqi_mode = Burl::UI::App::Mode::Tree
-      win.land!
-      win.title?("From the copy").should be_true
-    end
-  end
-
   # Predicted: said in the footer, and the rename behind it lands.
   it "says so when the copy is gone by then, and lands the rest" do
     wqi_window do |win|
@@ -217,6 +226,170 @@ describe "Import from a copy behind waiting changes (plan 2623, 5b)" do
       win.app.wqi_said.should contain("could not use copy.burl")
       win.land!
       win.title?("After").should be_true
+    end
+  end
+end
+
+# The save zone's line at each of the next two opens, one probe on.
+private def wqi_reopened(path : String) : Array(String)
+  Array.new(2) do
+    db = Burl::Database.open(path)
+    app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+    begin
+      2.times { app.wqi_probe! }
+      app.wqi_merged.should eq(0)
+      app.footer_save_state
+    ensure
+      app.close_database!
+    end
+  end
+end
+
+# A merge rebuilds the window, so an import whose turn comes while a panel
+# is open steps aside, and nothing waits for it (burl-coordinator,
+# 2026-12-21).
+describe "an import set aside for an open panel (plan 2623, 5b)" do
+  # Predicted: the panel stays, no count shows, and it runs once closed.
+  it "leaves the panel open and shows no count, then runs when it closes" do
+    wqi_window do |win|
+      win.held { win.app.wqi_import!(win.copy) }
+      win.app.wqi_mode = Burl::UI::App::Mode::Settings
+      12.times { win.app.wqi_probe! }
+      win.app.wqi_mode.should eq(Burl::UI::App::Mode::Settings)
+      win.app.queue_waiting?.should be_false
+      win.app.queue_count_line.should be_nil
+      win.app.wqi_merged.should eq(0)
+      win.app.wqi_mode = Burl::UI::App::Mode::Tree
+      win.land!
+      win.app.wqi_merged.should eq(1)
+      win.title?("From the copy").should be_true
+    end
+  end
+
+  # Predicted: the box's save is not refused, so it closes, and then the
+  # import runs. Waiting for the box, it kept the box open for good.
+  it "lets guidance save, whose box could not close otherwise" do
+    wqi_window do |win|
+      win.held do
+        win.app.wqi_import!(win.copy)
+        win.app.wqi_open!("Kept")
+        win.app.wqi_do { win.app.spec_step("edit-guidance,type:Be brief") }
+      end
+      2.times { win.app.wqi_probe! }
+      win.app.wqi_mode.should eq(Burl::UI::App::Mode::EditGuidance)
+      win.app.wqi_do { win.app.spec_step("escape") }
+      win.app.wqi_mode.should eq(Burl::UI::App::Mode::Tree)
+      id = win.db.db.query_one("SELECT id FROM notes WHERE title = 'Kept'", as: Int64)
+      Burl::Guidance.new(win.db.db).of(id).map(&.text).should eq(["Be brief"])
+      win.land!
+      win.app.wqi_merged.should eq(1)
+    end
+  end
+
+  it "lands typed text while a panel is left open" do
+    wqi_window do |win|
+      win.held do
+        win.app.wqi_import!(win.copy)
+        win.app.wqi_open!("Typed")
+        win.app.wqi_do { win.app.spec_step("edit-body,type:typed") }
+        win.app.wqi_probe!
+        win.app.wqi_do { win.app.spec_step("escape") }
+      end
+      win.app.wqi_mode = Burl::UI::App::Mode::Settings
+      3.times { win.app.wqi_probe! }
+      win.body("Typed").should contain("typed")
+      win.app.wqi_merged.should eq(0)
+    end
+  end
+
+  # Predicted: an export clicked after the import waits for it, so the
+  # copy's note is in what it writes.
+  it "keeps the order clicked across the set-aside" do
+    wqi_window do |win|
+      pending = [] of Proc(Nil)
+      win.app.wqi_jobs = WqiJobs.new(->(body : Proc(Nil)) { pending << body; nil })
+      win.held do
+        win.app.wqi_import!(win.copy)
+        win.app.spec_step("export-markdown,browse-confirm")
+      end
+      win.app.wqi_mode = Burl::UI::App::Mode::Settings
+      3.times { win.app.wqi_probe! }
+      pending.should be_empty
+      win.app.queue_waiting?.should be_false
+      win.app.wqi_mode = Burl::UI::App::Mode::Tree
+      3.times { win.app.wqi_probe! }
+      win.app.wqi_merged.should eq(1)
+      pending.size.should eq(1)
+      pending.shift.call
+      win.app.jobs.apply_finished
+      Dir.glob(File.join(File.dirname(win.path), "n-markdown", "**", "*.md")).join(' ').should contain("From the copy")
+    end
+  end
+
+  # Predicted: an export clicked while the import is aside, the lock free,
+  # waits behind it too.
+  it "keeps an export clicked meanwhile behind it" do
+    wqi_window do |win|
+      pending = [] of Proc(Nil)
+      win.app.wqi_jobs = WqiJobs.new(->(body : Proc(Nil)) { pending << body; nil })
+      win.held { win.app.wqi_import!(win.copy) }
+      win.app.wqi_mode = Burl::UI::App::Mode::Settings
+      2.times { win.app.wqi_probe! }
+      win.app.wqi_mode = Burl::UI::App::Mode::Tree
+      win.app.spec_step("export-markdown,browse-confirm")
+      pending.should be_empty
+      4.times { win.app.wqi_probe! }
+      win.app.wqi_merged.should eq(1)
+      pending.size.should eq(1)
+    end
+  end
+
+  # Predicted: refused as it is taken up, it waits its turn, and refused as
+  # it merges, it steps aside once more: one merge either way.
+  it "merges once when the lock returns as the panel closes" do
+    wqi_window do |win|
+      win.held { win.app.wqi_import!(win.copy) }
+      win.app.wqi_mode = Burl::UI::App::Mode::Settings
+      2.times { win.app.wqi_probe! }
+      win.app.wqi_mode = Burl::UI::App::Mode::Tree
+      win.held { 2.times { win.app.wqi_probe! } }
+      win.app.wqi_merged.should eq(0)
+      win.app.wqi_before_merge = -> { win.app.wqi_before_merge = nil; win.lock.exec("BEGIN IMMEDIATE"); nil }
+      win.app.wqi_probe!
+      win.app.wqi_merged.should eq(0)
+      win.lock.exec "ROLLBACK"
+      win.land!
+      3.times { win.app.wqi_probe! }
+      win.app.wqi_merged.should eq(1)
+      win.title?("From the copy").should be_true
+    end
+  end
+
+  # Predicted: the lock is free and the panel goes as the window closes,
+  # and still it does not run then.
+  it "does not run as the window closes, and the next open names it once" do
+    wqi_window(closes: false) do |win|
+      win.held { win.app.wqi_import!(win.copy) }
+      win.app.wqi_mode = Burl::UI::App::Mode::Settings
+      2.times { win.app.wqi_probe! }
+      win.app.leave_frame_loop?(true).should be_true
+      win.app.wqi_mode = Burl::UI::App::Mode::Tree
+      2.times { win.app.wqi_probe! }
+      win.app.wqi_merged.should eq(0)
+      win.app.close_database!
+      wqi_reopened(win.path).map(&.includes?("not run after closing: Import from a copy")).should eq([true, false])
+    end
+  end
+
+  it "is named once by the next open after a crash" do
+    wqi_window(closes: false) do |win|
+      win.held { win.app.wqi_import!(win.copy) }
+      win.app.wqi_mode = Burl::UI::App::Mode::Settings
+      2.times { win.app.wqi_probe! }
+      # As a kill leaves it: the queue file as it is, its lock gone.
+      Burl::WriteQueue.detach(win.db.db)
+      win.db.close
+      wqi_reopened(win.path).map(&.includes?("not run after closing: Import from a copy")).should eq([true, false])
     end
   end
 end

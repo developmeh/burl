@@ -73,7 +73,7 @@ describe "the render harness's queue seed (plan 2623 slice 4)" do
     ssq_notebook do |db, _stable|
       Burl::UI::ScenarioSeed.queue!(db, "action:import-copy:copy.burl")
       import = Burl::UI::App::QueuedImport.from_json(Burl::WriteQueue.read(ssq_queue_path(db)).lines.last.change)
-      {import.action, import.path, import.origin, import.rebuild}.should eq({"import-copy", File.join(File.dirname(db.path), "copy.burl"), nil, false})
+      {import.action, import.path, import.origin, import.rebuild, import.title}.should eq({"import-copy", File.join(File.dirname(db.path), "copy.burl"), nil, false, "Import from a copy"})
     end
   end
 

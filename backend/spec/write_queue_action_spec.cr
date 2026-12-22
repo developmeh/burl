@@ -174,3 +174,81 @@ describe "Burl::WriteQueue#acting (plan 2623 slice 5b)" do
     end
   end
 end
+
+describe "an action set aside (plan 2623 slice 5b)" do
+  # Predicted: nothing waits on it, so another kind of write is not refused,
+  # and the edits after it land with it still in the file.
+  it "holds nothing up, and waits again when it is taken up" do
+    wqa_file do |path, _db, notes, note, queue|
+      wqa_action(queue, "import-copy")
+      wqa_action(queue, "export-markdown")
+      2.times { queue.set_aside_action!(queue.land!(notes).action.not_nil!) }
+      {queue.aside?, queue.waiting?, queue.changes_waiting}.should eq({true, false, 0})
+      notes.create(nil, "Made")
+      queue.waiting?.should be_false
+      wqa_queued(path) { notes.rename(note.id, "Groceries") }
+      queue.changes_waiting.should eq(1)
+      queue.land!(notes).emptied.should be_true
+      wqa_title(notes, note.id).should eq("Groceries")
+      queue.aside?.should be_true
+      queue.resume_aside!
+      {queue.aside?, queue.waiting?, queue.changes_waiting}.should eq({false, true, 2})
+      ran = Array.new(2) do
+        action = queue.land!(notes).action.not_nil!
+        queue.start_action!(notes, action)
+        JSON.parse(action.change)["action"].as_s
+      end
+      ran.should eq(["import-copy", "export-markdown"])
+      queue.actions_left.should be_empty
+    end
+  end
+
+  # Predicted: named once, in the order they were clicked, though the first
+  # was set aside after the second was clicked; then the file is gone.
+  it "is named by the next open, in the order clicked, and once" do
+    wqa_file do |path, db, notes, _note, queue|
+      wqa_action(queue, "import-copy")
+      wqa_action(queue, "export-markdown")
+      queue.set_aside_action!(queue.land!(notes).action.not_nil!)
+      Burl::WriteQueue.detach(db.db)
+      left = Burl::WriteQueue.attach(db.db, path)
+      left.waiting?.should be_true
+      landed = left.land!(notes, skip_through: left.last_seq)
+      landed.skipped_actions.map { |line| JSON.parse(line.change)["action"].as_s }.should eq(["import-copy", "export-markdown"])
+      {left.waiting?, left.aside?}.should eq({false, false})
+      File.exists?(Burl::WriteQueue.path_for(path)).should be_false
+    end
+  end
+
+  # Predicted: named in the order they were clicked, though the first, taken
+  # up again, stands behind the second in the file.
+  it "is named in the order clicked when it was taken up again before the close" do
+    wqa_file do |path, db, notes, _note, queue|
+      wqa_action(queue, "import-copy")
+      queue.set_aside_action!(queue.land!(notes).action.not_nil!)
+      wqa_action(queue, "export-markdown")
+      queue.resume_aside!
+      {queue.aside?, queue.changes_waiting}.should eq({false, 2})
+      Burl::WriteQueue.detach(db.db)
+      left = Burl::WriteQueue.attach(db.db, path)
+      landed = left.land!(notes, skip_through: left.last_seq)
+      landed.skipped_actions.map { |line| JSON.parse(line.change)["action"].as_s }.should eq(["import-copy", "export-markdown"])
+      left.waiting?.should be_false
+    end
+  end
+
+  # Predicted: the only thing left, it still makes the next open's landing.
+  it "is named when nothing else was left" do
+    wqa_file do |path, db, notes, note, queue|
+      wqa_action(queue, "import-copy")
+      queue.set_aside_action!(queue.land!(notes).action.not_nil!)
+      wqa_queued(path) { notes.rename(note.id, "Groceries") }
+      queue.land!(notes)
+      Burl::WriteQueue.detach(db.db)
+      left = Burl::WriteQueue.attach(db.db, path)
+      left.waiting?.should be_true
+      left.land!(notes, skip_through: left.last_seq).skipped_actions.size.should eq(1)
+      left.waiting?.should be_false
+    end
+  end
+end
