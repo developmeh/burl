@@ -223,6 +223,13 @@ describe "BurlRecipe::Run#known_names" do
     names["again"].waits_on.should eq 3
   end
 
+  # Count and Declare make a value from values and read no note.
+  it "gives a count and a made row after a call their values" do
+    names, _ = called(NamesHost.new, READ + "  Tidy [[Today]]\n  Count late as total\n  Declare \"home\" as place", TIDY_VERB)
+    names["total"].value.should eq "3"
+    names["place"].value.should be_a(BurlRecipe::Row)
+  end
+
   # The last call above the read, not the first.
   it "names the nearest call when there are several" do
     names, _ = called(NamesHost.new, "  Tidy [[Today]]\n  Tidy [[Inbox]]\n" + READ, TIDY_VERB)
