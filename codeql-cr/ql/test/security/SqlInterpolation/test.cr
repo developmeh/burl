@@ -395,3 +395,10 @@ def over_fixed_hashes(db, param : String)
   {param => "TEXT"}.each { |name, decl| db.exec("ALTER TABLE notes ADD COLUMN #{name} TEXT") }
   {"removed" => "TEXT"}.each { |name, decl| decl = param; db.exec("ALTER TABLE notes ADD COLUMN removed #{decl}") }
 end
+
+def more_first_words(table : String)
+  # REPLACE and WITH start a statement too, and the first word is all that
+  # says so: `rows` is somebody's helper, with no receiver.
+  rows("REPLACE INTO #{table} (id) VALUES (1)")
+  rows("WITH recent AS (SELECT id FROM #{table}) SELECT id FROM recent")
+end

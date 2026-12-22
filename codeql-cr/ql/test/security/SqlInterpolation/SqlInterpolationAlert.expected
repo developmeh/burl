@@ -52,3 +52,5 @@
 | test.cr:394:44:394:98 | Call | SQL built by interpolation (db method, SQL text): decl (a value) is pasted into a string run as SQL. |
 | test.cr:395:41:395:92 | Call | SQL built by interpolation (db method, SQL text): name (an identifier) is pasted into a string run as SQL. |
 | test.cr:396:59:396:113 | Call | SQL built by interpolation (db method, SQL text): decl (a value) is pasted into a string run as SQL. |
+| test.cr:402:3:402:47 | Call | SQL built by interpolation (SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:403:3:403:72 | Call | SQL built by interpolation (SQL text): table (an identifier) is pasted into a string run as SQL. |

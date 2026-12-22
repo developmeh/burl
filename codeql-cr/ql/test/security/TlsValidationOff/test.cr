@@ -44,3 +44,11 @@ class OtherDialer
     @kept.verify_mode = :none
   end
 end
+
+class TappedDialer
+  def reported_after_a_tap
+    context = OpenSSL::SSL::Context::Client.new.tap { |c| c.add_options(OpenSSL::SSL::Options::ALL) }
+    context.verify_mode = OpenSSL::SSL::VerifyMode::NONE
+    context
+  end
+end

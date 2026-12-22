@@ -88,3 +88,5 @@
 | test.cr | 394 | over_fixed_hashes | exec | db method, SQL text | decl |
 | test.cr | 395 | over_fixed_hashes | exec | db method, SQL text | name |
 | test.cr | 396 | over_fixed_hashes | exec | db method, SQL text | decl |
+| test.cr | 402 | more_first_words | rows | SQL text | table |
+| test.cr | 403 | more_first_words | rows | SQL text | table |

@@ -269,3 +269,13 @@ def missed_open_queue(opener : Opener)
   # reaches is not known, so Opener's has no row from here.
   OpenQueue.take.each { |entry| opener.open_entry(entry) }
 end
+
+NOTES_TABLES = {"live" => "notes", "old" => "archived_notes"}
+NOTES_FILES  = {"index" => "index.md", "log" => "log.md"}
+
+def stopped_by_a_table(db, root : String)
+  # What a constant table of fixed text gives back is one of its values,
+  # whatever the key is.
+  db.exec("DELETE FROM #{NOTES_TABLES[ARGV[0]]}")
+  File.read(File.join(root, NOTES_FILES[ARGV[1]]))
+end
