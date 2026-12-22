@@ -1,0 +1,237 @@
+require "./spec_helper"
+
+# Plan 430, note 2897 unit 3: a list call works on the lines of its notes in
+# memory and writes each note once, at its end. The first group is what
+# changes with it; the second is what has to stay as it was, and was green
+# before it. Each example's prediction is written beside it.
+
+private PG_DAY = Time.utc(2026, 12, 22)
+
+private def pg_run(notes : Burl::Notes, body : String) : Burl::Recipe::Run
+  recipe = notes.create(nil, "R", body: body, format: "recipe")
+  vocabulary = Burl::Recipe::Vocabulary.of(notes)
+  steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id)
+  raise "did not plan: #{steps}" if steps.is_a?(String)
+  Burl::Recipe::Run.new(notes, steps, vocabulary, PG_DAY)
+end
+
+private def pg_done(run : Burl::Recipe::Run) : Nil
+  run.run!
+  {run.status.to_s, run.records.flat_map(&.leaves).find(&.outcome.failed?).try(&.reason)}.should eq({"Done", nil})
+end
+
+private def pg_lines(notes : Burl::Notes, note : Burl::Note) : Array({String, String})
+  notes.blocks.of(note.id).map { |block| {block.stable_id, block.text} }
+end
+
+private def pg_last(db : Burl::Database) : Int64
+  db.db.scalar("SELECT MAX(seq) FROM note_log").as(Int64)
+end
+
+# The history entries since `seq`: each note's title and what it says.
+private def pg_history(db : Burl::Database, seq : Int64) : Array({String, String})
+  db.db.query_all("SELECT n.title, l.kind FROM note_log l JOIN notes n ON n.stable_id = l.note WHERE l.seq > ? ORDER BY n.title, l.seq",
+    seq, as: {String, String})
+end
+
+private def pg_notes(notes : Burl::Notes) : {Burl::Note, Burl::Note, Burl::Note}
+  {notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home\n  two sheets\nRead a book +fun\nAsk [[Ann]] +home\nPay rent +home"),
+   notes.create(nil, "Today", format: "todotxt", body: "Walk +health"),
+   notes.create(nil, "Filed", format: "markdown", body: "| Task | Date |\n| --- | --- |")}
+end
+
+private PG_MOVE = "Recipe: R\n  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]"
+
+# A person's own verb that goes through a list, with `steps` for each task.
+private def pg_file(steps : String) : String
+  "Recipe: R\n" \
+  "  Tasks of [[Inbox]] with project \"home\" as home\n" \
+  "  File home\n\n" \
+  "Verb: File {task: task}\n" \
+  "  Doc: Files one task.\n" \
+  "  task: the task\n" \
+  "#{steps}\n\n" \
+  "Verb: File {items: tasks}\n" \
+  "  Doc: Files the first, then the rest.\n" \
+  "  items: the tasks\n" \
+  "  Decompose items as task and others\n" \
+  "  File task\n" \
+  "  File others\n\n" \
+  "Verb: File {items: no tasks}\n" \
+  "  Doc: Nothing is left.\n" \
+  "  items: the tasks"
+end
+
+private PG_FILE = pg_file("  Move task to [[Today]]\n  Add a row to [[Filed]] from task")
+
+# A verb whose second step for each row is no change of lines: it makes a
+# note.
+private PG_PAGES = "Recipe: R\n" \
+                   "  Rows of [[Team]] as team\n" \
+                   "  Welcome team\n\n" \
+                   "Verb: Welcome {person: row}\n" \
+                   "  Doc: Logs one person and makes a page.\n" \
+                   "  person: the row\n" \
+                   "  Add text \"{person}\" to [[Log]]\n" \
+                   "  Make note \"{name}\" under [[People]] from template [[Person]] with person\n\n" \
+                   "Verb: Welcome {team: rows}\n" \
+                   "  Doc: The first person, then the rest.\n" \
+                   "  team: the rows\n" \
+                   "  Decompose team as person and others\n" \
+                   "  Welcome person\n" \
+                   "  Welcome others\n\n" \
+                   "Verb: Welcome {team: no rows}\n" \
+                   "  Doc: No one is left.\n" \
+                   "  team: the rows"
+
+private def pg_team(notes : Burl::Notes, second : String) : {Burl::Note, Burl::Note}
+  notes.create(nil, "Team", format: "markdown",
+    body: "| name | due |\n| --- | --- |\n| Ana | 2026-12-01 |\n| #{second} | 2026-12-02 |\n| Cy | 2026-12-03 |")
+  notes.create(nil, "Person", format: "markdown", body: "Due: {due}")
+  {notes.create(nil, "Log", format: "markdown", body: "Start"), notes.create(nil, "People", format: "markdown", body: "")}
+end
+
+describe "a list call writes each note once (note 2897 unit 3)" do
+  # Predicted: three tasks move, and each of the two notes has one new
+  # entry. Before, each had three.
+  it "gives each note one history entry" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, today, _ = pg_notes(notes)
+      run = pg_run(notes, PG_MOVE)
+      since = pg_last(db)
+      pg_done(run)
+      notes.find(inbox.id).not_nil!.body.should eq("Read a book +fun")
+      notes.find(today.id).not_nil!.body.should eq("Walk +health\nBuy stamps +home\n  two sheets\nAsk [[Ann]] +home\nPay rent +home")
+      pg_history(db, since).should eq([{"Inbox", "save"}, {"Today", "save"}])
+    end
+  end
+
+  # Predicted: the same for a person's own verb of two steps, whose three
+  # notes have one entry each.
+  it "gives each note one history entry for a person's own verb" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, _, filed = pg_notes(notes)
+      run = pg_run(notes, PG_FILE)
+      since = pg_last(db)
+      pg_done(run)
+      notes.find(filed.id).not_nil!.body.lines.size.should eq(5)
+      pg_history(db, since).should eq([{"Filed", "save"}, {"Inbox", "save"}, {"Today", "save"}])
+    end
+  end
+
+  # Predicted: undo gives back every line under its own id, and is one
+  # entry in each note's history too.
+  it "undoes in one write for each note, with every line's own id" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      all = pg_notes(notes).to_a
+      before = all.map { |note| pg_lines(notes, note) }
+      run = pg_run(notes, PG_FILE)
+      pg_done(run)
+      since = pg_last(db)
+      run.undo!
+      all.map { |note| pg_lines(notes, note) }.should eq(before)
+      pg_history(db, since).should eq([{"Filed", "save"}, {"Inbox", "save"}, {"Today", "save"}])
+    end
+  end
+
+  # Predicted: what a scheduled run writes with a step (its count) is
+  # written once for the list call, inside its write. Before, it was
+  # written for each of the six steps in it.
+  it "counts a list call once, in its own write" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, today, _ = pg_notes(notes)
+      run = pg_run(notes, PG_FILE)
+      seen = [] of {Int32, Int32}
+      run.landing = ->(conn : DB::Connection) do
+        moved = conn.scalar("SELECT COUNT(*) FROM blocks WHERE note_id = ? AND text LIKE '%+home'", today.id).as(Int64)
+        seen << {run.steps_written(landing: true), moved.to_i}
+        nil
+      end
+      pg_done(run)
+      seen.should eq([{1, 3}])
+    end
+  end
+end
+
+describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
+  # Predicted: each task's third step reads Today with that task in it, and
+  # moves it on, so all three end in Done, in order, and Today is as it was.
+  it "shows a later step what an earlier one in the list did" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, today, _ = pg_notes(notes)
+      done = notes.create(nil, "Done", format: "todotxt", body: "")
+      pg_done pg_run(notes, pg_file("  Move task to [[Today]]\n  Tasks of [[Today]] with project \"home\" as here\n  Move here to [[Done]]"))
+      notes.find(done.id).not_nil!.body.should eq("Buy stamps +home\n  two sheets\nAsk [[Ann]] +home\nPay rent +home")
+      notes.find(today.id).not_nil!.body.should eq("Walk +health")
+    end
+  end
+
+  # Predicted: the second of two tasks with one text finds the first in
+  # Today and stays in the Inbox.
+  it "finds a task an earlier item moved already there" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: "Call Mom +home\n(A) Call Mom +home")
+      today = notes.create(nil, "Today", format: "todotxt", body: "")
+      pg_done pg_run(notes, PG_MOVE)
+      notes.find(inbox.id).not_nil!.body.should eq("(A) Call Mom +home")
+      notes.find(today.id).not_nil!.body.should eq("Call Mom +home")
+    end
+  end
+
+  # Predicted: a link in a moved task leaves with it.
+  it "leaves the links of both notes right" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      ann = notes.create(nil, "Ann")
+      pg_notes(notes)
+      run = pg_run(notes, PG_MOVE)
+      notes.backlinks(ann.id).map(&.title).should eq(["Inbox"])
+      pg_done(run)
+      notes.backlinks(ann.id).map(&.title).should eq(["Today"])
+      run.undo!
+      notes.backlinks(ann.id).map(&.title).should eq(["Inbox"])
+    end
+  end
+
+  # Predicted: a list whose steps also make a note leaves the same lines
+  # and the same pages, and one undo takes both back.
+  it "runs a step that makes a note between steps that write lines" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      log, people = pg_team(notes, "Ben")
+      before = pg_lines(notes, log)
+      run = pg_run(notes, PG_PAGES)
+      pg_done(run)
+      notes.find(log.id).not_nil!.body.lines.reject(&.empty?).should eq(["Start", "Ana", "Ben", "Cy"])
+      notes.children(people.id).map { |page| {page.title, page.body} }
+        .should eq([{"Ana", "Due: 2026-12-01"}, {"Ben", "Due: 2026-12-02"}, {"Cy", "Due: 2026-12-03"}])
+      run.undo!
+      pg_lines(notes, log).should eq(before)
+      notes.children(people.id).should be_empty
+    end
+  end
+
+  # Predicted: the second row has no name, so its page is not allowed. The
+  # list keeps nothing: no line in Log, no page, and no history entry.
+  it "leaves nothing when an item fails, in the notes or their history" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      log, people = pg_team(notes, "")
+      before = pg_lines(notes, log)
+      run = pg_run(notes, PG_PAGES)
+      since = pg_last(db)
+      run.run!
+      run.status.failed?.should be_true
+      run.wrote?.should be_false
+      pg_lines(notes, log).should eq(before)
+      notes.children(people.id).should be_empty
+      pg_history(db, since).should be_empty
+    end
+  end
+end
