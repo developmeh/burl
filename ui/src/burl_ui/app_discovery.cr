@@ -297,14 +297,17 @@ module Burl
         source.snapshot.rows.find { |r| r.base_url == url }.try(&.name)
       end
 
-      # The fingerprint the listed row at the address field's address
-      # shows, its new key's when it has one, or nil when the address was
-      # typed or the row carries none. Pull and Send take only a host that
-      # proves this key at that address.
+      # The new key's fingerprint the listed row at the address field's
+      # address shows, or nil when there is no such row or it has no new
+      # key. Pull and Send take only a host that proves this key at that
+      # address. An old key is left out here, for every caller: no host
+      # proves one any more, and a computer known by an old key alone is
+      # met again by code, as burl-backend pull meets it (plan 2622, CH7).
       def disc_pull_fingerprint : String?
         return nil unless source = @disc_source
         url = @pull_url_field.text.strip
-        source.snapshot.rows.find { |r| r.base_url == url }.try(&.shown_fingerprint)
+        shown = source.snapshot.rows.find { |r| r.base_url == url }.try(&.shown_fingerprint)
+        shown if shown.try(&.starts_with?(Burl::Serve::HostKeyPair::FINGERPRINT_PREFIX)) # rule:rownewkey
       end
 
       # Said when the host at a listed row's address proved a key other
@@ -313,7 +316,7 @@ module Burl
       DISC_OTHER_HOST = "%s is not %s. %s"
 
       # `DISC_OTHER_HOST` for the row the address field names, ending in
-      # `outcome`; nil when the address was typed, so nothing was picked.
+      # `outcome`; nil when that row named no new key.
       def disc_other_host_text(outcome : String) : String?
         return nil unless disc_pull_fingerprint
         name = disc_pull_name || return nil
