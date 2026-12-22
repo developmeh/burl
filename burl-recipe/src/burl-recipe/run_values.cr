@@ -100,7 +100,7 @@ module BurlRecipe
     private def spots(step : Step, name : String) : Array(Spot)
       written = Places.of(step.slots, name)
       if held = written.held
-        return [@host.spot(slot_value(*held))]
+        return [@host.spot(slot_value(*held))] of Spot
       end
       source = written.source || raise PathMissing.new("this step names no note")
       note = slot_value(*source).as?(Int64) || raise PathMissing.new("a note is needed here")
