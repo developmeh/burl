@@ -143,6 +143,20 @@ describe "stopping a preview that goes through a list" do
     end
   end
 
+  # Predicted: closing burl ends the work, and what the last frame showed
+  # stays, since a screenshot's manifest is written after the window closed.
+  it "ends the work when burl is closed, and changes nothing that is shown" do
+    ps_app(20) do |app, recipe, _, before|
+      count = app.ps_preview_held!(recipe)
+      app.shutdown!
+      count.stopped?.should be_true
+      ps_ended!(app)
+      ps_handles(app.db.path).should eq before
+      app.recipe_run_state.not_nil!.counting.should be count
+      app.recipe_panel_open?.should be_true
+    end
+  end
+
   it "ends the work when another notebook is opened" do
     ps_app(20) do |app, recipe, _, _|
       path = app.db.path
