@@ -264,7 +264,8 @@ module BurlRecipe
     # A call on the rest is given a shorter list than the clause making it
     # has, so the calls end. The linter marks a clause that may not
     # (`EmptyClause.rests`); one it missed would go round for ever, so it
-    # stops here, in the preview and in the run, with the mark's words.
+    # stops here with the mark's words. A run compiles every call before it
+    # makes it, so this stops the run too.
     # `@bindings` are the caller's.
     private def check_shorter!(step : Step, scope : Hash(String, Value)) : Nil
       return unless step.rest && (list = step.list)

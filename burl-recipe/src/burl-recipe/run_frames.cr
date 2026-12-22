@@ -275,7 +275,6 @@ module BurlRecipe
     # value it is given cannot be read.
     private def enter(record : Record) : Bool
       scope = frame_bindings(record.step)
-      check_shorter!(record.step, scope)
       kinds = frame_kinds(record.step)
       compile_entered(record)
       @bindings = scope

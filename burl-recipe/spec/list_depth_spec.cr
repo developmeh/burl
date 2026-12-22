@@ -160,15 +160,15 @@ private def depth_marks(verbs : String) : Array(String)
   BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 9_i64, title: "R").run.reject(&.info).map(&.message)
 end
 
-# `Log each of`, whose call on the rest is given the whole list again: the
-# plan of a sound verb, with that one word changed under it.
-private def depth_unshorter(host : DepthHost) : BurlRecipe::Run
-  run = depth_run(host, "Log each of new", DEPTH_LAST)
+# A verb whose call on the rest is given the whole list again: the plan of a
+# sound verb, with that one word changed under it.
+private def depth_unshorter(host : DepthHost, step : String = "Log each of new", verbs : String = DEPTH_LAST) : BurlRecipe::Run
+  run = depth_run(host, step, verbs)
   call = run.records[1].step
   list = call.list.not_nil!
-  list.inner = list.inner.map do |step|
-    next step unless step.rest
-    step.copy_with(slots: step.slots.map { |slot, token| {slot, token.text == "others" ? token.copy_with(text: "ts") : token} })
+  list.inner = list.inner.map do |inner|
+    next inner unless inner.rest
+    inner.copy_with(slots: inner.slots.map { |slot, token| {slot, token.text == "others" ? token.copy_with(text: "ts") : token} })
   end
   run
 end
@@ -464,6 +464,18 @@ describe "a verb that would never end" do
     run.run!
     run.status.failed?.should be_true
     run.records[1].reason.not_nil!.should end_with said
+    host.wrote.should be_empty
+  end
+
+  # Predicted: the same for one whose calls wait on a note the step before
+  # makes, so that the run compiles each only when it comes to it.
+  it "stops in the run when each call is compiled as it is come to" do
+    host = DepthHost.new(3)
+    host.left = 100
+    run = depth_unshorter(host, "Chain new after [[Today]]", depth_waiting("  Chain others after made\n  Move t to made"))
+    run.run!
+    run.status.failed?.should be_true
+    run.records[1].reason.not_nil!.should end_with "A verb may call itself only to go on with the rest of a list."
     host.wrote.should be_empty
   end
 
