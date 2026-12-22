@@ -1,5 +1,8 @@
-# Plan 430 slice NAMES, frame names-10. Predicted: a fence's names take the fence's ink in the editor, and the caret after
-# line 4's late lights its two places.
+# Plan 430 slice NAMES, frame names-10. Predicted: the caret after line 4's late lights its two places,
+# and since Paul's choice C (note 2905) the fence is drawn as a recipe note is: its links are links, its names have the
+# recipe note's ink, and no other word is colored.
 mode EditBody
 recipe_name_lit 4:41 5:10
+body_links Inbox, Plan
+body_links_dangling none
 row 0 title Late tasks

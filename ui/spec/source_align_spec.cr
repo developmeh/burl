@@ -79,6 +79,16 @@ describe Burl::UI::SourceAlign::Source do
     source.index('z', 0).should be_nil
   end
 
+  it "gives the whole line an offset is on" do
+    source = Burl::UI::SourceAlign::Source.new("é one\n  ```recipe\nlast")
+    source.line_at(0).should eq "é one"
+    source.line_at(5).should eq "é one"
+    source.line_at(8).should eq "  ```recipe"
+    source.line_at(source.size - 1).should eq "last"
+    source.line_at(-1).should eq ""
+    source.line_at(source.size).should eq ""
+  end
+
   it "sees a fence where slicing and stripping the String did" do
     s = "漢 ```x\n  ~~~\n`` ` ~~\n```"
     source = Burl::UI::SourceAlign::Source.new(s)

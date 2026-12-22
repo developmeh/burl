@@ -10,3 +10,6 @@ context_fence_calls v CALLS - this fence (1) | => Archive both | -> Old (note) |
 context_calls absent
 context_used_by absent
 body_verbs Archive both, Archive both
+# Since choice C of note 2905 the links in the fence are links while editing.
+body_links Inbox, Old, Inbox
+body_links_dangling none

@@ -61,6 +61,40 @@ describe Burl::UI::BodyTokens do
       end
     end
 
+    # Paul, 2026-12-22 (note 2905, choice C): a ```recipe fence is drawn as
+    # a recipe note is. The step words have a kind of their own and not
+    # none, so the spell check still knows that they are not prose.
+    describe "a recipe fence" do
+      step = %(Tasks of [[Inbox]] with status "open" as late)
+
+      it "draws its steps in the text ink and its links as links" do
+        lines = Burl::UI::BodyTokens.for_lines(["```recipe", step, "```", "after"])
+        lines[1].map { |t| {step[t.start_col...t.end_col], t.kind} }
+          .should eq [{"Tasks of ", :step}, {"[[Inbox]]", :link}, {" with status \"open\" as late", :step}]
+        lines[0].map(&.kind).should eq [:code]
+        lines[2].map(&.kind).should eq [:code]
+        lines[3].map(&.kind).should_not contain :step
+      end
+
+      it "finds the links that a recipe note's line has, at the same columns" do
+        fence = Burl::UI::BodyTokens.for_lines(["```recipe", step, "```"])[1]
+        note = Burl::UI::BodyTokens.for_lines([step], markdown: false)[0]
+        fence.select(&.kind.== :link).should eq note
+      end
+
+      it "is no recipe with another word on the opening line, or in the next fence" do
+        lines = Burl::UI::BodyTokens.for_lines(["```recipe note", step, "```", "```", step, "```"])
+        lines[1].map(&.kind).should contain :code
+        lines[4].map(&.kind).should contain :code
+        lines = Burl::UI::BodyTokens.for_lines(["```recipe", step, "```", "```", step, "```"])
+        lines[4].map(&.kind).should contain :code
+      end
+
+      it "leaves a blank line with no tokens" do
+        Burl::UI::BodyTokens.for_lines(["```recipe", "", "```"])[1].should be_empty
+      end
+    end
+
     # Ticket #160's other half: a note that *is* a source file. The
     # profile arrives from `notes.extension` (through
     # `App#code_language`) instead of from a fence line, and everything

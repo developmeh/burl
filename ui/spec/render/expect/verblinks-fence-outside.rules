@@ -6,3 +6,6 @@ mode EditBody
 links_out Inbox
 context_fence_calls absent
 body_verbs Archive both, Archive both
+# Since choice C of note 2905 the links in the fence are links while editing.
+body_links Inbox, Old, Inbox
+body_links_dangling none

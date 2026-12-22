@@ -10,7 +10,7 @@ private CORPUS = [
   "- a list item", "  a hanging line", "1. numbered", "> a quote",
   "    indented code", "---", "A paragraph line", "===", "```", "```crystal",
   "def greet # hi", "/* a block comment", "still inside */", %(x = "str),
-  "[[A link]] and ![[cite #01a1]]", "see https://example.com/x", "|a|b|",
+  "```recipe", "[[A link]] and ![[cite #01a1]]", "see https://example.com/x", "|a|b|",
   "línea con ñ y ツ y 🙂 `código`", "    ", "~~~", "* * *",
 ]
 
@@ -89,6 +89,18 @@ describe Burl::UI::BodyTokens::LineCache do
     walk(lines, cache).should eq(fresh(lines))
     ["``", "`", ""].each do |left| # delete the opener
       lines[at] = left
+      walk(lines, cache).should eq(fresh(lines))
+    end
+  end
+
+  # Every tag the highlighter does not know has the same rules, so the
+  # language alone does not say that a fence has become a recipe.
+  it "re-reads a fence's lines when its tag becomes recipe, and when it stops being one" do
+    lines = ["```recip", "Archive [[Inbox]] with \"x\"", "```"]
+    cache = Burl::UI::BodyTokens::LineCache.new
+    walk(lines, cache)
+    ["```recipe", "```recipes", "```recipe"].each do |opener|
+      lines[0] = opener
       walk(lines, cache).should eq(fresh(lines))
     end
   end

@@ -12,7 +12,8 @@ recipe_lint_count 1
 recipe_lint 4:7-18 No note is titled "Nowhere".
 recipe_reason_rows 1
 # Plan 430, VERBLINKS (ruling C): the fence's [[Nowhere]] is left out of
-# LINKS OUT. The editing view draws a fence's text as code, so the link is
-# no link run here, before this change or after it (recipe-fence-reading
-# holds the body's half).
+# LINKS OUT. Predicted, since a fence is drawn as a recipe note is (Paul,
+# note 2905, choice C): the editing view draws it as a link to nothing.
 links_out none
+body_links Nowhere
+body_links_dangling Nowhere

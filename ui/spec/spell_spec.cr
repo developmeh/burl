@@ -59,6 +59,13 @@ describe Burl::UI::Spell do
         .should eq [] of String
     end
 
+    it "skips a recipe fence's steps, as it does a recipe note" do
+      lines = ["```recipe", "Tasks of [[Inbox]] with status \"open\" as late", "```"]
+      per_line = Burl::UI::BodyTokens.for_lines(lines)
+      lines.zip(per_line).flat_map { |line, tokens| Spell.words(line, tokens).map(&.text) }
+        .should eq [] of String
+    end
+
     it "skips a wikilink, whose target is a note title and not a sentence" do
       words_of("see [[Teh Note]] for more").should eq ["see", "for", "more"]
     end

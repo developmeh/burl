@@ -61,9 +61,17 @@ class Burl::UI::App
     place = recipe_name_at(row, col) || return nil
     recipe_name_card_lines(recipe_name_card_for(place))
   end
+
+  # The reading view's row that starts with `start`: each piece of it, and
+  # the ink it is drawn in.
+  def rn_reading(start : String) : Array({String, Raylib::Color})
+    row = (structured_body_lines || [] of StyledLine).find(&.spans.join(&.text).starts_with?(start))
+    row.not_nil!.spans.map { |span| {span.text, span.color} }
+  end
 end
 
-private RN_BODY = "Recipe: Late\n  Tasks of [[Inbox]] with status \"open\" as late\n  Rename [[Plan]] to \"{today} {late}\" as page"
+private RN_BODY  = "Recipe: Late\n  Tasks of [[Inbox]] with status \"open\" as late\n  Rename [[Plan]] to \"{today} {late}\" as page"
+private RN_FENCE = "```recipe\nTasks of [[Inbox]] with status \"open\" as late\n```"
 
 private def rn_app(db : Burl::Database, body = RN_BODY, format = "recipe") : {Burl::UI::App, Int64, Int64}
   notes = Burl::Notes.new(db.db)
@@ -87,15 +95,34 @@ describe "names in a recipe's text" do
     end
   end
 
-  # burl-coordinator, 2026-12-21: green in a recipe note, blue in a fence,
-  # where the plain words are green already. A fence is source only in src.
-  it "draws a fence's names in the fence's name ink, in src" do
+  # Paul, 2026-12-22 (note 2905, choice C): a fence is drawn as a recipe
+  # note is, so its names have the same ink.
+  it "draws a fence's names in the ink a recipe note's have, in src" do
     with_test_db do |db|
-      fence = "```recipe\nTasks of [[Inbox]] with status \"open\" as late\n```"
-      app, _, _ = rn_app(db, fence, "markdown")
+      app, _, _ = rn_app(db, RN_FENCE, "markdown")
       app.rn_inked(1).should be_empty
       app.run_script("edit-body")
-      app.rn_inked(1).should eq [{"late", :fence_name}]
+      app.rn_inked(1).should eq [{"late", :name}]
+    end
+  end
+
+  # The other half of choice C: the step words, `with`, `as` and the quoted
+  # text lose their code colors, and links are drawn as links.
+  it "draws a fence's step words as text and its links as links, in the reading view" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db, RN_FENCE, "markdown")
+      app.rn_reading("Tasks of").should eq [
+        {"Tasks of ", Burl::UI::Palette.text}, {"[[Inbox]]", Burl::UI::Palette.link},
+        {" with status \"open\" as late", Burl::UI::Palette.text},
+      ]
+      Burl::UI::Palette.token_colors[:step].should eq Burl::UI::Palette.text
+    end
+  end
+
+  it "keeps the code colors of a fence whose text only looks like a recipe, in the reading view" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db, "````\n#{RN_FENCE}\n````", "markdown")
+      app.rn_reading("Tasks of").map(&.[1]).should contain Burl::UI::Palette.code
     end
   end
 
@@ -123,6 +150,19 @@ describe "the value card of a recipe's name" do
       app.rn_pass!
       app.rn_card(1, col).not_nil!.first(3).should eq ["late  2 tasks, set on line 2", "1  Buy stamps", "2  Read a book"]
       app.rn_card(1, col).not_nil!.last.should start_with "from the preview, "
+    end
+  end
+
+  # Paul's choice C asks for the card in a fence too, where a preview has
+  # the value: the pass reads each fence as a recipe of its own.
+  it "shows the value of a fence's name, in src" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db, RN_FENCE, "markdown")
+      col = app.rn_line(1).size - 2
+      app.rn_card(1, col).should be_nil
+      app.run_script("edit-body")
+      app.rn_pass!
+      app.rn_card(1, col).not_nil!.first(3).should eq ["late  2 tasks, set on line 2", "1  Buy stamps", "2  Read a book"]
     end
   end
 
