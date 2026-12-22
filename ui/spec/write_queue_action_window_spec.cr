@@ -36,6 +36,14 @@ private class WqxLaunch
   end
 end
 
+# The queue file's own sync runs at once: only exports wait for the spec.
+private class WqxJobs < Burl::UI::Jobs
+  def submit(name : String, &work : -> Proc(Nil)) : Nil
+    return work.call.call if name == Burl::UI::App::QUEUE_SYNC_JOB
+    super(name, &work)
+  end
+end
+
 private def wqx_hold_lock(path : String, &)
   DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
     holder.using_connection do |conn|
@@ -73,7 +81,7 @@ private def wqx_window(&)
       db.save
       app = Burl::UI::App.new(notes, db)
       launch = WqxLaunch.new
-      app.wqx_jobs = Burl::UI::Jobs.new(launch.launcher)
+      app.wqx_jobs = WqxJobs.new(launch.launcher)
       yield app, launch, dir, path, second
     ensure
       db.close
@@ -155,7 +163,7 @@ private def wqx_leave_queue!(path : String, second : Int64, verbs : Array(String
       stable = db.db.query_one("SELECT stable_id FROM notes WHERE id = ?", second, as: String)
       queue.append!("rename", stable, "Second".to_json, "Groceries".to_json)
       verbs.each do |verb|
-        queue.append!("action", "", nil, {action: verb, path: File.join(File.dirname(path), "book-#{verb}")}.to_json)
+        queue.append!("action", "", nil, {action: verb, path: File.join(File.dirname(path), "book-#{verb}"), absolute: false}.to_json)
       end
     ensure
       Burl::WriteQueue.detach(db.db)
@@ -171,7 +179,7 @@ private def wqx_reopened(path : String, &)
     notes = Burl::Notes.new(db.db)
     app = Burl::UI::App.new(notes, db)
     launch = WqxLaunch.new
-    app.wqx_jobs = Burl::UI::Jobs.new(launch.launcher)
+    app.wqx_jobs = WqxJobs.new(launch.launcher)
     yield app, launch, notes
   ensure
     db.close
