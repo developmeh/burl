@@ -91,7 +91,9 @@ module Burl
       # links through, reads every row's title and stable id
       # (`Notes#resolve_ref`, views included). So the digest takes those
       # columns from every row and the body only from recipe-kind notes
-      # other than `except`, whose body `.of` takes as typed.
+      # other than `except`, whose body `.of` takes as typed. A step's table
+      # name is looked up in a markdown note's headings (`TableRefs.marks`),
+      # so each markdown note's `updated_at` is taken too, not its body.
       #
       # Read off the file, not counted at this process's write sites, so a
       # write by another process, seen after a reload, moves it as well.
@@ -101,7 +103,7 @@ module Burl
         notes.session.query(<<-SQL, FORMAT, except || -1_i64) do |rs|
           SELECT id, stable_id, title, format, archived, parent_id,
                  CASE WHEN format = :recipe AND id != :except THEN body
-                      WHEN format = 'markdown' AND instr(body, '{table}') > 0 THEN body END
+                      WHEN format = 'markdown' AND id != :except THEN updated_at END
           FROM notes ORDER BY id
           SQL
           rs.each do

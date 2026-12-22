@@ -2,9 +2,9 @@ require "burl-md"
 
 module Burl
   # The table a recipe step names (plan 430, RL9a; slice 2478): the first
-  # table under the `{table}` heading the name finds in a note. A step
-  # writes the heading's text, `with table "Filed calls"`, and saving the
-  # recipe pins it to the heading's line id, `"Filed calls::<id>"`, as a
+  # table under the heading the name finds in a note. The heading carries
+  # no mark (Paul, 2026-12-21, REVIEW 2867 Q6). A step writes its text,
+  # `with table "Filed calls"`, and saving the recipe pins it to the heading's line id, `"Filed calls::<id>"`, as a
   # link is pinned to its note's (`Recipe::TableRefs`). A pinned name is
   # found by its id first, then by its name; a name is matched ignoring
   # case (Paul, 2026-12-21, REVIEW 2792 Q4).
@@ -15,9 +15,9 @@ module Burl
     # tables (`BurlMd.tables`), or why there is none.
     enum Status
       Found
-      # No heading carries the name, and a pinned id finds none.
+      # No heading has the name, and a pinned id finds none.
       Gone
-      # Two or more headings carry the name.
+      # Two or more headings with the name each have a table.
       Two
       # The heading has no table under it.
       Empty
@@ -25,12 +25,28 @@ module Burl
 
     record Finding, status : Status, name : String, index : Int32 = -1, heading : BurlMd::NamedTable? = nil
 
-    # `ref` split into its name and its pinned id, if any.
+    # `ref` split into its name and its pinned id, if any. A quote may hold
+    # several ids, `"Filed calls::<table>::<heading>"`: the heading's is the
+    # last, and an id before it is one this burl does not know (note 2861,
+    # *Where it is kept*).
     def self.split(ref : String) : {String, String?}
-      at = ref.rindex(SEPARATOR) || return {ref, nil}
-      id = ref[(at + SEPARATOR.size)..]
-      return {ref, nil} unless id.size == 32 && id.each_char.all?(&.hex?)
-      {ref[0, at], id}
+      m = PINNED.match(ref) || return {ref, nil}
+      {ref[0, m.begin], m[1]}
+    end
+
+    PINNED = /(?:::[0-9a-f]{32})*::([0-9a-f]{32})\z/i
+
+    # Whether a quote can hold `name` and be read back as it: a quote has
+    # no escapes, and braces and links in it are filled in.
+    def self.quotable?(name : String) : Bool
+      !name.matches?(/["{}]|\[\[/)
+    end
+
+    # The headings of `named` called `name` that have a table, each table
+    # once. Of a heading and one under it with the same words and the same
+    # table, the lower, which is nearer the table.
+    def self.called(named : Array(BurlMd::NamedTable), name : String) : Array(BurlMd::NamedTable)
+      named.select { |t| t.table && t.name.compare(name, case_insensitive: true) == 0 }.reverse!.uniq!(&.table.try(&.line)).reverse!
     end
 
     # What `ref` finds in the note whose lines are `lines` (each its line
@@ -41,9 +57,9 @@ module Burl
       name, id = split(ref)
       heading = id.try { |pin| named.find { |t| lines[t.line]?.try(&.[0]) == pin } }
       unless heading
-        same = named.select { |t| t.name.compare(name, case_insensitive: true) == 0 }
+        same = called(named, name)
         return Finding.new(Status::Two, name) if same.size > 1
-        heading = same.first? || return Finding.new(Status::Gone, name)
+        heading = same.first? || named.find { |t| t.name.compare(name, case_insensitive: true) == 0 } || return Finding.new(Status::Gone, name)
       end
       table = heading.table || return Finding.new(Status::Empty, name, heading: heading)
       index = BurlMd.tables(body).index { |t| t.line == table.line } || return Finding.new(Status::Gone, name)

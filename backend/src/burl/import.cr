@@ -1372,7 +1372,9 @@ module Burl
           # refuses the whole apply: nothing written, the copy
           # unconsumed, and applying again succeeds.
           linker = Notes.new(conn)
-          linker.all(including_views: true).each { |note| linker.sync_links!(note.id, note.body) }
+          linker.relinking do
+            linker.all(including_views: true).each { |note| linker.sync_links!(note.id, note.body) }
+          end
           # After the merge: a version taken on the copy is the line's
           # text by now, and its stamp lands in this same window (P3).
           # A line that became a conflict above is not stamped: its

@@ -34,7 +34,7 @@ module BurlRecipe
     MOVE_FROM     = -1005_i64
     MOVE_MATCHING = -1006_i64
     # `Add rows to ... with table` (RL9a; Paul, REVIEW 2792 Q6): Add rows,
-    # to the table under a `{table}` heading, one step-list row with it.
+    # to the table a heading names, one step-list row with it.
     ADD_ROWS_IN = -1007_i64
 
     # Each verb's id, title and text, as `Vocabulary` reads a verb note's.

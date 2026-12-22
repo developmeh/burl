@@ -64,8 +64,6 @@ module Burl
       # its index in the body, and every card's line. Armed by
       # `#arm_boards!` for each `#markdown_lines` pass.
       @md_boards = {} of Int32 => {Int32, BurlMd::Board}
-      # Each `{table}` heading by its line (RL9a), read as the boards are.
-      @md_named_tables = {} of Int32 => BurlMd::NamedTable
       @md_board_card_lines = Set(Int32).new
       # The lines of every headings board's `{swimlane}` headings: each is
       # drawn as its column's name, not as a heading.
@@ -89,7 +87,6 @@ module Burl
 
       private def arm_boards!(source : String) : Nil
         @md_boards = {} of Int32 => {Int32, BurlMd::Board}
-        @md_named_tables = BurlMd.named_tables(source).to_h { |t| {t.line, t} }
         @md_board_card_lines = Set(Int32).new
         @md_board_lane_lines = Set(Int32).new
         @md_board_pending = nil
@@ -102,15 +99,6 @@ module Burl
           board.columns.flat_map(&.cards).each { |c| @md_board_card_lines << c.line }
           board.columns.each { |c| c.line.try { |at| @md_board_lane_lines << at } }
         end
-      end
-
-      # The named table whose heading `node` is (RL9a); nil inside an embed
-      # card, as a board's is.
-      private def named_table_at_heading(node : Markdown::Node) : BurlMd::NamedTable?
-        return nil if @md_embedding || @md_named_tables.empty?
-        start = first_source_start(node)
-        return nil unless start && start >= 0
-        @md_named_tables[@md_source[0, start].count('\n')]?
       end
 
       # The board whose heading `node` is, with its index; nil inside an
@@ -239,7 +227,7 @@ module Burl
       private def without_board_marker(node : Markdown::Node) : Markdown::Node
         last = node.children.last?
         return node unless last && last.type.text?
-        cut = last.literal.sub(/[ \t]*\{(?:board(?::[^{}]*)?|table)\}\z/, "")
+        cut = last.literal.sub(/[ \t]*\{board(?::[^{}]*)?\}\z/, "")
         return node if cut == last.literal
         kids = node.children.dup
         kids[-1] = last.with_literal(cut)

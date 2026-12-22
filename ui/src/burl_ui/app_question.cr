@@ -178,14 +178,6 @@ module Burl
           spans = inline_spans(without_board_marker(node), Palette.heading, heading_size, face: face)
           append_tagged_heading(lines, spans, "board", "board", heading_size, indent)
           defer_board(lines, board, indent)
-        elsif named = named_table_at_heading(node)
-          # A `{table}` heading (RL9a): its marker hidden, as a board's is
-          # (Paul, REVIEW 2792 Q5); with no table under it, Q2's sentence,
-          # muted, as an empty board's is drawn (BR7).
-          append_wrapped(lines, inline_spans(without_board_marker(node), Palette.heading, heading_size, face: face), indent)
-          unless named.table
-            append_wrapped(lines, [StyledSpan.new("#{named.name} has no table under it.", Palette.muted, @settings.font_size)], indent)
-          end
         elsif question = question_at_heading(node)
           spans = inline_spans(without_question_marker(node), Palette.heading, heading_size, face: face)
           # A stale question draws in the muted gray, heading and all (plan

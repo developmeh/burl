@@ -68,7 +68,7 @@ module BurlRecipe
         raise Refused.new("#{title(note) || "note #{note}"} cannot be read as #{Linter.a(kind)} here")
       end
 
-      # The rows of the table under note `note`'s `{table}` heading that
+      # The rows of the table under note `note`'s heading that
       # `table` names, as a step wrote it (RL9a): its name, or its name and
       # the heading's line id after `::`. Raises `Refused` with the reason
       # when it finds no table; a host that reads no tables refuses every one.
@@ -528,7 +528,7 @@ module BurlRecipe
         raise Refused.new("#{@host.title(id) || "note #{id}"} has no table")
     end
 
-    # The rows of the table a `{table}` heading names in a note, by the
+    # The rows of the table a heading names in a note, by the
     # host, as written in the step: a name, or a name and the heading's
     # line id (RL9a).
     private def rows_of_table(note : Value, table : String) : Rows

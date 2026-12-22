@@ -2998,8 +2998,9 @@ module Burl
     def sync_links!(id : Int64, body : String) : Nil
       reconcile_links!(id, body)
       resync_embedders!(id)
-      # A table note's recipes, after the write that changed it (RL9b).
-      @tables_to_resync << id if body.includes?(TABLE_MARKER)
+      # The recipes that read a table of this note, after the write that
+      # changed it (RL9b).
+      @tables_to_resync << id
       resync_tables! if @publishing_depth.zero?
     end
 

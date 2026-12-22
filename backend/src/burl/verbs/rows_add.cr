@@ -167,7 +167,7 @@ module Burl
     # rows.add_one_in: `Add a row to {n: note} with table {tb: text} from
     # {t: task}` (plan 430, RL9a; Paul, 2026-12-21, REVIEW 2792 Q6: "Yes:
     # both take with table \"...\" in RL9a, as Rows of does"). rows.add_one,
-    # to the table under the `{table}` heading `tb` names (`TableNames`).
+    # to the table under the heading `tb` names (`TableNames`).
     # One step-list row with rows.add_one (`Recipe::Complete.family`).
     class RowsAddOneIn < RowsAdd
       SPEC = Spec.new(
@@ -176,7 +176,7 @@ module Burl
         tool: "burl_rows_add_one_in",
         title: "Add a row for a task to a named table",
         description: "Add a row for a task to the end of the table under a markdown note's heading " \
-                     "of that name, marked {table}: its text in the first column and the run's day in a Date column.",
+                     "of that name: its text in the first column and the run's day in a Date column.",
         params: [
           Param.new("n", Kind::Note, "The markdown note whose table gets the row"),
           Param.new("tb", Kind::Text, "The table's name, its heading's text"),

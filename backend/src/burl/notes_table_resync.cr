@@ -1,27 +1,39 @@
 module Burl
   class Notes
-    # RL9b (plan 430, slice 2478): a recipe step pinned to a `{table}`
-    # heading follows the heading as burl changes it. After a save of a
-    # markdown note that holds a `{table}` heading, each recipe pinned to
-    # one of its headings is rewritten in place, invisibly, as a link
-    # rebind is (`#bind_link_ids!`): a renamed heading's new name (AC 5a),
-    # or, for a pinned id no heading has, the id of the one heading that
-    # carries the pinned name (AC 2). `Recipe::TableRefs.resync` decides.
+    # RL9b (plan 430, slice 2478): a recipe step pinned to a heading over a
+    # table follows the heading as burl changes it. After a save of a note,
+    # each recipe pinned to one of its headings is rewritten in place,
+    # invisibly, as a link rebind is (`#bind_link_ids!`): a renamed
+    # heading's new name (AC 5a), or, for a pinned id no heading has, the
+    # id of the one heading over a table with the pinned name (AC 2).
+    # `Recipe::TableRefs.resync` decides.
     #
     # A recipe in a markdown note's fence follows too, in the note itself or
     # in one that links it: a step names its table's note by a link.
     #
-    # A save whose body holds no `{table}` reads nothing more: a rename and
-    # a rebind each need a heading after the save, so a save that took the
-    # last one out has none to resync (burl-recipeiter, DECIDED, 2026-12-21).
-    TABLE_MARKER = "{table}"
+    # So the links say which saves matter: one read of the notes that link
+    # the saved one, and the save looks no further unless one of them, or
+    # the note itself, holds a pinned table name.
 
     @publishing_depth = 0
     @tables_to_resync = Set(Int64).new
 
-    # How many times a save has looked for the recipes to resync: a spec
-    # counts it, so a save with no `{table}` is shown to look for none.
+    # How many saves have gone past that read, to the recipes: a spec counts
+    # it, so a save of a note no recipe pins is shown to stop there.
     getter table_resync_queries = 0
+
+    # The block relinks many notes, one `#sync_links!` each. A recipe's link
+    # may be written after the note it reads, so the recipes are looked for
+    # once every link is in.
+    def relinking(&) : Nil
+      @publishing_depth += 1
+      begin
+        yield
+      ensure
+        @publishing_depth -= 1
+      end
+      resync_tables! if @publishing_depth.zero?
+    end
 
     private def resync_tables! : Nil
       return if @tables_to_resync.empty?
@@ -31,19 +43,17 @@ module Burl
     end
 
     private def resync_table_referrers!(id : Int64) : Nil
-      note = find(id) || return
-      return unless note.format == "markdown"
-      @table_resync_queries += 1
       recipes = [] of {Int64, String, String}
-      @db.query(<<-SQL, Recipe::FORMAT, id, id) do |rs|
+      @db.query(<<-SQL, id, id, Recipe::FORMAT) do |rs|
         SELECT id, format, body FROM notes
-        WHERE archived = 0 AND body LIKE '%with table "%::%'
-          AND (format = ? OR (format = 'markdown' AND
-            (id = ? OR id IN (SELECT src_id FROM links WHERE dst_id = ? AND kind = 'ref'))))
+        WHERE (id = ? OR id IN (SELECT src_id FROM links WHERE dst_id = ? AND kind = 'ref'))
+          AND archived = 0 AND format IN (?, 'markdown') AND body LIKE '%with table "%::%'
         SQL
         rs.each { recipes << {rs.read(Int64), rs.read(String), rs.read(String)} }
       end
       return if recipes.empty?
+      return unless @db.query_one?("SELECT format FROM notes WHERE id = ?", id, as: String) == "markdown"
+      @table_resync_queries += 1
       vocabulary = Recipe::Vocabulary.of(self)
       recipes.each do |recipe, format, body|
         rewritten = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe) || next

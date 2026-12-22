@@ -1,58 +1,53 @@
 module BurlMd
-  # A table named by its heading (plan 430, RL9a; Paul, 2026-12-10, REVIEW
-  # 2479 item 2: "the name is the heading's text"): a heading ending in
-  # `{table}`, and the first table in its section, which runs to the next
-  # heading of its level or higher. With two or more tables in the section
-  # the first is the one named (Paul, 2026-12-21, REVIEW 2792 Q2), and with
-  # none, `table` is nil.
+  # A table named by the heading above it (plan 430, RL9; Paul, REVIEW 2479
+  # item 2: "the name is the heading's text"; REVIEW 2867 Q6: the heading
+  # carries no mark): a heading, and the first table in its section, which
+  # runs to the next heading of its level or higher. With two or more
+  # tables in the section the first is the one named (REVIEW 2792 Q2), and
+  # with none, `table` is nil.
   struct NamedTable
-    # The heading's text, less the marker, as written.
+    # The heading's text, less a mark such as `{board}` at its end.
     getter name : String
     # 0-based line of the heading.
     getter line : Int32
     getter level : Int32
     getter table : Table?
-    # How many tables the section holds.
-    getter count : Int32
 
-    def initialize(@name : String, @line : Int32, @level : Int32, @table : Table?, @count : Int32)
+    def initialize(@name : String, @line : Int32, @level : Int32, @table : Table?)
     end
   end
 
   module Boards
-    # The marker at the end of a heading's text, lowercase exactly, as
-    # `{board}` is.
-    TABLE_MARKER = /(?:\A|\s)(\{table\})\z/
+    # The marks a heading's text may end in, which are no part of its name.
+    HEADING_MARK = /(?:\A|\s+)\{(?:board(?::[^{}]*)?|swimlane|(?:single|multi)(?: stale)?)\}\z/
 
     def self.named_tables(body : String) : Array(NamedTable)
-      lines = body.split('\n')
       line_of = Doc.line_map(body)
+      # Each top-level heading's name, line and level. Top level only, as
+      # boards and tables are read.
+      headings = [] of {String, Int32, Int32}
+      Doc.with_tree(body) do |root|
+        Doc.children(root) do |node|
+          next unless Doc.type(node).heading?
+          line = line_of[Doc.line(node)]? || next
+          headings << {text_of(node).strip.sub(HEADING_MARK, ""), line, heading_level(node)}
+        end
+      end
+      return [] of NamedTable if headings.empty?
       tables = Tables.read(body)
       found = [] of NamedTable
-      Doc.with_tree(body) do |root|
-        # Top-level headings only, as boards are read.
-        blocks = [] of Doc::NodeP
-        Doc.children(root) { |c| blocks << c }
-        blocks.each_with_index do |node, i|
-          next unless Doc.type(node).heading?
-          name = marker(node, lines, line_of, TABLE_MARKER).try(&.[0]) || next
-          line = line_of[Doc.line(node)]? || next
-          level = heading_level(node)
-          ending = lines.size
-          blocks[(i + 1)..].each do |block|
-            next unless Doc.type(block).heading? && heading_level(block) <= level
-            ending = line_of[Doc.line(block)]? || ending
-            break
-          end
-          inside = tables.select { |t| t.line > line && t.line < ending }
-          found << NamedTable.new(name, line, level, inside.first?, inside.size)
-        end
+      headings.each_with_index do |(name, line, level), i|
+        next if name.empty?
+        after = (i + 1...headings.size).find { |j| headings[j][2] <= level }
+        ending = after ? headings[after][1] : Int32::MAX
+        found << NamedTable.new(name, line, level, tables.find { |t| line < t.line < ending })
       end
       found
     end
   end
 
-  # Every `{table}` heading in *body*, in document order.
+  # Every top-level heading in *body* that has words, in document order,
+  # each with the table it names, if any.
   def self.named_tables(body : String) : Array(NamedTable)
     Boards.named_tables(body)
   end

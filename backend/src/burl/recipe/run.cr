@@ -231,7 +231,7 @@ module Burl
           BurlRecipe::Tasks.new(@notes.blocks.of(note).map(&.text).compact_map { |raw| BurlRecipe::TaskSets.task(note, raw) })
         end
 
-        # The table under note `note`'s `{table}` heading that `table`
+        # The table under note `note`'s heading that `table`
         # names (RL9a, `TableNames`): its rows, or the reason there are none.
         def table_rows(note : Int64, table : String) : BurlRecipe::Run::Value
           found = @notes.find(note) || raise Verbs::Refused.new("No note with id #{note}")

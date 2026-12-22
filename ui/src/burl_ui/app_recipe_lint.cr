@@ -177,6 +177,9 @@ module Burl
       # moves `@db_data_version` at the next reload, which no carry
       # touches, and the digest is asked again then.
       def recipe_inputs_body_written!(id : Int64, commits_before : Int64) : Nil
+        # A step in this note's own fence reads the headings just saved, which
+        # the digest leaves out as this note's own text: lint it again.
+        @recipe_lint_key = nil if @body_format == "markdown" && @body_editor.text.includes?(BodyDisplay::TABLE_WORDS)
         return unless @recipe_inputs_when == {id, @db_data_version, commits_before}
         @recipe_inputs_when = {id, @db_data_version, @db.commits}
       end

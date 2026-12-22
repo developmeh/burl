@@ -90,7 +90,7 @@ module Burl
       end
 
       # The hidden ids of the pinned table names on `line`, each from its
-      # `::` to the closing quote.
+      # first `::` to the closing quote (`TableNames.split`).
       def self.table_ids(line : String) : Array(Run)
         return NONE unless line.includes?(TABLE_WORDS)
         found = [] of Run
@@ -99,7 +99,7 @@ module Burl
       end
 
       TABLE_WORDS  = "with table \""
-      PINNED_TABLE = /with table "[^"]*?(::[0-9a-f]{32})"/i
+      PINNED_TABLE = /with table "[^"]*?((?:::[0-9a-f]{32})+)"/i
 
       # `line[from...to]` with every hidden column dropped.
       #

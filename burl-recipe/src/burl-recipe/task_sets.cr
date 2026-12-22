@@ -109,7 +109,7 @@ module BurlRecipe
     ]
 
     # `Rows of`'s one filter (RL9a; Paul, 2026-12-20, note 2478 *Wording
-    # changed*): the table under the `{table}` heading of that name, which
+    # changed*): the table under the heading of that name, which
     # the host finds (`Run::Host#table_rows`).
     ROW_FILTERS = [
       [{"with table {tb: text}", "and table {tb: text}"}],
@@ -161,7 +161,7 @@ module BurlRecipe
                %(Filters: with status "open" or "done", with project, not in [[note]], ) +
                %(not in [[note]] by "column", matching "+home due:{today}"; without in place of with ) +
                %(leaves them out, as without status "done"; join several with and.),
-      ROWS        => %(Gives the rows of a note's first table, or with table "Filed calls" the table under the heading "Filed calls {table}".),
+      ROWS        => %(Gives the rows of a note's first table, or with table "Filed calls" the first table under the heading Filed calls.),
       ATTACHMENTS => "Gives a note's attached files as a list, in the order the note lists them.",
       NOTES       => %(Gives the notes directly under a note, in tree order, archived ones included, or the notes of a list. ) +
                %(Filters: with title, with title like "2026-??-??", with title matching "Week [0-9]+", ) +
