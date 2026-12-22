@@ -54,6 +54,8 @@ module BurlRecipe
     # The same of a column, on each row of a list.
     SET_CELL   = -1022_i64
     CLEAR_CELL = -1023_i64
+    # `Move` each note of a list under another.
+    MOVE_UNDER = -1024_i64
 
     SETS   = {SET_DUE, SET_PRIORITY, SET_STATUS, SET_CELL}
     CLEARS = {CLEAR_DUE, CLEAR_PRIORITY, CLEAR_CELL}
@@ -345,6 +347,20 @@ module BurlRecipe
           Doc: Nothing is left.
           t: the notes to delete
         TEXT
+      {MOVE_UNDER, "Move under", <<-TEXT},
+        Verb: Move {x: notes} under {parent: note}
+          Doc: Moves each note, with the notes under it, to the end of the notes under another.
+          x: the notes to move
+          parent: the note they go under
+          Decompose x as page and others
+          Move page under parent
+          Move others under parent
+
+        Verb: Move {x: no notes} under {parent: note}
+          Doc: Nothing is left.
+          x: the notes to move
+          parent: the note they go under
+        TEXT
       {SET_CELL, "Set", <<-TEXT},
         Verb: Set {c: text} of {t: rows} to {v: text}
           Doc: Writes the same text in one column of each row, in the table the rows are from.
@@ -379,7 +395,7 @@ module BurlRecipe
 
     # The verbs that go through a list, whose clause for a list calls
     # itself on the rest. `MOVE_OPEN` is none: it reads, then calls Move.
-    LISTS = [MOVE, MAKE_NOTE] + ADDS_ROWS.to_a + SETS.to_a + CLEARS.to_a + DELETES.values
+    LISTS = [MOVE, MOVE_UNDER, MAKE_NOTE] + ADDS_ROWS.to_a + SETS.to_a + CLEARS.to_a + DELETES.values
 
     # Whether `id` is in the band burl's own verbs' ids are taken from.
     def self.own?(id : Int64?) : Bool

@@ -45,6 +45,7 @@ module Burl
         when "title"    then "would rename #{change.before || title} to #{change.after}"
         when "archived" then "would archive #{title}"
         when "parent"   then "would move #{title} under #{recipe_parent_title(change.after)}"
+        when "guidance" then recipe_guidance_text(change, title)
         when "attachment"
           if change.before.nil?
             "would add #{change.after} to #{title}"
@@ -61,6 +62,12 @@ module Burl
         when "created", "created attachment" then recipe_made_text(change, title)
         else                                      "would change #{change.field} of #{title}"
         end
+      end
+
+      # Whose guidance a moved note leaves, or comes under.
+      private def recipe_guidance_text(change : Burl::Verbs::Change, title : String) : String
+        return "would take #{title} out of the guidance of #{change.before}" if change.after.nil?
+        "would put #{title} under the guidance of #{change.after}"
       end
 
       private def recipe_note_title(id : Int64) : String

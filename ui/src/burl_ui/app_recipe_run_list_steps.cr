@@ -172,8 +172,8 @@ module Burl
         lines << {"", :ink}
         lines << {"WHAT STEP DOES NOW", :hint}
         does = case record.step.verb_note
-               when BurlRecipe::Stdlib::MOVE            then "move all #{noun}"
-               when .in?(BurlRecipe::Stdlib::ADDS_ROWS) then "add a row for all #{noun}"
+               when BurlRecipe::Stdlib::MOVE, BurlRecipe::Stdlib::MOVE_UNDER then "move all #{noun}"
+               when .in?(BurlRecipe::Stdlib::ADDS_ROWS)                      then "add a row for all #{noun}"
                when .in?(BurlRecipe::Stdlib::SETS), .in?(BurlRecipe::Stdlib::CLEARS)
                  "change all #{noun}"
                when .in?(BurlRecipe::Stdlib::DELETES.values) then "delete all #{noun}"

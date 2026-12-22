@@ -987,9 +987,12 @@ module Burl
     # it, outermost first: its ancestors inside the stop span that hold
     # guidance lines, a guidance text, or a removal that waits for a
     # press. Whether this machine accepts each is not asked, and the note
-    # itself is never one of them.
-    def carriers_above(note_id : Int64) : Array(Note)
-      line, _ = span(Notes.new(@db).ancestors(note_id))
+    # itself is never one of them. With `under`, the notes that would be if
+    # it stood under that one.
+    def carriers_above(note_id : Int64, under : Int64? = nil) : Array(Note)
+      notes = Notes.new(@db)
+      above = under ? notes.ancestors(under) + [notes.find(note_id)].compact : notes.ancestors(note_id)
+      line, _ = span(above)
       line.select { |note| note.id != note_id && carries?(note) }
     end
 
