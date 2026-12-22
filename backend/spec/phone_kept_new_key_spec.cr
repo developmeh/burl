@@ -1,0 +1,238 @@
+require "./spec_helper"
+require "../src/burl/phone_pair"
+
+# Plan 2622, HK7 S2: an add with a kept pairing (o4), and a change of
+# address, meet home's new key by the pairing's record, as a sync does. A
+# record with no new key learns one only on a statement by home's root; one
+# with a new key takes only that key, or one the root has signed for since.
+
+private def kpk_signer(name : String) : Burl::Identity::DeviceSigner
+  key = OpenSSL::PKey::Ed25519.generate
+  raw = key.raw_public_key
+  root = Burl::Identity::Root.new(Burl::Identity.fingerprint(raw), raw, name, "")
+  Burl::Identity::DeviceSigner.new(root, ->(data : Bytes) { key.sign(data) })
+end
+
+private def kpk_env(&)
+  saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
+           Burl::Attribution::HOST_ENV_VAR}.map { |v| {v, ENV[v]?} }
+  previous_process = Burl::Attribution.process
+  with_scratch_path(".app") do |app|
+    begin
+      Burl::PhoneEngine.home!(app)
+      yield app
+    ensure
+      saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+      Burl::Attribution.process = previous_process
+    end
+  end
+end
+
+private def kpk_host(db : Burl::Database, gate : Burl::Serve::Gate, home : Burl::Identity::DeviceSigner,
+                     key : Burl::Serve::HostKey, port : Int32 = 0, &)
+  with_scratch_path(".spool") do |spool|
+    Dir.mkdir_p(spool)
+    host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
+      home_root: -> { home.root.as(Burl::Identity::Root?) }, host_key: key)
+    host.bind("127.0.0.1", port)
+    spawn { host.listen }
+    Fiber.yield
+    begin
+      yield host
+    ensure
+      host.close
+    end
+  end
+end
+
+private record KpkRig, app : String, dir : String, phone : Burl::Identity::DeviceSigner,
+  home : Burl::Identity::DeviceSigner, db : Burl::Database, gate : Burl::Serve::Gate,
+  key : Burl::Serve::HostKey, active : Burl::Note, port : Int32 do
+  def url : String
+    "http://127.0.0.1:#{port}"
+  end
+
+  def record : Burl::PhoneEngine::Paired
+    Burl::PhoneEngine.paired(dir, app).not_nil!
+  end
+
+  def new_key : String?
+    record.hosts.first.new_fingerprint
+  end
+
+  # The same old key, with another new one.
+  def other_new_key : Burl::Serve::HostKey
+    Burl::Serve::HostKey.new(key.key, Burl::Serve::HostKeyPair.generate)
+  end
+
+  def held(host_key : Burl::Serve::HostKey, by : Burl::Identity::DeviceSigner = home,
+           made_at : Int64 = Time.utc.to_unix + 10) : Burl::Serve::HostStatement::Held
+    Burl::Serve::HostStatement::Held.new(home.root.fingerprint, Burl::Serve::HostStatement.make(by, host_key.pair, made_at))
+  end
+
+  # The record as a phone keeps it that has met no new key there.
+  def forget_new_key! : Nil
+    first = record.hosts.first
+    Burl::PhoneEngine.keep_record!(app, record.with_hosts([Burl::PhoneEngine::PairedHost.new(first.host_fingerprint, first.address)]))
+  end
+
+  # The phone's own pins gone, so what an add keeps there is its own.
+  def forget_pins! : Nil
+    File.delete?(Burl::Serve::KnownHosts.path)
+    File.delete?(Burl::Serve::KnownHostKeys.path)
+  end
+
+  def kept_line : Burl::Serve::KnownHostKeys::Entry?
+    Burl::Serve::KnownHostKeys.entry_for("127.0.0.1")
+  end
+
+  def kept_at(at : String = url) : Burl::PhoneEngine::Paired?
+    Burl::PhoneEngine.kept_at(at, app, phone)
+  end
+
+  # The add with a kept pairing: the offer, then the pull, as
+  # Engine.offerKept and Engine.pullKept make them.
+  def add!(kept : Burl::PhoneEngine::Paired) : String
+    credential = Burl::PhoneEngine.kept_credential(app, kept, phone, url)
+    Burl::PhoneEngine.offer(url, credential).titles.map(&.id).should contain(active.stable_id)
+    path = File.join(app, "again.burl")
+    Burl::PhoneEngine.pull_first(url, Burl::PhoneEngine.kept_credential(app, kept, phone, url), active.stable_id, path)
+    path
+  end
+end
+
+# A phone paired with a home that has since stopped serving; the block
+# starts it again as each example needs it.
+private def kpk_paired(&)
+  kpk_env do |app|
+    home, phone = kpk_signer("nixos"), kpk_signer("Galaxy S24")
+    key = Burl::Serve::HostKey.generate
+    with_test_db do |db|
+      active = Burl::Notes.new(db.db).create(nil, "Active", body: "The subtree the phone holds.")
+      db.save
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, home.root) }
+      gate = Burl::Serve::Gate.new
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      port = 0
+      kpk_host(db, gate, home, key) do |host|
+        port = host.address.not_nil!.port
+        asking = spec_phone_send(Burl::PhoneEngine.connect(host.base_url, gate.code, app, phone), phone).not_nil!
+        host.accept_pair!(asking.ticket.id, home)
+        Burl::PhoneEngine.pair_poll(app, dir, asking, phone).should eq("accepted")
+      end
+      yield KpkRig.new(app, dir, phone, home, db, gate, key, active, port)
+    end
+  end
+end
+
+describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
+  it "adds at the home it paired, whose new key the record keeps" do
+    kpk_paired do |rig|
+      rig.new_key.should eq(rig.key.pair.fingerprint)
+      kpk_host(rig.db, rig.gate, rig.home, rig.key, rig.port) do
+        File.exists?(rig.add!(rig.kept_at.not_nil!)).should be_true
+      end
+    end
+  end
+
+  it "keeps no new key anywhere at a home that sends no statement, and still adds" do
+    kpk_paired do |rig|
+      rig.forget_new_key!
+      rig.forget_pins!
+      kpk_host(rig.db, rig.gate, rig.home, rig.key, rig.port) do
+        File.exists?(rig.add!(rig.kept_at.not_nil!)).should be_true
+      end
+      rig.new_key.should be_nil
+      rig.kept_line.should be_nil
+    end
+  end
+
+  it "keeps no new key anywhere at a home whose statement does not verify" do
+    kpk_paired do |rig|
+      rig.forget_new_key!
+      rig.forget_pins!
+      kpk_host(rig.db, rig.gate, rig.home, rig.key, rig.port) do |host|
+        host.host_statement = rig.held(rig.key, by: kpk_signer("other"))
+        rig.add!(rig.kept_at.not_nil!)
+      end
+      rig.new_key.should be_nil
+      rig.kept_line.should be_nil
+    end
+  end
+
+  it "keeps the new key in the record, under home's root, once home's root signed for it" do
+    kpk_paired do |rig|
+      rig.forget_new_key!
+      kpk_host(rig.db, rig.gate, rig.home, rig.key, rig.port) do |host|
+        host.host_statement = rig.held(rig.key)
+        rig.add!(rig.kept_at.not_nil!)
+      end
+      rig.new_key.should eq(rig.key.pair.fingerprint)
+      rig.record.hosts.first.root.should eq(rig.home.root.fingerprint)
+    end
+  end
+
+  it "finds no kept pairing where the new key is another one than the record keeps, and changes nothing" do
+    kpk_paired do |rig|
+      before = rig.record.to_json
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port) { rig.kept_at.should be_nil }
+      rig.record.to_json.should eq(before)
+    end
+  end
+
+  it "finds it, and keeps the later key, where home's root signed for that one since" do
+    kpk_paired do |rig|
+      moved = rig.other_new_key
+      kpk_host(rig.db, rig.gate, rig.home, moved, rig.port) do |host|
+        host.host_statement = rig.held(moved)
+        rig.add!(rig.kept_at.not_nil!)
+      end
+      rig.new_key.should eq(moved.pair.fingerprint)
+    end
+  end
+
+  it "stops an add made with a pairing found before the new key changed" do
+    kpk_paired do |rig|
+      kept = rig.record
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port) do
+        expect_raises(Burl::Serve::KnownHosts::Mismatch) { rig.add!(kept) }
+      end
+      File.exists?(File.join(rig.app, "again.burl")).should be_false
+    end
+  end
+end
+
+describe "a change of address and home's new key (plan 2622, HK7 S2)" do
+  it "takes the new address, and keeps the new key it holds, where the same key answers" do
+    kpk_paired do |rig|
+      kpk_host(rig.db, rig.gate, rig.home, rig.key) do |host|
+        Burl::PhoneEngine.move_address(rig.dir, rig.app, host.base_url, rig.phone).should eq(Burl::PhoneEngine::AddressMove::Same)
+        rig.record.address.should eq(host.base_url)
+        rig.new_key.should eq(rig.key.pair.fingerprint)
+      end
+    end
+  end
+
+  it "is another home, and saves nothing, where another new key answers" do
+    kpk_paired do |rig|
+      before = rig.record.to_json
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key) do |host|
+        Burl::PhoneEngine.move_address(rig.dir, rig.app, host.base_url, rig.phone).should eq(Burl::PhoneEngine::AddressMove::Other)
+      end
+      rig.record.to_json.should eq(before)
+    end
+  end
+
+  it "takes the new address and the later key together, where home's root signed for that key since" do
+    kpk_paired do |rig|
+      moved = rig.other_new_key
+      kpk_host(rig.db, rig.gate, rig.home, moved) do |host|
+        host.host_statement = rig.held(moved)
+        Burl::PhoneEngine.move_address(rig.dir, rig.app, host.base_url, rig.phone).should eq(Burl::PhoneEngine::AddressMove::Same)
+        rig.record.address.should eq(host.base_url)
+        rig.new_key.should eq(moved.pair.fingerprint)
+      end
+    end
+  end
+end

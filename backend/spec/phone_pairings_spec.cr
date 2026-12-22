@@ -362,7 +362,8 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
   # A home that checks signatures refuses one made for another host's
   # fingerprint, so only a host that does not check reaches `kept_at`'s
   # own comparison: one that answers /host for the paired notebook, at the
-  # paired address, with a valid proof for a key of its own. The first
+  # paired address, with a valid proof for a key of its own, or with the key
+  # paired but not its new half (plan 2622, HK7). The first
   # call, with the key the phone pinned, is the control that the fake
   # answers well enough to be believed.
   it "returns no pairing when the host at the address proves a key other than the one paired, though it names the notebook (o4)" do
@@ -389,16 +390,21 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
       plink_impostor(port, Burl::Serve::HostKey.generate, notebook) do |base_url|
         Burl::PhoneEngine.kept_at(base_url, app, phone).should be_nil
       end
+      plink_impostor(port, host_key, notebook, new_key: false) do |base_url|
+        Burl::PhoneEngine.kept_at(base_url, app, phone).should be_nil
+      end
     end
   end
 end
 
 # A host on `port` that answers GET /nonce and GET /host as a home does,
 # proving `key` and naming `notebook`, and checks no signature.
-private def plink_impostor(port : Int32, key : Burl::Serve::HostKey, notebook : String, &)
+private def plink_impostor(port : Int32, key : Burl::Serve::HostKey, notebook : String, new_key : Bool = true, &)
   server = HTTP::Server.new do |context|
     request = context.request
-    if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
+    if new_key
+      Burl::Serve::ReplySignature.when_asked(context, key)
+    elsif nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
       context.response.headers[Burl::Serve::Host::PROOF_HEADER] = key.proof(nonce)
     end
     case request.path
@@ -406,7 +412,9 @@ private def plink_impostor(port : Int32, key : Burl::Serve::HostKey, notebook : 
       context.response.print Random::Secure.hex(16)
     when "/host"
       context.response.content_type = "application/json"
-      context.response.print({"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}.to_json)
+      answer = {"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook} of String => Int32 | String
+      answer["host_public_key"] = Base64.strict_encode(key.pair.public_key) if new_key
+      context.response.print(answer.to_json)
     else
       context.response.status_code = 404
     end
