@@ -128,8 +128,10 @@ module Burl
           rescue ex : Deleted::Error
             raise Refused.new(ex.message || "the note could not be deleted")
           end
+          # The note it was under is not above it now.
           done = Verbs.done(notes, id, trashed.flagged, {"id" => id, "parent" => trashed.parent_id,
-                                                         "sort_key" => trashed.sort_key, "flagged" => trashed.flagged})
+                                                         "sort_key" => trashed.sort_key, "flagged" => trashed.flagged},
+            touched: [trashed.parent_id].compact)
         end
         done.not_nil!
       end

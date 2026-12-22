@@ -49,7 +49,9 @@ module Burl
           else
             guidance(notes, note, parent, args)
             notes.move(note.id, parent.id, notes.next_sort_key(parent.id))
-            done = Verbs.done(notes, note.id, [note.id], {"id" => note.id, "parent" => note.parent_id, "sort_key" => note.sort_key})
+            # The note it was under is not above it now.
+            done = Verbs.done(notes, note.id, [note.id], {"id" => note.id, "parent" => note.parent_id, "sort_key" => note.sort_key},
+              touched: [note.parent_id].compact)
           end
         end
         done.not_nil!
