@@ -9,6 +9,18 @@ private def bd_body(note : Int64, before : String, after : String) : Burl::Verbs
   Burl::Verbs::Change.new(note, "body", before, after)
 end
 
+# How many lines of `before` a diff keeps in `after`: the longest run they
+# have in common, by the table of every pair.
+private def bd_kept(before : Array(String), after : Array(String)) : Int32
+  above = Array.new(after.size + 1, 0)
+  before.each do |line|
+    row = [0]
+    after.each_with_index { |other, k| row << (line == other ? above[k] + 1 : Math.max(above[k + 1], row[k])) }
+    above = row
+  end
+  above.last
+end
+
 describe "a body rewritten more than once in one step (RL8 unit 4b2)" do
   # Predicted: one change's lines, as recipe_line_delta has always counted
   # them: the line added, none removed.
@@ -33,5 +45,37 @@ describe "a body rewritten more than once in one step (RL8 unit 4b2)" do
   it "leaves out changes that are not a body's" do
     changes = [Burl::Verbs::Change.new(3_i64, "title", "Old", "New"), bd_body(1_i64, "a\nb", "a")]
     Burl::UI::App.body_deltas(changes).should eq({1_i64 => {0, 1}})
+  end
+
+  # Predicted: the lines are compared in order, as a person reads a diff:
+  # blank lines and lines that are there twice count, a line put elsewhere is
+  # one removed and one added, and an empty body has no line.
+  {"a blank line taken out"      => {"a\n\nb\n\nc", "a\nb\n\nc", {0, 1}},
+   "a section with its blanks"   => {"## One\n\nred\n\n## Two\n\nblue", "## Two\n\nblue", {0, 4}},
+   "one of two lines the same"   => {"milk\nmilk\neggs", "milk\neggs", {0, 1}},
+   "a third line the same"       => {"milk\nmilk", "milk\nmilk\nmilk", {1, 0}},
+   "a line moved down"           => {"a\nb\nc", "b\nc\na", {1, 1}},
+   "the only line taken out"     => {"a", "", {0, 1}},
+   "a line put in an empty body" => {"", "a", {1, 0}},
+   "a line changed"              => {"a\nb\nc", "a\nB\nc", {1, 1}},
+   "nothing changed"             => {"a\n\na", "a\n\na", {0, 0}}}.each do |what, (before, after, delta)|
+    it "counts #{what}" do
+      Burl::UI::App.line_delta(bd_body(1_i64, before, after)).should eq delta
+    end
+  end
+
+  # Predicted: the counts the textbook table gives, also past 64 and 128
+  # lines, where the count goes on in a next word.
+  it "counts as a diff of the lines does, for any two bodies" do
+    random = Random.new(430)
+    {3, 20, 63, 64, 65, 130, 200}.each do |most|
+      12.times do
+        before, after = {0, 1}.map { Array.new(random.rand(1..most)) { {"", "a", "b", "c", "d", "e"}.sample(random) } }
+        next if before == [""] || after == [""]
+        kept = bd_kept(before, after)
+        Burl::UI::App.line_delta(bd_body(1_i64, before.join('\n'), after.join('\n')))
+          .should eq({after.size - kept, before.size - kept})
+      end
+    end
   end
 end
