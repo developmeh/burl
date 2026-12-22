@@ -241,11 +241,13 @@ module Burl
         disc_source.try(&.snapshot.rows) || [] of Burl::Discovery::Listing::Row
       end
 
-      # A row is picked only when it shows "code on" (P3 mark 1).
+      # A row is picked only when it shows "code on" (P3 mark 1). It takes
+      # the place of a typed address.
       def person_pick_row!(index : Int32) : Nil
         row = person_rows[index]? || return
         return unless row.pairing?
         @person_pick = row
+        @person_addr_field.set("")
         @person_pin_first = false
         @person_focus_addr = false
         @person_error = nil
@@ -259,8 +261,9 @@ module Burl
       # Where the picked row is listed now: the row at the same address,
       # port and path that shows the same fingerprint. Nil when nothing is
       # picked or no listed row is that one any more, whatever now sits
-      # where it was.
+      # where it was, and while an address is typed: Pair goes there.
       def person_pick_index : Int32?
+        return nil unless @person_addr_field.text.strip.empty?
         return (person_rows.empty? ? nil : 0) if @person_pin_first
         picked = @person_pick || return nil
         person_rows.index { |row| row.base_url == picked.base_url && row.fingerprint == picked.fingerprint }
