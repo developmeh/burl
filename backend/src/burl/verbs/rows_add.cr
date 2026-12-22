@@ -108,7 +108,9 @@ module Burl
       private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : Array({String?, String})?
         lines = rows_of(notes, to)
         table = TableRows.table(lines, which) || raise Refused.new("#{notes.find(to).try(&.title)} has no table")
-        return nil if table.rows.any? { |row| BurlRecipe::TaskSets.text(row.cell(0) || "") == task.text }
+        # A cell spells a pipe `\|`.
+        spelled = BurlMd::TableSource.escape(task.text)
+        return nil if table.rows.any? { |row| BurlRecipe::TaskSets.text(row.cell(0) || "") == spelled }
         cells = table.header.map_with_index do |name, i|
           next task.text if i.zero?
           name.compare("date", case_insensitive: true) == 0 ? day : ""

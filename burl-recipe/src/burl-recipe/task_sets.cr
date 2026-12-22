@@ -234,13 +234,14 @@ module BurlRecipe
 
     # The tasks whose text no row of `rows` has in `column`, or in its first
     # column (ruling 7). Raises `Refused` for a column the rows have not
-    # got, rather than comparing blanks; `title` names the note.
+    # got, rather than comparing blanks; `title` names the note. A cell spells
+    # a pipe `\|`.
     def self.not_in(tasks : Tasks, rows : Rows, column : String?, title : String) : Tasks
       if column && !rows.columns.includes?(column)
         raise Refused.new("#{title} has no column #{column}; its columns are #{rows.columns.join(", ")}")
       end
       seen = rows.items.map { |row| TaskSets.text(row.key(column)) }.to_set
-      Tasks.new(tasks.items.reject { |t| seen.includes?(t.text) })
+      Tasks.new(tasks.items.reject { |t| seen.includes?(t.text) || seen.includes?(BurlMd::TableSource.escape(t.text)) })
     end
 
     NOTE_STATUS_WORDS = %(status is "archived" or "live".)
