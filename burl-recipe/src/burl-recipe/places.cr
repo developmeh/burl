@@ -66,7 +66,7 @@ module BurlRecipe
     # One value or several, joined by `and`: `with columns "a" and "b"`.
     Each
     # What `Rows from ... taking` takes: `.link`, a query, or `count` and a
-    # query, joined by `and`.
+    # query, joined by `and`; `or blank` may stand after each.
     Taking
     # A text written as typed, no braces filled: `with literal "{n}"`.
     Literal
@@ -96,7 +96,8 @@ module BurlRecipe
 
   # A slot's part in the place written for the pattern's slot `slot`:
   # `type` and `how` are the step's own words, `heading` and `named`.
-  record Part, slot : String, role : Role, type : String? = nil, how : String? = nil
+  # `blank` is set when `or blank` stands after it.
+  record Part, slot : String, role : Role, type : String? = nil, how : String? = nil, blank : Bool = false
 
   # Naming a thing in a note (SPEC 2, *Finding things in a note* and
   # *Places*).

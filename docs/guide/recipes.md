@@ -119,7 +119,7 @@ One item has fields, written with a dot. A quote takes them in braces:
       Add table "Contents" to [[Overview]] with columns "Note" and "Heading"
       Replace rows of table named "Contents" in [[Overview]] with found
 
-After `taking`, a field starts with a dot, and `.link` is a link to the note. A query in quotes gives a row for each thing it finds, so a note with three such headings gives three rows, and a note with none gives no row. `count` before a query gives how many there are, 0 too, and one row for each note: `Rows from pages taking .link and count "h2" as counts`.
+After `taking`, a field starts with a dot, and `.link` is a link to the note. A query in quotes gives a row for each thing it finds, so a note with three such headings gives three rows, and a note with none gives no row. To keep that note, write `or blank` after the query: `Rows from pages taking .link and "h2" or blank as found` gives it one row with an empty cell. `count` before a query gives how many there are, 0 too, and one row for each note: `Rows from pages taking .link and count "h2" as counts`.
 
 The rows have no column names, so they fill a table from the left, in the order you wrote after `taking`. A table or a code block does not fit in a cell, so use `count` for those. Only notes can be searched with a query. From a list of tasks, headings or files, take fields: `Rows from calls taking .words and .due as rows`.
 

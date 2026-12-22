@@ -71,8 +71,19 @@ module BurlRecipe
       found.reverse
     end
 
-    # `.link`, `"h2[Hi *]"` or `count "h2"`.
+    # One thing taken, and `or blank` when it stands after it. It is read
+    # after a field and a count too, so the linter can say why it is not
+    # needed there.
     private def self.taking(slot : Slot, tokens : Array(Token), at : Int32) : Taken?
+      taken = taking_one(slot, tokens, at) || return nil
+      after = at + taken.size
+      return taken unless word?(tokens[after]?, "or") && word?(tokens[after + 1]?, "blank")
+      slots = taken.slots.map { |found, token| {found.copy_with(part: found.part.try(&.copy_with(blank: true))), token} }
+      Taken.new(slots, taken.words + [after, after + 1], taken.size + 2)
+    end
+
+    # `.link`, `"h2[Hi *]"` or `count "h2"`.
+    private def self.taking_one(slot : Slot, tokens : Array(Token), at : Int32) : Taken?
       token = tokens[at]? || return nil
       if token.kind.quoted?
         return Taken.new([{part(slot, Role::Query), token}], [] of Int32, 1)

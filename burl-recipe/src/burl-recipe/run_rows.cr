@@ -26,7 +26,8 @@ module BurlRecipe
     end
 
     # What one thing taken gives for `item`: a field's one cell, a count's
-    # one, or a cell for each thing the query found in it.
+    # one, or a cell for each thing the query found in it. With `or blank`
+    # after the query, nothing found is one empty cell.
     private def cells(item : Value, slot : Slot, token : Token, found : Hash(Int64, Value)?) : Array(String)
       unless found
         name = token.text.lchop('.')
@@ -35,7 +36,7 @@ module BurlRecipe
       end
       things = item.is_a?(Int64) ? found[item]?.as?(SetValue) : nil
       return [(things.try(&.count) || 0).to_s] if slot.part.try(&.role.count?)
-      return [] of String unless things
+      return slot.part.try(&.blank) ? [""] : [] of String if things.nil? || things.count == 0
       RowsFrom.problem(Run.kind_of(things.as(Value))).try { |problem| raise Refused.new(problem) }
       things.item_labels.map { |text| one_line(text, "it") }
     end

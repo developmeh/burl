@@ -3,8 +3,10 @@ module BurlRecipe
   # from a list*; Paul, 2026-12-21, REVIEW 2867): one row for each match,
   # with a cell for each thing taken. A field gives one cell. A query gives
   # one for each thing it finds in a note, so an item with no match gives no
-  # row, and `count` before it gives how many, 0 too. The rows' cells have a
-  # place and no name, as `Declare`'s have.
+  # row, and `count` before it gives how many, 0 too. `or blank` after a
+  # query keeps such an item, in one row with that cell empty (Paul,
+  # 2026-12-22, note 2890). The rows' cells have a place and no name, as
+  # `Declare`'s have.
   module RowsFrom
     NAME = "rows.from"
     # The slot that says what to take, and the list it is taken from.
@@ -21,7 +23,15 @@ module BurlRecipe
     end
 
     DOC = %(Makes a row for each match: a field, as .link, and what a query finds in each note, as "h2", joined by and. ) +
-          %(Put count in front of a query for how many it finds.)
+          %(Put count in front of a query for how many it finds, or "or blank" after it to keep a note with no match.)
+
+    # Why `or blank` is not needed after a thing taken, or nil after a query.
+    def self.never_blank(role : Role) : String?
+      case role
+      when .count? then %(A count gives 0 when nothing matches, so it needs no "or blank".)
+      when .field? then %(A field with nothing in it gives an empty cell already, so it needs no "or blank".)
+      end
+    end
 
     # Why a query cannot fill a cell, or nil when it can: a cell is one line
     # of text.
