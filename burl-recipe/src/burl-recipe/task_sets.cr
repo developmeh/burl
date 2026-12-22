@@ -107,7 +107,7 @@ module BurlRecipe
     DESTRUCTURES     = {DESTRUCTURE, DESTRUCTURE_TASK}
     NOTES            = "notes.of"
     NOTE_STATUSES    = {"archived", "live"}
-    READERS          = [TASKS, ROWS, FIND_TABLE, ATTACHMENTS, NOTES, DESTRUCTURE, DESTRUCTURE_TASK] + Find::STEPS + DECOMPOSE.values + Made::NAMES
+    READERS          = [TASKS, ROWS, FIND_TABLE, ATTACHMENTS, NOTES, DESTRUCTURE, DESTRUCTURE_TASK] + Find::STEPS + [RowsFrom::NAME] + DECOMPOSE.values + Made::NAMES
     DATE             = /\A\d{4}-\d\d-\d\d\s+/
     PRIORITY         = /\A\([A-Z]\)\s+/
 
@@ -164,7 +164,7 @@ module BurlRecipe
         Signature.new("Rows of {n: note}", ROWS, Kind::Rows, Origin::BuiltIn),
         Signature.new("Find table named {tb: text} in {n: note}", FIND_TABLE, Kind::Rows, Origin::BuiltIn),
         Signature.new("Attachments of {n: note}", ATTACHMENTS, Kind::Attachments, Origin::BuiltIn),
-      ] + Find.signatures + notes_of + [
+      ] + Find.signatures + RowsFrom.signatures + notes_of + [
         Signature.new("Destructure {r: row}", DESTRUCTURE, Kind::Row, Origin::BuiltIn),
         Signature.new("Destructure {t: task}", DESTRUCTURE_TASK, Kind::Task, Origin::BuiltIn),
       ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) } + Made.signatures
@@ -206,6 +206,7 @@ module BurlRecipe
     def self.doc(name : String) : String?
       name = DESTRUCTURE if name == DESTRUCTURE_TASK
       return "Names the first items of a list, and the rest." if DECOMPOSE.values.includes?(name)
+      return RowsFrom::DOC if name == RowsFrom::NAME
       DOCS[name]? || Find::DOCS[name]? || Made.doc(name)
     end
 

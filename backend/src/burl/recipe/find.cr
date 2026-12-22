@@ -79,8 +79,9 @@ module Burl
         private def items(looked : Looked, found : Array(BurlMd::Thing), type : String) : BurlRecipe::Run::Value
           case type
           when "table"
-            found.compact_map { |thing| looked.tables[thing.line]? }.map { |table| table_as_rows(table, looked) }
-              .reduce { |all, rows| BurlRecipe::Run.joined(all, rows).as(BurlRecipe::Rows) }
+            rows = [] of BurlRecipe::Run::Value
+            found.each { |thing| looked.tables[thing.line]?.try { |table| rows << table_as_rows(table, looked) } }
+            BurlRecipe::Run.joined(rows) || BurlRecipe::Run.nothing(BurlRecipe::Kind::Rows)
           when "code"
             BurlRecipe::Codes.new(found.map { |t| BurlRecipe::CodeItem.new(looked.id, looked.ids[t.line], t.language, t.text) })
           when "line"

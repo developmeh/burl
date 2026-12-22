@@ -303,7 +303,9 @@ module BurlRecipe
     # the note of a thing a name holds, which a place writes into.
     private def slot_notes(step : Step) : Array(Int64)
       step.slots.flat_map do |slot, token|
-        next [] of Int64 unless slot.note? || slot.part.try(&.role.held?)
+        # Rows from reads inside each note of its list.
+        inside = slot.kind.notes? && step.signature.name == RowsFrom::NAME
+        next [] of Int64 unless inside || slot.note? || slot.part.try(&.role.held?)
         begin
           case value = slot_value(slot, token)
           when Int64                                 then [value]

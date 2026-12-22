@@ -11,16 +11,14 @@ module BurlRecipe
               else            raise PathMissing.new("a note, or a list of notes, is needed here")
               end
       want = step.signature.result || Kind::Lines
-      all = nil.as(Value?)
-      find_in(notes, written).each do |note, value|
+      lists = find_in(notes, written).map do |note, value|
         kind = Run.kind_of(value)
         unless kind == want
           raise Refused.new("#{@host.title(note) || "note #{note}"} gives #{Linter.a(kind)} here, not #{Linter.a(want)}")
         end
-        before = all
-        all = before ? Run.joined(before, value) : value
+        value
       end
-      all || Run.nothing(want)
+      Run.joined(lists) || Run.nothing(want)
     end
 
     # `First of calls` and `Last 3 of calls`: the items at that end of the
@@ -94,21 +92,24 @@ module BurlRecipe
       end
     end
 
-    # Two lists of one kind as one. Rows of two tables have the columns of
-    # both, and a row is empty in one its own table has not got.
-    def self.joined(a : Value, b : Value) : Value
-      case a
+    # Lists of one kind as one, joined once, so many notes cost what their
+    # items do. Rows of several tables have the columns of all of them, and
+    # a row is empty in one its own table has not got. Nil for no lists.
+    def self.joined(lists : Array(Value)) : Value?
+      first = lists.first? || return nil
+      return first if lists.size == 1
+      case first
       when Rows
-        other = b.as(Rows)
-        columns = a.columns | other.columns
-        Rows.new(columns, (a.items + other.items).map { |row| row.copy_with(cells: columns.to_h { |name| {name, row.cells[name]? || ""} }) })
-      when Tasks       then Tasks.new(a.items + b.as(Tasks).items)
-      when Notes       then Notes.new(a.items + b.as(Notes).items)
-      when Attachments then Attachments.new(a.items + b.as(Attachments).items)
-      when Headings    then Headings.new(a.items + b.as(Headings).items)
-      when Codes       then Codes.new(a.items + b.as(Codes).items)
-      when Lines       then Lines.new(a.items + b.as(Lines).items)
-      else                  b
+        rows = lists.map(&.as(Rows))
+        columns = rows.flat_map(&.columns).uniq!
+        Rows.new(columns, rows.flat_map(&.items).map { |row| row.copy_with(cells: columns.to_h { |name| {name, row.cells[name]? || ""} }) })
+      when Tasks       then Tasks.new(lists.flat_map(&.as(Tasks).items))
+      when Notes       then Notes.new(lists.flat_map(&.as(Notes).items))
+      when Attachments then Attachments.new(lists.flat_map(&.as(Attachments).items))
+      when Headings    then Headings.new(lists.flat_map(&.as(Headings).items))
+      when Codes       then Codes.new(lists.flat_map(&.as(Codes).items))
+      when Lines       then Lines.new(lists.flat_map(&.as(Lines).items))
+      else                  first
       end
     end
 

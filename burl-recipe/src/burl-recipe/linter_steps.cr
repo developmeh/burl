@@ -25,6 +25,7 @@ module BurlRecipe
       sig = giving(sig, slots)
       place_problems(slots, line)
       find_problems(sig, slots, line)
+      taking_problems(sig, slots, line)
       @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names)
       @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
@@ -194,6 +195,9 @@ module BurlRecipe
     private def fits?(slot : Slot, token : Token) : Bool
       kind = slot.kind
       return token.kind.word? && slot.takes?(form_kind(token)) if slot.part.try(&.role.held?)
+      # `.due` after `taking` is a field of each item, checked against the
+      # list the clause takes (`#taking_problems`).
+      return true if slot.part.try(&.role.field?)
       case token.kind
       in TokenKind::Link   then slot.note?
       in TokenKind::Quoted then kind.text? || kind.attachment? || form_kind(token) == kind

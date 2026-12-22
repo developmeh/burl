@@ -497,6 +497,7 @@ module BurlRecipe
       if Made.step?(step.signature.name)
         return Made.value(step.signature.name, step.slots.map { |slot, token| slot_value(slot, token) })
       end
+      return read_rows_from(step) if step.signature.name == RowsFrom::NAME
       values = {} of String => Value
       patterns = {} of String => Filled
       step.slots.each do |slot, token|
@@ -821,5 +822,6 @@ require "./run_room"
 require "./run_sets"
 require "./run_values"
 require "./run_find"
+require "./run_rows"
 require "./run_gate"
 require "./run_split"
