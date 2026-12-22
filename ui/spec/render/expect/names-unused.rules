@@ -1,0 +1,10 @@
+# Plan 430 slice NAMES (Paul, 2026-12-21: "linter should probably point out
+# unused bindings and fix to this"). Predicted: line 3's rest is read by no
+# step, so a gray note under the line says so and ends in a fix button. It
+# is no problem: the names on the other lines have no note, and the run bar
+# has no "fix N", since these notes are not in its count.
+mode Tree
+recipe_lint_count 1
+recipe_lint 3:29-33 rest is never used
+recipe_fix_buttons 3
+row 0 title Late tasks

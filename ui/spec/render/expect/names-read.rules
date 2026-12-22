@@ -2,4 +2,6 @@
 # where it is used and inside a quote, and none is lit.
 mode Tree
 recipe_name_lit none
+# The control for names-unused: every name here is used.
+recipe_lint_count 0
 row 0 title Late tasks

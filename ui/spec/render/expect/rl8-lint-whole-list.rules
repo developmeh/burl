@@ -7,5 +7,7 @@ selected 0
 row 0 title File
 format recipe
 body_text Verb: File {task: task} into {dest: note}\n  Doc: Renames the note it files into.\n  task: the task to file\n  dest: where it goes\n  Rename dest to "Filed"\n\nVerb: File {items: tasks} into {dest: note}\n  Doc: Files the first task, then goes on with the rest.\n  items: the tasks to file\n  dest: where they go\n  Decompose items as task and others\n  File task into dest\n  File items into dest\n\nVerb: File {items: no tasks} into {dest: note}\n  Doc: Nothing is left.\n  items: the tasks to file\n  dest: where they go
-recipe_lint_count 1
+# With the gray note on a name nothing uses (slice NAMES, 2026-12-21).
+recipe_lint_count 2
+recipe_lint 11:30-36 others is never used
 recipe_lint 13:2-22 File calls itself with items, the same list, so it would never end. Go on with the rest: File others into dest.

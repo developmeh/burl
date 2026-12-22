@@ -6,4 +6,6 @@
 mode EditBody
 row 0 title Calls this week
 body_text Recipe: Calls this week\n  Find table named "Filed calls::00000000000000000000000000c9a106" in [[Calls log]] as filed
-recipe_lint_count 0
+# With the gray note on a name nothing uses (slice NAMES, 2026-12-21).
+recipe_lint_count 1
+recipe_lint 2:87-92 filed is never used

@@ -5,5 +5,7 @@
 # problem, so nothing runs.
 mode Tree
 row 0 title Calls this week
-recipe_lint_count 1
+# With the gray note on a name nothing uses (slice NAMES, 2026-12-21).
+recipe_lint_count 2
+recipe_lint 2:47-48 f is never used
 recipe_lint 2:19-26 Calls this week reads the table Filed in Calls log, which is gone.
