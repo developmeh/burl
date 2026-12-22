@@ -172,6 +172,37 @@ To move tasks without reading them first, one line does both:
 
 `Move tasks from` moves every task, open and done, each with the lines under it; with `matching` it moves only the tasks the query matches. It is `Tasks of` and then `Move`, nothing hidden.
 
+## Move tasks to a heading
+
+This recipe files a list's finished tasks under Done:
+
+    Recipe: Tidy the board
+      Tasks of [[Board]] with status "done" as finished
+      Move finished to heading named "Done" in [[Board]]
+      Find task like "Pay rent" in [[Board]] as rent
+      Move rent before task like "Call the bank" in [[Board]]
+
+`Move` to a heading puts the tasks at the end of its section, subheadings included, in the list's order. A task that is anywhere in that section already stays where it stands, so a second run moves nothing more. `Move ... before` a task puts them right above it.
+
+Each task goes with the lines indented under it. It takes the depth of its new place: a subtask moved to a heading becomes a task of its own, and one moved before a subtask becomes a subtask beside it.
+
+The tasks can come from several notes, and the step moves all of them or none. A todo.txt task goes only to a todo.txt note, and a checkbox only to a markdown note.
+
+## Move a note under another
+
+    Recipe: File the finished projects
+      Notes of [[Projects]] with title like "Done: *" as finished
+      Move finished under [[Past projects]]
+
+Each note goes to the end of the notes under Past projects, with every note under it. One that is there already stays where it is. To archive or delete a note, write `Archive` or `Delete`: this step does not move a note into the Archive or Deleted, or out of them.
+
+## Add a remark
+
+    Recipe: Ask about the plan
+      Add remark "Is this still true on {today}?" to heading named "Costs" in [[Plan]]
+
+The remark goes on the line the place names, and the note's text stays as it is. It is signed `recipe` and the recipe's title, also when you start the run yourself. The step adds a remark each time it runs.
+
 ## Add text to a note
 
 `Add text` puts a line, or a block of lines, into a note:
@@ -406,6 +437,18 @@ A skipped run writes nothing, and there is no button to run it anyway. To run it
 
 When a condition skips a scheduled run, that day's run is done. burl records it as skipped and does not try it again that day, even if the note changes. The schedule panel says why: `skipped at 07:00 because Inbox had 0 open tasks, not 1. Not run again that day.`
 
+## What a recipe does not do
+
+A recipe stops at a step that would do one of these things. The line says why, and a preview shows the same reason before you run.
+
+- **Answer a question.** A question is a heading marked `{single}` or `{multi}` with checkboxes under it, and a tick there is a person's answer (see [Answer a question](remarks-and-questions.md#answer-a-question)). A step does not tick an option, change the question's text, or put anything among its options or under one. It can add a new question to a note, or make a note with one from a template, when nothing in the question is ticked.
+- **Change guidance.** [Guidance](ai-assistants.md#write-guidance-for-an-assistant) is what an assistant is told to follow in a part of the notebook. A recipe does not move, archive or delete a note that has guidance, or one with such a note under it, and adds no remark to a note that has guidance.
+
+Two more steps stop only on a schedule, when nobody is there to read a preview:
+
+- `Archive` or `Delete` on a note with an open question, or with one in a note under it. When you run the recipe yourself, the preview says `Plan has 1 open question`.
+- `Move ... under` on a note that would leave the guidance of the notes above it. When you run the recipe yourself, the preview names that guidance.
+
 ## Use a note as a template
 
 Any note is a template. Making a note from one copies it, its children and its attachments, and fills in `{today}`, `{yesterday}` and `{title}` everywhere except inside code. Links among the template's children point at the copies. In a recipe run, `{today}` is the day the run started, even if it finishes after midnight.
@@ -616,8 +659,11 @@ In each pattern, a braced slot such as `{id: note}` is a value you fill in, and 
 | `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
 | `Add rows to {n: note} from {t: tasks}`, or from rows or notes; `Add rows to table named {tb: text} in {n: note} from ...` | Adds a row for each item of the list to a note's first table, or to the named one. Each goes in as `Add a row to` puts one in. | nothing |
 | `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
+| `Move {t: tasks} to {p: text}` or `Move {t: tasks} before {p: text}`, for one task or a list | Moves each task, with the lines indented under it, to the end of a heading's section, or before another task (see [Move tasks to a heading](#move-tasks-to-a-heading)). | nothing |
+| `Move {x: note} under {parent: note}`, for one note or a list | Moves each note, with every note under it, to the end of the notes under another (see [Move a note under another](#move-a-note-under-another)). | nothing |
 | `Add a row to {n: note} from {t: task}`, or from a row or a note; `Add a row to table named {tb: text} in {n: note} from ...` | Adds one row to a note's first table, or to the named one (see [Add rows to a table](#add-rows-to-a-table)). | nothing |
 | `Add text {t: text} to {n: note}`, or `to`, `before` or `after` a place in a note | Adds text to the end of a note, or to a place in it, every time it runs (see [Add text to a note](#add-text-to-a-note)). | nothing |
+| `Add remark {t: text} to {p: text}`, where the second is a place in a note | Adds a remark to that line, every time it runs (see [Add a remark](#add-a-remark)). | nothing |
 | `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
 | `Replace {p: text} with {t: text}`, where the first is a place in a note | Puts the text where a line, a heading with its section, a table or a code block is (see [Replace text](#replace-text)). | nothing |
 | `Replace text of {n: note} with {t: text}`, or of a place in a note | Keeps the note, heading or code block, and puts the text in place of what is in it. | nothing |
@@ -646,6 +692,9 @@ In each pattern, a braced slot such as `{id: note}` is a value you fill in, and 
 - How do I make a note for each row of a table?
 - How do I move each task only once?
 - How do I set a due date, or tick a task, from a recipe?
+- How do I move tasks under a heading, or put one task before another?
+- How do I move notes under another note from a recipe?
+- How do I add a remark from a recipe?
 - How do I replace a section, or keep one up to date?
 - How do I keep a table up to date without losing my own column?
 - How do I delete lines, a section or a note from a recipe?
@@ -655,6 +704,7 @@ In each pattern, a braced slot such as `{id: note}` is a value you fill in, and 
 - How do I leave out notes by their title?
 - How do I read a task's due date or project in a recipe?
 - How do I run recipes while burl is closed?
+- Why did a recipe stop at a question, or at a note with guidance?
 - How do I skip a run when there is nothing to do?
 - Can burl fix a marked recipe line for me?
 - How do I check a recipe on sample notes before I run it?
