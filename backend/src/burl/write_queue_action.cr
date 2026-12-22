@@ -15,7 +15,13 @@ module Burl
     # the next landing goes on after it. Raises the lock's refusal as any
     # landing does; the window tries again on its next probe.
     def start_action!(notes : Notes, action : Line) : Nil
-      notes.land_queued!([] of WriteLog::Entry, key, action.seq, @titles)
+      # The mark is the queue's own write, so it does not wait behind it.
+      @landing = true
+      begin
+        notes.land_queued!([] of WriteLog::Entry, key, action.seq, @titles)
+      ensure
+        @landing = false
+      end
       recount!(WriteQueue.read(@path).lines) if File.exists?(@path)
     end
   end
