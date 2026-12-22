@@ -200,7 +200,7 @@ module Burl
         planned << Planned.new(note.id, path, depth, title, Placeholders.fill(note.body, values, literal),
           note.format, note.extension, note.icon)
         children_of(notes, note.id).each do |child|
-          shown = Placeholders.fill(child.title, values, false)
+          shown = WikiLinks.as_read(Placeholders.fill(child.title, values, false))
           walk(notes, child, depth + 1, path + [shown], values, planned)
         end
       end
