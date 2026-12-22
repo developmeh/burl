@@ -1,4 +1,4 @@
 rename:Second root note:Groceries
 action:export-markdown:scenario-markdown
 action:export-html:scenario-html
-action:export-sql:scenario.sql
+action:import-copy:copy.burl

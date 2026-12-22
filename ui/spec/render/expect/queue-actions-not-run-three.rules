@@ -1,9 +1,8 @@
-# Plan 2623 slice 5a, frame q5-2 with three exports (REVIEW 2685): a close
-# left a rename and Export Markdown, Publish HTML and Export SQL, in that
+# Plan 2623 slices 5a and 5b, frame q5-2 (REVIEW 2685): a close left a
+# rename and Export Markdown, Publish HTML and Import from a copy, in that
 # order. The open adds the rename, runs none of them, and names them in
-# the order they were clicked. The frame's third action, Import from a
-# copy, is slice 5b's, which re-records this golden to it.
+# the order they were clicked.
 mode Tree
 row 1 title Groceries
-footer_save not run after closing: Export Markdown, Publish HTML, Export SQL
+footer_save not run after closing: Export Markdown, Publish HTML, Import from a copy
 footer_file scenario.burl - 1 change from last time added

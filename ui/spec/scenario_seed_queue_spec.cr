@@ -69,13 +69,21 @@ describe "the render harness's queue seed (plan 2623 slice 4)" do
     end
   end
 
+  it "writes an import a close left, as the window keeps one" do
+    ssq_notebook do |db, _stable|
+      Burl::UI::ScenarioSeed.queue!(db, "action:import-copy:copy.burl")
+      import = Burl::UI::App::QueuedImport.from_json(Burl::WriteQueue.read(ssq_queue_path(db)).lines.last.change)
+      {import.action, import.path, import.origin, import.rebuild}.should eq({"import-copy", File.join(File.dirname(db.path), "copy.burl"), nil, false})
+    end
+  end
+
   it "writes nothing for a line that is not a rename, or a title no note has" do
     ssq_notebook do |db, _stable|
       Burl::UI::ScenarioSeed.queue!(db, "rename:Kept:Groceries\nmove:Kept:Elsewhere")
       File.exists?(ssq_queue_path(db)).should be_false
       Burl::UI::ScenarioSeed.queue!(db, "rename:Nobody:Groceries")
       File.exists?(ssq_queue_path(db)).should be_false
-      Burl::UI::ScenarioSeed.queue!(db, "action:import-copy:n.burl")
+      Burl::UI::ScenarioSeed.queue!(db, "action:compact:n.burl")
       File.exists?(ssq_queue_path(db)).should be_false
     end
   end
