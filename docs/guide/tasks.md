@@ -8,6 +8,8 @@ How burl treats tasks: todo.txt notes, checkbox lists in markdown, kanban boards
 
 Set a note's format to **todotxt** (right-click it in the tree > Format; the menu spells todo.txt that way). Each line is a task in the standard [todo.txt](https://github.com/todotxt/todo.txt) format, for example `(A) Pay rent +home @phone due:2026-10-20`: `(A)` is the priority, `+home` a project, `@phone` a context, and `due:` a date. A tag runs to the next space, so `@desk,` keeps its comma. A leading `x` marks a task done. Click a task's checkbox to complete it.
 
+A `due:` value that is not a date, such as `due:2026-02-30` or `due:tomorrow`, has a red wave under it. So has a `t:` value that looks like a date and is not one and, while you edit, a creation date at the start of a line. Rest the pointer on it to read what is wrong. Lines marked done have no wave.
+
 A todo.txt line that has a `due:` date and links a [recipe](recipes.md) you have accepted runs that recipe when the date comes, and is ticked; with `rec:` as well it gets its next line. [Recipes](recipes.md#run-a-recipe-on-a-schedule) says more.
 
 In any markdown note, a `- [ ]` checkbox line is a task too, and it appears in every task list. Clicking its checkbox ticks it.

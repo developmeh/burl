@@ -200,6 +200,7 @@ module Burl
         j.field "selected", @tree.selected
         write_tree_tooltip_manifest(j)
         write_author_card_manifest(j)
+        write_bad_dates_manifest(j)
         # What this session asked the launcher to start (`Platform.requested`),
         # since a harness launcher starts nothing a frame could see.
         j.field "launch_requests" { j.array { Platform.requested.each { |r| j.string r } } }

@@ -2354,6 +2354,7 @@ module Burl
         # (app_author_card.cr), ticked before any arm below returns, as
         # `#update_tree` ticks it in the reading view.
         tick_author_card # rule:sourcecardtick
+        tick_bad_date
         tick_recipe_hover
 
         # Where this frame's mouse press goes, asked once (#235).
@@ -3465,6 +3466,7 @@ module Burl
         # does.
         @drawn_body_links.clear
         @drawn_body_verbs.clear
+        @drawn_bad_dates.clear
         forget_citation_markers!
         @drawn_body_images.clear
         begin_svg_wants!
@@ -3657,6 +3659,7 @@ module Burl
         # Not in a recipe note (plan 430 slice 2): its words are verbs and
         # names, which the recipe linter judges and marks itself.
         misspellings = editing_body? && @body_format != Burl::Recipe::FORMAT ? body_misspellings(layout, rich) : NO_MISSPELLINGS
+        bad_dates = edited_bad_dates(layout)
         # The body pane drew every wrapped line unconditionally before
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
@@ -3999,6 +4002,7 @@ module Burl
               draw_squiggle(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
             end
           end
+          draw_bad_dates_segment(bad_dates, wl, y, faces)
           # A recipe's lint underlines and margin bar, in every mode the
           # marks show in (app_recipe_lint.cr).
           draw_recipe_lint_segment(wl, y, faces)

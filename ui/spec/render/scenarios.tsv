@@ -10061,6 +10061,6 @@ queue-actions-not-run-three	down	4	1280x800
 # - bad-date-with-lint  a line with a recipe this machine has not accepted
 #                       keeps its bar and its own sentence beside the wave
 bad-date-read	-	4	1280x800
-bad-date-box	pointer:640:117,frame:2,wait:1,wait:1	6	1280x800
+bad-date-box	pointer:580:127,frame:2,wait:1,wait:1	6	1280x800
 bad-date-edit	edit-body	4	1280x800
 bad-date-with-lint	-	4	1280x800

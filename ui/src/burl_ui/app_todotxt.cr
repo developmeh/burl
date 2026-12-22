@@ -1,5 +1,6 @@
 require "./app"
 require "./app_todo_lint"
+require "./app_bad_dates"
 require "./app_structured_view"
 require "burl-backend/burl"
 require "./body_display"
@@ -217,7 +218,7 @@ module Burl
           # Ctrl+F's exception (plan 410 slice 2, F8), as the markdown half.
           next if hide && todo.done && !note_find_shows_todo?(index)
           first = lines.size
-          spans = todo_spans_with_source(todo, size, index, source)
+          spans = mark_bad_dates(todo_spans_with_source(todo, size, index, source), todo, index)
           append_wrapped(lines, spans, todo_indent_px(todo, size))
           # Slice 6b: the lint mark, on the unticked line that schedules an
           # unaccepted recipe (app_todo_lint.cr).

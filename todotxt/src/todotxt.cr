@@ -710,6 +710,19 @@ module Todotxt
     source.lines.reject(&.blank?).map { |line| parse_line(line, reading) }
   end
 
+  # The shape `.parse_date` reads and `.date_shaped?` asks about.
+  DATE = /\A(\d{4})-(\d{2})-(\d{2})\z/
+
+  # Whether *value* is written as a date, on the calendar or not.
+  #
+  # ```
+  # Todotxt.date_shaped?("2026-13-45") # => true
+  # Todotxt.date_shaped?("tomorrow")   # => false
+  # ```
+  def self.date_shaped?(value : String) : Bool
+    value.matches?(DATE)
+  end
+
   # A `YYYY-MM-DD` field as a `Time`, or `nil` if the value is not one.
   #
   # ```
@@ -722,7 +735,7 @@ module Todotxt
   # date token is a date.
   def self.parse_date(value : String?) : Time?
     return nil unless value
-    return nil unless match = value.match(/\A(\d{4})-(\d{2})-(\d{2})\z/)
+    return nil unless match = value.match(DATE)
     Time.utc(match[1].to_i, match[2].to_i, match[3].to_i)
   rescue ArgumentError
     # The calendar check the regex cannot be: month 13 and February 30th

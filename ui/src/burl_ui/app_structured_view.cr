@@ -347,7 +347,9 @@ module Burl
         dy : Int32 = 0,
         hover_key : Int32? = nil,
         under : Bool = false,
-        cite : Int32? = nil
+        cite : Int32? = nil,
+        # A todo.txt pair whose date is not one (app_bad_dates.cr).
+        bad_date : BadDateSpot? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -582,6 +584,7 @@ module Burl
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
             draw_text(span.text, placed.x, placed.y + span.dy, span.size, span.color, span.face)
+            draw_bad_date_span(placed)
             # Strikethrough (#86), drawn after the glyphs and in their
             # own colour, so a struck link stays blue and a struck
             # `**bold**` run stays `Palette.strong`. Deliberately a
@@ -1158,7 +1161,7 @@ module Burl
             word = StyledSpan.new(token, span.color, span.size, span.link,
               image: span.image,
               face: span.face, strike: span.strike, underline: span.underline,
-              action: span.action, cite: span.cite,
+              action: span.action, cite: span.cite, bad_date: span.bad_date,
               src: span.src.try(&.[match.begin, token.size]?))
             # The separating space takes the *following* run's style,
             # `link` and `action` included -- which is what puts the
@@ -1322,7 +1325,7 @@ module Burl
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
               x: last.x, box: last.box, image: last.image,
               face: last.face, strike: last.strike,
-              underline: last.underline, action: last.action, cite: last.cite,
+              underline: last.underline, action: last.action, cite: last.cite, bad_date: last.bad_date,
               src: merge_src(last, span))
           else
             merged << span
@@ -1341,7 +1344,8 @@ module Burl
           last.color == span.color && last.size == span.size && last.link == span.link &&
           last.image == span.image &&
           last.face == span.face && last.strike == span.strike &&
-          last.underline == span.underline && last.action == span.action && last.cite == span.cite
+          last.underline == span.underline && last.action == span.action && last.cite == span.cite &&
+          last.bad_date == span.bad_date
       end
 
       # Two runs' `src` joined the way their text is: nil only when

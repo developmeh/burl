@@ -640,6 +640,8 @@ module Burl
           draw_recipe_complete
           # A step's card on a rest (RL8 unit 7) floats there too.
           draw_recipe_hover
+          # So does the box over a date that is not one (app_bad_dates.cr).
+          draw_bad_date_box
         in .tree_pane?
           # A reaching edge band's part in the column, behind its text
           # (REVIEW 1947 B, app_edge_band.cr); nothing unless a bound shader

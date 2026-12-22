@@ -1258,6 +1258,8 @@ module Burl
           wait_tree_bar(seconds)
           # ...and the author card's, for a `pointer:` one.
           wait_author_card(seconds)
+          # ...and a bad date's box (note 2910).
+          wait_bad_date(seconds)
           # ...and a recipe step card's (RL8 unit 7).
           wait_recipe_hover(seconds)
           return

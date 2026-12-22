@@ -6481,6 +6481,7 @@ module Burl
         # view's author card with it (app_author_card.cr).
         settle_tree_tooltip
         settle_author_card
+        settle_bad_date
         settle_recipe_hover
 
         # After the mode dispatch, because it describes what a click
@@ -7364,6 +7365,7 @@ module Burl
         tick_tree_autoscroll
         tick_tree_tooltip
         tick_author_card
+        tick_bad_date
         tick_recipe_hover
         tick_updates(frame_seconds)
 
