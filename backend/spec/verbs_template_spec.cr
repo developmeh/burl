@@ -292,3 +292,28 @@ describe "note.from_template (plan 430, slice 1c)" do
     end
   end
 end
+
+# Predicted: a recipe answers no question, whatever a template says
+# (burl-coordinator, 2026-12-22; note 2898). A person's own copy is as the
+# template is, and a recipe copies a question nobody has answered.
+describe "a template with a question in it" do
+  it "is copied by a recipe only while no option is ticked" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      asks = "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No"
+      template = notes.create(nil, "Review").id
+      page = notes.create(template, "Page", format: "markdown", body: asks.sub("[ ] Yes", "[x] Yes")).id
+      home = notes.create(nil, "Home").id
+      by_hand = %({"title":"By hand","parent":#{home},"template":#{template}})
+      by_recipe = %({"title":"By recipe","parent":#{home},"template":#{template},"_run_today":"2026-12-22"})
+      reason = "Page would have the question \"Ship it?\" answered, and a recipe does not answer a question"
+      expect_raises(Burl::Verbs::Refused, reason) { vt_verb.preview(notes, vt_args(by_recipe)) }
+      expect_raises(Burl::Verbs::Refused, reason) { vt_verb.run(notes, vt_args(by_recipe)) }
+      vt_verb.run(notes, vt_args(by_hand))
+      vt_kids(notes, home).map(&.title).should eq ["By hand"]
+      notes.set_body(page, asks)
+      vt_verb.run(notes, vt_args(by_recipe))
+      vt_kids(notes, home).map(&.title).should eq ["By hand", "By recipe"]
+    end
+  end
+end
