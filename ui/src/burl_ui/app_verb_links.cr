@@ -20,7 +20,7 @@ module Burl
       @verb_vocab : Burl::Recipe::Vocabulary? = nil
       # The verb-note words of each body row, in buffer columns: row =>
       # [{from, to, verb note id}], one entry per underline run.
-      @verb_runs = {} of Int32 => Array({Int32, Int32, VerbTarget})
+      @verb_runs = VerbRuns.new
 
       # What the frame drew, for the manifest: each verb run's target
       # title and box, and each new section's header and rows.
@@ -52,7 +52,7 @@ module Burl
         unless id && (format == Burl::Recipe::FORMAT || format == "markdown")
           @verb_reads_key = nil
           @verb_reads = [] of Burl::Recipe::StepRead
-          @verb_runs.clear
+          @verb_runs = VerbRuns.new
           return @verb_reads
         end
         text = @body_editor.text
@@ -66,8 +66,8 @@ module Burl
         @verb_reads
       end
 
-      private def verb_runs_of(reads : Array(Burl::Recipe::StepRead)) : Hash(Int32, Array({Int32, Int32, VerbTarget}))
-        runs = {} of Int32 => Array({Int32, Int32, VerbTarget})
+      private def verb_runs_of(reads : Array(Burl::Recipe::StepRead)) : VerbRuns
+        runs = VerbRuns.new
         reads.each do |read|
           next unless note = verb_target(read.signature)
           row = read.line - 1
@@ -88,16 +88,24 @@ module Burl
         @body_format == Burl::Recipe::FORMAT || (@body_format == "markdown" && editing_body?)
       end
 
+      # The verb words of the whole body, for one frame to draw from. Asked
+      # once before the rows and not for each of them: `#verb_step_reads`
+      # joins and hashes the note to know whether its answer still holds.
+      def frame_verb_runs : VerbRuns
+        return NO_VERB_RUNS unless verb_runs_shown?
+        verb_step_reads
+        @verb_runs
+      end
+
       # Splits a row's token runs where a verb run starts and stops, and
       # gives the verb's columns the `:verb` kind. `kind_runs` are in the
       # wrapped segment's display columns; the verb runs are in buffer
       # columns, so each edge goes through `#display_pos`, as the caret
       # does.
       def overlay_verb_runs(kind_runs : Array({Int32, Int32, Symbol}),
-                            wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Symbol})
-        return kind_runs unless verb_runs_shown?
-        verb_step_reads
-        verbs = @verb_runs[wl.logical_row]? || return kind_runs
+                            wl : RaylibWidgets::TextEditor::WrappedLine,
+                            frame : VerbRuns) : Array({Int32, Int32, Symbol})
+        verbs = frame[wl.logical_row]? || return kind_runs
         seg_start = wl.start_col
         seg_end = seg_start + wl.text.size
         cuts = verbs.compact_map do |(from, to, _)|
@@ -139,15 +147,18 @@ module Burl
           Raylib.draw_rectangle(dx, y + {@settings.font_size, ROW_HEIGHT - 2}.min, dw, 1, color)
         end
         at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
-        return unless verb = verb_note_at(at.row, at.col)
+        # `@verb_runs` is the frame's own here: `#frame_verb_runs` read it.
+        return unless verb = verb_in(@verb_runs, at.row, at.col)
         @drawn_body_verbs << DrawnLink.new(target: verb_label(verb), x: x, y: y, w: w, h: ROW_HEIGHT)
       end
 
       # The verb note whose words cover buffer column `col` of `row`.
       def verb_note_at(row : Int32, col : Int32) : VerbTarget?
-        return nil unless verb_runs_shown?
-        verb_step_reads
-        @verb_runs[row]?.try(&.find { |(from, to, _)| col >= from && col < to }).try(&.[2])
+        verb_in(frame_verb_runs, row, col)
+      end
+
+      private def verb_in(runs : VerbRuns, row : Int32, col : Int32) : VerbTarget?
+        runs[row]?.try(&.find { |(from, to, _)| col >= from && col < to }).try(&.[2])
       end
 
       # Item 2 (Paul: "Yes"): the verb's words follow to its note, as a
@@ -165,6 +176,11 @@ module Burl
       # Where a step's verb words lead: a verb note, by id, or a verb in
       # this note, by its line.
       alias VerbTarget = Int64 | LocalVerb
+
+      # The verb words of each body row, as `@verb_runs` keeps them.
+      alias VerbRuns = Hash(Int32, Array({Int32, Int32, VerbTarget}))
+
+      NO_VERB_RUNS = VerbRuns.new
 
       private def verb_target(sig : BurlRecipe::Signature) : VerbTarget?
         case sig.origin

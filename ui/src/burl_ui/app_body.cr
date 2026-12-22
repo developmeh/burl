@@ -3676,6 +3676,7 @@ module Burl
         # Plan 409 slice 4 (F2g (c)): the lines changed since you looked,
         # asked once per frame rather than once per row.
         seen_tinted = seen_tinted_ids
+        verb_runs = frame_verb_runs
         wrapped.each_with_index do |wl, i|
           # `i` stays a wrapped index for everything below that asks the
           # buffer (`wrapped[i + 1]`, `caret_rows`); only where it is
@@ -3734,7 +3735,7 @@ module Burl
           # A step's verb words are cut out of these runs as `:verb` (plan
           # 430, VERBLINKS item 1, app_verb_links.cr). Regular face, so the
           # faces measured below are unchanged by the cut.
-          kind_runs = rich ? nil : overlay_verb_runs(token_runs(wl, line_tokens[wl.logical_row]), wl)
+          kind_runs = rich ? nil : overlay_verb_runs(token_runs(wl, line_tokens[wl.logical_row]), wl, verb_runs)
           faces = kind_runs ? face_ranges(kind_runs) : rich_segment_face_ranges(wl)
           runs = if kind_runs
                    kind_runs.map do |(from, to, kind)|
