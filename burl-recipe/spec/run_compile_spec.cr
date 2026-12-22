@@ -24,7 +24,14 @@ private class CompileHost < BurlRecipe::Run::Host
   end
 
   def verb?(verb : String) : Bool
-    verb == "tasks.move_one"
+    verb.in?("tasks.move_one", "spec.mark")
+  end
+
+  # The lines the words of a place match, each by its text.
+  def find(ask : BurlRecipe::Run::Ask) : Array(BurlRecipe::Run::Spot)
+    glob = ask.words.not_nil!.glob
+    lines(ask.note).select { |line| glob.matches?(line) }
+      .map { |line| BurlRecipe::Run::Spot.new(ask.note, BurlRecipe::Kind::Line, line, [line], [line]) }
   end
 
   private def task_and_target(args : JSON::Any) : {BurlRecipe::Task, Int64}
@@ -32,6 +39,10 @@ private class CompileHost < BurlRecipe::Run::Host
   end
 
   def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
+    if verb == "spec.mark"
+      spot = BurlRecipe::Run::Spot.from_json_any(args["p"]).not_nil!
+      return BurlRecipe::Preview.new([BurlRecipe::Change.new(spot.note, "body", spot.line, "marked")], [] of String)
+    end
     task, to = task_and_target(args)
     none = [] of BurlRecipe::Change
     return BurlRecipe::Preview.new(none, [] of String) if lines(to).any? { |l| BurlRecipe::TaskSets.text(l) == task.text }
@@ -94,7 +105,11 @@ private def compile_run(host : CompileHost, body : String) : BurlRecipe::Run
   resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
   # The host's step for one task; burl's own Move (`Stdlib`) goes through
   # a list with it (plan 430, RL8 unit 4b1).
-  built_ins = [BurlRecipe::Signature.new("Move {t: task} to {n: note}", "tasks.move_one", nil, BurlRecipe::Origin::BuiltIn)]
+  built_ins = [
+    BurlRecipe::Signature.new("Move {t: task} to {n: note}", "tasks.move_one", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Mark {p: text}", "spec.mark", nil, BurlRecipe::Origin::BuiltIn,
+      shapes: {"p" => BurlRecipe::Shape::Place}),
+  ]
   vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, built_ins)
   reads = BurlRecipe::Calls.step_reads(body, vocabulary)
   top = BurlRecipe::Parser.note(body).export.not_nil!.line
@@ -124,6 +139,18 @@ describe "BurlRecipe::Run, preview as a compile pass" do
     sights[3].reason.should eq "known once line 3 has run"
     host.lines(2_i64).should eq ["Walk +health"]
     host.lines(3_i64).should be_empty
+  end
+
+  # Predicted: line 3 writes Today, so a place not found there yet waits on
+  # it. One found there now is previewed as it is, and one in a note nothing
+  # writes would fail.
+  it "waits on the step that writes a note before saying a place in it is not there" do
+    sights = compile_run(compile_host, "Recipe: R\n  Tasks of [[Inbox]] as inbox\n  Move inbox to [[Today]]\n" \
+                                       "  Mark line like \"Buy *\" in [[Today]]\n  Mark line like \"Walk *\" in [[Today]]\n" \
+                                       "  Mark line like \"Buy *\" in [[Week]]").preview
+    sights[2].reason.should eq "known once line 3 has run"
+    sights[3].reason.should be_nil
+    sights[4].reason.should eq %(would fail: there is no line like "Buy *" in Week)
   end
 
   # The absence control: a read of a note no earlier step writes is read

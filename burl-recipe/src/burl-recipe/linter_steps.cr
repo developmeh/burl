@@ -128,15 +128,30 @@ module BurlRecipe
     # among those the one that most values fit exactly by their form. Nil
     # when that still leaves more than one.
     private def choose(readings : Array(Reading)) : Reading?
+      readings = placed(readings)
       return readings[0] if readings.size == 1
       return nil unless readings.map(&.[0].skeleton).uniq!.size == 1
       fitting = readings.select { |r| r[1].all? { |slot, token| fits?(slot, token) } }
       return fitting[0] if fitting.size == 1
-      return near_fit(readings) if fitting.empty?
+      return near_fit(readings) || unbound_name(readings) if fitting.empty?
       scored = fitting.map { |r| {r, r[1].count { |slot, token| slot.takes?(form_kind(token)) }} }
       best = scored.max_of(&.[1])
       top = scored.select { |s| s[1] == best }
       top.size == 1 ? top[0][0] : nil
+    end
+
+    # `readings` less each that reads a link or a quote as the name of a
+    # place, which only a name can be, while another reads the step too:
+    # `Add text "x" to "Journal"` takes the note Journal.
+    private def placed(readings : Array(Reading)) : Array(Reading)
+      kept = readings.reject { |r| r[1].any? { |slot, token| !token.kind.word? && slot.part.try(&.role.held?) } }
+      kept.empty? ? readings : kept
+    end
+
+    # When no clause fits because a name in the step is not bound, the first
+    # clause, so the mark says that and not that the step reads two ways.
+    private def unbound_name(readings : Array(Reading)) : Reading?
+      readings.find { |r| r[1].any? { |_, token| token.kind.word? && bound(token.text).nil? } }
     end
 
     # When no clause fits, the one clause every value fits but for one

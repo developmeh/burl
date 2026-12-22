@@ -52,6 +52,16 @@ describe BurlRecipe::ShapeRead do
     slots(ROWS, "Rows from pages taking link").should be_nil
   end
 
+  it "takes text under the step alone, never a quote" do
+    under = shaped("Add text to {n: note} {t: text}", {"t" => BurlRecipe::Shape::Under})
+    slots(under, %(Add text to [[Plan]] "x")).should be_nil
+    block = BurlRecipe::Token.new(BurlRecipe::TokenKind::Block, "x", 21, 21)
+    under.read(BurlRecipe::Lexer.tokens("Add text to [[Plan]]") + [block]).try(&.last[0].literal).should be_false
+    exact = shaped("Add text to {n: note} with literal {t: text}", {"t" => BurlRecipe::Shape::UnderLiteral})
+    slots(exact, %(Add text to [[Plan]] with literal "x")).should be_nil
+    exact.read(BurlRecipe::Lexer.tokens("Add text to [[Plan]] with literal") + [block]).try(&.last[0].literal).should be_true
+  end
+
   it "marks a type told apart in a way it is not" do
     BurlRecipe::Places.problem("heading", "matching").should eq "heading takes named or like, not matching."
     BurlRecipe::Places.problem("line", "named").should eq "line takes like, not named."

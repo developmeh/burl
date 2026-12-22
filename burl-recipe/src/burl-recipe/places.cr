@@ -70,6 +70,11 @@ module BurlRecipe
     Taking
     # A text written as typed, no braces filled: `with literal "{n}"`.
     Literal
+    # Text under the step alone, a text block or a code fence:
+    # `Add text to [[Plan]]:`.
+    Under
+    # The same, written as typed: `Add text to [[Plan]] with literal:`.
+    UnderLiteral
   end
 
   # Which part of a place, or of what `taking` takes, a value is.

@@ -42,10 +42,12 @@ module BurlRecipe
       return [Taken.new([{slot, token}], [] of Int32, 1)] unless shape
       case shape
       in Shape::Literal then [Taken.new([{slot.copy_with(literal: true), token}], [] of Int32, 1)]
-      in Shape::Place   then place(slot, Kind::Note, tokens, t)
-      in Shape::Places  then place(slot, Kind::Notes, tokens, t)
-      in Shape::Each    then several(tokens, t) { |at| tokens[at]?.try { |value| Taken.new([{slot.copy_with(each: true), value}], [] of Int32, 1) } }
-      in Shape::Taking  then several(tokens, t) { |at| taking(slot, tokens, at) }
+      in Shape::Under, Shape::UnderLiteral
+        token.kind.block? ? [Taken.new([{slot.copy_with(literal: shape.under_literal?), token}], [] of Int32, 1)] : [] of Taken
+      in Shape::Place  then place(slot, Kind::Note, tokens, t)
+      in Shape::Places then place(slot, Kind::Notes, tokens, t)
+      in Shape::Each   then several(tokens, t) { |at| tokens[at]?.try { |value| Taken.new([{slot.copy_with(each: true), value}], [] of Int32, 1) } }
+      in Shape::Taking then several(tokens, t) { |at| taking(slot, tokens, at) }
       end
     end
 
