@@ -489,9 +489,12 @@
         listpartsMeasure = pkgs.runCommand "listparts-measure-1" { nativeBuildInputs = [ listdepthTool ]; } ''
           export HOME=$TMPDIR/home
           mkdir -p $HOME $out
-          for try in "move undo 500" "move undo 1000" "own undo 500" "own undo 1000" "pages undo 250" "pages undo 500"; do
-            timeout 100 burl-perf-listdepth once $try 2>&1 | tee -a $out/log || true
-            timeout 100 burl-perf-listparts once $try 2>&1 | tee -a $out/log || true
+          for try in "move undo 1000" "own undo 1000" "pages undo 500"; do
+            timeout 100 burl-perf-listdepth once $try 2>&1 | tee -a $out/log || echo "did not end: $try" | tee -a $out/log
+            timeout 100 burl-perf-listparts once $try 2>&1 | tee -a $out/log || echo "did not end: $try" | tee -a $out/log
+          done
+          for try in "move undo 2000" "own undo 2000" "pages undo 1000"; do
+            timeout 300 burl-perf-listparts once $try 2>&1 | tee -a $out/log || echo "did not end: $try" | tee -a $out/log
           done
         '';
         listdepthMeasure = listdepthMeasureWith { };
