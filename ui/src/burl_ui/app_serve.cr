@@ -843,11 +843,14 @@ module Burl
         cur = @serve_scroll
         first_y = (from_label ? @pull_url_label_y : nil) || field_y
         top = first_y + off - band_top - SERVE_PANEL_PAD // 2
-        bottom = field_y + off - band_top + PULL_FIELD_H + SERVE_PANEL_PAD // 2
+        # With the warning about a web server under the fields, down to its
+        # last line, and the field stays in view.
+        last_y = {field_y + PULL_FIELD_H, @web_server_bottom || 0}.max
+        bottom = last_y + off - band_top + SERVE_PANEL_PAD // 2
         want = if top < cur
                  top
                elsif bottom > cur + band_h
-                 bottom - band_h
+                 {bottom - band_h, top}.min
                else
                  cur
                end
@@ -954,7 +957,7 @@ module Burl
               else                 row
               end
         if message = @pull_error
-          Footer.wrap(message, text_w, PULL_TEXT_MAX_LINES) { |s|
+          Footer.wrap(message, text_w, PULL_REFUSAL_MAX_LINES) { |s|
             measure_text(s, MENU_FONT_SIZE)
           }.each do |chunk|
             draw_text(chunk, left, row, MENU_FONT_SIZE, PULL_ERROR)

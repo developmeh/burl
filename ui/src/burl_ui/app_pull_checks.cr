@@ -25,14 +25,40 @@ module Burl
         warning
       end
 
+      # The warning's lines this frame shows whole, for the manifest, and
+      # where its last line ends, for the reveal (`#reveal_serve_field!`).
+      @web_server_drawn = [] of String
+      @web_server_bottom : Int32? = nil
+
       private def draw_web_server_warning(left : Int32, row : Int32, text_w : Int32) : Int32
         warning = web_server_warning || return row
-        Footer.wrap(warning, text_w, PULL_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |line|
-          record_region("panel.serve.web-server", left, row, text_w, PULL_LINE_H)
+        top, band_h = serve_scroll_band
+        web_server_lines(warning, @pull_url_field.text.strip, text_w, MENU_FONT_SIZE).each do |line|
+          record_in_serve_band("panel.serve.web-server", left, row, text_w)
           draw_text(line, left, row, MENU_FONT_SIZE, SERVE_WARNING)
+          @web_server_drawn << line if row >= top && row + MENU_FONT_SIZE <= top + band_h
           row += PULL_LINE_H
         end
-        row
+        @web_server_bottom = row
+      end
+
+      # A frame that draws no fields drew no warning under them.
+      private def web_server_undrawn! : Nil
+        @web_server_drawn.clear
+        @web_server_bottom = nil
+      end
+
+      private def web_server_lines(warning : String, url : String, text_w : Int32, size : Int32) : Array(String)
+        App.web_server_lines(warning, url, text_w) { |s| measure_text(s, size) }
+      end
+
+      # `warning` in as many lines as it needs. Its words are never cut: a
+      # computer's name too wide for a line loses its middle.
+      def self.web_server_lines(warning : String, url : String, max_width : Int32, & : String -> Int32) : Array(String)
+        if host = Burl::Serve::KnownHosts.host_of(url)
+          warning = warning.sub(host, Footer.shorten_middle(host, max_width) { |s| yield s })
+        end
+        Footer.wrap(warning, max_width, Int32::MAX) { |s| yield s }
       end
 
       # Whether this notebook's signature would go to the computer at `url`

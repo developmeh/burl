@@ -111,17 +111,19 @@ module Burl
       # The box over the dialog that is open, if one is.
       private def draw_trust_overlay(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
         Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: 0, g: 0, b: 0, a: 89))
-        bx, by = x + TRUST_BOX_INSET, y + TRUST_BOX_TOP
+        bx = x + TRUST_BOX_INSET
         # Each box as tall as its frame draws it (T2 470, P1 360, T3 380),
         # and never past the dialog.
         tall = person_open? ? person_box_tall : @trust_add_open ? 470 : @trust_choose_open ? 360 : 380
-        bw, bh = w - 2 * TRUST_BOX_INSET, {tall, h - 2 * TRUST_BOX_TOP}.min
+        bw = w - 2 * TRUST_BOX_INSET
+        inset = person_open? ? person_box_top(h, bw - 2 * TRUST_BOX_PAD) : TRUST_BOX_TOP
+        by, bh = y + inset, {tall, h - 2 * inset}.min
         Raylib.draw_rectangle(bx, by, bw, bh, Palette.background)
         draw_thin_outline(bx, by, bw, bh, Chrome.border)
         record_thin_outline("panel.identity.trust_box", bx, by, bw, bh)
         left, text_w = bx + TRUST_BOX_PAD, bw - 2 * TRUST_BOX_PAD
         if person_open?
-          draw_person_box(left, by + 12, text_w)
+          draw_person_box(left, by + 12, text_w, bh)
         elsif @trust_add_open
           draw_trust_add(left, by + 12, text_w)
         elsif @trust_choose_open

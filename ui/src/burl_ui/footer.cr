@@ -1180,6 +1180,19 @@ module Burl
         ""
       end
 
+      # `text` whole when it fits `max_width`, otherwise its two ends with
+      # ".." between them, as much of each as fits.
+      def self.shorten_middle(text : String, max_width : Int32, & : String -> Int32) : String
+        return text if yield(text) <= max_width
+        shown = ->(kept : Int32) { "#{text[0, kept - kept // 2]}..#{text[text.size - kept // 2, kept // 2]}" }
+        fits, over = 1, text.size
+        while over - fits > 1
+          kept = (fits + over) // 2
+          yield(shown.call(kept)) <= max_width ? (fits = kept) : (over = kept)
+        end
+        shown.call(fits)
+      end
+
       # The first of `rungs` that fits `max_width` **whole**, or `""`
       # when none of them does.
       #

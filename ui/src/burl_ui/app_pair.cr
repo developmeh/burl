@@ -495,7 +495,7 @@ module Burl
           row = draw_pair_stop(left, row + PAIR_TOP_GAP, text_w)
         elsif message = @pair_error || @pair_message
           row += PAIR_TOP_GAP
-          row = draw_pair_wrapped(message, left, row, text_w, @pair_error ? PULL_ERROR : Palette.muted)
+          row = draw_pair_wrapped(message, left, row, text_w, @pair_error ? PULL_ERROR : Palette.muted, @pair_error ? PULL_REFUSAL_MAX_LINES : PULL_TEXT_MAX_LINES)
         end
         requests = @pair_pinned_requests || @serve_host.try(&.pair_requests) || [] of Burl::Serve::PairRequests::Request
         requests.each do |request|
@@ -507,8 +507,8 @@ module Burl
       end
 
       private def draw_pair_wrapped(text : String, left : Int32, row : Int32, text_w : Int32,
-                                    color : Raylib::Color) : Int32
-        Footer.wrap(text, text_w, PULL_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |chunk|
+                                    color : Raylib::Color, max_lines : Int32 = PULL_TEXT_MAX_LINES) : Int32
+        Footer.wrap(text, text_w, max_lines) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |chunk|
           draw_text(chunk, left, row, MENU_FONT_SIZE, color)
           row += PAIR_LINE_H
         end

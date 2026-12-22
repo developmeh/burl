@@ -18,6 +18,10 @@ module Burl
       PERSON_LIST_ROWS =   3
       PERSON_FIELD_W   = 120
       PERSON_CHIP_H    =  18
+      # P3: from its top to its list, and from its list to the code.
+      PERSON_LIST_TOP      = 50
+      PERSON_LIST_GAP      = 14
+      PERSON_BOX_TOP_LEAST =  8
 
       # What a press hits, from the last frame: P3's rows, its two fields,
       # and the two levels of P2's card or P4.
@@ -36,16 +40,47 @@ module Burl
       @person_drawn_rows_detail = ""
 
       # How tall each box is, as its frame draws it (P2 600, P3 and P4 440),
-      # and P3 with room for the three lines an https:// address adds.
+      # and P3 with room for what an https:// address adds.
       def person_box_tall : Int32
         return 600 if @person_stage.show?
         @person_stage.type? && person_server_warning ? 500 : 440
       end
 
-      private def draw_person_box(left : Int32, row : Int32, text_w : Int32) : Nil
+      # How far inside the dialog the box starts. P3 with a warning takes
+      # more of a small window's dialog than the others do, so that the whole
+      # warning and Pair are in it.
+      def person_box_top(dialog_h : Int32, text_w : Int32) : Int32
+        return TRUST_BOX_TOP unless @person_stage.type? && person_server_warning
+        spare = dialog_h - person_type_tall(person_server_lines(text_w).size)
+        (spare // 2).clamp(PERSON_BOX_TOP_LEAST, TRUST_BOX_TOP)
+      end
+
+      # P3's height without its title and its list: the code, the address,
+      # the warning's `lines` and the buttons.
+      private def person_type_tall(lines : Int32) : Int32
+        12 + 50 + IDENTITY_FIELD_H + 8 + lines * 18 + 16 + TRUST_BTN_H + 8
+      end
+
+      # How many rows of the list P3 draws in a box `box_h` tall: all of them
+      # but where a warning needs their room. 0 is no list and no title.
+      private def person_type_rows(box_h : Int32, lines : Int32) : Int32
+        return PERSON_LIST_ROWS if lines == 0
+        spare = box_h - person_type_tall(lines) - PERSON_LIST_TOP - PERSON_LIST_GAP
+        (spare // PERSON_ROW_H).clamp(0, PERSON_LIST_ROWS)
+      end
+
+      private def person_server_lines(text_w : Int32) : Array(String)
+        warning = person_server_warning || return [] of String
+        web_server_lines(warning, @person_addr_field.text.strip, text_w, TRUST_SMALL_SIZE)
+      end
+
+      # The warning as P3 last drew it, for the manifest.
+      @person_server_drawn = ""
+
+      private def draw_person_box(left : Int32, row : Int32, text_w : Int32, box_h : Int32) : Nil
         case @person_stage
         when .show?  then draw_person_show(left, row, text_w)
-        when .type?  then draw_person_type(left, row, text_w)
+        when .type?  then draw_person_type(left, row, text_w, box_h)
         when .typer? then draw_person_typer(left, row, text_w)
         end
       end
@@ -220,22 +255,54 @@ module Burl
 
       # trust-p3-type-code: the burls on this network, the code, an address
       # for one the list does not show, Pair, and the refusal in red.
-      private def draw_person_type(left : Int32, row : Int32, text_w : Int32) : Nil
+      private def draw_person_type(left : Int32, row : Int32, text_w : Int32, box_h : Int32) : Nil
         @person_row_rects.clear
         @person_field_rects.clear
         @person_level_rects = nil
+        @person_drawn_rows_detail = ""
+        warned = person_server_lines(text_w)
+        @person_server_drawn = warned.join(' ')
+        rows_shown = person_type_rows(box_h, warned.size)
+        row = draw_person_list(left, row, text_w, rows_shown) if rows_shown > 0
+        draw_text("Code it is showing", left, row, TRUST_SMALL_SIZE, Palette.muted)
+        draw_person_field(@person_code_field, left, row + 16, PERSON_FIELD_W, !@person_focus_addr, "panel.identity.pair_code_field")
+        row += 50
+        draw_text("Or type an address:", left, row + 4, TRUST_SMALL_SIZE - 1, Palette.muted)
+        addr_x = left + 118
+        draw_person_field(@person_addr_field, addr_x, row, text_w - 118, @person_focus_addr, "panel.identity.pair_addr_field")
+        row += IDENTITY_FIELD_H
+        unless warned.empty?
+          top = row += 8
+          warned.each do |line|
+            draw_text(line, left, row, TRUST_SMALL_SIZE, SERVE_WARNING)
+            row += 18
+          end
+          record_region("panel.identity.pair_web_server", left, top, text_w, row - top)
+        end
+        row += 16
+        record_region("panel.identity.pair_go", left, row, TRUST_BTN_W, TRUST_BTN_H)
+        @actions["identity-person-pair"].call if trust_button("Pair", left, row)
+        @actions["identity-trust-cancel"].call if trust_button("Cancel", left + TRUST_BTN_W + 10, row)
+        if error = @person_error
+          trust_lines(error, left, row + TRUST_BTN_H + 18, text_w, TRUST_SMALL_SIZE, TRACING_ERROR)
+        end
+      end
+
+      # P3's title and the burls on this network, `shown` rows of them.
+      # Answers where the code goes.
+      private def draw_person_list(left : Int32, row : Int32, text_w : Int32, shown : Int32) : Int32
         draw_text("Type their code", left, row, LINK_WORDS_SIZE + 1, Palette.text, Fonts::Face::Bold)
         draw_text("On this network", left, row + 30, TRUST_TEXT_SIZE, Palette.muted, Fonts::Face::Bold)
-        row += 50
-        list_h = PERSON_LIST_ROWS * PERSON_ROW_H
+        row += PERSON_LIST_TOP
+        list_h = shown * PERSON_ROW_H
         Raylib.draw_rectangle(left, row, text_w, list_h, Palette.background)
         draw_thin_outline(left, row, text_w, list_h, Palette.muted)
         rows = person_rows
-        @person_drawn_rows_detail = rows.first(PERSON_LIST_ROWS).map { |found| person_row_detail(found) }.join(" | ")
+        @person_drawn_rows_detail = rows.first(shown).map { |found| person_row_detail(found) }.join(" | ")
         if rows.empty?
           draw_text("Looking for burls on this network...", left + 10, row + 14, TRUST_SMALL_SIZE, Palette.muted)
         end
-        rows.first(PERSON_LIST_ROWS).each_with_index do |found, i|
+        rows.first(shown).each_with_index do |found, i|
           top = row + i * PERSON_ROW_H
           @person_row_rects << {left, top, text_w, PERSON_ROW_H}
           Raylib.draw_rectangle(left + 1, top + 1, text_w - 2, PERSON_ROW_H - 2, DISC_SELECTED) if i == person_pick_index
@@ -250,26 +317,7 @@ module Burl
           draw_person_chip("LAN", right, top + 8, Palette.muted, Palette.background) if found.sources.lan?
           record_region("panel.identity.pair_row", left, top, text_w, PERSON_ROW_H)
         end
-        row += list_h + 14
-        draw_text("Code it is showing", left, row, TRUST_SMALL_SIZE, Palette.muted)
-        draw_person_field(@person_code_field, left, row + 16, PERSON_FIELD_W, !@person_focus_addr, "panel.identity.pair_code_field")
-        row += 50
-        draw_text("Or type an address:", left, row + 4, TRUST_SMALL_SIZE - 1, Palette.muted)
-        addr_x = left + 118
-        draw_person_field(@person_addr_field, addr_x, row, text_w - 118, @person_focus_addr, "panel.identity.pair_addr_field")
-        row += IDENTITY_FIELD_H
-        if warning = person_server_warning
-          top = row + 8
-          row = trust_lines(warning, left, top, text_w, TRUST_SMALL_SIZE, SERVE_WARNING)
-          record_region("panel.identity.pair_web_server", left, top, text_w, row - top)
-        end
-        row += 16
-        record_region("panel.identity.pair_go", left, row, TRUST_BTN_W, TRUST_BTN_H)
-        @actions["identity-person-pair"].call if trust_button("Pair", left, row)
-        @actions["identity-trust-cancel"].call if trust_button("Cancel", left + TRUST_BTN_W + 10, row)
-        if error = @person_error
-          trust_lines(error, left, row + TRUST_BTN_H + 18, text_w, TRUST_SMALL_SIZE, TRACING_ERROR)
-        end
+        row + list_h + PERSON_LIST_GAP
       end
 
       # A row's second line: its address, and where it moved from, as the

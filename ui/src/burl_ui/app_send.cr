@@ -497,6 +497,7 @@ module Burl
             j.field "lines" { j.array { @send_drawn.each { |l| j.string l } } }
             j.field "error", @send_error
             j.field "pull_error", @pull_error
+            j.field "web_server", @web_server_drawn.join(' ').presence
             j.field "pull_host" { j.array { @pull_host_drawn.each { |l| j.string l } } }
             j.field "note", @send_note
             j.field "buttons" { j.array { @serve_buttons_drawn.each { |b| j.string b } } }

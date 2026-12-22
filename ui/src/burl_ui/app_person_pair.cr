@@ -510,6 +510,7 @@ module Burl
         j.field "person_card_both", (card.try(&.asker_allowed?) || false).to_s
         j.field "person_error", @person_error || @person_card_error || ""
         j.field "person_rows_detail", @person_drawn_rows_detail
+        j.field "person_web_server", @person_stage.type? ? @person_server_drawn : ""
         j.field "person_status", @person_allowed ? @person_status : ""
         theirs = @person_stage.show? ? card.try(&.root.fingerprint) : @person_ticket.try(&.home.fingerprint)
         j.field "person_words_theirs", theirs.try { |fp| link_words(fp) } || ""

@@ -98,6 +98,9 @@ module Burl
       PULL_BUTTON_H       = 28
       PULL_ERROR          = Raylib::RED
       PULL_TEXT_MAX_LINES = 2
+      # A refusal's limit, for Pull's red line and Pair's: a sentence that
+      # says what to do next is as long as two names make it.
+      PULL_REFUSAL_MAX_LINES = 6
       # The host line's limit, the one Send's has. "host", the fingerprint
       # and the verdict take three lines at most, so the verdict is never
       # the part cut off.
@@ -611,6 +614,7 @@ module Burl
         @pull_host_drawn.clear
         @pull_focused_field_y = nil
         @pull_url_label_y = nil
+        web_server_undrawn!
         @pull_url_rect = nil
         @pull_code_rect = nil
         return draw_pull_link(left, row, text_w) if @pull_via_link
