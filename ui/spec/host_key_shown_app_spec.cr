@@ -43,6 +43,10 @@ class Burl::UI::App
     @send_stage
   end
 
+  def hks_send_verdict : String?
+    @send_verdict
+  end
+
   def hks_send_error : String?
     @send_error
   end
@@ -168,18 +172,79 @@ describe "the Serve panel's Pull and Send, at a computer that offers a new key (
     end
   end
 
-  it "control: goes on when a picked row shows the new key the computer offers, or only its old key" do
-    {true, false}.each do |with_new|
+  it "control: goes on when a picked row shows the new key the computer offers" do
+    hks_home_and_app do |app, host, gate, _folder|
+      app.hks_fields!(host.base_url, gate.code)
+      app.hks_listed!(host.base_url, host.host_key.fingerprint, host.host_key.pair.fingerprint)
+      app.hks_pull_check!
+      app.hks_pull_error.should be_nil
+      app.hks_pull_stage.should eq("related")
+      app.hks_pull_fingerprint.should eq(host.host_key.pair.fingerprint)
+      app.send_check!
+      app.hks_send_error.should be_nil
+      app.hks_send_stage.should eq("related")
+    end
+  end
+
+  # The recent list shows the key that is pinned. From before an update that
+  # is an old one, which the computer sends no more.
+  it "meets a computer again by code where a row has only its old key, and says that its new key is kept" do
+    {true, false}.each do |pull_first|
       hks_home_and_app do |app, host, gate, _folder|
+        Burl::Serve::KnownHosts.pin!("127.0.0.1", host.host_key.fingerprint)
+        name = Burl::Serve::Client.identify(host.base_url, gate.code).name || fail "no home name"
         app.hks_fields!(host.base_url, gate.code)
-        app.hks_listed!(host.base_url, host.host_key.fingerprint, with_new ? host.host_key.pair.fingerprint : nil)
-        app.hks_pull_check!
-        app.hks_pull_error.should be_nil
-        app.hks_pull_stage.should eq("related")
-        app.hks_pull_fingerprint.should eq(host.host_key.pair.fingerprint)
+        app.hks_listed!(host.base_url, host.host_key.fingerprint, nil)
+        if pull_first
+          app.hks_pull_check!
+          app.hks_pull_error.should be_nil
+          app.hks_pull_stage.should eq("related")
+          app.hks_pull_verdict.should eq(Burl::Serve::Client.new_key_line(name))
+        end
         app.send_check!
         app.hks_send_error.should be_nil
         app.hks_send_stage.should eq("related")
+        app.hks_send_verdict.should eq(pull_first ? "pinned" : Burl::Serve::Client.new_key_line(name))
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(host.host_key.pair.fingerprint)
+      end
+    end
+  end
+
+  it "keeps nothing and goes no further from such a row with a wrong code" do
+    hks_home_and_app do |app, host, gate, folder|
+      Burl::Serve::KnownHosts.pin!("127.0.0.1", host.host_key.fingerprint)
+      before = File.read(File.join(folder, "known_hosts"))
+      app.hks_fields!(host.base_url, gate.code == "000000" ? "000001" : "000000")
+      app.hks_listed!(host.base_url, host.host_key.fingerprint, nil)
+      app.hks_pull_check!
+      app.hks_pull_error.should_not be_nil
+      app.hks_pull_stage.should eq("ask")
+      app.send_check!
+      app.hks_send_error.should_not be_nil
+      app.hks_send_stage.should eq("ask")
+      File.read(File.join(folder, "known_hosts")).should eq(before)
+      File.exists?(File.join(folder, "known_host_keys")).should be_false
+    end
+  end
+
+  it "still compares the new key that is kept where a row has only an old one" do
+    {true, false}.each do |with_line|
+      hks_home_and_app do |app, host, gate, folder|
+        old, kept = Burl::Serve::HostKey.generate, Burl::Serve::HostKeyPair.generate
+        Burl::Serve::KnownHosts.pin!("127.0.0.1", with_line ? old.fingerprint : kept.fingerprint)
+        met = Burl::Serve::Client::Identity.new(old.key, old.fingerprint, "nixos", nil, kept.public_key)
+        Burl::Serve::KnownHostKeys.meet!(host.base_url, met, [] of Burl::Identity::Root) if with_line
+        Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").nil?.should eq(!with_line)
+        before = File.read(File.join(folder, "known_hosts"))
+        app.hks_fields!(host.base_url, gate.code)
+        app.hks_listed!(host.base_url, old.fingerprint, nil)
+        app.hks_pull_check!
+        app.hks_pull_error.to_s.should contain("changed: kept #{kept.fingerprint}, offered #{host.host_key.pair.fingerprint}")
+        app.hks_pull_stage.should eq("ask")
+        app.send_check!
+        app.hks_send_error.should_not be_nil
+        app.hks_send_stage.should eq("ask")
+        File.read(File.join(folder, "known_hosts")).should eq(before)
       end
     end
   end

@@ -70,7 +70,7 @@ class Burl::UI::App
   def usp_listed!(url : String, fingerprint : String?) : Nil
     at = URI.parse(url)
     row = Burl::Discovery::Listing::Row.new("nixos", "nixos", at.host.not_nil!, at.port.not_nil!.to_u16,
-      Burl::Discovery::Listing::Sources::Lan, fingerprint)
+      Burl::Discovery::Listing::Sources::Lan, nil, new_fingerprint: fingerprint)
     use_discovery_source!(Burl::Discovery::FakeListing.new(Burl::Discovery::Listing::Snapshot.new(
       Burl::Discovery::Listing::State::Listed, [row], taken_at: Time.utc)))
   end
@@ -367,7 +367,7 @@ describe "the Serve panel's Send (plan 412 F3-P2)" do
     usp_home do |home, host, gate, plan|
       usp_fork_app(home, plan) do |app, _fork, _made|
         app.usp_fields!(host.base_url, gate.code)
-        app.usp_listed!(host.base_url, Burl::Serve::HostKey.generate.fingerprint)
+        app.usp_listed!(host.base_url, Burl::Serve::HostKeyPair.generate.fingerprint)
         app.usp_pull_check!
         app.usp_pull_error.should eq("#{host.base_url} is not nixos. Nothing was fetched.")
         app.usp_pull_stage.should eq("ask")
@@ -382,7 +382,7 @@ describe "the Serve panel's Send (plan 412 F3-P2)" do
     usp_home do |home, host, gate, plan|
       usp_fork_app(home, plan) do |app, _fork, _made|
         app.usp_fields!(host.base_url, gate.code)
-        app.usp_listed!(host.base_url, host.host_key.fingerprint)
+        app.usp_listed!(host.base_url, host.host_key.pair.fingerprint)
         app.usp_pull_check!
         app.usp_pull_error.should be_nil
         app.usp_pull_stage.should eq("related")
