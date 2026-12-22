@@ -56,8 +56,10 @@ module Burl
 
       # `pressed` says that a person started this run and reads what it does.
       # A run that does not say so is held to what a scheduled one may do.
-      def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time, pressed : Bool = false)
-        super(VerbsHost.new(notes, vocabulary, pressed: pressed), steps, today)
+      # `title` is the recipe's, for a step that signs what it writes.
+      def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time,
+                     pressed : Bool = false, title : String? = nil)
+        super(VerbsHost.new(notes, vocabulary, pressed: pressed, title: title), steps, today)
         # Every preview and run of a recipe comes through here.
         self.room = MemoryRoom.asked
       end
@@ -114,7 +116,7 @@ module Burl
         # `examples_dir` is where `#scratch` puts each example's notebook.
         def initialize(@notes : Notes, @vocabulary : Vocabulary,
                        @examples_dir : String = VerbsHost.examples_dir,
-                       @database : Database? = nil, @path : String? = nil, @pressed : Bool = false)
+                       @database : Database? = nil, @path : String? = nil, @pressed : Bool = false, @title : String? = nil)
         end
 
         def verb?(verb : String) : Bool
@@ -316,11 +318,12 @@ module Burl
           @database.try(&.close)
         end
 
-        # The step's arguments, and `_run_pressed` when a person started
-        # it: a hidden one, as the run's own `_run_today` is.
+        # The step's arguments, with whether a person started the run and the
+        # recipe's title: hidden ones, as the run's own `_run_today` is.
         private def given(args : JSON::Any) : Verbs::Args
-          return Verbs::Args.new(args) unless @pressed
-          Verbs::Args.new(JSON::Any.new(args.as_h.merge({"_run_pressed" => JSON::Any.new(true)})))
+          hidden = {"_run_pressed" => JSON::Any.new(@pressed)}
+          @title.try { |title| hidden["_run_recipe"] = JSON::Any.new(title) }
+          Verbs::Args.new(JSON::Any.new(args.as_h.merge(hidden)))
         end
 
         private def forward(verb : String) : Verbs::VerbForward

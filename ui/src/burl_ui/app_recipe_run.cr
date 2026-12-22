@@ -567,7 +567,8 @@ module Burl
           return nil
         end
         id = recipe_subject_id.not_nil!
-        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, recipe_subject_text), recipe_run_day, pressed: true)
+        run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, recipe_subject_text), recipe_run_day,
+          pressed: true, title: @notes.find(id).try(&.title))
         recipe_conditions!(run)
         state.run = run
         state.planned = recipe_plan_hash(recipe_subject_text)
