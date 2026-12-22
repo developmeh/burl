@@ -46,6 +46,19 @@ describe Burl::Recipe::NamePass do
     end
   end
 
+  # Predicted: the name waits on the Delete, which takes Plan with Old when a
+  # person presses Run. Held to a schedule's rules the Delete stops for the
+  # open question, Plan counts as untouched, and the card shows a value.
+  it "says of a note what Run would do with it, not a schedule" do
+    with_test_db do |db|
+      notes = np_notes(db)
+      old = notes.create(nil, "Old").id
+      notes.create(old, "Plan", "## Which color? {single}\n\n- [ ] Red\n- [ ] Blue", format: "markdown")
+      known = np_known(notes, "Recipe: R\n  Delete [[Old]]\n  Find heading in [[Plan]] as left\n")
+      known.map { |name| {name.name, name.waits_on} }.should eq [{"left", 2}]
+    end
+  end
+
   # Two fences are two recipes: each binds its own `late`, and a mark in
   # the first does not hide the second.
   it "reads each fence of a markdown note on its own" do
