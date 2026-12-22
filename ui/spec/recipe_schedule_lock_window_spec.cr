@@ -216,7 +216,7 @@ describe "a recipe that falls due while the write lock is held (plan 2623, 5b R7
 
   it "reads another program's claim as it did" do
     rdue_window do |win|
-      Burl::Recipe::Schedule::TableRunLog.new(win.db.db).claim!(win.recipe, "2099-01-05T07:00", Burl::DeviceId.current, "2099-01-05T07:00", "")
+      Burl::Recipe::Schedule::TableRunLog.new(win.db.db).claim!(win.recipe, "2099-01-05T07:00", Burl::DeviceId.current, "2099-01-05T07:00", "ab" * 32).should be_true
       win.shown.should eq({"failed 07:00 - see history", ["failed, nothing written"]})
     end
   end
@@ -225,8 +225,10 @@ describe "a recipe that falls due while the write lock is held (plan 2623, 5b R7
   # only the held lock's own.
   it "waits without a word on a refusal that is the queue's" do
     rdue_window do |win|
-      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = -> { raise Burl::QueueAhead.new }
+      refused = 0
+      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = -> { refused += 1; raise Burl::QueueAhead.new }
       win.app.rdue_frame!
+      refused.should eq(1)
       win.app.rdue_said.should be_nil
     end
   end

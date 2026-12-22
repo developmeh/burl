@@ -292,7 +292,8 @@ describe "a scheduled Clear all (plan 2623, 5b R7)" do
     with_due(steps: steps) do |due|
       seen = Burl::Seen.new(due.db.db, due.notes)
       seen.enable!
-      due.notes.create(nil, "Fresh", "a line")
+      fresh = due.notes.create(nil, "Fresh", "a line")
+      seen.unseen_ids.should eq([fresh.id])
       due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
       expect_raises(Burl::WriteRefused) { due.run }
       seen.unseen_ids.should be_empty
@@ -308,7 +309,8 @@ describe "a scheduled Clear all (plan 2623, 5b R7)" do
     with_due(steps: steps) do |due|
       seen = Burl::Seen.new(due.db.db, due.notes)
       seen.enable!
-      due.notes.create(nil, "Fresh", "a line")
+      fresh = due.notes.create(nil, "Fresh", "a line")
+      seen.unseen_ids.should eq([fresh.id])
       pass = Burl::Recipe::Schedule::Pass.new
       due.notes.before_step = -> { due.notes.before_step = nil; due.hold }
       expect_raises(Burl::WriteRefused) { due.run(pass) }
