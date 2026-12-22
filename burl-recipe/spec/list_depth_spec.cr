@@ -336,6 +336,26 @@ private def depth_clause(steps : String) : String
   "Verb: Log each of {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks"
 end
 
+describe "ending a preview from outside" do
+  # Predicted: the hook is called once an item while the list is planned and
+  # once more while what each item changes is read, and raising in it ends
+  # the preview at that item, in either part.
+  it "is possible at each item, while planning and while reading the changes" do
+    calls = 0
+    run = depth_run(DepthHost.new(50), "Log each of new", DEPTH_LAST)
+    run.each_item = -> { calls += 1; nil }
+    run.preview
+    calls.should eq 100
+    {3, 70}.each do |last|
+      calls = 0
+      run = depth_run(DepthHost.new(50), "Log each of new", DEPTH_LAST)
+      run.each_item = -> { (calls += 1) == last ? raise("ended") : nil }
+      expect_raises(Exception, "ended") { run.preview }
+      calls.should eq last
+    end
+  end
+end
+
 describe "a verb that would never end" do
   # Predicted: no mark, and each runs to its end.
   it "is not one whose list gets shorter at every call" do
