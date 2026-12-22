@@ -798,7 +798,7 @@ private Ast::AstNode branchOf(Ast::AstNode g) {
 }
 
 /** Holds if the branch `b` is, or holds as a statement, a `raise`, `return`, `next` or `break`. */
-private predicate branchStops(Ast::AstNode b) {
+predicate branchStops(Ast::AstNode b) {
   exists(Ast::AstNode s | s = b or s = b.(Ast::Expressions).getExpressions(_) |
     s.(Ast::Call).getName() = "raise" and not exists(s.(Ast::Call).getObj())
     or
@@ -851,7 +851,7 @@ private predicate laterStatement(Ast::AstNode g, Ast::AstNode s) {
 
 /** Gets the local a key of `keyOf` reads: `record` for `record.label`. */
 bindingset[key]
-private string localOfKey(string key) { result = key.regexpCapture("([^.]+)(\\..*)?", 1) }
+string localOfKey(string key) { result = key.regexpCapture("([^.]+)(\\..*)?", 1) }
 
 /**
  * Holds if `test`, of the key `name` (`keyOf`), guards `use`, where

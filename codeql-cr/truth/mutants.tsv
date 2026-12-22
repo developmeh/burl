@@ -77,9 +77,9 @@ callee-barrier	lib/LocalFlow.qll	    isCheckedNameCall(n)	    none()	the same fi
 basename-before	lib/SecuritySinks.qll	    s.getExpressions(i - 1).(Ast::StringLiteral).getValue().regexpMatch("(?s).*[^/]")	    none()	path/bare_basename flawed:15 (text only before; must-not goes red)	-
 basename-after	lib/SecuritySinks.qll	    s.getExpressions(i + 1).(Ast::StringLiteral).getValue().regexpMatch("(?s)[^/].*")	    none()	path/bare_basename fixed (text only after)	-
 basename-no-slash	lib/SecuritySinks.qll	    s.getExpressions(i + 1).(Ast::StringLiteral).getValue().regexpMatch("(?s)[^/].*")	    s.getExpressions(i + 1).(Ast::StringLiteral).getValue() != ""	path/basename_between_slashes flawed (a / right after)	-
-hash-lookup-barrier	lib/LocalFlow.qll	  kind = ["shell", "sql", "path"] and isFixedHashLookup(n)	  none()	shell/program_picked and shell/tool_registry fixed (taint)	-
-hash-lookup-sql	lib/LocalFlow.qll	  kind = ["shell", "sql", "path"] and isFixedHashLookup(n)	  kind = ["shell", "path"] and isFixedHashLookup(n)	LocalTaint fixture stopped_by_a_table	-
-hash-lookup-path	lib/LocalFlow.qll	  kind = ["shell", "sql", "path"] and isFixedHashLookup(n)	  kind = ["shell", "sql"] and isFixedHashLookup(n)	LocalTaint fixture stopped_by_a_table	-
+hash-lookup-barrier	lib/LocalFlow.qll	  kind = ["shell", "sql", "path", "url"] and isFixedHashLookup(n)	  none()	shell/program_picked and shell/tool_registry fixed (taint)	-
+hash-lookup-sql	lib/LocalFlow.qll	  kind = ["shell", "sql", "path", "url"] and isFixedHashLookup(n)	  kind = ["shell", "path", "url"] and isFixedHashLookup(n)	LocalTaint fixture stopped_by_a_table	-
+hash-lookup-path	lib/LocalFlow.qll	  kind = ["shell", "sql", "path", "url"] and isFixedHashLookup(n)	  kind = ["shell", "sql", "url"] and isFixedHashLookup(n)	LocalTaint fixture stopped_by_a_table	-
 hash-not-mutated	lib/SecuritySyntax.qll	    not isMutatedConstantName(name)	    any()	shell/tool_registry flawed (a request writes into the table)	-
 hash-every-assignment	lib/SecuritySyntax.qll	    forall(Ast::Assign a | name = lastName(a.getTarget()) | hashEntriesFixedFrom(a.getValue(), 0)) and	    any() and	none: a constant gets a value from a source only through a call that changes it, which hash-not-mutated pins; kept for a hash constant of values that are not fixed text	-
 hash-one-key	lib/SecuritySyntax.qll	  not exists(c.getArgs(1)) and	  any() and	none yet: no case fetches with a default from a source	-
@@ -127,3 +127,18 @@ guard-bang-call	lib/SecuritySyntax.qll	    c.getName().regexpMatch("[a-z_][A-Za-
 guard-setter	lib/SecuritySyntax.qll	    c.getName().regexpMatch("[a-z_][A-Za-z0-9_]*=") or	    none() or	UncheckedPathJoin fixture (set_after_the_check)	-
 barrier-fixed-text-call	lib/LocalFlow.qll	  kind = ["shell", "sql", "path"] and isFixedText(n.(Ast::Call))	  none()	path/helper_picks fixed, sql/helper_picks fixed, sql/helper_filter fixed, path/helper_override fixed, LocalTaint fixture (passed_over_fixed_flag)	-
 fixed-text-every-def	lib/SecuritySyntax.qll	  defValuesFixedFrom(defNamed(name, i), 0) and defsFixedFrom(name, i + 1)	  (defValuesFixedFrom(defNamed(name, i), 0) or i > 0) and defsFixedFrom(name, i + 1)	path/helper_override flawed, SqlInterpolation fixture	-
+url-fixed-host	lib/LocalFlow.qll	  kind = "url" and (hasFixedHost(n) or isHostGuarded(n) or isFixedHostCall(n))	  kind = "url" and (isHostGuarded(n) or isFixedHostCall(n))	url/host_prefix, url/numeric_host and url/constant_base fixed	-
+url-host-guard	lib/LocalFlow.qll	  kind = "url" and (hasFixedHost(n) or isHostGuarded(n) or isFixedHostCall(n))	  kind = "url" and (hasFixedHost(n) or isFixedHostCall(n))	url/whole_url, url/client_host and the other checked hosts, fixed	-
+url-host-end	lib/UrlGuards.qll	    endsHost(fixedText(with)) and	    any() and	url/open_prefix flawed	-
+url-deny-test	lib/UrlGuards.qll	  hostCondition(n.(Ast::Not).getExp(), key, answer.booleanNot())	  hostCondition(n.(Ast::Not).getExp(), key, answer)	url/unanchored_host fixed	-
+url-write-between	lib/UrlGuards.qll	      changedBetweenBy(test, localOfKey(key), n, change) and	      none() and	url/host_set_after_check and url/host_hidden_by_block flawed, RequestForgery fixture (reported_after_a_write)	-
+url-other-parts	lib/UrlGuards.qll	      not keepsHost(change)	      any()	url/host_set_after_check fixed	-
+url-exec	src/security/code-scanning/RequestForgery.ql	      c.getName() = "exec" and n = argumentOf(c, 1, "url")	      none()	RequestForgery fixture	-
+url-helper	lib/LocalFlow.qll	  kind = "url" and (hasFixedHost(n) or isHostGuarded(n) or isFixedHostCall(n))	  kind = "url" and (hasFixedHost(n) or isHostGuarded(n))	url/helper_text fixed	-
+url-helper-override	lib/UrlGuards.qll	  isUnder(typeAround(d), nameOfType(typeAround(c)))	  none()	url/helper_override flawed	-
+url-helper-return	lib/UrlGuards.qll	  givesBack(d, result)	  result = d.getBody()	RequestForgery fixture (either_url)	-
+hash-lookup-url	lib/LocalFlow.qll	  kind = ["shell", "sql", "path", "url"] and isFixedHashLookup(n)	  kind = ["shell", "sql", "path"] and isFixedHashLookup(n)	RequestForgery fixture passed_over_table	-
+url-helper-block-name	lib/UrlGuards.qll	    not exists(Ast::Block b | b.getArgs(_).(Ast::Var).getName() = name and b = v.getParent+()) and	    any() and	url/helper_block_name flawed	-
+url-fixed-text-call	lib/LocalFlow.qll	  kind = "url" and isFixedTextWithoutNumber(n.(Ast::Call))	  none()	url/helper_names and url/helper_number fixed	-
+url-fixed-text-number	lib/SecuritySyntax.qll	  not pastesNumber(n)	  any()	url/numeric_host and url/helper_number flawed	-
+url-number-argument	lib/SecuritySyntax.qll	    not (isOwnCall(n) and m = n.getAChild()) and	    any() and	url/helper_number fixed	-

@@ -18,6 +18,7 @@
 import Crystal
 import SecuritySyntax
 import SecuritySinks
+import UrlGuards
 
 // The predicates below go down the tree from a few starting nodes and
 // are marked `nomagic`. Written the short way, with `getParent+()`, the
@@ -184,7 +185,7 @@ Ast::AstNode typeAround(Ast::AstNode n) {
  * name are both reached.
  */
 pragma[nomagic]
-private predicate reaches(Ast::Call c, Ast::Def d) {
+predicate reaches(Ast::Call c, Ast::Def d) {
   (not exists(c.getObj()) or c.getObj().(Ast::Var).getName() = "self") and
   c.getName() = d.getName() and
   d.getName() != "->" and
@@ -192,7 +193,7 @@ private predicate reaches(Ast::Call c, Ast::Def d) {
 }
 
 /** Holds if the method `d` gives back `value`: its body's value, or what a `return` in it names. */
-private predicate givesBack(Ast::Def d, Ast::AstNode value) {
+predicate givesBack(Ast::Def d, Ast::AstNode value) {
   value = d.getBody()
   or
   exists(Ast::Return r | enclosingDef(r) = d and value = r.getExp())
@@ -405,15 +406,21 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
  * directories cut off and literal text on both sides (`isEnclosedBasename`), a hex digest,
  * a call whose text the source fixes (`isFixedText`),
  * a local or getter a test guards at this use (`testGuards`), the path a join gives
- * back (reported at the join), or a name quoted for SQL by a call
- * `sqlIdentifierQuote` names.
+ * back (reported at the join), a name quoted for SQL by a call
+ * `sqlIdentifierQuote` names, or a URL whose host the program fixes
+ * (`hasFixedHost`, `isHostGuarded`, `isFixedHostCall`).
  */
 predicate isBarrier(Ast::AstNode n, string kind) {
   kind = ["shell", "sql", "path"] and
   (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))
   or
   // A value read from a constant hash of fixed text that nothing changes.
-  kind = ["shell", "sql", "path"] and isFixedHashLookup(n)
+  kind = ["shell", "sql", "path", "url"] and isFixedHashLookup(n)
+  or
+  // A number is no stop here: a host can be written as one.
+  kind = "url" and (hasFixedHost(n) or isHostGuarded(n) or isFixedHostCall(n))
+  or
+  kind = "url" and isFixedTextWithoutNumber(n.(Ast::Call))
   or
   // What a method of the same file gives back, when that is fixed text whatever it was given.
   kind = ["shell", "sql", "path"] and isFixedText(n.(Ast::Call))
@@ -475,7 +482,7 @@ private predicate laterArrayPart(Ast::AstNode mid, Ast::ArrayLiteral n) {
 
 /** Holds if a value from the source `source` reaches `n` and can still do harm of kind `kind`. */
 predicate flowsTo(Ast::AstNode source, Ast::AstNode n, string kind) {
-  isSource(source, _) and n = source and kind = ["shell", "sql", "path"]
+  isSource(source, _) and n = source and kind = ["shell", "sql", "path", "url"]
   or
   exists(Ast::AstNode mid |
     flowsTo(source, mid, kind) and

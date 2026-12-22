@@ -846,6 +846,27 @@ private predicate reachesUnfixedConstant(Ast::AstNode n) {
   exists(Ast::AstNode m | fixedTextStep(n, m) and reachesUnfixedConstant(m))
 }
 
+/**
+ * Holds if the text of `n`, fixed text (`isFixedText`), has digits in it that
+ * a number other than a literal gives. What `n` gives a method of its own
+ * as an argument is not in the text, so it is not looked at.
+ */
+private predicate pastesNumber(Ast::AstNode n) {
+  isNumber(n) and not n instanceof Ast::NumberLiteral
+  or
+  exists(Ast::AstNode m |
+    fixedTextStep(n, m) and
+    not (isOwnCall(n) and m = n.getAChild()) and
+    pastesNumber(m)
+  )
+}
+
+/** Holds if `n` is fixed text (`isFixedText`) with no number pasted into it: digits alone can name a host. */
+predicate isFixedTextWithoutNumber(Ast::AstNode n) {
+  isFixedText(n) and
+  not pastesNumber(n)
+}
+
 // Locals: what gives one a value, and which scope it belongs to (plan
 // 2818, the scope unit). Here, not in LocalFlow.qll, so that the guard
 // rules of SecuritySinks.qll read them too.
@@ -1029,7 +1050,14 @@ private Ast::AstNode changedLocalScope(Ast::AstNode w, string name) {
  */
 bindingset[test, name, use]
 predicate changedBetween(Ast::AstNode test, string name, Ast::AstNode use) {
+  changedBetweenBy(test, name, use, _)
+}
+
+/** Holds as `changedBetween` does, by the statement `change`, or by the block `change` that has the parameter. */
+bindingset[test, name, use]
+predicate changedBetweenBy(Ast::AstNode test, string name, Ast::AstNode use, Ast::AstNode change) {
   exists(Ast::AstNode w |
+    change = w and
     changeNear(test, name, w) and
     startsBefore(test, w) and
     startsBefore(w, use) and
@@ -1037,10 +1065,12 @@ predicate changedBetween(Ast::AstNode test, string name, Ast::AstNode use) {
   )
   or
   exists(Ast::Block b |
+    change = b and
     b.getArgs(_).(Ast::Var).getName() = name and b = use.getParent+() and not b = test.getParent+()
   )
   or
   exists(Ast::Block b, Ast::Var held, Ast::AstNode w |
+    change = w and
     b = scopeOf(use) and
     isOuterBlock(b) and
     held.getName() = name and
