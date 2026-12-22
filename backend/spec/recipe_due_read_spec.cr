@@ -143,11 +143,25 @@ describe Burl::Recipe::DueRead do
     end
   end
 
+  # Predicted: accepted with [[Later]] naming no note, B has a problem and
+  # writes nothing. Without the rule, Later is found and renamed.
+  it "finds no note made after the texts were compared" do
+    with_test_db do |db|
+      due = DueCase.new(db, DR_STEP)
+      due.notes.set_body(due.b.id, "Recipe: B#{DR_TIMED}\n  Rename [[Later]] to \"Two\"")
+      due.acceptance.accept!(due.b.id)
+      due.log.on(due.b.stable_id, "failed") { due.notes.create(nil, "Later") }
+      due.outcomes[1].should eq({"B", "failed", "1 problem"})
+      due.notes.resolve_title("Later").should_not be_nil
+      due.notes.resolve_title("Two").should be_nil
+    end
+  end
+
   # Predicted: a link by title keeps the note it was compared with.
   it "keeps a renamed link's recipe accepted" do
     with_test_db do |db|
       due = DueCase.new(db, DR_STEP)
-      due.log.on(due.a.stable_id, "ran") { due.notes.retitle(due.target.id, "Goal") }
+      due.log.on(due.a.stable_id, "ran") { due.notes.rename(due.target.id, "Goal") }
       due.outcomes[1].should eq({"B", "ran", nil})
       due.stamped.should eq "One"
     end
@@ -191,6 +205,20 @@ describe "a todo.txt line, read again when its turn comes" do
       due.outcomes.should eq [{"B", "ran", nil}]
       due.stamped.should eq "Two"
       due.notes.find(id).not_nil!.body.split('\n')[1].should start_with "x "
+    end
+  end
+
+  # Predicted: a line runs the first recipe it links that may run, as the
+  # list had it, and no other in its place when that one is held.
+  it "does not run a line's second recipe for its first" do
+    with_test_db do |db|
+      due = DueCase.new(db, DR_STEP, "")
+      other = due.notes.create(nil, "C", format: "recipe", body: "Recipe: C\n  Rename [[Target]] to \"Three\"")
+      due.acceptance.accept!(other.id)
+      due.notes.create(nil, "Todo", format: "todotxt", body: "First [[A]] due:2099-01-05\nThen [[B]] or [[C]] due:2099-01-05")
+      due.log.on(due.a.stable_id, "ran") { due.notes.set_archived(due.b.id, true) }
+      due.outcomes.should eq [{"A", "ran", nil}, {"B", "skipped", "B is archived"}]
+      due.stamped.should eq "Target"
     end
   end
 
