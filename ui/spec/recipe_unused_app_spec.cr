@@ -87,10 +87,11 @@ describe "the note on a name nothing uses" do
       app.un_said.size.should eq 1
       app.recipe_row_fixable?(2).should be_true
       app.recipe_fixable_lines.should eq 0
+      before = app.un_text
       app.recipe_fix_all!
-      app.un_text.should eq UN_BODY
+      app.un_text.should eq before
       app.recipe_fix_row!(2)
-      app.un_text.should eq UN_BODY.sub("next and rest", "next and _")
+      app.un_text.should eq before.sub("next and rest", "next and _")
     end
   end
 end

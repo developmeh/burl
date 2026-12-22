@@ -54,9 +54,11 @@ class Burl::UI::App
   end
 
   # Every mark of the text as it is now, the caret's line included.
+  # The problems, without the gray notes: a step here may set a name that
+  # nothing reads.
   def r9_marks : Array(String)
     refresh_recipe_lint!
-    @recipe_lint_all.values.flatten.map(&.message)
+    @recipe_lint_all.values.flatten.reject(&.info).map(&.message)
   end
 
   def r9_col : Int32

@@ -25,6 +25,12 @@ class Burl::UI::App
     @recipe_lint_all
   end
 
+  # The problems alone. A step may set a name that nothing reads, which has
+  # a gray note.
+  def lp_problems : Array(String)
+    lp_lint_all.values.flatten.reject(&.info).map(&.message)
+  end
+
   def lp_text : String
     @body_editor.text
   end
@@ -222,14 +228,14 @@ describe "Plan 430 recipe-lint perf, a note's own autosave" do
       db.save
       app = Burl::UI::App.new(notes, db)
       app.lp_load!(recipe.id)
-      app.lp_lint_all.should be_empty
+      app.lp_problems.should be_empty
       digest = app.recipe_inputs(recipe.id)
       notes.set_body(plain.id, "something")
       app.recipe_inputs(recipe.id).should eq(digest)
       lp_elsewhere(db, app) { |other| other.set_body(log.id, "## Archive#{table}") }
-      app.lp_lint_all.size.should eq 1
+      app.lp_problems.size.should eq 1
       notes.set_body(log.id, "## Filed#{table}")
-      app.lp_lint_all.should be_empty
+      app.lp_problems.should be_empty
     end
   end
 

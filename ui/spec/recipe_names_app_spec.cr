@@ -42,9 +42,16 @@ class Burl::UI::App
     @jobs.busy?(NAMES_JOB)
   end
 
-  # The words of row `row` in the name ink, as the draw loop cuts them.
+  # Row `row` as the buffer holds it. A save adds a hidden id to each link,
+  # so its columns are not those of the text the note was made with.
+  def rn_line(row : Int32) : String
+    @body_editor.line(row)
+  end
+
+  # The words of row `row` in the name ink, as the draw loop cuts them: in
+  # the line as it is shown, without its hidden ids.
   def rn_inked(row : Int32) : Array({String, Symbol})
-    line = @body_editor.line(row)
+    line = Burl::UI::BodyDisplay.visible(rn_line(row), Burl::UI::BodyDisplay.runs(rn_line(row)))
     wl = RaylibWidgets::TextEditor::WrappedLine.new(row, 0, line)
     overlay_name_runs([{0, line.size, :plain}], wl)
       .select { |(_, _, kind)| kind != :plain }.map { |(from, to, kind)| {line[from...to], kind} }
@@ -99,7 +106,7 @@ describe "names in a recipe's text" do
       app, _, _ = rn_app(db)
       app.recipe_names_lit.should be_empty
       app.run_script("edit-body")
-      app.rn_caret!(1, RN_BODY.lines[1].size)
+      app.rn_caret!(1, app.rn_line(1).size)
       app.recipe_names_lit.map(&.line).should eq [2, 3]
       app.rn_caret!(1, 3)
       app.recipe_names_lit.should be_empty
@@ -111,7 +118,7 @@ describe "the value card of a recipe's name" do
   it "says it is counting until a pass lands, then shows the value" do
     with_test_db do |db|
       app, _, _ = rn_app(db)
-      col = RN_BODY.lines[1].size - 2
+      col = app.rn_line(1).size - 2
       app.rn_card(1, col).should eq ["late  tasks, set on line 2", "counting..."]
       app.rn_pass!
       app.rn_card(1, col).not_nil!.first(3).should eq ["late  2 tasks, set on line 2", "1  Buy stamps", "2  Read a book"]
@@ -141,7 +148,7 @@ describe "the value card of a recipe's name" do
       Burl::Notes.new(db.db).set_body(inbox, "Buy stamps")
       db.save
       app.rn_pass!
-      app.rn_card(1, RN_BODY.lines[1].size - 2).not_nil!.first.should eq "late  1 task, set on line 2"
+      app.rn_card(1, app.rn_line(1).size - 2).not_nil!.first.should eq "late  1 task, set on line 2"
     end
   end
 
@@ -151,10 +158,9 @@ describe "the value card of a recipe's name" do
     with_test_db do |db|
       app, _, _ = rn_app(db)
       app.rn_failed_pass!
-      col = RN_BODY.lines[1].size - 2
-      app.rn_card(1, col).should eq ["late  tasks, set on line 2", "the preview could not run"]
+      app.rn_card(1, app.rn_line(1).size - 2).should eq ["late  tasks, set on line 2", "the preview could not run"]
       app.rn_type!(RN_BODY + "\n")
-      app.rn_card(1, col).should eq ["late  tasks, set on line 2", "counting..."]
+      app.rn_card(1, app.rn_line(1).size - 2).should eq ["late  tasks, set on line 2", "counting..."]
     end
   end
 
@@ -177,7 +183,7 @@ describe "the value card of a recipe's name" do
       app.rn_caret!(1, 3)
       app.run_script("recipe-name-card")
       app.recipe_name_shown.should be_nil
-      app.rn_caret!(1, RN_BODY.lines[1].size)
+      app.rn_caret!(1, app.rn_line(1).size)
       app.run_script("recipe-name-card")
       app.recipe_name_shown.try(&.name).should eq "late"
       app.run_script("recipe-name-card")
@@ -190,7 +196,7 @@ describe "the value card of a recipe's name" do
   it "shows after a second's rest on the name, in place of the step's card" do
     with_test_db do |db|
       app, _, _ = rn_app(db)
-      place = app.recipe_name_at(1, RN_BODY.lines[1].size - 2).not_nil!
+      place = app.recipe_name_at(1, app.rn_line(1).size - 2).not_nil!
       app.recipe_pointer_tick!(1, nil, 0.0, false)
       app.recipe_pointer_tick!(1, nil, 1.0, false)
       {app.recipe_hover_shown, app.recipe_name_shown}.should eq({1, nil})
