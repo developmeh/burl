@@ -397,6 +397,26 @@ describe "runner" do
     RunnerSupport.refusal { streak.record("CRASHED", quiet) }.status.should eq(10)
   end
 
+  it "crash streak: three crashes whose file is empty refuse with 10" do
+    empty = crash_file("")
+    streak = Muta::Runner::CrashStreak.new
+    2.times { streak.record("CRASHED", empty) }
+    RunnerSupport.refusal { streak.record("CRASHED", empty) }.status.should eq(10)
+  end
+
+  it "crash streak: three crashes whose file is missing refuse with 10" do
+    missing = "#{crash_file(QUIET)}.missing"
+    streak = Muta::Runner::CrashStreak.new
+    2.times { streak.record("CRASHED", missing) }
+    RunnerSupport.refusal { streak.record("CRASHED", missing) }.status.should eq(10)
+  end
+
+  it "crash streak: three crashes that name no file refuse with 10" do
+    streak = Muta::Runner::CrashStreak.new
+    2.times { streak.record("CRASHED", nil) }
+    RunnerSupport.refusal { streak.record("CRASHED", nil) }.status.should eq(10)
+  end
+
   it "crash streak: a crash that names its signal does not count" do
     loud = crash_file(LOUD)
     streak = Muta::Runner::CrashStreak.new
