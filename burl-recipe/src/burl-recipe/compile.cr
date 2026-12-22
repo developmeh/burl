@@ -86,7 +86,10 @@ module BurlRecipe
       pass = Opened.new(steps, @bindings.dup, patterns: @patterns)
       unset.each { |name| pass.waiting[name] = 0 }
       enter_scope(pass)
-      steps.each { |step| place(pass, step, compile_step(step, pass.waiting)) }
+      steps.each do |step|
+        @before_step.try(&.call)
+        place(pass, step, compile_step(step, pass.waiting))
+      end
       pass.plan
     ensure
       @bindings = outer if outer
@@ -241,6 +244,7 @@ module BurlRecipe
       while pass = open.last?
         enter_scope(pass)
         if following = pass.steps[pass.at]?
+          @before_step.try(&.call)
           passing(pass.plan) if following.rest
           unless following.rest && waited_name(following, pass.waiting).nil?
             place(pass, following, compile_step(following, pass.waiting))

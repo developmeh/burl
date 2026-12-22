@@ -34,6 +34,7 @@ require "./burl-recipe/clause_check"
 require "./burl-recipe/expectations"
 require "./burl-recipe/examples"
 require "./burl-recipe/run"
+require "./burl-recipe/run_names"
 require "./burl-recipe/fences"
 
 # burl's recipe language (ADR-0064). A recipe note is a module of
