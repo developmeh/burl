@@ -1,3 +1,4 @@
+require "burl-md"
 require "../placeholders"
 
 module Burl
@@ -198,7 +199,18 @@ module Burl
         values = fields.merge(Placeholders.values(title, day))
         planned = [] of Planned
         walk(notes, template, 0, [title], values, planned, title)
+        check_questions!(planned) if args.raw["_run_today"]?
         {parent, title, planned}
+      end
+
+      # Raises for a copy a recipe would make with a question answered. A tick
+      # is read as the word of the person who was asked (note 2898).
+      private def check_questions!(planned : Array(Planned)) : Nil
+        planned.each do |note|
+          next unless note.format == "markdown" && (note.body.includes?("{single") || note.body.includes?("{multi"))
+          answered = BurlMd.questions(note.body).find { |question| question.items.any?(&.checked?) } || next
+          raise Refused.new("#{note.title} would have the question \"#{answered.title}\" answered, and a recipe does not answer a question")
+        end
       end
 
       private def walk(notes : Notes, note : Note, depth : Int32, path : Array(String),
