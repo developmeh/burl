@@ -6182,3 +6182,27 @@ crystal_fun_def_name_location(#73d,#747)
 crystal_fun_def_def(#73d,"exported","exported",0)
 crystal_expressions_expressions(#9a,29,#73d)
 crystal_expressions_def(#9a,"None")
+#748=*
+locations_default(#748,#0,56,3,73,5)
+#749=*
+diagnostics(#749,30,"macro-definition-not-read","macro definition of 18 line(s) is not read","fixtures/ast/every_node.cr:56:3: macro definition of 18 line(s) is not read",#748)
+#74a=*
+locations_default(#74a,#0,75,3,76,5)
+#74b=*
+diagnostics(#74b,30,"macro-definition-not-read","macro definition of 2 line(s) is not read","fixtures/ast/every_node.cr:75:3: macro definition of 2 line(s) is not read",#74a)
+#74c=*
+locations_default(#74c,#0,328,9,329,3)
+#74d=*
+diagnostics(#74d,30,"macro-definition-not-read","macro definition of 2 line(s) is not read","fixtures/ast/every_node.cr:328:9: macro definition of 2 line(s) is not read",#74c)
+#74e=*
+locations_default(#74e,#0,340,1,344,9)
+#74f=*
+diagnostics(#74f,30,"macro-block-not-read","macro block of 5 line(s) is not read","fixtures/ast/every_node.cr:340:1: macro block of 5 line(s) is not read",#74e)
+#750=*
+locations_default(#750,#0,346,1,348,9)
+#751=*
+diagnostics(#751,30,"macro-block-not-read","macro block of 3 line(s) is not read","fixtures/ast/every_node.cr:346:1: macro block of 3 line(s) is not read",#750)
+#752=*
+locations_default(#752,#0,350,1,352,9)
+#753=*
+diagnostics(#753,30,"macro-block-not-read","macro block of 3 line(s) is not read","fixtures/ast/every_node.cr:350:1: macro block of 3 line(s) is not read",#752)

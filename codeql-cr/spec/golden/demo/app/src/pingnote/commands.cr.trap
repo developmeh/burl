@@ -774,3 +774,11 @@ crystal_module_def_name_location(#5e,#ea)
 crystal_module_def_def(#5e,#60,#62,"Public")
 crystal_expressions_expressions(#26,2,#5e)
 crystal_expressions_def(#26,"None")
+#eb=*
+locations_default(#eb,#0,6,1,10,9)
+#ec=*
+diagnostics(#ec,30,"macro-block-not-read","macro block of 5 line(s) is not read","demo/app/src/pingnote/commands.cr:6:1: macro block of 5 line(s) is not read",#eb)
+#ed=*
+locations_default(#ed,#0,25,5,29,7)
+#ee=*
+diagnostics(#ee,30,"macro-definition-not-read","macro definition of 5 line(s) is not read","demo/app/src/pingnote/commands.cr:25:5: macro definition of 5 line(s) is not read",#ed)
