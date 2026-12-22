@@ -84,7 +84,8 @@ private def signed_in_cookie(host, gate) : HTTP::Headers
 end
 
 # One import token, minted the way the page mints it -- by following the
-# link -- and read back out of the 302.
+# link -- and read back out of the 302. It keeps the `?key=` that follows
+# the token, as a burl on 1.84.0 does.
 private def minted_token(host, gate) : String
   location = HTTP::Client.get("#{host.base_url}/import-link", headers: signed_in_cookie(host, gate)).headers["Location"]
   location.split('/').last
@@ -993,7 +994,7 @@ describe Burl::Serve do
         response.headers["Cache-Control"].should eq("no-store")
         port = host.address.not_nil!.port
         location = response.headers["Location"]
-        location.should match(%r{\Aburl://import/127\.0\.0\.1:#{port}/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z})
+        location.should match(%r{\Aburl://import/127\.0\.0\.1:#{port}/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\?key=#{host.host_key.pair.public_key.hexstring}\z})
         host.import_tokens.outstanding.should eq(1)
 
         localhost = HTTP::Client.get("#{host.base_url}/import-link",

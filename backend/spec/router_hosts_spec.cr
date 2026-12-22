@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl/router"
 require "./support/fork_held_rig"
+require "./support/channel_client"
 
 # Plan 1629, SLICE ROUTER-1: several notebooks on one port. A real HTTP
 # server on an ephemeral port hands each request to the `Serve::Host`
@@ -248,6 +249,13 @@ describe Burl::Router::Run do
         response = HTTP::Client.get("http://127.0.0.1:#{running.address.port}/n/alpha/roots",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
         response.status_code.should eq(200)
+
+        # The same notebook on the channel, under the key the router serves with.
+        ChannelClient.open(running.address.port) do |socket|
+          ChannelClient.key_of(socket).should eq(hosts.host_key.pair.public_key)
+          HTTP::Client.new(socket, "127.0.0.1", running.address.port).get("/n/alpha/roots",
+            headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code}).status_code.should eq(200)
+        end
       ensure
         running.close
       end

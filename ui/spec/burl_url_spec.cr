@@ -240,6 +240,10 @@ describe Burl::UI::BurlUrl do
       BU.self_import?("burl://import/localhost:7373/#{jwt}").should be_true
       BU.import_source("burl://import/studio.local:80/#{jwt}").not_nil!.port.should eq(80)
       BU.import_source("burl://import/[fe80::1]:7373/#{jwt}").not_nil!.host.should eq("[fe80::1]")
+      # The page writes the computer's key after the token. It stays with the
+      # token here, and that computer leaves it out when it reads the token.
+      keyed = "#{jwt}?key=#{"0a" * 32}"
+      BU.parse("burl://import/studio.local:7373/#{keyed}").as(BU::ImportSource).token.should eq(keyed)
     end
   end
 
