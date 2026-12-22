@@ -78,6 +78,17 @@ describe Burl::UI::NamePassClock do
     c.give_way?.should be_false
   end
 
+  # Another note was opened, which may hold no recipe to give a key.
+  it "gives way when the recipe is left" do
+    c = clock
+    c.leave
+    c.give_way?.should be_false
+    c.tick("a", 0.0, quiet: true, running: false)
+    c.tick("a", PAUSE, quiet: true, running: false).should be_true
+    c.leave
+    c.give_way?.should be_true
+  end
+
   # The last values stay on the card, said to be from before.
   it "is not fresh once the text has changed" do
     c = clock

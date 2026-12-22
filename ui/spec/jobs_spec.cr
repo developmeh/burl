@@ -86,3 +86,18 @@ describe Burl::UI::Jobs do
     expect_raises(Exception, "disk full") { jobs.apply_finished }
   end
 end
+
+# Plan 430, slice NAMES: the pass that reads a recipe's names gives way to
+# any other job, so it asks whether one is running beside its own.
+describe "Burl::UI::Jobs#others?" do
+  it "is true while a job of another name has not landed" do
+    jobs = Burl::UI::Jobs.new(->(body : Proc(Nil)) { body.call; nil })
+    jobs.others?("names").should be_false
+    jobs.submit("names") { -> { } }
+    jobs.others?("names").should be_false
+    jobs.submit("export") { -> { } }
+    jobs.others?("names").should be_true
+    jobs.drain
+    jobs.others?("names").should be_false
+  end
+end

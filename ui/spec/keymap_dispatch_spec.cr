@@ -227,6 +227,8 @@ KM_INVENTORY = [
   {"edit", "accel+RightBracket", "next-action"}, {"edit", "accel+LeftBracket", "prev-action"},
   # RL8 unit 7 (Paul, REVIEW 2793 Q1, "Ctrl+Space"): the step list reopened.
   {"edit", "accel+Space", "recipe-complete-open"},
+  # Slice NAMES (burl-coordinator, 2026-12-21): the card for the name at the caret.
+  {"edit", "accel+I", "recipe-name-card"},
 ]
 
 # The editors' other keys (plan 1501 slice 2c1), each in the state that

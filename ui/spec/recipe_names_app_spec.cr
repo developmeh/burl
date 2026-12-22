@@ -1,0 +1,186 @@
+require "./spec_helper"
+require "./support/app_helpers"
+
+# Plan 430, slice NAMES (note 2884; Paul, 2026-12-21: "I also want tooltips
+# and syntax highlighting to show whats a bound variable and its preview
+# value"). The window's part: which columns take the name ink, which places
+# are lit, when the pass runs, and which card shows. The words of a card
+# are name_card_spec.cr's, and the clock's rules name_pass_clock_spec.cr's.
+# Each `rn_` helper is this file's own.
+class Burl::UI::App
+  def rn_load!(id : Int64) : Nil
+    @tree.select_item(id)
+    reload_body_from_tree!
+    @window_w = 1280
+    @window_h = 800
+    apply_pane_row!(@splitter.position)
+  end
+
+  def rn_type!(text : String) : Nil
+    @body_editor = RaylibWidgets::TextEditor.new(text)
+  end
+
+  def rn_caret!(row : Int32, col : Int32) : Nil
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, col))
+  end
+
+  # The pass, once the text has rested, and its result applied.
+  def rn_pass! : Nil
+    recipe_names_tick!(0.0)
+    recipe_names_tick!(Burl::UI::NamePassClock::PAUSE)
+    @jobs.drain
+  end
+
+  def rn_started? : Bool
+    @jobs.busy?(NAMES_JOB)
+  end
+
+  # The words of row `row` in the name ink, as the draw loop cuts them.
+  def rn_inked(row : Int32) : Array({String, Symbol})
+    line = @body_editor.line(row)
+    wl = RaylibWidgets::TextEditor::WrappedLine.new(row, 0, line)
+    overlay_name_runs([{0, line.size, :plain}], wl)
+      .select { |(_, _, kind)| kind != :plain }.map { |(from, to, kind)| {line[from...to], kind} }
+  end
+
+  def rn_card(row : Int32, col : Int32) : Array(String)?
+    place = recipe_name_at(row, col) || return nil
+    recipe_name_card_lines(recipe_name_card_for(place))
+  end
+end
+
+private RN_BODY = "Recipe: Late\n  Tasks of [[Inbox]] with status \"open\" as late\n  Rename [[Plan]] to \"{today} {late}\" as page"
+
+private def rn_app(db : Burl::Database, body = RN_BODY, format = "recipe") : {Burl::UI::App, Int64, Int64}
+  notes = Burl::Notes.new(db.db)
+  recipe = notes.create(nil, "Late", body, format: format)
+  inbox = notes.create(nil, "Inbox", "Buy stamps\nRead a book", format: "todotxt")
+  notes.create(nil, "Plan")
+  db.save
+  app = Burl::UI::App.new(notes, db)
+  app.rn_load!(recipe.id)
+  {app, recipe.id, inbox.id}
+end
+
+describe "names in a recipe's text" do
+  it "draws each name in the name ink, in both views of a recipe note" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db)
+      app.rn_inked(1).should eq [{"late", :name}]
+      app.rn_inked(2).should eq [{"{today}", :name}, {"{late}", :name}, {"page", :name}]
+      app.run_script("edit-body")
+      app.rn_inked(1).should eq [{"late", :name}]
+    end
+  end
+
+  # burl-coordinator, 2026-12-21: green in a recipe note, blue in a fence,
+  # where the plain words are green already. A fence is source only in src.
+  it "draws a fence's names in the fence's name ink, in src" do
+    with_test_db do |db|
+      fence = "```recipe\nTasks of [[Inbox]] with status \"open\" as late\n```"
+      app, _, _ = rn_app(db, fence, "markdown")
+      app.rn_inked(1).should be_empty
+      app.run_script("edit-body")
+      app.rn_inked(1).should eq [{"late", :fence_name}]
+    end
+  end
+
+  # Slice NAMES: "With the caret or the pointer on a name, every other
+  # place that uses it in that block is lit."
+  it "lights every place of the name at the caret, in src" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db)
+      app.recipe_names_lit.should be_empty
+      app.run_script("edit-body")
+      app.rn_caret!(1, RN_BODY.lines[1].size)
+      app.recipe_names_lit.map(&.line).should eq [2, 3]
+      app.rn_caret!(1, 3)
+      app.recipe_names_lit.should be_empty
+    end
+  end
+end
+
+describe "the value card of a recipe's name" do
+  it "says it is counting until a pass lands, then shows the value" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db)
+      col = RN_BODY.lines[1].size - 2
+      app.rn_card(1, col).should eq ["late  tasks, set on line 2", "counting..."]
+      app.rn_pass!
+      app.rn_card(1, col).not_nil!.first(3).should eq ["late  2 tasks, set on line 2", "1  Buy stamps", "2  Read a book"]
+      app.rn_card(1, col).not_nil!.last.should start_with "from the preview, "
+    end
+  end
+
+  # Slice NAMES: "the card says the value is from before, until the next
+  # pass". A line added above the step moves it, and its value goes along.
+  it "keeps the last value after a change, and says it is from before" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db)
+      app.rn_pass!
+      app.rn_type!(RN_BODY.sub("Recipe: Late\n", "Recipe: Late\n  Doc: d\n"))
+      card = app.rn_card(2, RN_BODY.lines[1].size - 2).not_nil!
+      card.first.should eq "late  2 tasks, set on line 3"
+      card.last.should eq "from before your last change"
+    end
+  end
+
+  # The value is what the notebook holds, so a change to a note it read
+  # asks for a new pass, though the recipe's own text is the same.
+  it "reads again after a note changes" do
+    with_test_db do |db|
+      app, _, inbox = rn_app(db)
+      app.rn_pass!
+      Burl::Notes.new(db.db).set_body(inbox, "Buy stamps")
+      db.save
+      app.rn_pass!
+      app.rn_card(1, RN_BODY.lines[1].size - 2).not_nil!.first.should eq "late  1 task, set on line 2"
+    end
+  end
+
+  it "reads nothing for a note that holds no recipe" do
+    with_test_db do |db|
+      app, _, inbox = rn_app(db)
+      app.rn_load!(inbox)
+      app.recipe_names_tick!(0.0)
+      app.recipe_names_tick!(5.0)
+      app.rn_started?.should be_false
+    end
+  end
+
+  # Ctrl+I (burl-coordinator, 2026-12-21). A second press, or any other
+  # key, hides it; the script has no keys, so the action is run twice.
+  it "opens for the name at the caret, and not for a word that is none" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db)
+      app.run_script("edit-body")
+      app.rn_caret!(1, 3)
+      app.run_script("recipe-name-card")
+      app.recipe_name_shown.should be_nil
+      app.rn_caret!(1, RN_BODY.lines[1].size)
+      app.run_script("recipe-name-card")
+      app.recipe_name_shown.try(&.name).should eq "late"
+      app.run_script("recipe-name-card")
+      app.recipe_name_shown.should be_nil
+    end
+  end
+
+  # Predicted: moving from the step's words to a name starts the second
+  # again, and only one of the two cards shows.
+  it "shows after a second's rest on the name, in place of the step's card" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db)
+      place = app.recipe_name_at(1, RN_BODY.lines[1].size - 2).not_nil!
+      app.recipe_pointer_tick!(1, nil, 0.0, false)
+      app.recipe_pointer_tick!(1, nil, 1.0, false)
+      {app.recipe_hover_shown, app.recipe_name_shown}.should eq({1, nil})
+      app.recipe_pointer_tick!(1, place, 0.5, false)
+      {app.recipe_hover_shown, app.recipe_name_shown}.should eq({nil, nil})
+      app.recipe_pointer_tick!(1, place, 1.0, false)
+      app.recipe_hover_shown.should be_nil
+      app.recipe_name_shown.should eq place
+      app.recipe_pointer_tick!(1, place, 0.1, true)
+      app.recipe_name_shown.should be_nil
+    end
+  end
+end
