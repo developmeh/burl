@@ -59,7 +59,7 @@ private def rsv_notebook(body : String, &)
     {"Lists" => "a line", "Form" => "Hello", "Files" => "a line"}.each { |title, text| notes.create(nil, title, text) }
     notes.create(nil, "Inbox", "pay the bill +home\ncall the bank +home", format: "todotxt")
     notes.create(nil, "Today", "water the plants", format: "todotxt")
-    notes.create(nil, "Filed", "## Made here {table}\n\n| Task | Date |\n| --- | --- |\n| old | 2099-01-01 |")
+    notes.create(nil, "Filed", "## Made here\n\n| Task | Date |\n| --- | --- |\n| old | 2099-01-01 |")
     notes.attachments.add_sqlar(notes.all.find!(&.title.== "Files").id, "a.txt", "text".to_slice)
     recipe = notes.create(nil, "Sweep", body, format: "recipe")
     acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
