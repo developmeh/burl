@@ -4,8 +4,38 @@ module BurlRecipe
     # NAMES): the line that binds it, 0 for a date word, and one of three
     # things: its value, the line that has to run before it has one
     # (`waits_on`), or why the step that binds it would fail (`reason`).
+    # `fields` are the value's own when it is one item.
     record Known, name : String, line : Int32, value : Value? = nil,
-      waits_on : Int32? = nil, reason : String? = nil
+      waits_on : Int32? = nil, reason : String? = nil, fields = [] of {String, String} do
+      # `value`'s fields as a card shows them, in the order `Fields::OF`
+      # lists them, or a row's columns. A field that is a note gives its
+      # title. One that cannot be read, as the parent of a note at the top
+      # level, is empty.
+      def self.fields_of(value : Value, host : Host? = nil) : Array({String, String})
+        return value.cells.to_a if value.is_a?(Row)
+        kind = kind_of(value) || return [] of {String, String}
+        Fields::OF[kind].map do |field, of|
+          read = begin
+            Fields.read(value, field, host)
+          rescue Refused
+            nil
+          end
+          read = host.try(&.title(read)) if of.note? && read.is_a?(Int64)
+          {field, read.to_s}
+        end
+      end
+
+      private def self.kind_of(value : Value) : Kind?
+        case value
+        when Int64       then Kind::Note
+        when Task        then Kind::Task
+        when Attached    then Kind::Attachment
+        when HeadingItem then Kind::Heading
+        when LineItem    then Kind::Line
+        when CodeItem    then Kind::Code
+        end
+      end
+    end
 
     # Raised by `before_step` to leave a compile that is no longer wanted.
     # No step rescues it, so it reaches whoever asked for the compile.
@@ -23,7 +53,10 @@ module BurlRecipe
     def known_names : Array(Known)
       known = date_words.map { |word, value| Known.new(word, 0, value) }
       compile.each { |node| known.concat(names_of(node)) }
-      known
+      known.map do |name|
+        value = name.value
+        value ? name.copy_with(fields: Known.fields_of(value, @host)) : name
+      end
     end
 
     private def names_of(node : Plan::Node) : Array(Known)

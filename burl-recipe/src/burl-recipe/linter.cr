@@ -116,6 +116,7 @@ module BurlRecipe
       @bindings = @background.dup if block.kind.example?
       lines = block.lines
       lines.each { |line| line(block, line) }
+      @bound[block.line] = @bindings
       @background = @bindings.dup if block.kind.background?
     end
 

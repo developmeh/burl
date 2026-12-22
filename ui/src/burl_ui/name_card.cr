@@ -32,18 +32,21 @@ module Burl
       # The card for the name at `place`. `known` is what the last pass read
       # for it, nil when it read nothing. `step` is the text of the step
       # that sets it, and `marked` the marked line the pass stopped at, if
-      # that is above the step. The block gives a note's title.
+      # that is above the step.
       def self.of(place : BurlRecipe::Names::Place, known : BurlRecipe::Run::Known?, from : From,
-                  *, step : String, marked : Int32?, &title : Int64 -> String) : NameCard
+                  *, step : String, marked : Int32?) : NameCard
         value = known.try(&.value)
         if place.slot
-          return new(place.name, "#{kind_words(place.kind)}, a slot of this verb", [["given by the step that calls it"]], [] of String)
+          return new(place.name, "#{BurlRecipe::Linter.a(place.kind)}, a slot of this verb", [["given by the step that calls it"]], [] of String)
+        end
+        if place.column
+          return new(place.name, "a column, named on line #{place.bound}", [["filled in from each row"]], [] of String)
         end
         if place.bound.zero?
           return new(place.name, "a date word", [[value.is_a?(String) ? value : "counting..."]], [] of String)
         end
-        detail = "#{value ? value_words(value, place.kind) : kind_words(place.kind)}, set on line #{place.bound}"
-        return new(place.name, detail, value_rows(value, place.bound, step, title), [from.text]) if value
+        detail = "#{value ? value_words(value, place.kind) : BurlRecipe::Linter.a(place.kind)}, set on line #{place.bound}"
+        return new(place.name, detail, value_rows(value, known.try(&.fields) || [] of {String, String}, place.bound, step), [from.text]) if value
         new(place.name, detail, [[no_value(known, marked)]], [] of String)
       end
 
@@ -56,32 +59,18 @@ module Burl
 
       # "3 tasks", "no tasks", or the kind's own words for one thing.
       private def self.value_words(value : BurlRecipe::Run::Value, kind : BurlRecipe::Kind) : String
-        return kind_words(kind) unless value.is_a?(BurlRecipe::SetValue)
+        return BurlRecipe::Linter.a(kind) unless value.is_a?(BurlRecipe::SetValue)
         value.count.zero? ? "no #{value.item_word}s" : value.noun
       end
 
-      # "a task", "an attachment", "tasks", "text".
-      private def self.kind_words(kind : BurlRecipe::Kind) : String
-        word = kind.to_s.downcase
-        return word if kind.text? || word.ends_with?('s')
-        "#{word.starts_with?(/[aeiou]/) ? "an" : "a"} #{word}"
-      end
-
-      private def self.value_rows(value : BurlRecipe::Run::Value, line : Int32, step : String, title : Int64 -> String) : Array(Array(String))
+      private def self.value_rows(value : BurlRecipe::Run::Value, fields : Array({String, String}), line : Int32, step : String) : Array(Array(String))
         case value
         when BurlRecipe::SetValue
-          return [["line #{line} found nothing:"], [step]] if value.count.zero?
-          list_rows(value)
-        when BurlRecipe::Task
-          task_rows(value, title)
-        when BurlRecipe::Row
-          value.cells.map { |column, cell| [column, or_empty(cell)] }
-        when BurlRecipe::Run::Attached
-          [["#{value.filename} on #{title.call(value.note)}"]]
-        when Int64
-          [[title.call(value)]]
+          value.count.zero? ? [["line #{line} found nothing:"], [step]] : list_rows(value)
+        when String
+          [[or_empty(value)]]
         else
-          [[or_empty(value.to_s)]]
+          field_rows(fields)
         end
       end
 
@@ -102,14 +91,20 @@ module Burl
         [words.empty? ? task.text : words, due.empty? ? "" : "due #{due}"]
       end
 
-      # A task's parts in the order `TaskSets::PARTS` declares them, then
-      # the note it is in. Of a part and its plural, one is shown.
-      private def self.task_rows(task : BurlRecipe::Task, title : Int64 -> String) : Array(Array(String))
-        left_out = PLURALS.map do |one, several|
-          BurlRecipe::TaskSets.part(task, several).includes?(", ") ? one : several
+      # One item's fields, each once: of a field and its plural, the one
+      # that says it all. A text of several lines, as a code block's, shows
+      # its first.
+      private def self.field_rows(fields : Array({String, String})) : Array(Array(String))
+        named = fields.to_h
+        left_out = PLURALS.compact_map do |one, several|
+          next unless named.has_key?(one) && (all = named[several]?)
+          all.includes?(", ") ? one : several
         end
-        rows = (BurlRecipe::TaskSets::PARTS - left_out).map { |part| [part, or_empty(BurlRecipe::TaskSets.part(task, part))] }
-        rows << ["note", title.call(task.note)]
+        fields.reject { |field, _| left_out.includes?(field) }.map { |field, text| [field, or_empty(first_line(text))] }
+      end
+
+      private def self.first_line(text : String) : String
+        text.includes?('\n') ? "#{text.each_line.first} ..." : text
       end
 
       private def self.or_empty(text : String) : String
