@@ -51,7 +51,7 @@ describe "BurlRecipe::Schedule due occurrences" do
   it "reads --now as a stamp writes it, and nothing else" do
     BurlRecipe::Schedule.parse_now("2026-12-04T07:00").should eq at(2026, 12, 4, 7)
     BurlRecipe::Schedule.stamp(at(2026, 12, 4, 7)).should eq "2026-12-04T07:00"
-    {"2026-02-30T07:00", "2026-12-04 07:00", "2026-12-04T24:00"}.each do |bad|
+    {"2026-02-30T07:00", "0000-01-05T07:00", "2026-12-04 07:00", "2026-12-04T24:00"}.each do |bad|
       BurlRecipe::Schedule.parse_now(bad).should be_nil
     end
   end
