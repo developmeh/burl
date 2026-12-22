@@ -640,6 +640,12 @@ describe "a paired phone at a home whose old key was made again (plan 2622, CH3)
         text = hk4_record(app, app).to_json
         hk4_sync(url, active, app, app, phone, home.root)
         hk4_record(app, app).to_json.should eq(text)
+        # The pin at that address is home's new key. Another one there stops it.
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(host.host_key.pair.fingerprint)
+        Burl::Serve::KnownHosts.unpin!("127.0.0.1")
+        Burl::Serve::KnownHosts.pin!("127.0.0.1", Burl::Serve::HostKeyPair.generate.fingerprint)
+        expect_raises(Burl::Serve::KnownHosts::Mismatch) { hk4_sync(url, active, app, app, phone, home.root) }
+        hk4_record(app, app).to_json.should eq(text)
       end
     end
   end
@@ -694,10 +700,10 @@ describe "a pairing record an older build wrote (plan 2622, HK4)" do
         changed = paired.to_json.sub(paired.host_fingerprint, Burl::Serve::HostKey.generate.fingerprint)
         File.write(File.join(app, Burl::PhoneEngine::PAIRINGS_DIR, Burl::PhoneEngine::Key.new(paired.home_fingerprint, paired.notebook).file_name), changed)
         other = Burl::Serve::HostStatement.make(hk4_signer("nixos"), host.host_key.pair, Time.utc.to_unix)
-        {nil, Burl::Serve::HostStatement::Held.new(home.root.fingerprint, other)}.each do |said|
-          host.host_statement = said
-          expect_raises(Burl::Serve::Client::OtherHost) { hk4_sync(url, active, app, app, phone, home.root) }
-        end
+        host.host_statement = nil
+        expect_raises(Burl::Serve::Client::HomeNotSigned) { hk4_sync(url, active, app, app, phone, home.root) }
+        host.host_statement = Burl::Serve::HostStatement::Held.new(home.root.fingerprint, other)
+        expect_raises(Burl::Serve::Client::OtherHost) { hk4_sync(url, active, app, app, phone, home.root) }
       end
     end
   end

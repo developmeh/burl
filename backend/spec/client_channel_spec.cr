@@ -441,6 +441,20 @@ describe "a connection that is cut (plan 2622, CH7)" do
     end
   end
 
+  it "in the answer to a file that went whole says that it may have arrived" do
+    sent = "HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"nothing_to_do\":true"
+    ByteKeeper.open(->(_asked : String) { sent }, Burl::Serve::HostKeyPair.generate, closes: true) do |url, keeper|
+      small = File.tempname("ccs-small")
+      begin
+        File.write(small, "x" * 200)
+        expect_raises(CcsClient::Dropped, "It may have merged it") { CcsClient.send(url, CCS_CODE, small) }
+        keeper.kept.size.should eq(1)
+      ensure
+        File.delete?(small)
+      end
+    end
+  end
+
   it "while a file is sent says whether all of it went" do
     ByteKeeper.open(->(_asked : String) { "" }, Burl::Serve::HostKeyPair.generate, closes: true) do |url, _|
       small, large = File.tempname("ccs-small"), File.tempname("ccs-large")

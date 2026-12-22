@@ -1,5 +1,6 @@
 require "http/server"
 require "openssl"
+require "compress/gzip"
 require "base64"
 require "../../src/burl/serve"
 
@@ -17,6 +18,9 @@ class WebServerRig
   getter passed = [] of {String, HTTP::Headers}
   # Headers taken off a request before it is passed on.
   property drop = [] of String
+  # Whether it packs what it passes back for an asker that takes gzip, as a
+  # web server may. Nothing gets shorter, so a length is never the text's.
+  property? packs = false
 
   @server : HTTP::Server
 
@@ -65,7 +69,12 @@ class WebServerRig
       next if {"content-length", "content-encoding", "transfer-encoding", "connection"}.includes?(name.downcase)
       values.each { |value| context.response.headers.add(name, value) }
     end
-    context.response.print(answer.body)
+    return context.response.print(answer.body) unless packs? && request.headers["Accept-Encoding"]?.to_s.includes?("gzip")
+    packed = IO::Memory.new
+    Compress::Gzip::Writer.open(packed, level: Compress::Deflate::NO_COMPRESSION, &.print(answer.body))
+    context.response.headers["Content-Encoding"] = "gzip"
+    context.response.content_length = packed.size
+    context.response.write(packed.to_slice)
   end
 
   private def self.certificate_for(key : OpenSSL::PKey::Ed25519) : OpenSSL::X509::Certificate

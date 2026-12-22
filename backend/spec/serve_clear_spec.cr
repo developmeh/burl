@@ -5,7 +5,7 @@ require "./support/channel_rig"
 # browser gets its pages. A burl is told it is too old, and what it sent is
 # used up. Helpers are prefixed `clr_`.
 
-private CLR = Burl::Serve::Host
+private alias CLR = Burl::Serve::Host
 
 private def clr_ask(home : ChannelRig::Home, method : String, path : String, headers : HTTP::Headers = HTTP::Headers.new,
                     body : String? = nil) : HTTP::Client::Response
@@ -66,7 +66,7 @@ describe "a burl that asks with no channel (plan 2622, CH8)" do
   # away until somebody lists it.
   it "is told so, with no credential, at every route that is not listed as a browser's" do
     ChannelRig.home do |home|
-      open = CLR::BROWSER_ROUTES.map(&.[1]) + ["/host"]
+      open = CLR::BROWSER_ROUTES.map(&.[1]) + {"/host"}
       closed = CLR::ROUTES.reject { |route| open.includes?(route) }.map(&.sub(":hash", "0" * 64).sub(":id", "1"))
       closed.should_not be_empty
       closed.each do |route|

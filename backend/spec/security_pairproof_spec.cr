@@ -239,6 +239,8 @@ describe "pairing asks the person at the asker for one of home's words before it
       spawn { host.listen }
       Fiber.yield
       begin
+        # Both are at 127.0.0.1 here, and a pin has no port.
+        Burl::Serve::KnownHosts.unpin!("127.0.0.1")
         pproof_signed_read(host.base_url, stand_in.signer, host.host_key.pair.fingerprint).should eq(401)
       ensure
         host.close

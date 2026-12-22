@@ -153,16 +153,14 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
     end
   end
 
-  # REVIEW 2026 item 4 (Paul: A): the phone's pick screen shows the host
-  # key's five words, and home's Serve panel shows the same ones under
-  # `host`, so the two can be compared word for word.
-  it "offers the pinned host key's five words, the ones home's Serve panel shows" do
+  # Five words are read from an old key's fingerprint only. The pick screen
+  # and home's Serve panel show the new key's fingerprint itself (HK6c).
+  it "offers the new key's fingerprint, the one home's Serve panel shows, and no words for it" do
     with_scratch_env do |_app|
       with_home_serving do |_home, host, gate, _active|
         offer = Burl::PhoneEngine.offer(host.base_url, gate.code)
-        words = Burl::Identity::Words.for(host.host_key.pair.fingerprint)
-        words.should_not be_nil
-        offer.words.should eq(words)
+        offer.key_fingerprint.should eq(host.host_key.shown_fingerprint)
+        offer.words.should be_nil
       end
     end
   end

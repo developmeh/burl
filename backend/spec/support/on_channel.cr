@@ -59,7 +59,7 @@ module OnChannel
     exec("POST", url, headers, body)
   end
 
-  def self.post(url : String, headers : HTTP::Headers? = nil, *, form : Hash(String, String)) : HTTP::Client::Response
+  def self.post(url : String, headers : HTTP::Headers? = nil, *, form : String | Hash(String, String)) : HTTP::Client::Response
     uri = URI.parse(url)
     new(uri) { |client| client.post(uri.request_target, headers, form: form) }
   end

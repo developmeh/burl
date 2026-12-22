@@ -46,6 +46,19 @@ describe "a computer behind a web server on it (plan 2622, CH8)" do
     end
   end
 
+  # The length such a server gives is the packed answer's, not the text's.
+  it "is understood when the web server packs its answers" do
+    cws_behind do |home, url, rig, dir|
+      rig.packs = true
+      identity, _ = CwsClient.authenticate(url, home.gate.code)
+      CwsClient.fetch(url, home.gate.code, File.join(dir, "pulled.burl"), identity: identity).bytes.should be > 0
+      copy = File.join(dir, "sent.burl")
+      home.db.publish_snapshot_to(copy)
+      CwsClient.send(url, home.gate.code, copy).nothing_to_do.should be_true
+      rig.passed.map(&.first).should eq(["GET /host", "GET /burl", "POST /receive"])
+    end
+  end
+
   # A burl that says nothing about the address it was given is told that it
   # is too old, and so is one whose web server takes the mark off.
   it "turns away what does not say it was asked at an https address" do
@@ -114,11 +127,11 @@ end
 # A phone's record for `home` at `url`, by the fingerprint `pinned`, with the
 # new key `kept`; the phone's credential there.
 private def cws_paired(dir : String, url : String, home : Burl::Identity::DeviceSigner, phone : Burl::Identity::DeviceSigner,
-                       pinned : String, kept : String?) : CwsClient::Signed
+                       pinned : String, kept : String?, notebook : String = "a1" * 16) : CwsClient::Signed
   made_at = kept ? 1_800_000_000_i64 : nil
   host = Burl::PhoneEngine::PairedHost.new(pinned, url, kept, kept ? home.root.fingerprint : nil, made_at)
   paired = Burl::PhoneEngine::Paired.new(home.root.fingerprint, "nixos", home.root.public_key, pinned, url,
-    Time.utc(2026, 12, 22), "a1" * 16, [host])
+    Time.utc(2026, 12, 22), notebook, [host])
   Burl::PhoneEngine.keep_record!(dir, paired)
   Burl::PhoneEngine.bind!(File.join(dir, "notebook"), paired, dir)
   Burl::PhoneEngine.credential(File.join(dir, "notebook"), dir, phone, url)
@@ -160,6 +173,35 @@ describe "a paired phone at an https address (plan 2622, CH8)" do
           rig.passed.map(&.first).should eq(["GET /nonce", "GET /host"])
         end
       end
+    end
+  end
+
+  # No key is proved to a phone there, so a pin that reads as the key the
+  # answer names is no match for it. On the channel it is.
+  it "does not take the key an answer names for the pinned one" do
+    cws_behind do |home, url, _rig, dir|
+      old, kept = home.host.host_key.fingerprint, home.pair.fingerprint
+      Burl::Serve::KnownHosts.pin!("localhost", kept)
+      Burl::Serve::KnownHosts.pin!("127.0.0.1", kept)
+      expect_raises(Burl::Serve::KnownHosts::Mismatch) do
+        CwsClient.authenticate(url, cws_paired(dir, url, home.signer, home.phone, old, kept))
+      end
+      CwsClient.authenticate(home.url, cws_paired(dir, home.url, home.signer, home.phone, old, kept))[1].matched?.should be_true
+    end
+  end
+
+  # The web server could write the notebook's id into the answer itself.
+  it "takes no new address there for a record that holds no new key, and keeps the one it has" do
+    cws_behind do |home, url, _rig, dir|
+      old = home.host.host_key.fingerprint
+      id = CwsClient.identify(home.url, home.gate.code).notebook.not_nil!
+      cws_paired(dir, "http://192.0.2.9:7373", home.signer, home.phone, old, nil, id)
+      before = cws_records(dir)
+      move = ->(to : String) { Burl::PhoneEngine.move_address(File.join(dir, "notebook"), dir, to, home.phone) }
+      move.call(url).should eq(Burl::PhoneEngine::AddressMove::Other)
+      cws_records(dir).should eq(before)
+      # The control: the same computer at its own address.
+      move.call(home.url).should eq(Burl::PhoneEngine::AddressMove::Same)
     end
   end
 

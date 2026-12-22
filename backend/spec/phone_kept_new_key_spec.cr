@@ -77,6 +77,18 @@ private record KpkRig, app : String, dir : String, phone : Burl::Identity::Devic
     Burl::PhoneEngine.keep_record!(app, record.with_hosts([Burl::PhoneEngine::PairedHost.new(first.host_fingerprint, first.address)]))
   end
 
+  # The record as 1.83.0 wrote it, before a home had a new key: named by the
+  # old one, with no list of computers (pairing_files_from_1_84_spec.cr).
+  def record_from_before! : Nil
+    now = record
+    Burl::PhoneEngine.keep_record!(app, Burl::PhoneEngine::Paired.new(now.home_fingerprint, now.home_name, now.home_public_key,
+      key.fingerprint, now.address, now.since, now.notebook))
+  end
+
+  def move!(to : String) : Burl::PhoneEngine::AddressMove
+    Burl::PhoneEngine.move_address(dir, app, to, phone)
+  end
+
   # The phone's own pins gone, so what an add keeps there is its own.
   def forget_pins! : Nil
     File.delete?(Burl::Serve::KnownHosts.path)
@@ -200,9 +212,36 @@ describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
     kpk_paired do |rig|
       kept = rig.record
       kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port, signed: false) do
-        expect_raises(Burl::Serve::KnownHosts::Mismatch) { rig.add!(kept) }
+        expect_raises(Burl::Serve::Client::OtherHost, "is not nixos. Nothing was fetched.") { rig.add!(kept) }
       end
       File.exists?(File.join(rig.app, "again.burl")).should be_false
+    end
+  end
+
+  # As 1.84.0 named it: by the old key, with the new one beside it. What
+  # answers has another key and says nothing about it.
+  it "stops as at another computer where a record named by the old key holds another new one" do
+    kpk_paired do |rig|
+      host = rig.record.hosts.first
+      Burl::PhoneEngine.keep_record!(rig.app, rig.record.with_hosts([Burl::PhoneEngine::PairedHost.new(rig.key.fingerprint,
+        host.address, host.new_fingerprint, host.root, host.made_at)]))
+      kept = rig.record
+      kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port, signed: false) do
+        expect_raises(Burl::Serve::Client::OtherHost, "is not nixos. Nothing was fetched.") { rig.add!(kept) }
+      end
+      rig.record.to_json.should eq(kept.to_json)
+    end
+  end
+
+  it "stops an add at a later key another owner signed for, and keeps the one it holds" do
+    kpk_paired do |rig|
+      kept, moved = rig.record, rig.other_new_key
+      kpk_host(rig.db, rig.gate, rig.home, moved, rig.port) do |host|
+        host.host_statement = rig.held(moved, by: kpk_signer("nixos"))
+        rig.kept_at.should be_nil
+        expect_raises(Burl::Serve::Client::OtherHost, "is not nixos. Nothing was fetched.") { rig.add!(kept) }
+      end
+      rig.record.to_json.should eq(kept.to_json)
     end
   end
 
@@ -218,7 +257,7 @@ describe "an add with a kept pairing and home's new key (plan 2622, HK7 S2)" do
       kept = rig.record
       kpk_host(rig.db, rig.gate, rig.home, rig.other_new_key, rig.port, signed: false) do
         rig.kept_at.should be_nil
-        expect_raises(Burl::Serve::KnownHosts::Mismatch) { rig.add!(kept) }
+        expect_raises(Burl::Serve::Client::OtherHost, "is not nixos. Nothing was fetched.") { rig.add!(kept) }
       end
       rig.record.to_json.should eq(kept.to_json)
     end
@@ -264,15 +303,95 @@ describe "a change of address and home's new key (plan 2622, HK7 S2)" do
     end
   end
 
-  it "takes the new address and the later key together, where home's root signed for that key since" do
+  # Every computer under home's root has such a statement, so it does not say
+  # that this one is home.
+  it "saves nothing, and says to pair again, where home's root signed for the key that answers since" do
     kpk_paired do |rig|
-      moved = rig.other_new_key
+      before, moved = rig.record.to_json, rig.other_new_key
       kpk_host(rig.db, rig.gate, rig.home, moved) do |host|
         host.host_statement = rig.held(moved)
-        Burl::PhoneEngine.move_address(rig.dir, rig.app, host.base_url, rig.phone).should eq(Burl::PhoneEngine::AddressMove::Same)
-        rig.record.address.should eq(host.base_url)
-        rig.new_key.should eq(moved.pair.fingerprint)
+        expect_raises(Burl::Serve::KnownHosts::Mismatch, "nixos's key changed. Nothing was sent or fetched. " \
+                                                         "If this is not the computer you meant, stop; if it is, pair again.") { rig.move!(host.base_url) }
       end
+      rig.record.to_json.should eq(before)
+    end
+  end
+
+  # That computer is known, so nobody is told that home's key changed.
+  it "is another home, and saves nothing, where the record's second computer answers" do
+    kpk_paired do |rig|
+      second = rig.other_new_key
+      Burl::PhoneEngine.keep_record!(rig.app, rig.record.with_hosts(rig.record.hosts + [Burl::PhoneEngine::PairedHost.new(
+        second.pair.fingerprint, "http://192.0.2.9:7373", second.pair.fingerprint, rig.home.root.fingerprint, 1_700_000_000_i64)]))
+      before = rig.record.to_json
+      kpk_host(rig.db, rig.gate, rig.home, second) do |host|
+        host.host_statement = rig.held(second)
+        rig.move!(host.base_url).should eq(Burl::PhoneEngine::AddressMove::Other)
+      end
+      rig.record.to_json.should eq(before)
+    end
+  end
+end
+
+# A phone paired with a home that had not signed its key, updated with it:
+# the record names home by the old key, which no updated computer sends.
+describe "a change of address before the first sync after an update (plan 2622, CH7)" do
+  it "takes the new address and home's new key on a statement by home's root, and the next change by that key alone" do
+    kpk_paired do |rig|
+      rig.record_from_before!
+      kpk_host(rig.db, rig.gate, rig.home, rig.key) do |host|
+        host.host_statement = rig.held(rig.key)
+        rig.move!(host.base_url).should eq(Burl::PhoneEngine::AddressMove::Same)
+        kept = rig.record.hosts.first
+        {kept.host_fingerprint, kept.address, kept.new_fingerprint, kept.root, kept.made_at}
+          .should eq({rig.key.fingerprint, host.base_url, rig.key.pair.fingerprint, rig.home.root.fingerprint, host.host_statement.not_nil!.sent.made_at})
+      end
+      moved = rig.other_new_key
+      kpk_host(rig.db, rig.gate, rig.home, moved) do |host|
+        host.host_statement = rig.held(moved, made_at: Time.utc.to_unix + 20)
+        expect_raises(Burl::Serve::KnownHosts::Mismatch, "pair again") { rig.move!(host.base_url) }
+      end
+    end
+  end
+
+  it "saves nothing on another owner's statement" do
+    kpk_paired do |rig|
+      rig.record_from_before!
+      before = rig.record.to_json
+      kpk_host(rig.db, rig.gate, rig.home, rig.key) do |host|
+        host.host_statement = rig.held(rig.key, by: kpk_signer("nixos"))
+        rig.move!(host.base_url).should eq(Burl::PhoneEngine::AddressMove::Other)
+      end
+      rig.record.to_json.should eq(before)
+    end
+  end
+
+  it "saves nothing where the record has a second computer" do
+    kpk_paired do |rig|
+      second = Burl::PhoneEngine::PairedHost.new(Burl::Serve::HostKey.generate.fingerprint, "http://192.0.2.9:7373")
+      rig.record_from_before!
+      Burl::PhoneEngine.keep_record!(rig.app, rig.record.with_hosts(rig.record.hosts + [second]))
+      before = rig.record.to_json
+      kpk_host(rig.db, rig.gate, rig.home, rig.key) do |host|
+        host.host_statement = rig.held(rig.key)
+        rig.move!(host.base_url).should eq(Burl::PhoneEngine::AddressMove::Other)
+      end
+      rig.record.to_json.should eq(before)
+    end
+  end
+
+  it "saves nothing where another notebook answers" do
+    kpk_paired do |rig|
+      rig.record_from_before!
+      before = rig.record.to_json
+      with_test_db do |other|
+        Burl::WriteTransaction.open(other.db) { |conn| Burl::Identity.record_root!(conn, rig.home.root) }
+        kpk_host(other, rig.gate, rig.home, rig.key) do |host|
+          host.host_statement = rig.held(rig.key)
+          rig.move!(host.base_url).should eq(Burl::PhoneEngine::AddressMove::Other)
+        end
+      end
+      rig.record.to_json.should eq(before)
     end
   end
 end

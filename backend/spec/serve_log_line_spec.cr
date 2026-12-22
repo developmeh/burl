@@ -19,9 +19,8 @@ private def sll_logged(*requests : String) : {Array(String), String}
       uri = URI.parse(host.base_url)
       requests.each do |request|
         coded = request.starts_with?("CODE ") # a burl sends it, so on the channel
-        socket = coded ? OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!) : TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!)
+        socket = coded ? OnChannel.socket(uri.host.not_nil!, uri.port.not_nil!) : TCPSocket.new(uri.host.not_nil!, uri.port.not_nil!).tap { |tcp| tcp.read_timeout = 10.seconds }
         begin
-          socket.read_timeout = 10.seconds
           socket << request.lchop("CODE ") << " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
           socket << Burl::Serve::Host::CODE_HEADER << ": " << gate.code << "\r\n" if coded
           socket << "\r\n"

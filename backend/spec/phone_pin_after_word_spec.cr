@@ -256,17 +256,18 @@ describe "the phone keeps home's host key once a word of home's matches (plan 25
     end
   end
 
-  it "still refuses a pinned host whose key changed, at /host, having sent the code once" do
+  it "stops at a pinned host whose key changed before anything is sent, the code included" do
     pinaft_env do |app|
-      Burl::Serve::KnownHosts.pin!("127.0.0.1", "SHA256:somebodyelse")
+      other = Burl::Serve::HostKeyPair.generate.fingerprint
+      Burl::Serve::KnownHosts.pin!("127.0.0.1", other)
       home = PinaftHome.new(pinaft_signer("nixos"))
       home.listen do |url|
         expect_raises(Burl::Serve::KnownHosts::Mismatch, /host key for 127.0.0.1 changed/) do
           Burl::PhoneEngine.connect(url, PINAFT_CODE, app, pinaft_signer("Galaxy S24"), app)
         end
-        home.paths.should eq(["GET /host"])
-        home.codes.should eq(1)
-        pinaft_pin.should eq("SHA256:somebodyelse")
+        home.paths.should be_empty
+        home.codes.should eq(0)
+        pinaft_pin.should eq(other)
       end
     end
   end
