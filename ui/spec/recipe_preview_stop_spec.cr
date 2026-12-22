@@ -51,8 +51,10 @@ private PS_TWICE = "Recipe: Move them\n  Tasks of [[Inbox]] as new\n  Twice new\
                    "Verb: Twice {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks"
 
 # An app on a notebook whose recipe moves `items` tasks, its recipe's id,
-# another note's, and how many handles are open before any preview.
-private def ps_app(items : Int32, text : String = PS_RECIPE, & : Burl::UI::App, Int64, Int64, Int32 ->)
+# another note's, and how many handles are open before any preview. The
+# block has no type: naming App there, which other specs subclass, crashes
+# the compiler on the whole binary.
+private def ps_app(items : Int32, text : String = PS_RECIPE, &)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
     notes.create(nil, "Inbox", Array.new(items) { |i| "Task #{i}" }.join("\n"), format: "todotxt")
