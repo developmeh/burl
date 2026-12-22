@@ -16,7 +16,7 @@ module Burl
         # Finishes the run `started` holds, if there is one.
         def resume!(notes : Notes, acceptance : Acceptance, log : TableRunLog) : Nil
           run = @started || return
-          run.stop! unless run.still_accepted?(notes, acceptance)
+          run.look_again!(notes, acceptance)
           finish!(notes, log, run)
         end
 
@@ -38,16 +38,31 @@ module Burl
 
       # An occurrence this machine has claimed, and its run.
       class Started
-        def initialize(@note : Note, @scheduled : String, @device : String, @ran_at : String,
-                       @hash : String, @run : Run)
+        @note : Note
+        @hash : String
+        # Why the recipe may not go on, when nothing had been written.
+        @held : String? = nil
+
+        # `read` is the one reading of the recipe that was compared with what
+        # was accepted, and `run` was planned from it.
+        def initialize(@read : DueRead, @scheduled : String, @device : String, @ran_at : String, @run : Run)
+          @note = @read.note
+          @hash = @read.hash
         end
 
-        # Whether the recipe still reads as it did when it was claimed, and
-        # is still accepted. One edited while its run waited for the lock
-        # does not go on, as a paused run by hand does not.
-        def still_accepted?(notes : Notes, acceptance : Acceptance) : Bool
-          note = notes.find(@note.id) || return false
-          acceptance.accepted?(note.id) && acceptance.hash_of(note.body) == @hash
+        # Reads the recipe again after its run waited for the lock. The run
+        # goes on from the texts it started with, as long as those are still
+        # what is accepted; put away, or changed with its verb notes, it does
+        # not go on, as a paused run by hand does not, and one accepted
+        # meanwhile is another text. It is skipped with the reason when
+        # nothing was written, and else stops where it is. A run that has
+        # ended needs only its record.
+        def look_again!(notes : Notes, acceptance : Acceptance) : Nil
+          return if @run.finished?
+          now = DueRead.new(notes, acceptance, @note)
+          return if now.held.nil? && now.accepted == @read.accepted
+          @run.stop!
+          @held = now.held unless @run.wrote?
         end
 
         # The recipe, occurrence and device, while no step has written: what
@@ -56,14 +71,12 @@ module Burl
           {@note.stable_id, @scheduled, @device} unless @run.wrote?
         end
 
-        # The steps left do not run; `#finish!` records what was written.
-        def stop! : Nil
-          @run.stop!
-        end
-
         # Runs the steps left, none when the run has ended, and records the
         # occurrence. Raises what a step or the record raises.
         def finish!(notes : Notes, log : TableRunLog) : Done
+          if why = @held
+            return record!(log, "skipped", 0, why, {reason: why}.to_json)
+          end
           @run.landing = ->(conn : DB::Connection) do
             log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
           end
@@ -80,7 +93,7 @@ module Burl
 
         private def record!(log : TableRunLog, outcome : String, written : Int32, reason : String?, detail : String) : Done
           log.record!(RunRecord.new(@note.stable_id, @scheduled, @device, outcome, @ran_at, detail), @hash)
-          Done.new(@note.title, @scheduled, outcome, written, reason)
+          Done.new(@note.title, @scheduled, outcome, written, reason, held: !@held.nil?)
         end
       end
     end

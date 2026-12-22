@@ -154,15 +154,26 @@ module Burl
       # Runs what is due and keeps the lines: for each entry, the recipe for
       # its date (unless a record of that date exists, by any machine), the
       # line ticked, and the next line written. `now` is the wall clock.
+      #
+      # Each line is read again when its turn comes: one that an earlier run
+      # ticked, moved or changed starts nothing, and the next check reads the
+      # list anew. A recipe that no longer may run leaves its line unticked,
+      # as one that was never accepted does.
       def self.run_due!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
                         device : String = DeviceId.current, pass : Schedule::Pass = Schedule::Pass.new) : Array(Schedule::Done)
         today = now.to_s("%F")
         done = [] of Schedule::Done
+        held = Set(Int64).new
         entries(notes, acceptance, today).each do |entry|
+          next if held.includes?(entry.recipe.id) || !unchanged?(notes, entry)
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)
             ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
               Schedule.stamp(now), device, false, pass: pass)
             done << ran if ran
+            if ran.try(&.held)
+              held << entry.recipe.id
+              next
+            end
           end
           # Both lines or neither: a ticked line is no entry, so a next line
           # the lock refused after the tick would never be written.
@@ -182,6 +193,15 @@ module Burl
         source = notes.blocks.of(entry.note.id)[entry.line]?.try(&.stable_id) || "#{entry.note.stable_id}:#{entry.text}"
         writer.append(entry.note.id, entry.text.sub(DUE) { |m| m.sub(entry.due, due) },
           next_line_id(entry.recipe, entry.due, source))
+      end
+
+      # Whether the entry's line still stands where it was, word for word,
+      # and still links its recipe.
+      private def self.unchanged?(notes : Notes, entry : Entry) : Bool
+        note = notes.find(entry.note.id) || return false
+        return false if note.format != "todotxt" || note.read_only?
+        return false unless Blocks.split(note.body)[entry.line]? == entry.text
+        WikiLinks.extract(entry.text).any? { |ref| notes.resolve_ref(ref) == entry.recipe.id }
       end
     end
   end

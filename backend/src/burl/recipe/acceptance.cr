@@ -50,7 +50,9 @@ module Burl
       # acceptance back; editing its words still does. A recipe accepted
       # before this whose Doc line linked a note asks once to be accepted
       # again.
-      def hash_of(body : String) : String
+      #
+      # `resolve` reads the links, the notebook's own reader by default.
+      def hash_of(body : String, resolve : Proc(WikiLinks::Ref, Int64?)? = nil) : String
         body = BurlRecipe::Accept.text(body)
         docs = Acceptance.doc_spans(body)
         resolved = String.build do |io|
@@ -60,7 +62,7 @@ module Burl
             if docs.any? { |span| span.includes?(ref.start) }
               io << Acceptance.words(body, ref)
             else
-              stable = @notes.resolve_ref(ref).try { |id| @notes.find(id).try(&.stable_id) }
+              stable = (resolve ? resolve.call(ref) : @notes.resolve_ref(ref)).try { |id| @notes.find(id).try(&.stable_id) }
               io << (stable ? "[[##{stable}]]" : body[ref.start, ref.size])
             end
             at = ref.start + ref.size
@@ -98,6 +100,21 @@ module Burl
         return false unless recipe_hash == hash_of(note.body)
         accepted_reach = reach || return false
         reach_of(note.body).all? { |stable, hash| accepted_reach[stable]? == hash }
+      end
+
+      # The same of texts already read: whether `note` as it is given, whose
+      # hash is `hash`, and every verb note it reaches as `vocabulary` read it,
+      # are what this machine accepted. Each verb note's text is `verbs`',
+      # so what is compared is what will run (`DueRead`).
+      def accepted_as_read?(note : Note, hash : String, vocabulary : Vocabulary, verbs : Hash(Int64, Note)) : Bool
+        recipe_hash, reach = stored(note) || return false
+        return false unless reach && recipe_hash == hash
+        BurlRecipe::Accept.calls(note.body, vocabulary.library).all? do |call|
+          reached(vocabulary.library, call.callee).all? do |id|
+            verb = verbs[id]?
+            !verb.nil? && reach[verb.stable_id]? == hash_of(verb.body, vocabulary.resolve)
+          end
+        end
       end
 
       # When this machine accepted the recipe, as the wall-clock fields of
@@ -224,7 +241,7 @@ module Burl
       # never accepts. A v34 row's NULL reads as `{}`, a reach of no verbs,
       # so a recipe that calls a verb note must be accepted again, and one
       # that calls none stays accepted.
-      private def stored(note : Note) : {String, Hash(String, String)?}?
+      def stored(note : Note) : {String, Hash(String, String)?}?
         row = @db.query_one?(<<-SQL, note.stable_id, @device_id, as: {Bytes, String?})
           SELECT recipe_hash, reach FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?
           SQL

@@ -59,9 +59,11 @@ module Burl
       # the recipe kind whose first line is `Verb:`. `editing` is a note
       # whose body is being edited and not yet saved, with that text: the
       # vocabulary reads it as it is now, so a verb note being typed is
-      # linted against itself as typed.
-      def self.of(notes : Notes, editing : {Int64, String}? = nil) : Vocabulary
-        all = notes.all
+      # linted against itself as typed. `all` is every note, when the caller
+      # has read them and means to use those texts, and `resolve` its own
+      # reader of links (`DueRead`).
+      def self.of(notes : Notes, editing : {Int64, String}? = nil, all : Array(Note) = notes.all,
+                  resolve : Proc(WikiLinks::Ref, Int64?) = ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }) : Vocabulary
         bodies = all.compact_map do |n|
           body = editing && editing[0] == n.id ? editing[1] : n.body
           {n.id, n.title, body} if n.format == FORMAT && !n.read_only? && Recipe.verb_body?(body)
@@ -70,7 +72,7 @@ module Burl
         places = {} of Int64 => String
         all.each { |n| n.parent_id.try { |p| titles[p]?.try { |t| places[n.id] = t } } }
         archived = all.select(&.archived?).map(&.id).to_set
-        vocabulary = new(bodies, ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }, places: places, archived: archived)
+        vocabulary = new(bodies, resolve, places: places, archived: archived)
         vocabulary.read_from(notes)
         vocabulary
       end

@@ -1,3 +1,5 @@
+require "./due_read"
+
 module Burl
   module Recipe
     module Schedule
@@ -126,7 +128,9 @@ module Burl
       end
 
       # What the due-check did with one pending occurrence.
-      record Done, title : String, scheduled_for : String, outcome : String, written : Int32, reason : String?
+      # `held` is set when the recipe no longer may run (`DueRead#held`).
+      record Done, title : String, scheduled_for : String, outcome : String, written : Int32, reason : String?,
+        held : Bool = false
 
       # Runs what is due at wall-clock `now` and records it: the body of
       # burl-ui's tick and of `recipes run-due`. A late occurrence of a
@@ -218,30 +222,55 @@ module Burl
       # skipped is final for it, as skip if missed is (REVIEW 2149 item 4).
       # `late` is what `missed` reads.
       #
+      # A due recipe is read once, when it runs (`DueRead`): the text that is
+      # checked against what was accepted is the text that is recorded and
+      # run. One that was put away or changed since the due list was made is
+      # recorded as skipped, saying which.
+      #
       # `pass` keeps the run if the write lock stops it part way (`Pass`).
-      def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, note : Note,
+      def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note,
                               scheduled : String, ran_at : String, device : String, skip : Bool,
                               late : Bool = false, pass : Pass = Pass.new) : Done?
-        hash = acceptance.hash_of(note.body)
+        ready = make_ready(notes, acceptance, log, due, scheduled, ran_at, device, skip, late, pass)
+        ready.is_a?(Started) ? pass.finish!(notes, log, ready) : ready
+      end
+
+      # The occurrence claimed and its run made, for `Pass#finish!`; or, with
+      # nothing to run, what was recorded and told of it, and nil when another
+      # runner on this computer has it. All that can raise or say there is
+      # nothing to run comes before the claim.
+      private def self.make_ready(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note, scheduled : String,
+                                  ran_at : String, device : String, skip : Bool, late : Bool, pass : Pass) : Started | Done | Nil
+        read = DueRead.new(notes, acceptance, due)
+        note, hash, vocabulary = read.note, read.hash, read.vocabulary
+        if why = read.held
+          return settle!(pass, log, RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, {reason: why}.to_json), hash,
+            Done.new(note.title, scheduled, "skipped", 0, why, held: true))
+        end
         if skip
           log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, %({"reason": "skip if missed"})), hash, finish: false)
           return Done.new(note.title, scheduled, "skipped", 0, "skip if missed").tap { |d| pass.done << d }
         end
-        vocabulary = Vocabulary.of(notes)
         plan = Run.plan(note.body, FORMAT, vocabulary, note.id)
-        # Nothing to run, so nothing to claim: one write records it, unless
-        # another runner on this computer has the occurrence.
         if plan.is_a?(String)
-          recorded = log.record!(RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash, finish: false)
-          return recorded ? Done.new(note.title, scheduled, "failed", 0, plan).tap { |d| pass.done << d } : nil
+          return settle!(pass, log, RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash,
+            Done.new(note.title, scheduled, "failed", 0, plan))
         end
-        # Another runner on this computer has it (backlog (T1-a)): run nothing.
-        return nil unless log.claim!(note.stable_id, scheduled, device, ran_at, hash)
         day = parse_now(scheduled).not_nil!
         run = Run.new(notes, plan, vocabulary, Time.utc(day.year, day.month, day.day))
         run.conditions = Run.conditions(BurlRecipe::Parser.note(note.body))
         run.late = late
-        pass.finish!(notes, log, Started.new(note, scheduled, device, ran_at, hash, run))
+        # Another runner on this computer has it (backlog (T1-a)): run nothing.
+        return nil unless log.claim!(note.stable_id, scheduled, device, ran_at, hash)
+        Started.new(read, scheduled, device, ran_at, run)
+      end
+
+      # Nothing to run, so nothing to claim: one write records it, and it is
+      # told, unless another runner on this computer has the occurrence.
+      private def self.settle!(pass : Pass, log : TableRunLog, record : RunRecord, hash : String, done : Done) : Done?
+        return nil unless log.record!(record, hash, finish: false)
+        pass.done << done
+        done
       end
     end
   end
