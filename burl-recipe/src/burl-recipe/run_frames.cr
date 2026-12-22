@@ -201,18 +201,9 @@ module BurlRecipe
       end
     end
 
-    # Runs a call whole: a frame inside the one it is made from, no deeper
-    # than `LIST_DEPTH`.
+    # Runs a call whole: a frame inside the one it is made from.
     private def run_call(record : Record) : Nil
-      if @running >= LIST_DEPTH
-        return fail(record, TooDeep.new(record.step.verb_title || record.step.signature.label).message || "")
-      end
-      @running += 1
-      begin
-        enter(record) && (run_frame; leave)
-      ensure
-        @running -= 1
-      end
+      enter(record) && (run_frame; leave)
     end
 
     # Whether `record` is a call that starts going through a list, and not
@@ -254,22 +245,29 @@ module BurlRecipe
       end
     end
 
-    # Runs the rest of the innermost frame, stopping at a failure. A last
-    # step that calls the clause again on the rest of its list opens its
-    # frame here and goes round, so a list of any length runs at one depth;
-    # those frames close together at the end, the last first.
+    # Runs the rest of the innermost frame, stopping at a failure. A step
+    # that calls the clause again on the rest of its list opens its frame
+    # here and goes round, so the frames that wait for the rest are in
+    # `@frames` and not on the program's stack, and a list of any length
+    # runs at one depth (`#compile_clause` says why). A frame whose steps
+    # are done, or one of which failed, closes, and the one above goes on.
     private def run_frame : Nil
-      opened = 0
-      while record = @frames.last.next_record
-        if Run.goes_on?(record.step) && record.same?(@frames.last.records.last?)
-          break unless enter(record)
-          opened += 1
+      first = @frames.size
+      failed = false
+      loop do
+        record = failed ? nil : @frames.last.next_record
+        if record.nil?
+          break if @frames.size == first
+          call = @frames.last.call
+          leave
+          failed = call.nil? || call.outcome.failed?
+        elsif record.step.rest
+          failed = !enter(record)
         else
           execute(record)
-          break if record.outcome.failed?
+          failed = record.outcome.failed?
         end
       end
-      opened.times { leave }
     end
 
     # Opens `record`'s verb note as a frame, compiling its steps first when
@@ -277,6 +275,7 @@ module BurlRecipe
     # value it is given cannot be read.
     private def enter(record : Record) : Bool
       scope = frame_bindings(record.step)
+      check_shorter!(record.step, scope)
       kinds = frame_kinds(record.step)
       compile_entered(record)
       @bindings = scope

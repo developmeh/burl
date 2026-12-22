@@ -74,11 +74,11 @@ module BurlRecipe
     end
 
     # Whether `read` is a clause for a list calling itself with the rest of
-    # its own list: the last name of a split written in that clause.
+    # its own list: the last name of a split of it (`EmptyClause.rests`).
     private def on_the_rest?(read : StepRead, blocks : Hash(Int32, Block)) : Bool
       return false unless read.block == read.signature.line
       block = blocks[read.block]? || return false
-      rests = EmptyClause.rests(block)
+      rests = clause_of(block).try { |sig| EmptyClause.rests(block, sig) } || return false
       read.slots.any? { |slot, token| slot.kind.set? && !slot.empty && token.kind.word? && rests.includes?(token.text) }
     end
 
@@ -116,7 +116,7 @@ module BurlRecipe
       return "Cycle: #{sig.label} (#{clause_word(sig)}) calls itself here. #{ONLY_ON_THE_REST}" unless found
       token = found[1]
       text = "#{sig.label} calls itself with #{list}, the same list, so it would never end."
-      rest = EmptyClause.rests(block).first? || return text
+      rest = EmptyClause.rests(block, sig).first? || return text
       line = raw(read.line)
       fixed = (line[0, token.start] + rest + line[token.stop..]).strip
       "#{text} Go on with the rest: #{fixed}."

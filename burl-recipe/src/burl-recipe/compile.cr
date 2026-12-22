@@ -64,10 +64,6 @@ module BurlRecipe
       end
     end
 
-    # Each note an earlier step of this compile writes, and the line of the
-    # last step to write it. A read of one of them waits on that line.
-    @written = {} of Int64 => Int32
-
     # The plan of the recipe's steps against the notebook as it is now,
     # writing nothing.
     def compile : Array(Plan::Node)
@@ -76,7 +72,7 @@ module BurlRecipe
 
     # A fresh compile of `steps`: no note counts as written yet.
     private def compile_plan(steps : Array(Step), unset : Array(String) = [] of String) : Array(Plan::Node)
-      @written = {} of Int64 => Int32
+      forget_writes!
       compile_steps(steps, unset)
     end
 
@@ -85,42 +81,46 @@ module BurlRecipe
     # here are the compile's alone.
     private def compile_steps(steps : Array(Step), unset : Array(String) = [] of String) : Array(Plan::Node)
       outer = @bindings
-      compile_until(steps, unset)
+      pass = Opened.new(steps, @bindings.dup)
+      unset.each { |name| pass.waiting[name] = 0 }
+      @bindings = pass.bindings
+      steps.each { |step| place(pass, step, compile_step(step, pass.waiting)) }
+      pass.plan
     ensure
       @bindings = outer if outer
     end
 
-    # `#compile_steps`, and with `round`, a clause's steps up to the call on
-    # the rest that ends them, if it has one: that call is left out, for the
-    # caller to go round again with, unless it has to wait on a line. The
-    # names bound here stay in `@bindings`, which that call reads. The step
-    # left, or nil, is `@onward`.
-    private def compile_until(steps : Array(Step), unset : Array(String), round : Bool = false) : Array(Plan::Node)
-      waiting = {} of String => Int32
-      unset.each { |name| waiting[name] = 0 }
-      @bindings = @bindings.dup
-      @onward = nil
-      onward = nil.as(Step?)
-      plan = [] of Plan::Node
-      steps.each_with_index do |step, k|
-        passing(plan) if step.rest
-        if round && k == steps.size - 1 && Run.goes_on?(step) && waited_name(step, waiting).nil?
-          onward = step
-          next
-        end
-        node = compile_step(step, waiting)
-        Plan.writes(node).each { |note| @written[note] = step.line }
-        if name = step.bind
-          bind_compiled(name, step, node, waiting)
-        end
-        split_compiled(step, node, waiting) unless step.split.empty?
-        plan << node
+    # Steps being compiled in one scope: a recipe's, or those of one clause
+    # a call reached. `at` is the next step, `waiting` the names that wait
+    # on a line, and `since` how many writes came before the call on the
+    # rest this pass now waits for.
+    private class Opened
+      getter steps : Array(Step)
+      getter bindings : Hash(String, Value)
+      getter plan = [] of Plan::Node
+      getter waiting = {} of String => Int32
+      getter call : Step?
+      getter empty : Bool
+      getter label : String?
+      getter word : String
+      property at = 0
+      property since = 0_i64
+
+      def initialize(@steps, @bindings, @call = nil, @empty = false, @label = nil, @word = "item")
       end
-      @onward = onward
-      plan
     end
 
-    @onward : Step? = nil
+    # Puts `node`, which `step` compiled to, next in the pass's plan. The
+    # notes it writes are marked unless `marked` says that is done.
+    private def place(pass : Opened, step : Step, node : Plan::Node, marked : Bool = false) : Nil
+      Plan.writes(node).each { |note| wrote(note, step.line) } unless marked
+      if name = step.bind
+        bind_compiled(name, step, node, pass.waiting)
+      end
+      split_compiled(step, node, pass.waiting) unless step.split.empty?
+      pass.plan << node
+      pass.at += 1
+    end
 
     # What a later step sees of the name `step` binds. A read binds what
     # it read. A read that waits on a line is known once that line has run,
@@ -166,7 +166,7 @@ module BurlRecipe
     # A read of a note an earlier step writes waits on that step; any
     # other read is read now.
     private def compile_read(step : Step) : Plan::Node
-      line = slot_notes(step).compact_map { |note| @written[note]? }.max?
+      line = slot_notes(step).compact_map { |note| written_line(note) }.max?
       return Plan::Deferred.new(step, line) if line
       value = read_set(step)
       # A split that cannot be made fails here, so the preview says so.
@@ -184,9 +184,6 @@ module BurlRecipe
       @counting << {step.line, 0}
       call = begin
         compile_clause(step)
-      rescue ex : TooDeep
-        raise ex if @compiling > 0
-        raise Refused.new(ex.message || "too deep")
       ensure
         @counting.pop
       end
@@ -201,45 +198,54 @@ module BurlRecipe
       Plan::Unrolled.new(call, passes, at)
     end
 
-    # A call, compiled. When the clause ends by calling itself on the rest
-    # of its list, that call is the next time round here and not a call
-    # inside this one, so the depth does not grow with the list. Each
-    # call's plan still holds the next as its last node. A clause that calls
-    # itself before its last step has to be come back to, so it does nest,
-    # and stops at `LIST_DEPTH`.
+    # A call, compiled. A clause that goes on with the rest of its list
+    # reaches itself once an item, so a pass that waits for the rest is kept
+    # in `open`, on the heap, and not on the program's stack: that is 8 MB,
+    # and a list of about 2750 items filled it, which closes burl (Paul,
+    # 2026-12-22, "No limit but what causes the crash?"). Each call's plan
+    # holds the call on the rest where its step is, first, last or between.
     private def compile_clause(step : Step) : Plan::Call
-      raise TooDeep.new(step.verb_title || step.signature.label) if @compiling >= LIST_DEPTH
-      @compiling += 1
-      outer = @bindings
-      begin
-        first = at = compile_pass(step)
-        while following = @onward
-          begin
-            node = compile_pass(following)
-          rescue ex : Refused | PathMissing
-            at.plan << Plan::Refused.new(following, "would fail: #{ex.message}", slot_notes(following))
-            break
+      outer, labels = @bindings, @labels.size
+      open = [open_pass(step)]
+      while pass = open.last?
+        @bindings = pass.bindings
+        if following = pass.steps[pass.at]?
+          passing(pass.plan) if following.rest
+          unless following.rest && waited_name(following, pass.waiting).nil?
+            place(pass, following, compile_step(following, pass.waiting))
+            next
           end
-          at.plan << node
-          at = node
+          begin
+            pass.since = @writes
+            open << open_pass(following)
+          rescue ex : Refused | PathMissing
+            place(pass, following, Plan::Refused.new(following, "would fail: #{ex.message}", slot_notes(following)))
+          end
+        else
+          open.pop
+          @labels.pop
+          node = Plan::Call.new(pass.call || step, pass.plan, pass.empty, pass.label, pass.word)
+          above = open.last? || return node
+          @bindings = above.bindings
+          rest = above.steps[above.at]
+          wrote_since(above.since, rest.line)
+          place(above, rest, node, marked: true)
         end
-        first
-      ensure
-        @bindings = outer
-        @compiling -= 1
       end
+      raise Refused.new("nothing to compile")
+    ensure
+      @bindings = outer if outer
+      @labels.truncate(0, labels) if labels
     end
 
-    # How many calls are being compiled, one inside another.
-    @compiling = 0
-
-    # The steps of the clause `step` calls, compiled in its scope. For a
-    # call to a clause for a list they are the clause for an empty list
-    # when the list it is given is empty, and the clause for a list
-    # otherwise, so the calls on the rest end where the list does.
-    private def compile_pass(step : Step) : Plan::Call
+    # The clause `step` calls, about to be compiled in its scope. For a
+    # call to a clause for a list it is the clause for an empty list when
+    # the list it is given is empty, and the clause for a list otherwise, so
+    # the calls on the rest end where the list does.
+    private def open_pass(step : Step) : Opened
       step.cut.try { |why| raise Refused.new(why) }
       scope = frame_bindings(step)
+      check_shorter!(step, scope)
       steps = step.inner
       empty = false
       label = nil
@@ -251,16 +257,20 @@ module BurlRecipe
         label = first_label(value)
         word = value.as?(SetValue).try(&.item_word) || "task"
       end
-      # The caller's scope comes back in `#compile_clause`, however the
-      # verb's compile ends.
-      @bindings = scope
       @labels << {label || "", word}
-      inner = begin
-        compile_until(steps, [] of String, round: true)
-      ensure
-        @labels.pop
-      end
-      Plan::Call.new(step, inner, empty, label, word)
+      Opened.new(steps, scope, step, empty, label, word)
+    end
+
+    # A call on the rest is given a shorter list than the clause making it
+    # has, so the calls end. The linter marks a clause that may not
+    # (`EmptyClause.rests`); one it missed would go round for ever, so it
+    # stops here, in the preview and in the run, with the mark's words.
+    # `@bindings` are the caller's.
+    private def check_shorter!(step : Step, scope : Hash(String, Value)) : Nil
+      return unless step.rest && (list = step.list)
+      had = list_size(@bindings[list.slot]?) || return
+      given = list_size(scope[list.slot]?) || return
+      raise Refused.new(Linter::ONLY_ON_THE_REST) unless given < had
     end
 
     # How many items a list value holds, or nil for a value that is no list.
@@ -305,21 +315,25 @@ module BurlRecipe
     # A call's sight: its steps' changes in order. The first of them that
     # cannot be previewed gives the call its reason, naming its line in the
     # verb note; burl's own step, whose text is no note, gives it as is.
-    # A list call is gone through pass by pass, not into each.
+    # The calls on the rest are gone through from a list of what is left,
+    # not each inside the one before.
     private def call_sight(call : Plan::Call) : Foresight
       changes = [] of Change
       unpredicted = [] of String
       reason = nil.as(String?)
-      at = call.as(Plan::Call?)
-      while pass = at
-        at = pass.plan.last?.as?(Plan::Call).try { |last| last if Run.goes_on?(last.step) }
-        own = at ? pass.plan[0...-1] : pass.plan
-        own.each do |inner|
-          sight = sight(inner)
-          changes.concat(sight.changes)
-          unpredicted.concat(sight.unpredicted)
-          reason ||= sight.reason.try { |text| inside(pass.step, sight.step, text) }
+      left = [] of {Step, Plan::Node}
+      call.plan.reverse_each { |inner| left << {call.step, inner} }
+      while found = left.pop?
+        caller, node = found
+        if node.is_a?(Plan::Call) && node.step.rest
+          under = node.step
+          node.plan.reverse_each { |inner| left << {under, inner} }
+          next
         end
+        sight = sight(node)
+        changes.concat(sight.changes)
+        unpredicted.concat(sight.unpredicted)
+        reason ||= sight.reason.try { |text| inside(caller, sight.step, text) }
       end
       # Each thing it cannot predict once, though every pass of a list says it.
       Foresight.new(call.step, changes, unpredicted.uniq!, reason)
@@ -331,12 +345,6 @@ module BurlRecipe
     private def inside(call : Step, step : Step, reason : String) : String
       return reason if step.rest || Stdlib.own_step?(call.verb_note)
       "line #{step.line} of #{call.verb_title}: #{reason}"
-    end
-
-    # Whether `step`, the last of its clause, is a call on the rest of the
-    # clause's list, which a loop can take.
-    def self.goes_on?(step : Step) : Bool
-      step.rest && step.bind.nil? && step.split.empty?
     end
 
     # Gives each record its node, and a call's record a record for each
@@ -380,7 +388,7 @@ module BurlRecipe
     private def compile_entered(record : Record) : Nil
       node = record.node
       return if node.is_a?(Plan::Call) || node.is_a?(Plan::Unrolled)
-      @written = {} of Int64 => Int32
+      forget_writes!
       attach([record], [compile_call(record.step)])
     end
   end

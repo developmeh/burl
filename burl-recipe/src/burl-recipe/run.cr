@@ -727,7 +727,7 @@ module BurlRecipe
 end
 
 require "./compile"
-require "./list_depth"
+require "./compile_writes"
 require "./planning"
 require "./run_frames"
 require "./run_sets"

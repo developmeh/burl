@@ -36,7 +36,7 @@ module BurlRecipe
       read = @reads.last? || return false
       return false unless read.line == line
       block = @parsed.blocks.find(&.line.== read.block) || return false
-      rests = EmptyClause.rests(block)
+      rests = clause_of(block).try { |sig| EmptyClause.rests(block, sig) } || return false
       read.slots.any? { |slot, token| slot.kind.set? && token.kind.word? && rests.includes?(token.text) }
     end
 

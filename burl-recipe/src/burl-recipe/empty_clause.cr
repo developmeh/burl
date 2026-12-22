@@ -38,7 +38,7 @@ module BurlRecipe
     # calls itself with no rest, which is not this mark's to say.
     private def self.rest_slot(block : Block, sig : Signature) : Int32?
       steps = block.lines.compact_map(&.as?(Step))
-      rests = rests(block)
+      rests = rests(block, sig)
       return nil if rests.empty?
       steps.each do |step|
         filled = sig.read(step.tokens) || next
@@ -50,10 +50,34 @@ module BurlRecipe
       nil
     end
 
-    # The names a clause binds to the rest of a list: the last name of each
-    # split written in it (`as task and others`).
-    def self.rests(block : Block) : Array(String)
-      block.lines.compact_map { |line| (step = line.as?(Step)) && step.names.size > 1 ? step.names[-1].text : nil }
+    # The names a clause binds to the rest of its own list: the last name of
+    # each split (`as task and others`) of the list it was given, of what a
+    # filter left of that, or of a rest of it. Each is shorter than the list
+    # given, so a verb that calls itself with one comes to an end. The rest
+    # of a list the clause reads for itself is not: it is read again at every
+    # call, and never gets shorter. (Before 2026-12-22 the last name of any
+    # split was one, and such a verb went round for ever.)
+    def self.rests(block : Block, sig : Signature) : Array(String)
+      own = sig.slots.select { |slot| slot.kind.set? && !slot.empty }.map(&.name)
+      rests = [] of String
+      block.lines.compact_map(&.as?(Step)).each do |step|
+        name = step.names.last?.try(&.text)
+        next if name.nil? || name == "_"
+        next unless from_list?(step.tokens, own)
+        own << name
+        rests << name if step.names.size > 1
+      end
+      rests
+    end
+
+    # Whether `tokens` split or filter one of the lists named `own`:
+    # `Decompose items`, `Tasks of items with status "open"`.
+    private def self.from_list?(tokens : Array(Token), own : Array(String)) : Bool
+      TaskSets::SIGNATURES.any? do |sig|
+        next false unless sig.slots.first?.try(&.kind.set?)
+        taken = sig.read(tokens).try(&.first?) || next false
+        taken[1].kind.word? && own.includes?(taken[1].text)
+      end
     end
 
     # Whether `other` is `sig`'s clause for an empty list in slot `k`: the
@@ -115,7 +139,7 @@ module BurlRecipe
       block, sig = found
       k = sig.slots.index { |s| s.kind.set? && !s.empty } || return nil
       empty = verbs.find { |_, other| empty_of?(other, sig, k) } || return nil
-      {empty[0].line, sig.slots[k].name, rests(block)}
+      {empty[0].line, sig.slots[k].name, rests(block, sig)}
     end
   end
 end

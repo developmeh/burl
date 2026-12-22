@@ -18,7 +18,7 @@ module BurlRecipe
     # step-through shows before a set step runs, its changes under each
     # row (REVIEW 2153, frame rl4-02).
     def preview_step(step : Step) : Foresight
-      @written = {} of Int64 => Int32
+      forget_writes!
       sight(compile_step(step, {} of String => Int32))
     end
   end
