@@ -33,10 +33,19 @@ private class SteppedNotes < Burl::Notes
   # Before a window begins, where another process could take the lock.
   property before_step : Proc(Nil)? = nil
 
+  @writes = 0
+
+  # A step's own write may be inside the one that counts it, as Make note's
+  # is: only the outer one is the step's.
   def atomically(&)
-    @before_step.try(&.call)
-    result = super { |conn| yield conn }
-    @after_step.try(&.call)
+    @before_step.try(&.call) if @writes.zero?
+    @writes += 1
+    begin
+      result = super { |conn| yield conn }
+    ensure
+      @writes -= 1
+    end
+    @after_step.try(&.call) if @writes.zero?
     result
   end
 end

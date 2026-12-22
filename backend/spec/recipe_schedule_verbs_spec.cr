@@ -78,6 +78,14 @@ private def rsv_state(db : Burl::Database, notes : Burl::Notes) : {Array({String
   {all.sort_by! { |row| {row[0], row[3]} }, Burl::Seen.new(db.db, notes).unseen_ids.size}
 end
 
+# The recipe's run by hand, not started.
+private def rsv_run(notes : Burl::Notes, body : String, recipe : Burl::Note, spec : Burl::Verbs::Spec) : Burl::Recipe::Run
+  vocabulary = Burl::Recipe::Vocabulary.of(notes)
+  steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id)
+  fail "#{spec.name} did not plan: #{steps}\n#{body}" if steps.is_a?(String)
+  Burl::Recipe::Run.new(notes, steps, vocabulary, RSV_DAY)
+end
+
 describe "a writing verb on a schedule" do
   Burl::Verbs::REGISTRY.map(&.verb_spec).select(&.writes).each do |spec|
     it "does what it does by hand: #{spec.name}" do
@@ -86,10 +94,7 @@ describe "a writing verb on a schedule" do
       written = 0
       rsv_notebook(body) do |db, notes, recipe, _acceptance|
         before = rsv_state(db, notes)
-        vocabulary = Burl::Recipe::Vocabulary.of(notes)
-        steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id)
-        fail "#{spec.name} did not plan: #{steps}\n#{body}" if steps.is_a?(String)
-        run = Burl::Recipe::Run.new(notes, steps, vocabulary, RSV_DAY)
+        run = rsv_run(notes, body, recipe, spec)
         run.run!
         run.records.compact_map(&.reason).should be_empty
         # The control: it had something to do, and did it.
@@ -104,6 +109,47 @@ describe "a writing verb on a schedule" do
         done.map { |d| {d.outcome, d.written, d.reason} }.should eq([{"ran", written, nil}])
         rsv_state(db, notes).should eq(by_hand)
         log.list(recipe.stable_id).map { |row| {row.outcome, JSON.parse(row.detail)["written"].as_i} }.should eq([{"ran", written}])
+      end
+    end
+  end
+end
+
+# A step whose write went in the window's queue would land later, with the
+# run not knowing it wrote, and pressing again would do it twice (plan 2623
+# slice 5b, R1). A verb that writes in one `Notes#atomically`, or one
+# `WriteTransaction`, cannot: the lock refuses it. One added later that
+# forgets to is found here, with no name to add (burl-coordinator,
+# 2026-12-22).
+describe "a writing verb by hand while another program holds the lock" do
+  Burl::Verbs::REGISTRY.map(&.verb_spec).select(&.writes).each do |spec|
+    # Predicted: each is refused, with nothing written and nothing queued,
+    # and does its work when it is run again. Before Make note wrote as one,
+    # each of its verbs was queued, and no other verb.
+    it "is refused and not queued: #{spec.name}" do
+      body = rsv_recipe(spec)
+      rsv_notebook(body) do |db, notes, recipe, _acceptance|
+        notes.show_waiting!
+        queue = Burl::WriteQueue.attach(db.db, db.path)
+        file = Burl::WriteQueue.path_for(db.path)
+        begin
+          before = rsv_state(db, notes)
+          run = rsv_run(notes, body, recipe, spec)
+          refused = holding_the_write_lock(db.path) do
+            Burl::WriteTransaction.with_busy_timeout(0) { expect_raises(SQLite3::Exception) { run.run! } }
+          end
+          refused.should be_a(Burl::WriteRefused)
+          queue.waiting?.should be_false
+          Burl::WriteQueue.read(file).lines.should be_empty if File.exists?(file)
+          rsv_state(db, notes).should eq(before)
+
+          run.run!
+          run.records.compact_map(&.reason).should be_empty
+          run.steps_written.should eq(1)
+          rsv_state(db, notes).should_not eq(before)
+        ensure
+          Burl::WriteQueue.detach(db.db)
+          File.delete?(file)
+        end
       end
     end
   end

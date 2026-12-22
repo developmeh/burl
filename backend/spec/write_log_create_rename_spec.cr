@@ -52,6 +52,23 @@ private def wcr_open(path : String, &)
 end
 
 describe "a note created or renamed on a file a newer burl upgraded (WLOG-6)" do
+  # Predicted: a recipe's Make note makes its note and its record in one
+  # window, which a newer burl's file does not open. The make is kept, once,
+  # as a create outside a recipe is.
+  it "keeps a note that a recipe's step makes" do
+    wcr_file do |path, folder, _alpha|
+      wcr_on_newer(path) do |_db, notes|
+        args = Burl::Verbs::Args.new(JSON.parse(%({"title":"Page","parent":#{folder.id}})))
+        expect_raises(Burl::KeptInLog) { Burl::Verbs.find("note.make_markdown").not_nil!.run(notes, args) }
+      end
+      wcr_entries(path).map(&.[0]).should eq(["create"])
+      wcr_open(path) do |db, notes|
+        Burl::WriteLog.replay!(db.db).should eq(1)
+        notes.all.find! { |n| n.title == "Page" }.parent_id.should eq(folder.id)
+      end
+    end
+  end
+
   it "keeps a create, and replay makes the note whole under the stable_id it was minted with" do
     wcr_file do |path, folder, _alpha|
       minted = ""
