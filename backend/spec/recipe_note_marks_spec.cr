@@ -74,11 +74,12 @@ describe "a note path in quotes that only the run can check" do
     end
   end
 
-  # Predicted: the recipe that calls a verb may make the note first.
+  # Predicted: the recipe that calls a verb may make the note first. The gray
+  # note on Archive is not about the path.
   it "is not marked inside a verb" do
     nm_notes do |notes|
       verb = "Verb: Keep {x: note}\n  Doc: d\n  x: it\n  Archive x\n  Archive \"Diary > {today}\""
-      Burl::Recipe.marks(verb, "recipe", Burl::Recipe::Vocabulary.of(notes), nil).should be_empty
+      Burl::Recipe.marks(verb, "recipe", Burl::Recipe::Vocabulary.of(notes), nil).reject(&.info).map(&.message).should be_empty
     end
   end
 end
