@@ -44,6 +44,13 @@ class Burl::UI::App
     end
   end
 
+  # Opens the recipe, and answers its bar's schedule words and its history.
+  def rdue_shown(recipe : Int64) : {String?, Array(String)}
+    @tree.select_item(recipe)
+    reload_body_from_tree!
+    {recipe_schedule_status, recipe_history_rows.map { |row| "#{row.outcome}, #{row.note}" }}
+  end
+
   def rdue_said : String?
     @link_status
   end
@@ -69,6 +76,11 @@ private record RdueWindow, app : Burl::UI::App, path : String, db : Burl::Databa
 
   def made : Array(String)
     db.db.query_all("SELECT title FROM notes WHERE title IN ('First', 'Second') ORDER BY title", as: String)
+  end
+
+  # What the recipe's bar and history say.
+  def shown : {String?, Array(String)}
+    app.rdue_shown(db.db.query_one("SELECT id FROM notes WHERE stable_id = ?", recipe, as: Int64))
   end
 
   # Each record's outcome, and how many changes it says were written.
@@ -181,6 +193,41 @@ describe "a recipe that falls due while the write lock is held (plan 2623, 5b R7
       win.made.should eq(["First", "Second"])
       win.records.should eq([{"ran", 2}])
       win.app.rdue_said.should eq("Ran Weekly lists (07:00)")
+    end
+  end
+
+  # Predicted: with nothing written yet, the bar and history read as they
+  # do before the run, and not "failed"; then as it ran. A claim that is
+  # not this window's own reads as it always has.
+  it "reads as not run yet while it waits with nothing written" do
+    rdue_window do |win|
+      before = win.shown
+      before.should eq({"due 07:00 - not run yet", [] of String})
+      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = -> { win.hold }
+      2.times { win.app.rdue_frame! }
+      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = nil
+      win.records.should eq([{"failed", 0}])
+      win.shown.should eq(before)
+      win.free
+      2.times { win.app.rdue_frame! }
+      win.shown[1].should eq(["ran 07:01, 2 changes"])
+    end
+  end
+
+  it "reads another program's claim as it did" do
+    rdue_window do |win|
+      Burl::Recipe::Schedule::TableRunLog.new(win.db.db).claim!(win.recipe, "2099-01-05T07:00", Burl::DeviceId.current, "2099-01-05T07:00", "")
+      win.shown.should eq({"failed 07:00 - see history", ["failed, nothing written"]})
+    end
+  end
+
+  # Predicted: every refusal `WriteQueue.lock?` names is waited out, not
+  # only the held lock's own.
+  it "waits without a word on a refusal that is the queue's" do
+    rdue_window do |win|
+      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = -> { raise Burl::QueueAhead.new }
+      win.app.rdue_frame!
+      win.app.rdue_said.should be_nil
     end
   end
 end
