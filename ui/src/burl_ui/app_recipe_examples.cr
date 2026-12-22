@@ -37,29 +37,25 @@ module Burl
         property text_hash : UInt64 = 0_u64
       end
 
-      @recipe_examples = {} of Int64 => RecipeExamples
-
       # Where each example's throwaway notebook goes: the cache directory's
       # examples folder; a spec gives its own.
       property recipe_examples_dir : String = Burl::Recipe::Run::VerbsHost.examples_dir
 
       # The open recipe's example results, if its examples have run.
       def recipe_examples_state : RecipeExamples?
-        @body_note_id.try { |id| @recipe_examples[id]? }
+        @body_note_id.try { |id| @recipe_kept.examples[id]? }
       end
 
       # The header lines of the open recipe's `Example:` blocks, kept per
       # text: the bar and every row ask on every frame.
       def recipe_example_lines : Array(Int32)
         text = @body_editor.text
-        memo = @recipe_example_lines_memo
+        memo = @recipe_kept.example_lines
         return memo[1] if memo && memo[0] == text.hash
         lines = BurlRecipe::Examples.blocks(BurlRecipe::Parser.note(text)).map(&.line)
-        @recipe_example_lines_memo = {text.hash, lines}
+        @recipe_kept.example_lines = {text.hash, lines}
         lines
       end
-
-      @recipe_example_lines_memo : {UInt64, Array(Int32)}? = nil
 
       def recipe_example_count : Int32
         recipe_example_lines.size
@@ -88,7 +84,7 @@ module Burl
         fresh = recipe_examples_run(note, blocks) || return
         examples = recipe_examples_merged(id, fresh, only)
         examples.selected = only ? (examples.shown.index(&.line.== only) || 0) : (examples.shown.index { |e| !e.passed? } || 0)
-        @recipe_examples[id] = examples
+        @recipe_kept.examples[id] = examples
         state.run = nil
         state.panel = RecipePanel::Examples
       end
@@ -110,7 +106,7 @@ module Burl
       # of that example's among results still current.
       private def recipe_examples_merged(id : Int64, fresh : Array(RecipeExampleShown), only : Int32?) : RecipeExamples
         examples = RecipeExamples.new
-        kept = @recipe_examples[id]?
+        kept = @recipe_kept.examples[id]?
         if only && kept && recipe_examples_current?(kept)
           examples.shown = kept.shown.map { |e| e.line == only ? fresh[0] : e }
           examples.shown << fresh[0] unless kept.shown.any?(&.line.== only)

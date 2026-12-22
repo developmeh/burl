@@ -18,7 +18,6 @@ module Burl
       # the very text object (held, so its identity cannot be reused). This
       # is asked per row of a frame, so it is an identity check and never a
       # hash of the text.
-      @todo_marks_key : {Int64, Int64, String}? = nil
       @todo_marks_text : String? = nil
       # The marks of the open note by task index (the 0-based ordinal among
       # its non-blank lines, which is `Todotxt.parse`'s own).
@@ -46,7 +45,7 @@ module Burl
         return NO_TODO_MARKS unless todo_reading_marks? && (id = @body_note_id)
         text = body_text
         key = {id, @db.commits, schedule_today}
-        return @todo_marks if key == @todo_marks_key && @todo_marks_text.same?(text)
+        return @todo_marks if key == @recipe_kept.todo_marks_key && @todo_marks_text.same?(text)
         begin
           issues = todo_marks_of(text)
           lines = text.split('\n')
@@ -56,7 +55,7 @@ module Burl
             marks[ordinal] ||= issue
           end
           @todo_marks = marks
-          @todo_marks_key = key
+          @recipe_kept.todo_marks_key = key
           @todo_marks_text = text
         rescue Burl::PathEmptyRefused
           # Away: the marks it had stand (`#refresh_recipe_lint!`'s rule).

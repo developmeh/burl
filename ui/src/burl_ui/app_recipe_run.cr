@@ -1,5 +1,6 @@
 require "./app"
 require "./app_recipe_lint"
+require "./app_recipe_kept"
 require "./app_recipe_run_draw"
 require "./app_recipe_run_lists"
 require "./app_recipe_run_list_steps"
@@ -124,12 +125,11 @@ module Burl
         property verb_lines = {} of Int64 => Array(String)
       end
 
-      @recipe_runs = {} of Int64 => RecipeRunState
       @recipe_run_serial : Int32 = 0
 
       # The open recipe note's run state, if it has one.
       def recipe_run_state : RecipeRunState?
-        recipe_subject_id.try { |id| @recipe_runs[id]? }
+        recipe_subject_id.try { |id| @recipe_kept.runs[id]? }
       end
 
       # Whether the open note shows a RUN bar: a recipe note that is not a
@@ -200,20 +200,18 @@ module Burl
         return false unless recipe_run_bar?
         id = @body_note_id || return false
         key = recipe_memo_key(id)
-        if (memo = @recipe_scheduled_memo) && memo[0] == key
+        if (memo = @recipe_kept.scheduled) && memo[0] == key
           return memo[1]
         end
         live = @notes.find(id).try { |note| !note.read_only? } || false
         found = live && (!BurlRecipe::Schedule.rule_of(BurlRecipe::Parser.note(@body_editor.text)).nil? ||
                          Burl::Recipe::TodoSchedule.scheduled?(@notes, id))
-        @recipe_scheduled_memo = {key, found}
+        @recipe_kept.scheduled = {key, found}
         found
       rescue Burl::PathEmptyRefused
-        memo = @recipe_scheduled_memo
+        memo = @recipe_kept.scheduled
         memo && recipe_kept_for_open_note?(memo[0]) ? memo[1] : false
       end
-
-      @recipe_scheduled_memo : {String, Bool}? = nil
 
       # When the open recipe is unaccepted only because a verb note it
       # reaches changed, that verb's id and the recipe line that reaches it
@@ -242,14 +240,14 @@ module Burl
         return nil unless recipe_run_bar?
         id = @body_note_id || return nil
         key = recipe_memo_key(id)
-        if (memo = @recipe_changed_memo) && memo[0] == key
+        if (memo = @recipe_kept.changed) && memo[0] == key
           return memo[1]
         end
         found = Burl::Recipe::Acceptance.new(@db.db, @notes).changed_verb(id)
-        @recipe_changed_memo = {key, found}
+        @recipe_kept.changed = {key, found}
         found
       rescue Burl::PathEmptyRefused
-        memo = @recipe_changed_memo
+        memo = @recipe_kept.changed
         memo && recipe_kept_for_open_note?(memo[0]) ? memo[1] : nil
       end
 
@@ -260,8 +258,6 @@ module Burl
         !id.nil? && key.starts_with?("#{id}:")
       end
 
-      @recipe_changed_memo : {String, {Int64, Int32}?}? = nil
-
       # The key an answer about the open recipe and what it reaches is kept
       # under, per frame: the note, its text, and the file's data version
       # and commits.
@@ -271,7 +267,7 @@ module Burl
 
       private def recipe_state! : RecipeRunState
         id = recipe_subject_id.not_nil!
-        state = (@recipe_runs[id] ||= RecipeRunState.new)
+        state = (@recipe_kept.runs[id] ||= RecipeRunState.new)
         state.unseen = true if id != @body_note_id
         state
       end
@@ -429,7 +425,7 @@ module Burl
         blur_recipe_verb_value!(keep: true)
         state.counting = nil
         state.panel = RecipePanel::None
-        @recipe_runs.delete(@body_note_id) unless state.run.try(&.status.paused?)
+        @recipe_kept.runs.delete(@body_note_id) unless state.run.try(&.status.paused?)
       end
 
       # The panel's "undo this run": the run's one undo entry, when it is
@@ -634,7 +630,7 @@ module Burl
       # "Keeps going"); any other state of a note left behind is dropped,
       # apart from a finished run's undo entry, which undo keeps.
       def recipe_runs_follow_selection! : Nil
-        @recipe_runs.reject! do |id, state|
+        @recipe_kept.runs.reject! do |id, state|
           state.landed_away = state.unseen = false if id == @body_note_id
           next false if id == @body_note_id || state.counting || state.landed_away? || state.unseen
           if recipe_paused?(state)

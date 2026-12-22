@@ -130,7 +130,7 @@ module Burl
       # note's when the recipe was edited since. Its panel closes then, as
       # it has nothing of the new text to show.
       private def recipe_counts_follow! : Nil
-        @recipe_runs.each do |id, state|
+        @recipe_kept.runs.each do |id, state|
           counting = state.counting || next
           async_changed! if counting.drain
           next if id != @body_note_id || counting.text == @body_editor.text
@@ -141,13 +141,13 @@ module Burl
 
       # Stops every preview still counting: another notebook opens.
       private def stop_recipe_counts! : Nil
-        @recipe_runs.each_value { |state| stop_recipe_count!(state) if state.counting }
+        @recipe_kept.runs.each_value { |state| stop_recipe_count!(state) if state.counting }
       end
 
       # Ends their work and leaves what is shown: burl is closing, and
       # `#write_manifest` describes the last frame after this.
       private def end_recipe_counts! : Nil
-        @recipe_runs.each_value(&.counting.try(&.stop!))
+        @recipe_kept.runs.each_value(&.counting.try(&.stop!))
       end
 
       private def stop_recipe_count!(state : RecipeRunState) : Nil
@@ -182,7 +182,7 @@ module Burl
       # The compile landed: the preview it made replaces the counting state,
       # unless a newer preview has started since.
       private def recipe_preview_landed!(id : Int64, counting : RecipeCounting, sights : Array(Burl::Recipe::Run::Foresight)) : Nil
-        state = @recipe_runs[id]? || return
+        state = @recipe_kept.runs[id]? || return
         return unless state.counting.same?(counting)
         state.counting = nil
         state.landed_away = id != @body_note_id

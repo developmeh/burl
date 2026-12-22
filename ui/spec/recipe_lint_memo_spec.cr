@@ -52,7 +52,7 @@ class Burl::UI::App
   end
 
   def lp_inputs_when : {Int64, Int64, Int64}?
-    @recipe_inputs_when
+    @recipe_kept.inputs_when
   end
 end
 

@@ -25,9 +25,6 @@ module Burl
       # How far right of the bad line's own indent its reason starts.
       LINT_REASON_INDENT = 14
 
-      # What the cached marks were computed from: the note, its text, and
-      # `#recipe_inputs`, which is everything else the lint reads.
-      @recipe_lint_key : {Int64, UInt64, String}? = nil
       # Every mark by buffer row, 0-based, and the ones drawn: all but the
       # line being typed (`#refresh_recipe_lint!`).
       @recipe_lint_all = {} of Int32 => Array(Burl::Recipe::Issue)
@@ -88,7 +85,7 @@ module Burl
         # accepted, which is a row and not a note: the commit count says
         # when it may have changed.
         key = {id, text.hash, todo_lint_shown? ? "#{recipe_inputs(id)}:#{@db.commits}:#{schedule_today}" : recipe_inputs(id)}
-        if key != @recipe_lint_key
+        if key != @recipe_kept.lint_key
           # Defensive. Linting resolves the recipe's links through the
           # database's open connection, which keeps working while the
           # notebook is moved away, so no drawn frame raises here (probes,
@@ -103,7 +100,7 @@ module Burl
                        recipe_marks(text, @body_format || "", recipe_vocabulary(id, text), id)
                      end
             @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
-            @recipe_lint_key = key
+            @recipe_kept.lint_key = key
           rescue Burl::PathEmptyRefused
             # Away: the last marks stand (see above).
           end
@@ -119,9 +116,6 @@ module Burl
         end
       end
 
-      @recipe_vocab_key : {Int64, UInt64, String}? = nil
-      @recipe_vocab : Burl::Recipe::Vocabulary? = nil
-
       # The verbs a step in note `id` can name, with that note read as
       # `text`: the linter's and the completer's one vocabulary. It reads
       # every note, so it is read again only when what it reads changes
@@ -131,15 +125,12 @@ module Burl
       def recipe_vocabulary(id : Int64, text : String) : Burl::Recipe::Vocabulary
         own = Burl::Recipe.verb_body?(text) ? text.hash : 0_u64
         key = {id, own, recipe_inputs(id)}
-        if (cached = @recipe_vocab) && key == @recipe_vocab_key
+        if (cached = @recipe_kept.vocab) && key == @recipe_kept.vocab_key
           return cached
         end
-        @recipe_vocab_key = key
-        @recipe_vocab = Burl::Recipe::Vocabulary.of(@notes, {id, text})
+        @recipe_kept.vocab_key = key
+        @recipe_kept.vocab = Burl::Recipe::Vocabulary.of(@notes, {id, text})
       end
-
-      @recipe_inputs_when : {Int64, Int64, Int64}? = nil
-      @recipe_inputs = ""
 
       # `Recipe::Vocabulary.inputs_digest` for note `id`: everything a lint
       # or vocabulary of that note reads besides its own text. Before plan
@@ -153,10 +144,10 @@ module Burl
       # of commit here, below.
       def recipe_inputs(id : Int64) : String
         now = {id, @db_data_version, @db.commits}
-        return @recipe_inputs if now == @recipe_inputs_when
-        @recipe_inputs = Burl::Recipe::Vocabulary.inputs_digest(@notes, id)
-        @recipe_inputs_when = now
-        @recipe_inputs
+        return @recipe_kept.inputs if now == @recipe_kept.inputs_when
+        @recipe_kept.inputs = Burl::Recipe::Vocabulary.inputs_digest(@notes, id)
+        @recipe_kept.inputs_when = now
+        @recipe_kept.inputs
       end
 
       # After `#write_body!` committed note `id`'s body. That write
@@ -179,15 +170,15 @@ module Burl
       def recipe_inputs_body_written!(id : Int64, commits_before : Int64) : Nil
         # A step in this note's own fence reads the headings just saved, which
         # the digest leaves out as this note's own text: lint it again.
-        @recipe_lint_key = nil if @body_format == "markdown" && @body_editor.text.includes?(BodyDisplay::TABLE_WORDS)
-        return unless @recipe_inputs_when == {id, @db_data_version, commits_before}
-        @recipe_inputs_when = {id, @db_data_version, @db.commits}
+        @recipe_kept.lint_key = nil if @body_format == "markdown" && @body_editor.text.includes?(BodyDisplay::TABLE_WORDS)
+        return unless @recipe_kept.inputs_when == {id, @db_data_version, commits_before}
+        @recipe_kept.inputs_when = {id, @db_data_version, @db.commits}
       end
 
       private def clear_recipe_lint! : Nil
         @recipe_lint_rows = {} of Int32 => Array(Burl::Recipe::Issue)
         @recipe_lint_all = {} of Int32 => Array(Burl::Recipe::Issue)
-        @recipe_lint_key = nil
+        @recipe_kept.lint_key = nil
         clear_recipe_lint_slots!
       end
 

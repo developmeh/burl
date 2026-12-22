@@ -28,7 +28,6 @@ module Burl
       @recipe_hover_changed = false
       @recipe_hover_ticked = false
       @recipe_hover_waited = 0.0
-      @recipe_hover_memo : {Int32, UInt64, RecipeHoverCard?}? = nil
       # Where the card's "open" line was last drawn, and the note it opens.
       @recipe_hover_open_at : {Int32, Int32, Int32, Int32, Int64}? = nil
       # The body's visual row the card's line ends on, and the one the card
@@ -58,11 +57,11 @@ module Burl
         return nil unless format == Burl::Recipe::FORMAT || format == "markdown"
         text = @body_editor.text
         return nil unless row < @body_editor.line_count && Burl::Recipe::Complete.step_line?(text, format, row)
-        if (memo = @recipe_hover_memo) && memo[0] == row && memo[1] == text.hash
+        if (memo = @recipe_kept.hover) && memo[0] == row && memo[1] == text.hash
           return memo[2]
         end
         card = recipe_hover_build(id, format, text, row)
-        @recipe_hover_memo = {row, text.hash, card}
+        @recipe_kept.hover = {row, text.hash, card}
         card
       end
 

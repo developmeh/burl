@@ -16,12 +16,10 @@ module Burl
       record RecipeExampleNoteView, title : String, format : String, body : String,
         example : String, ran_at : String
 
-      @recipe_example_view : RecipeExampleNoteView? = nil
-
       # The open view, while the panel shows one.
       def recipe_example_view : RecipeExampleNoteView?
         return nil unless recipe_run_state.try(&.panel.example_note?)
-        @recipe_example_view
+        @recipe_kept.example_view
       end
 
       # Opens note `index` of the selected example's notes.
@@ -34,7 +32,7 @@ module Burl
         path = shown.result.path || return
         view = recipe_example_read(path, left.id, shown.name, examples.ran_at) ||
                return say_status!("That example's notes are gone: run it again.")
-        @recipe_example_view = view
+        @recipe_kept.example_view = view
         state.panel = RecipePanel::ExampleNote
       end
 

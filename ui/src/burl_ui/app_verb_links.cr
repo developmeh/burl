@@ -15,9 +15,7 @@ module Burl
     # resolve and the body's lint mark is what says a step is broken
     # (item 3).
     class App
-      @verb_reads_key : {Int64, UInt64, String, String}? = nil
       @verb_reads = [] of Burl::Recipe::StepRead
-      @verb_vocab : Burl::Recipe::Vocabulary? = nil
       # The verb-note words of each body row, in buffer columns: row =>
       # [{from, to, verb note id}], one entry per underline run.
       @verb_runs = VerbRuns.new
@@ -50,19 +48,19 @@ module Burl
         id = @body_note_id
         format = @body_format || ""
         unless id && (format == Burl::Recipe::FORMAT || format == "markdown")
-          @verb_reads_key = nil
+          @recipe_kept.verb_reads_key = nil
           @verb_reads = [] of Burl::Recipe::StepRead
           @verb_runs = VerbRuns.new
           return @verb_reads
         end
         text = @body_editor.text
         key = {id, text.hash, format, recipe_inputs(id)}
-        return @verb_reads if key == @verb_reads_key
+        return @verb_reads if key == @recipe_kept.verb_reads_key
         vocabulary = recipe_vocabulary(id, text)
-        @verb_vocab = vocabulary
+        @recipe_kept.verb_vocab = vocabulary
         @verb_reads = Burl::Recipe.step_reads(text, format, vocabulary, id)
         @verb_runs = verb_runs_of(@verb_reads)
-        @verb_reads_key = key
+        @recipe_kept.verb_reads_key = key
         @verb_reads
       end
 
@@ -226,7 +224,7 @@ module Burl
       end
 
       def verb_title(id : Int64) : String
-        @verb_vocab.try(&.verb_notes[id]?.try(&.title)) || @notes.find(id).try(&.title) || "note #{id}"
+        @recipe_kept.verb_vocab.try(&.verb_notes[id]?.try(&.title)) || @notes.find(id).try(&.title) || "note #{id}"
       end
 
       # --- the context pane's sections ---------------------------------
@@ -293,7 +291,6 @@ module Burl
         reads.reject { |read| private_blocks.includes?(read.block) }
       end
 
-      @used_by_key : {Int64, String}? = nil
       @used_by = [] of {Note, Bool}
 
       # Every recipe and verb note that calls the open one (frame VL-03),
@@ -302,14 +299,14 @@ module Burl
         id = @body_note_id
         return [] of {Note, Bool} unless id && calls_sections_visible?
         key = {id, recipe_inputs(id)}
-        return @used_by if key == @used_by_key
+        return @used_by if key == @recipe_kept.used_by_key
         verb_step_reads
-        @used_by = if Burl::Recipe.verb_body?(@body_editor.text) && (vocabulary = @verb_vocab)
+        @used_by = if Burl::Recipe.verb_body?(@body_editor.text) && (vocabulary = @recipe_kept.verb_vocab)
                      Burl::Recipe.callers(@notes, vocabulary, id)
                    else
                      [] of {Note, Bool}
                    end
-        @used_by_key = key
+        @recipe_kept.used_by_key = key
         @used_by
       end
 

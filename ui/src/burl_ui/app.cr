@@ -1514,6 +1514,7 @@ module Burl
         # ADR-0074: the outgoing notebook's queue file stays for its next
         # open. It closed already, and detaching touches only the file.
         detach_queue!(@db)
+        forget_recipes!(db)
         @notes = notes
         @db = db
         attach_queue!(db)

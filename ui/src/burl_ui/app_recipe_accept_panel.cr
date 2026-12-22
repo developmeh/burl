@@ -31,21 +31,19 @@ module Burl
       # not remembered from a draw, as `#recipe_run_top` is, so a script
       # step, which runs before any frame, sees what a person would.
 
-      @recipe_rows_memo : {String, Array({Int32, String, Symbol})}? = nil
-
       # The panel's rows as drawn: each line wrapped to the room its
       # indent leaves, `{indent, text, ink}`.
       def recipe_accept_rows : Array({Int32, String, Symbol})
         lines = recipe_accept_lines
         key = "#{lines.hash}:#{@body_pane_width}"
-        if (memo = @recipe_rows_memo) && memo[0] == key
+        if (memo = @recipe_kept.rows) && memo[0] == key
           return memo[1]
         end
         rows = [] of {Int32, String, Symbol}
         lines.each do |indent, text, ink|
           recipe_run_wrap(text, @body_pane_width - 2 * RUN_PAD - indent * 20).each { |piece| rows << {indent, piece, ink} }
         end
-        @recipe_rows_memo = {key, rows}
+        @recipe_kept.rows = {key, rows}
         rows
       end
 
@@ -137,25 +135,18 @@ module Burl
         recipe_accept_scroll!(-(wheel * 3).to_i)
       end
 
-      # Both are asked every frame the panel is open, and each walks every
-      # note (a vocabulary, a plan), so each is kept under
-      # `#recipe_memo_key`, as `#recipe_changed_verb` is (burl-support2's
-      # break pass).
-      @recipe_report_memo : {String, Array({Int64, Int32, Bool})}? = nil
-      @recipe_lines_memo : {String, Array({Int32, String, Symbol})}? = nil
-
       private def recipe_accept_report : Array({Int64, Int32, Bool})
         id = @body_note_id || return [] of {Int64, Int32, Bool}
         key = recipe_memo_key(id)
-        if (memo = @recipe_report_memo) && memo[0] == key
+        if (memo = @recipe_kept.report) && memo[0] == key
           return memo[1]
         end
         report = Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id)
-        @recipe_report_memo = {key, report}
+        @recipe_kept.report = {key, report}
         report
       rescue Burl::PathEmptyRefused
         # The notebook is away; see `#recipe_changed_verb`.
-        memo = @recipe_report_memo
+        memo = @recipe_kept.report
         memo && recipe_kept_for_open_note?(memo[0]) ? memo[1] : [] of {Int64, Int32, Bool}
       end
 
@@ -163,30 +154,25 @@ module Burl
       def recipe_accept_lines : Array({Int32, String, Symbol})
         id = @body_note_id || return [] of {Int32, String, Symbol}
         key = recipe_memo_key(id)
-        if (memo = @recipe_lines_memo) && memo[0] == key
+        if (memo = @recipe_kept.lines) && memo[0] == key
           return memo[1]
         end
         # First, so that a write landing between the two reads leaves the
         # lines newer than the fingerprint, and accept refuses (V3).
         shown = Burl::Recipe::Acceptance.new(@db.db, @notes).fingerprint(@body_editor.text)
         lines = recipe_accept_lines_now
-        @recipe_shown_memo = {key, shown}
-        @recipe_lines_memo = {key, lines}
+        @recipe_kept.shown = {key, shown}
+        @recipe_kept.lines = {key, lines}
         lines
       rescue Burl::PathEmptyRefused
         # The notebook is away; see `#recipe_changed_verb`.
-        memo = @recipe_lines_memo
+        memo = @recipe_kept.lines
         memo && recipe_kept_for_open_note?(memo[0]) ? memo[1] : [] of {Int32, String, Symbol}
       end
 
-      # What accepting would record (`Acceptance#fingerprint`), read with the
-      # lines the panel shows and kept under the same key; nil when those
-      # lines were not read this way (a kept answer while away).
-      @recipe_shown_memo : {String, {String, Hash(String, String)}}? = nil
-
       private def recipe_accept_shown : {String, Hash(String, String)}?
-        lines = @recipe_lines_memo || return nil
-        shown = @recipe_shown_memo || return nil
+        lines = @recipe_kept.lines || return nil
+        shown = @recipe_kept.shown || return nil
         shown[0] == lines[0] ? shown[1] : nil
       end
 

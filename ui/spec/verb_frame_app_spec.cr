@@ -16,7 +16,7 @@ class Burl::UI::App
 
   # The text the kept answer was read from.
   def vf_read_from : UInt64?
-    @verb_reads_key.try(&.[1])
+    @recipe_kept.verb_reads_key.try(&.[1])
   end
 
   # The verb words of row `row`, cut from `verbs` as the draw loop does.

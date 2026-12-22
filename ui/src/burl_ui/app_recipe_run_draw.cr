@@ -341,14 +341,11 @@ module Burl
       # it is asked again once the notebook is back.
       private def recipe_bar_status : String
         id = @body_note_id || return ""
-        @recipe_status_kept[id] = recipe_bar_status_now(id)
+        @recipe_kept.status[id] = recipe_bar_status_now(id)
       rescue Burl::PathEmptyRefused
         id = @body_note_id
-        id ? @recipe_status_kept.fetch(id, Burl::Recipe::Acceptance.gates_runs? ? "not accepted" : "") : ""
+        id ? @recipe_kept.status.fetch(id, Burl::Recipe::Acceptance.gates_runs? ? "not accepted" : "") : ""
       end
-
-      # The last status `#recipe_bar_status` read for each recipe note.
-      @recipe_status_kept = {} of Int64 => String
 
       private def recipe_bar_status_now(id : Int64) : String
         text = @body_editor.text

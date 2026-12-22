@@ -47,7 +47,6 @@ module Burl
       @verb_value_before = ""
       # The highlighted pick under a note slot's field.
       @verb_pick = 0
-      @verb_picks_key : {String, Int32}? = nil
       @verb_picks = [] of LinkPicker::Candidate
 
       getter verb_value_field : RaylibWidgets::LineEdit
@@ -107,25 +106,23 @@ module Burl
         "called by #{who}  .  nothing is written"
       end
 
-      @recipe_callers_memo : {String, Int32}? = nil
-
       # How many recipe notes reach verb note `id`, directly or through a
       # verb note they call. Kept under `#recipe_memo_key`, as the changed
       # verb is, since it reads every note. While the notebook is away the
       # last answer stands.
       private def recipe_verb_callers(id : Int64) : Int32
         key = recipe_memo_key(id)
-        memo = @recipe_callers_memo
+        memo = @recipe_kept.callers
         return memo[1] if memo && memo[0] == key
         vocabulary = recipe_vocabulary(id, @body_editor.text)
         count = @notes.all.count do |note|
           note.format == Burl::Recipe::FORMAT && !note.archived? && !Burl::Recipe.verb_body?(note.body) &&
             recipe_reaches?(vocabulary, note.body, id)
         end
-        @recipe_callers_memo = {key, count}
+        @recipe_kept.callers = {key, count}
         count
       rescue Burl::PathEmptyRefused
-        @recipe_callers_memo.try(&.[1]) || 0
+        @recipe_kept.callers.try(&.[1]) || 0
       end
 
       private def recipe_reaches?(vocabulary : Burl::Recipe::Vocabulary, body : String, id : Int64) : Bool
@@ -280,8 +277,8 @@ module Burl
         slot = recipe_verb_focused_slot || return none
         return none unless slot.kind.note?
         key = {@verb_value_field.text, @verb_value_field.before_caret.size}
-        return @verb_picks if key == @verb_picks_key
-        @verb_picks_key = key
+        return @verb_picks if key == @recipe_kept.verb_picks_key
+        @recipe_kept.verb_picks_key = key
         @verb_picks = if opening = LinkPicker.opening(key[0], key[1])
                         LinkPicker.run(@notes, @tree.items, opening.query).candidates.first(VERB_PICKS_MAX)
                       else
