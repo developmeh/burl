@@ -670,6 +670,7 @@ module BurlRecipe
     # spell it (`Verbs.slots` refuses a name starting with `_`), and a
     # verb that does not read it ignores it.
     private def arguments(step : Step) : JSON::Any?
+      check_columns!(step)
       hash = {"_run_today" => JSON::Any.new(@today.to_s("%Y-%m-%d"))}
       step.slots.each do |slot, token|
         # A list reaches a call as the caller holds it (`#frame_bindings`).

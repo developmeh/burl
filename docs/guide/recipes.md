@@ -302,7 +302,7 @@ Add `with:` to a template step and put a table under it. The step makes one note
         | Ana  | 2026-12-01 |
         | Ben  | {today}    |
 
-The table's first row names the fields. If the Person note's text says `Due: {due}`, this makes Ana and Ben under People, and Ben's note shows the run's date. A cell is filled in the same way as a quoted value, so `{today}` there is the day the run started. In the step's own quoted values, `{name}` is the row's field.
+The table's first row names the fields. If the Person note's text says `Due: {due}`, this makes Ana and Ben under People, and Ben's note shows the run's date. A cell is filled in the same way as a quoted value, so `{today}` there is the day the run started. In the step's own quoted values, `{name}` is the row's field. When an earlier step also gave the name `name` to something, burl marks the step, since `{name}` could be either: `{name} is a column of this row and also a name bound on line 2. Rename the one on line 2.`
 
 The rows can be JSON instead, on the step's line:
 
@@ -485,6 +485,10 @@ burl marks the `Verb:` line of a verb note that breaks a rule:
 | has a slot with no line saying what it means | `{folder} needs a line under the Doc: line saying what it means: "folder: ...".` |
 | takes a built-in's pattern | `A verb may not take a built-in's name: Archive {id: note} is burl's own (note.archive). Rename this verb.` |
 | reads the same as another verb note | `The verb note "Sweep" reads the same (Sweep {folder: note}), so a step could not tell them apart.` |
+
+It marks a note path in quotes when a part written out in it names no note, such as `"Diary > {today}"` in a notebook with no Diary: `No note is titled "Diary".` The part in braces is known only when the recipe runs, so it is not checked. A path is also left to the run in a verb, and after a step that may make or move that note.
+
+A step that takes a note's first table gets a gray note once the note has more than one, since a table added above the first would change which one it takes: `Log has 2 tables, and this step takes the first. To keep to that one, write Find table named "This week" in [[Log]].` The recipe still runs.
 
 It also marks a step that calls a verb note when the call cannot run:
 

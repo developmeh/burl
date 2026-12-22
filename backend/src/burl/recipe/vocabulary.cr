@@ -93,7 +93,7 @@ module Burl
       # (`Notes#resolve_ref`, views included). So the digest takes those
       # columns from every row and the body only from recipe-kind notes
       # other than `except`, whose body `.of` takes as typed. A step's table
-      # name is looked up in a markdown note's headings (`TableRefs.marks`),
+      # name is looked up in a markdown note's headings (`TableRefs.marks`, `NoteMarks`),
       # so each markdown note's `updated_at` is taken too, not its body.
       #
       # Read off the file, not counted at this process's write sites, so a

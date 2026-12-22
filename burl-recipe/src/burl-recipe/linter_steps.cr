@@ -354,11 +354,16 @@ module BurlRecipe
     end
 
     # Why the word in braces `word` fills nothing: a field its value has not
-    # got, or no name at all. Nil when it is a date word, a bound name, one
-    # of `fields` or a field, and when `fields` cannot be known.
+    # got, no name at all, or both a column of the step's row and a bound
+    # name. Nil when it is a date word, a bound name, one of `fields` or a
+    # field, and when `fields` cannot be known.
     private def word_problem(word : String, fields : Array(String)?) : String?
       return nil unless fields
-      return nil if DATE_WORDS.includes?(word) || fields.includes?(word) || bound(word)
+      return nil if DATE_WORDS.includes?(word)
+      if fields.includes?(word)
+        return @bindings[word]?.try { |name| Linter.two_meanings(word, name.line) }
+      end
+      return nil if bound(word)
       field_problem(word) || "{#{word}} is not a date word (today, yesterday, tomorrow) or a bound name."
     end
 
@@ -449,6 +454,14 @@ module BurlRecipe
         return false
       end
       true
+    end
+
+    # A word that could be either of two things (SPEC 0, rule 3: a name means
+    # the same thing to the end of the recipe). A run knows no line for the
+    # name.
+    def self.two_meanings(word : String, line : Int32? = nil) : String
+      also, which = line ? {"a name bound on line #{line}", "one on line #{line}"} : {"a bound name", "bound name"}
+      "{#{word}} is a column of this row and also #{also}. Rename the #{which}."
     end
 
     # "a note", "an attachment", "a date", "text", "a task", "tasks".

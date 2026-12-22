@@ -47,10 +47,8 @@ module Burl
       # sentence, naming the recipe by its `Recipe:` line, two tables with
       # the name, or a heading with none under it (REVIEW 2792 Q1, Q2). A
       # table that is not there is not marked when a step above adds it.
-      def self.marks(notes : Notes, body : String, format : String, vocabulary : Vocabulary,
-                     note_id : Int64? = nil) : Array(Issue)
+      def self.marks(notes : Notes, body : String, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
         recipe = body.each_line.first?.try { |l| l.lstrip.lchop("Recipe:").strip if l.lstrip.starts_with?("Recipe:") }
-        reads = Recipe.step_reads(body, format, vocabulary, note_id)
         added = adds(reads, vocabulary)
         refs(reads, vocabulary).compact_map do |ref|
           found = notes.find(ref.note) || next

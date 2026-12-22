@@ -107,9 +107,12 @@ module Burl
                  else                 [] of BurlRecipe::Problem
                  end
       issues = problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info, p.fix) }
-      # The tables its steps name, where the notebook can be read (RL9a).
+      # The tables and the notes its steps name, where the notebook can be
+      # read (RL9a; `NoteMarks`).
       if notes = vocabulary.notes
-        issues += TableRefs.marks(notes, body, format, vocabulary, note_id)
+        reads = step_reads(body, format, vocabulary, note_id)
+        issues += TableRefs.marks(notes, body, reads, vocabulary)
+        issues += NoteMarks.marks(notes, body, reads, vocabulary)
       end
       issues
     end
@@ -137,6 +140,7 @@ require "./recipe/schedule_pass"
 require "./recipe/todo_schedule"
 require "./recipe/vocabulary"
 require "./recipe/table_refs"
+require "./recipe/note_marks"
 require "./recipe/calls"
 require "./recipe/complete"
 require "./recipe/run"
