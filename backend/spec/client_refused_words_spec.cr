@@ -6,10 +6,13 @@ require "../src/burl/serve"
 # panel can show the host's own sentence alone. `message` and `detail` stay
 # as they were, so the CLI and the phone read them unchanged.
 
-# A server at 127.0.0.1 that answers every request with `status` and an
-# empty body, as a proxy or something that is not burl might.
-private def with_crw_bare_server(status : Int32, &)
-  server = HTTP::Server.new { |context| context.response.status_code = status }
+# A server at 127.0.0.1 that answers every request with `status` and `body`,
+# empty as a proxy or something that is not burl might send it.
+private def with_crw_bare_server(status : Int32, body : String = "", &)
+  server = HTTP::Server.new do |context|
+    context.response.status_code = status
+    context.response.print(body)
+  end
   address = server.bind_tcp("127.0.0.1", 0)
   spawn { server.listen }
   Fiber.yield
@@ -51,6 +54,30 @@ describe "Serve::Client::Refused (plan 2542, WORDS)" do
       refused.not_showing?.should be_false
       refused.status.should eq(502)
       refused.message.should eq("the host answered 502: Bad Gateway")
+      refused.detail.should eq("Bad Gateway")
+    end
+  end
+
+  it "keeps a sentence as one line, each run of control characters a space, and other text as it is" do
+    with_crw_bare_server(409, "Café \"50%\"\e[2J\r\nis busy\u009B.\n") do |url|
+      refused = crw_refusal { Burl::Serve::Client.identify(url, "123456") }
+      refused.detail.should eq("Café \"50%\" [2J is busy .")
+      refused.message.should eq("the host answered 409: Café \"50%\" [2J is busy .")
+      refused.said_nothing?.should be_false
+    end
+  end
+
+  it "keeps the start of a long sentence" do
+    with_crw_bare_server(409, "a" * 5000) do |url|
+      refused = crw_refusal { Burl::Serve::Client.identify(url, "123456") }
+      refused.detail.should eq("a" * 1000 + "...")
+    end
+  end
+
+  it "says the host gave no sentence when its body is control characters alone" do
+    with_crw_bare_server(502, "\e\u0000") do |url|
+      refused = crw_refusal { Burl::Serve::Client.identify(url, "123456") }
+      refused.said_nothing?.should be_true
       refused.detail.should eq("Bad Gateway")
     end
   end
