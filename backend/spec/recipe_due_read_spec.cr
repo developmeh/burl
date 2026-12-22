@@ -160,8 +160,8 @@ describe "a todo.txt line, read again when its turn comes" do
     due.notes.create(nil, "Todo", format: "todotxt", body: "First [[A]] due:2099-01-05\nThen [[B]] due:2099-01-05").id
   end
 
-  # Predicted: B is skipped with a record, and its line stays unticked, as
-  # one for a recipe never accepted does.
+  # Predicted: B is skipped, its line stays unticked and nothing is
+  # recorded, as for a recipe never accepted. The next check leaves it out.
   it "leaves the line of a recipe that was put away or changed" do
     {"archived"                     => ->(due : DueCase) { due.notes.set_archived(due.b.id, true); nil },
      "not accepted on this machine" => ->(due : DueCase) { due.notes.set_body(due.verb.id, DR_VERB.sub("One", "Two")); nil }}.each do |why, change|
@@ -174,7 +174,23 @@ describe "a todo.txt line, read again when its turn comes" do
         lines = due.notes.find(id).not_nil!.body.split('\n')
         lines[0].should start_with "x "
         lines[1].should start_with "Then [[B"
+        due.log.list(due.b.stable_id).should be_empty
+        due.check.should be_empty
       end
+    end
+  end
+
+  # Predicted: accepted again the same day, B runs and its line is ticked.
+  it "runs the line once its recipe is accepted again" do
+    with_test_db do |db|
+      due = DueCase.new(db, DR_STEP, "")
+      id = todo.call(due)
+      due.log.on(due.a.stable_id, "ran") { due.notes.set_body(due.verb.id, DR_VERB.sub("One", "Two")) }
+      due.outcomes[1].should eq({"B", "skipped", DR_HELD})
+      due.acceptance.accept!(due.b.id)
+      due.outcomes.should eq [{"B", "ran", nil}]
+      due.stamped.should eq "Two"
+      due.notes.find(id).not_nil!.body.split('\n')[1].should start_with "x "
     end
   end
 
