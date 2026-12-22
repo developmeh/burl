@@ -50,7 +50,7 @@ path-value-start	lib/SecuritySinks.qll	  isCallOn(n.(Ast::Call), "Path", ["[]", 
 path-value-chain	lib/SecuritySinks.qll	  n.(Ast::Call).getName() = "/" and isPathValue(n.(Ast::Call).getObj())	  none()	path/path_chain flawed	-
 sink-whole-path	lib/LocalFlow.qll	  kind = "path" and n = wholePath(c, how)	  none()	path/whole_path_open flawed (taint)	-
 whole-path-not-pasted	lib/SecuritySinks.qll	    not result instanceof Ast::StringInterpolation and	    any() and	LocalTaint fixture (a pasted path read as a whole path too)	-
-barrier-join	lib/LocalFlow.qll	    exists(joinedPart(n.(Ast::Call), _))	    none()	path/path_slash and path/array_join flawed (the later read of the joined path, a line no row names, becomes reported)	-
+barrier-join	lib/LocalFlow.qll	    exists(joinedPart(n.(Ast::Call), _))	    none()	path/path_slash flawed (the later read of the joined path, a line no row names, becomes reported)	-
 opt-sink	lib/LocalFlow.qll	  exists(string way | shellOut(c, way) and isOptionPlace(c, n) |	  exists(string way | shellOut(c, way) and none() |	remote/req_whole_argument flawed (taint), LocalTaint fixture found_as_an_option	-
 opt-dashdash	lib/SecuritySinks.qll	    not exists(int j | j < i and list.getElements(j).(Ast::StringLiteral).getValue() = "--")	    any()	the fixed shell twins with -- (taint)	-
 opt-leading-text	lib/SecuritySinks.qll	  not exists(n.(Ast::StringInterpolation).getExpressions(0).(Ast::StringLiteral))	  any()	remote/form_params and remote/req_variable fixed (taint)	-
