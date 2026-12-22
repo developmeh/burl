@@ -200,7 +200,7 @@ module Burl
       end
       lines = rows.map { |row| parse(Line, row, path) }
       lines.each do |line|
-        raise Unusable.new("#{path} holds a #{line.kind.inspect} entry") unless KINDS.includes?(line.kind)
+        raise Unusable.new("#{path} holds a #{line.kind.inspect} entry", Unusable::Why::Newer) unless KINDS.includes?(line.kind)
       end
       Contents.new(header, lines)
     end
@@ -249,16 +249,23 @@ module Burl
 
     private def initialize(@session : DB::Database, @notebook : String)
       @path = WriteQueue.path_for(@notebook)
-      if File.exists?(@path)
-        take_file!
-        contents = WriteQueue.read(@path)
-        check_notebook!(contents.header)
-        @queue_id = contents.header.queue
-        @next_seq = (contents.lines.max_of?(&.seq) || 0_i64) + 1
-        recount!(contents.lines)
-        track_file!(contents.lines)
-        @left_aside = aside?
-      end
+      take_over_file! if File.exists?(@path)
+    end
+
+    # The entries a close, a crash or a kill left.
+    private def take_over_file! : Nil
+      take_file!
+      contents = WriteQueue.read(@path)
+      check_notebook!(contents.header)
+      @queue_id = contents.header.queue
+      @next_seq = (contents.lines.max_of?(&.seq) || 0_i64) + 1
+      recount!(contents.lines)
+      track_file!(contents.lines)
+      @left_aside = aside?
+    rescue ex
+      # Not this window's to queue in, so not its lock to keep.
+      release
+      raise ex
     end
 
     # Do entries wait to land?
