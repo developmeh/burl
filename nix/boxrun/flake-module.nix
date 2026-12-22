@@ -35,8 +35,9 @@
       };
 
       # The suite's command as each check spells it: the shared spec
-      # binary (nix/spec-binary.nix) or `crystal spec` itself.
-      suiteCommand = "/nix/store/[^ ]*/bin/spec-binary --no-color|crystal spec --no-color";
+      # binary (nix/spec-binary.nix), alone or as several processes
+      # (spec-shards.sh N BINARY), or `crystal spec` itself.
+      suiteCommand = "(bash /nix/store/[^ ]* [0-9]+ )?/nix/store/[^ ]*/bin/spec-binary --no-color|crystal spec --no-color";
 
       # `check` narrowed to `files`, which are relative to its shard.
       #
@@ -58,7 +59,7 @@
           parts = builtins.split "(${suiteCommand})" check.buildPhase;
           found = builtins.filter builtins.isList parts;
           command = lib.head (lib.head found);
-          bin = lib.removeSuffix "/bin/spec-binary --no-color" command;
+          bin = lib.last (lib.splitString " " (lib.removeSuffix "/bin/spec-binary --no-color" command));
           # `substring` keeps the buildPhase's string context; `split`'s
           # pieces have none, so only the prefix's length is taken from them.
           setup = builtins.replaceStrings [ "cat ${bin}/compiled-in" ] [ "pwd" ]
@@ -115,8 +116,9 @@
       probe = "raylib-compose/spec/geometry_spec.cr";
       probeRun = specRun { tree = here; files = [ probe ]; };
 
-      # A three-file suite, in both shapes a shard's check takes: built
-      # into the shared spec binary (nix/spec-binary.nix), and run by
+      # A three-file suite, in the three shapes a shard's check takes: built
+      # into the shared spec binary (nix/spec-binary.nix), run once or as
+      # several processes, and run by
       # `crystal spec` and then refused when it printed no summary, as
       # burl-otel's check does. One file passes, one has no examples, and
       # one does not compile. Written here rather than kept as files, so
@@ -132,6 +134,13 @@
         name = "boxfix-spec";
         dir = "boxfix";
         bin = specBinary.mkSpecBinary { dir = "boxfix"; src = fixtureSrc; };
+      };
+      # As burl-backend-spec runs: the same binary, as two processes.
+      fixtureShardsCheck = specBinary.mkSpecCheck {
+        name = "boxfix-shards-spec";
+        dir = "boxfix";
+        bin = specBinary.mkSpecBinary { dir = "boxfix"; src = fixtureSrc; };
+        shards = 2;
       };
       fixturePlainCheck = pkgs.stdenv.mkDerivation {
         name = "boxfix-plain-spec";
@@ -230,7 +239,7 @@
       # box-spec's narrowing, held. Every shard's spec run evaluates (the
       # replacement lands once in each check's buildPhase), and a real run
       # of one file reports that file's examples and no more, fewer than
-      # its shard's suite has. On the fixture suite, in both shapes: a
+      # its shard's suite has. On the fixture suite, in each shape: a
       # healthy file passes beside a sibling that does not compile, so the
       # suite's spec binary is not built; a file that does not compile, or
       # runs no example, still builds, with a nonzero rc.
@@ -367,7 +376,7 @@
               grep -q "$why" $r/log || { cat $r/log >&2; fail "${c.name}: $f's log does not say why ($why)"; }
               echo "burl-box-spec-narrowing: ${c.name}: $f: rc $(cat $r/rc)"
             done
-          '') [ fixtureBinCheck fixturePlainCheck ]}
+          '') [ fixtureBinCheck fixtureShardsCheck fixturePlainCheck ]}
           touch $out
         '';
     };
