@@ -143,7 +143,7 @@ module BurlRecipe
       if node.is_a?(Plan::Read)
         split(step, node.value).each { |part| @bindings[part.name] = part.value }
       else
-        step.split.each { |name| bind_compiled(name, step, node, waiting) }
+        step.split.each { |name| bind_compiled(name, step, node, waiting) unless name == NOTHING }
       end
     end
 

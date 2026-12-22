@@ -49,7 +49,9 @@ module BurlRecipe
     # name in scope is before its dot.
     private def field_problem(word : String) : String?
       return nil if @bindings.has_key?(word)
+      return KEEPS_NOTHING if word == NOTHING
       ref = Fields.ref(word) || return nil
+      return KEEPS_NOTHING if ref.name == NOTHING
       @bindings[ref.name]?.try { |base| Fields.problem(ref, base.kind) }
     end
 
@@ -373,13 +375,15 @@ module BurlRecipe
     # the names before the last take one item each and the last takes the
     # rest, as a list; `Destructure` names a row's cells, which are text.
     # Whether a list is long enough, or a row wide enough, is known only
-    # once it is read, so the run says (`Run#split`).
+    # once it is read, so the run says (`Run#split`). `_` holds a place
+    # among them and binds nothing (Paul, 2026-12-21).
     private def bind(sig : Signature, names : Array(Token), line : Int32) : Nil
       start, stop = names[0].start, names[-1].stop
-      if twice = names.map(&.text).tally.find { |_, n| n > 1 }
+      if twice = names.map(&.text).tally.find { |word, n| n > 1 && word != NOTHING }
         return add(line, start, stop, "#{twice[0]} is named twice in this as.")
       end
       return unless names.all? { |name| bindable?(sig, name, line) }
+      return add(line, start, stop, "as _ keeps nothing. Leave it out.") if names.size == 1 && names[0].text == NOTHING
       kind = sig.result.not_nil!
       destructure = sig.origin.built_in? && TaskSets::DESTRUCTURES.includes?(sig.name)
       return unless parts?(sig, names, line)
@@ -387,6 +391,7 @@ module BurlRecipe
         return add(line, start, stop, "#{sig.label} gives #{Linter.a(kind)}, so this as takes one name.")
       end
       names.each_with_index do |name, k|
+        next if name.text == NOTHING
         found = sig.name == TaskSets::DESTRUCTURE_TASK ? TaskSets.part_kind(name.text) : nil
         @bindings[name.text] = Binding.new(found || name_kind(kind, destructure, k == names.size - 1, names.size), line)
       end

@@ -62,7 +62,7 @@ module BurlRecipe
       rests = [] of String
       block.lines.compact_map(&.as?(Step)).each do |step|
         name = step.names.last?.try(&.text)
-        next if name.nil? || name == "_"
+        next if name.nil? || name == NOTHING
         next unless from_list?(step.tokens, own)
         own << name
         rests << name if step.names.size > 1

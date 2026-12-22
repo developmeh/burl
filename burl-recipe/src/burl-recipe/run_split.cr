@@ -8,13 +8,18 @@ module BurlRecipe
     # last take one item each, in order, and the last takes the rest, as
     # a list. `Destructure` names a row's cells in its columns' order, as
     # text, and fewer names take the first columns (item 8); on a task it
-    # names its parts by name (RL8 unit 5c).
+    # names its parts by name (RL8 unit 5c). `_` takes its place and gives
+    # nothing, so what it stands for is in no part (Paul, 2026-12-21).
     #
     # Raises `Refused` for a list with fewer items than the names before
     # the rest (item 7) or a row with fewer columns than the names, so a
     # preview says so first. The linter cannot know either: a list's
     # length and a table's columns are known only once they are read.
     def split(step : Step, value : Value) : Array(Part)
+      taken(step, value).reject(&.name.==(NOTHING))
+    end
+
+    private def taken(step : Step, value : Value) : Array(Part)
       names = step.split
       if step.signature.origin.built_in? && TaskSets::DESTRUCTURES.includes?(step.signature.name)
         return value.is_a?(Task) ? parts(names, value) : cells(step, names, value)

@@ -366,6 +366,7 @@ module BurlRecipe
 
     # "colour is no part of a task; its parts are text, words, ...".
     def self.no_part(name : String) : String
+      return "Leave out _: a task's parts are taken by name, so there is none to pass over." if name == NOTHING
       "#{name} is no part of a task; its parts are #{PARTS.join(", ")}."
     end
 

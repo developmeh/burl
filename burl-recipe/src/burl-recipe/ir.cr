@@ -1,4 +1,10 @@
 module BurlRecipe
+  # What `as next and _` ends with: it takes its value and binds no name, as
+  # in Erlang (Paul, 2026-12-21: "a way to throw away the rest without
+  # binding it").
+  NOTHING       = "_"
+  KEEPS_NOTHING = "_ keeps nothing. Give it a name to use it."
+
   # One piece of a step's line, in characters from the start of the line
   # (`start` inclusive, `stop` exclusive), as the linter underlines it.
   enum TokenKind
