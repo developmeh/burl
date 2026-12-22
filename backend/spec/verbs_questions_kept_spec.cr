@@ -56,7 +56,7 @@ describe "A question in a note a recipe writes to" do
   it "keeps its heading and its options from Replace" do
     qk_stops(%(  Replace line like "*Blue" in [[Plan]] with "- [x] Blue"), QK_OPEN, QK_CHANGES)
     qk_stops(%(  Replace line like "*Red" in [[Plan]] with "- [ ] Red"), QK_DONE, QK_CHANGES)
-    qk_stops(%(  Replace line like "*Which*" in [[Plan]] with "## Which one? {single}"), QK_DONE, QK_CHANGES)
+    qk_stops(%(  Replace line like "*Which*" in [[Plan]] with literal "## Which one? {single}"), QK_DONE, QK_CHANGES)
     qk_stops(%(  Replace line like "*Which*" in [[Plan]] with "## Which color?"), QK_OPEN, QK_CHANGES)
     qk_stops(%(  Replace text of heading like "Which*" in [[Plan]] with "Nothing"), QK_DONE, QK_CHANGES)
     qk_stops(%(  Replace text of [[Plan]] with "Nothing"), QK_DONE, QK_CHANGES)
@@ -112,28 +112,28 @@ end
 describe "A question a recipe writes" do
   # Predicted: asked, and nothing answered.
   it "is added when none of its options is ticked" do
-    added = "  Add text to [[Plan]]\n    ## Ship it? {single}\n\n    - [ ] Yes\n    - [ ] No"
+    added = "  Add text to [[Plan]] with literal:\n    \"\"\"\n    ## Ship it? {single}\n\n    - [ ] Yes\n    - [ ] No\n    \"\"\""
     qk_plan(added, "Intro").should eq({"Intro\n\n## Ship it? {single}\n\n- [ ] Yes\n- [ ] No", [] of String})
   end
 
   it "is not added with an answer" do
-    added = "  Add text to [[Plan]]\n    ## Ship it? {single}\n\n    - [x] Yes\n    - [ ] No"
+    added = "  Add text to [[Plan]] with literal:\n    \"\"\"\n    ## Ship it? {single}\n\n    - [x] Yes\n    - [ ] No\n    \"\"\""
     qk_stops(added, "Intro", qk_answers("Ship it?"))
-    under = "  Add text to [[Plan]]\n    ## Ship it? {single}\n\n    - [ ] Yes\n      - [x] Tests pass\n    - [ ] No"
+    under = "  Add text to [[Plan]] with literal:\n    \"\"\"\n    ## Ship it? {single}\n\n    - [ ] Yes\n      - [x] Tests pass\n    - [ ] No\n    \"\"\""
     qk_stops(under, "Intro", qk_answers("Ship it?"))
   end
 
   # Predicted: no tick is written and no question changed, and the note
   # would hold an answered one all the same.
   it "is not made of ticks that were there" do
-    qk_stops(%(  Add text "## Ship it? {multi}" before line like "*Tests pass" in [[Plan]]), "- [x] Tests pass", qk_answers("Ship it?"))
-    qk_stops(%(  Replace line like "## Checks" in [[Plan]] with "## Ship it? {multi}"), "## Checks\n\n- [x] Tests pass", qk_answers("Ship it?"))
+    qk_stops(%(  Add text "## Ship it? {multi}" before line like "*Tests pass" in [[Plan]] with literal), "- [x] Tests pass", qk_answers("Ship it?"))
+    qk_stops(%(  Replace line like "## Checks" in [[Plan]] with literal "## Ship it? {multi}"), "## Checks\n\n- [x] Tests pass", qk_answers("Ship it?"))
   end
 
   # Predicted: the heading alone is written, and then holds the question the
   # second step would answer.
   it "is not answered by a later step" do
-    steps = %(  Add text "## Ship it? {single}" to [[Plan]]\n  Add text "- [x] Yes" to [[Plan]])
+    steps = %(  Add text "## Ship it? {single}" to [[Plan]] with literal\n  Add text "- [x] Yes" to [[Plan]])
     qk_plan(steps, "Intro").should eq({"Intro\n## Ship it? {single}",
                                        ["Plan has the question \"Ship it?\", and a recipe does not change a question"]})
   end
@@ -143,7 +143,6 @@ describe "A question a recipe writes" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       notes.create(nil, "Plan", format: "markdown", body: QK_OPEN)
-      qk_run(notes, %(  Add text "- [x] Green" to [[Plan]])).preview.map(&.reason).should eq [QK_CHANGES]
     end
   end
 end

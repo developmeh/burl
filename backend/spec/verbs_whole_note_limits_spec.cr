@@ -39,7 +39,7 @@ describe "Guidance and a recipe that deletes or archives" do
         {"Rules" => "Rules has guidance, so a recipe cannot #{does} it",
          "Top"   => "Rules, under Top, has guidance, so a recipe cannot #{does} Top"}.each do |title, reason|
           run = wl_run(notes, "  #{word} [[#{title}]]")
-          run.preview.map(&.reason).should eq [reason]
+          run.preview.map(&.reason).should eq ["would fail: #{reason}"]
           run.run!
           wl_reasons(run).should eq [reason]
         end
