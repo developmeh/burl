@@ -83,6 +83,10 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
         words.addView(s.text(Notebooks.cardWhere(c.book), 12f, Palette.MUTED).apply {
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
         }, s.lp(top = 2, side = 0))
+        // One that is not paired asks for a code first, on a screen that says it.
+        if (c.pairing != Notebooks.Pairing.NOT_PAIRED) Notebooks.webServerWarning(c.book.address, code = false)?.let {
+            words.addView(s.text(it, 12f, Palette.NOTE), s.lp(top = 2, side = 0))
+        }
         val state = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val tone = when (c.pairing) {
             Notebooks.Pairing.PAIRED -> Palette.OK

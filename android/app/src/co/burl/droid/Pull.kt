@@ -263,6 +263,24 @@ class Screens(private val a: Activity) {
     // sees why they are here again. `from` is a notebook picked from what
     // the phone found on this network (DROID-MULTI, m3r-add-code): its
     // address is the advert's, path included, shown rather than typed.
+    // The line under an address field, there while an https:// address is
+    // in it (Notebooks.webServerWarning).
+    fun webServerLine(field: EditText, code: Boolean): TextView {
+        val line = text("", 13f, Palette.NOTE)
+        fun show() {
+            val warning = Notebooks.webServerWarning(field.text.toString(), code)
+            line.text = warning ?: ""
+            line.visibility = if (warning == null) View.GONE else View.VISIBLE
+        }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, before: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = show()
+        })
+        show()
+        return line
+    }
+
     fun connect(address: String, purpose: Purpose, problem: String?, back: () -> Unit,
                 onConnect: (address: String, code: String) -> Unit, from: Found.Row? = null): View {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(16)) }
@@ -287,6 +305,7 @@ class Screens(private val a: Activity) {
             setPadding(dp(14), 0, dp(14), 0)
         }
         body.addView(field, lp(h = dp(48), top = 8))
+        body.addView(webServerLine(field, code = true), lp(top = 8))
         val addressNote = text("The address burl serve listens on, over your VPN. Asked once; Sync remembers it.",
             12f, Palette.MUTED)
         body.addView(addressNote, lp(top = 8))

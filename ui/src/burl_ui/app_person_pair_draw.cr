@@ -35,9 +35,11 @@ module Burl
       # manifest: the listing is closed before the manifest is written.
       @person_drawn_rows_detail = ""
 
-      # How tall each box is, as its frame draws it (P2 600, P3 and P4 440).
+      # How tall each box is, as its frame draws it (P2 600, P3 and P4 440),
+      # and P3 with room for the three lines an https:// address adds.
       def person_box_tall : Int32
-        @person_stage.show? ? 600 : 440
+        return 600 if @person_stage.show?
+        @person_stage.type? && person_server_warning ? 500 : 440
       end
 
       private def draw_person_box(left : Int32, row : Int32, text_w : Int32) : Nil
@@ -255,7 +257,13 @@ module Burl
         draw_text("Or type an address:", left, row + 4, TRUST_SMALL_SIZE - 1, Palette.muted)
         addr_x = left + 118
         draw_person_field(@person_addr_field, addr_x, row, text_w - 118, @person_focus_addr, "panel.identity.pair_addr_field")
-        row += IDENTITY_FIELD_H + 16
+        row += IDENTITY_FIELD_H
+        if warning = person_server_warning
+          top = row + 8
+          row = trust_lines(warning, left, top, text_w, TRUST_SMALL_SIZE, SERVE_WARNING)
+          record_region("panel.identity.pair_web_server", left, top, text_w, row - top)
+        end
+        row += 16
         record_region("panel.identity.pair_go", left, row, TRUST_BTN_W, TRUST_BTN_H)
         @actions["identity-person-pair"].call if trust_button("Pair", left, row)
         @actions["identity-trust-cancel"].call if trust_button("Cancel", left + TRUST_BTN_W + 10, row)

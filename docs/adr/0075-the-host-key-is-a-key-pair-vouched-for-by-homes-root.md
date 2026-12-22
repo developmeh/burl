@@ -6,7 +6,7 @@
 
 **Accepted 2026-12-21** (Paul, plan 2622): the guide, man page, CONTRIBUTING and ADR changes of HK6f are approved as written, and this record with them.
 
-**Amended 2026-12-22** (Paul, plan 2622): section 7, the connection is encrypted. Section 3 names a fourth place where the statement is made, and sections 5 and 6 say what section 7 changes in them.
+**Amended 2026-12-22** (Paul, plan 2622): section 7, the connection is encrypted. Section 3 names a fourth place where the statement is made, and sections 5 and 6 say what section 7 changes in them. **Accepted 2026-12-22** (burl-coordinator, on Paul's rulings in REVIEWs 2858, 2906 and 2916, after security-coordinator's read).
 
 ## Context and Problem Statement
 
@@ -86,7 +86,7 @@ The options above set encryption aside because it "does not by itself say which 
 - When a person types a code for a computer they never met, there is no kept key to compare. The connection is encrypted, and the code does not prove which computer answered.
 - An import link names the key of the computer that made it, and the pull stops when another answers. The link does not say who made it.
 - A browser cannot check burl's key, so the page it opens stays unencrypted. Its sign-in works only from the address it was made at, and a code typed there works once.
-- At an `https://` address a web server ends the connection. Pull, Send and Pair in the Serve panel, and each command that asks another computer, say so before anything is sent, for example: "The web server at <address> can read and change what passes, the code included." With no key kept it adds that burl cannot check the computer behind it, and with a pairing it leaves out the code. The phone and **Add a person** take such an address too and do not say it. An import link never names one. burl keeps no key from there, and stops when a key it already keeps differs. The computer that serves takes such a request unencrypted only from its own loopback address, decided by the connection's address and never by a header (Paul, REVIEW 2916: "One on the same computer that serves"). A signature made for one road is not good on the other.
+- At an `https://` address a web server ends the connection. Pull, Send and Pair in the Serve panel, **Add a person**, the phone and each command that asks another computer say so before anything is sent, for example: "The web server at <address> can read and change what passes, the code included." With no key kept it adds that burl cannot check the computer behind it, and with a pairing it leaves out the code. An import link never names one. burl keeps no key from there, and stops when a key it already keeps differs. The computer that serves takes such a request unencrypted only from its own loopback address, decided by the connection's address and never by a header (Paul, REVIEW 2916: "One on the same computer that serves"). A signature made for one road is not good on the other.
 - A computer whose key is not signed says so: "This computer's key is not signed yet. Phones and computers cannot pair, and paired ones cannot sync, until it is." It is signed in one of the places of section 3.
 
 ### Consequences

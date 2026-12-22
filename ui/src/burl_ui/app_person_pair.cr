@@ -272,13 +272,33 @@ module Burl
         typed = @person_addr_field.text.strip
         unless typed.empty?
           url = typed.includes?("://") ? typed : "http://#{typed}"
-          url = "#{url}:#{Burl::Serve::Host::DEFAULT_PORT}" unless URI.parse(url).port
+          # A web server at an https:// address listens on its own port.
+          unless URI.parse(url).port || Burl::Serve::Client.https?(url)
+            url = "#{url}:#{Burl::Serve::Host::DEFAULT_PORT}"
+          end
           return {url, URI.parse(url).host || typed}
         end
         row = person_picked || return nil
         # A row that stopped showing a code is not paired with.
         return nil unless row.pairing? || @person_pin_first
         {row.base_url, row.host}
+      end
+
+      # The warning last worked out for the typed address: it reads files,
+      # so once per change rather than once per frame.
+      @person_server_warned : {String, String?}? = nil
+
+      # What the Serve panel says of an `https://` address, for the one
+      # typed here: a code always goes with it. Nil at any other.
+      def person_server_warning : String?
+        url = @person_addr_field.text.strip
+        return nil unless Burl::Serve::Client.https?(url)
+        if (held = @person_server_warned) && held[0] == url
+          return held[1]
+        end
+        warning = Burl::Serve::Client.web_server_warning(url, code: true)
+        @person_server_warned = {url, warning}
+        warning
       end
 
       # P3's Pair: the other burl's root for the code, this side's
@@ -433,6 +453,7 @@ module Burl
 
       # `person-pin:<state>`, for the P2 to P4 goldens: `show`,
       # `show-request`, `show-allowed`, `show-both`, `type`, `type-wrong`,
+      # `type-https`,
       # `typer`, `typer-waiting` and `typer-both`. The other person is
       # dana-mbp, made from `App.scenario_person_key`.
       def run_person_pin(state : String) : Nil
@@ -449,11 +470,12 @@ module Burl
             request.asker_allowed = state == "show-both"
             @person_pinned_requests = [request]
           end
-        when "type", "type-wrong"
+        when "type", "type-wrong", "type-https"
           trust_pair_type!
           @person_pin_first = true
           @person_code_field.set("418207")
           @person_error = PERSON_WRONG_CODE if state == "type-wrong"
+          @person_addr_field.set("https://burl.example.com") if state == "type-https"
         when "typer", "typer-waiting", "typer-both"
           close_trust_choose!
           @person_stage = PersonStage::Typer

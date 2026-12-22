@@ -38,7 +38,7 @@ class AddressSheet(private val a: Activity, private val s: Screens, private val 
         body.addView(s.text("${book.label} · ${book.home}", 13f, Palette.MUTED), s.lp(top = 4, side = 0))
         body.addView(s.text("Home's address", 12f, Palette.MUTED, bold = true), s.lp(top = 16, side = 0))
         field.apply {
-            setText(Notebooks.shown(book.address))
+            setText(Notebooks.inField(book.address))
             hint = "address:port"
             textSize = 16f
             setTextColor(Palette.INK)
@@ -54,6 +54,7 @@ class AddressSheet(private val a: Activity, private val s: Screens, private val 
             })
         }
         body.addView(field, s.lp(h = s.dp(48), top = 8, side = 0))
+        body.addView(s.webServerLine(field, code = !paired), s.lp(top = 8, side = 0))
         body.addView(headline, s.lp(top = 14, side = 0))
         body.addView(note, s.lp(top = 8, side = 0))
         body.addView(stays, s.lp(top = 6, side = 0))

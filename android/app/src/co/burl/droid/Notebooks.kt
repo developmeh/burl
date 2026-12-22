@@ -183,6 +183,24 @@ object Notebooks {
     // An address as a card shows it: no scheme, no trailing slash.
     fun shown(address: String): String = address.removePrefix("http://").removePrefix("https://").trimEnd('/')
 
+    private fun https(address: String) = address.trim().startsWith("https://", ignoreCase = true)
+
+    // An address as its field shows it: an https:// one keeps its scheme,
+    // since without it the phone would ask at http://.
+    fun inField(address: String): String = if (https(address)) address.trimEnd('/') else shown(address)
+
+    // What the desk says of an https:// address before anything is sent
+    // (REVIEW 2916, plan 2622), or null at any other. `code` is whether a
+    // code goes with it, not this phone's signature.
+    fun webServerWarning(address: String, code: Boolean): String? {
+        if (!https(address)) return null
+        val at = address.trim().substring("https://".length).takeWhile { it !in "/?#" }.substringAfterLast('@')
+        val host = if (at.startsWith("[")) at.substringBefore(']') + "]" else at.substringBefore(':')
+        if (host.isEmpty() || host == "[]") return null
+        val passes = "The web server at $host can read and change what passes"
+        return if (code) "$passes, the code included. burl cannot check the computer behind it." else "$passes."
+    }
+
     fun addressChecks(n: Notebook): String =
         "Checked with one signed request to the new address before it is saved. Until then the address stays ${shown(n.address)}."
 

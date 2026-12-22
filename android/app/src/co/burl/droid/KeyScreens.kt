@@ -148,6 +148,7 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
             setPadding(s.dp(14), 0, s.dp(14), 0)
         }
         body.addView(field, s.lp(h = s.dp(48), top = 8))
+        body.addView(s.webServerLine(field, code = true), s.lp(top = 8))
         if (problem != null) body.addView(s.text(problem, 13f, Palette.NOTE), s.lp(top = 14))
         label(body, "Code at home", 22)
         lateinit var button: TextView
