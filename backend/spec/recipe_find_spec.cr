@@ -129,3 +129,61 @@ describe "Finding a thing in a note" do
     end
   end
 end
+
+describe "Find in a notebook" do
+  # The rows of both tables, the things themselves, and a checkbox as a task
+  # that is found again where it stands.
+  it "gives the things a query finds, by the note's format" do
+    finding(PLAN) do |host, note, ids|
+      ask = ->(query : String) { host.things([note], BurlRecipe::Run::Ask.new(note, query: typed(query)))[note]? }
+      rows = ask.call("h2[Costs] table").as(BurlRecipe::Rows)
+      rows.columns.should eq ["Item", "Price"]
+      rows.items.map(&.cells.values).should eq [["Pump", "12"], ["Hose", ""]]
+      ask.call("h2").as(BurlRecipe::Headings).items.map { |h| {h.words, h.level, h.line} }
+        .should eq [{"Costs", 2, ids[2]}, {"Log", 2, ids[12]}]
+      ask.call("code[sh]").as(BurlRecipe::Codes).items.map(&.text).should eq ["Draft: two"]
+      ask.call("h4").should be_nil
+      tasks = ask.call("h2[Log] task").as(BurlRecipe::Tasks).items
+      tasks.map { |t| {t.text, t.done} }.should eq [{"Call Ana +home", false}, {"Pay +home", true}]
+      host.spot(tasks[1]).lines.should eq [ids[14]]
+      BurlRecipe::TaskSets.part(tasks[0], "project").should eq "home"
+      BurlRecipe::Task.from_json_any(tasks[1].to_json_any).should eq tasks[1]
+    end
+  end
+
+  # SPEC 2, answer 1: Tasks of reads a markdown note's checkboxes, at the
+  # top level, and a move of one stops, naming why.
+  it "reads a markdown note's checkboxes as its tasks" do
+    finding(["- [ ] Call Ana +home due:2026-12-24", "  - [ ] find her number", "- [x] Pay"]) do |host, note, _|
+      tasks = host.collection(note, BurlRecipe::Kind::Tasks).as(BurlRecipe::Tasks)
+      tasks.items.map { |t| {t.text, t.depth, t.done} }
+        .should eq [{"Call Ana +home due:2026-12-24", 0, false}, {"find her number", 1, false}, {"Pay", 0, true}]
+      host.matching(tasks, "due:2026-12-24", "2026-12-21").items.size.should eq 1
+      todo = host.notes.create(nil, "Today", body: "", format: "todotxt")
+      args = JSON.parse({"n" => todo.id, "t" => tasks.items[0].to_json_any}.to_json)
+      expect_raises(BurlRecipe::Refused, "Plan is not a todo.txt note") do
+        host.preview("tasks.move_one", args)
+      end
+    end
+  end
+end
+
+describe "Find in a list of notes" do
+  # burl-coordinator, 2026-12-21, from REVIEW 2890: contents built from
+  # pages' headings read many notes, so a list is one read of their lines.
+  it "reads each note's own things, and names a note whose format has none" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      one = notes.create(nil, "One", body: "## a\n## b")
+      two = notes.create(nil, "Two", body: "text")
+      raw = notes.create(nil, "Raw", body: "## a", format: "plain")
+      host = Burl::Recipe::Run::VerbsHost.new(notes, Burl::Recipe::Vocabulary.of(notes))
+      found = host.things([one.id, two.id], BurlRecipe::Run::Ask.new(one.id, "h2"))
+      found.keys.should eq [one.id]
+      found[one.id].as(BurlRecipe::Headings).item_labels.should eq ["a", "b"]
+      expect_raises(BurlRecipe::Refused, "Raw is not a markdown note, so it has no headings") do
+        host.things([one.id, raw.id], BurlRecipe::Run::Ask.new(one.id, "h2"))
+      end
+    end
+  end
+end

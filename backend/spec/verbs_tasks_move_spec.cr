@@ -106,8 +106,8 @@ describe "VerbsHost#collection (plan 430, RL5)" do
   it "refuses a note of another format" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      page = notes.create(nil, "Page", format: "markdown", body: "- [ ] a")
-      expect_raises(Burl::Verbs::Refused, "Page is not a todo.txt note, so it has no tasks to read") do
+      page = notes.create(nil, "Page", format: "plain", body: "- [ ] a")
+      expect_raises(Burl::Verbs::Refused, "Page is not a todo.txt or markdown note, so it has no tasks to read") do
         tm_host(notes).collection(page.id, BurlRecipe::Kind::Tasks)
       end
     end

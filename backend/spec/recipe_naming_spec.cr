@@ -24,7 +24,10 @@ private NAMING_SHAPE  = %w[decompose destructure]
 # The one reader not named for its list (Paul, 2026-12-21: "Find thus does
 # feel better", then "so stick with find"): it finds by a name what the
 # `<Kind>s of` steps list, so N1 to N3 leave it out.
-private NAMING_FIND   = "find"
+# The cuts of a list are left out too (Paul, 2026-12-21, REVIEW 2890: "provide
+# a way to slice the first off an array which would still be an array of 1"):
+# each is one step for every kind of list, so it cannot be named for one.
+private NAMING_LEFT   = %w[find first last]
 private NAMING_FIELDS = %w[status project context priority due title]
 
 # Every step a recipe can name.
@@ -57,7 +60,7 @@ private def shape?(step : NamedStep) : Bool
 end
 
 private def reader?(step : NamedStep) : Bool
-  !step.writes && !shape?(step) && step.words.first != NAMING_FIND && NAMING_LISTS.includes?(step.result)
+  !step.writes && !shape?(step) && !NAMING_LEFT.includes?(step.words.first) && NAMING_LISTS.includes?(step.result)
 end
 
 # The words before the first slot: what a reader is called.
@@ -156,9 +159,9 @@ describe "the names of burl's own steps (plan 430, RL8 unit 5c, Q5)" do
     steps.count(&.writes).should be > 5
     steps.count { |s| reader?(s) }.should be > 4
     steps.count { |s| shape?(s) }.should be > 1
-    # Find is the one step left out of the readers' rules.
+    # Find, and First of and Last of, are left out of the readers' rules.
     left_out = steps.reject { |s| s.writes || shape?(s) || reader?(s) }.select { |s| NAMING_LISTS.includes?(s.result) }
-    left_out.map(&.pattern).should eq ["Find table named {tb: text} in {n: note}"]
+    left_out.map(&.words.first.downcase).uniq!.should eq ["find", "first", "last"]
     # The filters are read off the table, not the patterns (RL8 unit 6b).
     steps.count { |s| reader?(s) && s.words.includes?("matching") }.should be > 1
     steps.count { |s| reader?(s) && s.words.includes?("without") }.should be > 1

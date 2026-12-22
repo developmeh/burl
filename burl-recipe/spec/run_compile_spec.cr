@@ -27,6 +27,11 @@ private class CompileHost < BurlRecipe::Run::Host
     verb.in?("tasks.move_one", "spec.mark")
   end
 
+  def spot(value : BurlRecipe::Run::Value) : BurlRecipe::Run::Spot
+    task = value.as(BurlRecipe::Task)
+    BurlRecipe::Run::Spot.new(task.note, BurlRecipe::Kind::Task, task.line, [task.line], [task.line])
+  end
+
   # The lines the words of a place match, each by its text.
   def find(ask : BurlRecipe::Run::Ask) : Array(BurlRecipe::Run::Spot)
     glob = ask.words.not_nil!.glob
@@ -151,6 +156,16 @@ describe "BurlRecipe::Run, preview as a compile pass" do
     sights[2].reason.should eq "known once line 3 has run"
     sights[3].reason.should be_nil
     sights[4].reason.should eq %(would fail: there is no line like "Buy *" in Week)
+  end
+
+  # Predicted: a list is a place while it holds one thing (Paul,
+  # 2026-12-21, REVIEW 2890), and says how many it holds when it does not.
+  it "takes a list of one as a place, and stops at none or two" do
+    sights = compile_run(compile_host, "Recipe: R\n  Tasks of [[Today]] as one\n  Mark one\n  Tasks of [[Inbox]] as two\n" \
+                                       "  Mark two\n  Tasks of [[Week]] as none\n  Mark none").preview
+    sights[1].reason.should be_nil
+    sights[3].reason.should eq "would fail: two has 2 tasks, and a place is one thing"
+    sights[5].reason.should eq "would fail: none has 0 tasks, and a place is one thing"
   end
 
   # The absence control: a read of a note no earlier step writes is read
