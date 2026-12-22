@@ -184,6 +184,9 @@ module BurlRecipe
       @counting << {step.line, 0}
       call = begin
         compile_clause(step)
+      rescue ex : OutOfRoom
+        raise ex if @counting.size > 1
+        raise Refused.new(NO_ROOM)
       ensure
         @counting.pop
       end
@@ -304,7 +307,11 @@ module BurlRecipe
       in Plan::Call
         call_sight(node)
       in Plan::Unrolled
-        own_sight(node, sight(node.call).copy_with(passes: node.passes.map { |pass| pass_of(pass) }, list_call: true))
+        begin
+          own_sight(node, sight(node.call).copy_with(passes: node.passes.map { |pass| pass_of(pass) }, list_call: true))
+        rescue OutOfRoom
+          Foresight.new(node.call.step, none, nothing, "would fail: #{NO_ROOM}")
+        end
       in Plan::Deferred
         reason = node.waits_on.zero? ? "needs a value for #{node.name}" : "known once line #{node.waits_on} has run"
         Foresight.new(node.step, none, nothing, reason)
@@ -328,6 +335,7 @@ module BurlRecipe
         caller, node = found
         if node.is_a?(Plan::Call) && node.step.rest
           @each_item.try(&.call)
+          check_room!
           under = node.step
           node.plan.reverse_each { |inner| left << {under, inner} }
           next
@@ -422,6 +430,7 @@ module BurlRecipe
     # its steps up to the call on the rest (`plan`).
     private def passing(plan : Array(Plan::Node)) : Nil
       @each_item.try(&.call)
+      check_room!
       line, count = @counting.last? || return
       count += 1
       @counting[-1] = {line, count}

@@ -151,6 +151,7 @@ module Burl
         steps = planned(parsed, example, linter.reads, library, own)
         return failed(steps, path) if steps.is_a?(String)
         run = BurlRecipe::Run.new(scratch, steps, @today)
+        run.room = MemoryRoom.asked
         run.run!
         Result.new(path, run.status, nil, [] of Issue, run)
       end

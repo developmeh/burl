@@ -223,7 +223,10 @@ module BurlRecipe
     # runs whole in one write window, and when any item fails, what the
     # items before it wrote is taken back and their steps read not kept.
     # Its record keeps the item's failure, as any call does.
+    # One that runs out of memory is stopped by the outermost list call.
     private def execute_list(record : Record) : Nil
+      depth = @frames.size
+      @listing += 1
       begin
         @host.atomically do
           run_call(record)
@@ -231,6 +234,11 @@ module BurlRecipe
         end
       rescue ListFailed
         not_kept!(record)
+      rescue ex : OutOfRoom
+        raise ex if @listing > 1
+        return ran_out!(record, depth)
+      ensure
+        @listing -= 1
       end
       own_items!(record)
     end
@@ -262,6 +270,7 @@ module BurlRecipe
           leave
           failed = call.nil? || call.outcome.failed?
         elsif record.step.rest
+          check_room!
           failed = !enter(record)
         else
           execute(record)

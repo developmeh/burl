@@ -56,6 +56,8 @@ module Burl
 
       def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time)
         super(VerbsHost.new(notes, vocabulary), steps, today)
+        # Every preview and run of a recipe comes through here.
+        self.room = MemoryRoom.asked
       end
 
       # Called with the window's connection as each writing step lands, in
