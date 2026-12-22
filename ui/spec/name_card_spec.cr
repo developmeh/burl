@@ -17,8 +17,8 @@ end
 
 private STEP = %(Tasks of [[Inbox]] with status "open")
 
-private def card(place : BurlRecipe::Names::Place, known : Known?, from = Card::From.preview("14:32"), marked : Int32? = nil) : Card
-  Card.of(place, known, from, step: STEP, marked: marked)
+private def card(place : BurlRecipe::Names::Place, known : Known?, from = Card::From.preview("14:32"), marked : Int32? = nil, failed = false) : Card
+  Card.of(place, known, from, step: STEP, marked: marked, failed: failed)
 end
 
 # What the pass knows of a name that holds one item. The pass reads the
@@ -136,6 +136,16 @@ describe Burl::UI::NameCard do
     card(LATE, nil).rows.should eq [["counting..."]]
     c = card(LATE, nil, marked: 2)
     {c.rows, c.footer}.should eq({[["not read: line 2 has a problem"]], [] of String})
+  end
+
+  # burl-coordinator, 2026-12-21: a pass that fails must not leave the card
+  # counting forever. What it did read is still shown, and a slot has no
+  # value of its own to fail.
+  it "says the preview could not run, in the place of the value" do
+    c = card(LATE, nil, failed: true)
+    {c.detail, c.rows, c.footer}.should eq({"tasks, set on line 3", [["the preview could not run"]], [] of String})
+    card(place("today", BurlRecipe::Kind::Date, 0), nil, failed: true).rows.should eq [["the preview could not run"]]
+    card(place("x", BurlRecipe::Kind::Note, 1, slot: true), nil, failed: true).rows.should eq [["given by the step that calls it"]]
   end
 
   # Frame names-08, and after a run.

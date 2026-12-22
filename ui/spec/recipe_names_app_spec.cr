@@ -31,6 +31,13 @@ class Burl::UI::App
     @jobs.drain
   end
 
+  # A pass on a notebook file that is not there, as a deleted one is.
+  def rn_failed_pass! : Nil
+    key = names_key.not_nil!
+    known = App.recipe_names_job("/nowhere/gone.burl", @body_editor.text, "recipe", key[0], Time.utc(2026, 8, 23), @name_clock)
+    recipe_names_landed!(key, known)
+  end
+
   def rn_started? : Bool
     @jobs.busy?(NAMES_JOB)
   end
@@ -135,6 +142,19 @@ describe "the value card of a recipe's name" do
       db.save
       app.rn_pass!
       app.rn_card(1, RN_BODY.lines[1].size - 2).not_nil!.first.should eq "late  1 task, set on line 2"
+    end
+  end
+
+  # The control is the pass before it, which gives the value. After a
+  # change the card counts again, since the next pass may read it.
+  it "says the preview could not run when a pass fails, until the next change" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db)
+      app.rn_failed_pass!
+      col = RN_BODY.lines[1].size - 2
+      app.rn_card(1, col).should eq ["late  tasks, set on line 2", "the preview could not run"]
+      app.rn_type!(RN_BODY + "\n")
+      app.rn_card(1, col).should eq ["late  tasks, set on line 2", "counting..."]
     end
   end
 
