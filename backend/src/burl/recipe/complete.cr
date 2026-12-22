@@ -61,7 +61,7 @@ module Burl
 
       # The family `sig` belongs to: the five `Make <format> note` built-ins,
       # named by their registry names; burl's own two `Move tasks from`, by
-      # their ids; and Add a row and Add rows with their `with table` forms
+      # their ids; and Add a row and Add rows to a named table
       # (RL9a); nil for any other step.
       def self.family(sig : BurlRecipe::Signature) : Family?
         return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)

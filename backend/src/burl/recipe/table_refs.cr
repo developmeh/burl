@@ -3,8 +3,8 @@ require "../table_names"
 module Burl
   module Recipe
     # The tables a recipe's steps name (plan 430, RL9a; slice 2478): each
-    # step with a `tb` slot -- `Rows of ... with table`, `Add a row to ...
-    # with table`, `Add rows to ... with table` -- and the note its `n`
+    # step with a `tb` slot -- `Find table named ...`, `Add a row to table
+    # named ...`, `Add rows to table named ...` -- and the note its `n`
     # link names. `.marks` says what a step's name finds no table for,
     # before anything runs (AC 5); `.bind` pins each name that finds
     # exactly one heading to that heading's line id, as a link is pinned
@@ -20,7 +20,7 @@ module Burl
           n = read.slots.find { |slot, _| slot.name == "n" }.try(&.[1]) || next
           next unless tb.kind.quoted? && (link = n.ref)
           note = vocabulary.resolve.call(link) || next
-          Ref.new(read.line, tb.start, tb.stop, note, tb.text, read.signature.name == BurlRecipe::TaskSets::ROWS)
+          Ref.new(read.line, tb.start, tb.stop, note, tb.text, read.signature.name == BurlRecipe::TaskSets::FIND_TABLE)
         end
       end
 

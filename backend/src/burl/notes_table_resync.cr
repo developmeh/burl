@@ -47,7 +47,7 @@ module Burl
       @db.query(<<-SQL, id, id, Recipe::FORMAT) do |rs|
         SELECT id, format, body FROM notes
         WHERE (id = ? OR id IN (SELECT src_id FROM links WHERE dst_id = ? AND kind = 'ref'))
-          AND archived = 0 AND format IN (?, 'markdown') AND body LIKE '%with table "%::%'
+          AND archived = 0 AND format IN (?, 'markdown') AND body LIKE '%table named "%::%'
         SQL
         rs.each { recipes << {rs.read(Int64), rs.read(String), rs.read(String)} }
       end

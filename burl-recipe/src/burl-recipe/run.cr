@@ -446,7 +446,9 @@ module BurlRecipe
       when TaskSets::NOTES
         notes_filtered(values)
       when TaskSets::ROWS
-        (tb = values["tb"]?) ? rows_of_table(values["n"], tb.as?(String) || "") : rows_of_note(values["n"])
+        rows_of_note(values["n"])
+      when TaskSets::FIND_TABLE
+        rows_of_table(values["n"], values["tb"].as?(String) || "")
       when TaskSets::ATTACHMENTS
         attachments_of(values["n"])
       else

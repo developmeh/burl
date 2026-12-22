@@ -164,15 +164,15 @@ end
 
 module Burl
   module Verbs
-    # rows.add_one_in: `Add a row to {n: note} with table {tb: text} from
-    # {t: task}` (plan 430, RL9a; Paul, 2026-12-21, REVIEW 2792 Q6: "Yes:
-    # both take with table \"...\" in RL9a, as Rows of does"). rows.add_one,
+    # rows.add_one_in: `Add a row to table named {tb: text} in {n: note} from
+    # {t: task}` (plan 430, RL9; Paul, REVIEW 2792 Q6, and 2026-12-21, "so
+    # stick with find"). rows.add_one,
     # to the table under the heading `tb` names (`TableNames`).
     # One step-list row with rows.add_one (`Recipe::Complete.family`).
     class RowsAddOneIn < RowsAdd
       SPEC = Spec.new(
         name: "rows.add_one_in",
-        pattern: "Add a row to {n: note} with table {tb: text} from {t: task}",
+        pattern: "Add a row to table named {tb: text} in {n: note} from {t: task}",
         tool: "burl_rows_add_one_in",
         title: "Add a row for a task to a named table",
         description: "Add a row for a task to the end of the table under a markdown note's heading " \
@@ -199,7 +199,7 @@ module Burl
       end
 
       protected def which(notes : Notes, to : Int64, args : Args) : Int32
-        ref = args.raw["tb"]?.try(&.as_s?) || raise Refused.new("Add a row to ... with table needs a table's name")
+        ref = args.raw["tb"]?.try(&.as_s?) || raise Refused.new("Add a row to table named needs a table's name")
         finding = TableNames.find(TableNames.lines_of(notes, to), ref)
         reason = TableNames.reason(finding, notes.find(to).try(&.title) || "note #{to}")
         raise Refused.new(reason) if reason

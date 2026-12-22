@@ -33,7 +33,7 @@ module BurlRecipe
     # 1); the step list shows them as one row (`Complete`'s families).
     MOVE_FROM     = -1005_i64
     MOVE_MATCHING = -1006_i64
-    # `Add rows to ... with table` (RL9a; Paul, REVIEW 2792 Q6): Add rows,
+    # `Add rows to table named ...` (RL9a; Paul, REVIEW 2792 Q6): Add rows,
     # to the table a heading names, one step-list row with it.
     ADD_ROWS_IN = -1007_i64
 
@@ -111,17 +111,17 @@ module BurlRecipe
           Tasks of from matching q as mine
           Move mine to to
         TEXT
-      {ADD_ROWS_IN, "Add rows with table", <<-TEXT},
-        Verb: Add rows to {n: note} with table {tb: text} from {t: tasks}
+      {ADD_ROWS_IN, "Add rows to table named", <<-TEXT},
+        Verb: Add rows to table named {tb: text} in {n: note} from {t: tasks}
           Doc: Adds a row for each task to the table under a note's heading of that name.
           n: the note whose table gets the rows
           tb: the table's name, its heading's text
           t: the tasks to add
           Decompose t as task and others
-          Add a row to n with table tb from task
-          Add rows to n with table tb from others
+          Add a row to table named tb in n from task
+          Add rows to table named tb in n from others
 
-        Verb: Add rows to {n: note} with table {tb: text} from {t: no tasks}
+        Verb: Add rows to table named {tb: text} in {n: note} from {t: no tasks}
           Doc: Nothing is left.
           n: the note whose table gets the rows
           tb: the table's name, its heading's text

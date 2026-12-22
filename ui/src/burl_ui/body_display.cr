@@ -80,7 +80,7 @@ module Burl
             (found ||= [] of Run) << {ref.id_at, ref.id_size}
           end
         end
-        # A recipe step's pinned table name, `with table "Filed::<id>"`, hides
+        # A recipe step's pinned table name, `table named "Filed::<id>"`, hides
         # its id as a bound link does (RL9a; Paul, REVIEW 2792 Q3).
         if line.includes?(TABLE_WORDS)
           table_ids(line).each { |run| (found ||= [] of Run) << run }
@@ -98,8 +98,8 @@ module Burl
         found
       end
 
-      TABLE_WORDS  = "with table \""
-      PINNED_TABLE = /with table "[^"]*?((?:::[0-9a-f]{32})+)"/i
+      TABLE_WORDS  = "table named \""
+      PINNED_TABLE = /table named "[^"]*?((?:::[0-9a-f]{32})+)"/i
 
       # `line[from...to]` with every hidden column dropped.
       #

@@ -1665,7 +1665,7 @@ module Burl
       # a pixel hit test measuring that character will not land where the
       # picture is.
       #
-      # A recipe step's pinned table name, `with table "Filed::<id>"`, has a
+      # A recipe step's pinned table name, `table named "Filed::<id>"`, has a
       # hidden run too (plan 430, RL9a), and it is the id *and its closing
       # quote* that are one token: the caret rests before the id, at the
       # end of the name as drawn, or after the quote. Past the id and

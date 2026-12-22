@@ -8,7 +8,7 @@ module Burl
       # ... as a [[Title]] link is bound"). The id goes into the buffer as
       # well as the file, line by line, so the two never differ and the
       # next save does not take it out; the editor hides it (`BodyDisplay`).
-      # A note with no `with table "` skips the read entirely.
+      # A note with no `table named "` skips the read entirely.
       private def pin_table_names!(id : Int64) : Nil
         format = @body_format || return
         return unless format == Burl::Recipe::FORMAT || format == "markdown"
@@ -17,7 +17,7 @@ module Burl
         # Every name pinned, and none retyped since the text was loaded or
         # last saved (`@body_base`): nothing to read.
         saved = @body_base.join('\n', &.text)
-        return if text.scan(/with table "([^"]*)"/i).all? do |quote|
+        return if text.scan(/table named "([^"]*)"/i).all? do |quote|
                     quote[1].includes?(Burl::TableNames::SEPARATOR) && saved.includes?(%("#{quote[1]}"))
                   end
         bound = Burl::Recipe::TableRefs.bind(@notes, text, format, id, saved) || return

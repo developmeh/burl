@@ -4,10 +4,10 @@ module Burl
   # The table a recipe step names (plan 430, RL9a; slice 2478): the first
   # table under the heading the name finds in a note. The heading carries
   # no mark (Paul, 2026-12-21, REVIEW 2867 Q6). A step writes its text,
-  # `with table "Filed calls"`, and saving the recipe pins it to the heading's line id, `"Filed calls::<id>"`, as a
-  # link is pinned to its note's (`Recipe::TableRefs`). A pinned name is
-  # found by its id first, then by its name; a name is matched ignoring
-  # case (Paul, 2026-12-21, REVIEW 2792 Q4).
+  # `table named "Filed calls"`, and saving the recipe pins it to the
+  # heading's line id, `"Filed calls::<id>"`, as a link is pinned to its
+  # note's (`Recipe::TableRefs`). A pinned name is found by its id first,
+  # then by its name; a name is matched ignoring case (Paul, 2026-12-21, REVIEW 2792 Q4).
   module TableNames
     SEPARATOR = "::"
 
