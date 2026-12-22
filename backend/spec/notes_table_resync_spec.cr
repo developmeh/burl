@@ -39,6 +39,22 @@ private def rs_marks(notes : Burl::Notes, recipe : Burl::Note) : Array(String)
 end
 
 describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
+  # Predicted: of two recipes pinned to one table, the one in Deleted keeps
+  # its bytes and the live one, read after it, still follows the heading.
+  # Before, the write to the first was refused and the second was not reached.
+  it "passes over a recipe in Deleted, and rewrites the next one" do
+    with_test_db do |db|
+      notes, log, put_away, heading = rs_setup(db)
+      body = notes.find(put_away.id).not_nil!.body
+      live = notes.create(nil, "Calls again", format: "recipe", body: body)
+      Burl::Deleted.trash!(notes, put_away.id)
+      rs_rename(notes, log, "Calls filed")
+      notes.find(put_away.id).not_nil!.body.should eq body
+      notes.find(live.id).not_nil!.body.should eq body.sub("Filed calls::", "Calls filed::")
+      body.should contain "Filed calls::#{heading}"
+    end
+  end
+
   # Predicted (AC 5a): a rename in the editor keeps the heading's id, and
   # the step is rewritten to the new name with the same id; the recipe's
   # updated_at stays, and it still reads the table.

@@ -22,6 +22,22 @@ private def archived_fixture(db : Burl::Database) : {Burl::Notes, Burl::Note, Bu
   {notes, notes.find(stale.id).not_nil!, live}
 end
 
+private MENTION = "see [[Plan of the year]] and [[Ghost]]"
+
+private def deleted_mention(db : Burl::Database) : {Burl::Notes, Burl::Note, Int64, Int64}
+  notes = Burl::Notes.new(db.db)
+  ghost = notes.create(nil, "Ghost")
+  folder = notes.create(nil, "Old folder")
+  put_away = notes.create(folder.id, "Old mention", body: MENTION)
+  live = notes.create(nil, "New mention", body: MENTION)
+  Burl::Deleted.trash!(notes, folder.id)
+  # Setup control: neither text is bound yet, so a make or a rename has a
+  # link to bind in each.
+  [put_away, live].each { |note| notes.find(note.id).not_nil!.body.should eq(MENTION) }
+  notes.find(put_away.id).not_nil!.deleted?.should be_true
+  {notes, ghost, put_away.id, live.id}
+end
+
 private def hash_of(notes : Burl::Notes, id : Int64) : String?
   notes.find_with_hash(id).try(&.[1])
 end
@@ -249,6 +265,76 @@ describe Burl::ReadOnly do
         # Control: the same rename did bind the live referrer, so the
         # archived one was skipped rather than nothing being bound.
         notes.find(fresh.id).not_nil!.body.should eq("see [[Ghost::#{target.stable_id}]]")
+      end
+    end
+  end
+
+  # Paul's notebook, 2026-12-22: no note titled "Plan" could be made, from
+  # a recipe or over MCP, because a note in Deleted linked "[[PLAN -- ...".
+  # A title is looked for in every note with a link that starts with it, and
+  # any link of such a note is bound. Only archived notes were left alone.
+  describe "a title that a link in Deleted starts with" do
+    # A folder put in Deleted with a note inside it, and a live note with
+    # the same text. The text links Ghost, which exists and is not bound
+    # yet, and "Plan of the year", which does not exist.
+    it "can be given to a new note, and the note in Deleted keeps its bytes" do
+      with_test_db do |db|
+        notes, ghost, put_away, live = deleted_mention(db)
+        before = hash_of(notes, put_away)
+
+        made = notes.create(nil, "Plan")
+
+        notes.find(made.id).not_nil!.title.should eq("Plan")
+        notes.find(put_away).not_nil!.body.should eq(MENTION)
+        hash_of(notes, put_away).should eq(before)
+        # Control: the same make bound the live note's link to Ghost.
+        notes.find(live).not_nil!.body.should eq(MENTION.sub("Ghost", "Ghost::#{ghost.stable_id}"))
+      end
+    end
+
+    it "can be given to a note by a rename, and taken from one" do
+      with_test_db do |db|
+        notes, ghost, put_away, live = deleted_mention(db)
+        before = hash_of(notes, put_away)
+
+        other = notes.create(nil, "Something else")
+        notes.rename(other.id, "Plan")
+        notes.rename(ghost.id, "Spectre")
+
+        notes.find(other.id).not_nil!.title.should eq("Plan")
+        notes.find(ghost.id).not_nil!.title.should eq("Spectre")
+        notes.find(put_away).not_nil!.body.should eq(MENTION)
+        hash_of(notes, put_away).should eq(before)
+        notes.find(live).not_nil!.body.should eq(MENTION.sub("Ghost", "Ghost::#{ghost.stable_id}"))
+      end
+    end
+
+    it "is previewed without the note in Deleted" do
+      with_test_db do |db|
+        notes, ghost, put_away, live = deleted_mention(db)
+        _, bodies = notes.rename_preview(ghost.id, "Spectre")
+        bodies.keys.should eq([live])
+        bodies.has_key?(put_away).should be_false
+      end
+    end
+
+    # The rename bound a live note, which went to Deleted before the undo.
+    it "is taken back by an undo that leaves the note in Deleted alone" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        ghost = notes.create(nil, "Ghost")
+        mention = notes.create(nil, "Mention", body: MENTION)
+        _, bindings = notes.recording_bindings { notes.rename(ghost.id, "Spectre") }
+        bindings.size.should eq(1)
+        Burl::Deleted.trash!(notes, mention.id)
+        bound = notes.find(mention.id).not_nil!.body
+        before = hash_of(notes, mention.id)
+
+        notes.unbind!(bindings)
+
+        bound.should contain("Ghost::")
+        notes.find(mention.id).not_nil!.body.should eq(bound)
+        hash_of(notes, mention.id).should eq(before)
       end
     end
   end
