@@ -225,9 +225,13 @@ module Burl
       end
 
       # What a built-in step for one item was given, in a few words: a task's
-      # text, a row's first cell or a note's title.
+      # text, a row's first cell or a note's title. A step for a task or a row
+      # names the note it goes to as well, so a note is the item only when the
+      # step has neither; then it is the last one, `Add a row to` the first.
       private def recipe_item_label(leaf : Burl::Recipe::Run::Record) : String?
-        slot = leaf.step.slots.reverse.find { |(each, _)| each.kind.task? || each.kind.row? || each.kind.note? } || return nil
+        slots = leaf.step.slots.reverse
+        slot = slots.find { |(each, _)| each.kind.task? || each.kind.row? } ||
+               slots.find { |(each, _)| each.kind.note? } || return nil
         case value = leaf.bindings[slot[1].text]?
         when BurlRecipe::Task then value.text
         when BurlRecipe::Row  then value.key
