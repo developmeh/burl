@@ -26,6 +26,9 @@ module Burl
       # so a card belongs to exactly the glyphs under it.
       record NameBox, x : Int32, y : Int32, w : Int32, h : Int32, place : BurlRecipe::Names::Place
 
+      # The names one frame draws from: each body row's, and the lit ones.
+      record NameFrame, rows : Hash(Int32, Array(BurlRecipe::Names::Place)), lit : Array(BurlRecipe::Names::Place)
+
       # What a pass depends on: the open note, its text, and every write to
       # the notebook, this window's (`commits`) or another's.
       alias NamesKey = {Int64, UInt64, Int64, Int64}
@@ -39,6 +42,7 @@ module Burl
 
       @name_places_key : {Int64, UInt64, String, String}? = nil
       @name_places = [] of BurlRecipe::Names::Place
+      @name_frame = NameFrame.new({} of Int32 => Array(BurlRecipe::Names::Place), [] of BurlRecipe::Names::Place)
       @name_boxes = [] of NameBox
       # What the last frame drew, for the render manifest, which may not ask
       # again: it is written after the notebook has closed.
@@ -98,12 +102,19 @@ module Burl
 
       # --- the ink ----------------------------------------------------------
 
+      # The names for the rows of one frame. Asked once before the rows and
+      # not for each of them: `#recipe_name_places` joins and hashes the
+      # note to know whether its answer still holds.
+      def read_name_frame! : Nil
+        @name_frame = NameFrame.new(recipe_name_places.group_by { |place| place.line - 1 }, recipe_names_lit)
+      end
+
       # Gives a segment's name columns the name ink's kind, as
       # `#overlay_verb_runs` does a verb's words.
       def overlay_name_runs(kind_runs : Array({Int32, Int32, Symbol}),
                             wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Symbol})
-        columns = recipe_name_places.select(&.line.== wl.logical_row + 1).map { |place| {place.start, place.stop} }
-        cut_runs(kind_runs, wl, columns, :name)
+        places = @name_frame.rows[wl.logical_row]? || return kind_runs
+        cut_runs(kind_runs, wl, places.map { |place| {place.start, place.stop} }, :name)
       end
 
       private def forget_drawn_names! : Nil
@@ -117,10 +128,11 @@ module Burl
                                    x : Int32, y : Int32, color : Raylib::Color, face : Fonts::Face, kind : Symbol?) : Nil
         return unless kind == :name
         at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
-        place = recipe_name_at(at.row, at.col) || return
+        places = @name_frame.rows[at.row]? || return
+        place = BurlRecipe::Names.at(places, at.row + 1, at.col) || return
         w = measure_text(text, @settings.font_size, face)
         @name_boxes << NameBox.new(x, y, w, ROW_HEIGHT, place)
-        return unless recipe_names_lit.includes?(place)
+        return unless @name_frame.lit.includes?(place)
         lit = "#{place.line}:#{place.start}"
         @drawn_names_lit << lit unless @drawn_names_lit.includes?(lit)
         Raylib.draw_rectangle(x - 1, y - 2, w + 2, ROW_HEIGHT - 2, Raylib::Color.new(r: color.r, g: color.g, b: color.b, a: NAME_LIT))

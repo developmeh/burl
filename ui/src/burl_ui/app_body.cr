@@ -3685,6 +3685,7 @@ module Burl
         # asked once per frame rather than once per row.
         seen_tinted = seen_tinted_ids
         verb_runs = frame_verb_runs
+        read_name_frame!
         wrapped.each_with_index do |wl, i|
           # `i` stays a wrapped index for everything below that asks the
           # buffer (`wrapped[i + 1]`, `caret_rows`); only where it is
