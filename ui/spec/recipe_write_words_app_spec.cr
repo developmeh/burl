@@ -101,7 +101,8 @@ describe "what the run panel says a finished write step did" do
   end
 
   # Predicted: a row is named by what it was made from: a task's text, a
-  # row's first cell or a note's title.
+  # row's first cell or a note's title. A note already in the table adds no row, and
+  # is still named.
   it "says what each row was made from" do
     named = {"task" => {"Buy stamps +home", "Call Mom +home"}, "row" => {"Pens", "Ink"}, "note" => {"Trip", "Garden"}}
     named.each do |kind, (first, second)|
@@ -112,6 +113,9 @@ describe "what the run panel says a finished write step did" do
     ww_own("task", "Add rows to [[Filed]] from IT").should eq ["Buy stamps +home", "added to Filed", "Call Mom +home", "added to Filed"]
     ww_own("row", "Add rows to [[Filed]] from IT")
       .should eq ["row 1   Pens", ww_body("Filed", 1, 0), "row 2   Ink", ww_body("Filed", 1, 0)]
+    ww_own("note", "Add rows to [[Filed]] from IT").should eq ["Trip", "added to Filed", "Garden", "added to Filed"]
+    ww_says("note", ["Add rows to [[Filed]] from all"], "Add rows to [[Filed]] from all")
+      .should eq ["Trip", "already in Filed", "Garden", "already in Filed"]
   end
 
   # Predicted: a step that changes a task or a row where it is names the
