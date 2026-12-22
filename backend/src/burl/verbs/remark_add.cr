@@ -75,7 +75,8 @@ module Burl
         if WholeNote.recipe?(args) && Guidance.new(notes.session).carries?(note)
           raise Refused.new("#{note.title} has guidance, so a recipe cannot add a remark to it")
         end
-        text = args.text("t")
+        # A value may hold a link with its note's id, which a remark would show.
+        text = WikiLinks.as_read(args.text("t"))
         raise Refused.new("there is no text to add") if text.blank?
         {note, spot, text}
       end
