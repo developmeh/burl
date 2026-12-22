@@ -129,7 +129,7 @@ remote/kemal_typed_env	fixed/remote/kemal_typed_env.cr	9	puts File.read(File.joi
 remote/kemal_local_env	fixed/remote/kemal_local_env.cr	10	puts File.read(File.join(ROOT, env.params.query))	path	remote	known-false	must-not	-	syntax:by-design-syntax	a local named env
 remote/kemal_number	fixed/remote/kemal_number.cr	29	Store.db.exec(	sql	remote	must-not	must-not	-	-	the id is made a number before it is pasted
 remote/kemal_two_routes	fixed/remote/kemal_two_routes.cr	38	File.read(File.join(ROOT, id))	path	remote	known-false	known-false	-	syntax:by-design-syntax taint:local-from-other-route	this route's id is fixed text; the route above reads its own id from the request
-remote/kemal_two_numbers	fixed/remote/kemal_two_numbers.cr	38	Store.db.exec(	sql	remote	known-false	known-false	-	syntax:by-design-syntax taint:local-from-other-route	this route's id is a number; the route above keeps its own id as text and binds it
+remote/kemal_two_numbers	fixed/remote/kemal_two_numbers.cr	39	Store.db.exec(	sql	remote	known-false	known-false	-	syntax:by-design-syntax taint:local-from-other-route	this route's id is a number; the route above keeps its own id as text and binds it
 remote/kemal_all_files	flawed/remote/kemal_all_files.cr	32	File.write(File.join(DIR	path	remote	must	must	-	-	Kemal's env.params.all_files, each upload through a block
 remote/kemal_all_files	fixed/remote/kemal_all_files.cr	33	File.write(File.join(DIR	path	remote	must-not	must-not	-	-	a hex digest of the name
 remote/kemal_raw_body	flawed/remote/kemal_raw_body.cr	29	Store.db.exec(	sql	remote	must	must	-	-	Kemal's env.params.raw_body, pasted

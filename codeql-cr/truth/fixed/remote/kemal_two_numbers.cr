@@ -20,6 +20,7 @@ end
 
 def get(path : String, &block : HTTP::Server::Context -> _) : Nil
 end
+
 def delete(path : String, &block : HTTP::Server::Context -> _) : Nil
 end
 
