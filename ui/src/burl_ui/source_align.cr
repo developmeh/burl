@@ -57,6 +57,16 @@ module Burl
           nil
         end
 
+        # The whole line the character at `index` is on, without its newline.
+        def line_at(index : Int32) : String
+          return "" unless 0 <= index < @size
+          from = index
+          while from > 0 && self[from - 1] != '\n'
+            from -= 1
+          end
+          String.build { |io| (from...(index('\n', index) || @size)).each { |i| io << self[i] } }
+        end
+
         # Whether `string[from...to].lstrip(' ')` starts with ``` or ~~~:
         # the reading view's test for a code block's opening fence line
         # (`App#attach_code_block_source`), without slicing the string.

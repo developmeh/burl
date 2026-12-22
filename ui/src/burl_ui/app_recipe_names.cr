@@ -99,12 +99,11 @@ module Burl
       # --- the ink ----------------------------------------------------------
 
       # Gives a segment's name columns the name ink's kind, as
-      # `#overlay_verb_runs` does a verb's words. The two inks are
-      # `Palette.recipe_name` and `Palette.fence_name`.
+      # `#overlay_verb_runs` does a verb's words.
       def overlay_name_runs(kind_runs : Array({Int32, Int32, Symbol}),
                             wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Symbol})
         columns = recipe_name_places.select(&.line.== wl.logical_row + 1).map { |place| {place.start, place.stop} }
-        cut_runs(kind_runs, wl, columns, @body_format == Burl::Recipe::FORMAT ? :name : :fence_name)
+        cut_runs(kind_runs, wl, columns, :name)
       end
 
       private def forget_drawn_names! : Nil
@@ -116,7 +115,7 @@ module Burl
       # pointer, and its ground lit when it is a use of the current name.
       private def draw_name_ground(wl : RaylibWidgets::TextEditor::WrappedLine, from : Int32, text : String,
                                    x : Int32, y : Int32, color : Raylib::Color, face : Fonts::Face, kind : Symbol?) : Nil
-        return unless kind == :name || kind == :fence_name
+        return unless kind == :name
         at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
         place = recipe_name_at(at.row, at.col) || return
         w = measure_text(text, @settings.font_size, face)
@@ -323,8 +322,7 @@ module Burl
       end
 
       private def draw_name_card_head(card : NameCard, x : Int32, top : Int32, w : Int32) : Nil
-        ink = @body_format == Burl::Recipe::FORMAT ? Palette.recipe_name : Palette.fence_name
-        draw_text(card.name, x + LINK_PICKER_PAD, top, @settings.font_size, ink)
+        draw_text(card.name, x + LINK_PICKER_PAD, top, @settings.font_size, Palette.recipe_name)
         dw = measure_text(card.detail, MENU_FONT_SIZE)
         draw_text(card.detail, x + w - LINK_PICKER_PAD - dw, top + 2, MENU_FONT_SIZE, link_picker_detail_color)
         draw_hrule(x, top + ROW_HEIGHT - 2, w)

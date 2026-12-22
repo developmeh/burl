@@ -140,12 +140,15 @@ module Burl
       # off, and it is recorded here so the next person does not read
       # the list as dead weight.
       #
+      # `:step` is a recipe fence's own words. A recipe note is not checked
+      # either (`App#draw_body_pane`).
+      #
       # `:heading` and `:emphasis` are deliberately **absent**: they are
       # prose with markers around it, and `## Teh heading` has to be
       # checkable. The markers take care of themselves — `#` and `*` are
       # not letters, so word-splitting drops them without anyone
       # special-casing them.
-      SKIPPED_KINDS = {:code, :link, :comment, :string, :keyword}
+      SKIPPED_KINDS = {:code, :link, :comment, :string, :keyword, :step}
 
       # The prose words of one line, given that line's tokens.
       #

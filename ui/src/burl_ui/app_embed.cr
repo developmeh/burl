@@ -797,7 +797,7 @@ module Burl
       #
       # An indented code block is not a fence, and a card of one of its
       # lines keeps what it drew before: the line, read alone, as code.
-      record EmbedFence, node : Markdown::Node, cited : Int32
+      record EmbedFence, node : Markdown::Node, cited : Int32, source : SourceAlign::Source
 
       # The chip's box in a card header, against the header row's top: the
       # 12 px title is drawn from the row's top, and frame L6 puts the
@@ -815,10 +815,11 @@ module Burl
         starts = [0]
         body.each_char_with_index { |c, i| starts << i + 1 if c == '\n' }
         return nil unless at = starts[line]?
-        node = fenced_block_at(Markdown.blocks(Markdown.parse(body)), at, SourceAlign::Source.new(body))
+        text = SourceAlign::Source.new(body)
+        node = fenced_block_at(Markdown.blocks(Markdown.parse(body)), at, text)
         return nil unless node
         opener = (starts.bsearch_index { |s| s > node.source_start } || starts.size) - 1
-        EmbedFence.new(node, line - opener - 1)
+        EmbedFence.new(node, line - opener - 1, text)
       end
 
       # The fenced code block whose source range holds character `at`,
@@ -862,19 +863,11 @@ module Burl
       # pinned, because the tint before it is a pinned box and would
       # otherwise move the pen to its own right end.
       private def fence_card_rows(fence : EmbedFence, width : Int32) : Array({Array(StyledSpan), Int32})
-        size = @settings.font_size
-        language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(fence.node))
-        open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
         # Links laid over the highlighting as the source's own fence lays
         # them (#583, `#link_code_runs`), so a card's code row draws its
         # links as the source note does (plan 188 backlog). Each is recorded
         # below and keeps its `link` on `#embed_rows`' terms (`#card_link`).
-        raw = fence.node.literal.chomp('\n').split('\n')
-        code = BodyDisplay.strip(fence.node.literal).chomp('\n').split('\n').map_with_index do |text, k|
-          result = RaylibWidgets::SyntaxHighlighter.tokenize_code(text, language, open)
-          open = result.open
-          link_code_runs(code_spans(text, size, result.tokens), raw[k]? || text)
-        end
+        code = code_block_spans(fence.node, fence.source)
         from, to = FenceWindow.window(code.size, fence.cited)
         more = ->(n : Int32) do
           {[StyledSpan.new("⋯ #{n} more lines", Palette.muted, EMBED_HEADER_SIZE,

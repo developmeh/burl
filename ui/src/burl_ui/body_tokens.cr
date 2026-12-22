@@ -175,16 +175,17 @@ module Burl
         getter in_code_block : Bool, after_paragraph : Bool,
           container : RaylibWidgets::SyntaxHighlighter::Container,
           language : RaylibWidgets::SyntaxHighlighter::Language,
-          open : RaylibWidgets::SyntaxHighlighter::Delimiter?
+          open : RaylibWidgets::SyntaxHighlighter::Delimiter?,
+          recipe : Bool
 
-        def initialize(@in_code_block, @after_paragraph, @container, @language, @open)
+        def initialize(@in_code_block, @after_paragraph, @container, @language, @open, @recipe)
         end
 
         # By name, which is sound only because every `Language` is a constant
         # in syntax_highlighter.cr with a name of its own (burl-support's
         # break pass). If profiles ever become user-defined, two could share
         # a name, and this key would need the profile's identity instead.
-        def_equals_and_hash in_code_block, after_paragraph, container, language.name, open
+        def_equals_and_hash in_code_block, after_paragraph, container, language.name, open, recipe
       end
 
       # Plan 1509: each line's tokens from the last walk, keyed by the line's
@@ -343,12 +344,13 @@ module Burl
         # it, which is why `SyntaxHighlighter` gives it a `CodeResult` of
         # its own.
         open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+        recipe = false
         # Plan 1509: each line through `#markdown_step`, the walk's body as
         # a function of the line and the state it enters with, so a
         # `LineCache` can answer for a line it has seen in that state.
         cache.try(&.begin(true, nil))
         walked = lines.map do |line|
-          state = MarkdownState.new(in_code_block, after_paragraph, container, language, open)
+          state = MarkdownState.new(in_code_block, after_paragraph, container, language, open, recipe)
           entry = if c = cache
                     c.markdown(line, state) { markdown_step(line, state) }
                   else
@@ -360,6 +362,7 @@ module Burl
           container = left.container
           language = left.language
           open = left.open
+          recipe = left.recipe
           entry[0]
         end
         cache.try(&.finish)
@@ -384,6 +387,7 @@ module Burl
         container = state.container
         language = state.language
         open = state.open
+        recipe = state.recipe
         was_inside = in_code_block
         result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph, container)
         in_code_block = result.in_code_block
@@ -403,11 +407,14 @@ module Burl
           language = RaylibWidgets::SyntaxHighlighter.language(
             RaylibWidgets::SyntaxHighlighter.fence_language(line))
           open = nil
+          recipe = recipe_opener?(line)
         end
         # Both halves: `was_inside` alone would catch the *closing*
         # fence, which belongs to the block and stays one `:code` run,
         # exactly as the opening one does.
-        tokens = if was_inside && in_code_block
+        tokens = if was_inside && in_code_block && recipe
+                   step_tokens(line)
+                 elsif was_inside && in_code_block
                    code = code_tokens(line, language, open)
                    open = code.open
                    code.tokens
@@ -441,7 +448,30 @@ module Burl
                    result.tokens
                  end
         {with_link_tokens(line, tokens),
-         MarkdownState.new(in_code_block, after_paragraph, container, language, open)}
+         MarkdownState.new(in_code_block, after_paragraph, container, language, open, recipe)}
+      end
+
+      # Whether a fence that opens on `line` holds a recipe, for both views,
+      # as `BurlRecipe::Fences` decides it for the linter.
+      def self.recipe_opener?(line : String) : Bool
+        line.strip == BurlRecipe::Fences::RECIPE_OPENER
+      end
+
+      # A line of a recipe fence: the links a recipe note's line has, and
+      # `:step` for the rest, which has the text ink (note 2905, choice C).
+      # A recipe note leaves the rest without a token. A fence cannot, since
+      # the spell check reads a column of a markdown note with no token as
+      # prose.
+      private def self.step_tokens(line : String) : Array(Token)
+        tokens = [] of Token
+        at = 0
+        with_link_tokens(line, NO_TOKENS).each do |link|
+          tokens << Token.new(at, link.start_col, :step) if link.start_col > at
+          tokens << link
+          at = link.end_col
+        end
+        tokens << Token.new(at, line.size, :step) if at < line.size
+        tokens
       end
 
       # One line inside a fence, as `tokenize_code`'s spans with the gaps

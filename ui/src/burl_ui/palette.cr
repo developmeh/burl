@@ -463,14 +463,10 @@ module Burl
       # `{today}` (plan 430, slice NAMES; burl-coordinator's choice for
       # Paul to try, 2026-12-21, frame names-10). `base0B` is the slot
       # furthest from the text, link, verb and mark inks in every shipped
-      # theme. A fence's plain words are drawn in it already, so there a
-      # name takes `base0D`.
+      # theme. A recipe fence in another note is drawn as a recipe note is, so
+      # its names have this ink too (note 2905, Paul's choice C).
       def self.recipe_name : Raylib::Color
         color(@@current.base0B)
-      end
-
-      def self.fence_name : Raylib::Color
-        color(@@current.base0D)
       end
 
       # A todo.txt `@context`: `@phone`, `@errands`, `@desk`. The ink
@@ -849,7 +845,7 @@ module Burl
           :link          => link,
           :verb          => verb,
           :name          => recipe_name,
-          :fence_name    => fence_name,
+          :step          => text,
           :plain         => text,
           :keyword       => code_keyword,
           :string        => code_string,

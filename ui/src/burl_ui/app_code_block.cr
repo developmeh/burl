@@ -78,6 +78,28 @@ module Burl
         ]
       end
 
+      # Every line of a code block of `source`, in its inks, with its links:
+      # what the reading view and a fence's card both draw. A recipe fence's
+      # lines are drawn as a recipe note's are (note 2905, Paul's choice C):
+      # the text ink, and the links.
+      private def code_block_spans(node : Markdown::Node, source : SourceAlign::Source) : Array(Array(StyledSpan))
+        size = @settings.font_size
+        recipe = BodyTokens.recipe_opener?(source.line_at(node.source_start))
+        language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
+        open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+        raw = node.literal.chomp('\n').split('\n')
+        BodyDisplay.strip(node.literal).chomp('\n').split('\n').map_with_index do |code, i|
+          spans = if recipe
+                    [StyledSpan.new(code, Palette.token_colors[:step], size)]
+                  else
+                    result = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language, open)
+                    open = result.open
+                    code_spans(code, size, result.tokens)
+                  end
+          link_code_runs(spans, raw[i]? || code)
+        end
+      end
+
       # The code block's band (Paul, 2026-09-26 night, on note 254: "the
       # blue offset on both regular note code blocks and on their
       # transclusions"): every row from `header` to the last, laid on

@@ -321,12 +321,13 @@ module Burl
           # every line of a fence is in the same language by definition,
           # and `#language` normalises a string on every call.
           #
-          # **The tokenising moved out of `#code_spans` and into this
-          # loop** (ticket #165), which is the same move `BodyTokens
+          # **The tokenising moved out of `#code_spans` and into the loop
+          # over the block's lines**, `#code_block_spans` (ticket #165), which
+          # is the same move `BodyTokens
           # .for_lines` made on the editing side and for the same
           # reason: a `/* */` or a `"""` runs between lines, so the
           # delimiter left open by one line has to reach the next one,
-          # and this loop is the only thing here that sees a block as a
+          # and that loop is the only thing here that sees a block as a
           # block. `#code_spans` below now colours the tokens it is
           # handed instead of finding them.
           #
@@ -341,14 +342,8 @@ module Burl
           header = lines.size
           lines << code_header_line(Markdown.code_language(node), indent) unless @md_embedding
           append_puml_reason(lines, node, indent)
-          language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
-          open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
           first_line = lines.size
-          raw = node.literal.chomp('\n').split('\n')
-          BodyDisplay.strip(node.literal).chomp('\n').split('\n').each_with_index do |code, i|
-            result = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language, open)
-            open = result.open
-            spans = link_code_runs(code_spans(code, size, result.tokens), raw[i]? || code)
+          code_block_spans(node, @md_align_source).each do |spans|
             lines << StyledLine.new(spans, indent + STRUCT_INDENT_PX)
           end
           attach_code_block_source(lines, first_line, node)
