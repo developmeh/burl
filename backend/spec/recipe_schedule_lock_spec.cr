@@ -191,7 +191,7 @@ describe "a todo.txt line that runs a recipe, and the write lock" do
   it "ticks its line and writes the next in one write" do
     with_due(head: "") do |due|
       due.notes.create(nil, "Chores", "[[Weekly]] due:2099-01-05 rec:+7d", format: "todotxt")
-      due.log.claim!(due.recipe.stable_id, "2099-01-05T00:00", "device-b", "2099-01-05T07:00", "").should be_true
+      due.log.claim!(due.recipe.stable_id, "2099-01-05T00:00", "device-b", "2099-01-05T07:00", due.acceptance.hash_of(due.recipe.body)).should be_true
       before = Burl::WriteTransaction.windows_begun
       due.run
       (Burl::WriteTransaction.windows_begun - before).should eq(1)
@@ -292,7 +292,7 @@ describe "a scheduled Clear all (plan 2623, 5b R7)" do
     with_due(steps: steps) do |due|
       seen = Burl::Seen.new(due.db.db, due.notes)
       seen.enable!
-      due.notes.create(nil, "Fresh")
+      due.notes.create(nil, "Fresh", "a line")
       due.notes.after_step = -> { due.notes.after_step = nil; due.hold }
       expect_raises(Burl::WriteRefused) { due.run }
       seen.unseen_ids.should be_empty
@@ -308,7 +308,7 @@ describe "a scheduled Clear all (plan 2623, 5b R7)" do
     with_due(steps: steps) do |due|
       seen = Burl::Seen.new(due.db.db, due.notes)
       seen.enable!
-      due.notes.create(nil, "Fresh")
+      due.notes.create(nil, "Fresh", "a line")
       pass = Burl::Recipe::Schedule::Pass.new
       due.notes.before_step = -> { due.notes.before_step = nil; due.hold }
       expect_raises(Burl::WriteRefused) { due.run(pass) }
@@ -316,7 +316,7 @@ describe "a scheduled Clear all (plan 2623, 5b R7)" do
       due.made.should be_empty
       due.free
       due.records.should eq([{"failed", 0, "stopped part way"}])
-      later = due.notes.create(nil, "Later")
+      later = due.notes.create(nil, "Later", "a line")
       due.run(pass).map { |d| {d.outcome, d.written} }.should eq([{"ran", 2}])
       due.made.should eq(["First"])
       seen.unseen_ids.should contain(later.id)
@@ -331,7 +331,7 @@ describe "another runner's claim (plan 2623, 5b R7)" do
   # records its own end.
   it "is not overwritten by a plan that fails" do
     with_due do |due|
-      due.log.claim!(due.recipe.stable_id, "2099-01-05T07:00", "device-a", "2099-01-05T07:00", "").should be_true
+      due.log.claim!(due.recipe.stable_id, "2099-01-05T07:00", "device-a", "2099-01-05T07:00", due.acceptance.hash_of(due.recipe.body)).should be_true
       due.notes.set_body(due.recipe.id, "Recipe: Weekly\n  Schedule: every day at 07:00\n  Fly to the moon")
       note = due.notes.find(due.recipe.id).not_nil!
       Burl::Recipe::Schedule.run_occurrence(due.notes, due.acceptance, due.log, note, "2099-01-05T07:00",
