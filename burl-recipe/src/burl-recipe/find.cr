@@ -37,6 +37,24 @@ module BurlRecipe
       CUT_LAST  => "Gives the last item of a list, or the last few, as a list. A list with fewer gives what it has.",
     }
 
+    # A step whose Find gives an empty list as the notes are now
+    # (burl-coordinator, 2026-12-21). It is a gray note and no problem,
+    # since the notes can change before the run. `stops` is whether the step
+    # gives several names, which an empty list cannot be split into. `start`
+    # and `stop` are the columns of the words after Find.
+    record Nothing, line : Int32, start : Int32, stop : Int32, stops : Bool do
+      def self.of(raw : String, read : StepRead, stops : Bool) : Nothing
+        after = read.words[0][1]
+        from = after + raw[after..].size - raw[after..].lstrip.size
+        to = read.names.first?.try { |name| raw[0...name.start].rstrip.rchop("as").rstrip.size } || raw.rstrip.size
+        new(read.line, from, to, stops)
+      end
+
+      def message : String
+        stops ? "This finds nothing now, so a run would stop here." : "This finds nothing now."
+      end
+    end
+
     # The kind of list Find gives for a thing of kind `one`. A table is its
     # rows, which are one.
     def self.gives(one : Kind) : Kind

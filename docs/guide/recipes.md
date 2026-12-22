@@ -44,7 +44,7 @@ To see what a name holds before you run anything, rest the pointer on it for a s
       Find line like "Draft: *" in [[Plan]] as drafts
       Find task matching "+home due:today" in [[Inbox]] as calls
 
-Each step says a type, how to tell it apart, and the note to look in. The name after `as` holds what was found. It is always a list, even when one thing was found or none.
+Each step says a type, how to tell it apart, and the note to look in. The name after `as` holds what was found. It is always a list, even when one thing was found or none. While nothing matches, a gray note under the step says `This finds nothing now.` When the step gives several names, as in `as next and rest`, it says `This finds nothing now, so a run would stop here.` The note is not a problem and the recipe still runs, since your notes may have changed by then. It is not shown in a recipe fence, or below a step that has to run before burl knows what is there.
 
 | Type | Told apart by |
 |---|---|

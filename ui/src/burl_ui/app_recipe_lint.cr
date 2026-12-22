@@ -114,6 +114,12 @@ module Burl
           rest = (@recipe_lint_rows.delete(waiting) || [] of Burl::Recipe::Issue).reject { |issue| issue.info && issue.fix }
           @recipe_lint_rows[waiting] = rest unless rest.empty?
         end
+        # First on its row: it says what a run does, and an unused name's
+        # note beside it ends in the fix button.
+        recipe_nothing_notes.each do |issue|
+          row = issue.line - 1
+          @recipe_lint_rows[row] = [issue] + (@recipe_lint_rows[row]? || [] of Burl::Recipe::Issue) unless row == held
+        end
         @recipe_reason_lines = @recipe_lint_rows.keys.to_h { |row| {row, recipe_reason_lines(row)} }
         @recipe_lint_slots = @recipe_lint_rows.keys.sort!.map do |row|
           BodyRows::Slot.new(after_row: row, rows: @recipe_reason_lines[row].size)

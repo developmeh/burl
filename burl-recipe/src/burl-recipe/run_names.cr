@@ -52,6 +52,11 @@ module BurlRecipe
     @skips_calls = false
     @skipped_call : Int32? = nil
 
+    # The line of each Find that `#known_names` read an empty list for, and
+    # whether the step gives several names. One that waits on a line is not
+    # here, since what it finds is not known yet.
+    getter nothing_found = [] of {Int32, Bool}
+
     # Every name the recipe's own steps bind, in order, after the date
     # words, read from a fresh plan. It writes nothing.
     #
@@ -63,6 +68,7 @@ module BurlRecipe
     def known_names : Array(Known)
       known = date_words.map { |word, value| Known.new(word, 0, value) }
       @skips_calls, @skipped_call = true, nil
+      @nothing_found.clear
       begin
         compile.each { |node| known.concat(names_of(node)) }
       ensure
@@ -73,6 +79,12 @@ module BurlRecipe
         value = name.value
         value ? name.copy_with(fields: Known.fields_of(value, @host)) : name
       end
+    end
+
+    # Asked before the split, which an empty list fails.
+    private def note_nothing(step : Step, value : Value) : Nil
+      return unless @skips_calls && step.signature.name == Find::FIND
+      @nothing_found << {step.line, step.split.size > 1} if value.as?(SetValue).try(&.count.zero?)
     end
 
     private def skip_call(step : Step) : Plan::Node

@@ -207,6 +207,7 @@ module BurlRecipe
       return Plan::Deferred.new(step, line) unless line.zero?
       @passed = nil
       value = read_set(step)
+      note_nothing(step, value)
       # A split that cannot be made fails here, so the preview says so.
       split(step, value) unless step.split.empty?
       Plan::Read.new(step, value, @passed)

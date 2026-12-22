@@ -8,15 +8,27 @@ module Burl
     # recipe still being written nearly always has one, so this takes the
     # steps above the first marked line instead.
     module NamePass
+      # What one pass read: the names, and in a recipe note each Find that
+      # finds nothing now. A fence gives none of those (burl-coordinator,
+      # 2026-12-22).
+      record Read, names : Array(BurlRecipe::Run::Known), nothing : Array(BurlRecipe::Find::Nothing)
+
       # The date words, then every name `body`'s own steps bind, by the
       # line that binds it. Each fence of a markdown note is a recipe of
       # its own. A verb note gives none: the step that calls it gives its
       # slots. `before_step` is `BurlRecipe::Run#before_step`.
       def self.known(notes : Notes, body : String, format : String, note_id : Int64, today : Time,
                      before_step : Proc(Nil)? = nil) : Array(BurlRecipe::Run::Known)
+        read(notes, body, format, note_id, today, before_step).names
+      end
+
+      # `#known`, and each Find that finds nothing now.
+      def self.read(notes : Notes, body : String, format : String, note_id : Int64, today : Time,
+                    before_step : Proc(Nil)? = nil) : Read
         vocabulary = Vocabulary.of(notes, {note_id, body})
         marked = Recipe.lint(body, format, vocabulary, note_id).map(&.line)
         known = [] of BurlRecipe::Run::Known
+        nothing = [] of BurlRecipe::Find::Nothing
         recipes(body, format, vocabulary, note_id).each do |recipe|
           stop = marked.select { |line| recipe.lines.includes?(line) }.min?
           reads = stop ? recipe.reads.select { |read| read.line < stop } : recipe.reads
@@ -24,8 +36,17 @@ module Burl
           run.before_step = before_step
           names = run.known_names
           known.concat(known.empty? ? names : names.reject(&.line.zero?))
+          nothing.concat(nothing_in(run, reads, body)) if format == FORMAT
         end
-        known
+        Read.new(known, nothing)
+      end
+
+      private def self.nothing_in(run : Run, reads : Array(BurlRecipe::StepRead), body : String) : Array(BurlRecipe::Find::Nothing)
+        return [] of BurlRecipe::Find::Nothing if run.nothing_found.empty?
+        lines = body.lines
+        run.nothing_found.compact_map do |line, stops|
+          reads.find(&.line.== line).try { |read| BurlRecipe::Find::Nothing.of(lines[line - 1], read, stops) }
+        end
       end
 
       # `reads` planned with no verb's steps under a call, by starting at the

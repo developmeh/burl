@@ -46,6 +46,7 @@ module Burl
       @name_clock = NamePassClock(NamesKey).new
       # What the last pass read, for which note, and when.
       @names_known : Array(BurlRecipe::Run::Known) = [] of BurlRecipe::Run::Known
+      @names_nothing = [] of BurlRecipe::Find::Nothing
       @names_note : Int64? = nil
       @names_read_at = ""
       @names_failed = false
@@ -135,8 +136,8 @@ module Burl
         return unless @name_clock.tick(key, seconds, quiet: !@jobs.others?(NAMES_JOB), running: recipe_run_going?)
         path, text, format, day, clock = @db.path, @body_editor.text, @body_format || "", recipe_run_day, @name_clock
         @jobs.submit(NAMES_JOB) do
-          known = App.recipe_names_job(path, text, format, key[0], day, clock)
-          -> { recipe_names_landed!(key, known) }
+          read = App.recipe_names_job(path, text, format, key[0], day, clock)
+          -> { recipe_names_landed!(key, read) }
         end
       end
 
@@ -144,12 +145,12 @@ module Burl
       # B). A pass nobody asked for must not close the window, so one that
       # fails says why on stderr, and the card says that it could not run.
       def self.recipe_names_job(path : String, text : String, format : String, id : Int64, day : Time,
-                                clock : NamePassClock(NamesKey)) : Array(BurlRecipe::Run::Known) | NamesEnd
+                                clock : NamePassClock(NamesKey)) : Burl::Recipe::NamePass::Read | NamesEnd
         give_way = -> : Nil { raise BurlRecipe::Run::GaveWay.new if clock.give_way? }
         give_way.call
         reader = Burl::Database.open_reader(path)
         begin
-          Burl::Recipe::NamePass.known(Burl::Notes.new(reader.db), text, format, id, day, give_way)
+          Burl::Recipe::NamePass.read(Burl::Notes.new(reader.db), text, format, id, day, give_way)
         ensure
           reader.close
         end
@@ -160,14 +161,24 @@ module Burl
         NamesEnd::Failed
       end
 
-      private def recipe_names_landed!(key : NamesKey, known : Array(BurlRecipe::Run::Known) | NamesEnd) : Nil
-        return @name_clock.gave_way if known == NamesEnd::GaveWay
+      private def recipe_names_landed!(key : NamesKey, read : Burl::Recipe::NamePass::Read | NamesEnd) : Nil
+        return @name_clock.gave_way if read.is_a?(NamesEnd) && read.gave_way?
         @name_clock.landed(key)
-        @names_failed = known.is_a?(NamesEnd)
-        @names_known = known.is_a?(NamesEnd) ? [] of BurlRecipe::Run::Known : known
+        @names_failed = read.is_a?(NamesEnd)
+        @names_known = read.is_a?(NamesEnd) ? [] of BurlRecipe::Run::Known : read.names
+        @names_nothing = read.is_a?(NamesEnd) ? [] of BurlRecipe::Find::Nothing : read.nothing
         @names_note = key[0]
         @names_read_at = recipe_run_clock
         @name_card_memo = nil
+      end
+
+      # A gray note for each Find that finds nothing now. Only a pass on the
+      # text and the notebook as they are can say so: while a change waits
+      # for its pass there is none.
+      private def recipe_nothing_notes : Array(Burl::Recipe::Issue)
+        key = names_key
+        return [] of Burl::Recipe::Issue unless key && @names_note == key[0] && @name_clock.fresh?(key)
+        @names_nothing.map { |found| Burl::Recipe::Issue.new(found.line, found.start, found.stop, found.message, info: true) }
       end
 
       private def names_key : NamesKey?
