@@ -32,6 +32,15 @@ class Burl::UI::App
   end
 end
 
+# Run and step through wait for an acceptance only while this is on
+# (ACCEPTOFF); the examples of the gate itself turn it on for themselves.
+private def rv_gated(&) : Nil
+  Burl::Recipe::Acceptance.gates_runs = true
+  yield
+ensure
+  Burl::Recipe::Acceptance.gates_runs = false
+end
+
 private RV_VERB = "Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b"
 
 # The app on "Tidy", a recipe that calls the verb note on line 2 and then
@@ -63,7 +72,7 @@ describe "Plan 430 slice 4a, the app over a changed verb note" do
       app.recipe_run_bar?.should be_true
       app.rv_accept!
       # The fixture fired: the recipe is accepted, and nothing changed.
-      app.recipe_run_bar_parts[2].should eq("accepted on this machine")
+      rv_gated { app.recipe_run_bar_parts[2].should eq("accepted on this machine") }
       app.recipe_changed_verb.should be_nil
       notes.set_body(verb.id, RV_VERB + "\n  # tidier")
       app.recipe_changed_verb.should eq({verb.id, 2})
@@ -144,21 +153,23 @@ describe "Plan 430 slice 4a, the RUN bar's dimmed buttons" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       app, verb, _, _ = rv_app(db, notes)
-      right = app.recipe_run_bar_parts[2]
-      right.should eq("not accepted")
-      app.recipe_run_dimmed?("recipe-step", right).should be_true
-      app.recipe_run_dimmed?("recipe-run", right).should be_true
-      app.recipe_run_dimmed?("recipe-preview", right).should be_false
-      app.rv_accept!
-      right = app.recipe_run_bar_parts[2]
-      right.should eq("accepted on this machine")
-      app.recipe_run_dimmed?("recipe-step", right).should be_false
-      app.recipe_run_dimmed?("recipe-run", right).should be_false
-      notes.set_body(verb.id, RV_VERB + "\n  # tidier")
-      right = app.recipe_run_bar_parts[2]
-      right.should eq("a verb it calls changed")
-      app.recipe_run_dimmed?("recipe-step", right).should be_true
-      app.recipe_run_dimmed?("recipe-run", right).should be_true
+      rv_gated do
+        right = app.recipe_run_bar_parts[2]
+        right.should eq("not accepted")
+        app.recipe_run_dimmed?("recipe-step", right).should be_true
+        app.recipe_run_dimmed?("recipe-run", right).should be_true
+        app.recipe_run_dimmed?("recipe-preview", right).should be_false
+        app.rv_accept!
+        right = app.recipe_run_bar_parts[2]
+        right.should eq("accepted on this machine")
+        app.recipe_run_dimmed?("recipe-step", right).should be_false
+        app.recipe_run_dimmed?("recipe-run", right).should be_false
+        notes.set_body(verb.id, RV_VERB + "\n  # tidier")
+        right = app.recipe_run_bar_parts[2]
+        right.should eq("a verb it calls changed")
+        app.recipe_run_dimmed?("recipe-step", right).should be_true
+        app.recipe_run_dimmed?("recipe-run", right).should be_true
+      end
     end
   end
 end

@@ -58,6 +58,15 @@ class Burl::UI::App
   end
 end
 
+# Run and step through wait for an acceptance only while this is on
+# (ACCEPTOFF); the examples of the gate itself turn it on for themselves.
+private def rs_gated(&) : Nil
+  Burl::Recipe::Acceptance.gates_runs = true
+  yield
+ensure
+  Burl::Recipe::Acceptance.gates_runs = false
+end
+
 private RS_VERB = "Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b"
 
 # The app on a recipe, its body loaded. With `verb`, the recipe calls a
@@ -109,7 +118,7 @@ describe "RL8 unit 6: the run bar pressed in src (plan 2763 item 6, REVIEW 2786 
     with_test_db do |db|
       app = rs_app(db, Burl::Notes.new(db.db), verb: true)
       app.run_script("edit-body")
-      app.recipe_bar_act!("recipe-run")
+      rs_gated { app.recipe_bar_act!("recipe-run") }
       app.rs_mode.should eq Burl::UI::App::Mode::Tree
       app.rs_panel.should eq Burl::UI::App::RecipePanel::Accept
       app.rs_accepted?.should be_false
@@ -124,7 +133,7 @@ describe "RL8 unit 6: the run bar pressed in src (plan 2763 item 6, REVIEW 2786 
   it "opens read and accept for a recipe that reaches no verb note, and only accept accepts" do
     with_test_db do |db|
       app = rs_app(db, Burl::Notes.new(db.db), verb: false)
-      app.recipe_bar_act!("recipe-step")
+      rs_gated { app.recipe_bar_act!("recipe-step") }
       app.rs_panel.should eq Burl::UI::App::RecipePanel::Accept
       app.rs_accepted?.should be_false
       app.rs_accept_lines.should contain "VERB NOTES IT REACHES   none"

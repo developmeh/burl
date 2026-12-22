@@ -84,7 +84,7 @@ describe "Plan 430 RL7, a recipe's examples in the app" do
         app, _ = rx_app(db, Burl::Notes.new(db.db), dir)
         label, buttons, right = app.rx_bar
         buttons.should eq(["preview", "step through", "run", "examples (2)"])
-        right.should eq("not accepted")
+        right.should eq("") # no acceptance is asked for (ACCEPTOFF)
         app.recipe_run_dimmed?("recipe-examples", right).should be_false
       end
     end
