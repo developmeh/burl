@@ -138,13 +138,14 @@ describe "a list call writes each note once (note 2897 unit 3)" do
   end
 
   # Predicted: what a scheduled run writes with a step (its count) is
-  # written once for the list call, inside its write. Before, it was
-  # written for each of the six steps in it.
+  # written once for the list call, inside its write, and counts that call
+  # and not the step after it. Before, it was written for each of the six
+  # steps in it.
   it "counts a list call once, in its own write" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       _, today, _ = pg_notes(notes)
-      run = pg_run(notes, PG_FILE)
+      run = pg_run(notes, PG_FILE.sub("  File home\n", "  File home\n  Add text \"After\" to [[Today]]\n"))
       seen = [] of {Int32, Int32}
       run.landing = ->(conn : DB::Connection) do
         moved = conn.scalar("SELECT COUNT(*) FROM blocks WHERE note_id = ? AND text LIKE '%+home'", today.id).as(Int64)
@@ -152,7 +153,7 @@ describe "a list call writes each note once (note 2897 unit 3)" do
         nil
       end
       pg_done(run)
-      seen.should eq([{1, 3}])
+      seen.should eq([{1, 3}, {2, 3}])
     end
   end
 end
@@ -181,6 +182,61 @@ describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
       pg_done pg_run(notes, PG_MOVE)
       notes.find(inbox.id).not_nil!.body.should eq("(A) Call Mom +home")
       notes.find(today.id).not_nil!.body.should eq("Call Mom +home")
+    end
+  end
+
+  # Predicted: the first "Call Mom" goes through Today to Done. The second
+  # finds Today without it, so it gets there, and stays, since Done has it.
+  it "forgets a task that left a note again" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: "Call Mom +home\n(A) Call Mom +home")
+      today = notes.create(nil, "Today", format: "todotxt", body: "")
+      done = notes.create(nil, "Done", format: "todotxt", body: "")
+      pg_done pg_run(notes, pg_file("  Move task to [[Today]]\n  Tasks of [[Today]] with project \"home\" as here\n  Move here to [[Done]]"))
+      {inbox, today, done}.map { |note| notes.find(note.id).not_nil!.body }.should eq({"", "(A) Call Mom +home", "Call Mom +home"})
+    end
+  end
+
+  # Predicted: each note gets its line and is archived after it. Written
+  # later, the line would meet an archived note, which takes none. The day
+  # it was changed is the day of that line, not the one the file had.
+  it "writes a note's lines before a step that archives it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      box = notes.create(nil, "Box")
+      kids = %w(One Two).map { |title| notes.create(box.id, title, format: "markdown", body: "Text") }
+      log = notes.create(nil, "Log", format: "markdown", body: "")
+      db.db.exec "UPDATE notes SET updated_at = '2020-01-05T12:00:00.000Z'"
+      pg_done pg_run(notes, <<-RECIPE)
+        Recipe: R
+          Notes of [[Box]] as kids
+          Close kids
+
+        Verb: Close {kid: note}
+          Doc: Closes one note.
+          kid: the note
+          Add text "Closed" to kid
+          Add text "{kid.updated}" to [[Log]]
+          Archive kid
+
+        Verb: Close {kids: notes}
+          Doc: Closes the first, then the rest.
+          kids: the notes
+          Decompose kids as kid and others
+          Close kid
+          Close others
+
+        Verb: Close {kids: no notes}
+          Doc: Nothing is left.
+          kids: the notes
+        RECIPE
+      kids.each do |kid|
+        after = notes.find(kid.id).not_nil!
+        {after.archived?, after.body.lines.reject(&.empty?)}.should eq({true, ["Text", "Closed"]})
+      end
+      days = notes.find(log.id).not_nil!.body.lines.reject(&.empty?)
+      {days.size, days.any?(&.starts_with?("2020"))}.should eq({2, false})
     end
   end
 
@@ -259,6 +315,7 @@ describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
       run.run!
       run.status.failed?.should be_true
       run.wrote?.should be_false
+      notes.pages.should be_nil
       pg_lines(notes, log).should eq(before)
       notes.children(people.id).should be_empty
       pg_history(db, since).should be_empty
