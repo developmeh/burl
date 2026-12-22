@@ -15,11 +15,12 @@ module BurlRecipe
     STEPS     = [FIND, CUT_FIRST, CUT_LAST]
 
     # `Find`, whose result is what each step asks for (`Linter#giving`), and
-    # each cut once for every kind of list, with a number and without.
+    # each cut once for every kind of list, with a number and without, tasks
+    # first, whose words the step list shows.
     def self.signatures : Array(Signature)
       find = Signature.new("Find {what: text}", FIND, Kind::Lines, Origin::BuiltIn, shapes: {SLOT => Shape::Places})
       cuts = CUTS.flat_map do |name, word|
-        Kind.values.select(&.set?).flat_map do |kind|
+        ([Kind::Tasks] + Kind.values.select(&.set?)).uniq!.flat_map do |kind|
           list = kind.to_s.downcase
           [Signature.new("#{word} of {x: #{list}}", name, kind, Origin::BuiltIn),
            Signature.new("#{word} {n: text} of {x: #{list}}", name, kind, Origin::BuiltIn, shapes: {"n" => Shape::Number})]
