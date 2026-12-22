@@ -27,10 +27,16 @@ private RSV_TEXTS = {"list" => "changes", "project" => "home", "name" => "b.txt"
                      "task.set_due.v" => "2099-02-01", "task.set_priority.v" => "B", "task.set_status.v" => "done",
                      "table.set_cell.c" => "Date", "table.clear_cell.c" => "Date"}
 private RSV_NOTES = {"from" => "Inbox", "to" => "Today", "note" => "Files", "template" => "Form",
-                     "tasks.n" => "Today", "rows.n" => "Filed", "text.replace_rows.n" => "Filed"}
+                     "tasks.n" => "Today", "rows.n" => "Filed", "text.replace_rows.n" => "Filed", "note.move.x" => "Files"}
 
 # A place every verb that takes one can change: it is there, and holds text.
-private RSV_PLACE = %(heading named "Log" in [[Plan]])
+# Tasks go to a heading of a note of their own kind, or before a task.
+private RSV_PLACE  = %(heading named "Log" in [[Plan]])
+private RSV_PLACES = {"tasks.move_in" => %(heading named "Done" in [[Board]]), "tasks.move_in_one" => %(heading named "Done" in [[Board]]),
+                      "tasks.move_before" => %(task like "water*" in [[Today]]), "tasks.move_before_one" => %(task like "water*" in [[Today]])}
+
+# The note a verb's tasks come from, when it is not Inbox.
+private RSV_TASKS = {"tasks.move_in" => "Board", "tasks.move_in_one" => "Board"}
 
 private def rsv_value(values : Hash(String, String), spec : Burl::Verbs::Spec, param : Burl::Verbs::Param) : String?
   values["#{spec.name}.#{param.name}"]? || values["#{spec.name.partition('.')[0]}.#{param.name}"]? || values[param.name]?
@@ -41,20 +47,30 @@ end
 # under the step is written there, as a block.
 private def rsv_recipe(spec : Burl::Verbs::Spec) : String
   reads = [] of String
+  tasks = "Tasks of [[#{RSV_TASKS[spec.name]? || "Inbox"}]] as got"
   step = spec.params.reduce(spec.pattern) do |text, param|
     shape = spec.shapes[param.name]?
     next text.sub(/ \{#{param.name}: [^}]+\}\z/, %(:\n    """\n    Made here\n    """)) if shape && (shape.under? || shape.under_literal?)
     value = case param.kind
             when .text?, .attachment?, .date?
-              shape.try(&.place?) ? RSV_PLACE : (rsv_value(RSV_TEXTS, spec, param) || "Made here").inspect
+              shape.try(&.place?) ? (RSV_PLACES[spec.name]? || RSV_PLACE) : (rsv_value(RSV_TEXTS, spec, param) || "Made here").inspect
             when .note?
               "[[#{rsv_value(RSV_NOTES, spec, param) || "Lists"}]]"
             when .tasks?
-              reads << "Tasks of [[Inbox]] as got"
+              reads << tasks
               "got"
             when .task?
-              reads << "Tasks of [[Inbox]] as got" << "Decompose got as first and others"
+              reads << tasks << "Decompose got as first and others"
               "first"
+            when .headings?
+              reads << "Find heading in [[Board]] as got"
+              "got"
+            when .lines?
+              reads << %(Find line like "swept*" in [[Plan]] as got)
+              "got"
+            when .codes?
+              reads << "Find code in [[Board]] as got"
+              "got"
             when .rows?
               reads << "Rows of [[More]] as got"
               "got"
@@ -77,6 +93,7 @@ private def rsv_notebook(body : String, &)
     notes.create(nil, "Plan", "Top\n\n## Log\n\nswept")
     notes.create(nil, "Inbox", "(A) pay the bill +home due:2099-01-09\ncall the bank +home", format: "todotxt")
     notes.create(nil, "Today", "water the plants", format: "todotxt")
+    notes.create(nil, "Board", "- [ ] wash the car\n- [ ] mow the lawn\n\n## Done\n\n```sh\nls\n```")
     notes.create(nil, "Filed", "## Made here\n\n| Task | Date |\n| --- | --- |\n| old | 2099-01-01 |")
     notes.create(nil, "More", "| Task | Date |\n| --- | --- |\n| new | 2099-01-02 |")
     notes.attachments.add_sqlar(notes.all.find!(&.title.== "Files").id, "a.txt", "text".to_slice)
@@ -87,13 +104,16 @@ private def rsv_notebook(body : String, &)
   end
 end
 
-# What a run can change: each note but the recipe, where it is put away, its
-# files, and how many notes read as changed since the person looked.
-private def rsv_state(db : Burl::Database, notes : Burl::Notes) : {Array({String, String, {Bool, Bool}, String, Array(String)}), Int32}
+# What a run can change: each note but the recipe, where it is put away, the
+# note it is under, its files, its remarks, and how many notes read as changed
+# since the person looked.
+private def rsv_state(db : Burl::Database, notes : Burl::Notes) : {Array({String, String, {Bool, Bool}, String, Array(String), {String?, Array(String)}}), Int32}
   all = notes.all.reject(&.title.== "Sweep").map do |note|
     found = notes.find(note.id).not_nil!
     body = found.body.gsub(/::[0-9a-f]{32}\]\]/, "]]")
-    {found.title, found.format, {found.archived?, found.deleted?}, body, notes.attachments.list(note.id).map(&.filename)}
+    under = found.parent_id.try { |id| notes.find(id) }.try(&.title)
+    {found.title, found.format, {found.archived?, found.deleted?}, body, notes.attachments.list(note.id).map(&.filename),
+     {under, notes.annotations(note.id).map(&.text)}}
   end
   {all.sort_by! { |row| {row[0], row[3]} }, Burl::Seen.new(db.db, notes).unseen_ids.size}
 end

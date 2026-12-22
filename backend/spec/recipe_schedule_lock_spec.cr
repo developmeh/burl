@@ -90,14 +90,15 @@ end
 
 # A notebook file with an accepted recipe due every day at 07:00, and a
 # second connection to take the write lock with.
-private def with_due(head : String = "  Schedule: every day at 07:00\n", steps : String = RSL_STEPS, verb : String? = nil, &)
+private def with_due(head : String = "  Schedule: every day at 07:00\n", steps : String = RSL_STEPS, verb : String? = nil,
+                     writer : Burl::Attribution::Writer? = nil, &)
   dir = File.tempname("burl-schedule-lock")
   Dir.mkdir_p(dir)
   begin
     path = File.join(dir, "n.burl")
     db = Burl::Database.create(path)
     begin
-      notes = SteppedNotes.new(db.db)
+      notes = SteppedNotes.new(db.db, writer: writer)
       notes.create(nil, "Lists")
       projects = notes.create(nil, "Projects")
       {"Alpha", "Beta"}.each { |title| notes.create(projects.id, title) }
@@ -142,18 +143,18 @@ describe "a scheduled run whose write lock is taken after its claim" do
   # that started it, and what it writes is the recipe's all the same, not
   # the person's whose window it is.
   it "is recorded as the recipe's writes when a later call goes on with it" do
-    with_due do |due|
-      person = Burl::Attribution::Writer.new("paul", "ui", Burl::Attribution.host)
-      due.notes.written_by(person) do
-        pass = Burl::Recipe::Schedule::Pass.new
-        due.log.after_claim = -> { due.hold }
-        expect_raises(Burl::WriteRefused) { due.run(pass) }
-        due.log.after_claim = nil
-        due.free
-        due.run(pass, RSL_NOW + 1.minute).map(&.outcome).should eq(["ran"])
-      end
-      due.made.should eq(["First", "Second"])
-      due.db.db.query_all("SELECT DISTINCT author, client FROM attribution_writes", as: {String, String}).should eq([{"recipe Weekly", "mcp"}])
+    person = Burl::Attribution::Writer.new("paul", "ui", Burl::Attribution.host)
+    with_due(steps: %(  Add text "swept" to [[Lists]]), writer: person) do |due|
+      before = Burl::Attribution.last_write(due.db.db)
+      pass = Burl::Recipe::Schedule::Pass.new
+      due.log.after_claim = -> { due.hold }
+      expect_raises(Burl::WriteRefused) { due.run(pass) }
+      due.log.after_claim = nil
+      due.free
+      due.run(pass, RSL_NOW + 1.minute).map(&.outcome).should eq(["ran"])
+      due.notes.all.find!(&.title.== "Lists").body.should contain("swept")
+      due.db.db.query_all("SELECT author, client FROM attribution_writes WHERE rowid > ?", before, as: {String, String}).should eq([{"recipe Weekly", "mcp"}])
+      due.notes.writer.should eq(person)
     end
   end
 

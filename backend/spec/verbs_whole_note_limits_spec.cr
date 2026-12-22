@@ -160,9 +160,11 @@ describe "A recipe a due todo.txt line runs" do
       notes = Burl::Notes.new(db.db)
       plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
       recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Delete [[Plan]]", format: "recipe")
-      notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05", format: "todotxt")
+      todo = notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05", format: "todotxt")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
       acceptance.accept!(recipe.id)
+      # The line is a person's, so it starts its recipe by itself.
+      spec_typed!(notes, acceptance, todo.id)
       log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
       done = Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
       done.map(&.outcome).should eq ["failed"]
