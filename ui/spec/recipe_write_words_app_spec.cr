@@ -38,6 +38,7 @@ private def ww_notes(db : Burl::Database) : Burl::Notes
   notes.create(nil, "Inbox", "Buy stamps +home\nCall Mom +home\nWalk the dog", format: "todotxt")
   notes.create(nil, "Today", "Water the plants", format: "todotxt")
   notes.create(nil, "Filed", "| Item |\n| --- |", format: "markdown")
+  notes.create(nil, "Kept", "| Item | Due |\n| --- | --- |", format: "markdown")
   notes.create(nil, "Stock", "| Item | Due |\n| --- | --- |\n| Pens | May |\n| Ink | June |", format: "markdown")
   box = notes.create(nil, "Box")
   {"Trip", "Garden"}.each { |title| notes.create(box.id, title) }
@@ -106,13 +107,15 @@ describe "what the run panel says a finished write step did" do
   it "says what each row was made from" do
     named = {"task" => {"Buy stamps +home", "Call Mom +home"}, "row" => {"Pens", "Ink"}, "note" => {"Trip", "Garden"}}
     named.each do |kind, (first, second)|
-      ww_one(kind, "Add a row to [[Filed]] from IT").should eq [ww_body("Filed", 1, 0)]
-      ww_verb(kind, "Add a row to [[Filed]] from IT")
-        .should eq ["+ add a row to Filed: #{first}", "+ add a row to Filed: #{second}"]
+      # A row goes to a table with its own columns.
+      to = kind == "row" ? "Kept" : "Filed"
+      ww_one(kind, "Add a row to [[#{to}]] from IT").should eq [ww_body(to, 1, 0)]
+      ww_verb(kind, "Add a row to [[#{to}]] from IT")
+        .should eq ["+ add a row to #{to}: #{first}", "+ add a row to #{to}: #{second}"]
     end
     ww_own("task", "Add rows to [[Filed]] from IT").should eq ["Buy stamps +home", "added to Filed", "Call Mom +home", "added to Filed"]
-    ww_own("row", "Add rows to [[Filed]] from IT")
-      .should eq ["row 1   Pens", ww_body("Filed", 1, 0), "row 2   Ink", ww_body("Filed", 1, 0)]
+    ww_own("row", "Add rows to [[Kept]] from IT")
+      .should eq ["row 1   Pens", ww_body("Kept", 1, 0), "row 2   Ink", ww_body("Kept", 1, 0)]
     ww_own("note", "Add rows to [[Filed]] from IT").should eq ["Trip", "added to Filed", "Garden", "added to Filed"]
     ww_says("note", ["Add rows to [[Filed]] from all"], "Add rows to [[Filed]] from all")
       .should eq ["Trip", "already in Filed", "Garden", "already in Filed"]
