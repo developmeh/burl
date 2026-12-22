@@ -22,3 +22,8 @@
 | test.cr | 238 | found_as_an_option | shell | Process.run argument, no shell, read as an option | ARGV | 238 | 0 | (no local) |
 | test.cr | 243 | found_through_a_shell_with_a_list | shell | Process.run argument, shell | ARGV | 243 | 0 | (no local) |
 | test.cr | 264 | found_from_open_queue | shell | system command, shell | OS open request | 264 | 0 | (no local) |
+| test.cr | 287 | (no def) | shell | system command, shell | ENV | 285 | 1 | shared |
+| test.cr | 294 | (no def) | shell | system command, shell | ENV | 293 | 1 | own |
+| test.cr | 307 | (no def) | shell | system command, shell | ENV | 305 | 1 | kept |
+| test.cr | 313 | (no def) | shell | system command, shell | ENV | 311 | 1 | outer |
+| test.cr | 324 | (no def) | shell | system command, shell | ENV | 319 | 1 | again |

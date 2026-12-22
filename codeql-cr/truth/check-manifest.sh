@@ -30,8 +30,8 @@ header=$'case\tfile\tline\tanchor\tclass\tsource_kind\tsyntax\ttaint\tengine\tca
 
 # The causes a known-miss or known-false row may give, one per family that
 # has one; README.md says what each means.
-miss_causes=" one-call other-object block source sink test-rule stop-too-wide check-in-other-route same-name-constant "
-false_causes=" bound-value-as-sql no-check-stop no-stop-through-local check-on-call check-on-result one-sided-basename table-lookup false-source name-match-build by-design-syntax check-in-callee taint-lacks-syntax-stop wrong-kind local-from-other-route same-name-constant "
+miss_causes=" one-call other-object block source sink test-rule stop-too-wide same-name-constant "
+false_causes=" bound-value-as-sql no-check-stop no-stop-through-local check-on-call check-on-result one-sided-basename table-lookup false-source name-match-build by-design-syntax check-in-callee taint-lacks-syntax-stop wrong-kind same-name-constant "
 
 declare -A cases=() named=()
 n=0

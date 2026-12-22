@@ -51,3 +51,4 @@
 | test.cr | 367 | slash_after | File.join | host |
 | test.cr | 374 | given_parameter | File.join | host |
 | test.cr | 380 | cut_unchecked | File.join | cut |
+| test.cr | 400 | (no def) | File.join | leaf |

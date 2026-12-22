@@ -113,3 +113,10 @@ kemal-untyped	lib/LocalFlow.qll	    typeEnding = "-" and not exists(param.getRes
 kemal-param-name	lib/LocalFlow.qll	    (name = param.getName() or name = "*")	    exists(name)	remote/kemal_not_request fixed (deploy)	-
 kemal-type-ending	lib/LocalFlow.qll	      type.getNames(last).matches("%" + typeEnding)	      exists(type.getNames(last))	remote/kemal_typed_env fixed	-
 src-os-handoff	lib/LocalFlow.qll	      osHandoffCall(type, method) and c.getName() = method and lastName(c.getObj()) = type	      none()	LocalTaint fixture (found_from_open_queue)	-
+scope-shared-local	lib/SecuritySyntax.qll	    writtenBefore(n, name, result) and	    none() and	tls/top_level_context flawed; LocalTaint fixture (shared, kept)	-
+scope-parameter-block	lib/SecuritySyntax.qll	  blockWithParameter(result, name) and	  none() and	LocalTaint fixture (item: a row appears after the block)	-
+scope-replaces-in-block-only	lib/LocalFlow.qll	    insideBlock(read, b)	    any()	remote/block_may_not_run flawed; LocalTaint fixture (again, after the block)	-
+scope-block-replacement	lib/LocalFlow.qll	  localWrite(scope, name, k) and writes(k, name, _, true) and runsWithBlock(k, b)	  none()	remote/kemal_rewritten and remote/block_rewrites_shared fixed	-
+scope-outer-block	lib/SecuritySyntax.qll	predicate isOuterBlock(Ast::Block n) { not inMethod(n) }	predicate isOuterBlock(Ast::Block n) { none() }	remote/kemal_two_routes and remote/kemal_two_numbers fixed, remote/two_handlers flawed	-
+guard-scope	lib/SecuritySinks.qll	  scopeOf(a) = scopeAround(b)	  any()	remote/two_handlers and remote/kemal_other_route flawed	-
+tls-local-scope	src/security/code-scanning/TlsValidationOff.ql	      localScope(read, name) = localScope(a, name) and	      scopeOf(read) = scopeOf(a) and	tls/top_level_context flawed	-

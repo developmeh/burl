@@ -41,3 +41,4 @@
 | test.cr:367:14:367:45 | Call | Path joined from an unchecked value (File.join): host. |
 | test.cr:374:14:374:43 | Call | Path joined from an unchecked value (File.join): host. |
 | test.cr:380:14:380:42 | Call | Path joined from an unchecked value (File.join): cut. |
+| test.cr:400:13:400:41 | Call | Path joined from an unchecked value (File.join): leaf. |

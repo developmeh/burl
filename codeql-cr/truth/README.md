@@ -47,7 +47,6 @@ Why a family misses a flaw:
 | `sink` | The use is one the model does not have as a sink. |
 | `test-rule` | A test-named call on the value anywhere in the method counts as a check, whatever is done with its answer. |
 | `stop-too-wide` | A stop passes over a value that can still do harm. |
-| `check-in-other-route` | A check in one top-level block clears a local of the same name in a later block: all code outside a method is one scope. |
 | `same-name-constant` | The constant is assigned where the database does not hold it (a macro block, a dependency), and another constant of the same last name is a hash of fixed text: constants are matched by last name. |
 
 Why a family reports a safe line:
@@ -67,7 +66,6 @@ Why a family reports a safe line:
 | `by-design-syntax` | The syntax query reads no flow, so it reports what flow would clear. |
 | `taint-lacks-syntax-stop` | The syntax query has a stop the taint query lacks. |
 | `wrong-kind` | The right line, reported as the wrong kind of input. |
-| `local-from-other-route` | A local written in one top-level block is read as reaching a later block that gives the name a value of its own: a write inside a block never replaces. |
 | `same-name-constant` | A hash of fixed text shares its last name with a constant that is not fixed text: constants are matched by last name over the whole database. |
 - `fixture-misses.tsv`: every `missed` and `false_positive` method of the
   fixtures, with the cases that hold its shape here, or why none does.

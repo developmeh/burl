@@ -379,3 +379,23 @@ def cut_unchecked(dir : String, url : String)
   cut = url[0, 40]
   File.write(File.join(dir, "#{cut}.burl"), "")
 end
+
+# Outside any method. A check at the top of the script counts for a use
+# in a later block: no alert.
+page = ARGV[0]
+raise ArgumentError.new("not a page") unless page.matches?(/\A[a-z]+\z/)
+1.times do
+  File.read(File.join("/srv/pages", page))
+end
+
+# A check in one block says nothing of the same name in another block:
+# no alert in the first, an alert in the second.
+1.times do
+  leaf = ARGV[1]
+  next unless leaf.matches?(/\A[a-z]+\z/)
+  File.read(File.join("/srv/pages", leaf))
+end
+1.times do
+  leaf = ARGV[2]
+  File.read(File.join("/srv/pages", leaf))
+end

@@ -279,3 +279,54 @@ def stopped_by_a_table(db, root : String)
   db.exec("DELETE FROM #{NOTES_TABLES[ARGV[0]]}")
   File.read(File.join(root, NOTES_FILES[ARGV[1]]))
 end
+
+# Outside any method a block holds its own locals.
+# A local the script wrote first is shared with a block: a row.
+shared = ENV["NOTES_SHARED"]
+3.times do
+  system("echo #{shared}")
+end
+
+# A local first written in one block is not the next block's: a row in
+# the first block, and none in the second, whose `own` is fixed text.
+1.times do
+  own = ENV["NOTES_OWN"]
+  system("echo #{own}")
+end
+1.times do
+  own = "fixed"
+  system("echo #{own}")
+end
+
+# A write inside a block to a local the script wrote first is seen after
+# the block, and does not replace what the script wrote: a row.
+kept = "fixed"
+1.times do
+  kept = ENV["NOTES_KEPT"]
+end
+system("echo #{kept}")
+
+# A block inside a block reads the outer block's local: a row.
+1.times do
+  outer = ENV["NOTES_OUTER"]
+  1.times do
+    system("echo #{outer}")
+  end
+end
+
+# A write that always runs in a block replaces the value for the rest of
+# that block: no row inside. The block may not run: a row after it.
+again = ENV["NOTES_AGAIN"]
+1.times do
+  again = "fixed"
+  system("echo #{again}")
+end
+system("echo #{again}")
+
+# A block parameter with the name of a local of the script is the block's
+# own: what is written to it inside is not read after the block. No row.
+item = "fixed"
+%w(a b).each do |item|
+  item = ENV["NOTES_ITEM"]
+end
+system("echo #{item}")

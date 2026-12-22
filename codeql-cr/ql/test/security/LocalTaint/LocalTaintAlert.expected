@@ -21,3 +21,8 @@
 | test.cr:238:3:238:40 | Call | A value from ARGV reaches shell (Process.run argument, no shell, read as an option). |
 | test.cr:243:3:243:50 | Call | A value from ARGV reaches shell (Process.run argument, shell). |
 | test.cr:264:33:264:59 | Call | A value from OS open request reaches shell (system command, shell). |
+| test.cr:287:3:287:26 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:294:3:294:23 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:307:1:307:22 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:313:5:313:27 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:324:1:324:23 | Call | A value from ENV reaches shell (system command, shell). |
