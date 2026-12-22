@@ -141,4 +141,15 @@ describe "the run panel's words for a made note and a moved file" do
         .should eq(["would take Page out of the guidance of Work", "would put Page under the guidance of Rules"])
     end
   end
+
+  it "says the line a remark would go on, and what it says" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      page = notes.create(nil, "Page")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.recipe_change_texts([Burl::Verbs::Change.new(page.id, "remark", nil, "Ask Ana", line: 2)])
+        .should eq(["would add a remark to line 3 of Page: Ask Ana"])
+    end
+  end
 end

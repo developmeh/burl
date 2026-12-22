@@ -18,6 +18,7 @@ note.make_richtext	Make rich text note {title: text} under {parent: note}	(no to
 note.make_todotxt	Make todo.txt note {title: text} under {parent: note}	(no tool)	writes	title:text parent:note
 note.move	Move {x: note} under {parent: note}	(no tool)	writes	x:note parent:note
 note.retitle	Rename {id: note} to {title: text}	burl_note_rename	writes	id:note title:text
+remark.add	Add remark {t: text} to {p: text}	(no tool)	writes	t:text p:text
 rows.add	Add rows to {n: note} from {t: tasks}	(no tool)	writes	n:note t:tasks
 rows.add_note	Add a row to {n: note} from {x: note}	(no tool)	writes	n:note x:note
 rows.add_note_in	Add a row to table named {tb: text} in {n: note} from {x: note}	(no tool)	writes	tb:text n:note x:note
