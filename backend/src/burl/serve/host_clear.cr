@@ -34,6 +34,11 @@ module Burl
         true
       end
 
+      # Whether a request is one that only a burl makes: by what it carries,
+      # or by its route. Every route in `ROUTES` that is not a browser's
+      # counts, so a new one is turned away until it is listed there. A
+      # request for no route at all gets the answer it would get anywhere.
+      #
       # One question stays open to a burl: 1.84 looks for the computers it met
       # with a bare `GET /host`, whose 401 says that one is there. It carries
       # nothing. `GET /nonce` is turned away as the rest is, and by that an

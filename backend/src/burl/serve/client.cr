@@ -254,6 +254,8 @@ module Burl
       #
       # A host behind a web server (an `https://` address) is compared with
       # what is kept for it and never pinned, and nothing about it is kept.
+      # A `Signed` caller meets its new key there all the same: a phone keeps
+      # that key in its pairing's record, not in a pin.
       #
       # Once the host matches its pin, its new key is met
       # (`KnownHostKeys.meet!`, or the credential's `pairing`) under `roots`,
@@ -270,7 +272,7 @@ module Burl
         # A fingerprint a person read is compared with what the host sent.
         check_named!(base_url, code, expect, expect ? answered : identity)
         verdict = check_pin!(base_url, identity, code, known_hosts, keys, pin)
-        return {identity, verdict} if verdict.unpinned?
+        return {identity, verdict} if verdict.unpinned? && !code.is_a?(Signed) # rule:pairedmeets
         {meet_new_key!(base_url, identity, code, roots, known_hosts, keys), verdict}
       end
 

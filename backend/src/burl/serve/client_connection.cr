@@ -117,16 +117,24 @@ module Burl
       end
 
       # The key a request with `code` must meet at `base_url`: that of the
-      # host `proved`, and before one is, the key kept for the address. A
-      # pairing that keeps its own keys compares them in `.meet_new_key!`,
-      # and what it signs names the key that answered. Nil takes whoever
-      # answers. No caller has a default for it.
+      # host `proved`, and with none the key kept for the address. Only the
+      # first request, `.identify`'s, is signed for whoever answers. A
+      # `Signed` credential goes no further with neither, unless the name it
+      # carries is itself a new key, and one with a `pairing` never does:
+      # what its record keeps is compared in `.meet_new_key!`. Nil, for a
+      # code where nothing is kept, takes whoever answers.
       private def self.expected_at(base_url : String, code : Credential, proved : Identity?) : Expected?
         if proved && (public_key = proved.public_key)
           return Expected.of(public_key, home_name(base_url, proved))
         end
-        return nil if code.is_a?(Signed) && code.pairing
-        kept_key(base_url, KnownHosts.path, KnownHostKeys.path)
+        kept = kept_key(base_url, KnownHosts.path, KnownHostKeys.path)
+        return kept unless code.is_a?(Signed)
+        named = code.host_fingerprint
+        if code.pairing.nil?
+          return kept if kept
+          return Expected.new(named, code.home_name || base_url) if named.starts_with?(HostKeyPair::FINGERPRINT_PREFIX)
+        end
+        raise ArgumentError.new("a signed request to #{base_url} before its host was identified") # rule:provedfirst
       end
 
       # The key the first request to a host must meet, `GET /host`. A code
