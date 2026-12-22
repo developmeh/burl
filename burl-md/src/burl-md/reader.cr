@@ -159,7 +159,7 @@ module BurlMd
         checked = Doc.checked?(p)
         text = raw[cell[0].size..].rstrip.sub(STAMP, "")
         label = (f = FIELD.match(text)) ? text[0, f.begin(0)] : nil
-        items << Item.new(line, raw, text, checked, label)
+        items << Item.new(line, raw, text, checked, label, last_line: last_line(p, lines))
         spaced << (line > 0 && (lines[line - 1]? || "").strip.empty?)
       end
       unless spaced.skip(1).all?
@@ -167,6 +167,15 @@ module BurlMd
         items = items[0, cut] if cut
       end
       items.map { |i| filled(i, items.size) }
+    end
+
+    # The last line of the list item *p*, blank lines after it left out.
+    private def self.last_line(p : Doc::NodeP, lines : Array(String)) : Int32
+      last = Math.min(Doc::Lib.cmark_node_get_end_line(p).to_i, lines.size) - 1
+      while last > Doc.line(p) && lines[last].blank?
+        last -= 1
+      end
+      Math.max(last, Doc.line(p))
     end
 
     # The label R2 recognises a filled field by (`Item#filled_label`).
@@ -185,12 +194,12 @@ module BurlMd
     private def self.filled(item : Item, count : Int32) : Item
       return item if item.field?
       if item.text.starts_with?(OTHER)
-        return Item.new(item.line, item.raw, item.text, item.checked?, nil, OTHER)
+        return Item.new(item.line, item.raw, item.text, item.checked?, nil, OTHER, item.last_line)
       end
       return item unless count == 1
       cell = CHECKBOX.match(item.raw)
       written = cell ? item.raw[cell[0].size..].rstrip : item.text
-      Item.new(item.line, item.raw, written, item.checked?, nil, "")
+      Item.new(item.line, item.raw, written, item.checked?, nil, "", item.last_line)
     end
 
     # Invalid first, then a tick, then the stale word. A stale heading with

@@ -60,8 +60,12 @@ module BurlMd
     # (`Name: ___`) reads as a choice once filled, and a one-option
     # `{multi}` reads as a short answer.
     getter filled_label : String?
+    # 0-based last line of what the option holds: its own line, or the last
+    # one of the text and lists nested under it.
+    getter last_line : Int32
 
-    def initialize(@line, @raw, @text, @checked, @label, @filled_label = nil)
+    def initialize(@line, @raw, @text, @checked, @label, @filled_label = nil, last_line : Int32? = nil)
+      @last_line = last_line || @line
     end
 
     # An open short-answer field: its text is `___`, or ends in it.

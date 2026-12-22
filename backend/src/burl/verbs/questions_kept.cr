@@ -1,5 +1,6 @@
 require "burl-md"
 require "../blocks"
+require "../markdown_tasks"
 
 module Burl
   module Verbs
@@ -10,8 +11,10 @@ module Burl
     module QuestionsKept
       alias Line = {String?, String}
 
-      # A question's lines with their ids, from its heading to its last
-      # option, and whether one of the options is ticked.
+      # A question's lines with their ids, from its heading to the end of its
+      # last option, and whether they hold a tick. What is nested under an
+      # option is no answer to burl, but a person who reads the note sees it
+      # there (security-coordinator, 2026-12-22).
       private record Asked, title : String, lines : Array(Line), ticked : Bool
 
       # Raises `Refused` when a step that turns the lines `before` of the note
@@ -52,10 +55,11 @@ module Burl
         found = {} of String | Int32 => Asked
         body = Blocks.join(lines.map(&.[1]))
         return found unless marked?(body)
+        ticks = MarkdownTasks.scan(body).select(&.checked).map(&.line)
         BurlMd.questions(body).each do |question|
-          last = {question.marker_line, question.items.last?.try(&.line) || 0}.max
-          found[lines[question.line][0] || question.line] =
-            Asked.new(question.title, lines[question.line..last], question.items.any?(&.checked?))
+          last = {question.marker_line, question.items.last?.try(&.last_line) || 0}.max
+          ticked = question.items.any?(&.checked?) || ticks.any? { |line| question.line <= line <= last }
+          found[lines[question.line][0] || question.line] = Asked.new(question.title, lines[question.line..last], ticked)
         end
         found
       end
