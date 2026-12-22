@@ -186,6 +186,25 @@ describe "BurlMd.questions" do
   end
 
   # Plan 308, slice 1, spec 5.
+  # Predicted: an option's last line is that of what stands under it, a
+  # nested list or a second line, and blank lines after it are not its own.
+  describe "where an option ends" do
+    it "takes in what is nested under it" do
+      body = "## Q {single}\n\n- [ ] A\n  - [x] sub\n- [ ] B\n  more\n  - [ ] sub\n\n    deep\n\n\n## Next"
+      BurlMd.questions(body)[0].items.map { |item| {item.line, item.last_line} }.should eq [{2, 3}, {4, 8}]
+    end
+
+    it "is its own line with nothing under it, a filled field too" do
+      BurlMd.questions("## Q {single}\n- [ ] A\n- [x] Other: B\n\ntext")[0].items.map(&.last_line).should eq [1, 2]
+      BurlMd.questions("## Q {single}\n- [x] Mine\n  - [ ] sub")[0].items.map(&.last_line).should eq [2]
+    end
+
+    # A box after a blank line is no option of a list with none (Q23).
+    it "stops before a task typed below the options" do
+      BurlMd.questions("## Q {single}\n- [ ] A\n- [ ] B\n\n- [ ] Task")[0].items.map(&.last_line).should eq [1, 2]
+    end
+  end
+
   describe "where a question ends" do
     it "ends at the end of its list" do
       q = only_question(body("## Q {single}", "", "- [ ] A", "", "Between.", "", "- [ ] Not an option"))

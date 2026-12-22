@@ -70,6 +70,20 @@ describe "A question in a note a recipe writes to" do
     qk_stops(%(  Delete text of [[Plan]]), QK_OPEN, QK_CHANGES)
   end
 
+  # Predicted: a box or a line under the last option belongs to the question
+  # as one under the first does, though it is no option and no answer: a
+  # person who reads the note sees it there (security-coordinator,
+  # 2026-12-22).
+  it "keeps what stands under its options, the last one too" do
+    nested = "## Which color? {single}\n\n- [ ] Red\n  - [ ] Dark\n- [ ] Blue\n  - [ ] Light\n\n## Next"
+    {"Dark", "Light"}.each do |under|
+      qk_stops(%(  Delete line like "*#{under}" in [[Plan]]), nested, QK_CHANGES)
+      qk_stops(%(  Replace line like "*#{under}" in [[Plan]] with "  - [x] #{under}"), nested, QK_CHANGES)
+    end
+    qk_stops(%(  Add text "  - [x] Sky" after line like "*Blue" in [[Plan]]), QK_OPEN, QK_CHANGES)
+    qk_stops(%(  Add text "or none" after line like "*Blue" in [[Plan]]), QK_OPEN, QK_CHANGES)
+  end
+
   # Predicted: a fence above it would make it code, and no question.
   it "is not hidden in a code block" do
     qk_stops(%(  Add text "```" before line like "Intro" in [[Plan]]), QK_OPEN, QK_CHANGES)
@@ -105,6 +119,8 @@ describe "A question a recipe writes" do
   it "is not added with an answer" do
     added = "  Add text to [[Plan]]\n    ## Ship it? {single}\n\n    - [x] Yes\n    - [ ] No"
     qk_stops(added, "Intro", qk_answers("Ship it?"))
+    under = "  Add text to [[Plan]]\n    ## Ship it? {single}\n\n    - [ ] Yes\n      - [x] Tests pass\n    - [ ] No"
+    qk_stops(under, "Intro", qk_answers("Ship it?"))
   end
 
   # Predicted: no tick is written and no question changed, and the note
