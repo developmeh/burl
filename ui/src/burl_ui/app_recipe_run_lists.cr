@@ -255,7 +255,7 @@ module Burl
           when "tasks.move_one"
             from, to = changes.first?, changes.last?
             from && to ? ["would move it from #{recipe_note_title(from.note_id)} to #{recipe_note_title(to.note_id)}"] : recipe_change_texts(changes)
-          when "rows.add_one"
+          when .starts_with?("rows.add_")
             changes.map { |change| "would add a row to #{recipe_note_title(change.note_id)}:  #{recipe_added_row(change)}" }
           else
             recipe_change_texts(changes)

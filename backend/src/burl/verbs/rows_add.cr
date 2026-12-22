@@ -201,11 +201,8 @@ module Burl
       end
 
       protected def which(notes : Notes, to : Int64, args : Args) : Int32
-        ref = args.raw["tb"]?.try(&.as_s?) || raise Refused.new("Add a row to table named needs a table's name")
-        finding = TableNames.find(TableNames.lines_of(notes, to), ref)
-        reason = TableNames.reason(finding, notes.find(to).try(&.title) || "note #{to}")
-        raise (finding.status.two? ? Refused : NotThere).new(reason) if reason
-        finding.index
+        raise Refused.new("Add a row to table named needs a table's name") unless args.raw["tb"]?.try(&.as_s?)
+        Verbs.table_index(notes, notes.find(to).not_nil!, args)
       end
     end
   end

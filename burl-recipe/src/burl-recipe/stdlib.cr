@@ -36,6 +36,15 @@ module BurlRecipe
     # `Add rows to table named ...` (RL9a; Paul, REVIEW 2792 Q6): Add rows,
     # to the table a heading names, one step-list row with it.
     ADD_ROWS_IN = -1007_i64
+    # `Add rows to` from rows and from notes, and the same to a named table
+    # (epic RECIPES 2): a verb each, since a verb goes through one kind of
+    # list. The step list shows all of `ADDS_ROWS` as one row.
+    ADD_ROWS_ROWS     = -1008_i64
+    ADD_ROWS_ROWS_IN  = -1009_i64
+    ADD_ROWS_NOTES    = -1010_i64
+    ADD_ROWS_NOTES_IN = -1011_i64
+
+    ADDS_ROWS = {ADD_ROWS, ADD_ROWS_IN, ADD_ROWS_ROWS, ADD_ROWS_ROWS_IN, ADD_ROWS_NOTES, ADD_ROWS_NOTES_IN}
 
     # Each verb's id, title and text, as `Vocabulary` reads a verb note's.
     VERBS = [
@@ -127,11 +136,71 @@ module BurlRecipe
           tb: the table's name, its heading's text
           t: the tasks to add
         TEXT
+      {ADD_ROWS_ROWS, "Add rows", <<-TEXT},
+        Verb: Add rows to {n: note} from {t: rows}
+          Doc: Adds each row to a note's first table, by its columns' names, or from the left when its cells have none.
+          n: the note whose table gets the rows
+          t: the rows to add
+          Decompose t as row and others
+          Add a row to n from row
+          Add rows to n from others
+
+        Verb: Add rows to {n: note} from {t: no rows}
+          Doc: Nothing is left.
+          n: the note whose table gets the rows
+          t: the rows to add
+        TEXT
+      {ADD_ROWS_ROWS_IN, "Add rows to table named", <<-TEXT},
+        Verb: Add rows to table named {tb: text} in {n: note} from {t: rows}
+          Doc: Adds each row to the table under a note's heading of that name, by its columns' names, or from the left when its cells have none.
+          n: the note whose table gets the rows
+          tb: the table's name, its heading's text
+          t: the rows to add
+          Decompose t as row and others
+          Add a row to table named tb in n from row
+          Add rows to table named tb in n from others
+
+        Verb: Add rows to table named {tb: text} in {n: note} from {t: no rows}
+          Doc: Nothing is left.
+          n: the note whose table gets the rows
+          tb: the table's name, its heading's text
+          t: the rows to add
+        TEXT
+      {ADD_ROWS_NOTES, "Add rows", <<-TEXT},
+        Verb: Add rows to {n: note} from {t: notes}
+          Doc: Adds a row for each note to a note's first table, with a link to the note.
+          n: the note whose table gets the rows
+          t: the notes to link to
+          Decompose t as page and others
+          Add a row to n from page
+          Add rows to n from others
+
+        Verb: Add rows to {n: note} from {t: no notes}
+          Doc: Nothing is left.
+          n: the note whose table gets the rows
+          t: the notes to link to
+        TEXT
+      {ADD_ROWS_NOTES_IN, "Add rows to table named", <<-TEXT},
+        Verb: Add rows to table named {tb: text} in {n: note} from {t: notes}
+          Doc: Adds a row for each note to the table under a note's heading of that name, with a link to the note.
+          n: the note whose table gets the rows
+          tb: the table's name, its heading's text
+          t: the notes to link to
+          Decompose t as page and others
+          Add a row to table named tb in n from page
+          Add rows to table named tb in n from others
+
+        Verb: Add rows to table named {tb: text} in {n: note} from {t: no notes}
+          Doc: Nothing is left.
+          n: the note whose table gets the rows
+          tb: the table's name, its heading's text
+          t: the notes to link to
+        TEXT
     ]
 
     # The verbs that go through a list, whose clause for a list calls
     # itself on the rest. `MOVE_OPEN` is none: it reads, then calls Move.
-    LISTS = [MOVE, ADD_ROWS, MAKE_NOTE, ADD_ROWS_IN]
+    LISTS = [MOVE, MAKE_NOTE] + ADDS_ROWS.to_a
 
     # Whether `id` is in the band burl's own verbs' ids are taken from.
     def self.own?(id : Int64?) : Bool

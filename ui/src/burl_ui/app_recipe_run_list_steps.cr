@@ -172,9 +172,9 @@ module Burl
         lines << {"", :ink}
         lines << {"WHAT STEP DOES NOW", :hint}
         does = case record.step.verb_note
-               when BurlRecipe::Stdlib::MOVE     then "move all #{noun}"
-               when BurlRecipe::Stdlib::ADD_ROWS then "add a row for all #{noun}"
-               else                                   "make a note for all #{noun}"
+               when BurlRecipe::Stdlib::MOVE            then "move all #{noun}"
+               when .in?(BurlRecipe::Stdlib::ADDS_ROWS) then "add a row for all #{noun}"
+               else                                          "make a note for all #{noun}"
                end
         lines << {"step and continue #{does} as one write.", :ink}
         lines
@@ -209,17 +209,27 @@ module Burl
       # task's move names the task and where it went, a row the note and
       # the task (frame rl8-12).
       private def recipe_done_texts(leaf : Burl::Recipe::Run::Record) : Array(String)
-        task = leaf.step.slots.find { |slot, _| slot.kind.task? }.try { |_, token| leaf.bindings[token.text]? }
-        label = task.as?(BurlRecipe::Task).try(&.text)
+        label = recipe_item_label(leaf)
         case leaf.step.signature.name
         when "tasks.move_one"
           to = leaf.changes.last?
           return ["move #{label} to #{recipe_note_title(to.note_id)}"] if label && to
-        when "rows.add_one"
+        when .starts_with?("rows.add_")
           into = leaf.changes.first?
           return ["add a row to #{recipe_note_title(into.note_id)}: #{label}"] if label && into
         end
         recipe_change_texts(leaf.changes).map(&.sub("would ", ""))
+      end
+
+      # What a built-in step for one item was given, in a few words: a task's
+      # text, a row's first cell or a note's title.
+      private def recipe_item_label(leaf : Burl::Recipe::Run::Record) : String?
+        slot = leaf.step.slots.reverse.find { |(each, _)| each.kind.task? || each.kind.row? || each.kind.note? } || return nil
+        case value = leaf.bindings[slot[1].text]?
+        when BurlRecipe::Task then value.text
+        when BurlRecipe::Row  then value.key
+        when Int64            then @notes.find(value).try(&.title)
+        end
       end
 
       # Which item a failed list call failed at, counted from 1: each call

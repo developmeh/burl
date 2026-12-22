@@ -70,8 +70,8 @@ module Burl
         return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)
         return MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
         return ADD_TEXT if sig.origin.built_in? && Verbs::TextAdd.family?(sig.name)
-        return ADD_ROWS if {BurlRecipe::Stdlib::ADD_ROWS, BurlRecipe::Stdlib::ADD_ROWS_IN}.includes?(sig.note_id)
-        ADD_ROW if sig.origin.built_in? && {"rows.add_one", "rows.add_one_in"}.includes?(sig.name)
+        return ADD_ROWS if BurlRecipe::Stdlib::ADDS_ROWS.includes?(sig.note_id)
+        ADD_ROW if sig.origin.built_in? && sig.name.starts_with?("rows.add_")
       end
 
       # Ranked steps, best first, with each family's members made one row,
@@ -83,7 +83,7 @@ module Burl
           group = family(sig)
           key = group.try(&.key) || "#{sig.note_id}:#{sig.name}:#{sig.pattern}"
           if held = best[key]?
-            best[key] = {rank, sig} if rank < held[0] || (rank == held[0] && group && sig.name == group.shown)
+            best[key] = {rank, sig} if rank < held[0] || (rank == held[0] && group && sig.name == group.shown && held[1].name != group.shown)
           else
             best[key] = {rank, sig}
             order << key

@@ -44,9 +44,9 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Declare {v: text} and {v: text} ...` | Makes one row of the values you write, as `Declare "Ana" and "{today}" as person`. Its cells have no names; `Destructure` names them in order. | the row |
 | `Destructure {r: row}` or `Destructure {t: task}` | Names a row's cells in column order: `Destructure person as name and due`. Fewer names take the first columns. A task's parts are named by name instead, in any order: `Destructure task as words and due`. Its parts are `text`, `words` (the text without `+project`, `@context` and `key:value`), `project` and `context` (the first one), `projects` and `contexts` (all of them, joined by commas), `due`, `priority`, `status` (`"open"` or `"done"`), `created` and `completed`. `due`, `created` and `completed` are dates. A part the task does not have is empty. Writes nothing. | the names after `as` |
 | `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
-| `Add rows to {n: note} from {t: tasks}`, or `Add rows to table named {tb: text} in {n: note} from {t: tasks}` | Adds a row for each task to a note's first table, or to the named one: the task in the first column and the run's day in a column named Date. | nothing |
+| `Add rows to {n: note} from {t: tasks}`, or from rows or notes; `Add rows to table named {tb: text} in {n: note} from ...` | Adds a row for each item of the list to a note's first table, or to the named one. Each goes in as `Add a row to` puts one in. | nothing |
 | `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
-| `Add a row to {n: note} from {t: task}`, or `Add a row to table named {tb: text} in {n: note} from {t: task}` | Adds a row for one task to a note's first table, or to the named one: the task in the first column and the run's day in a column named Date. | nothing |
+| `Add a row to {n: note} from {t: task}`, or from a row or a note; `Add a row to table named {tb: text} in {n: note} from ...` | Adds one row to a note's first table, or to the named one (see [Add rows to a table](#add-rows-to-a-table)). | nothing |
 | `Add text {t: text} to {n: note}`, or `to`, `before` or `after` a place in a note | Adds text to the end of a note, or to a place in it, every time it runs (see [Add text to a note](#add-text-to-a-note)). | nothing |
 | `Add table {name: text} to {n: note} with columns {c: text} and {c: text} ...` | Adds a heading and an empty table under it to the end of a markdown note, as `Add table "Filed calls" to [[Calls log]] with columns "Task" and "Date"`. When the note has a table of that name, whatever its columns, it is left as it is, so the step can stand at the top of a recipe that runs every day. | nothing |
 
@@ -337,6 +337,23 @@ To move tasks without reading them first, one line does both:
 - **Which notes.** Text goes into markdown, todo.txt, plain and code notes. In a todo.txt note each line is a task. The step stops at a note of another format, and at one that is archived or in Deleted.
 
 In a markdown note, burl puts a blank line around a block where it would otherwise run into the text beside it. A quote is one more line. One undo takes the run's text back out.
+
+## Add rows to a table
+
+`Add a row to` adds one row, and `Add rows to` adds one for each item of a list:
+
+```
+Recipe: Log the calls
+  Add table "Filed calls" to [[Calls log]] with columns "Task" and "Who" and "Date"
+  Declare "Call the bank" and "Ana" as call
+  Add a row to table named "Filed calls" in [[Calls log]] from call
+```
+
+The values `Declare` makes have no names, so they fill the columns from the left. Here the last column is left over, and because it is named Date it gets the day the recipe runs. A row read from another table, with `Rows of` or `Find table named`, goes in by its columns' names, in any order. When the table has no column of that name, or has fewer columns than the row has values, the run stops at that step.
+
+A task goes into the first column as its text, and a note goes there as a link to it.
+
+A row that is in the table already is skipped, so the recipe can run every day. A task counts as there when the first column holds its text, and a note when the first column links to it, whatever its title is now. Any other row counts as there when every value it gives matches; a date the table filled in itself is not compared.
 
 ## Run a recipe
 

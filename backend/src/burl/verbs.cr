@@ -357,6 +357,7 @@ require "./verbs/note_make"
 require "./verbs/seen_clear_all"
 require "./verbs/tasks_move"
 require "./verbs/rows_add"
+require "./verbs/rows_from"
 require "./verbs/text_add"
 require "./verbs/table_add"
 
@@ -366,7 +367,7 @@ module Burl
     # verb: nothing offers it. `verbs_spec` fails on an MCP tool or a
     # `verb:` step that names something missing from this list.
     # The `Make <format> note` verbs follow, one per word of FORMAT_WORDS,
-    # then the wordings of `Add text`.
+    # then the wordings of `Add text` and `Add a row` from a row or a note.
     REGISTRY = ([
       NoteRetitle.new,
       NoteArchive.new,
@@ -382,6 +383,6 @@ module Burl
       RowsAddOne.new,
       RowsAddOneIn.new,
       TableAdd.new,
-    ] of VerbForward) + FORMAT_WORDS.keys.map { |word| NoteMake.new(word).as(VerbForward) } + TextAdd.all
+    ] of VerbForward) + FORMAT_WORDS.keys.map { |word| NoteMake.new(word).as(VerbForward) } + TextAdd.all + RowsAddFrom.all
   end
 end
