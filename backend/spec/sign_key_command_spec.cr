@@ -138,10 +138,10 @@ describe "burl-backend sign-key PATH" do
     skc_rig do |rig|
       other = File.join(rig.agent.dir, "letter.txt")
       File.write(other, "not a notebook")
-      {other, File.join(rig.agent.dir, "missing.burl")}.each do |path|
+      {other => "#{other} is not a burl notebook", File.join(rig.agent.dir, "missing.burl") => "missing.burl"}.each do |path, said|
         stderr = IO::Memory.new
         Burl::CLI.run(["sign-key", path], IO::Memory.new, stderr).should eq(1)
-        stderr.to_s.should contain(path)
+        stderr.to_s.should contain(said)
         rig.stored.should be_nil
       end
     end
