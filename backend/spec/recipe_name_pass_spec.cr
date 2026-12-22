@@ -1,0 +1,90 @@
+require "./spec_helper"
+
+# Plan 430, slice NAMES (note 2884): what the open recipe's names hold,
+# read from a notebook for the value card. It takes the steps above the
+# first marked line, so a recipe still being written shows what is known
+# so far, and it writes nothing.
+private NP_DAY = Time.utc(2026, 8, 23)
+
+private NP_LATE = "  Tasks of [[Inbox]] with status \"open\" as late\n"
+
+private def np_notes(db : Burl::Database) : Burl::Notes
+  notes = Burl::Notes.new(db.db)
+  notes.create(nil, "Inbox", "Buy stamps\nx Water plants\nRead a book", format: "todotxt")
+  notes.create(nil, "Today", "", format: "todotxt")
+  notes
+end
+
+private def np_known(notes : Burl::Notes, body : String, format = "recipe") : Array(BurlRecipe::Run::Known)
+  id = notes.create(nil, "R", body, format: format).id
+  Burl::Recipe::NamePass.known(notes, body, format, id, NP_DAY).reject(&.line.zero?)
+end
+
+describe Burl::Recipe::NamePass do
+  it "gives each name's value from the notebook as it is now" do
+    with_test_db do |db|
+      known = np_known(np_notes(db), "Recipe: R\n#{NP_LATE}")
+      known.map(&.name).should eq ["late"]
+      known[0].value.as(BurlRecipe::Tasks).items.map(&.text).should eq ["Buy stamps", "Read a book"]
+    end
+  end
+
+  # `Run.plan` answers "1 problem" for this recipe and plans nothing.
+  it "reads the steps above the first marked line" do
+    with_test_db do |db|
+      body = "Recipe: R\n#{NP_LATE}  Frobnicate late\n" + NP_LATE.sub("late", "below")
+      np_known(np_notes(db), body).map(&.name).should eq ["late"]
+    end
+  end
+
+  # The gray note on a step that archives is no problem (REVIEW 2194), so
+  # the names under it are read.
+  it "reads past an information mark" do
+    with_test_db do |db|
+      body = "Recipe: R\n  Archive [[Today]]\n#{NP_LATE}"
+      np_known(np_notes(db), body).map(&.name).should eq ["late"]
+    end
+  end
+
+  # Two fences are two recipes: each binds its own `late`, and a mark in
+  # the first does not hide the second.
+  it "reads each fence of a markdown note on its own" do
+    with_test_db do |db|
+      body = "```recipe\n#{NP_LATE.strip}\nFrobnicate late\n```\n\n```recipe\n" \
+             "Tasks of [[Today]] with status \"open\" as late\n```"
+      known = np_known(np_notes(db), body, "markdown")
+      known.map { |k| {k.name, k.line} }.should eq [{"late", 2}, {"late", 7}]
+      known.map(&.value.as(BurlRecipe::Tasks).count).should eq [2, 0]
+    end
+  end
+
+  # A verb's slots are given by the step that calls it.
+  it "gives nothing for a verb note" do
+    with_test_db do |db|
+      body = "Verb: Count up {x: note}\n  Doc: d\n  x: it\n  Tasks of x with status \"open\" as late"
+      np_known(np_notes(db), body).should be_empty
+    end
+  end
+
+  # Predicted: the rename is planned and not made.
+  it "writes nothing" do
+    with_test_db do |db|
+      notes = np_notes(db)
+      known = np_known(notes, "Recipe: R\n  Rename [[Today]] to \"Done\" as box")
+      known[0].waits_on.should eq 2
+      notes.all.map(&.title).should contain "Today"
+      notes.all.map(&.title).should_not contain "Done"
+    end
+  end
+
+  it "leaves when it is asked to give way" do
+    with_test_db do |db|
+      notes = np_notes(db)
+      body = "Recipe: R\n#{NP_LATE}"
+      id = notes.create(nil, "R", body, format: "recipe").id
+      expect_raises(BurlRecipe::Run::GaveWay) do
+        Burl::Recipe::NamePass.known(notes, body, "recipe", id, NP_DAY, -> { raise BurlRecipe::Run::GaveWay.new })
+      end
+    end
+  end
+end
