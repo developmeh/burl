@@ -1982,6 +1982,7 @@ module Burl
         .index_by(&.stable_id)
       pass = Pass.new(conn, store, source, device, import_id, mine_by_sid, from_home, shape)
       pass.settings_base = store.root_settings(base).try(&.pairs.to_h) || {} of String => String
+      pass.from_fork = from_fork?(store, conn, source, base, pins)
       theirs_changes.each { |change| unplace(change, shape, nil, theirs: true).try { |kept| pass.plan(kept) } }
       pass.keep_subtrees_whole!
       pass
@@ -2015,6 +2016,19 @@ module Burl
       end
       hex = Copies.published_root(db, copy_id) || return nil
       store.object(hex) ? hex : nil
+    end
+
+    # Whether theirs is a fork rather than a copy of the whole file, for
+    # `FileSettings::HOME_KEPT_KEYS`. Asked of the tree home itself pinned
+    # when it wrote the fork, so a copy that dropped its `fork_of` row is
+    # still one. A fork this home did not write has no such tree here: then
+    # the base it was vouched by says so, and that came with the file.
+    private def self.from_fork?(store : Merkle, db : DB::Connection | DB::Database, source : Source,
+                                base : String, pins : Hash(String, String)) : Bool
+      return true if pins.has_key?("fork_of")
+      written = original_tree(store, db, source.copy_id) || (source.vouched ? base : nil)
+      return false unless written
+      theirs_pins(store, written).has_key?("fork_of") # rule:forkbyrecord
     end
 
     # Which note was forked, and which is the folder, read first off the
@@ -3459,6 +3473,8 @@ module Burl
       # keys `#merge_settings` changed at home with their new values (nil
       # for an unpin).
       property settings_base = {} of String => String
+      # Whether theirs is a fork (`Import.from_fork?`).
+      property? from_fork = false
       getter settings_changes = [] of {String, String?}
       # Plan 1857 FORKDECOR: the decoration plan `#apply!` applied.
       getter decoration = DecorDrain::Plan.new([] of DecorDrain::Write, [] of String)
@@ -4530,7 +4546,7 @@ module Burl
       private def merge_settings : Nil
         mine = FileSettings.rows_on(@conn)
         merged = FileSettings.after_merge(@settings_base, mine, @source.settings,
-          FileSettings.merge(@settings_base, mine, @source.settings), Keys::Keymap.default)
+          FileSettings.merge(@settings_base, mine, @source.settings, from_fork: @from_fork), Keys::Keymap.default)
         @settings_changes = merged.carried.map { |key| {key, merged.rows[key]?.try(&.value)} }
         FileSettings.write_all!(@conn, merged.rows) unless merged.carried.empty?
       end

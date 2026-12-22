@@ -123,8 +123,15 @@ module Burl
     # `home_ids` would give home a map of its own ids to itself, stale the
     # moment either side renumbers (burl-coordinator, 2026-11-19).
     # A spec holds every key `Fork.write!` sets to this list, but for
-    # `guidance_enable`, which is home's own pin and not one about the fork.
+    # the one below.
     COPY_LOCAL_KEYS = %w[fork_of guidance_from_home home_ids decor_base]
+
+    # Keys a drain from a fork leaves as the receiving file has them, though
+    # they are the notebook's own and a Save As copy carries them (ADR-0040
+    # §6, burl-coordinator 2026-12-22). A fork's guidance is home's, and
+    # `Fork.write!` gives it home's switch with it, so a phone's copy must
+    # not turn guidance off or on at home.
+    HOME_KEPT_KEYS = %w[guidance_enable]
 
     # The decoration a fork was written with (plan 1857 FORKDECOR,
     # `DecorDrain`). A fork carries it as `decor_base`, one of the keys
@@ -393,13 +400,16 @@ module Burl
     # `COPY_LOCAL_KEYS` stay exactly as mine has them. Every other key,
     # one this build does not know included, merges (§3: a key outside
     # `PORTABLE_KEYS` is preserved through every drain).
+    #
+    # `from_fork`: theirs is a fork, so `HOME_KEPT_KEYS` stay mine's too.
     def self.merge(base : Hash(String, String), mine : Hash(String, Pin),
-                   theirs : Hash(String, Pin)) : Merged
+                   theirs : Hash(String, Pin), *, from_fork : Bool = false) : Merged
       rows = {} of String => Pin
       carried = [] of String
       (base.keys + mine.keys + theirs.keys).uniq.sort!.each do |key|
         own = mine[key]?
-        won = copy_local?(key) ? own : merge_key(base[key]?, own, theirs[key]?)
+        kept = copy_local?(key) || (from_fork && HOME_KEPT_KEYS.includes?(key)) # rule:forkswitch
+        won = kept ? own : merge_key(base[key]?, own, theirs[key]?)
         rows[key] = won if won
         carried << key unless won.try(&.value) == own.try(&.value)
       end

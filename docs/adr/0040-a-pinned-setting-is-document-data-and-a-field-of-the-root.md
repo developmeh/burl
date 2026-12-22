@@ -357,11 +357,32 @@ travels:
   shows up in the other after a drain, which is the point of #49.
 - `guidance_enable`: turning guidance off in one copy turns it off in
   the other. Paul chose per-file on purpose (#525).
+  Not from a fork since 2026-12-22: see below.
 - `changes_enable`: "what changed since you looked", switched on in one
   copy, switches on in the other. ADR-0053 §3 already expected that. The
   per-device `note_seen` rows still never merge.
 - A key this build does not read, such as ADR-0057's
   `key:<mode>:<chord>`, merges like any other (§3).
+
+**Addition, 2026-12-22: a fork never moves home's `guidance_enable`**
+(`FileSettings::HOME_KEPT_KEYS`; burl-coordinator, note 2912). A copy
+made for a phone now carries home's switch when home has guidance turned
+off, so that the copy does not put in force what home turned off. Merged
+like other keys, somebody turning guidance on or off in that copy would
+move home's switch at the next drain, and a home that receives from
+phones has nobody there to ask. A fork's guidance is home's and cannot be
+edited in the fork, so its switch is home's too: a drain from a fork
+keeps the switch as the receiving file has it, whichever side changed it.
+
+This is one key in one direction. A Save As copy still carries the switch
+both ways, as Paul chose, and a fork that drains home takes home's switch.
+
+Home tells a fork from a Save As copy by the tree it pinned when it wrote
+the fork (`Import.original_tree`), so removing `fork_of` from the copy
+changes nothing. A fork made by another copy of the notebook has no such
+record here at its first drain. Then `fork_of` is read from the file and
+from the base it brings, and somebody who rewrites both can make it read
+as a Save As copy.
 
 ### 7. Revert restores settings
 
