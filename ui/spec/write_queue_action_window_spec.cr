@@ -119,6 +119,9 @@ describe "an export while changes wait for the lock (plan 2623 slice 5a)" do
       app.jobs.apply_finished
       app.footer_save_state.should eq("exported book-markdown")
       wqx_exported(dir).should contain("Groceries")
+      # A rename arms only the tail, as the landing did, and is a change.
+      app.spec_step("rename,type:Milk,rename-commit")
+      app.footer_save_state.should_not contain("exported")
     end
   end
 
@@ -287,6 +290,19 @@ describe "the next open after a close left exports waiting (plan 2623 slice 5a, 
       app.jobs.apply_finished
       Dir.exists?(File.join(File.dirname(app.db.path), "book-markdown")).should be_true
       Dir.exists?(File.join(File.dirname(app.db.path), "book-export-html")).should be_false
+    end
+  end
+
+  # Predicted: a rename right after the open arms only the tail autosaver,
+  # which the landing armed already, and still takes the line away.
+  it "takes the line away at a rename made before the landing is saved" do
+    wqx_left(["export-markdown"]) do |app, _launch, _path|
+      2.times { app.wqx_probe! }
+      app.footer_save_state.should eq("not run after closing: Export Markdown")
+      app.spec_select!(app.db.db.query_one("SELECT id FROM notes WHERE title = 'Groceries'", as: Int64))
+      app.spec_step("rename,type:Milk,rename-commit")
+      app.wqx_probe!
+      app.footer_save_state.should_not contain("not run after closing")
     end
   end
 
