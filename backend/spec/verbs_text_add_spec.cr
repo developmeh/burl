@@ -325,3 +325,43 @@ describe "the step list's Add text row" do
     end
   end
 end
+
+describe "Add text to a note not made yet, previewed" do
+  # Predicted (REVIEW 2859, frame textblock-04): the lines are known, so the
+  # preview has them with the note's title and the line that makes it. The
+  # step still waits, and a text that reads a waiting name shows nothing.
+  it "says the lines it will add" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Box", format: "markdown", body: "")
+      run = ta_recipe(notes, <<-TEXT)
+          Make markdown note "New {today}" under [[Box]] as new
+          Add text to new:
+            """
+            | Note | Date |
+            | {today} | x |
+            """
+          Add text to new:
+            ```sh
+            ls {x}
+            ```
+          Add text "in {new}" to new
+        TEXT
+      sights = run.preview
+      sights[1].reason.should eq "known once line 2 has run"
+      sights[1].adds.should eq BurlRecipe::Run::Adds.new(["| Note | Date |", "| 2026-12-21 | x |"], "New 2026-12-21", 2)
+      sights[2].adds.try(&.added).should eq ["```sh", "ls {x}", "```"]
+      sights[3].adds.should be_nil
+    end
+  end
+
+  # Predicted: a code note gets what is in the fence, without its two lines.
+  it "leaves the fence out for a code note" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Box", format: "markdown", body: "")
+      run = ta_recipe(notes, "  Make code note \"New\" under [[Box]] as new\n  Add text to new:\n    ```sh\n    ls\n    ```")
+      run.preview[1].adds.try(&.added).should eq ["ls"]
+    end
+  end
+end

@@ -37,6 +37,24 @@ describe "the run panel's words for a made note and a moved file" do
     end
   end
 
+  # Predicted (REVIEW 2859, frame textblock-04): the text a step adds to a
+  # note the step above makes is shown, with that note's title and line.
+  it "shows the lines a step adds to a note not made yet" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Box")
+      recipe = notes.create(nil, "Fill", "Recipe: Fill\n  Make markdown note \"New\" under [[Box]] as new\n" \
+                                         "  Add text to new:\n    \"\"\"\n    | Note |\n    |---|\n    \"\"\"\n  Add text \"end\" to new", format: "recipe")
+      db.save
+      lines = Burl::UI::App.new(notes, db).cw_preview!(recipe.id)
+      lines.should contain("would make New under Box")
+      at = lines.index!("would add 2 lines to New, which line 2 makes:")
+      lines[at + 1, 2].should eq ["| Note |", "|---|"]
+      lines.should contain("would add 1 line to New, which line 2 makes:")
+      lines.none?(&.includes?("known once")).should be_true
+    end
+  end
+
   # Predicted: one line naming the file, where it leaves and where it
   # goes; no rename line with a blank name.
   it "says a Move attachment step moves the file from one note to another" do
