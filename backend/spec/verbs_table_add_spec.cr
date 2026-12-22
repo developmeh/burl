@@ -64,7 +64,7 @@ describe "Add table" do
       id = notes.create(nil, "Log", format: "markdown", body: "a\nb").id
       ids = notes.blocks.of(id).map(&.stable_id)
       run = tt_run(notes, TT_ADD)
-      run.preview[0].changes.map(&.after).should eq ["a\nb\n\n#{TT_TABLE}"]
+      run.preview[0].changes.map(&.runs).should eq [[BurlRecipe::LineRun.new(2, [] of String, ["", *TT_TABLE.lines])]]
       tt_body(notes, id).should eq "a\nb"
       run.run!
       notes.blocks.of(id).map(&.stable_id).first(2).should eq ids

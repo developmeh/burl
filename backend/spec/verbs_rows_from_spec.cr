@@ -95,7 +95,7 @@ describe "Add a row from a row" do
       id = notes.create(nil, "Log", format: "markdown", body: RF_TABLE).id
       ids = notes.blocks.of(id).map(&.stable_id)
       run = rf_run(notes, %(  Declare "Call" as thing\n  Add a row to [[Log]] from thing))
-      run.preview[1].changes.map(&.after).should eq ["#{RF_TABLE}\n| Call |  | 2026-12-21 |"]
+      run.preview[1].changes.map(&.runs).should eq [[BurlRecipe::LineRun.new(ids.size, [] of String, ["| Call |  | 2026-12-21 |"])]]
       rf_body(notes, id).should eq RF_TABLE
       run.run!
       run.undo!

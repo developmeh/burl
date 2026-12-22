@@ -42,6 +42,14 @@ describe "a body rewritten more than once in one step (RL8 unit 4b2)" do
     Burl::UI::App.body_deltas(changes).should eq({1_i64 => {0, 2}, 2_i64 => {2, 0}})
   end
 
+  # Predicted: a step that writes lines gives the lines that differ and no
+  # whole body, and they count the same (note 2897 unit 2).
+  it "counts a change given as its lines" do
+    runs = [BurlRecipe::LineRun.new(0, ["Old"], [] of String), BurlRecipe::LineRun.new(4, ["a"], ["b", "c"])]
+    change = Burl::Verbs::Change.new(1_i64, "body", nil, nil, runs: runs)
+    Burl::UI::App.line_delta(change).should eq({2, 2})
+  end
+
   # Predicted: a change that is no body's is not counted.
   it "leaves out changes that are not a body's" do
     changes = [Burl::Verbs::Change.new(3_i64, "title", "Old", "New"), bd_body(1_i64, "a\nb", "a")]

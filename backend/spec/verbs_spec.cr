@@ -52,6 +52,13 @@ private def verbs_snapshot(notes : Burl::Notes) : Hash(Int64, VerbsRow)
   end
 end
 
+# `body` with a change's runs of lines put in it.
+private def verbs_with_runs(body : String, runs : Array(BurlRecipe::LineRun)) : String
+  lines = body.split('\n')
+  runs.reverse_each { |run| lines[run.line, run.went.size] = run.came }
+  lines.join('\n')
+end
+
 # `before` with a preview's changes applied: what the run should leave.
 private def verbs_apply(before : Hash(Int64, VerbsRow), preview : Burl::Verbs::Preview) : Hash(Int64, VerbsRow)
   after = before.dup
@@ -59,7 +66,7 @@ private def verbs_apply(before : Hash(Int64, VerbsRow), preview : Burl::Verbs::P
     title, body, parent, archived, files = after[change.note_id]
     case change.field
     when "title"      then title = change.after.not_nil!
-    when "body"       then body = change.after.not_nil!
+    when "body"       then body = change.runs.try { |runs| verbs_with_runs(body, runs) } || change.after.not_nil!
     when "parent"     then parent = change.after.not_nil!.to_i64?
     when "archived"   then archived = change.after == "true"
     when "attachment" then files = (files - [change.before].compact + [change.after].compact).sort

@@ -104,8 +104,8 @@ describe "text.add, to the end of a note" do
       id = ta_note(notes, "a\nb\n")
       ids = ta_ids(notes, id)
       args = ta_args("c", n: id)
-      ta_verb("text.add_note").preview(notes, args).changes.map { |c| {c.note_id, c.field, c.before, c.after} }
-        .should eq [{id, "body", "a\nb\n", "a\nb\nc"}]
+      ta_verb("text.add_note").preview(notes, args).changes.map { |c| {c.note_id, c.field, c.runs} }
+        .should eq [{id, "body", [BurlRecipe::LineRun.new(2, [""], ["c"])]}]
       ta_body(notes, id).should eq "a\nb\n"
       done = ta_verb("text.add_note").run(notes, args)
       ta_ids(notes, id).first(2).should eq ids.first(2)
