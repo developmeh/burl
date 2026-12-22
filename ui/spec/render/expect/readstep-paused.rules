@@ -1,0 +1,11 @@
+# Plan 430 READSTEP, frame readstep-01 (SLICE note 2847, AC 1): paused after
+# line 4, which reads, with another read next, THIS STEP'S CHANGE says what
+# the step gives, in the preview's words (REVIEW 2772), not that a write had
+# nothing left to do.
+mode Tree
+recipe_run_panel steps
+recipe_run_step 0 ok  line 3  Tasks of  3 tasks
+recipe_run_step 1 ok  line 4  Tasks of  2 tasks
+recipe_run_step 2 >  line 5  Tasks of
+recipe_run_line THIS STEP'S CHANGE
+recipe_run_line gives 2 tasks: Buy stamps +home, Call plumber +home
