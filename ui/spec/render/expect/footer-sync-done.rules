@@ -1,0 +1,6 @@
+# Plan 411, SYNCBUTTON (review 2927): what moved each way, in the plain ink.
+mode Tree
+region_count footer.sync 1
+region_ink footer.sync
+region_within footer.sync footer
+footer_file Synced with Studio Mac at 14:32: 7 changes came in, 3 sent

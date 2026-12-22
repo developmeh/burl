@@ -10079,3 +10079,13 @@ bad-date-read	-	4	1280x800
 bad-date-box	pointer:580:127,frame:2,wait:1,wait:1	6	1280x800
 bad-date-edit	edit-body	4	1280x800
 bad-date-with-lint	-	4	1280x800
+
+# Plan 411, SYNCBUTTON (review 2927): the footer's Sync left of nav and
+# src, and the line each end of a sync leaves in the file zone. Pinned: no
+# scenario has a paired computer. In `waits` the line has the Proposals link.
+footer-sync-ready	expand-all,sync-pin:ready	4	1280x800
+footer-sync-running	expand-all,sync-pin:running	4	1280x800
+footer-sync-done	expand-all,sync-pin:done	4	1280x800
+footer-sync-failed	expand-all,sync-pin:failed	4	1280x800
+footer-sync-half	expand-all,sync-pin:half	4	1280x800
+footer-sync-waits	expand-all,sync-pin:waits	4	1280x800

@@ -96,6 +96,14 @@ private class FakeHost
     @asked << "conflicts"
     @conflict_w.try { |w| right - w }
   end
+
+  # Plan 411: Sync, at the chips' left edge.
+  property sync_w : Int32? = nil
+
+  def footer_sync(right : Int32, y : Int32, h : Int32) : Int32?
+    @asked << "sync"
+    @sync_w.try { |w| right - w }
+  end
 end
 
 # The footer at 800x450: FOOTER_H 20 under a 430px content area.
@@ -196,7 +204,7 @@ describe Burl::UI::FooterSurface do
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "bell", "conflicts", "mode_line", "details", "file_error", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "sync", "bell", "conflicts", "mode_line", "details", "file_error", "drawn"]
   end
 
   # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and
@@ -300,6 +308,18 @@ describe "Burl::UI::FooterSurface's changes chip" do
     host.details = "x" * 80
     draw(host)
     host.drawn.not_nil![0].size.should be <= (587 - 8 - 72) // 7
+  end
+
+  # Plan 411 (SYNCBUTTON): Sync takes the bell's place at the chips' left
+  # edge, and the bell moves left of it.
+  it "asks for Sync PAD left of the chips, and the bell PAD left of Sync" do
+    host = FakeHost.new
+    host.sync_w = 40
+    host.bell_w = 50
+    calls = draw(host).calls
+    calls.should contain "record footer.sync {597, 432, 40, 16}" # chips at 645, less PAD
+    host.bell_args.should eq({589, 430, 20})
+    calls.should contain "record footer.bell {539, 432, 50, 16}"
   end
 
   # Plan 2052 S4 (frame cl-1a-chip): the conflicts chip PAD left of the

@@ -1,0 +1,6 @@
+# Plan 411, SYNCBUTTON (review 2927): one line for every failure, in the error ink, and the button marked, with no fill.
+mode Tree
+region_count footer.sync 1
+region_ink footer.sync
+region_within footer.sync footer
+footer_file Sync did not finish. Open Serve for details.

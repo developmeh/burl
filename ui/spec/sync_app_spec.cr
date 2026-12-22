@@ -1,0 +1,398 @@
+require "./spec_helper"
+require "../src/burl_ui/*"
+# `IdentityAppSpecAgent`, a real OpenSSH agent in a scratch HOME.
+require "./identity_app_spec"
+
+# Sync in the footer (plan 411, SLICE SYNCBUTTON): one click pulls from a
+# paired computer, merges, and sends, against a real `Serve::Host` on
+# loopback and a real ssh-agent. Helpers are prefixed `syn_`: every ui spec
+# shares one binary.
+
+class Burl::UI::App
+  property syn_after_merge : Proc(Nil)? = nil
+
+  private def merge_copy!(request : QueuedImport) : Burl::Import::Result
+    previous_def.tap { @syn_after_merge.try(&.call) }
+  end
+
+  def syn_jobs=(jobs : Jobs) : Nil
+    @jobs = jobs
+  end
+
+  # One frame's part in a sync, as `#update` runs it.
+  def syn_frame! : Nil
+    @elapsed += HELD_PROBE_SECONDS
+    Burl::WriteTransaction.with_busy_timeout(0) do
+      drain_queue!
+      tend_sync!
+    end
+  end
+
+  def syn_run_action! : Nil
+    @actions["sync"].call
+  end
+
+  # Clicks, then runs frames until the sync is over.
+  def syn_sync! : String
+    @actions["sync"].call
+    syn_finish!
+  end
+
+  def syn_finish! : String
+    deadline = Time.instant + 30.seconds
+    while sync_running?
+      raise "the sync never ended" if Time.instant > deadline
+      sleep 5.milliseconds
+      syn_frame!
+    end
+    @link_status.to_s
+  end
+
+  def syn_label : String?
+    forget_sync_target!
+    sync_label
+  end
+
+  def syn_target! : Burl::Serve::SyncRecord::Entry
+    forget_sync_target!
+    sync_target.not_nil!
+  end
+
+  def syn_type_in_body!(id : Int64, text : String) : Nil
+    @tree.select_item(id)
+    sync_body_to_selection!
+    @body_editor.insert_text(text)
+    @body_autosaver.edited
+  end
+
+  def syn_open_serve! : {String?, String?, String}
+    @actions["serve"].call
+    {@pull_error, @send_error, @pull_url_field.text}
+  end
+
+  def syn_close_panel! : Nil
+    @actions["escape"].call
+  end
+end
+
+# The queue file's own sync runs at once.
+private class SynJobs < Burl::UI::Jobs
+  def submit(name : String, &work : -> Proc(Nil)) : Nil
+    return work.call.call if name == Burl::UI::App::QUEUE_SYNC_JOB
+    super(name, &work)
+  end
+end
+
+private record SynPair, app : Burl::UI::App, db : Burl::Database, home : Burl::Database,
+  host : Burl::Serve::Host, store : Burl::Identity::Store, me : Burl::Identity::Root,
+  root : Burl::Identity::Root, dir : String do
+  def paired! : Nil
+    app.sync_record.used!(db.path, root.fingerprint, "Studio Mac", host.base_url)
+  end
+end
+
+private def syn_key(agent : IdentityAppSpecAgent, name : String) : Burl::Identity::Root
+  path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path])
+  agent.ssh("ssh-add", [path])
+  Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
+end
+
+private def syn_id(db : Burl::Database) : Int64
+  db.db.query_one("SELECT id FROM notes WHERE title = 'Plan'", as: Int64)
+end
+
+private def syn_body(db : Burl::Database) : String
+  db.db.query_one("SELECT body FROM notes WHERE title = 'Plan'", as: String)
+end
+
+# Types over line `at` of Plan, which keeps its id.
+private def syn_type(db : Burl::Database, at : Int32, text : String) : Nil
+  id = syn_id(db)
+  lines = db.db.query_all("SELECT stable_id, text FROM blocks WHERE note_id = ? ORDER BY ordinal", id,
+    as: {String, String}).map { |(sid, was)| {sid.as(String?), was} }
+  lines[at] = {lines[at][0], text}
+  Burl::Notes.new(db.db).set_body_lines(id, lines)
+  db.save
+end
+
+# A window on a copy of home's notebook, linked with home both ways, with
+# home's host key kept under its root, as a pairing leaves them. The sync
+# record is the example's to write (`SynPair#paired!`).
+private def syn_pair(receive : Bool = true, &)
+  agent = IdentityAppSpecAgent.new
+  saved = {"HOME", "XDG_CONFIG_HOME", "BURL_UI_SETTINGS", "BURL_HOSTNAME"}.map { |k| {k, ENV[k]?} }
+  saved_identity, saved_process = Burl::Attribution.identity, Burl::Attribution.process
+  ENV["HOME"] = agent.dir
+  ENV["XDG_CONFIG_HOME"] = File.join(agent.dir, "xdg")
+  ENV["BURL_UI_SETTINGS"] = File.join(agent.dir, "settings.json")
+  ENV["BURL_HOSTNAME"] = "travel-laptop"
+  store = Burl::Identity::Store.new(File.join(agent.dir, "config"), agent.socket)
+  Burl::Attribution.identity = store
+  Burl::Attribution.process = Burl::Attribution.person("ui")
+  begin
+    me, root = syn_key(agent, "travel-laptop"), syn_key(agent, "studio")
+    store.update! { |c| c.global = me }
+    with_test_db do |home|
+      Burl::Notes.new(home.db).create(nil, "Plan", body: "first\nshared\nlast")
+      Burl::WriteTransaction.open(home.db) do |conn|
+        [me, root].each { |key| Burl::Identity.record_root!(conn, key) }
+      end
+      Burl::Identity::Link.sign_half!(home.db, store.signer(me), root.fingerprint)
+      Burl::Identity::Link.sign_half!(home.db, store.signer(root), me.fingerprint)
+      home.save
+      gate = Burl::Serve::Gate.new
+      host = Burl::Serve::Host.new(home, gate, log: nil, receive_enabled: receive,
+        home_root: -> { root.as(Burl::Identity::Root?) })
+      host.host_statement = Burl::Serve::HostStatement::Held.new(root.fingerprint,
+        Burl::Serve::HostStatement.make(store.signer(root), host.host_key.pair, Time.utc.to_unix))
+      host.bind("127.0.0.1", 0)
+      spawn { host.listen }
+      Fiber.yield
+      with_test_dir do |dir|
+        path = File.join(dir, "copy.burl")
+        home.publish_snapshot_to(path)
+        db = Burl::Database.open(path)
+        app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+        app.action_failure_io = IO::Memory.new
+        app.syn_jobs = SynJobs.new
+        begin
+          met = Burl::Serve::Client.identify(host.base_url, gate.code)
+          Burl::Serve::KnownHosts.check!(host.base_url, host.host_key.pair.fingerprint)
+          Burl::Serve::KnownHostKeys.meet!(host.base_url, met, root)
+          yield SynPair.new(app, db, home, host, store, me, root, dir)
+        ensure
+          app.close_database!
+          host.close rescue nil # an example may have closed it
+        end
+      end
+    end
+  ensure
+    Burl::Attribution.identity = saved_identity
+    Burl::Attribution.process = saved_process
+    saved.each { |(k, v)| v ? (ENV[k] = v) : ENV.delete(k) }
+    agent.close
+  end
+end
+
+private alias SynEnded = Burl::Serve::SyncRecord::Ended
+
+describe "Sync in the footer (plan 411, SYNCBUTTON)" do
+  it "is there only with a linked computer this notebook has an address for" do
+    syn_pair do |pair|
+      # Linked, and no address: that computer connects to this one.
+      pair.app.syn_label.should be_nil
+      # An address, and not linked.
+      pair.app.sync_record.used!(pair.db.path, "SHA256:somebody", "Somebody", pair.host.base_url)
+      pair.app.syn_label.should be_nil
+      pair.paired!
+      pair.app.syn_label.should eq("Sync")
+    end
+  end
+
+  it "learns the computer from a Pull or a Send that signed, and nothing from a typed code" do
+    syn_pair do |pair|
+      pair.app.note_signed_sync!("123456", pair.host.base_url)
+      pair.app.syn_label.should be_nil
+      signed = pair.app.pair_signed_credential(pair.host.base_url).not_nil!
+      pair.app.note_signed_sync!(signed, "#{pair.host.base_url}/n/plans/")
+      target = pair.app.syn_target!
+      {target.computer, target.url}.should eq({pair.root.fingerprint, "#{pair.host.base_url}/n/plans/"})
+    end
+  end
+
+  it "brings their changes in and sends this one's, and says how many" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.home, 0, "first, from home")
+      syn_type(pair.db, 2, "last, from here")
+      row = {pair.host.host_key.pair.fingerprint, pair.app.sync_address(pair.host.base_url).not_nil!}
+      pair.app.signed_synced?(*row).should be_false
+      said = pair.app.syn_sync!
+      # Its row in Serve reads "trusted", as after a Pull or a Send.
+      pair.app.signed_synced?(*row).should be_true
+      said.should match(/\ASynced with Studio Mac at \d\d:\d\d: 1 change came in, 1 sent\z/)
+      both = "first, from home\nshared\nlast, from here"
+      syn_body(pair.db).should eq(both)
+      syn_body(pair.home).should eq(both)
+      pair.app.syn_label.should eq("Sync")
+      pair.app.syn_target!.ended.should eq(SynEnded::Whole)
+      # The copy it fetched is gone.
+      Dir.glob(File.join(pair.dir, ".pulls", "*")).should be_empty
+
+      pair.app.syn_sync!.should match(/: no changes\z/)
+    end
+  end
+
+  it "sends what was typed and not saved yet" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.home, 2, "last, from home")
+      pair.app.syn_type_in_body!(syn_id(pair.db), "typed ")
+      pair.app.syn_sync!.should contain("1 change came in, 1 sent")
+      syn_body(pair.home).should eq("typed first\nshared\nlast, from home")
+    end
+  end
+
+  it "sends nothing while clashes wait, says so, and sends once they are answered" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.home, 0, "first, from home")
+      syn_type(pair.home, 1, "as home wrote it")
+      syn_type(pair.db, 1, "as this one wrote it")
+      theirs = pair.home.merkle.root_hash
+      pair.app.syn_sync!.should eq("Studio Mac: 1 change applied, 1 waits for you  [ Proposals ]  Yours are sent after you answer.")
+      pair.home.merkle.root_hash.should eq(theirs)
+      syn_body(pair.db).should eq("first, from home\nas this one wrote it\nlast")
+      pair.app.syn_label.should eq("Sync !")
+
+      pair.db.resolve_conflict!(pair.db.pending_conflicts.first.id, Burl::Conflicts::Resolution::Mine)
+      pair.db.save
+      pair.app.syn_sync!.should start_with("Synced with Studio Mac at ")
+      syn_body(pair.home).should eq("first, from home\nas this one wrote it\nlast")
+      pair.app.syn_label.should eq("Sync")
+    end
+  end
+
+  it "says that half was done when they take no changes, and Serve says why" do
+    syn_pair(receive: false) do |pair|
+      pair.paired!
+      syn_type(pair.home, 0, "first, from home")
+      syn_type(pair.db, 2, "last, from here")
+      pair.app.syn_sync!.should eq("Got their changes. Yours were not sent. Open Serve for details.")
+      syn_body(pair.db).should eq("first, from home\nshared\nlast, from here")
+      syn_body(pair.home).should eq("first, from home\nshared\nlast")
+      pair.app.syn_label.should eq("Sync !")
+      pull, send, url = pair.app.syn_open_serve!
+      pull.should be_nil
+      send.not_nil!.should contain("it is not taking changes. Nothing was sent.")
+      url.should eq(pair.host.base_url)
+    end
+  end
+
+  it "says that it did not finish when they do not answer, changes nothing, and Serve says why" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.db, 2, "last, from here")
+      before = pair.db.merkle.root_hash
+      pair.host.close
+      pair.app.syn_sync!.should eq("Sync did not finish. Open Serve for details.")
+      pair.db.merkle.root_hash.should eq(before)
+      pair.app.syn_label.should eq("Sync !")
+      # Kept for the next window on this notebook.
+      pair.app.sync_record.computers(pair.db.path).first.ended.should eq(SynEnded::Failed)
+      pull, send, _url = pair.app.syn_open_serve!
+      pull.not_nil!.should_not be_empty
+      send.should be_nil
+    end
+  end
+
+  # From an update of this computer until a code is typed there once.
+  it "does not finish at a computer known by its old key alone, and Serve asks for a code" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.home, 0, "first, from home")
+      File.delete?(Burl::Serve::KnownHosts.path)
+      File.delete?(Burl::Serve::KnownHostKeys.path)
+      Burl::Serve::KnownHosts.check!(pair.host.base_url, pair.host.host_key.fingerprint)
+      before = pair.db.merkle.root_hash
+      pair.app.syn_label.should eq("Sync")
+      pair.app.syn_sync!.should eq("Sync did not finish. Open Serve for details.")
+      pair.db.merkle.root_hash.should eq(before)
+      pull, _send, url = pair.app.syn_open_serve!
+      pull.should eq("a host address and a code are both required")
+      url.should eq(pair.host.base_url)
+    end
+  end
+
+  it "does not finish at a computer that has not updated burl, and Serve says to update it" do
+    syn_pair do |pair|
+      asked = [] of String
+      older = StandIn.older { |context| asked << context.request.path; context.response.status_code = 404 }
+      port = older.bind_tcp("127.0.0.1", 0).port
+      spawn { older.listen }
+      Fiber.yield
+      begin
+        pair.app.sync_record.used!(pair.db.path, pair.root.fingerprint, "Studio Mac", "http://127.0.0.1:#{port}")
+        before = pair.db.merkle.root_hash
+        pair.app.syn_sync!.should eq("Sync did not finish. Open Serve for details.")
+        pair.db.merkle.root_hash.should eq(before)
+        asked.should be_empty
+        pull, _send, _url = pair.app.syn_open_serve!
+        pull.should eq(Burl::Serve::Client.sync_needs_update("127.0.0.1"))
+      ensure
+        older.close
+      end
+    end
+  end
+
+  # The merge can bring in that this computer's key was ended.
+  it "signs and sends nothing to a computer whose key the merge ended" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.home, 0, "first, from home")
+      syn_type(pair.db, 2, "last, from here")
+      pair.app.syn_after_merge = -> do
+        notebook = Burl::Identity::Link.notebook_of(pair.db.db).not_nil!
+        ended = pair.store.signer(pair.me).sign(
+          Burl::Identity::Link.revocation_statement(notebook, pair.me.fingerprint, pair.root.fingerprint))
+        Burl::WriteTransaction.open(pair.db.db) do |conn|
+          Burl::Identity::Link.store_revocation!(conn, pair.me.fingerprint, pair.root.fingerprint, ended)
+        end
+        nil
+      end
+      pair.app.syn_sync!.should eq("Got their changes. Yours were not sent. Open Serve for details.")
+      syn_body(pair.home).should eq("first, from home\nshared\nlast")
+      # Stopped for want of a signature, before that computer was asked.
+      pair.app.sync_record.computers(pair.db.path).first.cause.should eq(Burl::UI::App::SYNC_NO_SIGNATURE)
+      pair.app.syn_label.should be_nil
+    end
+  end
+
+  it "waits its turn in the queue while another process holds the notebook, then does both halves" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.home, 0, "first, from home")
+      syn_type(pair.db, 2, "last, from here")
+      DB.open("sqlite3://#{URI.encode_path(pair.db.path)}") do |other|
+        other.using_connection do |lock|
+          lock.exec "BEGIN IMMEDIATE"
+          pair.app.syn_run_action!
+          200.times { sleep 5.milliseconds; pair.app.syn_frame! }
+          pair.app.sync_running?.should be_true
+          queue = Burl::WriteQueue.read(Burl::WriteQueue.path_for(pair.db.path))
+          queue.lines.map(&.kind).should eq(["action"])
+          syn_body(pair.db).should eq("first\nshared\nlast, from here")
+          lock.exec "ROLLBACK"
+        end
+      end
+      pair.app.syn_finish!.should contain("1 change came in, 1 sent")
+      syn_body(pair.home).should eq("first, from home\nshared\nlast, from here")
+    end
+  end
+
+  it "merges once an open panel is closed, and not under it" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_type(pair.home, 0, "first, from home")
+      pair.app.syn_run_action!
+      pair.app.syn_open_serve!
+      100.times { sleep 5.milliseconds; pair.app.syn_frame! }
+      pair.app.sync_running?.should be_true
+      syn_body(pair.db).should eq("first\nshared\nlast")
+      pair.app.syn_close_panel!
+      pair.app.syn_finish!.should contain("1 change came in, 0 sent")
+      syn_body(pair.db).should eq("first, from home\nshared\nlast")
+    end
+  end
+end
+
+describe "Burl::UI::Footer's words for a sync (plan 411)" do
+  it "says what moved each way, and leaves out a count that is not known" do
+    footer = Burl::UI::Footer
+    footer.sync_done("Studio Mac", "14:32", 7, 3).should eq("Synced with Studio Mac at 14:32: 7 changes came in, 3 sent")
+    footer.sync_done("Studio Mac", "14:32", 1, nil).should eq("Synced with Studio Mac at 14:32: 1 change came in, yours were sent")
+    footer.sync_done("Studio Mac", "14:32", 0, 0).should eq("Synced with Studio Mac at 14:32: no changes")
+    footer.sync_waits("Studio Mac", 7, 2).should eq("Studio Mac: 7 changes applied, 2 wait for you  [ Proposals ]  Yours are sent after you answer.")
+  end
+end

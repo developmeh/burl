@@ -1,0 +1,6 @@
+# Plan 411, SYNCBUTTON (review 2927): their changes came in and these were not sent, in the error ink.
+mode Tree
+region_count footer.sync 1
+region_ink footer.sync
+region_within footer.sync footer
+footer_file Got their changes. Yours were not sent. Open Serve for details.

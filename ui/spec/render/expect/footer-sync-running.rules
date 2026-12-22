@@ -1,0 +1,6 @@
+# Plan 411, SYNCBUTTON (review 2927): the button dim, and the line says which computer.
+mode Tree
+region_count footer.sync 1
+region_ink footer.sync
+region_within footer.sync footer
+footer_file Syncing with Studio Mac...
