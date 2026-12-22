@@ -110,6 +110,23 @@ private def twa_window(body : String, &)
   end
 end
 
+# A notebook at `path` like `twa_window`'s, whose todo.txt note must have the
+# id `todo`. Answers its Inbox's id.
+private def twa_notebook(path : String, body : String, todo : Int64) : Int64
+  db = Burl::Database.create(path)
+  begin
+    notes = Burl::Notes.new(db.db)
+    tidy = notes.create(nil, "Tidy", format: "recipe", body: "Recipe: Tidy\n  Archive [[Inbox]]")
+    inbox = notes.create(nil, "Inbox")
+    Burl::Recipe::Acceptance.new(db.db, notes).accept!(tidy.id)
+    notes.create(nil, "Todo", format: "todotxt", body: body).id.should eq todo
+    db.save
+    inbox.id
+  ensure
+    db.close
+  end
+end
+
 describe "a due todo.txt line in the window" do
   # Predicted: marked, and nothing runs. The press runs it, ticks it, and the
   # footer has no time in it.
@@ -297,6 +314,44 @@ describe "a due todo.txt line in the window" do
       w.app.twa_waiting.should be_empty
       w.app.twa_due_check!
       w.inbox_archived?.should be_true
+    end
+  end
+
+  # Predicted: the line in the second notebook waits. Its todo.txt note has
+  # the first one's number, and a landing there records nothing for it.
+  it "is not the person's because they typed the same in another notebook" do
+    twa_window("Walk") do |w|
+      with_test_dir do |dir|
+        path = File.join(dir, "other.burl")
+        inbox = twa_notebook(path, "Walk\n#{TWA_LINE}", w.todo)
+        DB.open("sqlite3://#{URI.encode_path(w.db.path)}") do |holder|
+          holder.using_connection do |conn|
+            conn.exec "BEGIN IMMEDIATE"
+            w.app.twa_type!(0, 4, "\n")
+            w.app.twa_type!(1, 0, TWA_LINE)
+            Burl::WriteTransaction.with_busy_timeout(0) { w.app.twa_save! }
+            w.app.queue_waiting?.should be_true
+            conn.exec "ROLLBACK"
+          end
+        end
+        w.app.open_database!(path)
+        w.app.spec_select!(inbox)
+        w.app.twa_sync!
+        DB.open("sqlite3://#{URI.encode_path(path)}") do |holder|
+          holder.using_connection do |conn|
+            conn.exec "BEGIN IMMEDIATE"
+            w.app.twa_edit!(0, "Later")
+            Burl::WriteTransaction.with_busy_timeout(0) { w.app.twa_save! }
+            w.app.queue_waiting?.should be_true
+            conn.exec "ROLLBACK"
+          end
+        end
+        20.times { w.app.twa_probe! if w.app.queue_waiting? }
+        w.app.queue_waiting?.should be_false
+        w.app.spec_select!(w.todo)
+        w.app.twa_sync!
+        w.app.twa_waiting.should eq [2]
+      end
     end
   end
 end
