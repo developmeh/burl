@@ -142,4 +142,30 @@ describe BurlRecipe::Names do
     BurlRecipe::Names.at(all, 3, 11, caret: true).try(&.name).should eq "late"
     BurlRecipe::Names.at(all, 3, 3).should be_nil
   end
+
+  # Slice NAMES: "A field takes it too". The place is the whole of
+  # `next.due`, and its name is still `next`, so its uses light together.
+  it "gives a field as a place of the name before its dot" do
+    body = OPEN + "  Decompose late as next and others\n  Rename [[Inbox]] to \"due {next.due}\""
+    place = places(body).find!(&.line.== 4)
+    {place.name, place.field, place.kind}.should eq({"next", "due", BurlRecipe::Kind::Task})
+    seen(body).last.should eq({4, "{next.due}", 3})
+    BurlRecipe::Names.uses(places(body), place).map(&.line).should eq [3, 4]
+  end
+
+  # A field no task has keeps the plain color, so the mistake shows.
+  it "leaves out a field its value has not got" do
+    body = OPEN + "  Decompose late as next and others\n  Rename [[Inbox]] to \"{next.colour}\""
+    places(body).count(&.line.== 4).should eq 0
+    word = OPEN + "  Decompose late as next and others\n  Move next.colour to [[Today]]"
+    seen(word).last.should eq({4, "next", 3})
+  end
+
+  # A text block fills what is in braces, but not in backticks; a code
+  # fence is copied exactly (Paul, 2026-12-21).
+  it "finds names in a text block at their own columns, and none in a code fence" do
+    block = OPEN + "  Rename [[Inbox]] to:\n    \"\"\"\n    On {today}\n      see {late} and `{late}`\n    \"\"\""
+    seen(block).should eq [{2, "late", 2}, {5, "{today}", 0}, {6, "{late}", 2}]
+    seen(OPEN + "  Rename [[Inbox]] to:\n    ```\n    {late}\n    ```").should eq [{2, "late", 2}]
+  end
 end
