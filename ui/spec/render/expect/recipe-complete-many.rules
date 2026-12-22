@@ -38,6 +38,9 @@
 # Twenty-nine since it added Replace, whose wordings are one row: "Re" starts
 # it (rank 0), so it follows Rename by name, at 7, and the rows after it
 # move down one.
+# Set of a row's cell (table.set_cell) sorts before task.move, so the row of
+# Set stands at 16 and shows that wording, and burl's own Set of a list does
+# the same at 23.
 mode EditBody
 recipe_complete_open true
 recipe_complete_rows 29
@@ -50,12 +53,12 @@ recipe_complete_row 10 Make todo.txt note {title: text} under {parent: note}  bu
 recipe_complete_row 11 Add text {t: text} before {p: text}  built-in  text.add_before
 recipe_complete_row 13 Add a row to {n: note} from {t: task}  built-in  rows.add_one
 recipe_complete_row 15 Clear due of {t: task}  built-in  task.clear_due
-recipe_complete_row 17 Set priority of {t: task} to {v: text}  built-in  task.set_priority
+recipe_complete_row 16 Set {c: text} of {r: row} to {v: text}  built-in  table.set_cell
 recipe_complete_row 19 Add rows to {n: note} from {t: tasks}  built-in
 recipe_complete_row 20 Clear due of {t: tasks}  built-in
 recipe_complete_row 21 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
 recipe_complete_row 22 Move tasks from {from: note} to {to: note}  built-in
-recipe_complete_row 23 Set priority of {t: tasks} to {v: text}  built-in
+recipe_complete_row 23 Set {c: text} of {t: rows} to {v: text}  built-in
 recipe_complete_row 24 Declare {v: text}  built-in
 recipe_complete_row 25 Destructure {r: row}  built-in
 recipe_complete_row 26 Rows of {n: note}  built-in
