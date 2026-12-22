@@ -117,4 +117,14 @@ describe "the run panel's words for a made note and a moved file" do
         .should eq(["would leave Weekly without the table Notes of Pay"])
     end
   end
+
+  it "says how many open questions go with a note" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      plan = notes.create(nil, "Plan")
+      app = Burl::UI::App.new(notes, db)
+      app.recipe_change_texts([Burl::Verbs::Change.new(plan.id, "question", nil, "1 open question")])
+        .should eq(["Plan has 1 open question"])
+    end
+  end
 end

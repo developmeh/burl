@@ -1,0 +1,127 @@
+require "./spec_helper"
+
+# Epic RECIPES 2: what a recipe does not do with a whole note
+# (burl-coordinator, 2026-12-22; note 2898). It moves no guidance to the
+# Archive or to Deleted, since that would change what an assistant obeys. A
+# note with an open question goes there when a person presses Run, and the
+# preview says so; on a schedule, where nobody would see the question leave
+# the list, the step stops. The app and burl-mcp archive as they did. Each
+# example says what was predicted.
+
+private WL_ASKS = "## Which color? {single}\n\n- [ ] Red\n- [ ] Blue"
+
+private def wl_run(notes : Burl::Notes, steps : String, scheduled : Bool = false) : Burl::Recipe::Run
+  body = "Recipe: R\n#{steps}"
+  recipe = notes.create(nil, "R", body: body, format: "recipe")
+  vocabulary = Burl::Recipe::Vocabulary.of(notes)
+  Burl::Recipe.lint(body, "recipe", vocabulary, recipe.id).map(&.message).should be_empty
+  plan = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
+  Burl::Recipe::Run.new(notes, plan, vocabulary, Time.utc(2026, 12, 22), scheduled: scheduled)
+end
+
+private def wl_reasons(run : Burl::Recipe::Run) : Array(String)
+  run.records.compact_map(&.reason)
+end
+
+private def wl_gone?(notes : Burl::Notes, id : Int64) : Bool
+  notes.find(id).not_nil!.archived? || Burl::Deleted.deleted?(notes, id)
+end
+
+describe "Guidance and a recipe that deletes or archives" do
+  {"Delete" => "delete", "Archive" => "archive"}.each do |word, does|
+    # Predicted: neither the note that has it nor the one above it goes.
+    it "is not taken by #{word}, nor is a note it is under" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        top = notes.create(nil, "Top").id
+        rules = notes.create(notes.create(top, "Middle").id, "Rules").id
+        Burl::Guidance.new(db.db).set(rules, ["Ask first."])
+        {"Rules" => "Rules has guidance, so a recipe cannot #{does} it",
+         "Top"   => "Rules, under Top, has guidance, so a recipe cannot #{does} Top"}.each do |title, reason|
+          run = wl_run(notes, "  #{word} [[#{title}]]")
+          run.preview.map(&.reason).should eq [reason]
+          run.run!
+          wl_reasons(run).should eq [reason]
+        end
+        notes.find(top).not_nil!.parent_id.should be_nil
+        wl_gone?(notes, rules).should be_false
+      end
+    end
+
+    # Predicted: a note beside guidance, or under it, goes as before.
+    it "does not keep a note under it from #{word}" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        rules = notes.create(nil, "Rules").id
+        page = notes.create(rules, "Page").id
+        Burl::Guidance.new(db.db).set(rules, ["Ask first."])
+        run = wl_run(notes, "  #{word} [[Page]]")
+        run.run!
+        wl_reasons(run).should be_empty
+        notes.find(page).not_nil!.parent_id.should_not eq rules
+      end
+    end
+  end
+
+  # Predicted: only a recipe is stopped. The verb is the app's Archive and
+  # `burl_note_archive` too.
+  it "is archived as before outside a recipe" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      rules = notes.create(nil, "Rules").id
+      Burl::Guidance.new(db.db).set(rules, ["Ask first."])
+      Burl::Verbs.find("note.archive").not_nil!.run(notes, Burl::Verbs::Args.new(JSON.parse(%({"id":#{rules}}))))
+      wl_gone?(notes, rules).should be_true
+    end
+  end
+end
+
+describe "An open question and a recipe that deletes or archives" do
+  {"Delete" => "deletes", "Archive" => "archives"}.each do |word, does|
+    # Predicted: the count is of the note that asks, under the one named.
+    it "is counted in the preview of #{word}, and goes when a person runs it" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        top = notes.create(nil, "Top").id
+        plan = notes.create(top, "Plan", format: "markdown", body: "#{WL_ASKS}\n\n## Sure? {multi}\n\n- [ ] Yes\n\n## Old? {single}\n\n- [x] Yes").id
+        run = wl_run(notes, "  #{word} [[Top]]")
+        run.preview.flat_map(&.changes).select(&.field.== "question").map { |change| {change.note_id, change.after} }
+          .should eq [{plan, "2 open questions"}]
+        run.run!
+        wl_reasons(run).should be_empty
+        wl_gone?(notes, top).should be_true
+      end
+    end
+
+    # Predicted: an answered question, and one closed as stale, keep nothing.
+    it "stops #{word} on a schedule, and an answered one does not" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
+        run = wl_run(notes, "  #{word} [[Plan]]", scheduled: true)
+        run.run!
+        wl_reasons(run).should eq ["Plan has 1 open question, and a scheduled recipe #{does} no note that has one"]
+        wl_gone?(notes, plan).should be_false
+        notes.set_body(plan, "#{WL_ASKS.sub("[ ] Red", "[x] Red")}\n\n## Old? {single stale}\n\n- [ ] Yes")
+        again = wl_run(notes, "  #{word} [[Plan]]", scheduled: true)
+        again.run!
+        wl_reasons(again).should be_empty
+        wl_gone?(notes, plan).should be_true
+      end
+    end
+  end
+
+  # Predicted: the scheduler's own run is a scheduled one.
+  it "stops the run the schedule starts" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
+      recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Plan]]", format: "recipe")
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
+      acceptance.accept!(recipe.id)
+      log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
+      Burl::Recipe::Schedule.run_due(notes, acceptance, log, Time.utc(2099, 1, 5, 7, 1), "device-a").map(&.outcome).should eq ["failed"]
+      wl_gone?(notes, plan).should be_false
+    end
+  end
+end
