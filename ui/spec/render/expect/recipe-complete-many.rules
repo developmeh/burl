@@ -41,9 +41,12 @@
 # Set of a row's cell (table.set_cell) sorts before task.move, so the row of
 # Set stands at 16 and shows that wording, and burl's own Set of a list does
 # the same at 23.
+# Thirty since the same epic added Rows from: "Re" is in its pattern in
+# order (rank 2), and it sorts before Rows of, so it is row 26 and the rows
+# after it move down one.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 29
+recipe_complete_rows 30
 recipe_complete_row 0 Record weekly numbers {week: date}  verb note  Verbs
 recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
@@ -61,8 +64,9 @@ recipe_complete_row 22 Move tasks from {from: note} to {to: note}  built-in
 recipe_complete_row 23 Set {c: text} of {t: rows} to {v: text}  built-in
 recipe_complete_row 24 Declare {v: text}  built-in
 recipe_complete_row 25 Destructure {r: row}  built-in
-recipe_complete_row 26 Rows of {n: note}  built-in
-recipe_complete_row 27 Decompose {x: tasks}  built-in
-recipe_complete_row 28 Notes of {x: note}  built-in
-recipe_complete_footer 6 of 29 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_row 26 Rows from {x: notes} taking {k: text}  built-in
+recipe_complete_row 27 Rows of {n: note}  built-in
+recipe_complete_row 28 Decompose {x: tasks}  built-in
+recipe_complete_row 29 Notes of {x: note}  built-in
+recipe_complete_footer 6 of 30 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s

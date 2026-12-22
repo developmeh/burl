@@ -209,3 +209,22 @@ describe "An indented code block" do
     lines_found(["```sh", "ls", "```"], "code").should eq [{[0, 1, 2], [1]}]
   end
 end
+
+describe "Tasks of notes and Notes of tasks, in a notebook" do
+  # Predicted: a todo.txt line and a markdown checkbox are both tasks; the
+  # notes come in the order asked for, with whether each is archived.
+  it "reads the tasks of each note, and names the notes" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      todo = notes.create(nil, "Inbox", body: "Buy stamps\nx 2026-12-20 Pay", format: "todotxt")
+      page = notes.create(nil, "Page", body: "- [ ] Call\n\ntext")
+      host = Burl::Recipe::Run::VerbsHost.new(notes, Burl::Recipe::Vocabulary.of(notes))
+      found = host.things([page.id, todo.id], BurlRecipe::Run::Ask.new(page.id, "task"))
+      found[page.id].as(BurlRecipe::Tasks).items.map(&.text).should eq ["Call"]
+      found[todo.id].as(BurlRecipe::Tasks).items.map(&.text).should eq ["Buy stamps", "Pay"]
+      notes.set_archived(page.id, true)
+      host.notes([todo.id, page.id]).items.map { |n| {n.title, n.archived} }.should eq [{"Inbox", false}, {"Page", true}]
+      expect_raises(BurlRecipe::Refused, "No note with id 999") { host.notes([999_i64]) }
+    end
+  end
+end

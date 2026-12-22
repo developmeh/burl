@@ -51,11 +51,12 @@ private FT_TASK_FILTERS = [
 ]
 
 describe "Tasks of and Notes of read their filters (RL8 unit 6b)" do
-  # Predicted: one signature per kind per reader, for 228 and 10 before.
+  # Predicted: one signature per kind per reader, for 228 and 10 before:
+  # each takes a note, a list of notes and a list of tasks.
   it "keeps one signature per kind for each reader" do
     names = BurlRecipe::TaskSets.signatures.map(&.name)
-    names.count(BurlRecipe::TaskSets::TASKS).should eq 2
-    names.count(BurlRecipe::TaskSets::NOTES).should eq 2
+    names.count(BurlRecipe::TaskSets::TASKS).should eq 3
+    names.count(BurlRecipe::TaskSets::NOTES).should eq 3
   end
 
   # Predicted: every order of every set of Tasks of's filters reads as one

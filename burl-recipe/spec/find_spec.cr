@@ -29,6 +29,10 @@ private class FindHost < BurlRecipe::Run::Host
     end
   end
 
+  def notes(ids : Array(Int64)) : BurlRecipe::Notes
+    BurlRecipe::Notes.new(ids.map { |id| BurlRecipe::NoteItem.new(id, TITLES[id], id == 3) })
+  end
+
   def verb?(verb : String) : Bool
     verb == "spec.row"
   end
@@ -253,5 +257,51 @@ describe "A cell" do
     find_run(host, "  Rows of [[Plan]] as rows\n  Decompose rows as one and rest\n  Take one")
     find_run(host, "  Take:\n    | Who |\n    | {today} |")
     host.given.map(&.["Who"].as_s).should eq ["{today}", "2026-12-21"]
+  end
+end
+
+private def find_tasks(note : Int64, *lines : String) : BurlRecipe::Tasks
+  BurlRecipe::Tasks.new(lines.compact_map { |raw| BurlRecipe::TaskSets.task(note, raw) }.to_a)
+end
+
+# SPEC 4: `Tasks of` a list of notes gives the tasks of all of them, and
+# `Notes of` a list of tasks gives the note each is in, each note once.
+describe "Tasks of notes and Notes of tasks" do
+  # Predicted: each reads as the one clause for what the name holds, so
+  # neither step is marked, and the filters follow as for a note.
+  it "reads by what the name holds" do
+    steps = %(  Notes of [[Pages]] as pages\n  Tasks of pages with status "open" and matching "-due:" as undated\n) +
+            %(  Notes of undated with status "live" as found\n  Tasks of undated without project "x" as same\n  Notes of pages as again)
+    find_marks(steps).should be_empty
+    BurlRecipe::Calls.step_reads("Recipe: R\n#{steps}", find_vocabulary(FindHost.new)).map(&.signature.result)
+      .should eq [BurlRecipe::Kind::Notes, BurlRecipe::Kind::Tasks, BurlRecipe::Kind::Notes, BurlRecipe::Kind::Tasks, BurlRecipe::Kind::Notes]
+  end
+
+  # Predicted: one read for all the notes, the top-level tasks in the
+  # list's order, a note with none left out; then each task's note once.
+  it "gives every note's top-level tasks, and each task's note once" do
+    host = FindHost.new
+    host.found = {2_i64 => find_tasks(2_i64, "Call +a", "  Sub +a", "x 2026-12-20 Pay +a").as(BurlRecipe::Run::Value),
+                  1_i64 => find_tasks(1_i64, "Plan +a").as(BurlRecipe::Run::Value)}
+    run = find_run(host, %(  Notes of [[Pages]] as pages\n  Tasks of pages as all\n  Tasks of pages with status "open" as open\n  Notes of all as found))
+    run.bindings["all"].as(BurlRecipe::Tasks).items.map(&.text).should eq ["Plan +a", "Call +a", "Pay +a"]
+    run.bindings["open"].as(BurlRecipe::Tasks).items.map(&.text).should eq ["Plan +a", "Call +a"]
+    run.bindings["found"].as(BurlRecipe::Notes).item_labels.should eq ["Plan", "Inbox"]
+    host.asked.map { |notes, ask| {notes, ask.type} }.should eq [{[1_i64, 2_i64], "task"}, {[1_i64, 2_i64], "task"}]
+  end
+
+  # Predicted: no task gives no note, and nothing is asked for them.
+  it "gives nothing for an empty list" do
+    host = FindHost.new
+    run = find_run(host, %(  Notes of [[Pages]] as pages\n  Tasks of pages as all\n  Notes of all as found\n  Tasks of all as same))
+    run.bindings["found"].as(BurlRecipe::Notes).items.should be_empty
+    run.bindings["same"].as(BurlRecipe::Tasks).items.should be_empty
+  end
+
+  # Predicted: one task, which is neither a note nor a list, is marked for
+  # that as before.
+  it "marks a step given one task" do
+    find_marks(%(  Tasks of [[Inbox]] as all\n  Decompose all as one and rest\n  Tasks of one as x))
+      .should contain("Tasks of takes several tasks, but one is one (line 3)")
   end
 end

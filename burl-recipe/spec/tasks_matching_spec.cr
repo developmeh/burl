@@ -219,6 +219,6 @@ describe "the reading steps' signatures (plan 430, RL8 unit 6)" do
   # unit 6b Tasks of has one per kind, its filters read by a grammar.
   it "are built once and shared" do
     BurlRecipe::TaskSets.signatures.should be(BurlRecipe::TaskSets.signatures)
-    BurlRecipe::TaskSets.signatures.count(&.name.== BurlRecipe::TaskSets::TASKS).should eq 2
+    BurlRecipe::TaskSets.signatures.count(&.name.== BurlRecipe::TaskSets::TASKS).should eq 3
   end
 end
