@@ -279,6 +279,7 @@ module Burl
       case line.kind
       when "cancel" then nil
       when "save"   then "save #{line.note}"
+      when "action" then "#{ACTION_KEY}#{line.seq}"
       else               line.group.try { |group| "group #{group}" } || "entry #{line.seq}"
       end
     end

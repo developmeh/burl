@@ -102,7 +102,7 @@ module Burl
         @queue_last_time_shown = nil
         @queue_open_landing = false
         return unless queue && queue.waiting?
-        @queue_last_time = {queue.changes_waiting, queue.last_seq}
+        @queue_last_time = {queue.edits_waiting, queue.last_seq}
         @queue_open_landing = true
       end
 
@@ -122,12 +122,13 @@ module Burl
       end
 
       # From `#drain_queue!`, after a landing: once the changes from last
-      # time have all landed, the file zone says so.
+      # time have all landed, the file zone says so. Actions were not added,
+      # and the save zone names them.
       private def queue_last_time_landed!(queue : Burl::WriteQueue) : Nil
         last = @queue_last_time || return
         return if queue.waiting? && queue.mark < last[1]
         @queue_last_time = nil
-        @queue_last_time_shown = {last[0], @frame}
+        @queue_last_time_shown = {last[0], @frame} if last[0] > 0
       end
 
       # The file zone's line (q4-3), for as long as the zone's other
