@@ -63,6 +63,15 @@ module Burl
         as: {String?, Int64?, Int64?}).try { |(name, notes, blocks)| {name, notes.try(&.to_i32), blocks.try(&.to_i32)} } || {nil, nil, nil}
     end
 
+    # How many changes drain `import_id` applied. A line that clashed waits
+    # and is not one. Zero for no drain, which is what a merge that found
+    # nothing to do names.
+    def self.applied(session : DB::Database | DB::Connection, import_id : String?) : Int32
+      return 0 unless import_id
+      _, notes, blocks = arrival_of(session, import_id)
+      (notes || 0) + (blocks || 0)
+    end
+
     # Records on drain `import_id` the attachments it skipped, the whole
     # set, which the next drain reads back (`Import.recorded_skips`).
     def self.record_skips!(conn : DB::Connection, import_id : String, skipped : Array({String, String})) : Nil

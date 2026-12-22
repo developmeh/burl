@@ -4,15 +4,19 @@ module Burl
     # so that file stays under the 500-line shape limit (plan 412 F3-P2).
     module Client
       # What the host answered a `#send` with: `POST /receive`'s JSON,
-      # field for field. There is no count of applied changes, because
-      # the host's answer has none (`Host#serve_receive`).
+      # field for field. `#line` says no count of applied changes: a host
+      # from before 1.85 sends none (`changes` is nil).
       record Sent,
         bytes : Int64,
         nothing_to_do : Bool,
         detail : String?,
         import_id : String?,
         conflict_count : Int32,
-        reorders_declined : Int32 do
+        reorders_declined : Int32,
+        # Notes and lines the merge changed there, and the tree it made. Nil
+        # from a host that does not say.
+        changes : Int32? = nil,
+        merged_root : String? = nil do
         # What the host did, in its answer's terms: the import id and the
         # conflict count, never a count of changes, because `/receive`
         # returns none. Ruled by Paul, 2026-11-16 (REVIEW note 1317, item

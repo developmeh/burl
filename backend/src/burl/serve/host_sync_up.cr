@@ -178,6 +178,7 @@ module Burl
               else
                 json.field "import_id", result.import_id
                 json.field "merged_root", result.merged_root
+                json.field "changes", Drains.applied(@database.db, result.import_id)
                 json.field "conflict_count", result.conflict_count
                 json.field "reorders_declined", result.reorders_declined
               end

@@ -392,7 +392,9 @@ module Burl
           detail: parsed["detail"]?.try(&.as_s?),
           import_id: parsed["import_id"]?.try(&.as_s?),
           conflict_count: parsed["conflict_count"]?.try(&.as_i) || 0,
-          reorders_declined: parsed["reorders_declined"]?.try(&.as_i) || 0)
+          reorders_declined: parsed["reorders_declined"]?.try(&.as_i) || 0,
+          changes: parsed["changes"]?.try(&.as_i?),
+          merged_root: parsed["merged_root"]?.try(&.as_s?))
       end
 
       # What a host names. Cheap: no snapshot is taken to answer it.
