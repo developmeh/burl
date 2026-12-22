@@ -10095,15 +10095,17 @@ footer-sync-waits	expand-all,sync-pin:waits	4	1280x800
 # Slice NAMES (note 2884, plan 430; Paul on the frames, 2026-12-21, "designs
 # are good"): a recipe's names in their own ink, the uses of one lit, and the
 # card that shows what it holds. The first wait starts the pass that reads the
-# values, which lands before the second. The pointer rests on the name itself.
+# values, which lands before the second. The pointer rests on the name itself,
+# and both waits come once a frame has drawn it: a name is found under the
+# pointer among those the last frame drew.
 names-read	-	4	1280x800
-names-card-list	pointer:728:62,wait:1,wait:1,frame:2	4	1280x800
-names-card-one	pointer:583:84,wait:1,wait:1,frame:2	4	1280x800
-names-card-not-known	pointer:920:106,wait:1,wait:1,frame:2	4	1280x800
-names-card-empty	pointer:739:150,wait:1,wait:1,frame:2	4	1280x800
+names-card-list	pointer:728:62,frame:2,wait:1,wait:1	6	1280x800
+names-card-one	pointer:583:84,frame:2,wait:1,wait:1	6	1280x800
+names-card-not-known	pointer:920:106,frame:2,wait:1,wait:1	6	1280x800
+names-card-empty	pointer:739:150,frame:2,wait:1,wait:1	6	1280x800
 names-uses-lit	edit-body,click:500:62,editor-end	4	1280x800
 names-key-card	edit-body,click:500:62,editor-end,wait:1,wait:1,recipe-name-card,frame:2	4	1280x800
-names-card-and-mark	pointer:482:84,wait:1,wait:1,frame:2	4	1280x800
+names-card-and-mark	pointer:482:84,frame:2,wait:1,wait:1	6	1280x800
 names-fence-src	edit-body,click:500:106,editor-end	4	1280x800
 # A name nothing uses: the gray note under its line, and its fix button.
 names-unused	-	4	1280x800
