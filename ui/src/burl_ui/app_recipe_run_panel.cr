@@ -83,7 +83,7 @@ module Burl
           lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
           # A step that would only skip changes nothing.
           sight.skipped
-        elsif gives = recipe_gives_text(sight)
+        elsif gives = recipe_gives_text(sight.step, sight.bound, sight.passed)
           # A reading step writes nothing and says what it gives (RL8 5c, W3).
           lines << {1, gives, :hint}
           true
@@ -98,25 +98,26 @@ module Burl
         end
       end
 
-      # What a reading step gives, for its preview: "gives 3 tasks: Buy
-      # stamps +home, Call plumber +home, Read a book +fun", "gives 0
-      # files", or a row's first cell. Nil for a step that is no reading
-      # step, which previews by its changes.
-      private def recipe_gives_text(sight : Burl::Recipe::Run::Foresight) : String?
-        sig = sight.step.signature
+      # What a reading step gives, `value`, in its preview and in
+      # step-through once it ran: "gives 3 tasks: Buy stamps +home, Call
+      # plumber +home, Read a book +fun", "gives 0 files", or a row's first
+      # cell. Nil for a step that is no reading step, which says its changes.
+      private def recipe_gives_text(step : Burl::Recipe::Run::Step, value : Burl::Recipe::Run::Value?,
+                                    passed : Burl::Recipe::Run::Passed? = nil) : String?
+        sig = step.signature
         return nil unless sig.origin.built_in? && BurlRecipe::TaskSets.reader?(sig.name)
-        case bound = sight.bound
+        case value
         when BurlRecipe::SetValue
           # Notes a list held that the step passed over are counted, so none
           # is left out in silence.
-          from = sight.passed.try { |passed| " from #{passed.notes} notes" }
-          over = sight.passed.try { |passed| "; #{passed.over} cannot hold #{passed.what}" }
-          return "gives #{bound.noun}#{from}#{over}" if bound.count.zero?
-          more = bound.count > RECIPE_GIVES_SHOWN ? ", ..." : ""
-          "gives #{bound.noun}#{from}: #{bound.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}#{over}"
-        when BurlRecipe::Row  then "gives a row: #{bound.key}"
-        when BurlRecipe::Task then "gives a task: #{bound.text}"
-        when String           then "gives #{bound}"
+          from = passed.try { |skip| " from #{skip.notes} notes" }
+          over = passed.try { |skip| "; #{skip.over} cannot hold #{skip.what}" }
+          return "gives #{value.noun}#{from}#{over}" if value.count.zero?
+          more = value.count > RECIPE_GIVES_SHOWN ? ", ..." : ""
+          "gives #{value.noun}#{from}: #{value.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}#{over}"
+        when BurlRecipe::Row  then "gives a row: #{value.key}"
+        when BurlRecipe::Task then "gives a task: #{value.text}"
+        when String           then "gives #{value}"
         else                       "reads, writing nothing"
         end
       end
@@ -532,7 +533,11 @@ module Burl
             out << {"line #{focus.step.line} called #{focus.step.verb_title}, which ran #{recipe_steps_word(ran)}:", :hint}
           end
           recipe_change_texts(focus.changes, step).each { |text| out << {"+ #{text.sub("would ", "")}", :ok} }
-          out << {"nothing to do: it was already done", :ok} if focus.changes.empty?
+          if focus.outcome.read? && (gives = recipe_gives_text(focus.step, focus.read))
+            out << {gives, :hint}
+          elsif focus.changes.empty?
+            out << {"nothing to do: it was already done", :ok}
+          end
           (step ? nil : recipe_returned_bindings(focus)).try do |own|
             out << {"", :ink}
             out << {"Its own bindings, gone when it returned:", :hint}

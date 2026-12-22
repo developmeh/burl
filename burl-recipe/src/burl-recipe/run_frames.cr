@@ -480,6 +480,7 @@ module BurlRecipe
       node = record.node
       value = node.is_a?(Plan::Read) ? node.value : read_set(step)
       parts = step.split.empty? ? [] of Part : split(step, value)
+      record.read = value
       record.outcome = Outcome::Read
       if name = step.bind
         @bindings[name] = value

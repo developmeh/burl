@@ -264,6 +264,9 @@ module BurlRecipe
       # note's slots, the date words and an `as x` (plan 430 backlog (v)).
       # A name with no entry has no declared kind.
       property kinds = {} of String => Kind
+      # What a step that reads read, for the run panel to say after it runs:
+      # a split, or a read with no name, binds no one value that says it.
+      property read : Value? = nil
       property done : Done? = nil
       # A set step's items, in order, each with its own changes and Done
       # (`changes` and `unpredicted` are theirs, together). A step that
