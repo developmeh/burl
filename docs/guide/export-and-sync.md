@@ -23,11 +23,11 @@ To open your notebook on a second computer, choose menu F10 > **Serve**, which o
 - Tick "Let other devices send changes back" to allow upload; otherwise the host is read-only.
 - A browser that opens the address gets a sign-in page asking for the code. A sign-in lasts until 8 hours pass with no visit, then the page asks for the code again. It works only from the address the browser signed in from, so a browser whose address changes signs in again. A code signs in one browser. A second browser, or another burl, then needs the next code, up to 30 seconds later. After signing in it can download the notebook, hand it to its own burl with **Import into my burl** (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked. Another burl can send a notebook back from its own Serve panel, as [Send to a host](#send-to-a-host) describes.
 
-The fingerprint the panel shows, such as `v2:Q8rT1mZk...`, belongs to this computer's serve key. burl creates the key the first time you serve and reuses it every time after. Pull, Send, the phone and `burl-backend` show the same fingerprint for this computer, so you can compare it with what the other screen shows. A computer that pulls from yours remembers the key, and refuses a later pull if it changes. The transfer is not encrypted, and anyone who sees the code can fetch the notebook. The command line equivalent is `burl-backend serve`. At a terminal it prints each new code as it changes. Run anywhere else, such as from a systemd unit, it prints no codes, because anyone who can read that output could use them. Run `burl-backend code` to see the current code, or add `--print-code` to print them anyway.
+The fingerprint the panel shows, such as `v2:Q8rT1mZk...`, belongs to this computer's serve key. burl creates the key the first time you serve and reuses it every time after. Pull, Send, the phone and `burl-backend` show the same fingerprint for this computer, so you can compare it with what the other screen shows. A computer that pulls from yours remembers the key, and refuses a later pull if it changes. What one burl sends another is encrypted: a pull, a send, a sync, a pairing and the code. The page in a browser is not encrypted. Anyone who sees the code can fetch the notebook. The command line equivalent is `burl-backend serve`. At a terminal it prints each new code as it changes. Run anywhere else, such as from a systemd unit, it prints no codes, because anyone who can read that output could use them. Run `burl-backend code` to see the current code, or add `--print-code` to print them anyway.
 
 While it serves, the panel says when this computer's key is not signed yet: "This computer's key is not signed yet. Phones and computers cannot pair, and paired ones cannot sync, until it is." Press **Sign this computer's key** to sign it with your own key, through ssh-agent, as Accept signs a pairing. Phones and computers paired with this one then keep its key, and know it is yours. One signature covers every notebook with the same owner key. Until then a paired Pull, Send or Sync stops with "nixos has not signed its key. Sign its key on nixos, then sync again. Nothing was sent or fetched.", and Pair stops with "nixos has not signed its key. Sign its key on nixos, then pair again." A computer that uses a code can still pull and send. On a computer with no window, run `burl-backend sign-key notes.burl`, or `burl-backend router sign-key` for a router.
 
-A computer on an older burl offers no key pair, and an updated burl stops before it trusts one. Pull from such a computer you have never pulled from says "Update burl on nixos, then pull again.", and Send says "Update burl on nixos, then send again."; nothing is pinned or fetched. A computer you pulled from before goes on as it did. Pair stops before it asks: "Update burl on nixos, then pair again." A paired Pull, Send or Sync stops with "Update burl on nixos, then sync again. Nothing was sent or fetched." Update burl on that computer and try again. If home accepts a pairing but the machine that answered is not one home signed for, the wait ends at once with "Pairing stopped. Nothing was kept here."; pair again.
+Two burls exchange notes only when both are updated, because an older burl cannot use the encrypted connection. An updated burl stops at an older one before it sends the code or anything else, also where you pulled before: Pull says "Update burl on 192.168.1.40, then pull again.", Send says "Update burl on 192.168.1.40, then send again." and Pair says "Update burl on 192.168.1.40, then pair again." It names the address, because it has not asked that computer for its name. A paired Pull, Send or Sync stops with "Update burl on nixos, then sync again. Nothing was sent or fetched." An older burl that asks an updated one is told "Your burl is too old for nixos. Update it, then try again." Update burl on both computers and try again. If home accepts a pairing but the machine that answered is not one home signed for, the wait ends at once with "Pairing stopped. Nothing was kept here."; pair again.
 
 ### What serving on the network announces
 
@@ -43,7 +43,7 @@ When you click **Stop**, burl tells the network it has stopped, and other burls 
 
 If your computer's address changes while burl serves, as when a laptop joins another Wi-Fi network or a dock, burl announces the new address within about 5 seconds, and other lists show your notebook at it. While your computer has no network, burl announces nothing, and starts again when the network returns. A computer on two networks at once, such as Wi-Fi and a dock, is announced on both, each at its address there, and a VPN does not take the announcement off your local network.
 
-If the LAN box is unticked, or you never serve, burl announces nothing. No setting serves on the network without announcing. On a shared or public network, leave the LAN box unticked: the transfer is not encrypted, and ticking it also tells everyone on the network the notebook's name.
+If the LAN box is unticked, or you never serve, burl announces nothing. No setting serves on the network without announcing. On a shared or public network, leave the LAN box unticked: the page in a browser is not encrypted, and ticking it also tells everyone on the network the notebook's name.
 
 ## Pull from a host
 
@@ -76,6 +76,24 @@ When a look finds nothing, the list shows one of three reasons:
 Under each reason, the list says how many recent hosts it tried and that none answered, or, if you have never pulled, that there are none to try yet.
 
 burl keeps the hosts you have pulled from in a file called `recent_hosts`, in burl's settings folder (see [Settings and the command line](settings-and-command-line.md)). It is updated each time a pull finishes. Delete the file to forget them.
+
+### When the computer's key is not the one burl kept
+
+burl keeps the key of each computer you pull from, and compares it before it sends anything. If another key answers, it stops, and the message names the file and the line to remove if you know why the key changed, such as after installing that computer again. If you do not know why, stop there and ask the person whose computer it is.
+
+At a computer you are paired with, burl can check more. With a code typed it says "nixos has a different key than before. Nothing was sent or fetched. Clear the code and try again, and burl checks whether nixos's owner signed the new key." With the code field empty, burl goes on if the owner signed the new key, and stops if not.
+
+An import link names the key of the computer it came from, and burl pulls only if that key answers. It does not say who made the link, so open only links you were expecting.
+
+### An address that starts with https://
+
+You can put a web server, such as Caddy or nginx, in front of a burl that serves, and give people its `https://` address. The web server decrypts what passes, so burl's own encryption ends there. As soon as you type such an address, Pull and Send say what that means: "The web server at burl.example.com can read and change what passes, the code included. burl cannot check the computer behind it." burl keeps no key from an `https://` address. If it already keeps one for that name, it stops when another answers.
+
+The web server must run on the computer that serves, and must pass requests to burl at `127.0.0.1` with their headers unchanged. burl turns away unencrypted requests between burls from any other address, this computer's own network address included. Three setups need care:
+
+- **A web server on another computer** does not work for Pull, Send or sync. A browser can still use it. Run the web server on the computer that serves.
+- **A web server in a container**, or burl in one, reaches burl from the container network's address and not from `127.0.0.1`. Give both the same network, such as `--network host`, or put both in one container.
+- **A port forwarder on the serving computer**, such as `socat` or an SSH tunnel's far end, makes requests from elsewhere arrive from `127.0.0.1`. The encrypted connection between two burls passes through one unchanged. But burl then cannot tell another computer's unencrypted request from your web server's, so forward the port only over a connection you trust, or use the web server.
 
 ## Send to a host
 

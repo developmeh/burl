@@ -60,9 +60,9 @@ answer to the same override:
 | `settings.json` | always | the preferences below |
 | `device_id` | always | this machine's stable identity, used where a decision needs to tell one writer from another |
 | `shader_trust.json` | always | which `.burl` files you've agreed to run embedded shaders from (see below) |
-| `serve_host_key` | first serve, from the Serve panel's **Start** or `burl-backend serve` | this host's older key, still checked by burls that have not updated |
+| `serve_host_key` | first serve, from the Serve panel's **Start** or `burl-backend serve` | this host's older key; only its fingerprint is still used, in the announcement, for the lists of burls that have not updated |
 | `serve_host_key_ed25519` | first serve, as `serve_host_key` | this host's key pair; its `v2:` fingerprint is the one burl shows |
-| `serve_host_statement_...` | **Sign this computer's key**, `burl-backend router sign-key`, or an accepted pairing | one owner key's signed statement that this host's key pair is its own, one file per owner key |
+| `serve_host_statement_...` | **Sign this computer's key**, `burl-backend sign-key`, `burl-backend router sign-key`, or an accepted pairing | one owner key's signed statement that this host's key pair is its own, one file per owner key |
 | `known_hosts` | first successful `fetch`/`pull`/`rehydrate` | the fingerprints you've pinned, one per host you've fetched from |
 | `known_host_keys` | the first fetch, pull or sync from a host that offers a key pair | the key pair each pinned host offered, beside its `known_hosts` line, and the owner key that vouches for it |
 | `recent_hosts` | each finished fetch or pull | the hosts you've pulled from, one line each with its port, the time of the pull and its name; the Serve panel's "On this network" list tries each one |
@@ -118,8 +118,8 @@ answering" within about 40 seconds.
 To serve without announcing, serve on loopback: leave the LAN box
 unticked, or give `burl-backend serve` no `--bind`. No option serves on
 the network without announcing. On a shared or public network, serve on
-loopback only: the announcement names the notebook to everyone there,
-and the transfer is not encrypted.
+loopback only: the page in a browser is not encrypted, and the
+announcement names the notebook to everyone there.
 
 ## Every preference, as it actually behaves
 

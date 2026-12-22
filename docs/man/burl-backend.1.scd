@@ -404,7 +404,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	or one paired with this host), to be merged into _PATH_. The host's
 	keys live in *serve_host_key* and *serve_host_key_ed25519* (see
 	FILES) and outlive the session. *serve* prints the key pair's
-	fingerprint, *v2:...*, and a client pins both keys on first use. A
+	fingerprint, *v2:...*, and a client pins that key on first use. A
 	client holding the code also learns this machine's name, which it
 	shows and never trusts.
 
@@ -422,6 +422,12 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	names its previous one, and *serve* forgets that fork once it has
 	been merged back. It never forgets a fork made with *fork*. Off
 	unless asked for, like *--receive*.
+
+	What another burl asks is answered on an encrypted connection only,
+	on the same port. A burl too old for that is told "Your burl is too
+	old for <computer>. Update it, then try again." A browser gets its
+	page unencrypted. A web server in front of *serve* must run on this
+	machine and call it at 127.0.0.1; see NETWORKING.
 
 	With *--no-migrate=true*, *serve* refuses a notebook in any format
 	other than its own, older or newer, before opening it, and leaves
@@ -843,12 +849,21 @@ pins the serving host's fingerprint the first time it is used, in
 own screen -- the only check that covers a first use, before a
 fingerprint has been pinned.
 
-A host on an older burl offers no key pair. The first time a network
-verb meets one, it stops with "Update burl on <computer>, then pull
-again." (*send*: "then send again."), exits 1 and writes nothing; a
-host pinned before goes on with its old key. *--fingerprint* takes
-either spelling, *v2:...* or *SHA256:...*, and a host that offers a key
-pair is pinned in *known_host_keys* as well.
+The connection is encrypted, and the host's key is compared before the
+code is sent. A host on an older burl cannot answer on it: a network verb
+stops with "Update burl on <address>, then pull again." (*send*: "then
+send again."), exits 1 and writes nothing, also at a host pinned before.
+The key is kept in *known_host_keys* as well. *--fingerprint* takes the
+*v2:...* spelling; a *SHA256:...* one, from an older burl, no longer
+matches any host.
+
+At an _https://_ address a web server ends the encrypted connection, so
+each verb first prints that it can read and change what passes. Nothing
+is pinned there, and a key already pinned for that name must still match.
+The host answers such a request only when it comes from its own loopback
+address and carries the *X-Burl-Via-Https* header, which the asking burl
+sends. The header protects nothing: a port forwarder on the host makes
+other machines' requests arrive from loopback too.
 
 # EXIT STATUS
 
@@ -890,14 +905,14 @@ These files live in *~/.config/burl/* on Linux and
 set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 
 *serve_host_key*
-	This host's older key, written on first *serve*, still checked by
-	burls that have not updated.
+	This host's older key, written on first *serve*. Only its
+	fingerprint is still used, in the announcement.
 *serve_host_key_ed25519*
 	This host's Ed25519 key pair, written beside *serve_host_key* on
 	first *serve*, mode 0600.
 *serve_host_statement_*...
 	One owner key's signed statement that this host's key pair is its
-	own, written by *router sign-key*, *router accept* or the Serve
+	own, written by *sign-key*, *router sign-key*, *router accept* or the Serve
 	panel's Sign button.
 *known_hosts*
 	Fingerprints pinned the first time a network verb reaches a host,
