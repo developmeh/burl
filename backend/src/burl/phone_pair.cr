@@ -72,6 +72,19 @@ module Burl
 
       def initialize(@host_fingerprint, @address, @new_fingerprint = nil, @root = nil, @made_at = nil)
       end
+
+      # The new key kept for this computer, or nil.
+      def held : Serve::KnownHostKeys::Held?
+        new_fingerprint.try { |kept| Serve::KnownHostKeys::Held.new(kept, root, made_at) }
+      end
+
+      # Whether `identity` is this computer by a key already kept here, at
+      # any address: the new key when one is kept, else the old one. A
+      # statement by home's root does not decide it, because each computer
+      # under that root has one.
+      def keeps?(identity : Serve::Client::Identity) : Bool
+        Serve::KnownHostKeys.recognized(identity, host_fingerprint, held, [] of Identity::Root).fingerprint == host_fingerprint
+      end
     end
 
     struct Paired
@@ -214,6 +227,7 @@ module Burl
         rescue Serve::Client::Error
           next
         end
+        identity = Serve::KnownHostKeys.recognized(identity, at.host_fingerprint, at.held, [candidate.home_root])
         next unless identity.fingerprint == at.host_fingerprint
         notebook = identity.notebook || next
         found = pairing(store, Key.new(candidate.home_fingerprint, notebook)) || next
@@ -405,7 +419,7 @@ module Burl
     # credential.
     private def self.join(store : String, kept : Paired, base_url : String,
                           identity : Serve::Client::Identity) : {Paired, String?}
-      return {kept, nil.as(String?)} if kept.hosts.any? { |host| host.host_fingerprint == identity.fingerprint }
+      return {kept, nil.as(String?)} if kept.hosts.any?(&.keeps?(identity))
       computer = identity.name || URI.parse(base_url).host || base_url
       older = {kept, update_to_join(computer).as(String?)}
       public_key = identity.public_key || return older
@@ -528,8 +542,10 @@ module Burl
         return AddressMove::Other
       end
       return AddressMove::Stopped if stopped
-      return AddressMove::Other unless identity && identity.fingerprint == paired.host_fingerprint && identity.notebook == paired.notebook
-      kept = paired.hosts.find { |host| host.host_fingerprint == identity.fingerprint } || return AddressMove::Other
+      return AddressMove::Other unless identity && identity.notebook == paired.notebook
+      kept = paired.hosts.find { |host| host.host_fingerprint == paired.host_fingerprint } || return AddressMove::Other
+      return AddressMove::Other unless kept.keeps?(identity)
+      identity = identity.copy_with(fingerprint: kept.host_fingerprint)
       return AddressMove::Other unless same_new_key?(store, paired, kept, identity)
       # Read again: a later new key home's root signed for is kept by now.
       paired = pairing(store, paired.key) || paired
@@ -565,6 +581,12 @@ module Burl
 
       def met?(base_url : String) : Bool
         !!PhoneEngine.pairing(@store, @key).try(&.host_at(@kept_address || base_url)).try(&.new_fingerprint)
+      end
+
+      def recognized(base_url : String, identity : Serve::Client::Identity) : Serve::Client::Identity
+        paired = PhoneEngine.pairing(@store, @key) || return identity
+        host = paired.host_at(@kept_address || base_url) || return identity
+        Serve::KnownHostKeys.recognized(identity, host.host_fingerprint, host.held, [paired.home_root])
       end
 
       def meet!(base_url : String, identity : Serve::Client::Identity) : Serve::KnownHostKeys::Meeting

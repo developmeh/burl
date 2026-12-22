@@ -51,6 +51,55 @@ module Burl
         found
       end
 
+      # The new key kept for a computer, with the root that signed for it and
+      # when, as a key line or a phone's pairing record holds it.
+      record Held, fingerprint : String, root : String?, made_at : Int64?
+
+      # `identity` under the fingerprint `pin`, the one a computer was pinned
+      # by, when `identity` is that computer by the new key it proved: the
+      # key in `held`, or a later one the root in `held` signed for. With
+      # nothing held, `pin` may be that new key itself (a computer that had
+      # no old key when it was pinned), and a computer that sends no old key
+      # is the pinned one on a statement by one of `roots`. Any other
+      # `identity` comes back as it is, and then does not match `pin`.
+      # Nothing is written here: the pin keeps the value it has, and
+      # `.meet!` decides what is kept (plan 2622, CH3).
+      def self.recognized(identity : Client::Identity, pin : String, held : Held?,
+                          roots : Array(Identity::Root)) : Client::Identity
+        return identity if identity.fingerprint == pin
+        public_key = identity.public_key || return identity
+        same = if held
+                 held.fingerprint == HostKeyPair.fingerprint_of(public_key) ||
+                   signed_no_earlier?(identity, public_key, held, roots)
+               else
+                 pin == HostKeyPair.fingerprint_of(public_key) ||
+                   (identity.key.nil? && signed_by_any?(identity, public_key, roots))
+               end
+        same ? identity.copy_with(fingerprint: pin) : identity
+      end
+
+      # `.recognized` for the host at `base_url`, by its lines in `known`
+      # and `keys`.
+      def self.recognized_at(base_url : String, identity : Client::Identity, roots : Array(Identity::Root),
+                             known : String = KnownHosts.path, keys : String = self.path) : Client::Identity
+        host = KnownHosts.host_of(base_url) || return identity
+        pin = KnownHosts.fingerprint_for(host, known) || return identity
+        held = entry_for(host, known, keys).try { |entry| Held.new(entry.fingerprint, entry.root, entry.made_at) }
+        recognized(identity, pin, held, roots)
+      end
+
+      private def self.signed_no_earlier?(identity : Client::Identity, public_key : Bytes, held : Held,
+                                          roots : Array(Identity::Root)) : Bool
+        statement = identity.statement || return false
+        root = roots.find { |candidate| candidate.fingerprint == held.root } || return false
+        statement.made_at >= (held.made_at || 0_i64) && HostStatement.verify?(root, public_key, statement)
+      end
+
+      private def self.signed_by_any?(identity : Client::Identity, public_key : Bytes, roots : Array(Identity::Root)) : Bool
+        statement = identity.statement || return false
+        roots.any? { |root| HostStatement.verify?(root, public_key, statement) }
+      end
+
       # `.meet!` for an asker that trusts this host under one root, or
       # under none (`root` nil: an asker with only a code).
       def self.meet!(base_url : String, identity : Client::Identity, root : Identity::Root?,

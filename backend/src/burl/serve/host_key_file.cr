@@ -49,9 +49,18 @@ module Burl
           end
           before_rename.try(&.call)
           File.rename(temp, path)
+          sync_folder(File.dirname(path))
         ensure
           File.delete?(temp)
         end
+      end
+
+      # Makes the new name itself survive a loss of power. A filesystem that
+      # cannot sync a folder has the file's bytes synced all the same.
+      private def self.sync_folder(dir : String) : Nil
+        File.open(dir, &.fsync)
+      rescue IO::Error
+        nil
       end
 
       private def self.place(temp : String, path : String) : Nil

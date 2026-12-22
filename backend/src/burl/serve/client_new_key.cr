@@ -28,6 +28,19 @@ module Burl
         # What `identity` does to what is kept for `base_url`: the same
         # rules as `KnownHostKeys.meet!`.
         abstract def meet!(base_url : String, identity : Identity) : KnownHostKeys::Meeting
+
+        # `KnownHostKeys.recognized` for what is kept for `base_url`.
+        abstract def recognized(base_url : String, identity : Identity) : Identity
+      end
+
+      # `identity` under the fingerprint this side pinned the computer at
+      # `base_url` by, when it is that computer: by the credential's
+      # `pairing`, or without one by the lines in `known` and `keys`.
+      private def self.recognized(base_url : String, identity : Identity, code : Credential,
+                                  roots : Array(Burl::Identity::Root), known : String, keys : String) : Identity
+        pairing = code.as?(Signed).try(&.pairing)
+        return pairing.recognized(base_url, identity) if pairing
+        KnownHostKeys.recognized_at(base_url, identity, roots, known, keys)
       end
 
       # A paired asker at a home that offers no new key, where it has not

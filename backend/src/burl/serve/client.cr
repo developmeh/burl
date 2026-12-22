@@ -144,7 +144,11 @@ module Burl
       # (`HostStatement`), unchecked until a caller checks it for a root it
       # trusts. `meeting` is what `authenticate` did with the new key.
       # `#shown_fingerprint` is the one to show (client_new_key.cr).
-      record Identity, key : Bytes, fingerprint : String, name : String? = nil, notebook : String? = nil,
+      #
+      # `key` is the old host key, nil from a computer that sends none.
+      # `fingerprint` is then its new key's, and in either case the one it
+      # was pinned by once it is recognized (`KnownHostKeys.recognized`).
+      record Identity, key : Bytes?, fingerprint : String, name : String? = nil, notebook : String? = nil,
         public_key : Bytes? = nil, statement : HostStatement::Sent? = nil,
         meeting : KnownHostKeys::Meeting? = nil do
       end
@@ -188,20 +192,16 @@ module Burl
         nonce = Random::Secure.hex(16)
         response = get(base_url, "/host", code, nonce)
         parsed = JSON.parse(response.body)
-        hex = parsed["key"]?.try(&.as_s?)
-        raise Unverified.new("#{base_url} answered /host with no key") unless hex
-        key = begin
-          HostKey.key_from_hex(hex)
-        rescue ArgumentError
-          raise Unverified.new("#{base_url} answered /host with something that is not a host key")
-        end
+        key = offered_key(base_url, parsed)
         public_key = offered_public_key(base_url, parsed)
+        fingerprint = key ? HostKey.fingerprint_of(key) : public_key.try { |half| HostKeyPair.fingerprint_of(half) }
+        raise Unverified.new("#{base_url} answered /host with no key") unless fingerprint
         HostKeyTrace.chose(public_key)
         verify_proof!(base_url, response, key, nonce, public_key, at(base_url, "/host"))
         name = parsed["name"]?.try(&.as_s?).try(&.strip).presence
         notebook = notebook_id(parsed["notebook"]?.try(&.as_s?))
         statement = HostStatement.from_json(parsed["statement"]?)
-        Identity.new(key, HostKey.fingerprint_of(key), name, notebook, public_key, statement)
+        Identity.new(key, fingerprint, name, notebook, public_key, statement)
       end
 
       # The whole SSH model in one call: learn who answered, refuse if it
@@ -240,8 +240,10 @@ module Burl
                             known_hosts : String = KnownHosts.path, *, pin : Bool = true,
                             roots : Array(Burl::Identity::Root) = [] of Burl::Identity::Root,
                             keys : String = KnownHostKeys.path) : {Identity, KnownHosts::Verdict}
-        identity = identify(base_url, code)
-        check_named!(base_url, code, expect, identity)
+        answered = identify(base_url, code)
+        identity = recognized(base_url, answered, code, roots, known_hosts, keys)
+        # A fingerprint a person read is compared with what the host sent.
+        check_named!(base_url, code, expect, expect ? answered : identity)
         verdict = check_pin!(base_url, identity, code, known_hosts, keys, pin)
         return {identity, verdict} if verdict.unpinned?
         {meet_new_key!(base_url, identity, code, roots, known_hosts, keys), verdict}
