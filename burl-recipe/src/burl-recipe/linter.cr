@@ -57,6 +57,7 @@ module BurlRecipe
       @parsed.blocks.each { |block| block(block) }
       local_cycles
       self_calls
+      unused_names
       @problems.sort_by! { |p| {p.line, p.start} }
     end
 

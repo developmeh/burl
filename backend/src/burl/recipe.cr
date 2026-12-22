@@ -71,6 +71,18 @@ module Burl
       problems.select(&.fix).map(&.line).uniq!.sort!
     end
 
+    # The step line whose unused names say nothing yet, while the caret is on
+    # line `caret` and still writing below it (`BurlRecipe::Unused.waiting`).
+    def self.waiting_line(body : String, format : String, caret : Int32) : Int32?
+      case format
+      when FORMAT
+        BurlRecipe::Unused.waiting(BurlRecipe::Parser.note(body), caret)
+      when "markdown"
+        doc = fences(body).find { |fence| caret >= fence.first && caret < fence.first + fence.lines.size }
+        doc.try { |fence| BurlRecipe::Unused.waiting(BurlRecipe::Parser.fence(fence.lines, fence.first), caret) }
+      end
+    end
+
     # The problems on a body, read as a note of `format`: the whole body
     # for a recipe note, each ```recipe fence for a markdown note, and
     # nothing for any other format. A recipe with any of them does not

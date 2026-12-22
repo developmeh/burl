@@ -110,10 +110,32 @@ module Burl
         # so a half-typed step is not called wrong while it is written.
         held = editing_body? ? @body_editor.cursor.row : -1
         @recipe_lint_rows = @recipe_lint_all.reject { |row, _| row == held }
+        if waiting = recipe_waiting_row(text)
+          rest = (@recipe_lint_rows.delete(waiting) || [] of Burl::Recipe::Issue).reject { |issue| issue.info && issue.fix }
+          @recipe_lint_rows[waiting] = rest unless rest.empty?
+        end
         @recipe_reason_lines = @recipe_lint_rows.keys.to_h { |row| {row, recipe_reason_lines(row)} }
         @recipe_lint_slots = @recipe_lint_rows.keys.sort!.map do |row|
           BodyRows::Slot.new(after_row: row, rows: @recipe_reason_lines[row].size)
         end
+      end
+
+      @recipe_waiting_key : {UInt64, Int32}? = nil
+      @recipe_waiting : Int32? = nil
+
+      # The row whose unused names say nothing yet, since the caret is
+      # writing below it (`Recipe.waiting_line`). Asked only when an unused
+      # name is there, and again only when the text or the caret's row
+      # changes. An unused name's note is the one gray note with a fix.
+      private def recipe_waiting_row(text : String) : Int32?
+        return nil if !editing_body? || todo_lint_shown?
+        return nil unless @recipe_lint_rows.values.any?(&.any? { |issue| issue.info && issue.fix })
+        key = {text.hash, @body_editor.cursor.row}
+        unless key == @recipe_waiting_key
+          @recipe_waiting = Burl::Recipe.waiting_line(text, @body_format || "", key[1] + 1).try(&.- 1)
+          @recipe_waiting_key = key
+        end
+        @recipe_waiting
       end
 
       # The verbs a step in note `id` can name, with that note read as

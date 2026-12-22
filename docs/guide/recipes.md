@@ -17,7 +17,7 @@ A `Doc:` line under `Recipe:` says what the recipe does. It is not a step: burl 
 
 Indentation says which header a line belongs to. Every line under `Recipe:` sits indented by the same amount, with the `Doc:` and schedule lines first and the steps after them. burl marks a line that is not indented under its header, one indented deeper or less deep than the lines around it, and a `Doc:` or `Schedule:` line that comes after a step; each mark says how to fix the line. A recipe with any mark does not run until the line is fixed.
 
-When a mark has only one right fix, burl can make it for you: its reason ends in a **fix** button, and the run bar's **fix** button fixes every such line at once. A fix indents a line to match the others, moves a `Doc:` or `Schedule:` line up above the first step, removes the space before a header, or indents a table or `"""` block under the step whose `:` it follows. These fixes move and indent lines and never change a word. One fix adds lines: when a verb goes on with the rest of a list but has no clause for an empty list, the fix writes that clause after the clause for the list. Ctrl+Z takes any fix back. A mark that could be fixed more than one way, such as a step ending in `:` with nothing under it, has no fix button. Like any edit, a fix to a recipe that runs on a schedule means you read and accept it again before its schedule runs.
+When a mark has only one right fix, burl can make it for you: its reason ends in a **fix** button, and the run bar's **fix** button fixes every such line at once. A fix indents a line to match the others, moves a `Doc:` or `Schedule:` line up above the first step, removes the space before a header, or indents a table or `"""` block under the step whose `:` it follows. These fixes move and indent lines and never change a word. One fix adds lines: when a verb goes on with the rest of a list but has no clause for an empty list, the fix writes that clause after the clause for the list. Ctrl+Z takes any fix back. A mark that could be fixed more than one way, such as a step ending in `:` with nothing under it, has no fix button. A name after `as` that no later step uses gets a gray note, such as `rest is never used`. The recipe still runs. The note's **fix** button puts `_` in place of the name when the step gives several, as in `as next and _`, and takes the `as` off when no name of the step is used. The run bar's button leaves these alone. Like any edit, a fix to a recipe that runs on a schedule means you read and accept it again before its schedule runs.
 
 A value is one of three things. A `[[link]]` names a note. A `"quoted"` value is text, a file name, a date such as `"{today}"`, or a note's path such as `"Journal > {today}"`. A bare name, such as `today_note`, is a name an earlier step gave its result, by ending with `as today_note`. Inside a quoted value, `{today}` and `{yesterday}` are typed as written, braces included, and burl fills in the date.
 
@@ -355,7 +355,7 @@ A recipe that runs every weekday at 07:00 has this line under its `Recipe:` line
 
     Recipe: Start the day
       Schedule: every weekday at 07:00
-      Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
+      Make note "{today}" under [[Journal]] from template [[Day template]]
 
 The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optional `at HH:MM` (the day is `day`, `weekday` or a day's name, as in `Schedule: every monday at 07:00`), and `Schedule: cron "0 7 * * 1-5"` for anything else. Add `Skip if missed` on a line of its own when a run that comes late is worse than none. [Skip a run when there is nothing to do](#skip-a-run-when-there-is-nothing-to-do) has the other conditions.
 
@@ -582,7 +582,7 @@ Each note goes to a note slot, so any step that takes a note can act on it. To g
 A note's title can be matched by a pattern, where `?` is any one character and `*` any run of characters, or by a regular expression with `matching`. Either way the whole title has to match. `without` leaves out the notes a filter names, so this reads every note under the project except Finish Day and the ones titled like a date:
 
     Recipe: Notes to file
-      Notes of [[tutabridge]] without title "Finish Day" and without title like "????-??-??" as open
+      Notes of [[tutabridge]] without title "Finish Day" and without title like "????-??-??"
 
 A quoted value fills `{today}` and other `{word}`s before the step reads it, so write a regular expression without braces: `"Week [0-9]+"`, not `"Week [0-9]{2}"`.
 

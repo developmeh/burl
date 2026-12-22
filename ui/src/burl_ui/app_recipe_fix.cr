@@ -23,9 +23,10 @@ module Burl
       # `row` the marked line's 0-based buffer row.
       @drawn_fix_buttons = [] of {Int32, Int32, Int32, Int32, Int32}
 
-      # How many marked lines a fix answers: what "fix N" counts.
+      # How many marked lines a fix answers: what "fix N" counts. An unused
+      # name's fix changes words, so only its own row's button makes it.
       def recipe_fixable_lines : Int32
-        @recipe_lint_all.count { |_, issues| issues.any?(&.fix) }
+        @recipe_lint_all.count { |_, issues| issues.any? { |issue| issue.fix && !issue.info } }
       end
 
       # Whether line `row`'s drawn marks include one with a fix.
