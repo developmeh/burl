@@ -21,6 +21,15 @@ class Burl::Recipe::Schedule::TableRunLog
   end
 end
 
+class Burl::Recipe::Run::VerbsHost
+  # Called after each step a run has written, the step's write closed.
+  class_property rdue_after_step : Proc(Nil)? = nil
+
+  def run(verb : String, args : JSON::Any) : BurlRecipe::Done
+    previous_def.tap { VerbsHost.rdue_after_step.try(&.call) }
+  end
+end
+
 class Burl::UI::App
   @rdue_now : Time? = nil
 
@@ -144,6 +153,7 @@ private def rdue_window(parent : String = "Lists", &)
       end
     ensure
       Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = nil
+      Burl::Recipe::Run::VerbsHost.rdue_after_step = nil
       app.close_database!
     end
   ensure
@@ -252,6 +262,57 @@ describe "a recipe that falls due while the write lock is held (plan 2623, 5b R7
       win.made.should eq(["First", "Second"])
       win.records.should eq([{"ran", 2}])
       win.app.rdue_said.should eq("Ran Weekly lists (07:00)")
+    end
+  end
+
+  # Predicted: the first step is written and counted, the second is refused
+  # and is not in the queue, and once the lock frees it alone is written.
+  # Two things keep it out of the queue: a step writes inside a write the
+  # run opened (`VerbsHost#run`), and `WriteQueue#refusing`. This fails with
+  # both gone.
+  it "stops between two steps when the lock is taken there, and goes on from the second" do
+    rdue_window do |win|
+      Burl::Recipe::Run::VerbsHost.rdue_after_step = -> do
+        Burl::Recipe::Run::VerbsHost.rdue_after_step = nil
+        win.hold
+      end
+      2.times { win.app.rdue_frame! }
+      win.queued.should be_empty
+      win.made.should eq(["First"])
+      win.records.should eq([{"failed", 1}])
+      win.app.rdue_said.should be_nil
+      win.free
+      2.times { win.app.rdue_frame! }
+      win.queued.should be_empty
+      win.made.should eq(["First", "Second"])
+      win.records.should eq([{"ran", 2}])
+    end
+  end
+
+  # A verb can write in a window of its own, as Clear all does, outside the
+  # one a step is given. No verb writes a note so today; one that did would
+  # be refused under the lock like any step, and not queued as a person's
+  # change is. Here the hook writes in its place, inside the run.
+  it "refuses a note a run writes outside a step's own write, and does not queue it" do
+    rdue_window do |win|
+      refused = nil
+      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = -> do
+        win.hold
+        begin
+          Burl::Notes.new(win.db.db).create(nil, "Outside")
+        rescue ex : SQLite3::Exception
+          refused = ex.class
+        end
+        nil
+      end
+      win.app.rdue_frame!
+      Burl::Recipe::Schedule::TableRunLog.rdue_after_claim = nil
+      refused.should eq(Burl::WriteRefused)
+      win.queued.should be_empty
+      win.free
+      2.times { win.app.rdue_frame! }
+      win.made.should eq(["First", "Second"])
+      win.records.should eq([{"ran", 2}])
     end
   end
 
