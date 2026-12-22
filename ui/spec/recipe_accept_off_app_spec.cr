@@ -26,6 +26,10 @@ class Burl::UI::App
     @link_status
   end
 
+  def ao_look! : Nil
+    detect_external_change!
+  end
+
   def ao_mark(line : Int32) : String?
     recipe_run_mark_name(line)
   end
@@ -148,6 +152,31 @@ describe "Plan 430, ACCEPTOFF: a recipe runs with no read and accept" do
       app.recipe_run_bar_parts[2].should eq ""
       notes.set_body(todo.id, "Run [[Tidy]] due:2099-01-05")
       app.recipe_run_bar_parts[2].should eq "schedule not accepted"
+    end
+  end
+
+  # Predicted: another process adds the todo.txt line and then ticks it, the
+  # recipe itself untouched. The kept answer follows at the next look at the
+  # file, both ways (burl-coordinator, 2026-12-21).
+  it "follows a todo.txt line another process writes" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      app, _ = ao_app(db, notes, "Recipe: Tidy\n  Rename [[Z]] to \"Z2\"")
+      todo = notes.create(nil, "Todo", "Call Mom", format: "todotxt")
+      app.ao_look!
+      app.recipe_run_bar_parts[2].should eq ""
+      other = Burl::Database.open(db.path)
+      begin
+        theirs = Burl::Notes.new(other.db)
+        theirs.set_body(todo.id, "Run [[Tidy]] due:2099-01-05")
+        app.ao_look!
+        app.recipe_run_bar_parts[2].should eq "schedule not accepted"
+        theirs.set_body(todo.id, "x 2099-01-05 Run [[Tidy]] due:2099-01-05")
+        app.ao_look!
+        app.recipe_run_bar_parts[2].should eq ""
+      ensure
+        other.close
+      end
     end
   end
 end
