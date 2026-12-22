@@ -225,7 +225,9 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
       notes = Burl::Notes.new(db.db)
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       sigs = Burl::Recipe::Complete.steps("Move", vocabulary).map(&.signature)
-      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE, BurlRecipe::Stdlib::MOVE_OPEN, BurlRecipe::Stdlib::MOVE_FROM])
+      # Delete of a list of notes answers last, by its Doc line: it moves each to Deleted.
+      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE, BurlRecipe::Stdlib::MOVE_OPEN, BurlRecipe::Stdlib::MOVE_FROM,
+                                                         BurlRecipe::Stdlib::DELETES[BurlRecipe::Kind::Notes]])
       sigs.find(&.burl_own?).not_nil!.note_id.should eq(BurlRecipe::Stdlib::MOVE)
       sigs.index(&.burl_own?).not_nil!.should be > sigs.rindex(&.origin.built_in?).not_nil!
       sigs.none? { |s| s.name == "tasks.move" || s.name == "rows.add" }.should be_true

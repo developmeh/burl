@@ -455,7 +455,12 @@ describe Burl::Recipe::Complete do
     all = offers.select(&.signature.origin.built_in?).map(&.signature.name)
     built = all.reject { |n| BurlRecipe::TaskSets.reader?(n) }
     all.first(built.size).should eq(built)
-    built.should eq(Burl::Verbs.matching("Re").map(&.verb.verb_spec.name).select { |n| built.includes?(n) })
+    # A family is one row, in the place of its first member the search
+    # gives: Clear stands where table.clear_cell does.
+    signatures = recipe_vocab(verbs).library.signatures
+    searched = Burl::Verbs.matching("Re").compact_map { |m| signatures.find { |s| s.origin.built_in? && s.name == m.verb.verb_spec.name } }
+    rows = searched.map { |s| Burl::Recipe::Complete.family(s).try(&.shown) || s.name }.uniq!
+    built.should eq(rows.select { |n| built.includes?(n) })
     built.should contain("note.retitle")
   end
 

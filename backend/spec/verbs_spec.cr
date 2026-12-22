@@ -418,11 +418,12 @@ describe "searching the verbs (plan 430, slice 0)" do
     # reaches zz.mine through its doc (rank 3), yet zz.mine comes first;
     # the built-ins keep their own order after it. (attachment.move left
     # this list when S1-1 rewrote its summary, which no longer says
-    # "another note.": the match was incidental.)
+    # "another note.": the match was incidental. text.replace_note answers
+    # by its doc too.)
     Burl::Verbs::REGISTRY << VerbsNotebookVerb.new
     begin
       Burl::Verbs.matching("note.").map { |m| {m.verb.verb_spec.name, m.rank} }
-        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.from_template", 0}, {"note.from_template_one", 0}, {"note.make_code", 0}, {"note.make_markdown", 0}, {"note.make_plain", 0}, {"note.make_richtext", 0}, {"note.make_todotxt", 0}, {"note.retitle", 0}])
+        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.from_template", 0}, {"note.from_template_one", 0}, {"note.make_code", 0}, {"note.make_markdown", 0}, {"note.make_plain", 0}, {"note.make_richtext", 0}, {"note.make_todotxt", 0}, {"note.retitle", 0}, {"text.replace_note", 3}])
     ensure
       Burl::Verbs::REGISTRY.pop
     end
