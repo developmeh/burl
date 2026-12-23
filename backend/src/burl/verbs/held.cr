@@ -36,46 +36,82 @@ module Burl
         !note.nil? && !note.deleted? && !note.archived?
       end
 
+      # A note as the file has it now, read once for the whole landing.
+      private class Now
+        getter rows : Array(LineRuns::Line)
+        getter at = {} of String => Int32
+        @tasks : Set(String)? = nil
+
+        def initialize(@id : Int64, @rows : Array(LineRuns::Line))
+          @rows.each_with_index { |(own, _), i| @at[own] = i if own }
+        end
+
+        def task?(text : String) : Bool
+          tasks = @tasks ||= @rows.compact_map { |(_, line)| BurlRecipe::TaskSets.task(@id, line).try(&.text) }.to_set
+          tasks.includes?(text)
+        end
+      end
+
+      # Where each line of a book's base stands in it.
+      private alias Places = Hash(String, Int32)
+
       # Makes each moved line move as it reads now, with the lines under it.
       # One deleted since is not moved. One ticked since, or whose task the
       # target has by now, stays where it was, and so do the lines under it.
       private def carry(notes : Notes, books : Hash(Int64, Landing)) : Nil
+        seen = {} of Int64 => Now
+        places = {} of Int64 => Places
+        dropped = Set(String).new
+        texts = {} of String => String
         stays = {} of Int64 => Int32
         under = [] of {Move, Array(LineRuns::Line)}
         @moves.each do |move|
-          from, to = books[move.from]? || next, books[move.to]? || next
-          now = open?(notes, move.from) ? LineRuns.read(notes, move.from) : [] of LineRuns::Line
-          at = now.index { |(own, _)| own == move.old }
-          was = from.base.index { |block| block.stable_id == move.old } || next
-          unless at
-            to.lines.reject! { |(own, _)| own == move.id }
+          from = books[move.from]? || next
+          next unless books.has_key?(move.to)
+          read = places[move.from] ||= from.base.each_with_index.to_h { |block, i| {block.stable_id, i} }
+          was = read[move.old]? || next
+          now = seen[move.from] ||= now_of(notes, move.from)
+          unless at = now.at[move.old]?
+            dropped << move.id
             next
           end
-          text, before = now[at][1], from.base[was].text
+          text, before = now.rows[at][1], from.base[was].text
           from.base[was] = from.base[was].copy_with(text: text)
           held_back = (stays[move.from]?.try { |depth| indent(before) > depth }) || false
-          if held_back || ticked?(move.from, before, text) || in_target?(notes, move.to, text)
+          target = seen[move.to] ||= now_of(notes, move.to)
+          if held_back || ticked?(move.from, before, text) || in_target?(target, move.to, text)
             stays[move.from] = indent(before) unless held_back
-            to.lines.reject! { |(own, _)| own == move.id }
+            dropped << move.id
             stay(from, was, move.old, text)
           else
             stays.delete(move.from)
-            to.lines.map! { |(own, was_text)| {own, own == move.id ? text : was_text} }
-            under << {move, written_under(from, now, at)}
+            texts[move.id] = text
+            under << {move, written_under(from, read, now, at)}
           end
+        end
+        books.each_value do |book|
+          book.lines.reject! { |(own, _)| own && dropped.includes?(own) }
+          book.lines.map! { |(own, text)| {own, (own && texts[own]?) || text} }
         end
         under.each { |move, lines| follow(books[move.to], move.id, lines) unless lines.empty? }
       end
 
-      # The lines somebody wrote under line `at` of `now` since it was read,
-      # which leave with it: the base gets them, so the merge takes them out.
-      private def written_under(from : Landing, now : Array(LineRuns::Line), at : Int32) : Array(LineRuns::Line)
-        read = from.base.map(&.stable_id).to_set
-        depth = indent(now[at][1])
-        found = now[(at + 1)..].take_while { |(_, text)| indent(text) > depth }
-          .reject { |(own, _)| own.nil? || read.includes?(own) }
-        found.each do |(own, text)|
-          from.base << from.base.last.copy_with(stable_id: own.not_nil!, text: text)
+      private def now_of(notes : Notes, id : Int64) : Now
+        Now.new(id, open?(notes, id) ? LineRuns.read(notes, id) : [] of LineRuns::Line)
+      end
+
+      # The lines somebody wrote under line `at` since it was read, which
+      # leave with it: the base gets them, so the merge takes them out.
+      private def written_under(from : Landing, read : Places, now : Now, at : Int32) : Array(LineRuns::Line)
+        depth = indent(now.rows[at][1])
+        found = [] of LineRuns::Line
+        (at + 1...now.rows.size).each do |i|
+          own, text = now.rows[i]
+          break unless indent(text) > depth
+          next if own.nil? || read.has_key?(own)
+          read[own] = from.base.size
+          from.base << from.base.last.copy_with(stable_id: own, text: text)
+          found << {own.as(String?), text}
         end
         found
       end
@@ -107,9 +143,9 @@ module Burl
         task.nil? || (task.done && !BurlRecipe::TaskSets.task(note, before).try(&.done))
       end
 
-      private def in_target?(notes : Notes, note : Int64, text : String) : Bool
+      private def in_target?(target : Now, note : Int64, text : String) : Bool
         task = BurlRecipe::TaskSets.task(note, text).try(&.text) || return false
-        open?(notes, note) && LineRuns.read(notes, note).any? { |(_, line)| BurlRecipe::TaskSets.task(note, line).try(&.text) == task }
+        target.task?(task)
       end
 
       private def merge(notes : Notes, id : Int64, base : Array(Blocks::Block),

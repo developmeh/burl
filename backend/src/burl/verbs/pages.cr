@@ -126,7 +126,8 @@ module Burl
       # What each step since the last landing gave as its undo, still empty.
       @waiting = [] of Hash(String, JSON::Any)
       # The lines the steps took from one note to another.
-      @moves = [] of Held::Move
+      # By the id each moved line has now.
+      @moves = {} of String => Held::Move
 
       def initialize(@notes : Notes)
       end
@@ -191,14 +192,14 @@ module Burl
       # as it was read, and its lines as the list left them.
       def held : Held
         books = @open.compact_map { |id, page| {id, @notes.blocks.of(id), page.lines} unless page.read == page.lines }
-        Held.new(books, @waiting, @moves)
+        Held.new(books, @waiting, @moves.values)
       end
 
       # Forgets everything: a list that failed made nothing.
       def drop : Nil
         @open = {} of Int64 => Page
         @waiting = [] of Hash(String, JSON::Any)
-        @moves = [] of Held::Move
+        @moves = {} of String => Held::Move
       end
 
       # A line that left one note and came to another, with the same text,
@@ -207,11 +208,10 @@ module Burl
         came.each do |(to, line, text)|
           at = gone.index { |(from, _, was)| from != to && was == text } || next
           from, old, _ = gone.delete_at(at)
-          if first = @moves.index { |move| move.id == old }
-            from, old = @moves[first].from, @moves[first].old
-            @moves.delete_at(first)
+          if first = @moves.delete(old)
+            from, old = first.from, first.old
           end
-          @moves << Held::Move.new(from, old, to, line)
+          @moves[line] = Held::Move.new(from, old, to, line)
         end
       end
 
