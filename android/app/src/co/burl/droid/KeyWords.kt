@@ -272,12 +272,6 @@ object KeyWords {
         else listOf("Home is $home · ${shortFingerprint(keyFingerprint ?: fingerprint)}, pinned")
     }
 
-    // Under the pair screen's code boxes: where home shows the code, by the address typed so far. With nothing typed
-    // yet it cannot know, so it names both places.
-    fun codeHint(address: String): String =
-        "Six digits that change every 30 s, shown " + when {
-            address.isBlank() -> "in home’s Serve panel after Show a code, or on the notebook’s Pairings page in the router window."
-            viaRouter(address) -> "on the notebook’s Pairings page in the router window."
-            else -> "in home’s Serve panel after Show a code."
-        }
+    // Under the code boxes, on the pair screen and the connect screen, for a Serve and a router alike.
+    const val CODE_HINT = "At home, press Show a code. Then type the six digits here."
 }

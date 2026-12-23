@@ -43,7 +43,7 @@ module Burl
       def self.login_page(error : String? = nil, mount : String = "") : String
         body = String.build do |io|
           io << "<h1>Enter the code</h1>\n"
-          io << "<p class=\"burl-meta\">Press Show a code on the host, then type the six digits it shows.</p>\n"
+          io << "<p class=\"burl-meta\">On the computer that shares this notebook, press Show a code. Then type the six digits here.</p>\n"
           io << "<p class=\"burl-error\">" << HTML.escape(error) << "</p>\n" if error
           io << "<form method=\"post\" action=\"" << mount << SESSION_ROUTE << "\" class=\"burl-login\">\n"
           io << "<input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]*\" "

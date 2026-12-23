@@ -105,17 +105,8 @@ fun main() {
             "Until Start is pressed there, nixos does not allow this phone’s syncs. Nothing is lost: answers wait here.",
             "Only nixos can start it again: open burl there, then Serve, and press Start beside Galaxy S24.",
         ))
-    check("the pair screen's code hint, router", KeyWords.codeHint(routerAddress),
-        "Six digits that change every 30 s, shown on the notebook’s Pairings page in the router window.")
-    check("the pair screen's code hint, Serve", KeyWords.codeHint("http://h:7373"),
-        "Six digits that change every 30 s, shown in home’s Serve panel after Show a code.")
-    check("the pair screen's code hint with no address yet names both places", KeyWords.codeHint(""),
-        "Six digits that change every 30 s, shown in home’s Serve panel after Show a code, or on the notebook’s Pairings page in the router window.")
-    check("a blank-looking address names both places too", KeyWords.codeHint("  "), KeyWords.codeHint(""))
-    check("typing a router path after a host changes the hint from the Serve one to the router's",
-        listOf(KeyWords.codeHint("h:7374"), KeyWords.codeHint("http://h:7374/n/work/")),
-        listOf("Six digits that change every 30 s, shown in home’s Serve panel after Show a code.",
-            "Six digits that change every 30 s, shown on the notebook’s Pairings page in the router window."))
+    check("the code hint says where to ask for a code", KeyWords.CODE_HINT,
+        "At home, press Show a code. Then type the six digits here.")
     check("k8's line, three answers", KeyWords.stoppedLine("nixos", 3).substringAfter("\n\n"),
         "3 answers wait on this phone. They go home with the first sync nixos accepts.")
 
