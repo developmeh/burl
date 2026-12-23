@@ -85,6 +85,10 @@ module Burl
           @tools.recipe_committed unless outcome.written.empty?
         rescue TakenBack
           # The window took back what the run wrote.
+        rescue ex : NewerFileRefused | UnknownSchemaRefused
+          # Refused as the window opened, so nothing was written.
+          @tools.recipe_met_newer
+          fail(outcome, nil, ex.message || "a newer burl has written this notebook; nothing was written")
         end
       end
 
@@ -154,9 +158,15 @@ module Burl
       # Whether any step, or any step of a verb it calls, writes.
       private def writes?(steps : Array(Run::Step)) : Bool
         waiting = steps.dup
+        seen = 0
         while step = waiting.pop?
+          # The call on the rest of a list is the list call again, so
+          # walking it would never end.
+          next if step.rest
+          # No plan is this long; past it, take the lock rather than go on.
+          return true if (seen += 1) > BurlRecipe::Run::PLANNED_STEPS
           waiting.concat(step.inner)
-          step.list.try { |list| waiting.concat(list.inner).concat(list.empty) }
+          step.list.try { |list| waiting.concat(list.empty) }
           next unless step.signature.origin.built_in?
           return true if Verbs.find(step.signature.name).try(&.verb_spec.writes)
         end
