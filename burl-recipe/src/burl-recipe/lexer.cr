@@ -10,54 +10,61 @@ module BurlRecipe
   # which would put a JSON reason under every link mid-typing.
   module Lexer
     def self.tokens(line : String) : Array(Token)
-      refs = BurlMd::WikiLinks.extract(line).reject(&.transclude)
+      refs = BurlMd::WikiLinks.extract(line).reject(&.transclude).index_by(&.start)
+      # An array: a column of a `String` that holds more than ASCII is
+      # found by walking it from the start.
+      chars = line.chars
       out = [] of Token
       i = 0
-      while i < line.size
-        c = line[i]
+      while i < chars.size
+        c = chars[i]
         if c.whitespace?
           i += 1
-        elsif ref = refs.find { |r| r.start == i }
-          out << Token.new(TokenKind::Link, line[i, ref.size], i, i + ref.size, ref)
+        elsif ref = refs[i]?
+          out << Token.new(TokenKind::Link, part(chars, i, i + ref.size), i, i + ref.size, ref)
           i += ref.size
         elsif c == '"'
-          out << quoted(line, i)
+          out << quoted(chars, i)
           i = out.last.stop
-        elsif c == '{' || (c == '[' && line[i + 1]? != '[')
-          out << json(line, i)
+        elsif c == '{' || (c == '[' && chars[i + 1]? != '[')
+          out << json(chars, i)
           i = out.last.stop
         else
-          out << word(line, i)
+          out << word(chars, i)
           i = out.last.stop
         end
       end
       out
     end
 
-    private def self.quoted(line : String, at : Int32) : Token
-      close = line.index('"', at + 1)
-      stop = close ? close + 1 : line.size
-      Token.new(TokenKind::Quoted, line[(at + 1)...(close || line.size)], at, stop, closed: !close.nil?)
+    private def self.part(chars : Array(Char), from : Int32, to : Int32) : String
+      String.build { |io| (from...to).each { |at| io << chars[at] } }
     end
 
-    private def self.word(line : String, at : Int32) : Token
+    private def self.quoted(chars : Array(Char), at : Int32) : Token
+      close = chars.index('"', at + 1)
+      stop = close ? close + 1 : chars.size
+      Token.new(TokenKind::Quoted, part(chars, at + 1, close || chars.size), at, stop, closed: !close.nil?)
+    end
+
+    private def self.word(chars : Array(Char), at : Int32) : Token
       stop = at
-      while stop < line.size && !line[stop].whitespace?
-        stop = column_end(line, at, stop) || stop + 1
+      while stop < chars.size && !chars[stop].whitespace?
+        stop = column_end(chars, at, stop) || stop + 1
       end
-      Token.new(TokenKind::Word, line[at...stop], at, stop)
+      Token.new(TokenKind::Word, part(chars, at, stop), at, stop)
     end
 
     # Where the column that opens at `open` ends, when a name stands right
     # before its bracket: `call[Due date]` is one word, spaces and all. Nil
     # for any other character, for `[[`, and for a bracket never closed.
-    private def self.column_end(line : String, at : Int32, open : Int32) : Int32?
-      return nil unless line[open] == '[' && open > at && line[open + 1]? != '['
-      return nil unless (at...open).all? { |k| line[k].ascii_alphanumeric? || line[k] == '_' }
+    private def self.column_end(chars : Array(Char), at : Int32, open : Int32) : Int32?
+      return nil unless chars[open] == '[' && open > at && chars[open + 1]? != '['
+      return nil unless (at...open).all? { |k| chars[k].ascii_alphanumeric? || chars[k] == '_' }
       depth = 0
-      (open...line.size).each do |k|
-        depth += 1 if line[k] == '['
-        depth -= 1 if line[k] == ']'
+      (open...chars.size).each do |k|
+        depth += 1 if chars[k] == '['
+        depth -= 1 if chars[k] == ']'
         return k + 1 if depth.zero?
       end
       nil
@@ -67,18 +74,18 @@ module BurlRecipe
     # skipping brackets inside JSON strings. `closed` is false when the
     # line ends first, or when the text does not parse as JSON; the parser
     # turns that into a problem naming the column.
-    private def self.json(line : String, at : Int32) : Token
-      stop = json_end(line, at)
-      text = line[at...(stop || line.size)]
-      Token.new(TokenKind::Json, text, at, stop || line.size, closed: !stop.nil? && parses?(text))
+    private def self.json(chars : Array(Char), at : Int32) : Token
+      stop = json_end(chars, at)
+      text = part(chars, at, stop || chars.size)
+      Token.new(TokenKind::Json, text, at, stop || chars.size, closed: !stop.nil? && parses?(text))
     end
 
-    private def self.json_end(line : String, at : Int32) : Int32?
+    private def self.json_end(chars : Array(Char), at : Int32) : Int32?
       depth = 0
       in_string = false
       escaped = false
-      (at...line.size).each do |i|
-        c = line[i]
+      (at...chars.size).each do |i|
+        c = chars[i]
         if in_string
           if escaped
             escaped = false
