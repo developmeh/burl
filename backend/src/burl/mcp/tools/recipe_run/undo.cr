@@ -48,7 +48,7 @@ module Burl
             end
           end
         end
-      rescue ex : BurlRecipe::Run::Refused | Verbs::Refused | ReadOnly::Refused
+      rescue ex : Verbs::Refused | ReadOnly::Refused
         raise ToolFailure.new("#{ex.message}; nothing was written")
       rescue ex : NewerFileRefused | UnknownSchemaRefused
         recipe_met_newer
