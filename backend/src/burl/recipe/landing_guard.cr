@@ -24,7 +24,10 @@ module Burl
       # the landing's own write, so nothing can change after it.
       def check!(notes : Notes) : Nil
         note = notes.find(@recipe)
-        return if note && reading(notes, note.body, Vocabulary.of(notes)) == @ran && (!@accepted || accepted?(notes))
+        if note.nil? || Deleted.deleted?(notes, note.id)
+          raise Verbs::Refused.new("The recipe was deleted while it ran, so nothing was written.")
+        end
+        return if reading(notes, note.body, Vocabulary.of(notes)) == @ran && (!@accepted || accepted?(notes))
         raise Verbs::Refused.new("The recipe, or a verb note it calls, changed while it ran, so nothing was written.")
       end
 
