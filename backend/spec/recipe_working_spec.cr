@@ -105,7 +105,7 @@ describe Burl::Recipe::Working do
       working.turn(Time::Span.zero)
       working.stop!
       working.finished?.should be_true
-      working.done.should eq(2)
+      working.done.should eq(1)
       run.status.to_s.should eq("Paused")
       working.held.try(&.land(notes))
       wk_body(notes, today).should eq("Walk +health")

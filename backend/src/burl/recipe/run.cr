@@ -65,6 +65,36 @@ module Burl
         self.room = MemoryRoom.asked
       end
 
+      # Whether the next step is a list that can be worked out off the window:
+      # every verb it runs, at any depth, only reads or changes lines. `recipe`
+      # and `body` are where the recipe's own verbs are read from.
+      def off_window?(recipe : Int64, body : String) : Bool
+        record = frames.last.next_record || return false
+        step = record.step
+        return false if step.list.nil?
+        note = step.verb_note || return lines_only?(step.signature)
+        library = host.as(VerbsHost).vocabulary.library
+        seen = Set(Int64).new
+        notes = [note]
+        while id = notes.shift?
+          next unless seen.add?(id)
+          text = (id == recipe ? body : library.body(id)) || return false
+          BurlRecipe::Calls.step_reads(text, library, id).each do |read|
+            sig = read.signature
+            case sig.origin
+            in .built_in?  then return false unless lines_only?(sig)
+            in .notebook? then sig.note_id.try { |called| notes << called }
+            in .local?
+            end
+          end
+        end
+        true
+      end
+
+      private def lines_only?(sig : BurlRecipe::Signature) : Bool
+        BurlRecipe::TaskSets.reader?(sig.name) || Verbs.find(sig.name).try(&.lines_only?) == true
+      end
+
       # Runs the next step, a list call, on `reader`, a read-only handle, and
       # writes nothing. What it made lands with `Verbs::Held#land` (note 2897
       # unit 4).

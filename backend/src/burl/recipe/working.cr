@@ -1,0 +1,62 @@
+require "./run"
+
+module Burl
+  module Recipe
+    # A list worked out a slice at a time (note 2897 unit 4). It runs on a
+    # fiber of its own, on the caller's thread: `#turn` hands it the thread
+    # and takes it back between two items, so nothing here ever runs at the
+    # same time as the window, which reads the run's records to draw them.
+    class Working
+      # How many items are done.
+      getter done : Int32 = 0
+      # What the list made, once it has ended without raising.
+      getter held : Verbs::Held? = nil
+      # What it raised instead.
+      getter error : Exception? = nil
+      getter? finished : Bool = false
+      @stopped = false
+      @deadline : Time::Instant = Time.instant
+
+      # `reader`, `recipe` and `body` are `Run#hold_step!`'s.
+      def initialize(@run : Run, @reader : Notes, @recipe : Int64, @body : String)
+        @go = Channel(Time::Instant).new
+        @back = Channel(Nil).new
+        spawn(name: "burl-recipe-run") { work }
+      end
+
+      # Lets the list run until `budget` is spent and an item ends. True once
+      # the list has ended.
+      def turn(budget : Time::Span) : Bool
+        return true if @finished
+        @go.send(Time.instant + budget)
+        @back.receive
+        @finished
+      end
+
+      # Ends the list at the end of the item it is on; it writes nothing.
+      def stop! : Nil
+        @stopped = true
+        turn(Time::Span.zero)
+      end
+
+      private def work : Nil
+        @deadline = @go.receive
+        @run.between = ->(done : Int32) do
+          @done = done
+          if !@stopped && Time.instant >= @deadline
+            @back.send(nil)
+            @deadline = @go.receive
+          end
+          !@stopped
+        end
+        @held = @run.hold_step!(@reader, @recipe, @body)
+      rescue ex
+        @error = ex
+      ensure
+        @run.between = nil
+        @finished = true
+        @back.send(nil)
+      end
+    end
+  end
+end
