@@ -97,6 +97,12 @@ module Burl
       @hash_deferred = Set(Int64).new
     end
 
+    # The lines that were not in their note before the write that put them there,
+    # by id, since `Notes#publishing` last emptied it: what tells a heading made
+    # again from one that was there all along (SPEC 1; slice 3). The writers
+    # read the note's lines anyway, so this costs no read.
+    getter came_in = Set(String).new
+
     # Run `block` with every read and write of this handle on `conn`
     # (#412), the way `Merkle#on_connection` does for the store.
     #
@@ -717,6 +723,7 @@ module Burl
           # write, which is `burl_note_set_body` without a `base` --
           # every caller that predates #297.
           minted = Blocks.new_stable_id
+          came_in << minted
           conn.exec "UPDATE blocks SET text = :text, stable_id = :stable_id WHERE id = :id",
             wanted[i], minted, current[i].id
           WriteConflicts.retarget!(conn, current[i].stable_id, minted)
@@ -958,6 +965,7 @@ module Burl
         resupplied << stable if resupplied && stable && !by_id.has_key?(stable)
         stable ||= Blocks.new_stable_id
         surviving << stable
+        came_in << stable unless by_id.has_key?(stable)
         conn.exec(<<-SQL, note_id, ordinal, line[1], stable)
             INSERT INTO blocks (note_id, ordinal, text, stable_id)
             VALUES (:note_id, :ordinal, :text, :stable_id)
@@ -1039,6 +1047,7 @@ module Burl
     private def insert_row(conn : DB::Connection, note_id : Int64,
                            ordinal : String, text : String) : String
       stable_id = Blocks.new_stable_id
+      came_in << stable_id
       conn.exec(<<-SQL, note_id, ordinal, text, stable_id)
         INSERT INTO blocks (note_id, ordinal, text, stable_id)
         VALUES (:note_id, :ordinal, :text, :stable_id)

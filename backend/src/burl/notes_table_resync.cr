@@ -28,6 +28,7 @@ module Burl
     # may be written after the note it reads, so the recipes are looked for
     # once every link is in.
     def relinking(&) : Nil
+      @blocks.came_in.clear if @publishing_depth.zero?
       @publishing_depth += 1
       begin
         yield
@@ -59,7 +60,7 @@ module Burl
       vocabulary = Recipe::Vocabulary.of(self)
       rewrites = {} of Int64 => {String, String}
       recipes.each do |recipe, format, body|
-        table = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe)
+        table = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe, came_in: @blocks.came_in)
         place = Recipe::PlaceRefs.resync(self, table || body, id, vocabulary, format, recipe)
         (place || table).try { |rewritten| rewrites[recipe] = {body, rewritten} unless skips_archived?(recipe) }
       end

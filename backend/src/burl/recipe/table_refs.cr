@@ -117,11 +117,15 @@ module Burl
       # longer the step's takes the heading's text (AC 5a), unless a quote
       # cannot hold it; a pinned id that finds none, where exactly one
       # heading over a table has the step's name, takes that heading's id
-      # (AC 2). Anything else is left as written, and marked (`.marks`) when
+      # (AC 2), when it is one of `came_in`, the lines this save put in the note:
+      # one that was there before the step's own went is another table (SPEC 1;
+      # burl-coordinator, 2026-12-22). Nil takes either. A merge writes its
+      # lines itself and names none, so what it brings is not taken. Anything
+      # else is left as written, and marked (`.marks`) when
       # it finds no one table. `format` and `note_id` are the note's that
       # holds `body`: a markdown note's recipes are its fences.
       def self.resync(notes : Notes, body : String, table_note : Int64, vocabulary : Vocabulary,
-                      format : String = FORMAT, note_id : Int64? = nil) : String?
+                      format : String = FORMAT, note_id : Int64? = nil, came_in : Set(String)? = nil) : String?
         table_lines = TableNames.lines_of(notes, table_note)
         named = BurlMd.named_tables(table_lines.map(&.[1]).join('\n'))
         lines = body.split('\n')
@@ -138,6 +142,7 @@ module Burl
                     same = TableNames.called(named, name)
                     next unless same.size == 1
                     id = table_lines[same[0].line]?.try(&.[0]) || next
+                    next if came_in && !came_in.includes?(id)
                     "#{name}#{TableNames::SEPARATOR}#{id}"
                   end
           row = ref.line - 1

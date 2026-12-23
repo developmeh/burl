@@ -461,6 +461,8 @@ module Burl
     # nothing. The link binders come through here too and leave it off:
     # they rewrite ids in a body whose save is already logged.
     private def publishing(id : Int64, save : Bool = false, &)
+      # What this save brings, for the steps that follow a heading made again.
+      @blocks.came_in.clear if @publishing_depth.zero?
       @publishing_depth += 1
       result = begin
         WriteTransaction.open(@db) do |conn|
