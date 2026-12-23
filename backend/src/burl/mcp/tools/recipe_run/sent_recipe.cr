@@ -30,17 +30,20 @@ module Burl
 
       def initialize(@tools : Tools, @notes : Notes, @db : Database, @limits : RecipeLimits,
                      @text : String, @preview : Bool, @base : Hash(Int64, String), @author : String)
+        @began = Time.instant
       end
 
       # The answer's JSON. A marked or failed one is raised as a
       # `ToolFailure`, so it reaches the agent as an error.
       def answer : String
+        # The 2 s run from here, so the lint and the plan count too.
+        @began = Time.instant
         Burl::Trace.tracer.span("burl.mcp.recipe") do |span|
           vocabulary = Burl::Recipe::Vocabulary.of(@notes)
-          marks = RecipeMarks.of(@text, vocabulary)
+          marks = RecipeMarks.of(@text, vocabulary, @limits.names)
           unless marks.empty?
             span.attributes["burl.mcp.recipe.outcome"] = "marked"
-            raise Tools::ToolFailure.new(RecipeAnswer.marked(marks))
+            raise Tools::ToolFailure.new(RecipeAnswer.marked(marks, @limits.marks))
           end
           planned = Run.plan(@text, Burl::Recipe::FORMAT, vocabulary, nil)
           if planned.is_a?(String)
@@ -68,7 +71,7 @@ module Burl
       # Runs it: in one write window when a step writes, and with no lock
       # when none does.
       private def perform(run : Run, planned : Array(Run::Step), outcome : Outcome) : Nil
-        return drive(run, outcome) unless writes?(planned)
+        return drive(run, outcome) unless SentRecipe.writes?(planned)
         if SchemaKnowledge.from_the_future?(@db.db)
           @tools.recipe_met_newer
           return fail(outcome, nil, "a newer burl has written this notebook, so this one does not write it; nothing was written")
@@ -93,15 +96,16 @@ module Burl
       end
 
       private def drive(run : Run, outcome : Outcome) : Nil
-        began = Time.instant
-        over = -> { Time.instant - began > @limits.hold }
+        held_from = Time.instant
+        over = -> { Time.instant - @began > @limits.hold }
         asked = run.room
         run.room = -> { !over.call && (asked.nil? || asked.call) }
-        while run.step!
+        # Not one step once the time is gone.
+        while !over.call && run.step!
           count(run, outcome)
           break if run.finished? || over.call || outcome.written.size > @limits.notes_written
         end
-        outcome.held = Time.instant - began
+        outcome.held = Time.instant - held_from
         judge(run, outcome, over.call)
       end
 
@@ -156,7 +160,7 @@ module Burl
       end
 
       # Whether any step, or any step of a verb it calls, writes.
-      private def writes?(steps : Array(Run::Step)) : Bool
+      def self.writes?(steps : Array(Run::Step)) : Bool
         waiting = steps.dup
         seen = 0
         while step = waiting.pop?

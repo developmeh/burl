@@ -9,14 +9,15 @@ module Burl
                      @outcome : SentRecipe::Outcome)
       end
 
-      def self.marked(marks : Array(RecipeMarks::Mark)) : String
+      def self.marked(marks : Array(RecipeMarks::Mark), most : Int32 = marks.size) : String
         JSON.build do |json|
           json.object do
             json.field "status", "marked"
             json.field "wrote", false
             json.field "issues" do
-              json.array { marks.each(&.to_json(json)) }
+              json.array { marks.first(most).each(&.to_json(json)) }
             end
+            json.field "more", marks.size - most if marks.size > most
           end
         end
       end

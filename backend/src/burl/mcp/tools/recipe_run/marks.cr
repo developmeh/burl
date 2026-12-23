@@ -24,7 +24,7 @@ module Burl
               "create" => "make", "new" => "make", "mark" => "set", "change" => "set",
               "update" => "set"}
 
-      def self.of(text : String, vocabulary : Burl::Recipe::Vocabulary) : Array(Mark)
+      def self.of(text : String, vocabulary : Burl::Recipe::Vocabulary, names : Int32) : Array(Mark)
         issues = Burl::Recipe.lint(text, Burl::Recipe::FORMAT, vocabulary)
         return unsendable(text) if issues.empty?
         lines = text.split('\n')
@@ -32,7 +32,9 @@ module Burl
         issues.map do |issue|
           nearest = issue.message.starts_with?("No verb reads this step.") ? nearest_to(lines[issue.line - 1]? || "") : nil
           bound = if issue.message.ends_with?(" is not bound.")
-                    reads.select { |read| read.line < issue.line }.flat_map(&.names.map(&.text)) + BurlRecipe::Linter::DATE_WORDS
+                    # The nearest ones, where there are many.
+                    above = reads.select { |read| read.line < issue.line }.flat_map(&.names.map(&.text))
+                    above.last(names) + BurlRecipe::Linter::DATE_WORDS
                   end
           Mark.new(issue.line, issue.start, issue.stop, issue.message, !issue.fix.nil?, nearest, bound)
         end

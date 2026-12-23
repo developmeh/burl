@@ -8,7 +8,12 @@ module Burl
       notes_written : Int32 = 100,
       hold : Time::Span = 2.seconds,
       text_bytes : Int32 = 65_536,
-      lines : Int32 = 50
+      lines : Int32 = 50,
+      # What bounds the work done before a step runs: the lint, the plan
+      # and the marks, each at most this many lines.
+      text_lines : Int32 = 500,
+      marks : Int32 = 20,
+      names : Int32 = 30
 
     class Tools
       RECIPE_TOOL = "burl_recipe_run"
@@ -23,7 +28,7 @@ module Burl
                      "without it the answer is the preview, with the base to send.",
         input_schema: <<-JSON)
           {"type":"object","properties":{
-            "recipe":{"type":"string","description":"The recipe's text, at most 64 KiB"},
+            "recipe":{"type":"string","description":"The recipe's text, at most 64 KiB and 500 lines"},
             "preview":{"type":"boolean","description":"Show the changes and write nothing"},
             "base":{"type":"object","additionalProperties":{"type":"string"},
               "description":"Note id to the hash burl_note_read or a preview gave"}},
@@ -38,6 +43,9 @@ module Burl
         text = arguments["recipe"]?.try(&.as_s?) || raise ToolFailure.new("Missing required argument: recipe")
         if text.bytesize > @recipe_limits.text_bytes
           raise ToolFailure.new("a recipe is at most #{@recipe_limits.text_bytes // 1024} KiB")
+        end
+        if text.count('\n') >= @recipe_limits.text_lines
+          raise ToolFailure.new("a recipe is at most #{@recipe_limits.text_lines} lines")
         end
         SentRecipe.new(self, @notes, @db, @recipe_limits, text,
           preview: arguments["preview"]?.try(&.as_bool?) || false,
