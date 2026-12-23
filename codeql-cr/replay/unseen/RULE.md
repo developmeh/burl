@@ -54,3 +54,10 @@ The order is what gets done first if the unit is cut short. Every other OWASP 20
 - **Still reported at the fix:** counted against the query.
 - **Cannot see:** the code does not extract, the flaw lies in something the extractor does not read (a macro, a template, another language), or no query claims its kind. These rows are counted.
 - **Every chosen pair is in the table.** No percentage is given for a category with fewer than five usable pairs.
+
+## Added before the first pair was looked at (security-coordinator, 2026-12-23)
+
+- **The porter names the flaw's line.** The agent that writes the Crystal marks, in its own hand-over, the file and line of the flaw and what the fix changes. The prediction takes that line.
+- **What a port measures,** to stand at the head of the table: whether a query sees that shape of flaw, written in Crystal by somebody who did not know the query. It is not the project's code. Rows from source 1, real Crystal code, are shown apart from rows from source 2 and never added together with them.
+- **Order within the unit:** all of source 1 first, then source 2 by category in the order above. If the unit is cut short, the table says where it stopped, and a category with no pair run is "not measured", not empty.
+- **Invidious:** its 2018 referer fixes are one row under A01, open redirect, "nothing looks for this".
