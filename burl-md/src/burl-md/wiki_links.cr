@@ -297,11 +297,16 @@ module BurlMd
     # a body keeps the ids, which its view hides.
     def self.as_read(text : String) : String
       return text unless text.includes?(ID_SEPARATOR)
-      out = text
-      extract(text).select(&.bound?).sort_by!(&.id_at).reverse_each do |ref|
-        out = out[0, ref.id_at] + out[ref.id_end..]
+      chars = text.chars
+      cursor = 0
+      String.build do |io|
+        extract(text).each do |ref|
+          next unless ref.bound?
+          (cursor...ref.id_at).each { |at| io << chars[at] }
+          cursor = ref.id_end
+        end
+        (cursor...chars.size).each { |at| io << chars[at] }
       end
-      out
     end
 
     # Every link in `body` once, in first-appearance order -- what a
@@ -486,7 +491,7 @@ module BurlMd
           next if embed_prefixed?(chars, ref.start)
           id = yield ref
           next unless id
-          io << body[cursor, ref.id_at - cursor]
+          (cursor...ref.id_at).each { |at| io << chars[at] }
           io << ID_SEPARATOR << id
           # Measured from what was actually written rather than assumed
           # to be `ID_SUFFIX_SIZE`: these offsets are what shifts
@@ -496,7 +501,7 @@ module BurlMd
           insertions << {ref.id_at, ID_SEPARATOR.size + id.size}
           cursor = ref.id_at
         end
-        io << body[cursor..]
+        (cursor...chars.size).each { |at| io << chars[at] }
       end
       {bound, insertions}
     end
