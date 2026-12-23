@@ -27,6 +27,13 @@ module Burl
         end
       end
 
+      # The frame loop's nap: next to none while a list is being worked out,
+      # as a minimized window would otherwise give it one turn in each long
+      # nap (`MinimizedFloor::NAP`).
+      def recipe_nap(nap : Time::Span) : Time::Span
+        @recipe_kept.working.empty? ? nap : 1.millisecond
+      end
+
       # Where the footer's line was drawn, and what it said once a list ended.
       @recipe_line : Tuple(Int32, Int32, Int32, Int32)? = nil
       @recipe_ran : {String, Int64}? = nil

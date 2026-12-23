@@ -20,6 +20,13 @@ class Burl::UI::App
     recipe_frame_drawn!
   end
 
+  # Run, then loop passes of a minimized window: no frame is ever drawn.
+  def rw_shown_minimized! : Nil
+    recipe_run!
+    recipe_frame_shown!(true)
+    recipe_start_shown_list!
+  end
+
   def rw_begin! : Nil
     recipe_frame_shown!(false)
     recipe_start_shown_list!
@@ -229,6 +236,24 @@ describe "a list worked out off the window, in the window" do
       app.rw_open_note.should eq(recipe)
       app.rw_say("Something else")
       app.rw_press_line.should be_false
+    end
+  end
+
+  # Predicted: a minimized window draws nothing. The list still starts, goes
+  # on by the loop's passes alone and lands, and the loop does not nap
+  # between them.
+  it "goes on with the window minimized" do
+    rw_app do |app, bodies|
+      app.recipe_nap(250.milliseconds).should eq(250.milliseconds)
+      app.rw_shown_minimized!
+      app.rw_any_working?.should be_true
+      app.recipe_nap(250.milliseconds).should eq(1.millisecond)
+      200.times do
+        break unless app.rw_any_working?
+        app.apply_finished_jobs!(drain: false)
+      end
+      app.recipe_nap(250.milliseconds).should eq(250.milliseconds)
+      bodies.call[2].should eq("Start\nAfter")
     end
   end
 
