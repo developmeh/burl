@@ -213,7 +213,16 @@ module Burl
         # The verb, with a list call's pages written first when it does more
         # than change lines.
         private def settled(verb : String) : Verbs::VerbForward
-          forward(verb).tap { |found| @notes.pages.try(&.land) unless found.lines_only? }
+          found = forward(verb)
+          return found if found.lines_only?
+          # Before the preview too: it would have the waiting pages written.
+          on_window!(verb) if @working
+          @notes.pages.try(&.land)
+          found
+        end
+
+        private def on_window!(verb : String) : NoReturn
+          raise Verbs::Refused.new("#{verb} changes more than lines, so it runs on the window")
         end
 
         # What each writing step does in its own write before it commits
@@ -222,9 +231,8 @@ module Burl
         property landing : Proc(DB::Connection, Nil)? = nil
 
         def run(verb : String, args : JSON::Any) : BurlRecipe::Done
-          if @working && !(listed? && forward(verb).lines_only?)
-            raise Verbs::Refused.new("#{verb} changes more than lines, so it runs on the window")
-          end
+          # Off the window only a list call has pages to write to.
+          on_window!(verb) if @working && !listed?
           return settled(verb).run(@notes, given(args)).tap { @list_wrote = true } if listed?
           landing = @landing || return forward(verb).run(@notes, given(args))
           return counted_after(verb, args, landing) if forward(verb).own_window?
