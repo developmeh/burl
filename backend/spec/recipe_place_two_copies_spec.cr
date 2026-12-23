@@ -160,3 +160,43 @@ describe "an accept when a rename comes from another computer" do
     end).first.should be_false
   end
 end
+
+# A choice out of the conflict views is a person's, so it keeps no accept:
+# only the text that was accepted stays accepted (security-coordinator,
+# 2026-12-23).
+describe "an accept when the waiting line of a step is chosen" do
+  # Predicted: home renames and stays accepted; the copy's line waits. Keeping
+  # home's line changes nothing. Taking the copy's, or saving any other text,
+  # one with every id in it too, asks again.
+  it "is kept only when the accepted text stays" do
+    {Burl::Conflicts::Resolution::Mine, Burl::Conflicts::Resolution::Theirs, Burl::Conflicts::Resolution::Edited}.each do |choice|
+      with_test_db do |home|
+        notes = Burl::Notes.new(home.db)
+        plan = notes.create(nil, "Plan", TC_PLAN, format: "markdown")
+        recipe = notes.create(nil, "R", Burl::Recipe::PlaceRefs.bind(notes, TC_RECIPE).not_nil!, format: "recipe")
+        acceptance = Burl::Recipe::Acceptance.new(home.db, notes)
+        acceptance.accept!(recipe.id).should be_true
+        home.save
+        with_scratch_path do |copy_path|
+          home.publish_copy_to(copy_path)
+          copy = Burl::Database.open(copy_path)
+          begin
+            there = Burl::Notes.new(copy.db)
+            tc_edit(there, there.all.find!(&.stable_id.== recipe.stable_id), "h2[Costs]", "h2[Log]")
+          ensure
+            copy.save
+            copy.close
+          end
+          tc_rename(notes, plan)
+          home.save
+          home.import_from!(copy_path)
+          acceptance.accepted?(recipe.id).should be_true
+          row = Burl::Conflicts.pending(home).first
+          typed = choice.edited? ? row.theirs_text.sub("as got", "as costs") : nil
+          Burl::Conflicts.resolve!(home, row.id, choice, typed)
+          acceptance.accepted?(recipe.id).should eq(choice.mine?), choice.to_s
+        end
+      end
+    end
+  end
+end
