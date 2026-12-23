@@ -19,9 +19,9 @@ has() { grep -qE -- "$1" "$log"; }
 [ "$rc" = 1 ] && ok "the run fails" || bad "the run exited $rc, not 1"
 has '^shard 0: exit 0, [0-9]+ s: 2 examples, 0 failures' &&
   ok "the shard beside them finishes and reports" || bad "shard 0 did not report its two examples"
-has '^shard 1: spec-cap: stopped by the cap: memory [0-9]+ MB, limit 300 MB; running: .*cap_spec.cr:[0-9]+ # cap grows without end$' &&
+has '^shard 1: spec-cap: stopped by the cap: memory [0-9]+ MB, limit 300 MB; running: .*cap_spec.cr:[0-9]+ # grows without end$' &&
   ok "the example that grows is stopped by the cap, and named" || bad "no memory stop for the example that grows"
-has '^shard 2: spec-cap: stopped by the cap: no example finished in [0-9]+ s, limit 10 s; running: .*cap_spec.cr:[0-9]+ # cap never ends$' &&
+has '^shard 2: spec-cap: stopped by the cap: no example finished in [0-9]+ s, limit 10 s; running: .*cap_spec.cr:[0-9]+ # never ends$' &&
   ok "the example that never ends is stopped by the cap, and named" || bad "no time stop for the example that never ends"
 [ "$took" -lt 120 ] && ok "all of it in $took s" || bad "it took $took s"
 [ "$failed" = 0 ] && echo "spec-cap-spec: every case holds"
