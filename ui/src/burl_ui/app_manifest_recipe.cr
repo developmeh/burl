@@ -102,10 +102,11 @@ module Burl
           j.field "marks", bar ? @drawn_run_marks : ""
           run = state.try(&.run)
           j.field "status", run.try(&.status.to_s.downcase) || ""
-          j.field "steps" { j.array { run.try { |r| recipe_step_lines(r).each { |t, _| j.string t } } } }
-          # The right column and a preview's lines as the frame drew them
-          # (`@drawn_run_detail`, app_recipe_run_panel.cr): they name notes
-          # by title, a read this must not make after the database closed.
+          # STEPS and the right column, as the frame drew them
+          # (`@drawn_run_steps`, `@drawn_run_detail`,
+          # app_recipe_run_panel.cr): they name notes by title, a read
+          # this must not make after the database closed.
+          j.field "steps" { j.array { bar ? @drawn_run_steps.each { |t| j.string t } : nil } }
           j.field "detail" do
             j.array { bar ? @drawn_run_detail.each { |t| j.string t } : nil }
           end

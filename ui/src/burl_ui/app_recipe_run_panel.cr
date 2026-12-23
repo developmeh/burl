@@ -129,7 +129,7 @@ module Burl
         end.to_a
       end
 
-      # The panel's right column and a preview's lines as
+      # The STEPS column, the panel's right column and a preview's lines as
       # this frame drew them, for the manifest, on `@drawn_run_bar`'s terms
       # (app_recipe_run_draw.cr): their lines name notes by title, a read
       # the manifest must not make after the database has closed (plan 430's
@@ -138,10 +138,12 @@ module Burl
       # `#forget_drawn_run_panel!`.
       @drawn_run_detail = [] of String
       @drawn_run_preview = [] of String
+      @drawn_run_steps = [] of String
 
       private def forget_drawn_run_panel! : Nil
         @drawn_run_detail = [] of String
         @drawn_run_preview = [] of String
+        @drawn_run_steps = [] of String
         forget_set_link!
         forget_binding_links!
       end
@@ -540,7 +542,9 @@ module Burl
         forget_list_links!
         draw_text("STEPS", x, top, MENU_FONT_SIZE, link_picker_detail_color)
         y = top + RUN_DOC_ROW
-        recipe_step_lines(run).each do |text, ink|
+        lines = recipe_step_lines(run)
+        @drawn_run_steps = lines.map(&.[0])
+        lines.each do |text, ink|
           if ink == :steps_all
             indent = text.size - text.lstrip.size
             draw_recipe_list_link(text.lstrip, x + measure_text(text[0, indent], MENU_FONT_SIZE), y, :all,
