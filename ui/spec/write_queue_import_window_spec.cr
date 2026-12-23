@@ -32,6 +32,12 @@ class Burl::UI::App
     Burl::WriteTransaction.with_busy_timeout(0) { drain_queue! }
   end
 
+  # No landing pauses for the frame's budget: an example here counts probes,
+  # and on a loaded machine the entries ahead of an import use up 8 ms.
+  def wqi_unhurried! : Nil
+    @queue_frame_budget = 1.hour
+  end
+
   # Merges made, and what runs before each: where another process could take
   # the lock.
   getter wqi_merged = 0
@@ -130,6 +136,7 @@ private def wqi_window(closes : Bool = true, &)
       copy.close
     end
     app = Burl::UI::App.new(notes, db)
+    app.wqi_unhurried!
     begin
       DB.open("sqlite3://#{URI.encode_path(path)}") do |other|
         other.using_connection { |lock| yield WqiWindow.new(app, path, copy_path, db, lock) }
@@ -354,8 +361,11 @@ describe "an import set aside for an open panel (plan 2623, 5b)" do
       win.app.wqi_mode = Burl::UI::App::Mode::Tree
       win.held { 2.times { win.app.wqi_probe! } }
       win.app.wqi_merged.should eq(0)
-      win.app.wqi_before_merge = -> { win.app.wqi_before_merge = nil; win.lock.exec("BEGIN IMMEDIATE"); nil }
+      taken = false
+      win.app.wqi_before_merge = -> { win.app.wqi_before_merge = nil; win.lock.exec("BEGIN IMMEDIATE"); taken = true; nil }
       win.app.wqi_probe!
+      # Said here: with no lock taken there is none to roll back below.
+      fail "the probe never reached the merge, so nothing took the lock before it" unless taken
       win.app.wqi_merged.should eq(0)
       win.lock.exec "ROLLBACK"
       win.land!
