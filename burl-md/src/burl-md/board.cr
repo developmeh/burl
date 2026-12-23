@@ -486,26 +486,29 @@ module BurlMd
     # cmark's source position (1-based byte columns, end inclusive),
     # turned into character offsets of the raw line.
     private def self.pair_in(item : Doc::NodeP, n : Int32, raw : String) : {Int32, Int32}?
-      wikis = raw.scan(WIKI).map { |m| {m.begin(0), m.end(0)} }
+      # Bytes until the pair is found: a column of a line that holds more
+      # than ASCII is found by walking it from the start.
+      wikis = raw.scan(WIKI).map { |m| {m.byte_begin(0), m.byte_end(0)} }
       found = nil
       each_text(item) do |node|
         next if found
         next unless Doc.line(node) == n && Doc::Lib.cmark_node_get_end_line(node).to_i - 1 == n
-        from = raw.byte_index_to_char_index(Doc::Lib.cmark_node_get_start_column(node).to_i - 1) || next
-        to = raw.byte_index_to_char_index(Doc::Lib.cmark_node_get_end_column(node).to_i) || raw.size
-        segment = raw[from...to]
+        from = Doc::Lib.cmark_node_get_start_column(node).to_i - 1
+        next if from > raw.bytesize
+        to = Math.min(Doc::Lib.cmark_node_get_end_column(node).to_i, raw.bytesize)
+        segment = raw.byte_slice(from, Math.max(to - from, 0))
         offset = 0
-        while m = PAIR.match(segment, offset)
-          start = from + m.begin(2)
-          stop = from + m.end(2)
+        while m = PAIR.match_at_byte_index(segment, offset)
+          start = from + m.byte_begin(2)
+          stop = from + m.byte_end(2)
           if wikis.none? { |(a, b)| start < b && stop > a }
             found = {start, stop}
             break
           end
-          offset = m.end(0)
+          offset = m.byte_end(0)
         end
       end
-      found
+      found.try { |(a, z)| {raw.byte_index_to_char_index(a).not_nil!, raw.byte_index_to_char_index(z).not_nil!} }
     end
 
     # The plain text nodes under a card, in order. Code spans, links,
