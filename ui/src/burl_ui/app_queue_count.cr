@@ -120,9 +120,10 @@ module Burl
       # The save zone's count, or nil before 2 s and once nothing waits.
       def queue_count_line : String?
         since = @queue_waiting_since || return
-        return if elapsed - since < QUEUE_COUNT_AFTER_SECONDS
         count = @write_queue.try(&.changes_waiting) || 0
         return if count == 0
+        return Footer.waiting_for_recipe(count) if @write_queue.try(&.held?)
+        return if elapsed - since < QUEUE_COUNT_AFTER_SECONDS
         Footer.changes_waiting(count, @queue_holder)
       end
     end

@@ -174,6 +174,12 @@ module Burl
         "#{count} #{count == 1 ? "change" : "changes"} waiting for #{holder || "another program"}"
       end
 
+      # Note 2897 unit 4, frame rq-03 (REVIEW 2917 Q3): edits made while a
+      # recipe works a list out, at once.
+      def self.waiting_for_recipe(count : Int32) : String
+        count == 1 ? "1 edit waits for the recipe" : "#{count} edits wait for the recipe"
+      end
+
       # Plan 2623 slice 4, frame q4-1 (REVIEW 2684 item 2): closing while
       # changes wait, at once, with no 2 s delay.
       def self.queue_closing(count : Int32, holder : String?) : String

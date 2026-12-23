@@ -9834,6 +9834,11 @@ rl8-count-held	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,rec
 # the bar and the footer say that the recipe is running before it starts, and
 # no stop is offered. The script holds the run at that frame.
 rl8-run-shown	recipe-run-shown	4	1280x800
+# Note 2897 unit 4, frames rq-01 and rq-03: a list off the window, stopped 212
+# tasks in. The panel and the bar say it runs, the bar offers stop and the
+# footer counts. In the second, a line typed meanwhile waits for it.
+rl8-run-part	recipe-run-part:212	4	1280x800
+rl8-run-edit-waits	recipe-run-part:212:Thursday	4	1280x800
 # Plan 430 RL8 unit 3b2 (SLICE 2467, REVIEW 2468 items 4, 6 and 10): stepping through
 # a list call. rl8-step-at-call pauses before it (frame rl8-09); rl8-step-into
 # shows its list clause and each task read-only, writing nothing (rl8-10);

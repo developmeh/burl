@@ -16,6 +16,8 @@ module Burl
         getter working : Burl::Recipe::Working
         getter reader : Burl::Database
         getter? goes_on : Bool
+        # A script's hook (`recipe-run-part`): it gets no more turns.
+        property? held = false
 
         def initialize(@note, @state, @record, @total, @working, @reader, @goes_on)
         end
@@ -61,7 +63,7 @@ module Burl
 
       private def recipe_turn!(share : Time::Span) : Nil
         @recipe_kept.working.values.each do |work|
-          recipe_work_ended!(work) if work.working.turn(share)
+          recipe_work_ended!(work) if !work.held? && work.working.turn(share)
         end
         # The count moved, and the next frame has a share to give.
         async_changed!
@@ -88,6 +90,30 @@ module Burl
           recipe_run_steps!(state, run, goes_on: true)
         end
       rescue RecipeRunHalt
+      end
+
+      # "recipe-run-part:N[:text]": runs the recipe into its first list,
+      # stops after `items` of it, and with `typed` appends that to Inbox, so
+      # a scenario can draw a run part way through and an edit that waits.
+      def recipe_run_part!(items : Int32, typed : String?) : Nil
+        self.lists_shown_first = true
+        recipe_run!
+        recipe_frame_drawn!
+        recipe_frame_shown!(false)
+        recipe_start_shown_list!
+        work = @recipe_kept.working.each_value.first? || raise "recipe-run-part: no list left the window"
+        items.times { work.working.turn(Time::Span.zero) }
+        work.held = true
+        return unless typed
+        inbox = @notes.all.find { |note| note.title == "Inbox" } || raise "recipe-run-part: no Inbox"
+        begin
+          @notes.append_body(inbox.id, typed)
+          raise "recipe-run-part: the edit did not wait"
+        rescue queued : Burl::Queued
+          note_queued!(queued)
+        end
+      ensure
+        self.lists_shown_first = false
       end
 
       # Ends `work`'s hold on the window: its handle and its queue hold.

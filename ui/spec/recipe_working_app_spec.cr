@@ -27,6 +27,10 @@ class Burl::UI::App
     recipe_turn!(Time::Span.zero)
   end
 
+  def rw_probe! : Nil
+    drain_queue!
+  end
+
   def rw_working? : Bool
     recipe_working?
   end
@@ -103,7 +107,10 @@ describe "a list worked out off the window, in the window" do
       typed = base.map { |b| {b.stable_id.as(String?), b.text.sub("Two", "Second")} }
       expect_raises(Burl::Queued) { notes.merge_body_lines(inbox, typed, base, Burl::Blocks::Side::Mine) }
       bodies.call.should eq(RW_BEFORE)
+      app.rw_probe!
+      app.queue_count_line.should eq("1 edit waits for the recipe")
       rw_finish(app)
+      app.queue_count_line.should be_nil
       bodies.call[0].should eq("")
       bodies.call[1].should eq("Walk +health\nOne +home\nSecond +home\nThree +home")
     end

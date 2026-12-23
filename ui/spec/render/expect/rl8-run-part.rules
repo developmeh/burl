@@ -1,0 +1,7 @@
+# Note 2897 unit 4, rq-01: 212 of the list's tasks are done. The bar offers
+# stop, and the footer counts.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_step 3 >  line 6  File  running
+footer_file Running File the new tasks: 212 of 500

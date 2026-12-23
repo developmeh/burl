@@ -1,0 +1,6 @@
+# Note 2897 unit 4, rq-03: the same, with a line typed into Inbox meanwhile,
+# which waits for the recipe.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+footer_file Running File the new tasks: 212 of 500
