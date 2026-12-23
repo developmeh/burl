@@ -2,6 +2,10 @@
 
 Chosen by `RULE.md`. Queries as at `fd5663b5`. The commits were rewritten after the run, for wording; their dates are those of the originals.
 
+**No advisory of a Crystal project that nobody had seen falls in a category we have a query for.**
+
+The ports are flaws where the advisory says a sender's input reaches the value in the program itself. Flaws of a library that need a caller to pass the input were passed over, each listed in `PICKS.md`, and this table says nothing about those.
+
 A row from source 2 is a **port**: it measures whether a query sees that shape of flaw, written in Crystal by somebody who did not know the query. It is not the project's code. Source 1 is real Crystal code. The two are never added together.
 
 ## Source 1: advisories of Crystal projects
