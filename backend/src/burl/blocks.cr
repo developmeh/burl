@@ -891,23 +891,7 @@ module Burl
       by_id = {} of String => Block
       current.each { |block| by_id[block.stable_id] = block }
 
-      # Which lines keep a block they already had. Walked forward with a
-      # running ordinal so the survivors are *increasing*: a buffer whose
-      # ids somehow arrive out of the table's order (nothing the editor
-      # can produce, but a merge or a second writer could) gets the
-      # offenders re-inserted at the right place rather than leaving the
-      # note's rows in an order its body no longer spells.
-      kept = Array(Block?).new(lines.size, nil)
-      last_ordinal = nil.as(String?)
-      lines.each_with_index do |line, i|
-        id = line[0]
-        next unless id
-        block = by_id[id]?
-        next unless block
-        next if (previous = last_ordinal) && block.ordinal <= previous
-        kept[i] = block
-        last_ordinal = block.ordinal
-      end
+      kept = kept_blocks(by_id, lines)
 
       surviving = Set(String).new
       kept.each { |block| surviving << block.stable_id if block }
@@ -922,17 +906,6 @@ module Burl
         return {survivors.map(&.stable_id), survivors}
       end
 
-      # The ordinal an inserted line has to land *before*: the next line
-      # that kept a block. One backward pass rather than a forward scan
-      # per new line, which on a paste of a thousand fresh lines is the
-      # difference between linear and quadratic.
-      next_kept = Array(String?).new(lines.size, nil)
-      following = nil.as(String?)
-      (lines.size - 1).downto(0) do |i|
-        next_kept[i] = following
-        following = kept[i].try(&.ordinal) || following
-      end
-
       ids = Array(String?).new(lines.size, nil)
       kept.each_with_index { |block, i| ids[i] = block.stable_id if block }
 
@@ -943,6 +916,64 @@ module Burl
       doomed.each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
       retexted.each do |(block, text)|
         conn.exec "UPDATE blocks SET text = :text WHERE id = :id", text, block.id
+      end
+
+      insert_unkept(conn, note_id, lines, kept, surviving, by_id, ids, resupplied)
+      # Last inside the transaction, after the inserts rather than
+      # after the deletes, and the ordering is the whole correctness of
+      # it: `#insert_unkept` re-inserts a *demoted* block under its own
+      # `stable_id`, so a sweep run between the two would retire the
+      # marks on a line that is still there. Guarded on `doomed`
+      # because a flush that deleted nothing cannot have stranded
+      # anything.
+      WriteConflicts.sweep!(conn) unless doomed.empty?
+      # After the inserts, for the same reason: a demoted line is back.
+      # `#merge_buffer` files its rows before calling this, and a filed
+      # row never equals its line, so none of those closes here.
+      WriteConflicts.settle!(conn)
+      # The rows as this transaction leaves them (#417), on its own
+      # connection and before it commits, so nothing can have landed
+      # between the write and the read. The method comment argues why
+      # this is a query rather than a list assembled from the writes
+      # above.
+      {ids.map(&.not_nil!), of(conn, note_id)}
+    end
+
+    # Which lines keep a block they already had, by line. Walked forward with a
+    # running ordinal so the survivors are *increasing*: a buffer whose ids
+    # somehow arrive out of the table's order (nothing the editor can produce,
+    # but a merge or a second writer could) gets the offenders re-inserted at
+    # the right place rather than leaving the note's rows in an order its body
+    # no longer spells.
+    private def kept_blocks(by_id : Hash(String, Block), lines : Array({String?, String})) : Array(Block?)
+      kept = Array(Block?).new(lines.size, nil)
+      last_ordinal = nil.as(String?)
+      lines.each_with_index do |line, i|
+        id = line[0]
+        next unless id
+        block = by_id[id]?
+        next unless block
+        next if (previous = last_ordinal) && block.ordinal <= previous
+        kept[i] = block
+        last_ordinal = block.ordinal
+      end
+      kept
+    end
+
+    # Inserts each line that kept no block, between the ordinals of the lines
+    # around it, and puts its id into `ids` at the line's place.
+    private def insert_unkept(conn : DB::Connection, note_id : Int64, lines : Array({String?, String}),
+                              kept : Array(Block?), surviving : Set(String), by_id : Hash(String, Block),
+                              ids : Array(String?), resupplied : Array(String)?) : Nil
+      # The ordinal an inserted line has to land *before*: the next line
+      # that kept a block. One backward pass rather than a forward scan
+      # per new line, which on a paste of a thousand fresh lines is the
+      # difference between linear and quadratic.
+      next_kept = Array(String?).new(lines.size, nil)
+      following = nil.as(String?)
+      (lines.size - 1).downto(0) do |i|
+        next_kept[i] = following
+        following = kept[i].try(&.ordinal) || following
       end
 
       previous = nil.as(String?)
@@ -973,24 +1004,6 @@ module Burl
         ids[i] = stable
         previous = ordinal
       end
-      # Last inside the transaction, after the inserts rather than
-      # after the deletes, and the ordering is the whole correctness of
-      # it: the loop above re-inserts a *demoted* block under its own
-      # `stable_id`, so a sweep run between the two would retire the
-      # marks on a line that is still there. Guarded on `doomed`
-      # because a flush that deleted nothing cannot have stranded
-      # anything.
-      WriteConflicts.sweep!(conn) unless doomed.empty?
-      # After the inserts, for the same reason: a demoted line is back.
-      # `#merge_buffer` files its rows before calling this, and a filed
-      # row never equals its line, so none of those closes here.
-      WriteConflicts.settle!(conn)
-      # The rows as this transaction leaves them (#417), on its own
-      # connection and before it commits, so nothing can have landed
-      # between the write and the read. The method comment argues why
-      # this is a query rather than a list assembled from the three
-      # loops above.
-      {ids.map(&.not_nil!), of(conn, note_id)}
     end
 
     # Rewrites a note's blocks **in place**, one text per existing block,
