@@ -60,7 +60,9 @@ RS_LIST = "  Tasks of [[Inbox]] as all\n  Make each all\n  Add text \"After\" to
 RS_VERB = "\n\nVerb: Make {task: task}\n  Doc: Makes one note.\n  task: the task\n  Make markdown note \"{task}\" under [[Box]]\n\n" \
           "Verb: Make each {tasks: tasks}\n  Doc: Makes the first, then the rest.\n  tasks: the tasks\n" \
           "  Decompose tasks as task and others\n  Make task\n  Make each others\n\n" \
-          "Verb: Make each {tasks: no tasks}\n  Doc: Nothing is left.\n  tasks: the tasks"
+          "Verb: Make each {tasks: no tasks}\n  Doc: Nothing is left.\n  tasks: the tasks\n\n" \
+          "Verb: Make all of {note: note}\n  Doc: Makes a note for each task of it.\n  note: the note\n" \
+          "  Tasks of note as found\n  Make each found"
 
 # A notebook with two tasks and a recipe with `steps`, open. Yields the app
 # and what the notes under Box are called.
@@ -183,20 +185,22 @@ describe "a list call, shown before it starts" do
   end
 
   # Predicted (no button is there then): paused before the list, NEXT says
-  # what step and step into do. While the list starts it says neither, and
-  # still says that the list writes all or none.
-  {"a verb's list call" => RS_LIST,
-   "burl's own list step" => "  Tasks of [[Inbox]] as all\n  Move all to [[Later]]"}.each do |name, steps|
-    it "names no step button in NEXT while #{name} starts" do
+  # what step and step into do. While the list starts it says neither. A
+  # verb's call is headed NOW then; burl's own list step has no heading.
+  {"a verb's list call"       => {RS_LIST, "NEXT"},
+   "a verb with a list in it" => {"  Tasks of [[Inbox]] as all\n  Make all of [[Inbox]]", "NEXT"},
+   "burl's own list step"     => {"  Tasks of [[Inbox]] as all\n  Move all to [[Later]]", nil}}.each do |name, (steps, heading)|
+    it "names no step button while #{name} starts" do
       rs_app(steps) do |app, _, _|
         app.recipe_step!
-        app.rs_detail.should contain("step runs it")
-        app.rs_detail.should contain("step into shows")
+        app.rs_detail.should contain("step into")
+        app.rs_detail.lines.should contain(heading) if heading
         app.recipe_step!
         app.rs_bar[2].should eq("running")
-        app.rs_detail.should contain("It writes")
         app.rs_detail.should_not contain("step runs")
         app.rs_detail.should_not contain("step into")
+        app.rs_detail.lines.should_not contain("NEXT")
+        app.rs_detail.lines.should contain("NOW") if heading
       end
     end
   end

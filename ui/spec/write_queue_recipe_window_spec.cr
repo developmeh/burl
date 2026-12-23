@@ -96,21 +96,26 @@ private def wqr_env(&)
   end
 end
 
-private def wqr_make!(path : String) : Burl::Database
+private def wqr_make!(path : String, list : Bool) : Burl::Database
   db = Burl::Database.create(path)
   notes = Burl::Notes.new(db.db)
   {"Lists", "Kept", "Other"}.each { |title| notes.create(nil, title, "a line") }
   recipe = notes.create(nil, "Weekly", "Recipe: Weekly\n" + WQR_STEPS, format: "recipe")
   Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
+  if list
+    notes.create(nil, "Inbox", "One\nTwo", format: "todotxt")
+    notes.create(nil, "Later", "Three", format: "todotxt")
+    notes.create(nil, "File", "Recipe: File\n  Tasks of [[Inbox]] as all\n  Move all to [[Later]]", format: "recipe")
+  end
   db.save
   db
 end
 
 # A window on an accepted recipe of two steps, and a second connection to
 # take the write lock with.
-private def wqr_window(&)
+private def wqr_window(list : Bool = false, &)
   wqr_env do |path|
-    db = wqr_make!(path)
+    db = wqr_make!(path, list)
     app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
     begin
       app.wqr_open!("Weekly")
@@ -149,6 +154,18 @@ describe "a run clicked while another process holds the lock (plan 2623, 5b)" do
       end
       win.land!
       win.titles("title LIKE 'First%' OR title LIKE 'Second%'").size.should eq(2)
+    end
+  end
+
+  # Predicted: a run from the queue ends before what waits behind it lands,
+  # so its list does not wait for a frame.
+  it "runs its list at once, though a click's list waits for its frame" do
+    wqr_window(list: true) do |win|
+      win.app.wqr_open!("File")
+      win.app.lists_shown_first = true
+      win.held { win.app.wqr_click!("recipe-run") }
+      win.land!
+      win.db.db.query_one("SELECT body FROM notes WHERE title = 'Later'", as: String).should contain("Two")
     end
   end
 
@@ -297,7 +314,7 @@ describe "a run a close left waiting (plan 2623, 5b; Paul, REVIEW 2816)" do
   # until it is run again.
   it "is not run by the next open, which names it" do
     wqr_env do |path|
-      db = wqr_make!(path)
+      db = wqr_make!(path, list: false)
       stable = db.db.query_one("SELECT stable_id FROM notes WHERE title = 'Weekly'", as: String)
       queue = Burl::WriteQueue.attach(db.db, path)
       queue.append!("action", "", nil,
