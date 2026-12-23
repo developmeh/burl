@@ -38,6 +38,10 @@
 # guidance, remark, archived and unarchived rows, and a row's text gains its outside field, which moves the ids' labels
 # (dry-run, guidance-remarks-settings-decoration). Without the change every example
 # held to the record before it (master 2ea86cca).
+# Re-recorded for LINEORDER (plan 2622, on 8f423996), twice, identical: a line only one copy holds
+# is placed by the lines around it, not by its key. Only fork-edits moved, each table's row count
+# unchanged: two paragraphs added at the end of one note keep the blank line above each, where
+# the two blank lines used to come first and the paragraphs ran together.
 no-attach	copy.blocks	9 2059c1168ea77bdd
 no-attach	copy.edge_copies	2 9d4e3d336550c5a2
 no-attach	copy.guidance_blocks	2 714b29dd2a92b777
@@ -73,40 +77,40 @@ no-attach	home.objects	26 3f4be29c2bd7f362
 no-attach	home.published_copies	1 e08dc6886e4faa86
 no-attach	home.senders	1 d84fcc7f7854ccb9
 no-attach	outcome.0	1 5343e0db0a98ab78
-fork-edits	copy.blocks	8 e69863a9038a4b00
-fork-edits	copy.edge_copies	2 c2a29e8703fbf7f6
+fork-edits	copy.blocks	8 8d750648d716b9e8
+fork-edits	copy.edge_copies	2 f7a1808affa8df09
 fork-edits	copy.guidance_blocks	2 2cf65d172c7baac7
-fork-edits	copy.merkle_roots	14 f7e12c4e1e862947
-fork-edits	copy.note_hashes	4 0b056d21003662bf
-fork-edits	copy.note_log	3 bbfa4c68fda72428
+fork-edits	copy.merkle_roots	14 c5f38f07d13d25d9
+fork-edits	copy.note_hashes	4 61984e10dc0993a7
+fork-edits	copy.note_log	3 f9e1c785503baa7f
 fork-edits	copy.notebook_identity	1 e886aa7095863a6c
-fork-edits	copy.notes	4 75a81e6975b452cb
+fork-edits	copy.notes	4 31711381b3fcf538
 fork-edits	copy.notes_fts	4 5461e09fcfc7cf1d
 fork-edits	copy.notes_fts_config	1 c762043bdabdf537
 fork-edits	copy.notes_fts_data	14 01cccda9d4e35130
 fork-edits	copy.notes_fts_docsize	4 66a3c58db2344ca8
 fork-edits	copy.notes_fts_idx	12 5d9c834fcfb98851
-fork-edits	copy.object_edges	48 d56a208b7164a4b1
-fork-edits	copy.objects	33 5b79627872648f8d
-fork-edits	copy.published_copies	1 ce2e822977e190e5
-fork-edits	home.blocks	10 4b721945ba355152
-fork-edits	home.edge_copies	3 fa054499360a2561
+fork-edits	copy.object_edges	48 19681a96ddb9a4fb
+fork-edits	copy.objects	33 8dcca9731a7f06bc
+fork-edits	copy.published_copies	1 15aaea9685a675c7
+fork-edits	home.blocks	10 9bb5ffae40a0715e
+fork-edits	home.edge_copies	3 35c811d55fe84b03
 fork-edits	home.guidance_blocks	2 d62728f99a294def
-fork-edits	home.imports	1 a74e85ef8ade1914
-fork-edits	home.merkle_roots	10 706270dae9ccfa36
-fork-edits	home.note_hashes	4 37b854219f9c7f9a
+fork-edits	home.imports	1 0f1a1f78c4e91161
+fork-edits	home.merkle_roots	10 75f2cf63c245a094
+fork-edits	home.note_hashes	4 66c5107671c5fe3b
 fork-edits	home.notebook_identity	1 f556826d61e698c0
-fork-edits	home.notes	4 3d0542a3a1324be4
-fork-edits	home.notes_fts	4 b60b1b8d9ab3923c
+fork-edits	home.notes	4 b6aa179380807fdd
+fork-edits	home.notes_fts	4 b665c2b5fb54484d
 fork-edits	home.notes_fts_config	1 3d2d7e71c1568337
 fork-edits	home.notes_fts_data	15 9aa5fa0f136c5cb0
 fork-edits	home.notes_fts_docsize	4 25a1de4fdf871d36
 fork-edits	home.notes_fts_idx	13 70c5afb58da1fa1e
-fork-edits	home.object_edges	52 081ec230a08daf9d
-fork-edits	home.objects	35 8bb255aac3ae1eb3
-fork-edits	home.published_copies	1 85defb7cd52c4649
-fork-edits	home.senders	1 d0ec2263f2fb823c
-fork-edits	outcome.0	1 ca8d34be8e350308
+fork-edits	home.object_edges	52 f8b50f6db50bde70
+fork-edits	home.objects	35 bc21a053e38b06e5
+fork-edits	home.published_copies	1 55ba7585a2038bde
+fork-edits	home.senders	1 a0293ab0c5cf3c38
+fork-edits	outcome.0	1 dbb4876da4caa5ad
 fork-edits	outcome.1	1 a0418be067246c88
 conflict	copy.blocks	7 60ae6c3b0e6cfcc0
 conflict	copy.edge_copies	1 b943a0a38879aa81

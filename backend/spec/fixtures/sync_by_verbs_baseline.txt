@@ -24,6 +24,10 @@
 # to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
+# Re-recorded for LINEORDER (plan 2622, on 8f423996), twice, identical: a line only one copy holds
+# is placed by the lines around it, not by its key. Only desk-merge and desk-send moved. Their row counts
+# are unchanged but for home.edge_copies, 3 to 2, since the line list now differs in fewer places: two paragraphs added at the end of one note keep the blank line above each, where
+# the two blank lines used to come first and the paragraphs ran together.
 desk-pull	rebuilt.attribution_writes	6 77ad1e3c8bd9c906
 desk-pull	rebuilt.blocks	35 7a32043e9a9af5d5
 desk-pull	rebuilt.edge_copies	2 c35e9a6020cca26a
@@ -42,44 +46,44 @@ desk-pull	rebuilt.objects	53 2b3787021f0c58c9
 desk-pull	rebuilt.sync_peer_roots	6 c565b9b445520228
 desk-pull	rebuilt.sync_peers	1 53306cdc265179cf
 desk-pull	times	1 c3c51c0c12340659
-desk-merge	desk.attribution_writes	6 668f444c53f6b2ab
-desk-merge	desk.blocks	37 13dfbdddadfeb315
-desk-merge	desk.edge_copies	2 e4313f98e42e9e41
-desk-merge	desk.imports	1 ec9564cce27b96c4
-desk-merge	desk.line_attributions	37 c5b0ea6ce1379559
-desk-merge	desk.merkle_roots	10 8a630ffbbca844ef
-desk-merge	desk.note_hashes	3 df7a03eb2b2fae74
-desk-merge	desk.note_log	1 ae1fd1bba1cba3c5
+desk-merge	desk.attribution_writes	6 c3e8b690227a90d6
+desk-merge	desk.blocks	37 611e4b5d8ed228fc
+desk-merge	desk.edge_copies	2 dde7c2c34ed66bde
+desk-merge	desk.imports	1 32601961e519ee88
+desk-merge	desk.line_attributions	37 1692d2d1e3837483
+desk-merge	desk.merkle_roots	10 fb18bb89316218fb
+desk-merge	desk.note_hashes	3 d9369bb9c1254db1
+desk-merge	desk.note_log	1 b7164f655011c3a2
 desk-merge	desk.notebook_identity	1 267a4221132ac238
-desk-merge	desk.notes	3 493033acf5cf831d
-desk-merge	desk.notes_fts	3 4c66d0bac8c100c9
+desk-merge	desk.notes	3 eba74f5f053a7fba
+desk-merge	desk.notes_fts	3 9e56a95733f1ae7a
 desk-merge	desk.notes_fts_config	1 070d088cdcf2957e
 desk-merge	desk.notes_fts_data	11 cc2ca349050010c5
 desk-merge	desk.notes_fts_docsize	3 c227eb186e468b8c
 desk-merge	desk.notes_fts_idx	9 b9ffc2664b47305e
-desk-merge	desk.object_edges	98 c62ad5df3ca3844b
-desk-merge	desk.objects	56 d685c812c789dc97
+desk-merge	desk.object_edges	98 83910e7a848d4b03
+desk-merge	desk.objects	56 5fd3e13a9d5815ab
 desk-merge	desk.sync_peer_roots	6 06610b93e8cb8fe8
-desk-merge	desk.sync_peers	1 ec554bd5e0d3cc45
+desk-merge	desk.sync_peers	1 c176d00602158586
 desk-merge	kept	1 09a318c02780b932
 desk-merge	times	1 8e8f1bdb3cb8991a
-desk-send	home.attribution_writes	7 80e84913fc556b92
-desk-send	home.blocks	39 0d4612da0290067b
-desk-send	home.edge_copies	3 975013226145c43b
-desk-send	home.imports	1 c03531e763e57f5a
-desk-send	home.line_attributions	39 7fd968526f09d51e
-desk-send	home.merkle_roots	9 9c91a9b2518bac5a
-desk-send	home.note_hashes	3 59db5a34c77802d0
-desk-send	home.note_log	5 aa89444d4bfde5a0
+desk-send	home.attribution_writes	7 7c9cde11d53144b1
+desk-send	home.blocks	39 9e9dd6d0ebc44801
+desk-send	home.edge_copies	2 b1cdf8a38e23f08b
+desk-send	home.imports	1 f9ad7b662c6da71f
+desk-send	home.line_attributions	39 2c78dd2ddd930058
+desk-send	home.merkle_roots	9 a94d1f8db21b6da9
+desk-send	home.note_hashes	3 d02f0a65e0a6cf47
+desk-send	home.note_log	5 91b70f4668f2666f
 desk-send	home.notebook_identity	1 e952df9aca5f865d
-desk-send	home.notes	3 24e920ad8097cf6c
-desk-send	home.notes_fts	3 db069bbfd69cd7a5
+desk-send	home.notes	3 46547c8a0b149b12
+desk-send	home.notes_fts	3 333e2114b74e6ee8
 desk-send	home.notes_fts_config	1 3d2d7e71c1568337
 desk-send	home.notes_fts_data	12 e26386be07c07d16
 desk-send	home.notes_fts_docsize	3 c245ebfc721e3818
 desk-send	home.notes_fts_idx	10 71ca824f11b5d025
-desk-send	home.object_edges	62 f1d47db7a6eb6455
-desk-send	home.objects	56 6e0d7dfa640de405
+desk-send	home.object_edges	62 17a63a3882082511
+desk-send	home.objects	56 34f05f6855ac4645
 desk-send	sent	1 9d7fbd45329608c2
 phone-sync	home.attribution_writes	5 56166edd6e3d0001
 phone-sync	home.blocks	4 0238151db3215a68

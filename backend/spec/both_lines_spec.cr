@@ -107,7 +107,7 @@ private BLP_EXPECTED = {
     "EE" => {["intro", "alpha beta Y", "next line", "end"], 0, {} of String => Int32},
     "EW" => {["intro", "alpha beta Y", "next line", "end"], 0, {"added" => 2, "removed" => 2}},
     "WE" => {["intro", "alpha beta Y", "next line", "end"], 0, {} of String => Int32},
-    "WW" => {["intro", "next line", "alpha beta Y", "end"], 0, {"added" => 2, "removed" => 2}},
+    "WW" => {["intro", "alpha beta Y", "next line", "end"], 0, {"added" => 2, "removed" => 2}},
   },
   "K5: home edits the line, the copy the next" => {
     "EE" => {["intro", "alpha beta Y", "next line Z", "end"], 0, {"merged" => 1}},

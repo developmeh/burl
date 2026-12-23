@@ -23,6 +23,7 @@ require "./migrate"
 # **Counts only** -- see `.note_report` and `.note_result` at the bottom
 # of this file for what a drain is allowed to say out loud.
 require "./trace_db"
+require "./line_order"
 
 module Burl
   # The reintegration engine (#149, ADR-0026): drain a published copy's
@@ -127,7 +128,7 @@ module Burl
   # store and keeps every hash a queued conflict names resolvable at
   # home. Theirs' `notes` and `blocks` **rows** are buffered besides,
   # because note objects deliberately carry no ordinals and the block
-  # pass needs theirs' ordinals for the blocks it inserts.
+  # pass needs theirs' when it takes theirs' lines, or their order, whole.
   #
   # ## What merges, what queues (the tiers)
   #
@@ -3544,6 +3545,8 @@ module Burl
       # merging, whose three sides are therefore not in the store yet:
       # `#queue_block` writes them before it queues one.
       @remapped = Set(String).new
+      # The ids of the plain lines a table kept apart (`#kept_apart_rows`).
+      @apart = Set(String).new
       # Body lines this drain built from both sides' edits, which neither
       # side wrote: `#write_blocks` gives each one `client = 'import'` row
       # (plan 411, ID1-NAMES). A line taken whole keeps its side's rows.
@@ -3885,19 +3888,18 @@ module Burl
         end
       end
 
-      # The block tiers, over one note both sides edited. Theirs-new
-      # blocks arrive with theirs' ordinals — device-suffixed fractional
-      # keys interleave deterministically, and the one same-device
-      # collision that can still happen is re-keyed below rather than
-      # left to the UNIQUE constraint to veto.
+      # The block tiers, over one note both sides edited. A block only
+      # one side holds goes after the block above it on that side
+      # (`LineOrder`), never where its ordinal would sort it: the two
+      # sides' ordinals can number one note differently.
       #
-      # A block **both sides still hold** keeps the ordinal
+      # Blocks **both sides still hold** keep the order
       # `#adopt_theirs_order?` picks. That used to be mine's,
       # unconditionally, and #357 is what that cost: a reorder on theirs
       # racing a text edit at home reported `conflicts=0` and was thrown
       # away. Text and order are now decided separately here, because
-      # they are separate changes — the branches below are the text, the
-      # `here` they all write is the order.
+      # they are separate changes: `#merge_rows` decides the text, then
+      # `#in_merged_order` the order.
       private def merge_blocks(sid : String, base_obj : Merkle::NoteObject?) : Nil
         base_by = {} of String => Merkle::BlockObject
         base_order = [] of String
@@ -4011,10 +4013,9 @@ module Burl
         mine_rows.each do |mine|
           base = base_by[mine.stable_id]?
           if theirs = theirs_by[mine.stable_id]?
-            # Where this row sits, decided once for the whole note and
-            # applied to every text tier below. `mine.ordinal` in every
-            # branch is what #357 was.
-            here = adopt ? theirs.ordinal : mine.ordinal
+            # Not where the row ends: `#in_merged_order` places every row
+            # once its text is decided.
+            here = mine.ordinal
             if mine.text == theirs.text && mine.rich_spans == theirs.rich_spans
               kept << mine.copy_with(ordinal: here)
             elsif base && base.text == mine.text && base.rich_spans == mine.rich_spans
@@ -4061,7 +4062,43 @@ module Burl
             kept << BlockRow.new(theirs.stable_id, theirs.ordinal, theirs.text, theirs.rich_spans)
           end
         end
-        rekey_collisions(kept)
+        in_merged_order(kept, base_order, mine_rows, their_rows, adopt)
+      end
+
+      # `kept` in the order `LineOrder` gives, keyed. The side whose order
+      # leads keeps its keys, and every other line gets one between its
+      # neighbors': the two sides' keys are never compared, since they can
+      # number one note differently (LINEORDER, plan 2622).
+      private def in_merged_order(kept : Array(BlockRow), base_order : Array(String), mine_rows : Array(BlockRow),
+                                  their_rows : Array(TheirBlock), theirs_lead : Bool) : Array(BlockRow)
+        row_of = kept.index_by(&.stable_id)
+        mine_keys = mine_rows.map { |r| {r.ordinal, r.stable_id} }
+        their_keys = [] of {String, String}
+        their_rows.each do |r|
+          # A row a table kept apart is keyed among home's lines, and the
+          # copy has no place for it (`#kept_apart_rows`).
+          (@apart.includes?(r.stable_id) ? mine_keys : their_keys) << {r.ordinal, r.stable_id} # rule:apartplace
+        end
+        mine_keys = mine_keys.uniq!(&.[1]).sort!
+        my_text = mine_rows.to_h { |r| {r.stable_id, r.text} }
+        their_text = their_rows.to_h { |r| {r.stable_id, r.text} }
+        my_depths = LineOrder.depths(mine_keys.map { |(_, id)| {id, my_text[id]? || their_text[id]} })
+        their_depths = LineOrder.depths(their_keys.map { |(_, id)| {id, their_text[id]} })
+        order = LineOrder.merge(base_order, mine_keys.map(&.[1]), their_keys.map(&.[1]), theirs_lead, my_depths, their_depths)
+          .select { |id| row_of.has_key?(id) }
+        keys = (theirs_lead ? their_keys : mine_keys).to_h { |(key, id)| {id, key} }
+        following = Array(String?).new(order.size, nil)
+        below = nil.as(String?)
+        (order.size - 1).downto(0) do |i|
+          following[i] = below
+          below = keys[order[i]]? || below
+        end
+        previous = nil.as(String?)
+        order.map_with_index do |id, i|
+          key = keys[id]? || SortKey.key_between(previous, following[i], @device)
+          previous = key
+          row_of[id].copy_with(ordinal: key)
+        end
       end
 
       # A line only the copy changed: theirs' text, at `here`. MR-HOLD
@@ -4166,6 +4203,7 @@ module Burl
           kept.rows.each do |(line_sid, text, _)|
             previous = SortKey.key_between(previous, following, @device)
             rows << TheirBlock.new(line_sid, previous, text, nil)
+            @apart << line_sid
             @remapped << line_sid
           end
         end
@@ -4394,27 +4432,6 @@ module Burl
       private def theirs_guidance_rows(sid : String) : Array(BlockRow)
         (@source.guidance[sid]? || [] of TheirBlock).map do |block|
           BlockRow.new(block.stable_id, block.ordinal, block.text, block.rich_spans)
-        end
-      end
-
-      # Two files edited by the *same* device can mint the same
-      # fractional key for two different new blocks (`key_between` is
-      # deterministic on purpose). `blocks` holds `UNIQUE (note_id,
-      # ordinal)`, so a duplicate is re-keyed just after its twin rather
-      # than left to abort the whole apply.
-      private def rekey_collisions(rows : Array(BlockRow)) : Array(BlockRow)
-        sorted = rows.sort_by { |row| {row.ordinal, row.stable_id} }
-        seen = Set(String).new
-        sorted.map_with_index do |row, index|
-          if seen.includes?(row.ordinal)
-            following = sorted[index + 1..].find { |other| other.ordinal != row.ordinal }
-            fresh = SortKey.key_between(row.ordinal, following.try(&.ordinal), @device)
-            seen << fresh
-            BlockRow.new(row.stable_id, fresh, row.text, row.rich_spans)
-          else
-            seen << row.ordinal
-            row
-          end
         end
       end
 

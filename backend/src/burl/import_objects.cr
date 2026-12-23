@@ -117,8 +117,8 @@ module Burl
     # the ordinal the sender sent for it (`up.ordinals`, for each note whose
     # object travels), and otherwise a fresh one in stored order, as a
     # checkout writes them: a note whose object home already held is one
-    # theirs did not change, and the merge reads theirs' ordinals only to
-    # place lines theirs inserted. A remark's `retired_at` is outside the
+    # theirs did not change, and the merge never compares theirs' ordinals
+    # with home's (`LineOrder`). A remark's `retired_at` is outside the
     # hash and comes from `up.retired`.
     private def self.source_from_tree(store : Merkle, up : SyncExchange::Up, copy_id : String?,
                                       pin : String?, discovered : String?, device : String,

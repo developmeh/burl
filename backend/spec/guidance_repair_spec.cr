@@ -242,9 +242,9 @@ describe "Burl::GuidanceRepair.scan" do
         doubled = Burl::Guidance.new(db.db).of(id)
         merkle = Burl::Merkle.new(db.db)
         # Two more trees whose versions split the same lines another way,
-        # the first three rows and the rest, and a drain recorded as having
+        # the first two rows and the rest, and a drain recorded as having
         # joined them over the same base.
-        roots = {doubled[0, 3], doubled[3..], doubled}.map do |part|
+        roots = {doubled[0, 2], doubled[2..], doubled}.map do |part|
           Burl::WriteTransaction.open(db.db) do |conn|
             conn.exec "DELETE FROM guidance_blocks WHERE note_id = ?", id
             part.each do |line|
@@ -274,7 +274,7 @@ describe "Burl::GuidanceRepair.scan" do
     with_drained(base: nil, home_lines: ["home rule a", "home rule b"],
       copy_lines: ["copy rule c", "copy rule d"], legacy: false) do |path, id, _mine, _theirs|
       with_db(path) do |db|
-        rows(db, id).size.should eq(4) # the fixture fired: both sides, interleaved
+        rows(db, id).size.should eq(4) # the fixture fired: the lines of both sides
         scan = Burl::GuidanceRepair.scan(db)
         scan.doubled.should be_empty
         scan.unconfirmed.should be_empty
