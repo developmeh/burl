@@ -16,6 +16,12 @@ class Burl::UI::App
     run_script("edit-body")
   end
 
+  # The card's rows, which a frame builds before it draws them.
+  def rci_card! : String
+    refresh_conflict_card!
+    conflict_card_texts.join
+  end
+
   def rci_restored(text : String, conflict : Burl::Conflicts::Pending) : String
     with_hidden_ids(text, conflict)
   end
@@ -25,9 +31,9 @@ end
 # home and in a copy. Each block gives the line as that side leaves it, from
 # the ids of the two notes. The note's line after the three-way editor's Save,
 # and the two ids.
-private def rci_twins(there_line : Proc(String, String, String), home_line : Proc(String, String, String)) : {String, String, String}
+private def rci_twins(there_line : Proc(String, String, String), home_line : Proc(String, String, String)) : {String, String}
   previous = ENV["BURL_UI_SETTINGS"]?
-  got = {"", "", ""}
+  got = {"", ""}
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     with_test_db do |home|
@@ -53,8 +59,11 @@ private def rci_twins(there_line : Proc(String, String, String), home_line : Pro
       app.apply_merge_preview!
       app.open_conflicts!
       app.open_merge_editor!
+      typed = app.merge_editor.not_nil!.resolution
+      typed.move_to(RaylibWidgets::TextEditor::Pos.new(0, typed.line(0).size))
+      typed.insert_text(" today")
       app.merge_editor_confirm!
-      got = {notes.find(list.id).not_nil!.body, a, b}
+      got = {notes.find(list.id).not_nil!.body, b}
     end
   end
   got
@@ -78,7 +87,8 @@ private def rci_edit(notes : Burl::Notes, id : Int64, from : String, to : String
   notes.set_body_lines(id, notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text.sub(from, to)} })
 end
 
-# Home with a step changed both there and in a published copy, the copy's
+# Home with the same words of a step changed both there and in a published
+# copy, since words changed apart merge with no question, and the copy's
 # change waiting in the resolver.
 private def rci_arrived(&)
   previous = ENV["BURL_UI_SETTINGS"]?
@@ -93,7 +103,9 @@ private def rci_arrived(&)
       copy = Burl::Database.open(copy_path)
       begin
         there = Burl::Notes.new(copy.db)
-        rci_edit(there, there.all.find!(&.title.== "R").id, "Costs", "Log")
+        step = there.all.find!(&.title.== "R").id
+        rci_edit(there, step, "Costs", "Log")
+        rci_edit(there, step, "as got", "as there")
         copy.save
       ensure
         copy.close
@@ -147,16 +159,16 @@ describe "a conflict between two lines of a step" do
     end
   end
 
-  # Predicted: the two edits combine into a line neither side has, and its link
+  # Predicted: the person adds to a line, so it is neither side's, and its link
   # still goes to the note it went to, not to the other of the same title. Where
   # the sides link different notes by the same words, this computer's is kept.
-  it "keeps a link on its own note in a line combined from both sides" do
+  it "keeps a link on its own note in a line neither side had" do
     {
-      {->(_a : String, b : String) { "look [[Twin::#{b}]] now" }, ->(_a : String, b : String) { "see [[Twin::#{b}]] today" }},
-      {->(a : String, _b : String) { "look [[Twin::#{a}]] now" }, ->(_a : String, b : String) { "see [[Twin::#{b}]] today" }},
+      {->(_a : String, b : String) { "look [[Twin::#{b}]] now" }, ->(_a : String, b : String) { "view [[Twin::#{b}]] now" }},
+      {->(a : String, _b : String) { "look [[Twin::#{a}]] now" }, ->(_a : String, b : String) { "view [[Twin::#{b}]] now" }},
     }.each do |(there, home)|
-      body, _a, b = rci_twins(there, home)
-      body.should eq "look [[Twin::#{b}]] today"
+      body, b = rci_twins(there, home)
+      body.should end_with "[[Twin::#{b}]] now today"
     end
   end
 
@@ -174,7 +186,7 @@ describe "a conflict between two lines of a step" do
       app = Burl::UI::App.new(notes, db)
       app.rci_open!(recipe.id)
       app.open_line_conflict!(base[1].stable_id)
-      shown = app.conflict_card_texts.join
+      shown = app.rci_card!
       shown.should contain "as costs"
       shown.should_not match(RCI_ID)
     end
