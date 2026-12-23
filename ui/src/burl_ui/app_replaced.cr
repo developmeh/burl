@@ -553,6 +553,7 @@ module Burl
         # bound shader would have, since each one replaces the last's.
         @animation_gate.record!("diamond", "tree", 0.3, true) if @animation_fixture
         @animation_gate.end_draw!(@elapsed)
+        recipe_frame_drawn!
       end
 
       @animation_fixture = false

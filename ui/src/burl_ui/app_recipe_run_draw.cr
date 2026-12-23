@@ -145,7 +145,8 @@ module Burl
         return {LINT_INK, RUN_FAIL_BAND} if outcome.failed?
         following = run.next_index
         return nil if run.at_gate?
-        return nil unless run.status.paused? && following && following == at
+        going = run.status.paused? || recipe_run_state.try { |state| recipe_starting?(state) }
+        return nil unless going && following && following == at
         {RUN_NEXT, RUN_NEXT_BAND}
       end
 
@@ -277,6 +278,7 @@ module Burl
           return {"preview", [{"run it", "recipe-run"}, {"step through", "recipe-step"}, {"close", "recipe-close"}],
                   "nothing is written"}
         end
+        return {"run", [] of {String, String}, "running  .  #{state.started}"} if recipe_starting?(state)
         undo = state.undo_tag && !state.undone ? [{"undo this run", "recipe-undo-run"}] : [] of {String, String}
         case run.status
         when .paused?

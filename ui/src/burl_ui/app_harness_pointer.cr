@@ -26,12 +26,14 @@ module Burl
       # `BURL_UI_SCRIPT` set), told once by `ui.cr`.
       @harness_run = false
 
-      # One setter for both things a harness run changes here, so `ui.cr`,
+      # One setter for the things a harness run changes here, so `ui.cr`,
       # at burl-shape's 500 lines, spends one line on them: the pointer is
-      # pinned, and the Serve panel's list asks no network.
+      # pinned, the Serve panel's list asks no network, and a recipe's list
+      # call runs at once, since a script draws no frame between its steps.
       def harness_run=(on : Bool) : Nil
         @harness_run = on
         self.discovery_live = !on
+        self.lists_shown_first = !on
       end
 
       # Called each frame from `App#update`, in a harness run only, but pins

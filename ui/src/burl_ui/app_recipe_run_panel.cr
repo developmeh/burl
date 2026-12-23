@@ -252,7 +252,9 @@ module Burl
         in .failed?       then lines << {"#{pad}X  #{head}  #{recipe_list_failed_text(record) || "failed"}", :fail}
         in .not_kept?     then lines << {"#{pad}    #{head}  not kept", :hint}
         in .pending?
-          if record.same?(upcoming)
+          if recipe_starting_at?(record)
+            lines << {"#{pad}>  #{head}  running", :next}
+          elsif record.same?(upcoming)
             lines << {"#{pad}>  #{head}", :next}
             if record.call? && !record.step.signature.burl_own?
               clauses = recipe_unrolled(record) && recipe_clause_count(record.step)

@@ -595,6 +595,7 @@ module Burl
       # Called once a frame has been drawn and shown: whatever was marked
       # in it finished, so it is recorded as drawn and the mark cleared.
       def settle_first_draws! : Nil
+        recipe_frame_shown!(minimized: Raylib.window_minimized?)
         @first_draw.settle!(@shader_trust, @shader_trust_path)
       end
 

@@ -142,6 +142,7 @@ module Burl
       # one that goes on failing marks the notebook damaged, instead of
       # ending the window.
       def update_guarded : Nil
+        recipe_start_shown_list!
         update
         retry_unread_body!
       rescue ex : SQLite3::Exception

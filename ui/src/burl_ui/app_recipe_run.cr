@@ -3,6 +3,7 @@ require "./app_recipe_lint"
 require "./app_recipe_kept"
 require "./app_recipe_run_draw"
 require "./app_recipe_run_lists"
+require "./app_recipe_run_start"
 require "./app_recipe_run_list_steps"
 require "./app_recipe_run_changes"
 require "./app_recipe_schedule"
@@ -318,7 +319,8 @@ module Burl
           run = ongoing || recipe_start_run!(state) || return
           # Step-through stops on the conditions first, before any step
           # runs (rl6-06).
-          recipe_steps!(state, run) { fresh && !run.conditions.empty? ? run.gate! : run.step! }
+          next recipe_steps!(state, run) { run.gate! } if fresh && !run.conditions.empty?
+          recipe_run_steps!(state, run, goes_on: false)
         end
       rescue RecipeRunHalt
       end
@@ -362,7 +364,7 @@ module Burl
           ongoing = recipe_ongoing_run(state)
           return if recipe_waits?(state, ongoing, "recipe-run")
           run = ongoing || recipe_start_run!(state) || return
-          recipe_steps!(state, run) { run.run! }
+          recipe_run_steps!(state, run, goes_on: true)
         end
       rescue RecipeRunHalt
       end

@@ -1,0 +1,100 @@
+require "./app"
+require "./app_recipe_run"
+
+module Burl
+  module UI
+    # A list call holds the window until it ends, seconds for a long list. So
+    # the window first says that the recipe is running, and the list starts
+    # once that frame has been on screen (note 2897, unit 4; burl-coordinator,
+    # 2026-12-22). Stop is not offered then, since it could not work.
+    #
+    # The frame loop's order holds it: a click asks for the list, the frame is
+    # drawn and swapped, `#recipe_frame_shown!` says so, and the next
+    # `#update_guarded` starts the list before it takes any input.
+    class App
+      # A list call that waits for its frame: the recipe's note, and whether
+      # the run goes on after it. `shown` once the frame was on screen.
+      class RecipeListStart
+        getter note : Int64
+        getter? goes_on : Bool
+        property? drawn = false
+        property? shown = false
+
+        def initialize(@note, @goes_on)
+        end
+      end
+
+      # Off in a scripted run and in a spec that does not ask, where the next
+      # step reads what the run wrote, with no frame between.
+      property? lists_shown_first = false
+
+      # Runs `run`'s steps to its end, or only to the next list call when that
+      # has to be shown first. `goes_on` false is step through: one step.
+      private def recipe_run_steps!(state : RecipeRunState, run : Burl::Recipe::Run, goes_on : Bool) : Nil
+        # A run the queue started ends before what waits behind it lands.
+        unless lists_shown_first? && @recipe_queued.nil?
+          return recipe_steps!(state, run) { goes_on ? run.run! : run.step! }
+        end
+        waits = false
+        recipe_steps!(state, run) do
+          next unless run.gate!
+          until run.finished? || (waits = recipe_list_next?(run))
+            break unless run.step! && goes_on
+          end
+        end
+        return unless waits
+        @recipe_kept.starting = RecipeListStart.new(recipe_subject_id.not_nil!, goes_on)
+        async_changed!
+      end
+
+      private def recipe_list_next?(run : Burl::Recipe::Run) : Bool
+        run.frames.last.next_record.try { |record| recipe_list_plan?([record.step]) } || false
+      end
+
+      # Whether `state`'s run waits for its frame, or is in its list.
+      private def recipe_starting?(state : RecipeRunState) : Bool
+        @recipe_kept.starting.try { |start| @recipe_kept.runs[start.note]?.same?(state) } || false
+      end
+
+      # Whether `record` is the list call that starts, or its call.
+      private def recipe_starting_at?(record : Burl::Recipe::Run::Record) : Bool
+        state = recipe_run_state || return false
+        recipe_starting?(state) && state.run.try(&.frames.last.next_record).try(&.same?(record)) || false
+      end
+
+      # The end of a draw, before the window is swapped.
+      private def recipe_frame_drawn! : Nil
+        @recipe_kept.starting.try(&.drawn=(true))
+      end
+
+      # After the swap. A minimized window draws nothing, so nobody waits for
+      # its frame.
+      private def recipe_frame_shown!(minimized : Bool) : Nil
+        start = @recipe_kept.starting || return
+        start.shown = true if start.drawn? || minimized
+      end
+
+      # Starts the list call whose frame has been shown. A run that may no
+      # longer go on stays paused before it, and the footer says why.
+      private def recipe_start_shown_list! : Nil
+        start = @recipe_kept.starting || return
+        return unless start.shown?
+        @recipe_kept.starting = nil
+        state = @recipe_kept.runs[start.note]?
+        return if state.nil? || start.note != recipe_subject_id
+        refusing("run the recipe") do
+          run = recipe_ongoing_run(state) || return
+          recipe_steps!(state, run) { run.step! }
+          recipe_run_steps!(state, run, goes_on: true) if start.goes_on? && !run.finished?
+        end
+      rescue RecipeRunHalt
+      end
+
+      # The footer while a list call runs (REVIEW 2917 Q3).
+      private def recipe_running_text : String?
+        start = @recipe_kept.starting || return nil
+        @notes.find(start.note).try { |note| "Running #{note.title}" }
+      end
+    end
+  end
+end

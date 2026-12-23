@@ -59,6 +59,9 @@ module Burl
         property? names_failed = false
         property name_card_memo : { {BurlRecipe::Names::Place, NamesKey, String, Int32}, NameCard }? = nil
 
+        # A list call that starts once its frame has been shown.
+        property starting : RecipeListStart? = nil
+
         # The last status the bar showed for each recipe note.
         getter status = {} of Int64 => String
 
