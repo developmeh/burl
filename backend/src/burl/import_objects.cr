@@ -21,11 +21,12 @@ module Burl
     # `SyncExchange.validate_up!` first, whether or not its objects went
     # through `.ingest_up!`, which asks the same.
     def self.apply_objects!(db : Database, up : SyncExchange::Up, origin : String,
-                            device : String = DeviceId.current, spool : String? = nil) : Result
+                            device : String = DeviceId.current, spool : String? = nil,
+                            peer : String? = nil) : Result
       SyncExchange.validate_up!(db, up) # rule:upvalidate
       WriteTransaction.waiting do
         Trace::Db.span("burl.import.apply_objects", db) do |span|
-          drain!(db, span, prepare_objects(db, up, device, spool), device, origin)
+          drain!(db, span, prepare_objects(db, up, device, spool, peer || Meetings::BY_CODE), device, origin)
         end
       end
     end
@@ -55,7 +56,7 @@ module Burl
     # is not a copy of a lineage home never published. Otherwise the base
     # is discovered from the root rows `up` sent.
     private def self.prepare_objects(db : Database, up : SyncExchange::Up, device : String,
-                                     spool : String?) : Prepared
+                                     spool : String?, peer : String?) : Prepared
       store = db.merkle
       unless store.object_kind(up.root) == "root"
         raise Refused.new("the sent tree #{up.root[0, 12]}... is not in this store, so nothing was drained")
@@ -76,7 +77,7 @@ module Burl
         copy_id = chosen
         unless chosen
           begin
-            discovered = discover_base(conn, up.root, rows)
+            discovered = discover_base(conn, up.root, rows, peer)
           rescue ex : NoCommonRoot
             # As `.file_claims`: a fork this copy did not make. Its base can
             # be read here only if the upload stored it.
@@ -98,7 +99,7 @@ module Burl
           discovered.not_nil!
         end
       detail = source.theirs_root == base ? "import successful, no changes" : nil
-      Prepared.new(source, base, detail, nil, Received.new(up, spool))
+      Prepared.new(source, base, detail, nil, Received.new(up, spool), peer: peer)
     end
 
     # The lineage of theirs' claims that home published, newest by home's

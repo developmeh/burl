@@ -89,6 +89,28 @@ module Burl
         SQL
     end
 
+    # The most results `.merged_names` gives.
+    MERGED_NAMES_MAX = 64
+
+    # The trees this file's drains ended in that no root but `live` names,
+    # newest first, as (name, hash, time): `import:<id>:merged`. Only those
+    # still stored, since a compaction collects a tree no root names, and
+    # not one a revert took back. They are names for a base to be found by
+    # (`Import.discover_base`); nothing is written, and they keep nothing. A
+    # pin kept for another computer does not count as a name: no other sees it
+    # (`Meetings.shown_to`).
+    def self.merged_names(session : DB::Database | DB::Connection) : Array({String, String, String})
+      session.query_all(<<-SQL, MERGED_NAMES_MAX, as: {String, Bytes, String}).map { |(name, hash, at)| {name, Merkle.hex(hash), at} }
+        SELECT 'import:' || i.import_id || ':merged', i.merged_root, i.finished_at
+        FROM imports i
+        JOIN objects o ON o.hash = i.merged_root AND o.kind = 'root'
+        WHERE i.finished_at IS NOT NULL AND i.state IS NOT 'declined'
+          AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:')
+        ORDER BY i.finished_at DESC, i.rowid DESC
+        LIMIT ?
+        SQL
+    end
+
     # Drain `import_id`'s proposal state (ADR-0054): `open`, `accepted`,
     # `declined` or `superseded`, or nil for no such drain or one an older
     # build left unfinished.
@@ -215,6 +237,13 @@ module Burl
         end
       end
       rows
+    end
+
+    # The trees this file took in, over all its finished drains but those a
+    # revert took back.
+    def self.taken_in(session : DB::Database | DB::Connection) : Array(String)
+      session.query_all("SELECT DISTINCT theirs_root FROM imports WHERE finished_at IS NOT NULL AND state IS NOT 'declined'", as: Bytes)
+        .map { |hash| Merkle.hex(hash) }
     end
 
     # The tree `tree` of drain `import_id`, or nil for no such drain or a

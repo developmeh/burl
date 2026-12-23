@@ -156,7 +156,7 @@ module Burl
             next
           end
           result = begin
-            keeping_alive(context) { drain_up(context, up, up_bytes_dir) }
+            keeping_alive(context) { drain_up(context, up, up_bytes_dir, holder == Fork::CODE_HOLDER ? nil : holder) }
           ensure
             # The bytes this upload named are spent, whether it committed
             # or was refused (M1). Only a regular file is deleted.
@@ -220,14 +220,16 @@ module Burl
 
       # Ingests `up` and drains it, then saves: nil once a refusal is
       # written. The pin `ingest_up!` set goes on every path.
-      private def drain_up(context : HTTP::Server::Context, up : SyncExchange::Up, spool : String?) : Import::Result?
+      private def drain_up(context : HTTP::Server::Context, up : SyncExchange::Up, spool : String?,
+                           signer : String?) : Import::Result?
         pin = begin
           SyncExchange.ingest_up!(@database, up)
         rescue ex : SyncExchange::Error | Merkle::Error
           return refuse(context, 409, "the sent objects were refused: #{ex.message}")
         end
         merged = begin
-          Import.apply_objects!(@database, up, "burl-sync-up-#{Process.pid}-#{Random::Secure.hex(6)}", spool: spool)
+          Import.apply_objects!(@database, up, "burl-sync-up-#{Process.pid}-#{Random::Secure.hex(6)}",
+            spool: spool, peer: signer)
         rescue ex : Import::Refused | Merkle::Error | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | SyncExchange::Error | SQLite3::Exception | SortKey::Error
           # A row home's own constraints refuse (an identity row, say) is a
           # drain refused, as a file's would be, not a 500.

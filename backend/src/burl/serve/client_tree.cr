@@ -86,7 +86,7 @@ module Burl
         2.times do |attempt|
           roots = Client.roots(base_url, code, identity) if attempt > 0
           rows = roots.roots.map { |r| SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
-          plan = SyncExchange.plan_pull(db, rows)
+          plan = SyncExchange.plan_pull(db, rows, signing_key(base_url))
           got = sync_tree(base_url, code, plan.want, plan.held, progress: progress, proved: identity) || return nil
           rebuilding.try &.call(got.bytes)
           begin

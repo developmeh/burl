@@ -2,6 +2,7 @@ require "db"
 require "uuid"
 require "./database"
 require "./drains"
+require "./meetings"
 require "./senders"
 require "./identity_root_sign"
 require "./conflict_answers"
@@ -1064,7 +1065,7 @@ module Burl
 
     # A discovered source's consumed record, `import:<id>:consumed`, as
     # SQLite's `LIKE 'import:%:consumed'` matched it: ASCII case folded.
-    CONSUMED_RECORD = /\Aimport:.*:consumed\z/im
+    CONSUMED_RECORD = Meetings::CONSUMED
 
     # The drain itself, once `prepared` holds theirs and the base: from a
     # copy file (`.apply!`, with the copy open as its own `Database` for
@@ -1081,6 +1082,7 @@ module Burl
       # comparing those drains' conflicts with the rest.
       span.attributes["burl.import.base_vouched"] = source.vouched if span.recording?
       if detail = prepared.consumed_detail
+        prepared.peer.try { |peer| Meetings.met!(db, peer, source.theirs_root) } unless source.copy_id # rule:met
         # `detail` is a prose sentence about this person's files and
         # never reaches the span; `.note_result` emits the counts and
         # the booleans. A `return` out of this block still ends the
@@ -1340,9 +1342,13 @@ module Burl
             # just written never names `base` -- and is there because a
             # statement that deletes the row it just wrote would be a
             # very quiet bug.
-            store.pin!("import:#{import_id}:consumed", source.theirs_root)
+            store.pin!("import:#{import_id}:consumed", source.theirs_root,
+              prepared.peer.try { |peer| Meetings::FROM + peer })                       # rule:from
+            prepared.peer.try { |peer| Meetings.took!(conn, peer, source.theirs_root) } # rule:took
+            # A record of what another computer sent is not this source's.
             store.root_names_for(base).each do |name|
               next unless name.matches?(CONSUMED_RECORD) && name != "import:#{import_id}:consumed"
+              next if store.root_named(name).try { |root| Meetings.anothers?(root, prepared.peer) } # rule:keepanothers
               store.unpin!(name)
             end
           end
@@ -1824,7 +1830,9 @@ module Burl
       theirs : Database? = nil,
       # The copy did not match its own record, which was rebuilt on the
       # scratch before this read (`import_rebuild.cr`).
-      rebuilt : Bool = false
+      rebuilt : Bool = false,
+      # The key the computer it came from signs with, when known (`Meetings`).
+      peer : String? = nil
 
     # The source's bytes, copied to `scratch` (made by `PrivateTemp`, so
     # owner-only). Not `File.copy`, which gives the copy the source's mode
@@ -3315,6 +3323,25 @@ module Burl
     # the drain refuses rather than fall back to the rule that would pick
     # the excluded tree. With no verbatim row at all, the old rule stands.
     #
+    # ## The last meeting is a parting point too (OLDBASE, plan 2622)
+    #
+    # A computer that adds a line, syncs, deletes it and syncs again is back
+    # at the tree from before the first sync. Home names that tree after the
+    # copy as well: the drain that brought the line in kept it as `history`,
+    # the state home was leaving. So both sides named it "after the fork",
+    # it ranked newest here, and the deleted line came back.
+    #
+    # Each discovered drain leaves `import:<id>:consumed`: here this side took
+    # in that tree of theirs. When the other side names the tree as well, the
+    # two last parted there and not at the copied row, if it is the later.
+    # Everything above then holds from that point on. Its time is the clock
+    # of the side that wrote it, with the same cost of a clock that is wrong.
+    #
+    # A merge's own result is named by `live` alone until the next save moves
+    # it, so a computer that took in exactly that tree found nobody naming it
+    # any more, and its next drain fell back past it. `imports` keeps every
+    # result, and those still stored count as named (`Drains.merged_names`).
+    #
     # Refuses rather than returning nil, so the two empty answers keep
     # their own sentences: "you have no history in common" and "the only
     # thing you have in common is the tree every database starts at" are
@@ -3329,14 +3356,21 @@ module Burl
     # is a tree both sides name, and the base would be theirs' own root:
     # a drain with nothing to do (sync_up_spec, the base example).
     private def self.discover_base(conn : DB::Connection, theirs_root : String,
-                                   theirs_rows : Array({String, String, String})) : String
+                                   theirs_rows : Array({String, String, String}),
+                                   peer : String? = nil) : String
+      # It names their live tree, as an upload pin does here.
+      theirs_rows = theirs_rows.reject { |row| row[0].starts_with?(Meetings::PULLED_PREFIX) }
       named = theirs_rows.map(&.[1]).to_set
       store = Merkle.new(conn)
       # By hash, not by `named_trees`' name: it keeps one root per tree,
       # and a tree a real row names too stays shared.
       home_with_rowid = store.named_rows.reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
+      merged = Drains.merged_names(conn)
+      home_with_rowid += merged.map { |(name, hash, at)| {name, hash, at, 0_i64} } # rule:mergednames
       kept = home_with_rowid.map(&.[1]).to_set
-      shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) && kept.includes?(hash) }
+      trees = store.named_trees.map { |root| {root.hash, root.created_at} } + merged.map { |(_, hash, at)| {hash, at} }
+      ordered = trees.sort { |a, b| b[1] <=> a[1] }.map(&.[0]).uniq!
+      shared = ordered.select { |hash| named.includes?(hash) && kept.includes?(hash) }
       home_rows = home_with_rowid.map { |(name, hash, at, _)| {name, hash, at} }
       held_at_copy = theirs_rows.to_set & home_rows.to_set
       rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid} }
@@ -3345,7 +3379,14 @@ module Burl
       # still counts, so pins stand in when nothing else is shared verbatim
       # (pins outlive checkpoint thinning), rather than the old rule.
       voters = held_at_copy if voters.empty?
-      if fork = voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }                                  # rule:forkorder
+      fork = voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }       # rule:forkorder
+      if met = recorded_meeting(conn, store, home_rows, theirs_rows, peer, fork) # rule:recordedmeeting
+        return met
+      end
+      if met = last_meeting(store, home_rows, theirs_rows, shared.to_set)
+        fork = met if fork.nil? || met[2] >= fork[2] # rule:lastmeeting
+      end
+      if fork
         home_after = (home_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set     # rule:aftertime
         theirs_after = (theirs_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set # rule:aftertheirs
         since_fork = shared.select do |hash|
@@ -3390,6 +3431,56 @@ module Burl
       raise NoCommonRoot.new(
         "no common root: this database names no tree that file also " \
         "names, so there is nothing to merge from")
+    end
+
+    # The newest tree in home's records of what it and a computer exchanged
+    # (`Meetings`) that the computer still has. `peer` is the computer when
+    # this side is home and it sends. Else this side is the computer, and `theirs_rows` are
+    # what home showed it. Nil when there is none, or when a whole copy was
+    # taken since: `fork`, the newest row both files hold, is then the later
+    # meeting, and the caller's rule goes from there.
+    #
+    # Home's clock wrote every time compared here. The one exception is a
+    # `fork` that came from the computer itself, when each is home to the
+    # other. A computer put back to an older copy has neither the later
+    # trees nor its names on them, so an older record stands.
+    private def self.recorded_meeting(conn : DB::Connection, store : Merkle, ours : Array({String, String, String}),
+                                      theirs_rows : Array({String, String, String}), peer : String?,
+                                      fork : {String, String, String}?) : String?
+      return nil if peer == Meetings::BY_CODE # rule:codesapart
+      if peer
+        shown = Meetings.shown_to(store.roots, peer).map { |row| {row.name, row.hash, row.created_at} }
+        computer = theirs_rows
+      else
+        shown = theirs_rows
+        computer = ours
+      end
+      has = computer.map(&.[1]).to_set
+      took_in = computer.compact_map { |row| row[1] if Meetings.taken?(row[0]) }.to_set
+      # Every import made here, too: a `consumed` pin goes when a later one
+      # takes its place.
+      took_in.concat(Drains.taken_in(conn)) unless peer # rule:takenin
+      record = shown.select { |row| Meetings.exchange?(row[0]) }.sort! { |a, b| b[2] <=> a[2] }.find do |(name, hash, _)|
+        # In a pull this side is the computer, and the record came with it only
+        # because this file stores its tree (`SyncExchange.plan_pull`).
+        known = Meetings.handed_over?(name) ? took_in.includes?(hash) : (peer.nil? || has.includes?(hash))
+        known && !store.root_children(hash).empty?
+      end
+      return nil unless record
+      return nil if fork && fork[1] != record[1] && fork[2] > record[2] # rule:copiedsince
+      record[1]
+    end
+
+    # The newest record either side keeps of a tree it took in from the other
+    # (`import:<id>:consumed`), if the other side names that tree too and it
+    # is still stored here. Nil when they never met this way.
+    private def self.last_meeting(store : Merkle, home_rows : Array({String, String, String}),
+                                  theirs_rows : Array({String, String, String}),
+                                  shared : Set(String)) : {String, String, String}?
+      (home_rows + theirs_rows)
+        .select { |(name, hash, _)| name.matches?(CONSUMED_RECORD) && shared.includes?(hash) }
+        .sort! { |a, b| b[2] <=> a[2] }
+        .find { |row| !store.root_children(row[1]).empty? }
     end
 
     # The copy-side consumed record, strictly best-effort and strictly

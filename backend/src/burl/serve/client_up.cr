@@ -19,11 +19,17 @@ module Burl
       def self.send_up(base_url : String, code : Credential, db : Database, held : Array(String),
                        whole_identity : Bool = false, progress : Proc(Int64, Int64, Nil)? = nil,
                        proved : Identity? = nil) : Sent?
-        body = SyncExchange.up(db, held, whole_identity).to_json
+        up = SyncExchange.up(db, held, whole_identity)
+        body = up.to_json
         2.times do |attempt|
           answer = post_up(base_url, code, body, progress, proved)
           case answer
-          in Sent, Nil then return answer
+          in Nil then return nil
+          in Sent
+            # A phone's copy is a fork home pins, and is replaced after this.
+            home = signing_key(base_url)
+            Meetings.sent!(db, home, up.root) if home && !whole_identity # rule:sent
+            return answer
           in Array(String)
             return nil unless attempt.zero? # rule:uponce
             answer.each do |digest|
@@ -39,6 +45,12 @@ module Burl
           end
         end
         nil
+      end
+
+      # The key the computer at `base_url` signs with, from the pairing with it
+      # or nil: its records are kept under it (`Meetings`).
+      private def self.signing_key(base_url : String) : String?
+        KnownHosts.host_of(base_url).try { |host| KnownHostKeys.entry_for(host).try(&.root) }
       end
 
       # One `POST /sync/up`: the drain's answer, the digests home lacks, or

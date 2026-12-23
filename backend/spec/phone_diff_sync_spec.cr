@@ -188,3 +188,80 @@ describe "Burl::PhoneEngine syncing through /sync (plan 247, slice B)" do
     end
   end
 end
+
+private def pds_body(db : Burl::Database, title : String) : String
+  db.db.query_one("SELECT body FROM notes WHERE title = ?", title, as: String)
+end
+
+private def pds_write(db : Burl::Database, title : String, body : String) : Nil
+  sleep 2.milliseconds
+  Burl::Notes.new(db.db).set_body(db.db.query_one("SELECT id FROM notes WHERE title = ?", title, as: Int64), body)
+  db.save
+end
+
+# A phone that holds Active, and one tap on Sync there.
+private def pds_phone(sync : Bool, &)
+  pds_env do |app|
+    pds_home(sync: sync) do |home, host, gate, active|
+      path = File.join(app, "phone.burl")
+      Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+      engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+      begin
+        yield home, engine, -> { engine.sync(host.base_url, gate.code, active.stable_id) }
+      ensure
+        engine.close
+      end
+    end
+  end
+end
+
+# The phone takes home's text whole and merges nothing itself, so these held
+# before the fix too (plan 2622, OLDBASE).
+describe Burl::PhoneEngine, "and lines that were synced and then deleted" do
+  {true, false}.each do |sync|
+    home_kind = sync ? "a home" : "an older home without /sync"
+
+    # The phone changes lines, as an answer does, and never deletes one.
+    it "keeps words changed back on the phone, with #{home_kind}" do
+      pds_phone(sync) do |home, engine, tap|
+        pds_write(engine.db, "Active", "one, changed")
+        tap.call
+        pds_body(home, "Active").should eq("one, changed")
+        pds_write(engine.db, "Active", "one")
+        2.times do
+          tap.call
+          {pds_body(home, "Active"), pds_body(engine.db, "Active")}.should eq({"one", "one"})
+        end
+      end
+    end
+
+    it "keeps a line deleted that was deleted at home, when the phone wrote elsewhere, with #{home_kind}" do
+      pds_phone(sync) do |home, engine, tap|
+        pds_write(home, "Active", "one\nnew")
+        tap.call
+        pds_body(engine.db, "Active").should eq("one\nnew")
+        pds_write(home, "Active", "one")
+        pds_write(engine.db, "Child", "two\nfrom the phone")
+        2.times do
+          tap.call
+          {pds_body(home, "Active"), pds_body(engine.db, "Active")}.should eq({"one", "one"})
+          pds_body(home, "Child").should eq("two\nfrom the phone")
+        end
+      end
+    end
+
+    # Home got lines mixed together, the phone fetched them, and home was put
+    # right since. The phone never sends the mix back.
+    it "takes home's repaired note over the mixed one it holds, with #{home_kind}" do
+      pds_phone(sync) do |home, engine, tap|
+        pds_write(home, "Active", "one\nold 1\nnew 1\nold 2\nnew 2")
+        tap.call
+        pds_body(engine.db, "Active").should contain("old 1\nnew 1")
+        pds_write(home, "Active", "one\nnew 1\nnew 2")
+        pds_write(engine.db, "Child", "two\nfrom the phone")
+        tap.call
+        {pds_body(home, "Active"), pds_body(engine.db, "Active")}.should eq({"one\nnew 1\nnew 2", "one\nnew 1\nnew 2"})
+      end
+    end
+  end
+end

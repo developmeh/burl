@@ -2,6 +2,7 @@ require "./spec_helper"
 require "../src/burl/serve"
 # `IdentitySpecAgent`, a real OpenSSH agent.
 require "./identity_spec"
+require "./support/channel_rig"
 
 # Plan 411, SLICE ID1-PAIR (note 1556, design section 3): the single-use
 # nonces home issues, and the statement a linked machine signs instead of
@@ -671,6 +672,54 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
         sent.nothing_to_do.should be_false
       end
       s.notes.should eq(before + 1)
+    end
+  end
+
+  # Plan 2622, OLDBASE: where a computer and home last met is kept under the
+  # key that signed, shown to that computer alone, and gone with its link.
+  it "keeps where a computer and home last met, and shows it only to that computer" do
+    ChannelRig.config do
+      with_signed_home do |s|
+        credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.pair.fingerprint)
+        url = s.host.base_url
+        met = ->(code : Burl::Serve::Client::Credential) do
+          Burl::Serve::Client.roots(url, code).roots.select { |r| Burl::Meetings.record?(r.name) }.to_h { |r| {r.name, r.hash} }
+        end
+        # The desk is paired: it knows the key home signs with.
+        pair = s.host.host_key.pair
+        signs = Burl::Serve::HostStatement.make(s.agent.store.signer(s.home), pair, 1_800_000_000_i64)
+        Burl::Serve::KnownHosts.pin!("127.0.0.1", pair.fingerprint)
+        Burl::Serve::KnownHostKeys.meet!(url, Burl::Serve::Client::Identity.new(nil, pair.fingerprint, "home", nil, pair.public_key, signs), [s.home])
+        with_scratch_path do |path|
+          s.db.publish_snapshot_to(path)
+          desk = Burl::Database.open(path)
+          begin
+            Burl::Notes.new(desk.db).create(nil, "Made on the desk", body: "x")
+            desk.save
+            met.call(credential).should be_empty
+            with_scratch_path do |pulled|
+              Burl::Serve::Client.pull_by_diff(desk, url, credential, nil, Burl::Serve::Client.roots(url, credential), pulled).should_not be_nil
+              file = Burl::Database.open(pulled)
+              begin
+                file.merkle.root_hash_named("pulled from:#{s.home.fingerprint}").should eq(s.db.merkle.root_hash)
+              ensure
+                file.close
+              end
+            end
+            handed = s.db.merkle.root_hash
+            met.call(credential).should eq({"met:offered" => handed})
+            held = s.db.merkle.roots.map(&.hash).select { |hash| desk.merkle.object_kind(hash) }
+            Burl::Serve::Client.send_up(url, credential, desk, held).should_not be_nil
+            met.call(credential).should eq({"met:offered" => handed, "met:took" => desk.merkle.root_hash})
+            desk.merkle.root_hash_named("met:#{s.home.fingerprint}:sent").should eq(desk.merkle.root_hash)
+            met.call(s.gate.code).should be_empty
+            Burl::Identity::Link.revoke_key!(s.db.db, s.agent.store.signer(s.home), s.phone.fingerprint)
+            s.db.merkle.roots.any? { |root| Burl::Meetings.record?(root.name) }.should be_false
+          ensure
+            desk.close
+          end
+        end
+      end
     end
   end
 

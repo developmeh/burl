@@ -75,24 +75,32 @@ module Burl
     # rebuilt file needs so a drain picks the base a whole snapshot gives;
     # `held_names`, the names of home's history the desk already holds,
     # which its record lists after the merge whether or not they were
-    # carried, so one the desk thins later is not asked for again.
+    # carried, so one the desk thins later is not asked for again; `home`,
+    # the key home signs with, when known (`Meetings`).
     record PullPlan, want : Array(String), held : Array(String), carried : Array(RootRow),
-      held_names : Array(String)
+      held_names : Array(String), home : String? = nil
 
     # The plan for pulling into `db` from a home with root rows `theirs`. A
     # home root is wanted unless `db` names its hash, or `db`'s record
     # lists its name. Home's pins are its bases for its own copies, never
     # wanted.
-    def self.plan_pull(db : Database, theirs : Array(RootRow)) : PullPlan
+    def self.plan_pull(db : Database, theirs : Array(RootRow), home : String? = nil) : PullPlan
       mine = db.merkle.roots
       named = mine.map(&.hash).to_set
       recorded = recorded_roots(db, PULL_PEER, TREE_SCOPE)
       want = theirs.select do |row|
         HISTORY_KINDS.includes?(row.kind) && !named.includes?(row.hash) && !recorded.includes?(row.name) # rule:wantthinned
       end
-      shared = theirs.select { |row| row.kind != Merkle::LIVE_ROOT && named.includes?(row.hash) }
-      held_names = shared.compact_map { |row| row.name if HISTORY_KINDS.includes?(row.kind) }
-      PullPlan.new(want.map(&.name), shared.map(&.hash).uniq!, carried_rows(mine, shared), held_names)
+      # This side's merge results too: home may hold one under a name, and a
+      # drain needs that row to find where the two last met (OLDBASE).
+      results = Drains.merged_names(db.db).map(&.[1]).to_set
+      shared = theirs.select do |row|
+        next false if row.kind == Merkle::LIVE_ROOT
+        named.includes?(row.hash) || results.includes?(row.hash) || # rule:sharedresults
+          (Meetings.exchange?(row.name) && db.merkle.object_kind(row.hash) == "root")
+      end
+      held_names = shared.compact_map { |row| row.name if HISTORY_KINDS.includes?(row.kind) && named.includes?(row.hash) }
+      PullPlan.new(want.map(&.name), shared.map(&.hash).uniq!, carried_rows(mine, shared), held_names, home)
     end
 
     # The held rows a drain can use. For the base of a plain copy
@@ -240,6 +248,7 @@ module Burl
           place_shortcuts!(conn, tree.shortcuts)
         end
         only_home_rows!(dest, plan.carried + tree.roots)
+        plan.home.try { |key| dest.merkle.pin!(Meetings::PULLED_PREFIX + key, tree.live) } # rule:sayshome
         dest.save
       rescue ex
         dest.close
@@ -260,7 +269,11 @@ module Burl
     private def self.only_home_rows!(dest : Database, rows : Array(RootRow)) : Nil
       keep = rows.map(&.name).to_set
       WriteTransaction.open(dest.db) do |conn|
-        Merkle.new(conn).drop_roots_except!(keep) # rule:onlyhome
+        merkle = Merkle.new(conn)
+        merkle.drop_roots_except!(keep) # rule:onlyhome
+        # The checkout took back the merges this side made since, and with
+        # them home's rows about those trees (`Meetings.untook!`).
+        rows.each { |row| merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at) } # rule:homerows
       end
     end
 

@@ -1,4 +1,5 @@
 require "./identity"
+require "./meetings"
 require "./identity_device_signer"
 
 module Burl
@@ -405,9 +406,11 @@ module Burl
       end
 
       # Writes `revoker`'s revocation of `revoked`, as signed elsewhere
-      # (`.revoke_key!`, or the server's revoke). Checks nothing. Answers
+      # (`.revoke_key!`, or the server's revoke), and drops what this file
+      # kept of its syncs with `revoked` (`Meetings`). Checks nothing. Answers
       # the rows written.
       def self.store_revocation!(conn : DB::Connection, revoker : String, revoked : String, signature : Bytes) : Int64
+        Meetings.forget!(conn, revoked) # rule:endedmeetings
         conn.exec(<<-SQL, revoker, revoked, signature).rows_affected
           INSERT OR IGNORE INTO key_revocations (revoker_fingerprint, revoked_fingerprint, signature)
           VALUES (?, ?, ?)

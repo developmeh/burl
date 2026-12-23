@@ -50,7 +50,7 @@ module Burl
       end
 
       private def serve_sync_tree(context : HTTP::Server::Context) : Nil
-        body = tree_body(context) || return
+        body, signer = tree_body(context) || return
         ReplySignature.when_asked(context, @host_key)
         asked = begin
           parsed = JSON.parse(body)
@@ -68,7 +68,9 @@ module Burl
           private_dir = Burl::PrivateTemp.dir(@spool)
           begin
             stem = File.join(private_dir, "burl-sync-tree-#{Process.pid}-#{Random::Secure.hex(6)}.json")
-            File.write(stem, SyncExchange.tree_down(@database, want, held, Migrate.peer_format(said)).to_json)
+            tree = SyncExchange.tree_down(@database, want, held, Migrate.peer_format(said))
+            Meetings.offered!(@database, signer, tree.live, held) # rule:offered
+            File.write(stem, tree.to_json)
             spooled(stem)
           ensure
             Burl::PrivateTemp.remove_dir(private_dir)
@@ -145,7 +147,7 @@ module Burl
       # length, and checked against the request signature over its
       # SHA-256. Any other credential is admitted as on every route, then
       # held to the same cap.
-      private def tree_body(context : HTTP::Server::Context) : String?
+      private def tree_body(context : HTTP::Server::Context) : {String, String?}?
         signed = context.request.headers.has_key?(SignedRequest::SIGNER_HEADER) &&
                  !bearer_token(context) && !session_valid?(context)
         declared = context.request.headers["Content-Length"]?.try(&.to_i64?)
@@ -162,12 +164,12 @@ module Burl
             refuse_unlinked(context)
             return nil
           end
-          return body
+          return {body, signer}
         end
         return nil unless admitted?(context)
         return tree_off(context) unless @sync_enabled # rule:treeoff
         return tree_too_big(context) if declared && declared > SYNC_TREE_MAX_BODY
-        tree_read(context, declared)
+        tree_read(context, declared).try { |read| {read, nil} }
       end
 
       # The body of an admitted `/sync/tree` request: exactly `declared`

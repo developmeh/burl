@@ -546,7 +546,8 @@ module Burl
         return serve_pair_poll(context, path[PAIR_PREFIX.size..]) if path.starts_with?(PAIR_PREFIX)
         return serve_pair_root(context) if path == PAIR_ROUTE
 
-        case admit(context)[0]
+        admission, signer = admit(context)
+        case admission
         in Admission::Stopped
           return refuse_stopped(context)
         in Admission::Unlinked
@@ -589,7 +590,7 @@ module Burl
 
         case
         when path == "/host"                then serve_host_key(context)
-        when path == "/roots"               then serve_roots(context)
+        when path == "/roots"               then serve_roots(context, signer)
         when PHONE_READS.includes?(path)    then serve_phone_read(context, path)
         when path == "/burl"                then serve_snapshot(context)
         when path == Web::IMPORT_LINK_ROUTE then serve_import_link(context)

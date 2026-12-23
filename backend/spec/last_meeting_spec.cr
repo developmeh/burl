@@ -214,3 +214,314 @@ describe "the base of a sync after a sync (plan 2622, OLDBASE)" do
     end
   end
 end
+
+describe Burl::Drains, ".merged_names (plan 2622, OLDBASE)" do
+  # Home after one drain that changed something on both sides, so its result
+  # is a tree neither side had.
+  it "names a merge's result until a kept root does, and never one that is no longer stored" do
+    lm_pair do |pair|
+      pair.elsewhere(:home, "home")
+      pair.fetch_and_merge
+      pair.elsewhere(:desk, "desk")
+      pair.elsewhere(:home, "home again")
+      pair.send
+      result = pair.home.merkle.root_hash
+      names = Burl::Drains.merged_names(pair.home.db)
+      names.map(&.[1]).should eq([result])
+      names[0][0].should match(/\Aimport:.+:merged\z/)
+      Burl::SyncExchange.merged_rows(pair.home).map(&.hash).should eq([result])
+
+      pair.home.merkle.pin!("kept", result)
+      Burl::Drains.merged_names(pair.home.db).should be_empty
+      pair.home.merkle.unpin!("kept")
+      Burl::Drains.merged_names(pair.home.db).map(&.[1]).should eq([result])
+
+      pair.elsewhere(:home, "moved on")
+      Burl::Drains.merged_names(pair.home.db).map(&.[1]).should eq([result])
+      pair.home.compact!
+      Burl::Drains.merged_names(pair.home.db).should be_empty
+    end
+  end
+
+  it "leaves out a result that a revert took back" do
+    lm_pair do |pair|
+      pair.elsewhere(:desk, "desk")
+      pair.elsewhere(:home, "home")
+      pair.send
+      id = pair.home.db.query_one("SELECT import_id FROM imports", as: String)
+      Burl::Drains.merged_names(pair.home.db).size.should eq(1)
+      pair.home.db.using_connection { |conn| Burl::Drains.decline!(conn, id) }
+      Burl::Drains.merged_names(pair.home.db).should be_empty
+    end
+  end
+end
+
+# Computers that sync only with home, by the calls a host and a signed client
+# make, each under its own key's name.
+private class LmHub
+  getter home : Burl::Database
+  getter computers = {} of String => Burl::Database
+
+  def initialize(@home, names : Array(String))
+    @paths = [] of String
+    names.each do |name|
+      path = File.tempname("burl-lm-hub", ".burl")
+      @home.publish_snapshot_to(path)
+      @paths << path
+      @computers[name] = Burl::Database.open(path)
+    end
+  end
+
+  def close : Nil
+    @computers.each_value(&.close)
+    @paths.each { |path| FileUtils.rm_rf(path) }
+  end
+
+  def [](name : String) : Burl::Database
+    name == "home" ? @home : @computers[name]
+  end
+
+  def pull(name : String, into : String) : Nil
+    sleep 2.milliseconds
+    desk = self[name]
+    plan = Burl::SyncExchange.plan_pull(desk, Burl::SyncExchange.root_rows(@home, name), "home")
+    tree = Burl::SyncExchange.tree_down(@home, plan.want, plan.held)
+    Burl::Meetings.offered!(@home, name, tree.live, plan.held)
+    Burl::SyncExchange.rebuild!(desk, tree, plan, into) { |hash| raise "fetched #{hash}" }
+  end
+
+  def merge(name : String, pulled : String) : Nil
+    sleep 2.milliseconds
+    desk = self[name]
+    desk.import_from!(pulled).conflict_count.should eq(0)
+    Burl::SyncExchange.keep_pulled!(desk, pulled)
+    desk.save
+  end
+
+  def send(name : String) : Nil
+    sleep 2.milliseconds
+    desk = self[name]
+    held = Burl::SyncExchange.plan_pull(desk, Burl::SyncExchange.root_rows(@home, name)).held
+    up = Burl::SyncExchange.up(desk, held)
+    pin = Burl::SyncExchange.ingest_up!(@home, up)
+    Burl::Import.apply_objects!(@home, up, name, peer: name).conflict_count.should eq(0)
+    Burl::SyncExchange.release_up!(@home, pin)
+    Burl::Meetings.sent!(desk, "home", up.root)
+    @home.save
+  end
+
+  def sync(*names : String) : Nil
+    names.each do |name|
+      with_scratch_path do |pulled|
+        pull(name, pulled)
+        merge(name, pulled)
+      end
+      send(name)
+    end
+  end
+
+  def lines(name : String) : Array(String)
+    Burl::Notes.new(self[name].db).blocks.of(id(name)).map(&.text)
+  end
+
+  def edit(name : String, & : Array({String?, String}) -> Array({String?, String})) : Nil
+    sleep 2.milliseconds
+    notes = Burl::Notes.new(self[name].db)
+    kept = notes.blocks.of(id(name)).map { |b| {b.stable_id.as(String?), b.text} }
+    notes.set_body_lines(id(name), yield kept)
+    self[name].save
+  end
+
+  def add(name : String, text : String) : Nil
+    edit(name) { |all| all.insert(3, {nil.as(String?), text}) }
+  end
+
+  def delete(name : String, text : String) : Nil
+    edit(name, &.reject { |line| line[1] == text })
+  end
+
+  # As burl does it hours later: of ten minutes' states only the newest stays.
+  # Then the trees no root names are collected.
+  def thin(name : String) : Nil
+    later = (Time.utc + 3.hours).to_s("%Y-%m-%dT%H:%M:%S.%LZ")
+    self[name].merkle.prune_checkpoints!(48, 365, 3650, now: later)
+    self[name].merkle.prune_history!(1, 3650)
+    self[name].merkle.gc!
+  end
+
+  # Every computer shows `lines`, and another round changes nothing.
+  def settled(lines : Array(String), line = __LINE__) : Nil
+    everyone = ["home"] + @computers.keys
+    2.times do
+      everyone.each { |name| {name, lines(name)}.should eq({name, lines}), line: line }
+      @computers.each_key { |name| sync(name) }
+    end
+    everyone.map { |name| self[name].merkle.root_hash }.uniq!.size.should eq(1), line: line
+  end
+
+  private def id(name : String) : Int64
+    self[name].db.query_one("SELECT id FROM notes WHERE title = 'P'", as: Int64)
+  end
+end
+
+private def lm_hub(*names : String, &)
+  with_test_db do |home|
+    Burl::Notes.new(home.db).create(nil, "P", body: LM_OLD.join('\n'))
+    home.save
+    hub = LmHub.new(home, names.to_a)
+    begin
+      yield hub
+    ensure
+      hub.close
+    end
+  end
+end
+
+describe Burl::Meetings, "(plan 2622, OLDBASE)" do
+  # Home took the state without the line from b. That is not where c and home
+  # last met, though c once held that state too.
+  it "keeps a line deleted on another computer than the one that wrote it" do
+    lm_hub("b", "c", "d") do |hub|
+      hub.add("c", "new")
+      hub.sync("c", "b")
+      hub.delete("b", "new")
+      hub.sync("b", "c", "d")
+      hub.settled(LM_OLD)
+    end
+  end
+
+  it "keeps a line deleted when old states were thinned away on both sides since" do
+    lm_hub("b", "c") do |hub|
+      hub.add("c", "new")
+      hub.sync("c", "b")
+      hub.add("home", "other")
+      hub.delete("home", "new")
+      hub.thin("home")
+      hub.thin("b")
+      hub.thin("c")
+      hub.sync("b", "c")
+      hub.settled(LM_OLD[0, 3] + ["other"] + LM_OLD[3..])
+    end
+  end
+
+  # The state b sent is no root's any more on b, and its tree is collected.
+  {"home", "b"}.each do |deleter|
+    it "keeps a line deleted on #{deleter} when the sender wrote on and thinned what it sent" do
+      lm_hub("b") do |hub|
+        hub.add("b", "new")
+        hub.sync("b")
+        hub.add("b", "later")
+        hub.delete("b", "later") if deleter == "home"
+        hub.add("b", "more")
+        hub.delete(deleter, "new")
+        hub.thin("b")
+        hub.sync("b")
+        left = deleter == "home" ? ["more"] : ["more", "later"]
+        hub.settled(LM_OLD[0, 3] + left + LM_OLD[3..])
+      end
+    end
+  end
+
+  it "keeps a line deleted when only the send runs, and what was sent was thinned" do
+    lm_hub("b") do |hub|
+      hub.add("b", "new")
+      hub.sync("b")
+      hub.delete("b", "new")
+      hub.thin("b")
+      hub.send("b")
+      hub.settled(LM_OLD)
+    end
+  end
+
+  it "keeps the last meeting when a pull never reached its merge" do
+    lm_hub("b") do |hub|
+      hub.add("home", "new")
+      hub.sync("b")
+      hub.delete("home", "new")
+      hub.add("home", "late")
+      2.times { with_scratch_path { |pulled| hub.pull("b", pulled) } }
+      hub.thin("home")
+      hub.delete("home", "late")
+      hub.add("b", "mine")
+      hub.sync("b")
+      hub.settled(LM_OLD[0, 3] + ["mine"] + LM_OLD[3..])
+    end
+  end
+
+  # An older copy put back holds an older meeting. What home got since is new
+  # to it, and nothing it lacks counts as deleted.
+  it "takes in what an older copy put back on a computer has missed" do
+    lm_hub("b") do |hub|
+      hub.add("home", "first")
+      hub.sync("b")
+      with_scratch_path do |older|
+        hub["b"].publish_snapshot_to(older)
+        hub.add("b", "second")
+        hub.sync("b")
+        hub.computers["b"].close
+        hub.computers["b"] = Burl::Database.open(older)
+        hub.sync("b")
+        hub.lines("b").should eq(hub.lines("home"))
+        hub.lines("home").should contain("second")
+        hub.lines("home").should contain("first")
+      end
+    end
+  end
+
+  it "forgets that home took a tree when a revert takes that sync back" do
+    lm_hub("b") do |hub|
+      hub.add("b", "new")
+      hub.sync("b")
+      hub.home.merkle.roots.map(&.name).should contain("met:b:took")
+      before = hub.home.merkle.roots("history").find! { |root| root.reason.try(&.starts_with?("import ")) }
+      hub.home.revert_to!(before.name)
+      hub.home.merkle.roots.map(&.name).should_not contain("met:b:took")
+    end
+  end
+
+  it "shows a computer its own records and never another's, and sends none on" do
+    lm_hub("b", "c") do |hub|
+      hub.add("b", "from b")
+      hub.sync("b", "c")
+      shown = Burl::SyncExchange.root_rows(hub.home, "b").select { |row| Burl::Meetings.record?(row.name) }
+      shown.map(&.name).sort!.should eq(%w[met:offered met:took])
+      shown.find!(&.name.==("met:took")).hash.should eq(hub["b"].merkle.root_hash)
+      Burl::SyncExchange.root_rows(hub.home, "c").map(&.name).select(&.starts_with?("met:")).sort!.should eq(%w[met:offered met:took])
+      Burl::SyncExchange.root_rows(hub.home, nil).any? { |row| Burl::Meetings.record?(row.name) }.should be_false
+      Burl::SyncExchange.up(hub.home, [] of String).roots.any? { |row| Burl::Meetings.record?(row.name) }.should be_false
+    end
+  end
+
+  # Home syncs with h itself, and c syncs with home. b is told of neither.
+  it "tells a computer nothing about the others home syncs with" do
+    lm_hub("b", "c") do |hub|
+      hub.add("c", "from c")
+      hub.sync("b", "c")
+      Burl::Meetings.sent!(hub.home, "h", hub.home.merkle.root_hash)
+      kept = hub.home.merkle.roots
+      kept.map(&.name).should contain("met:h:sent")
+      kept.map(&.name).should contain("met:c:took")
+      kept.count(&.name.ends_with?(":consumed")).should be > 0
+      {"b", nil}.each do |asker|
+        shown = Burl::SyncExchange.root_rows(hub.home, asker).map(&.name)
+        shown.select(&.starts_with?("met:")).reject { |name| Burl::Meetings::SHOWN.includes?(name) }.should be_empty
+        shown.count(&.ends_with?(":consumed")).should eq(0)
+      end
+      Burl::SyncExchange.root_rows(hub.home, "c").count(&.name.ends_with?(":consumed")).should be > 0
+    end
+  end
+
+  it "replaces a computer's records at every sync, and drops them with the link" do
+    lm_hub("b") do |hub|
+      4.times do |i|
+        hub.add("b", "b #{i}")
+        hub.add("home", "home #{i}")
+        hub.sync("b")
+      end
+      kept = -> { hub.home.merkle.roots.map(&.name).select { |name| Burl::Meetings.record?(name) }.sort! }
+      kept.call.should eq(%w[met:b:handed met:b:offered met:b:took])
+      hub.home.db.using_connection { |conn| Burl::Meetings.forget!(conn, "b") }
+      kept.call.should be_empty
+    end
+  end
+end

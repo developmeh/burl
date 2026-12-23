@@ -55,8 +55,8 @@ module Burl
         log("200 / (home)")
       end
 
-      private def serve_roots(context : HTTP::Server::Context) : Nil
-        roots = @database.merkle.roots
+      private def serve_roots(context : HTTP::Server::Context, signer : String?) : Nil
+        roots = SyncExchange.root_rows(@database, signer)
         context.response.content_type = "application/json"
         context.response.headers[ROOT_HEADER] = @database.merkle.root_hash
         context.response.headers[RECEIVE_HEADER] = @receive_enabled ? "on" : "off"

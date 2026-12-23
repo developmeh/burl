@@ -1,6 +1,7 @@
 require "db"
 require "./merkle"
 require "./drains"
+require "./meetings"
 require "./write_transaction"
 require "./sort_key"
 require "./device_id"
@@ -246,6 +247,7 @@ module Burl
         merkle.unpin!("import:#{import_id}:base")
         merkle.unpin!("import:#{import_id}:theirs")
         unless copy_id
+          Drains.tree(conn, import_id, Drains::Tree::Theirs).try { |tree| Meetings.untook!(conn, tree) } # rule:untook
           # The discovered half of the rewind, and it is the same shape
           # as the stamped one below rather than a deletion (#392).
           #

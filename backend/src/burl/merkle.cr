@@ -2997,6 +2997,20 @@ module Burl
       end
     end
 
+    # `#pin!`, dated after every other root here, whatever the clock says: a
+    # clock put back must not make the newest pin look older than those before
+    # it (`Meetings`, plan 2622).
+    def pin_newest!(name : String, hash : String, reason : String? = nil) : Nil
+      transactional do
+        pin!(name, hash, reason)
+        @db.exec(<<-SQL, name, name) # rule:pinnewest
+          UPDATE merkle_roots SET created_at = max(created_at,
+            coalesce((SELECT strftime('%Y-%m-%dT%H:%M:%fZ', max(created_at), '+0.001 seconds') FROM merkle_roots WHERE name <> ?), ''))
+          WHERE name = ?
+          SQL
+      end
+    end
+
     def unpin!(name : String) : Nil
       raise Error.new("cannot unpin the live root") if name == LIVE_ROOT
       transactional { @db.exec("DELETE FROM merkle_roots WHERE name = :name", name) }
@@ -3370,7 +3384,7 @@ module Burl
                       ).as(Int64).zero?
       @db.scalar(<<-SQL, max_age_days).as(Int64)
         SELECT COUNT(*) FROM merkle_roots
-        WHERE name LIKE 'import:%:consumed'
+        WHERE (name LIKE 'import:%:consumed' OR name LIKE 'met:%')
           AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
         SQL
     end
@@ -3387,7 +3401,7 @@ module Burl
       transactional do
         @db.exec(<<-SQL, max_age_days).rows_affected
           DELETE FROM merkle_roots
-          WHERE name LIKE 'import:%:consumed'
+          WHERE (name LIKE 'import:%:consumed' OR name LIKE 'met:%')
             AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
           SQL
       end

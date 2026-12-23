@@ -1,6 +1,7 @@
 require "json"
 require "./sync_exchange"
 require "./conflict_answers"
+require "./meetings"
 
 module Burl
   # The up direction of the diff sync (plan 247, slice B; design note 1930,
@@ -344,8 +345,26 @@ module Burl
     # from home ('synced'), which names home's versions under wrappers
     # home never held.
     private def self.up_roots(db : Database) : Array(RootRow)
-      db.merkle.roots_written.reject { |r| r.reason == "synced" }
-        .map { |r| RootRow.new(r.name, r.hash, r.kind, r.created_at) }
+      rows = db.merkle.roots_written.reject { |r| r.reason == "synced" }.map_with_index do |r, i|
+        # What this side recorded as home of other computers is not home's to
+        # know. That it still has the tree is.
+        RootRow.new(Meetings.sent_up(r.name, i), r.hash, r.kind, r.created_at)
+      end
+      rows + merged_rows(db) # rule:upresults
+    end
+
+    # The root rows a host answers `/roots` with, for the computer whose key
+    # signed the request, if one did: `db`'s named trees, its merges' results
+    # and what it and that computer exchanged (`Meetings`).
+    def self.root_rows(db : Database, signer : String?) : Array(RootRow)
+      Meetings.shown_to(db.merkle.roots, signer) + merged_rows(db) # rule:rootsresults
+    end
+
+    # `db`'s merge results that no kept root names, as root rows
+    # (`Drains.merged_names`): what a host adds to `/roots` and a sender to
+    # its upload, so the other side can tell it once held them.
+    def self.merged_rows(db : Database) : Array(RootRow)
+      Drains.merged_names(db.db).map { |(name, hash, at)| RootRow.new(name, hash, "pin", at) }
     end
 
     private def self.up_notes(db : Database) : Array(UpNote)
