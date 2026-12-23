@@ -58,6 +58,12 @@ module BurlRecipe
         atomically { yield }
       end
 
+      # Runs a planning, which asks for many previews and writes nothing. A
+      # host may read each note once for all of it.
+      def planning(& : ->) : Nil
+        yield
+      end
+
       # The slot a built-in names as what `as x` binds, or nil.
       abstract def result_slot(verb : String) : String?
       abstract def resolve(ref : BurlMd::WikiLinks::Ref) : Int64?

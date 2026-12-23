@@ -75,7 +75,9 @@ module BurlRecipe
     # A fresh compile of `steps`: no note counts as written yet.
     private def compile_plan(steps : Array(Step), unset : Array(String) = [] of String) : Array(Plan::Node)
       forget_writes!
-      compile_steps(steps, unset)
+      plan = [] of Plan::Node
+      @host.planning { plan = compile_steps(steps, unset) }
+      plan
     end
 
     # Each step's node, in order. `unset` names slots no value was given
@@ -450,7 +452,7 @@ module BurlRecipe
       node = record.node
       return if node.is_a?(Plan::Call) || node.is_a?(Plan::Unrolled)
       forget_writes!
-      attach([record], [compile_call(record.step)])
+      @host.planning { attach([record], [compile_call(record.step)]) }
     end
   end
 end

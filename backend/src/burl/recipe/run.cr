@@ -125,7 +125,14 @@ module Burl
         end
 
         def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
-          settled(verb).preview(@notes, given(args))
+          (listed? ? settled(verb) : forward(verb)).preview(@notes, given(args))
+        end
+
+        # Each note's lines are read once for the whole plan (`Verbs::Pages`):
+        # a list asks for them at every item. Nothing is written, so there is
+        # nothing to land. In a list call the pages are open already.
+        def planning(& : ->) : Nil
+          @notes.pages ? yield : @notes.paging { yield }
         end
 
         # Whether a list call is running, and whether a step in it wrote.
