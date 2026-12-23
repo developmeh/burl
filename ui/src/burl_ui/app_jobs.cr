@@ -26,6 +26,7 @@ module Burl
         applied = drain ? @jobs.drain : @jobs.apply_finished
         async_changed! if applied > 0
         recipe_counts_follow!
+        recipe_turn_frame!
       end
     end
   end

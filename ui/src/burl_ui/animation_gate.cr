@@ -131,6 +131,11 @@ module Burl
         @last_input_at = elapsed
       end
 
+      # Whether a person did anything in the last `span` seconds.
+      def input_within?(elapsed : Float64, span : Float64) : Bool
+        elapsed - @last_input_at < span
+      end
+
       def animating?(elapsed : Float64, focused : Bool) : Bool
         stop_reason(elapsed, focused).nil?
       end

@@ -62,6 +62,9 @@ module Burl
         # A list call that starts once its frame has been shown.
         property starting : RecipeListStart? = nil
 
+        # Each recipe whose list is being worked out, by note id.
+        getter working = {} of Int64 => RecipeWork
+
         # The last status the bar showed for each recipe note.
         getter status = {} of Int64 => String
 
@@ -89,6 +92,7 @@ module Burl
       # notebook. After a merge into the open notebook the runs stay, since
       # that is the same one.
       private def forget_recipes!(db : Database) : Nil
+        recipe_abandon_work!
         @recipe_kept.name_clock.leave # a pass still reading stops
         @recipe_kept = db.same?(@db) ? RecipeKept.new(@recipe_kept.runs) : RecipeKept.new
       end

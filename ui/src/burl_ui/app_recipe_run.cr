@@ -3,6 +3,7 @@ require "./app_recipe_lint"
 require "./app_recipe_kept"
 require "./app_recipe_run_draw"
 require "./app_recipe_run_lists"
+require "./app_recipe_working"
 require "./app_recipe_run_start"
 require "./app_recipe_run_list_steps"
 require "./app_recipe_run_changes"
@@ -410,6 +411,7 @@ module Burl
       def recipe_stop! : Nil
         state = recipe_run_state || return
         run = state.run || return
+        recipe_work_stop!
         run.stop!
         recipe_after_steps!(state)
         state.panel = RecipePanel::Steps
@@ -419,6 +421,7 @@ module Burl
       # stop"); the panel closes either way.
       def recipe_close! : Nil
         state = recipe_run_state || return
+        recipe_stop! if recipe_working?
         # Back from an example's note to the panel it was opened from.
         if state.panel.example_note?
           state.panel = RecipePanel::Examples
@@ -542,6 +545,7 @@ module Burl
 
       private def recipe_runnable_state : RecipeRunState?
         return nil unless recipe_run_bar? && recipe_ready_to_read?
+        return nil if recipe_working?
         gated = Burl::Recipe::Acceptance.gates_runs?
         if gated && !recipe_accepted?
           recipe_accept_open!

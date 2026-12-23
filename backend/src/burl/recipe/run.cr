@@ -95,6 +95,13 @@ module Burl
         BurlRecipe::TaskSets.reader?(sig.name) || Verbs.find(sig.name).try(&.lines_only?) == true
       end
 
+      # How many tasks the next step, a list call, is given; 0 for a list of
+      # anything else.
+      def list_size : Int32
+        record = frames.last.next_record || return 0
+        listed_lines(record.step, frames.last.bindings).size
+      end
+
       # Runs the next step, a list call, on `reader`, a read-only handle, and
       # writes nothing. What it made lands with `Verbs::Held#land` (note 2897
       # unit 4).

@@ -55,6 +55,7 @@ module Burl
 
       # Whether `state`'s run waits for its frame, or is in its list.
       private def recipe_starting?(state : RecipeRunState) : Bool
+        return true if @recipe_kept.working.each_value.any?(&.state.same?(state))
         @recipe_kept.starting.try { |start| @recipe_kept.runs[start.note]?.same?(state) } || false
       end
 
@@ -72,6 +73,9 @@ module Burl
       # Whether `record` is the list call that starts, or its call.
       private def recipe_starting_at?(record : Burl::Recipe::Run::Record) : Bool
         state = recipe_run_state || return false
+        if work = recipe_subject_id.try { |id| @recipe_kept.working[id]? }
+          return work.record.same?(record)
+        end
         recipe_starting?(state) && state.run.try(&.frames.last.next_record).try(&.same?(record)) || false
       end
 
@@ -97,6 +101,7 @@ module Burl
         return if state.nil? || start.note != recipe_subject_id
         refusing("run the recipe") do
           run = recipe_ongoing_run(state) || return
+          return if recipe_work_off_window!(state, run, start.goes_on?)
           recipe_steps!(state, run) { run.step! }
           recipe_run_steps!(state, run, goes_on: true) if start.goes_on? && !run.finished?
         end
@@ -115,6 +120,12 @@ module Burl
 
       # The footer while a list call runs (REVIEW 2917 Q3).
       private def recipe_running_text : String?
+        if work = @recipe_kept.working.each_value.first?
+          return @notes.find(work.note).try do |note|
+            count = work.total > 0 ? ": #{work.working.done.clamp(0, work.total)} of #{work.total}" : ""
+            "Running #{note.title}#{count}"
+          end
+        end
         start = @recipe_kept.starting || return nil
         @notes.find(start.note).try { |note| "Running #{note.title}" }
       end

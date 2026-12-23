@@ -278,7 +278,11 @@ module Burl
           return {"preview", [{"run it", "recipe-run"}, {"step through", "recipe-step"}, {"close", "recipe-close"}],
                   "nothing is written"}
         end
-        return {"run", [] of {String, String}, "running  .  #{state.started}"} if recipe_starting?(state)
+        if recipe_starting?(state)
+          # A list off the window can be stopped; one on it cannot (note 2897).
+          stop = recipe_working? ? [{"stop", "recipe-stop"}] : [] of {String, String}
+          return {"run", stop, "running  .  #{state.started}"}
+        end
         undo = state.undo_tag && !state.undone ? [{"undo this run", "recipe-undo-run"}] : [] of {String, String}
         case run.status
         when .paused?
