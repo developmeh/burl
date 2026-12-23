@@ -65,6 +65,22 @@ class Burl::UI::App
     @body_autosaver.edited
   end
 
+  # Opens a note in nav, and with the caret in it.
+  def syn_select!(id : Int64) : Nil
+    @tree.select_item(id)
+    sync_body_to_selection!
+  end
+
+  def syn_edit!(id : Int64) : Nil
+    syn_select!(id)
+    @actions["edit-body"].call
+  end
+
+  # The open note as the editor and the tree hold it, and the mode.
+  def syn_shown : {String, String?, Mode}
+    {@body_editor.text, @tree.selected_row.try(&.item.body), @mode}
+  end
+
   def syn_open_serve! : {String?, String?, String}
     @actions["serve"].call
     {@pull_error, @send_error, @pull_url_field.text}
@@ -221,6 +237,20 @@ describe "Sync in the footer (plan 411, SYNCBUTTON)" do
       Dir.glob(File.join(pair.dir, ".pulls", "*")).should be_empty
 
       pair.app.syn_sync!.should match(/: no changes\z/)
+    end
+  end
+
+  {Burl::UI::App::Mode::Tree, Burl::UI::App::Mode::EditBody}.each do |mode|
+    it "shows the line that came in, in the note that is open in #{mode}" do
+      syn_pair do |pair|
+        pair.paired!
+        syn_type(pair.home, 0, "first, from home")
+        mode.tree? ? pair.app.syn_select!(syn_id(pair.db)) : pair.app.syn_edit!(syn_id(pair.db))
+        pair.app.syn_shown.should eq({"first\nshared\nlast", "first\nshared\nlast", mode}) # the fixture fired
+        pair.app.syn_sync!
+        both = "first, from home\nshared\nlast"
+        pair.app.syn_shown.should eq({both, both, mode})
+      end
     end
   end
 
