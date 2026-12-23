@@ -30,7 +30,8 @@ module Burl
       end
 
       # The box's title and what is lost, for the run that would be left half
-      # done. A running list before the rest, as it goes on changing.
+      # done: one that has written, as there is nothing to lose or undo
+      # otherwise. A running list before the rest, as it goes on changing.
       private def left_half_done : {String, String}?
         running = @recipe_kept.working.keys
         @recipe_kept.starting.try { |start| running << start.note }
@@ -40,22 +41,19 @@ module Burl
           return {"A run of #{left_title(id)} is not finished", "the rest is not done and the run cannot be undone."}
         end
         paused = @recipe_kept.runs.to_a.select do |id, state|
-          !running.includes?(id) && state.run.try(&.status.paused?)
+          !running.includes?(id) && !state.undo_tag.nil? && state.run.try(&.status.paused?)
         end
         id, state = paused.find { |other, _| other == recipe_subject_id } || paused.first? || return
-        {"A run of #{left_title(id)} is paused #{left_place(state.run.not_nil!)}", "the run ends and cannot be undone."}
+        {"A run of #{left_title(id)} is paused after line #{left_line(state.run.not_nil!)}", "the run ends and cannot be undone."}
       end
 
       private def left_title(id : Int64) : String
         @notes.find(id).try(&.title) || "a deleted recipe"
       end
 
-      private def left_place(run : Burl::Recipe::Run) : String
-        if done = run.records.reverse_each.find { |record| !record.outcome.pending? }
-          "after line #{done.step.line}"
-        else
-          "before line #{run.records[run.next_index || 0].step.line}"
-        end
+      # The line of the last step that ran. A run that wrote has one.
+      private def left_line(run : Burl::Recipe::Run) : Int32
+        run.records.reverse_each.find! { |record| !record.outcome.pending? }.step.line
       end
 
       # True when the box is up in place of `go`, which its button runs.
