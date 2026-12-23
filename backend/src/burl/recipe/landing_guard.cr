@@ -7,6 +7,9 @@ module Burl
     # the recipe and every verb note it calls read as they did, and are still
     # accepted if they were.
     class LandingGuard
+      @read : String
+      @accepted : Bool
+
       def initialize(notes : Notes, @recipe : Int64)
         @read = reads(notes) || ""
         @accepted = accepted?(notes)
