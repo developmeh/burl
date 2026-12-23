@@ -248,6 +248,7 @@ module BurlRecipe
     # One that runs out of memory is stopped by the outermost list call.
     private def execute_list(record : Record) : Nil
       depth = @frames.size
+      @passed = 0 if @listing == 0
       @listing += 1
       begin
         @host.listed do
@@ -259,6 +260,9 @@ module BurlRecipe
       rescue ex : OutOfRoom
         raise ex if @listing > 1
         return ran_out!(record, depth)
+      rescue ex : ListStopped
+        raise ex if @listing > 1
+        return unwind!(record, depth)
       ensure
         @listing -= 1
       end
@@ -293,6 +297,7 @@ module BurlRecipe
           failed = call.nil? || call.outcome.failed?
         elsif record.step.rest
           check_room!
+          item_done!
           failed = !enter(record)
         else
           execute(record)

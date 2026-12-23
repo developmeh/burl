@@ -27,6 +27,24 @@ module BurlRecipe
     # How many list calls are being run, one inside another.
     @listing = 0
 
+    # Raised to end a list between two of its items: whoever runs it stopped
+    # it. The list writes nothing, and its step is still to run.
+    class ListStopped < Exception
+    end
+
+    # Asked between two items of a list, with how many are done: false stops
+    # the list (note 2897 unit 4). Nil asks nothing.
+    property between : Proc(Int32, Bool)? = nil
+
+    # How many items of the running list are done.
+    @passed = 0
+
+    private def item_done! : Nil
+      @passed += 1
+      ask = @between || return
+      raise ListStopped.new unless ask.call(@passed)
+    end
+
     private def check_room! : Nil
       unless @no_room
         room = @room || return
@@ -37,16 +55,21 @@ module BurlRecipe
     end
 
     # Fails list call `record`, whose write window has taken back what it
-    # wrote, and goes back to the `depth` frames open before it. What it had
-    # compiled is let go, since that is what filled the memory.
+    # wrote.
     private def ran_out!(record : Record, depth : Int32) : Nil
+      unwind!(record, depth)
+      fail(record, NO_ROOM)
+    end
+
+    # Goes back to the `depth` frames open before list call `record`. What it
+    # had compiled is let go, since that is what filled the memory.
+    private def unwind!(record : Record, depth : Int32) : Nil
       @frames.truncate(0, depth)
       @bindings = @frames.last.bindings
       @kinds = @frames.last.kinds
       @patterns = @frames.last.patterns
       record.children = [] of Record
       record.node = nil
-      fail(record, NO_ROOM)
     end
   end
 end
