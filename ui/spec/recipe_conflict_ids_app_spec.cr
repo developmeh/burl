@@ -21,6 +21,47 @@ class Burl::UI::App
   end
 end
 
+# Two notes titled Twin, and a line that links one of them, changed both at
+# home and in a copy. Each block gives the line as that side leaves it, from
+# the ids of the two notes. The note's line after the three-way editor's Save,
+# and the two ids.
+private def rci_twins(there_line : Proc(String, String, String), home_line : Proc(String, String, String)) : {String, String, String}
+  previous = ENV["BURL_UI_SETTINGS"]?
+  got = {"", "", ""}
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      a, b = {"One", "Two"}.map { |name| notes.create(notes.create(nil, name).id, "Twin").stable_id }
+      list = notes.create(nil, "List", "see [[Twin::#{b}]] now", format: "markdown")
+      home.save
+      copy_path = File.join(dir, "copy.burl")
+      home.publish_copy_to(copy_path)
+      copy = Burl::Database.open(copy_path)
+      begin
+        there = Burl::Notes.new(copy.db)
+        line = there.blocks.of(there.all.find!(&.title.== "List").id).first
+        there.blocks.set_text(line.stable_id, there_line.call(a, b))
+        copy.save
+      ensure
+        copy.close
+      end
+      notes.blocks.set_text(notes.blocks.of(list.id).first.stable_id, home_line.call(a, b))
+      home.save
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      app.apply_merge_preview!
+      app.open_conflicts!
+      app.open_merge_editor!
+      app.merge_editor_confirm!
+      got = {notes.find(list.id).not_nil!.body, a, b}
+    end
+  end
+  got
+ensure
+  previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+end
+
 private RCI_PLAN = "## Costs\n\n| A |\n|---|\n| 1 |\n\n## Log\n\n| B |\n|---|\n| 2 |"
 
 private RCI_ID = /::[0-9a-f]{32}/
@@ -103,6 +144,19 @@ describe "a conflict between two lines of a step" do
       resolved = editor.resolution.text
       app.merge_editor_confirm!
       notes.find(recipe.id).not_nil!.body.lines[1].gsub(RCI_ID, "").should eq resolved
+    end
+  end
+
+  # Predicted: the two edits combine into a line neither side has, and its link
+  # still goes to the note it went to, not to the other of the same title. Where
+  # the sides link different notes by the same words, this computer's is kept.
+  it "keeps a link on its own note in a line combined from both sides" do
+    {
+      {->(_a : String, b : String) { "look [[Twin::#{b}]] now" }, ->(_a : String, b : String) { "see [[Twin::#{b}]] today" }},
+      {->(a : String, _b : String) { "look [[Twin::#{a}]] now" }, ->(_a : String, b : String) { "see [[Twin::#{b}]] today" }},
+    }.each do |(there, home)|
+      body, _a, b = rci_twins(there, home)
+      body.should eq "look [[Twin::#{b}]] today"
     end
   end
 
