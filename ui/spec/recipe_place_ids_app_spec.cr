@@ -163,6 +163,8 @@ describe "the ids a step's place remembers, in the editor" do
       body = notes.find(recipe.id).not_nil!.body
       body.should contain %("h2[Costs] > table::#{line_id.call("| B |")}::)
       body.should_not contain was
+      # The unused name on the same line is another mark's to take off.
+      body.should contain "as got"
       app.pi_lint!
       app.recipe_fix_word(1).should be_nil
     end

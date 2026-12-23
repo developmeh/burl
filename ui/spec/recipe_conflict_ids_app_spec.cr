@@ -16,6 +16,10 @@ class Burl::UI::App
     run_script("edit-body")
   end
 
+  def rci_proposals! : Nil
+    run_script("open-proposals")
+  end
+
   # The card's rows, which a frame builds before it draws them.
   def rci_card! : String
     refresh_conflict_card!
@@ -126,6 +130,7 @@ describe "a conflict between two lines of a step" do
   # Predicted: the stored lines hold ids, and nothing that shows them does.
   it "shows no hidden id in the proposals list or the resolver" do
     rci_arrived do |app, _, _|
+      app.rci_proposals!
       row = app.proposal_waiting.first
       row.theirs_text.should match(RCI_ID)
       app.proposal_sides_line(row).should_not match(RCI_ID)
