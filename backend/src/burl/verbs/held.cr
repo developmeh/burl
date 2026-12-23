@@ -26,32 +26,30 @@ module Burl
       property repick : Proc(Set(String))? = nil
 
       # Writes what the list made, in one write, merged with what somebody
-      # wrote since it was read: their text stays. A note that is gone or
-      # archived by now is left alone. Undo takes back what this changed.
+      # wrote since it was read: their text stays. A note it writes that is
+      # deleted or archived by now refuses all of it. Undo takes back what
+      # this changed.
       def land(notes : Notes) : Nil
         notes.atomically do
+          refuse_unwritable!(notes)
           @guard.try(&.call(notes))
-          refuse_archived!(notes)
           books = @books.to_h { |id, base, lines| {id, Landing.new(base.dup, lines.dup)} }
           carry(notes, books)
-          befores = books.compact_map { |id, book| merge(notes, id, book.base, book.lines) }
+          befores = books.map { |id, book| merge(notes, id, book.base, book.lines) }
           next if befores.empty? || @waiting.empty?
           @waiting.last.merge!(LineRuns.record(notes, befores[0][0], befores).undo.as_h)
         end
       end
 
-      # A note that is archived takes no line, and a list writes all or none.
-      private def refuse_archived!(notes : Notes) : Nil
+      # A note that takes no line refuses them all: a list writes all or
+      # none, and a move written to one end only would lose the task.
+      private def refuse_unwritable!(notes : Notes) : Nil
         @books.each do |id, _, _|
-          note = notes.find(id) || next
-          next if note.deleted? || !note.archived?
-          raise Refused.new("#{note.title} was archived while the recipe ran, so nothing was written.")
+          note = notes.find(id)
+          next if note && !note.deleted? && !note.archived?
+          how = note.try(&.archived?) && !note.try(&.deleted?) ? "archived" : "deleted"
+          raise Refused.new("#{note.try(&.title) || "A note it writes"} was #{how} while the recipe ran, so nothing was written.")
         end
-      end
-
-      private def open?(notes : Notes, id : Int64) : Bool
-        note = notes.find(id)
-        !note.nil? && !note.deleted? && !note.archived?
       end
 
       # A note as the file has it now, read once for the whole landing.
@@ -119,7 +117,7 @@ module Burl
       end
 
       private def now_of(notes : Notes, id : Int64) : Now
-        Now.new(id, open?(notes, id) ? LineRuns.read(notes, id) : [] of LineRuns::Line)
+        Now.new(id, LineRuns.read(notes, id))
       end
 
       # The lines somebody wrote under line `at` since it was read, which
@@ -165,8 +163,7 @@ module Burl
       end
 
       private def merge(notes : Notes, id : Int64, base : Array(Blocks::Block),
-                        lines : Array(LineRuns::Line)) : {Int64, Array(LineRuns::Line)}?
-        return nil unless open?(notes, id)
+                        lines : Array(LineRuns::Line)) : {Int64, Array(LineRuns::Line)}
         before = LineRuns.read(notes, id)
         here = before.compact_map(&.[0]).to_set
         read = base.map(&.stable_id).to_set

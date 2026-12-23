@@ -20,8 +20,8 @@ private def ld_file(steps : String) : String
 end
 
 # The same, of the open ones only.
-private LD_OPEN = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as open\n" \
-                  "  Tasks of open with project \"home\" as home\n  Move home to [[Today]]"
+private LD_OPEN = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" and project \"home\" as home\n" \
+                  "  Move home to [[Today]]"
 
 private def ld_notes(notes : Burl::Notes) : {Burl::Note, Burl::Note}
   {notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home\n  two sheets\nRead a book +fun\nPay rent +home"),
@@ -78,10 +78,11 @@ describe "a list worked out off the window (note 2897 unit 4)" do
       notes = Burl::Notes.new(db.db)
       inbox, today = ld_notes(notes)
       run = ld_run(notes, LD_MOVE)
-      before = {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db) + 0}
+      there = -> { {notes.find(inbox.id).try(&.body), notes.find(today.id).try(&.body), ld_entries(db)} }
+    before = there.call
       ld_work(db, run)
       run.status.to_s.should eq("Done")
-      {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}.should eq(before)
+      there.call.should eq(before)
     end
   end
 
@@ -134,7 +135,7 @@ describe "a list worked out off the window (note 2897 unit 4)" do
 
   # Predicted: a note deleted meanwhile stays deleted, and the note the list
   # only read is as it was.
-  it "leaves a note deleted meanwhile deleted" do
+  it "writes nothing once a note it writes was deleted" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       inbox, _ = ld_notes(notes)
@@ -144,7 +145,7 @@ describe "a list worked out off the window (note 2897 unit 4)" do
       run.status.to_s.should eq("Done")
       since = ld_body(notes, inbox)
       notes.delete(filed.id)
-      held.land(notes)
+      expect_raises(Burl::Verbs::Refused, "Filed was deleted") { held.land(notes) }
       notes.find(filed.id).should be_nil
       ld_body(notes, inbox).should eq(since)
     end
@@ -268,6 +269,11 @@ describe "a landing that is refused (note 2897 unit 4)" do
       n.set_body(recipe.id, recipe.body + "\n  Add text \"more\" to [[Today]]")
     end
     ld_refused("changed while it ran", edit)
+  end
+
+  # Predicted: the target is gone, so the tasks stay where they are.
+  it "writes nothing once the note it moves to was deleted" do
+    ld_refused("Today was deleted", ->(n : Burl::Notes, _i : Burl::Note, today : Burl::Note) { n.delete(today.id) })
   end
 
   # Predicted: a note the run writes is archived by now, so neither is
