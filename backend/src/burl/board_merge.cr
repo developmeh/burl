@@ -23,6 +23,8 @@ module Burl
   # - A line only the copy has goes after the line above it on the copy
   #   that is still in the same lane, so a card added under a lane stays
   #   in that lane when home moved its neighbor away.
+  # - A lane only the copy has goes after the lane above it on the copy,
+  #   under every card that lane ends with.
   #
   # ## When the tier stands aside
   #
@@ -310,6 +312,7 @@ module Burl
         mine_boards[heading].lanes.each { |l| headings << l.id }
         their_boards[heading].lanes.each { |l| headings << l.id }
       end
+      blank = theirs.compact_map { |(id, text)| id if text.blank? }.to_set
       placed = order.to_set
       their_ids.each_with_index do |id, at|
         next if placed.includes?(id)
@@ -319,7 +322,10 @@ module Burl
             0
           elsif (unit = unit_of[id]?) && unit.first != id
             order.index!(above) + 1
-          elsif lane = lane_of[id]?
+          elsif (lane = lane_of[id]?) && lane.id == id
+            heading = handled.find! { |h| their_boards[h].lane(id) }
+            heading_spot(order, their_ids, at, their_boards[heading], mine_boards[heading], headings, blank)
+          elsif lane
             lane_spot(order, their_ids, at, lane, headings, mine_units)
           else
             order.index(above).try(&.+(1)) || 0
@@ -327,6 +333,25 @@ module Burl
         order.insert(spot, id)
         placed << id
       end
+    end
+
+    # Where a lane heading only the copy has goes: under the lane above it
+    # on the copy, after the last card or line that lane has in the merged
+    # order, so no card home put there ends up in the new lane. Blank lines
+    # after the last card stay under the new lane when the copy added it
+    # above them. A lane the copy put first goes above every other lane.
+    private def self.heading_spot(order : Array(String), their_ids : Array(String), at : Int32, theirs : Board,
+                                  mine : Board, headings : Set(String), blank : Set(String)) : Int32
+      board = theirs.ids.to_set | mine.ids.to_set
+      k = theirs.lanes.index! { |l| l.id == their_ids[at] }
+      theirs.lanes[0, k].reverse_each do |lane|
+        in_lane = lane_members(order, lane, headings)
+        next if in_lane.empty?
+        above = (at - 1).downto(0).find { |i| in_lane.includes?(their_ids[i]) }
+        last = order.rindex { |id| in_lane.includes?(id) && board.includes?(id) && !blank.includes?(id) }
+        return {above ? order.index!(their_ids[above]) : 0, last || 0}.max + 1
+      end
+      mine.lanes.min_of { |l| order.index!(l.id) }
     end
 
     # Just after the nearest line above *at* on the copy that is in
