@@ -18,16 +18,34 @@ module Burl
       def initialize(@books : Array(Book), @waiting : Array(Hash(String, JSON::Any)), @moves : Array(Move))
       end
 
+      # Raises when the landing may not write, inside its own write.
+      property guard : Proc(Notes, Nil)? = nil
+      # The lines the list was given, and what it would be given now: asked
+      # only when one of them changed.
+      property picked = Set(String).new
+      property repick : Proc(Set(String))? = nil
+
       # Writes what the list made, in one write, merged with what somebody
       # wrote since it was read: their text stays. A note that is gone or
       # archived by now is left alone. Undo takes back what this changed.
       def land(notes : Notes) : Nil
         notes.atomically do
+          @guard.try(&.call(notes))
+          refuse_archived!(notes)
           books = @books.to_h { |id, base, lines| {id, Landing.new(base.dup, lines.dup)} }
           carry(notes, books)
           befores = books.compact_map { |id, book| merge(notes, id, book.base, book.lines) }
           next if befores.empty? || @waiting.empty?
           @waiting.last.merge!(LineRuns.record(notes, befores[0][0], befores).undo.as_h)
+        end
+      end
+
+      # A note that is archived takes no line, and a list writes all or none.
+      private def refuse_archived!(notes : Notes) : Nil
+        @books.each do |id, _, _|
+          note = notes.find(id) || next
+          next if note.deleted? || !note.archived?
+          raise Refused.new("#{note.title} was archived while the recipe ran, so nothing was written.")
         end
       end
 
@@ -56,8 +74,9 @@ module Burl
       private alias Places = Hash(String, Int32)
 
       # Makes each moved line move as it reads now, with the lines under it.
-      # One deleted since is not moved. One ticked since, or whose task the
-      # target has by now, stays where it was, and so do the lines under it.
+      # One deleted since is not moved. One the recipe would no longer pick,
+      # or whose task the target has by now, stays where it was, and so do the
+      # lines under it.
       private def carry(notes : Notes, books : Hash(Int64, Landing)) : Nil
         seen = {} of Int64 => Now
         places = {} of Int64 => Places
@@ -65,6 +84,7 @@ module Burl
         texts = {} of String => String
         stays = {} of Int64 => Int32
         under = [] of {Move, Array(LineRuns::Line)}
+        still = nil.as(Set(String)?)
         @moves.each do |move|
           from = books[move.from]? || next
           next unless books.has_key?(move.to)
@@ -79,7 +99,9 @@ module Burl
           from.base[was] = from.base[was].copy_with(text: text)
           held_back = (stays[move.from]?.try { |depth| indent(before) > depth }) || false
           target = seen[move.to] ||= now_of(notes, move.to)
-          if held_back || ticked?(move.from, before, text) || in_target?(target, move.to, text)
+          gone = text != before && @picked.includes?(move.old) &&
+                 !(still ||= @repick.try(&.call) || @picked).includes?(move.old)
+          if held_back || gone || in_target?(target, move.to, text)
             stays[move.from] = indent(before) unless held_back
             dropped << move.id
             stay(from, was, move.old, text)
@@ -135,12 +157,6 @@ module Burl
 
       private def indent(line : String) : Int32
         line.size - line.lstrip.size
-      end
-
-      private def ticked?(note : Int64, before : String, now : String) : Bool
-        return false if before == now
-        task = BurlRecipe::TaskSets.task(note, now)
-        task.nil? || (task.done && !BurlRecipe::TaskSets.task(note, before).try(&.done))
       end
 
       private def in_target?(target : Now, note : Int64, text : String) : Bool

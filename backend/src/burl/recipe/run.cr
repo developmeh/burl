@@ -1,6 +1,7 @@
 require "json"
 require "../smart_view"
 require "../table_names"
+require "./landing_guard"
 
 module Burl
   module Recipe
@@ -67,8 +68,25 @@ module Burl
       # Runs the next step, a list call, on `reader`, a read-only handle, and
       # writes nothing. What it made lands with `Verbs::Held#land` (note 2897
       # unit 4).
-      def hold_step!(reader : Notes) : Verbs::Held
-        host.as(VerbsHost).working_out(reader) { step! }
+      def hold_step!(reader : Notes, recipe : Int64) : Verbs::Held
+        verbs = host.as(VerbsHost)
+        guard = LandingGuard.new(verbs.notes, recipe)
+        record = frames.last.next_record
+        picked = record ? listed_lines(record.step, frames.last.bindings) : Set(String).new
+        held = verbs.working_out(reader) { step! }
+        held.guard = ->(notes : Notes) { guard.check!(notes) }
+        held.picked = picked
+        held.repick = -> { record ? listed_lines(record.step, reread(record)) : Set(String).new }
+        held
+      end
+
+      # The lines of the tasks `step` is given.
+      private def listed_lines(step : Step, names : Hash(String, Value)) : Set(String)
+        lines = Set(String).new
+        step.slots.each do |_, token|
+          names[token.text]?.as?(BurlRecipe::Tasks).try(&.items.each { |task| task.id.try { |id| lines << id } })
+        end
+        lines
       end
 
       # Called with the window's connection as each writing step lands, in

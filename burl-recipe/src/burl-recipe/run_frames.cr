@@ -418,6 +418,30 @@ module BurlRecipe
       fail(record, ex.message || "refused")
     end
 
+    # What the names would hold before `record` if the read steps ahead of
+    # it in its frame ran again now. Nothing is written and the run stays as
+    # it is. A read that fails leaves its names without a value.
+    def reread(record : Record) : Hash(String, Value)
+      found = @bindings.dup
+      kept, @bindings = @bindings, found
+      @frames.last.records.take_while { |before| !before.same?(record) }.each do |before|
+        next unless reader?(before.step)
+        read_again(before.step)
+      end
+      found
+    ensure
+      @bindings = kept if kept
+    end
+
+    private def read_again(step : Step) : Nil
+      value = read_set(step)
+      parts = step.split.empty? ? [] of Part : split(step, value)
+      step.bind.try { |name| @bindings[name] = value }
+      parts.each { |part| @bindings[part.name] = part.value }
+    rescue ex : Refused | PathMissing
+      step.bind.try { |name| @bindings.delete(name) }
+    end
+
     # A step that reads tasks: it binds what it read, or splits it into
     # the names it gives (`#split`), and writes nothing.
     # A read the run's plan made binds the value read when the run
