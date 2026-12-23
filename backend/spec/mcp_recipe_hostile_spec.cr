@@ -7,25 +7,16 @@ require "./support/recipe_wire"
 # below a runaway.
 private HOSTILE_TIME = 20.seconds
 
-private def hostile(tools : Burl::MCP::Tools, recipe : String) : WireAnswer | String
+# The answer as it was sent, JSON or a sentence.
+private def hostile(tools : Burl::MCP::Tools, recipe : String) : String
   began = Time.instant
   answer = begin
-    wire_run(tools, recipe)
-  rescue ex : JSON::ParseException
-    fail "no answer: #{ex.message}"
+    tools.call("burl_recipe_run", JSON::Any.new({"recipe" => JSON::Any.new(recipe)}))
   rescue ex : Burl::MCP::Tools::ToolFailure
     ex.message.not_nil!
   end
   (Time.instant - began).should be < HOSTILE_TIME
   answer
-end
-
-# An answer that is a sentence, not JSON.
-private def refused(tools : Burl::MCP::Tools, recipe : String) : String?
-  tools.call("burl_recipe_run", JSON::Any.new({"recipe" => JSON::Any.new(recipe)}))
-  nil
-rescue ex : Burl::MCP::Tools::ToolFailure
-  ex.message
 end
 
 private LOOK = "Verb: Look each of {t: task}\n  Doc: d\n  t: the task\n  Tasks of [[In]] as same\n\n" \
@@ -90,14 +81,14 @@ describe "a sent recipe made to run away" do
   it "refuses thousands of lines before reading them" do
     with_wire do |_, _, tools|
       recipe = "Recipe: r\n" + "  Set status of x to \"a\"\n" * 2000
-      refused(tools, recipe).should eq("a recipe is at most 500 lines")
+      hostile(tools, recipe).should eq("a recipe is at most 500 lines")
     end
   end
 
   it "refuses a line of links that nothing closes before reading it" do
     with_wire do |_, _, tools|
       recipe = wire_recipe("Delete " + "[[" * 30_000)
-      refused(tools, recipe).should eq("a line of a recipe holds at most 100 [[")
+      hostile(tools, recipe).should eq("a line of a recipe holds at most 100 [[")
     end
   end
 
@@ -113,7 +104,7 @@ describe "a sent recipe made to run away" do
     with_wire do |_, notes, tools|
       hostile_notes(notes)
       steps = Array.new(200) { |i| "  Tasks of [[In]] as t#{i}" } + Array.new(200) { %(  Set status of nobody to "a") }
-      answer = hostile(tools, "Recipe: r\n" + steps.join('\n')).as(WireAnswer)
+      answer = JSON.parse(hostile(tools, "Recipe: r\n" + steps.join('\n')))
       answer["issues"].as_a.size.should eq(20)
       answer["more"].as_i.should be > 0
       answer["issues"][0]["bound"].as_a.size.should be <= 40
