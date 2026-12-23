@@ -15,6 +15,16 @@ class Burl::UI::App
   end
 
   # A click, the frame that says it runs, on screen, and the start.
+  def rw_shown! : Nil
+    recipe_run!
+    recipe_frame_drawn!
+  end
+
+  def rw_begin! : Nil
+    recipe_frame_shown!(false)
+    recipe_start_shown_list!
+  end
+
   def rw_start! : Nil
     recipe_run!
     recipe_frame_drawn!
@@ -179,11 +189,9 @@ describe "a list worked out off the window, in the window" do
   # lose the run.
   it "starts its list under another note" do
     rw_app do |app, bodies, _, inbox|
-      app.recipe_run!
-      app.recipe_frame_drawn!
+      app.rw_shown!
       app.rw_goto(inbox)
-      app.recipe_frame_shown!(false)
-      app.recipe_start_shown_list!
+      app.rw_begin!
       app.rw_any_working?.should be_true
       rw_drain(app)
       bodies.call[2].should eq("Start\nAfter")
