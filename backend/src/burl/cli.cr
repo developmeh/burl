@@ -1864,28 +1864,8 @@ module Burl
         stdout.flush
 
         spawn { host.listen }
-        # Ctrl-C closes the host, which sends the mDNS goodbye: without it a
-        # browser would keep listing this host until its records expired
-        # (plan 411 D1-1).
-        {Signal::INT, Signal::TERM}.each do |signal|
-          signal.trap do
-            host.close
-            code_socket.close
-            # Compacts only when the file needs it (plan 280, Paul
-            # 2026-11-22: "Only when serve stops or when the CLI backend
-            # says to"), as burl-ui does on close.
-            Serve::Compaction.on_stop(db, stdout, positional[0])
-            exit 0
-          end
-        end
-        # SIGUSR1 is the "compact now" a running serve takes from a timer:
-        # `systemctl --user kill -s USR1 <unit>`. The whole process stands
-        # still while it runs, so a request arriving meanwhile is answered
-        # after it (`Serve::Compaction`).
-        Signal::USR1.trap do
-          stdout.puts Serve::Compaction.run(db).sentence(positional[0])
-          stdout.flush
-        end
+        close_on_signal(host, code_socket, db, stdout, positional[0])
+        compact_on_usr1(db, stdout, positional[0])
         # Printed once, immediately above the first code, which is what
         # "shown beside the code" has to mean for a value that does not
         # rotate: repeating 50 characters every 30 seconds would bury the
@@ -1896,6 +1876,35 @@ module Burl
         Serve::CodeLines.forever(gate, stdout, print_code, log: stderr)
       end
       OK
+    end
+
+    # Ctrl-C and SIGTERM stop a running serve. Closing the host sends the
+    # mDNS goodbye: without it a browser would keep listing this host until
+    # its records expired (plan 411 D1-1).
+    private def self.close_on_signal(host : Serve::Host, code_socket : Serve::CodeSocket, db : Database,
+                                     stdout : IO, path : String) : Nil
+      {Signal::INT, Signal::TERM}.each do |signal|
+        signal.trap do
+          host.close
+          code_socket.close
+          # Compacts only when the file needs it (plan 280, Paul
+          # 2026-11-22: "Only when serve stops or when the CLI backend
+          # says to"), as burl-ui does on close.
+          Serve::Compaction.on_stop(db, stdout, path)
+          exit 0
+        end
+      end
+    end
+
+    # SIGUSR1 is the "compact now" a running serve takes from a timer:
+    # `systemctl --user kill -s USR1 <unit>`. The whole process stands still
+    # while it runs, so a request arriving meanwhile is answered after it
+    # (`Serve::Compaction`).
+    private def self.compact_on_usr1(db : Database, stdout : IO, path : String) : Nil
+      Signal::USR1.trap do
+        stdout.puts Serve::Compaction.run(db).sentence(path)
+        stdout.flush
+      end
     end
 
     # `router`: with a sub-verb, the router's list of notebooks
