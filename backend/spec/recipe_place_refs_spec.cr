@@ -244,3 +244,43 @@ describe "a step whose heading's name another heading has" do
     end
   end
 end
+
+# The marks of the recipe as it is saved, the gray notes left out.
+private def pr_marks(notes : Burl::Notes, recipe : Burl::Note) : Array(Burl::Recipe::Issue)
+  Burl::Recipe.lint(notes.find(recipe.id).not_nil!.body, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id)
+end
+
+describe "a step that no longer finds what it remembers" do
+  # Predicted: the sentence names the heading the table is under now, or says
+  # that it is gone; the recipe does not run; and the fix takes the ids out and
+  # changes no word.
+  it "is marked, and stops the run" do
+    with_test_db do |db|
+      notes, plan = pr_setup(db)
+      recipe = pr_recipe(notes, %("h2[Costs] table"))
+      pr_marks(notes, recipe).should be_empty
+      lines = notes.blocks.of(plan.id).map { |b| {b.stable_id.as(String?), b.text} }
+      notes.set_body_lines(plan.id, lines[0, 4] + lines[7..] + [{nil.as(String?), ""}] + lines[4, 3])
+      mark = pr_marks(notes, recipe)[0]
+      mark.message.should eq "The table under Costs has moved to Old, and this step no longer finds it."
+      mark.fix.not_nil!.lines.should eq [%(  Find "h2[Costs] table" in [[Plan]] as got)]
+      Burl::Recipe::Run.plan(notes.find(recipe.id).not_nil!.body, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id).should eq "1 problem"
+      notes.set_body_lines(plan.id, lines[0, 4] + lines[7..])
+      pr_marks(notes, recipe).map(&.message).should eq ["A table this step found under Costs is gone."]
+    end
+  end
+
+  # Predicted: a second heading with the name does not hide the first from a
+  # step that reads, so there is no mark; a heading taken out is one.
+  it "is not marked for a second heading of the name, and is for a heading that is gone" do
+    with_test_db do |db|
+      notes, plan = pr_setup(db)
+      recipe = pr_recipe(notes, %("h2[Costs] task"))
+      lines = notes.blocks.of(plan.id).map { |b| {b.stable_id.as(String?), b.text} }
+      notes.set_body_lines(plan.id, lines + [{nil.as(String?), "## Costs"}])
+      pr_marks(notes, recipe).should be_empty
+      notes.set_body_lines(plan.id, lines.reject(&.[1].== "## Costs"))
+      pr_marks(notes, recipe).map(&.message).should eq ["The heading Costs this step found is gone."]
+    end
+  end
+end

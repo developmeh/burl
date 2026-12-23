@@ -144,3 +144,115 @@ describe Burl::Recipe::Carry do
     end
   end
 end
+
+private AC_VERB  = "Verb: File costs\n  Doc: Finds the costs.\n  Find \"h2[Costs] > table\" in [[Plan]] as got"
+private AC_OUTER = "Verb: Tidy up\n  Doc: Calls the other.\n  File costs"
+
+# A note of the recipe kind with its places' ids written, as the editor saves it.
+private def ac_note(notes : Burl::Notes, title : String, body : String) : Burl::Note
+  notes.create(nil, title, Burl::Recipe::PlaceRefs.bind(notes, body) || body, format: "recipe")
+end
+
+private def ac_rename!(notes : Burl::Notes, plan : Burl::Note, from : String, to : String) : Nil
+  notes.set_body_lines(plan.id, notes.blocks.of(plan.id).map { |b| {b.stable_id.as(String?), b.text == from ? to : b.text} })
+end
+
+# A step in a verb note (note 2892, *When the step is in a verb note*;
+# burl-coordinator and security-coordinator, 2026-12-22).
+describe "an accept carried over burl's own rewrite of a verb it calls" do
+  # Predicted: two calls deep the accept stays; the recipe that was edited
+  # since stays not accepted, and the verb is written again all the same.
+  it "stays for each recipe that was accepted, however deep the call" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      plan = notes.create(nil, "Plan", AC_PLAN, format: "markdown")
+      verb = ac_note(notes, "File costs", AC_VERB)
+      ac_note(notes, "Tidy up", AC_OUTER)
+      good, edited = {"A", "B"}.map { |name| ac_note(notes, name, "Recipe: #{name}\n  Tidy up") }
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+      [good, edited].each { |recipe| acceptance.accept!(recipe.id).should be_true }
+      notes.set_body(edited.id, "Recipe: B\n  Tidy up\n  Tidy up")
+      ac_rename!(notes, plan, "## Costs", "## Spend")
+      notes.find(verb.id).not_nil!.body.should contain "h2[Spend] > table::"
+      acceptance.accepted?(good.id).should be_true
+      acceptance.accepted?(edited.id).should be_false
+    end
+  end
+
+  # Predicted: one save reaches the recipe and two verbs. All follow, and it
+  # stays accepted. When one verb's step can follow no words, it is not,
+  # whichever of the two verbs was made first.
+  it "is judged by what stood before any of the rewrites, and by all of them" do
+    {true, false}.each do |follows|
+      [["File costs", "File log"], ["File log", "File costs"]].each do |order|
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          plan = notes.create(nil, "Plan", AC_PLAN, format: "markdown")
+          log = %(Verb: File log\n  Doc: Finds the log.\n  Find "h2[Log]" in [[Plan]] as got)
+          order.each { |title| ac_note(notes, title, title == "File log" ? log : AC_VERB) }
+          recipe = ac_note(notes, "R", %(Recipe: R\n  Find "h2[Costs]" in [[Plan]] as got\n  File costs\n  File log))
+          acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+          acceptance.accept!(recipe.id).should be_true
+          notes.set_body_lines(plan.id, notes.blocks.of(plan.id).map do |b|
+            {b.stable_id.as(String?), {"## Costs" => "## Spend", "## Log" => follows ? "## Diary" : "## All *"}[b.text]? || b.text}
+          end)
+          notes.find(recipe.id).not_nil!.body.should contain "h2[Spend]::"
+          acceptance.accepted?(recipe.id).should eq follows
+        end
+      end
+    end
+  end
+
+  # Predicted: text that is not burl's rewrite is never carried: a verb that
+  # comes in already written again, and one that calls a verb more or fewer.
+  it "is not given when the verb changes in any other way" do
+    [->(body : String) { body.sub("Costs", "Spend") }, ->(body : String) { body + "\n  Other" }, ->(body : String) { body.lines[0, 2].join('\n') + "\n  Find task in [[Plan]] as got" }].each do |edit|
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Plan", AC_PLAN, format: "markdown")
+        ac_note(notes, "Other", "Verb: Other\n  Doc: Finds.\n  Find task in [[Plan]] as got")
+        ac_note(notes, "File costs", AC_VERB)
+        outer = ac_note(notes, "Tidy up", AC_OUTER)
+        recipe = ac_note(notes, "R", "Recipe: R\n  Tidy up")
+        acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+        acceptance.accept!(recipe.id).should be_true
+        verb = notes.all.find!(&.title.== "File costs")
+        notes.set_body(verb.id, edit.call(verb.body))
+        acceptance.accepted?(recipe.id).should be_false
+        acceptance.accept!(recipe.id)
+        notes.atomically do
+          Burl::Recipe::Acceptance.new(notes.session, notes).carrying([outer.id]) { notes.set_body(outer.id, AC_OUTER + "\n  Other") }
+        end
+        acceptance.accepted?(recipe.id).should be_false
+      end
+    end
+  end
+
+  # Predicted: what the caller hands in is a different note each time, so
+  # there is nothing to remember and nothing burl would write.
+  it "has nothing to carry for a step whose note the caller gives" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Plan", AC_PLAN, format: "markdown")
+      body = "Verb: Look in {n: note}\n  Doc: Finds.\n  n: The note.\n  Find \"h2[Costs]\" in n as got"
+      Burl::Recipe::PlaceRefs.bind(notes, body).should be_nil
+    end
+  end
+
+  # Predicted: the line names burl on this computer, unsigned, and never the
+  # one who wrote it; a line burl did not touch keeps its writer.
+  it "records the rewrite as burl's own" do
+    with_test_db do |db|
+      other = Burl::Attribution::Writer.new("far", "ui", "far")
+      notes = Burl::Notes.new(db.db, writer: other)
+      plan = notes.create(nil, "Plan", AC_PLAN, format: "markdown")
+      verb = ac_note(notes, "File costs", AC_VERB)
+      ac_rename!(notes, plan, "## Costs", "## Spend")
+      authors = notes.blocks.of(verb.id).map { |b| Burl::Attribution.line_author(db.db, b.stable_id, b.text, b.rich_spans).not_nil! }
+      authors.map(&.name).should eq ["far", "far", "burl on #{Burl::Attribution.host}"]
+      authors[2].signed.should be_false
+      authors[2].mine.should be_false
+      notes.writer.should eq other
+    end
+  end
+end
