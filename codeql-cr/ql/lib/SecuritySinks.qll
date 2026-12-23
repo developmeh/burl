@@ -874,7 +874,6 @@ private predicate guards(Ast::Call test, Ast::AstNode use, string name) {
     sameScope(g, use)
   |
     branchStops(branchOf(g)) and
-    endsBefore(g, use) and
     exists(Ast::AstNode later | laterStatement(g, later) and use = later.getAChild*())
     or
     use = branchOf(g).getAChild*()

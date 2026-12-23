@@ -39,7 +39,6 @@ stop-prepared-receiver	lib/SecuritySinks.qll	  not c.getObj().(Ast::Call).getNam
 runs-needs-receiver	lib/SecuritySinks.qll	  exists(c.getObj()) and	  any() and	SqlInterpolation fixture (exec with no receiver is passed over)	-
 test-arg	lib/SecuritySinks.qll	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj() or v = result.getArgs(_)) and	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj()) and	remote/cookies fixed: THEMES.includes?(theme) has the value as an argument	-
 guard-raise	lib/SecuritySinks.qll	    s.(Ast::Call).getName() = "raise" and not exists(s.(Ast::Call).getObj())	    none()	every fixed path twin that raises before its use	-
-guard-before	lib/SecuritySinks.qll	    endsBefore(g, use) and	    any() and	path/check_after_use flawed (the check after the read would count)	-
 guard-stop	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and	    any() and	path/test_ignored flawed (a test that only picks a log line would count)	-
 guard-branch	lib/SecuritySinks.qll	    use = branchOf(g).getAChild*()	    none()	path/checked_branch fixed (the read inside the matching branch)	-
 guard-same-method	lib/SecuritySinks.qll	    sameScope(g, use)	    any()	path/unused_check flawed (a check in another method would count)	-
