@@ -3668,7 +3668,7 @@ module Burl
       # work, it is where #563 learns the work happened at all.
       private def write_body! : Nil
         return unless id = @body_note_id
-        pin_table_names!(id)
+        pin_places!(id)
         # Per block, not per body (ticket #46). The editor has carried an
         # id per line since the first half of that ticket landed, so this
         # writes the lines that actually changed and leaves every other

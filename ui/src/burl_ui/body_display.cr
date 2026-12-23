@@ -80,26 +80,37 @@ module Burl
             (found ||= [] of Run) << {ref.id_at, ref.id_size}
           end
         end
-        # A recipe step's pinned table name, `table named "Filed::<id>"`, hides
-        # its id as a bound link does (RL9a; Paul, REVIEW 2792 Q3).
-        if line.includes?(TABLE_WORDS)
-          table_ids(line).each { |run| (found ||= [] of Run) << run }
+        # The quote of a recipe step's place, `table named "Filed::<id>"` or
+        # `"h2[Costs] > table::<id>::<id>" in [[Plan]]`, hides the ids it
+        # remembers as a bound link does (RL9a; Paul, REVIEW 2792 Q3; slice 3).
+        if line.includes?(Burl::TableNames::SEPARATOR)
+          place_ids(line).each { |run| (found ||= [] of Run) << run }
           found.try(&.sort_by!(&.[0]))
         end
         found || NONE
       end
 
-      # The hidden ids of the pinned table names on `line`, each from its
-      # first `::` to the closing quote (`TableNames.split`).
-      def self.table_ids(line : String) : Array(Run)
-        return NONE unless line.includes?(TABLE_WORDS)
+      # The hidden ids of the places on `line`, each run from its first `::` to
+      # the closing quote (`BurlRecipe::Remembered`).
+      def self.place_ids(line : String) : Array(Run)
+        return NONE unless line.includes?(Burl::TableNames::SEPARATOR)
         found = [] of Run
-        line.scan(PINNED_TABLE) { |m| found << {m.begin(1), m[1].size} }
+        line.scan(PLACE_IDS) { |m| found << {m.begin(1), m[1].size} }
         found
       end
 
-      TABLE_WORDS  = "table named \""
-      PINNED_TABLE = /table named "[^"]*?((?:::[0-9a-f]{32})+)"/i
+      # A place's quote has `in` and its note after it, which tells it from any
+      # other quote that ends in an id.
+      PLACE_IDS = /"[^"]*?((?:::[0-9a-f]{32})+)"(?=\s+in\s)/i
+
+      # A recipe's own lines, or a fence that holds steps.
+      STEPS = /^\s*(?:(?:Recipe|Verb|Example|Background):|[`~]{3,}\s*recipe)/m
+
+      # Whether `text` may have a step whose place remembers what it finds: a
+      # look at the words alone, for a save that has nothing to read.
+      def self.places?(text : String) : Bool
+        text.matches?(STEPS) && text.matches?(/"\s+in\s/i)
+      end
 
       # `line[from...to]` with every hidden column dropped.
       #

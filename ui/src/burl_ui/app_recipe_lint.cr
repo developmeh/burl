@@ -201,7 +201,7 @@ module Burl
       def recipe_inputs_body_written!(id : Int64, commits_before : Int64) : Nil
         # A step in this note's own fence reads the headings just saved, which
         # the digest leaves out as this note's own text: lint it again.
-        @recipe_kept.lint_key = @recipe_kept.marks_key = nil if @body_format == "markdown" && @body_editor.text.includes?(BodyDisplay::TABLE_WORDS)
+        @recipe_kept.lint_key = @recipe_kept.marks_key = nil if @body_format == "markdown" && BodyDisplay.places?(@body_editor.text)
         return unless @recipe_kept.inputs_when == {id, @db_data_version, commits_before}
         @recipe_kept.inputs_when = {id, @db_data_version, @db.commits}
       end
