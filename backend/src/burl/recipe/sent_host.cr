@@ -26,7 +26,9 @@ module Burl
       def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
         offered!(verb)
         preview = guarded(args) { super }
-        refuse_put_away(preview)
+        # A step with nothing to do is refused as the tool would be, such
+        # as a Delete of a note already in Deleted.
+        preview.changes.empty? ? refuse_named(args) : refuse_put_away(preview)
         preview
       end
 
@@ -45,11 +47,16 @@ module Burl
       # that is put away, and never with a question's text.
       private def guarded(args : JSON::Any, &)
         yield
-      rescue ex : Verbs::Refused
-        named(args).each { |id| @put_away.call(id).try { |words| raise Verbs::Refused.new(words) } }
+      rescue ex : Verbs::Refused | ReadOnly::Refused
+        refuse_named(args)
         said = ex.message || "refused"
-        raise ex unless said.includes?("the question \"")
+        # The storage layer's own refusal is a step's too.
+        raise ex.is_a?(ReadOnly::Refused) ? Verbs::Refused.new(said) : ex unless said.includes?("the question \"")
         raise Verbs::Refused.new(said.gsub(/the question ".*"/m, "a question"))
+      end
+
+      private def refuse_named(args : JSON::Any) : Nil
+        named(args).each { |id| @put_away.call(id).try { |words| raise Verbs::Refused.new(words) } }
       end
 
       # The notes a preview would change. A file leaving a note is let by,
