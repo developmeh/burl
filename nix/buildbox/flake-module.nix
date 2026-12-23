@@ -341,9 +341,9 @@
 
               # Run again under the compiler's name, this holds more than the cap.
               if ENV["CAPFIX_HOG"]?
-                held = Bytes.new(400 * 1024 * 1024, 1_u8)
+                hog = Bytes.new(400 * 1024 * 1024, 1_u8)
                 sleep 3.seconds
-                exit held[0] == 1 ? 0 : 1
+                exit hog[0] == 1 ? 0 : 1
               end
 
               describe "cap" do
