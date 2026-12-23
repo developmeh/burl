@@ -185,6 +185,12 @@ module Burl
         run_queue_action_due!
       end
 
+      # The same without waiting for the probe.
+      private def drain_queue_now! : Nil
+        @queue_probe_at = 0.0
+        drain_queue!
+      end
+
       private def land_waiting! : Nil
         # A gesture the controller kept in the queue (`EditController#take_queued`).
         @ctl.take_queued.try { |queued| note_queued!(queued) }

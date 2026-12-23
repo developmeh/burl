@@ -105,8 +105,7 @@ module Burl
         others.times { queue.release! }
         100.times do
           break unless queue.waiting?
-          @queue_probe_at = 0.0
-          drain_queue!
+          drain_queue_now!
         end
       ensure
         others.try(&.times { queue.try(&.hold!) })
