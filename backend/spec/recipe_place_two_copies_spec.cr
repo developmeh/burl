@@ -2,8 +2,9 @@ require "./spec_helper"
 
 # Epic RECIPES 2, slice 3, unit B4 (note 2892; 2861, *Design of the binding*,
 # "Two computers"): one computer renames a heading, so burl rewrites the step
-# that names it, and a person edits that step on another. The person's words
-# win and are bound again. Each example says what was predicted.
+# that names it, and a person edits that step on another. What the person typed
+# is never lost, and their words take the new name where both changes fit.
+# Each example says what was predicted.
 
 private TC_PLAN = "## Costs\n\n| A |\n|---|\n| 1 |\n\n## Log\n\n| B |\n|---|\n| 2 |"
 
@@ -77,10 +78,17 @@ describe "a heading renamed on one computer and its step edited on another" do
     end
   end
 
-  # Predicted: the person looks for another heading, so the rename is nothing
-  # to them: their words stand and nothing is asked. Likely asked today.
-  it "keeps the person's query when they changed what the step looks for" do
-    got = [:home, :copy].map { |renames| tc_merge(renames, "h2[Costs]", "h2[Log]") }
-    got.should eq Array.new(2) { {TC_RECIPE.sub("h2[Costs]", "h2[Log]"), [] of {String?, String}} }
+  # Predicted: burl's rewrite and the person's new query meet on one line, which
+  # is asked about as any line two computers changed is. The computer that
+  # merges keeps its own, and the other line waits (burl-coordinator,
+  # 2026-12-23). Nothing is lost.
+  it "asks when the person changed what the step looks for, and loses neither line" do
+    renamed, edited = TC_RECIPE.sub("Costs", "Spend"), TC_RECIPE.sub("h2[Costs]", "h2[Log]")
+    step = ->(body : String) { body.lines[1] }
+    {:home => {renamed, edited}, :copy => {edited, renamed}}.each do |renames, (kept, other)|
+      body, waiting = tc_merge(renames, "h2[Costs]", "h2[Log]")
+      body.should eq kept
+      waiting.map { |pair| pair.map { |line| line.try(&.gsub(/(?:::[0-9a-f]{32})+/, "")) } }.should eq [{step.call(kept), step.call(other)}]
+    end
   end
 end
