@@ -7,8 +7,9 @@
 #
 # Nothing is built and no builder is asked. Three stubs stand in: the
 # build-slot wrapper (records its argv, prints an output path), `burl-route`
-# (prints a plan's `pin:` line, or none), and `nix` (answers `store ls`,
-# `store cat` and `path-info` from a directory that plays the box's store).
+# (prints a plan's `pin:` line, or none), and `nix` with `nix-store` (answer
+# `path-info`, `store dump-path`, `ls` and `cat`, `hash path` and
+# `--restore` from a directory that plays the box's store).
 #
 # Arms: a reserved desktop, where the output path exists only in the stub
 # store; a desktop not reserved, where the output path is a local directory
@@ -58,23 +59,48 @@ cat >"$T/route" <<STUB
 echo asked >>"$T/route.asked"
 [ -z "\${STUB_PIN-}" ] || echo "pin: on aws: NIX_CONFIG+=store = \$STUB_PIN"
 STUB
-# The nix stub: the store named by --store is a directory under $T.
+# The nix stub: the store named by --store is a directory under $T. A tree's
+# hash is that of its files' names and bytes, and a NAR is a tar of it.
+# STUB_STREAM=cut ends the stream early; `other` streams one byte wrong;
+# STUB_NOCAT names a file that does not come; STUB_NOLS fails the listing.
+cat >"$T/tree-hash" <<STUB
+#!$BASH
+cd "\$1" && find . -type f | sort | while read -r f; do echo "\$f"; cat "\$f"; done | sha256sum | cut -d' ' -f1
+STUB
 cat >"$T/bin-nix" <<STUB
 #!$BASH
 echo "\$*" >>"$T/nix.asked"
 case "\$1" in
-  path-info) shift; [ "\$1" = --store ] && { s=\$2; p=\$3; [ -e "$T/\$(basename "\$s")\$p" ]; exit; }; exit 1 ;;
+  path-info)
+    shift; json=; [ "\$1" = --json ] && { json=1; shift; }
+    [ "\$1" = --store ] || exit 1
+    p="$T/\$(basename "\$2")\$3"; [ -e "\$p" ] || exit 1
+    [ -z "\$json" ] || printf '{"%s":{"narHash": "sha256-%s"}}\n' "\$3" "\$($T/tree-hash "\$p")" ;;
+  hash) echo "sha256-\$($T/tree-hash "\$4")" ;;
   store)
     sub=\$2; shift 2; [ "\$1" = --store ] && { s=\$2; shift 2; }
     root="$T/\$(basename "\$s")"
-    if [ "\$sub" = cat ]; then cat "\$root\$1"; exit; fi
-    # ls -lR PATH: regular files only, in nix's own column layout.
-    ( cd "\$root\$2" && find . -type f | sort | while read -r f; do printf -- '-r--r--r-- %20d %s\n' "\$(wc -c <"\$f")" "\$f"; done )
-    ;;
+    case "\$sub" in
+      cat) case "\$1" in *"\${STUB_NOCAT:-//}") exit 1 ;; esac; cat "\$root\$1" ;;
+      dump-path)
+        case "\${STUB_STREAM-}" in
+          cut) printf 'half'; exit 1 ;;
+          other) rm -rf "$T/bad"; cp -r "\$root\$1" "$T/bad"; printf x >>"$T/bad/golden/a.png"; tar -C "$T/bad" -cf - . ;;
+          *) tar -C "\$root\$1" -cf - . ;;
+        esac ;;
+      ls)
+        [ -z "\${STUB_NOLS-}" ] || exit 1
+        # ls -lR PATH: regular files only, in nix's own column layout.
+        ( cd "\$root\$2" && find . -type f | sort | while read -r f; do printf -- '-r--r--r-- %20d %s\n' "\$(wc -c <"\$f")" "\$f"; done ) ;;
+    esac ;;
 esac
 STUB
-chmod +x "$T/slot" "$T/route" "$T/bin-nix"
-mkdir -p "$T/bin"; ln -s "$T/bin-nix" "$T/bin/nix"
+cat >"$T/bin-nix-store" <<STUB
+#!$BASH
+[ "\$1" = --restore ] && mkdir "\$2" && tar -C "\$2" -xf - 2>/dev/null
+STUB
+chmod +x "$T/slot" "$T/route" "$T/bin-nix" "$T/bin-nix-store" "$T/tree-hash"
+mkdir -p "$T/bin"; ln -s "$T/bin-nix" "$T/bin/nix"; ln -s "$T/bin-nix-store" "$T/bin/nix-store"
 export PATH=$T/bin:$PATH BURL_BUILDSLOT=$T/slot BURL_ROUTE=$T/route
 
 ok=0 notok=0
@@ -100,6 +126,35 @@ is "reserved: render exits with the harness's status" 0 "$rc"
 dest=$(sed -n 's/.*copied [0-9]* file(s) for them, with log and rc, to //p' "$T/out.log")
 is "reserved: the failing scenario's PNG is copied back" RENDER-A "$(cat "$dest/a.png" 2>/dev/null)"
 rm -rf "$dest"
+
+# The result comes as one stream, asked for once and no file by file.
+repo=$T/s1; mkrepo "$repo"
+run box-goldens.sh
+is "stream: one dump-path" 1 "$(grep -c '^store dump-path ' "$T/nix.asked")"
+is "stream: no file is read on its own" 0 "$(grep -c '^store cat ' "$T/nix.asked")"
+# A stream that ends early, and one that gives other bytes, are not taken:
+# the files are read one by one instead, and the run says so.
+for how in cut other; do
+  repo=$T/s-$how; mkrepo "$repo"
+  export STUB_STREAM=$how
+  run box-goldens.sh
+  is "$how stream: goldens still exits 0" 0 "$rc"
+  is "$how stream: the golden is the store's" GOLDEN-A "$(cat "$repo/ui/spec/render/golden/a.png" 2>/dev/null)"
+  is "$how stream: it says it reads file by file" 1 "$(grep -c 'reading it file by file' "$T/out.log")"
+done
+# Where neither road brings it all, nothing is copied and the run says the
+# copy is incomplete: one file that does not come, or no listing at all.
+for how in NOCAT NOLS; do
+  repo=$T/i-$how; mkrepo "$repo"
+  export STUB_STREAM=cut
+  [ $how = NOCAT ] && export STUB_NOCAT=golden.renderer || export STUB_NOLS=1
+  run box-goldens.sh
+  is "incomplete $how: the run fails" 2 "$rc"
+  is "incomplete $how: it says so" 1 "$(grep -c 'is incomplete; nothing of it is kept' "$T/out.log")"
+  is "incomplete $how: no golden is copied" "" "$(ls "$repo/ui/spec/render/golden")"
+  unset STUB_NOCAT STUB_NOLS
+done
+unset STUB_STREAM
 
 # Arm 2, the absence control: not reserved. The path is local, so nothing
 # asks the router or any store, and the result is the same.
