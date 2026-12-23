@@ -103,8 +103,13 @@ module Burl
           state.run = nil
           return
         end
+        as_recipe(work.note) { recipe_go_on!(state, run, work.goes_on?) }
+      end
+
+      # What follows a list that landed.
+      private def recipe_go_on!(state : RecipeRunState, run : Burl::Recipe::Run, goes_on : Bool) : Nil
         recipe_after_steps!(state)
-        return if !work.goes_on? || run.finished? || work.note != recipe_subject_id
+        return if !goes_on || run.finished?
         refusing("run the recipe") do
           recipe_ongoing_run(state) || return
           recipe_run_steps!(state, run, goes_on: true)

@@ -60,16 +60,30 @@ module Burl
       # Set while a queued gesture runs; nil for a click's own.
       @recipe_queued : QueuedRecipeNote? = nil
 
+      # A run going on after its list, under another open note.
+      @recipe_elsewhere : Burl::Note? = nil
+
+      # Runs the block with note `id` as the recipe acted on, open or not.
+      private def as_recipe(id : Int64, &) : Nil
+        return yield if id == recipe_subject_id
+        @recipe_elsewhere = @notes.find(id) || return
+        begin
+          yield
+        ensure
+          @recipe_elsewhere = nil
+        end
+      end
+
       private def recipe_subject_id : Int64?
-        @recipe_queued.try(&.id) || @body_note_id
+        @recipe_elsewhere.try(&.id) || @recipe_queued.try(&.id) || @body_note_id
       end
 
       private def recipe_subject_text : String
-        @recipe_queued.try(&.text) || @body_editor.text
+        @recipe_elsewhere.try(&.body) || @recipe_queued.try(&.text) || @body_editor.text
       end
 
       private def recipe_subject_format : String
-        @recipe_queued.try(&.format) || @body_format || ""
+        @recipe_elsewhere.try(&.format) || @recipe_queued.try(&.format) || @body_format || ""
       end
 
       # Whether the gesture `verb` goes no further now. At a click: it was

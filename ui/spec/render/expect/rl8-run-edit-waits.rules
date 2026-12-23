@@ -3,4 +3,4 @@
 mode Tree
 row 0 title File the new tasks
 recipe_run_panel steps
-footer_file Running File the new tasks: 212 of 500
+footer_file Running File the new tasks, 212 of 500

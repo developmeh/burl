@@ -98,12 +98,16 @@ module Burl
         return if start.held? || !start.shown?
         @recipe_kept.starting = nil
         state = @recipe_kept.runs[start.note]?
-        return if state.nil? || start.note != recipe_subject_id
+        return if state.nil?
+        as_recipe(start.note) { recipe_start_list!(state, start.goes_on?) }
+      end
+
+      private def recipe_start_list!(state : RecipeRunState, goes_on : Bool) : Nil
         refusing("run the recipe") do
           run = recipe_ongoing_run(state) || return
-          return if recipe_work_off_window!(state, run, start.goes_on?)
+          return if recipe_work_off_window!(state, run, goes_on)
           recipe_steps!(state, run) { run.step! }
-          recipe_run_steps!(state, run, goes_on: true) if start.goes_on? && !run.finished?
+          recipe_run_steps!(state, run, goes_on: true) if goes_on && !run.finished?
         end
       rescue RecipeRunHalt
       end
@@ -122,7 +126,7 @@ module Burl
       private def recipe_running_text : String?
         if work = @recipe_kept.working.each_value.first?
           return @notes.find(work.note).try do |note|
-            count = work.total > 0 ? ": #{work.working.done.clamp(0, work.total)} of #{work.total}" : ""
+            count = work.total > 0 ? ", #{work.working.done.clamp(0, work.total)} of #{work.total}" : ""
             "Running #{note.title}#{count}"
           end
         end

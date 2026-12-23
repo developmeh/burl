@@ -31,6 +31,22 @@ class Burl::UI::App
     recipe_step_lines(recipe_run_state.not_nil!.run.not_nil!).map(&.[0].strip)
   end
 
+  # As a click on a note in the tree, then the frame's follow-up.
+  def rw_goto(id : Int64) : Nil
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_runs_follow_selection!
+  end
+
+  def rw_any_working? : Bool
+    !@recipe_kept.working.empty?
+  end
+
+  def rw_delete! : Nil
+    delete_selected_guarded!
+    confirm_delete!
+  end
+
   def rw_probe! : Nil
     drain_queue!
   end
@@ -73,6 +89,14 @@ end
 
 private RW_BEFORE = {"One +home\nTwo +home\nThree +home", "Walk +health", "Start"}
 
+private def rw_drain(app : Burl::UI::App) : Nil
+  20.times do
+    break unless app.rw_any_working?
+    app.rw_turn!
+  end
+  app.rw_any_working?.should be_false
+end
+
 private def rw_finish(app : Burl::UI::App) : Int32
   turns = 0
   while app.rw_working?
@@ -93,7 +117,7 @@ describe "a list worked out off the window, in the window" do
       app.rw_turn!
       bodies.call.should eq(RW_BEFORE)
       app.rw_buttons.should eq(["stop"])
-      app.rw_footer.should eq("Running R: 1 of 3")
+      app.rw_footer.should eq("Running R, 1 of 3")
       app.rw_steps.should contain(">  line 3  Move, 1 of 3")
       app.rw_steps.join(' ').should_not contain("written")
       rw_finish(app)
@@ -119,6 +143,99 @@ describe "a list worked out off the window, in the window" do
       app.queue_count_line.should be_nil
       bodies.call[0].should eq("")
       bodies.call[1].should eq("Walk +health\nOne +home\nSecond +home\nThree +home")
+    end
+  end
+
+  # Predicted: a switch of note changes nothing about the run. Back on the
+  # recipe its panel and stop are there; it lands and goes on while another
+  # note is open, and one undo takes it all back.
+  it "goes on, and ends, under other notes" do
+    rw_app do |app, bodies, notes, inbox|
+      recipe = notes.all.find! { |n| n.title == "R" }.id
+      log = notes.all.find! { |n| n.title == "Log" }.id
+      app.rw_start!
+      app.rw_turn!
+      app.rw_goto(inbox)
+      app.rw_turn!
+      app.rw_goto(log)
+      app.rw_goto(recipe)
+      app.rw_buttons.should eq(["stop"])
+      app.rw_footer.should eq("Running R, 2 of 3")
+      app.rw_goto(log)
+      rw_drain(app)
+      bodies.call.should eq({"", "Walk +health\nOne +home\nTwo +home\nThree +home", "Start\nAfter"})
+      app.rw_goto(recipe)
+      app.rw_status.should eq("Done")
+      app.undo!
+      bodies.call.should eq(RW_BEFORE)
+    end
+  end
+
+  # Predicted: a switch between the click and the list's first turn does not
+  # lose the run.
+  it "starts its list under another note" do
+    rw_app do |app, bodies, _, inbox|
+      app.recipe_run!
+      app.recipe_frame_drawn!
+      app.rw_goto(inbox)
+      app.recipe_frame_shown!(false)
+      app.recipe_start_shown_list!
+      app.rw_any_working?.should be_true
+      rw_drain(app)
+      bodies.call[2].should eq("Start\nAfter")
+    end
+  end
+
+  # Predicted: deleting the open note the list reads writes nothing of the
+  # recipe: its tasks are gone from where it picked them.
+  it "writes nothing when a note it reads is deleted" do
+    rw_app do |app, bodies, _, inbox|
+      app.rw_start!
+      app.rw_turn!
+      app.rw_goto(inbox)
+      app.rw_delete!
+      rw_drain(app)
+      bodies.call[1].should eq("Walk +health")
+      bodies.call[2].should eq("Start")
+    end
+  end
+
+  # Predicted: deleting the recipe itself stops it.
+  it "writes nothing when the recipe is deleted" do
+    rw_app do |app, bodies|
+      app.rw_start!
+      app.rw_turn!
+      app.rw_delete!
+      rw_drain(app)
+      bodies.call.should eq(RW_BEFORE)
+    end
+  end
+
+  # Predicted: closing ends the run unwritten, and leaves no hold.
+  it "writes nothing when the window closes" do
+    rw_app do |app, bodies|
+      app.rw_start!
+      app.rw_turn!
+      app.shutdown!
+      app.rw_any_working?.should be_false
+      bodies.call.should eq(RW_BEFORE)
+    end
+  end
+
+  # Predicted: another notebook ends the run unwritten, and its writes go
+  # straight in.
+  it "writes nothing when another notebook is opened" do
+    rw_app do |app, bodies|
+      app.rw_start!
+      app.rw_turn!
+      with_test_db do |other|
+        Burl::Notes.new(other.db).create(nil, "Elsewhere", "x", format: "markdown")
+        other.save
+        app.open_database!(other.path)
+        app.rw_any_working?.should be_false
+        app.queue_count_line.should be_nil
+      end
+      bodies.call.should eq(RW_BEFORE)
     end
   end
 

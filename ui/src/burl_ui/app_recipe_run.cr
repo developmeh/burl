@@ -659,6 +659,7 @@ module Burl
         @recipe_kept.runs.reject! do |id, state|
           state.landed_away = state.unseen = false if id == @body_note_id
           next false if id == @body_note_id || state.counting || state.landed_away? || state.unseen
+          next false if @recipe_kept.working.has_key?(id)
           if recipe_paused?(state)
             state.panel = RecipePanel::None
             next false
