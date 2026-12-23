@@ -58,6 +58,10 @@ class Burl::UI::App
     @body_autosaver.edited
   end
 
+  def rw_say(line : String) : Nil
+    say_status!(line)
+  end
+
   # As the footer draws its line, then a press on it.
   def rw_press_line : Bool
     y = footer_y + 4
@@ -223,7 +227,7 @@ describe "a list worked out off the window, in the window" do
       app.footer_file_details.should eq("Ran R")
       app.rw_press_line.should be_true
       app.rw_open_note.should eq(recipe)
-      app.say_status!("Something else")
+      app.rw_say("Something else")
       app.rw_press_line.should be_false
     end
   end
