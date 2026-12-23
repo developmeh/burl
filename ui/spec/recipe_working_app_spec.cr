@@ -54,7 +54,7 @@ class Burl::UI::App
 
   # A keystroke the autosave has not taken yet.
   def rw_type_unsaved(text : String) : Nil
-    @body_editor.insert(text)
+    @body_editor.insert_text(text)
     @body_autosaver.edited
   end
 
