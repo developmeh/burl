@@ -162,7 +162,8 @@ module Burl
         books.each do |id, _, after|
           page = page(id)
           kept = after.compact_map(&.[0]).to_set
-          page.lines.each { |(own, text)| gone << {id, own, text} if own && !kept.includes?(own) }
+          had = page.lines
+          had.each { |(own, text)| gone << {id, own, text} if own && !kept.includes?(own) }
           page.lines = after.map do |(own, text)|
             line = own || Blocks.new_stable_id
             came << {id, line, text} unless own
