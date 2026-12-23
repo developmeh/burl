@@ -24,18 +24,58 @@ module Burl
     # it, so a save of a note no recipe pins is shown to stop there.
     getter table_resync_queries = 0
 
-    # The block relinks many notes, one `#sync_links!` each. A recipe's link
-    # may be written after the note it reads, so the recipes are looked for
-    # once every link is in.
-    def relinking(&) : Nil
+    # Every note's links made again, for a write that may have changed any
+    # of them: a merge, or a revert. Each note is reconciled once, after
+    # every body is final, so no embedder needs a second pass
+    # (`#resync_embedders!`), and the recipes are read once, after every
+    # link is in.
+    def relink_all! : Nil
       @blocks.came_in.clear if @publishing_depth.zero?
-      @publishing_depth += 1
-      begin
-        yield
-      ensure
-        @publishing_depth -= 1
+      every = all(including_views: true)
+      every.each { |note| reconcile_links!(note.id, note.body) }
+      resync_every_table!(every)
+    end
+
+    # `#resync_table_referrers!` for each of *every*, from one read of the
+    # recipes whose quotes end in a line id.
+    private def resync_every_table!(every : Array(Note)) : Nil
+      recipes = {} of Int64 => {String, String}
+      @db.query(<<-SQL, Recipe::FORMAT) do |rs|
+        SELECT id, format, body FROM notes
+        WHERE archived = 0 AND format IN (?, 'markdown') AND body LIKE '%::________________________________"%'
+        SQL
+        rs.each { recipes[rs.read(Int64)] = {rs.read(String), rs.read(String)} }
       end
-      resync_tables! if @publishing_depth.zero?
+      return if recipes.empty?
+      # Who reads each note: a recipe's own, and those it links.
+      readers = {} of Int64 => Array(Int64)
+      recipes.each_key do |recipe|
+        (readers[recipe] ||= [] of Int64) << recipe
+        @db.query("SELECT dst_id FROM links WHERE src_id = ? AND kind = 'ref'", recipe) do |rs|
+          rs.each { (readers[rs.read(Int64)] ||= [] of Int64) << recipe }
+        end
+      end
+      vocabulary = nil
+      every.each do |note|
+        next unless note.format == "markdown"
+        read_by = readers[note.id]? || next
+        @table_resync_queries += 1
+        begin
+          words = vocabulary ||= Recipe::Vocabulary.of(self)
+          rewrites = {} of Int64 => {String, String}
+          read_by.uniq.each do |recipe|
+            format, body = recipes[recipe]
+            table = Recipe::TableRefs.resync(self, body, note.id, words, format, recipe, came_in: @blocks.came_in)
+            place = Recipe::PlaceRefs.resync(self, table || body, note.id, words, format, recipe)
+            (place || table).try { |rewritten| rewrites[recipe] = {body, rewritten} unless skips_archived?(recipe) }
+          end
+          next if rewrites.empty?
+          rewrite_recipes_in_place!(rewrites)
+          rewrites.each { |recipe, (_, body)| recipes[recipe] = {recipes[recipe][0], body} }
+        rescue NewerFileRefused | UnknownSchemaRefused | WriteRefused | HeldElsewhereRefused | QueueAhead | Queued | ReadOnly::Refused
+          # Best effort, as `#resync_table_referrers!` is.
+        end
+      end
     end
 
     private def resync_tables! : Nil

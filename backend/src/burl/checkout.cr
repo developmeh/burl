@@ -186,10 +186,7 @@ module Burl
       # re-created notes are new — rebuild it from what was committed.
       # Titles all resolve before the first link is synced, which is the
       # ordering ADR-0016 §6 requires of any merge-shaped write.
-      notes = Notes.new(db.db)
-      notes.relinking do
-        notes.all(including_views: true).each { |note| notes.sync_links!(note.id, note.body) }
-      end
+      Notes.new(db.db).relink_all!
       retained
     end
 
