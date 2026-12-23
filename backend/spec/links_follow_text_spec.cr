@@ -292,7 +292,7 @@ GL_CASES = {
 # `#rename` :927, `#resync_referrers!` :2466, and the drain's
 # `#rebind_renamed_referrers!` before its all-notes pass, import.cr:887
 # then :1033), and the wrappers that run a block.
-GL_STEPS = %w[bind_link_ids! bind_referrers! bind_after_drain! recording_bindings replaying_kept_moves atomically on_connection relinking
+GL_STEPS = %w[bind_link_ids! bind_referrers! bind_after_drain! recording_bindings replaying_kept_moves atomically on_connection relink_all!
   written_by]
 
 # Reads.

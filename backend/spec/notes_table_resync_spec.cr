@@ -272,9 +272,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       db.db.exec "DELETE FROM links"
       rs_rename(notes, log, "Calls filed")
       notes.find(recipe.id).not_nil!.body.should contain %("Filed calls::#{heading}")
-      notes.relinking do
-        [log, recipe].each { |note| notes.sync_links!(note.id, notes.find(note.id).not_nil!.body) }
-      end
+      notes.relink_all!
       notes.find(recipe.id).not_nil!.body.should contain %("Calls filed::#{heading}")
     end
   end

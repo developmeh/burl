@@ -12,6 +12,7 @@ module RefuseNth
   class_property sync_links_at = 0
   class_property unpin_at = 0
   class_property fired = 0
+  class_property relinking = false
 
   def self.refuse(db : DB::Database | DB::Connection) : NoReturn
     RefuseNth.fired += 1
@@ -24,9 +25,19 @@ module RefuseNth
   end
 end
 
+# The link pass of a merge is `#relink_all!`, and each link of it is
+# resolved once. Neither method names a constant: `previous_def` reads the
+# original again in this file's scope.
 class Burl::Notes
-  def sync_links!(id : Int64, body : String) : Nil
-    if RefuseNth.sync_links_at > 0
+  def relink_all! : Nil
+    RefuseNth.relinking = true
+    previous_def
+  ensure
+    RefuseNth.relinking = false
+  end
+
+  def resolve_title(title : String) : Int64?
+    if RefuseNth.relinking && RefuseNth.sync_links_at > 0
       RefuseNth.sync_links_at -= 1
       RefuseNth.refuse(@db) if RefuseNth.sync_links_at == 0
     end
