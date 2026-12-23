@@ -110,6 +110,40 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
     end
   end
 
+  # Predicted (SPEC 1, *How a table is named*): the save that takes the
+  # heading out brings no other, so the step keeps its id and is marked, though
+  # another table with the name was there all along. A heading that a later save
+  # makes is taken.
+  it "takes no heading that was there before the first one went" do
+    with_test_db do |db|
+      notes, log, recipe, heading = rs_setup(db)
+      lines = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text} }
+      other = [{nil.as(String?), ""}] + RS_LOG.sub("Call the bank", "Call the shop").split('\n').map { |t| {nil.as(String?), t} }
+      notes.set_body_lines(log.id, lines + other)
+      kept = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text} }[lines.size + 1..]
+      notes.set_body_lines(log.id, kept)
+      notes.find(recipe.id).not_nil!.body.should contain "Filed calls::#{heading}"
+      rs_marks(notes, recipe).size.should eq 1
+      notes.set_body_lines(log.id, [{nil.as(String?), "Nothing"}])
+      notes.set_body(log.id, RS_LOG)
+      fresh = notes.blocks.of(log.id).first.stable_id
+      notes.find(recipe.id).not_nil!.body.should contain "Filed calls::#{fresh}"
+    end
+  end
+
+  # Predicted: an id made well before the save is new to the note all the same.
+  # A step in a list gives its lines their ids at once, and the note is written
+  # when the list is over (burl-recipeiter, note 2897).
+  it "takes a heading whose id was made before the save that brings it" do
+    with_test_db do |db|
+      notes, log, recipe, heading = rs_setup(db)
+      made = "01900000000070008000000000000001"
+      lines = notes.blocks.of(log.id).map { |b| {b.stable_id == heading ? made.as(String?) : b.stable_id.as(String?), b.text} }
+      notes.set_body_lines(log.id, lines)
+      notes.find(recipe.id).not_nil!.body.should contain "Filed calls::#{made}"
+    end
+  end
+
   # Predicted (AC 2): a second copy pasted while the original stands
   # changes nothing, the id still finding the original, and the step is
   # marked for the two names.
