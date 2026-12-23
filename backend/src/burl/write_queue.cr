@@ -157,11 +157,12 @@ module Burl
     end
 
     # Must a write on `session` wait behind the queue? Yes while entries
-    # wait, except inside the queue's own landing or an action it started.
+    # wait or the queue is held, except inside the queue's own landing or an
+    # action it started.
     def self.ahead?(session : DB::Database | DB::Connection) : Bool
       return false if @@attached.empty?
       queue = self.for(session) || return false
-      queue.waiting? && !queue.landing? && !queue.acting?
+      (queue.held? || queue.waiting?) && !queue.landing? && !queue.acting?
     end
 
     # Is `refused` the lock, rather than anything else a write can meet?
@@ -235,6 +236,7 @@ module Burl
     # what `#changes_waiting` counts.
     @changes = Set(String).new
     @landing = false
+    @holds = 0
     # Notes whose `create` `#land!` set aside, so the renames, moves and
     # deletes of them that follow are set aside too. Rebuilt at each
     # `#land!` from the file, so a reopen after a crash remembers them.
@@ -266,6 +268,21 @@ module Burl
       # Not this window's to queue in, so not its lock to keep.
       release
       raise ex
+    end
+
+    # Makes every write wait from now until `#release!`, though nothing else
+    # stops it: for a recipe's list being worked out off the window (note
+    # 2897 unit 4). Each run holds for itself, so they are counted.
+    def hold! : Nil
+      @holds += 1
+    end
+
+    def release! : Nil
+      @holds -= 1 if @holds > 0
+    end
+
+    def held? : Bool
+      @holds > 0
     end
 
     # Do entries wait to land?

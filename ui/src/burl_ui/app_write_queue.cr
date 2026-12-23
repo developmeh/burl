@@ -203,6 +203,9 @@ module Burl
         # (slice 5a, app_queue_actions.cr).
         return if queue_action_running?
         return unless queue.waiting?
+        # Held while a list is worked out: what waits lands just before its
+        # result does (note 2897 unit 4).
+        return if queue.held?
         return if held_elsewhere?
         return if elapsed < @queue_probe_at
         @queue_probe_at = elapsed + HELD_PROBE_SECONDS
