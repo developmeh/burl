@@ -38,7 +38,7 @@ class Burl::UI::App
     recipe_step_lines(recipe_run_state.not_nil!.run.not_nil!).map(&.[0].strip)
   end
 
-  def rs_status : String
+  def rs_run_status : String
     recipe_run_state.not_nil!.run.not_nil!.status.to_s
   end
 
@@ -97,7 +97,7 @@ describe "a list call, shown before it starts" do
       app.rs_start!
       made.call.should eq(["One", "Two"])
       log.call.should contain("After")
-      app.rs_status.should eq("Done")
+      app.rs_run_status.should eq("Done")
     end
   end
 
@@ -152,7 +152,7 @@ describe "a list call, shown before it starts" do
       app.rs_swap!
       app.rs_start!
       made.call.size.should eq(3)
-      app.rs_status.should eq("Done")
+      app.rs_run_status.should eq("Done")
     end
   end
 
@@ -161,7 +161,7 @@ describe "a list call, shown before it starts" do
     rs_app("  Add text \"After\" to [[Log]]") do |app, _, log|
       app.recipe_run!
       log.call.should contain("After")
-      app.rs_status.should eq("Done")
+      app.rs_run_status.should eq("Done")
     end
   end
 
@@ -170,7 +170,7 @@ describe "a list call, shown before it starts" do
   it "steps over the list in the same way" do
     rs_app do |app, made, log|
       app.recipe_step!
-      app.rs_status.should eq("Paused")
+      app.rs_run_status.should eq("Paused")
       app.rs_bar[1].should contain("stop")
       app.recipe_step!
       app.rs_bar.should eq({"run", [] of String, "running"})
@@ -180,7 +180,7 @@ describe "a list call, shown before it starts" do
       app.rs_start!
       made.call.should eq(["One", "Two"])
       log.call.should eq("Start")
-      app.rs_status.should eq("Paused")
+      app.rs_run_status.should eq("Paused")
     end
   end
 
@@ -216,7 +216,7 @@ describe "a list call, shown before it starts" do
       app.rs_type!
       app.rs_start!
       made.call.should be_empty
-      app.rs_status.should eq("Paused")
+      app.rs_run_status.should eq("Paused")
       app.rs_bar[1].should contain("stop")
     end
   end
@@ -226,7 +226,7 @@ describe "a list call, shown before it starts" do
   it "checks the conditions before it says running" do
     rs_app(conditions: "  Only if [[Inbox]] has 5 open tasks\n") do |app, made, _|
       app.recipe_run!
-      app.rs_status.should eq("Skipped")
+      app.rs_run_status.should eq("Skipped")
       app.rs_bar[2].should eq("skipped")
       made.call.should be_empty
     end
