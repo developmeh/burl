@@ -81,27 +81,30 @@ module BurlMd
       # The optional leading and trailing delimiters. Measured off the
       # *trimmed* line but reported in the original line's coordinates,
       # because everything downstream splices into the original.
+      # An array: a column of a `String` that holds more than ASCII is
+      # found by walking it from the start.
+      chars = line.chars
       from = 0
-      while from < line.size && line[from].whitespace?
+      while from < chars.size && chars[from].whitespace?
         from += 1
       end
-      to = line.size
-      while to > from && line[to - 1].whitespace?
+      to = chars.size
+      while to > from && chars[to - 1].whitespace?
         to -= 1
       end
       return result if from >= to
 
-      from += 1 if line[from] == '|'
+      from += 1 if chars[from] == '|'
       # `escaped?` and not a bare `line[to - 2] != '\\'`: `a\\|` ends
       # with a literal backslash followed by a real delimiter, and the
       # naive test reads it as an escaped pipe and loses the last cell.
-      to -= 1 if to > from && line[to - 1] == '|' && !escaped?(line, to - 1)
+      to -= 1 if to > from && chars[to - 1] == '|' && !escaped?(chars, to - 1)
       return result if from > to
 
       start = from
       i = from
       while i < to
-        if line[i] == '|' && !escaped?(line, i)
+        if chars[i] == '|' && !escaped?(chars, i)
           result << {start, i}
           start = i + 1
         end
@@ -195,10 +198,11 @@ module BurlMd
       return nil if ranges.empty?
       return nil unless picks.compact_map(&.as?(Int32)).sort! == (0...ranges.size).to_a
       last = ranges.last[1]
-      fields = ranges.map { |(from, to)| line[from...to] }
+      chars = line.chars
+      fields = ranges.map { |(from, to)| chars[from...to].join }
       if line[last]? != '|'
         return nil if picks.size != fields.size
-        return nil if picks.last != fields.size - 1 && escaped?(fields.last + "|", fields.last.size)
+        return nil if picks.last != fields.size - 1 && escaped?((fields.last + "|").chars, fields.last.size)
       end
       pieces = picks.map { |pick| pick.is_a?(Int32) ? fields[pick] : " #{pick} " }
       "#{line[0...ranges.first[0]]}#{pieces.join('|')}#{line[last..]}"
@@ -225,7 +229,8 @@ module BurlMd
       ranges = cells(line)
       return nil if ranges.size < 2 || index >= ranges.size
       last = ranges.last[1]
-      fields = ranges.map { |(from, to)| line[from...to] }
+      chars = line.chars
+      fields = ranges.map { |(from, to)| chars[from...to].join }
       fields.delete_at(index)
       rest = "#{line[0...ranges.first[0]]}#{fields.join('|')}#{line[last..]}"
       cells(rest).empty? ? nil : rest
@@ -247,16 +252,18 @@ module BurlMd
     #     nothing is worse than a paste that lands on one line.
     def self.escape(text : String) : String
       io = String::Builder.new(text.size + 8)
-      text.each_char_with_index do |ch, i|
+      slashes = 0 # the backslashes right before this character
+      text.each_char do |ch|
         case ch
         when '\n', '\r'
           io << ' '
         when '|'
-          io << '\\' unless escaped?(text, i)
+          io << '\\' if slashes.even?
           io << ch
         else
           io << ch
         end
+        slashes = ch == '\\' ? slashes + 1 : 0
       end
       io.to_s
     end
@@ -268,10 +275,10 @@ module BurlMd
     # backslash followed by a live delimiter. Getting this wrong loses
     # the last cell of a row ending `\\|`, which is the sort of thing
     # nobody writes on purpose and every generator eventually emits.
-    private def self.escaped?(text : String, index : Int32) : Bool
+    private def self.escaped?(chars : Array(Char), index : Int32) : Bool
       slashes = 0
       i = index - 1
-      while i >= 0 && text[i] == '\\'
+      while i >= 0 && chars[i] == '\\'
         slashes += 1
         i -= 1
       end

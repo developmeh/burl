@@ -167,20 +167,16 @@ module BurlMd
     # that belongs to its last cell.
     private def self.closed?(line : String) : Bool
       return false unless line.ends_with?('|')
-      slashes = 0
-      i = line.size - 2
-      while i >= 0 && line[i] == '\\'
-        slashes += 1
-        i -= 1
-      end
-      slashes.even?
+      body = line.rchop
+      (body.size - body.rstrip('\\').size).even?
     end
 
     # A row's source cells. A line with no pipe that cmark still reads
     # as a row (a plain line straight after a table) is one cell, as GFM
     # draws it.
     private def self.source_cells(raw : String) : Array(String)
-      cells = TableSource.cells(raw).map { |(from, to)| raw[from...to].strip }
+      chars = raw.chars
+      cells = TableSource.cells(raw).map { |(from, to)| chars[from...to].join.strip }
       return cells unless cells.empty?
       text = raw.strip
       text.empty? ? cells : [text]
