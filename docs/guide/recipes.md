@@ -348,6 +348,20 @@ A run that fails stops at the failing line and keeps what it wrote. **undo this 
 
 A list can be of any length. When going through one needs more memory than the computer has free, the preview or the run stops at that step and says `this step needs more memory than the computer has free, so burl stopped it. It wrote nothing.` What the steps before it wrote stays.
 
+### While a long list runs
+
+A step that goes through a list and only changes lines, such as `Move` or `Add rows to`, does not hold the window. You can go on reading, typing and opening other notes. The run bar shows **stop**, the step's row counts, as `line 6  File, 212 of 500`, and the footer says `Running File the new tasks, 212 of 500`. Click that footer line to come back to the recipe. When the run has ended the footer says `Ran File the new tasks` once, and that line is a link too.
+
+The list is written all at once, at its end. **stop** ends it, and nothing of that step is written. Closing burl or opening another notebook does the same. Steps that ran before the list stay, and one undo takes them back.
+
+Changes you make meanwhile wait, and the right of the footer counts them, as `1 edit waits for the recipe`. They are saved just before the recipe writes its list, and they are kept if burl closes. A task you changed moves with your change. If it no longer matches what the recipe picks, it stays where it is.
+
+Some things cannot wait. Adding a file says `You can add a file when File the new tasks has ended.` Removing one says `You can make that change when File the new tasks has ended.`
+
+Nothing of the list is written, and the footer says why, if the recipe or a verb note it calls changes while it runs, if you delete the recipe, or if you delete or archive a note the list writes to.
+
+A step over a list that does more than change lines, such as one that makes a note for each row, holds the window until it ends. The panel and the footer say it is running before it starts.
+
 ## Try a recipe on sample notes
 
 An `Example:` block runs the recipe on notes you write out in the block, and says whether it did what you expected. It never touches your own notes:
