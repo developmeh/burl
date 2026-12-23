@@ -40,8 +40,6 @@ module Burl
       # The answer's JSON. A marked or failed one is raised as a
       # `ToolFailure`, so it reaches the agent as an error.
       def answer : String
-        # The 2 s run from here, so the lint and the plan count too.
-        @began = Time.instant
         Burl::Trace.tracer.span("burl.mcp.recipe") do |span|
           vocabulary = Burl::Recipe::Vocabulary.of(@notes)
           marks = RecipeMarks.of(@text, vocabulary, @limits.names)
