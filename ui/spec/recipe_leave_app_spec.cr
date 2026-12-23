@@ -65,9 +65,10 @@ class Burl::UI::App
   end
 end
 
-private LV_PAUSED = "Recipe: Late tasks\n  Add text \"one\" to [[Log]]\n  Add text \"two\" to [[Log]]"
-private LV_LIST   = "Recipe: Late tasks\n  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]"
-private LV_WROTE  = "Recipe: Late tasks\n  Add text \"one\" to [[Log]]\n  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]"
+private LV_PAUSED    = "Recipe: Late tasks\n  Add text \"one\" to [[Log]]\n  Add text \"two\" to [[Log]]"
+private LV_UNWRITTEN = "Recipe: Late tasks\n  Tasks of [[Inbox]] with project \"home\" as home\n  Add text \"two\" to [[Log]]"
+private LV_LIST      = "Recipe: Late tasks\n  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]"
+private LV_WROTE     = "Recipe: Late tasks\n  Add text \"one\" to [[Log]]\n  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]"
 
 private record LvWindow, app : Burl::UI::App, a : String, b : String
 
@@ -166,6 +167,15 @@ describe "quitting with a run paused" do
 
   it "says nothing with no run open" do
     lv_window do |win|
+      win.app.leave_frame_loop?(true).should be_true
+      win.app.leaving_lines.should be_nil
+    end
+  end
+
+  it "says nothing when the paused run has written nothing" do
+    lv_window(LV_UNWRITTEN) do |win|
+      win.app.lv_click!("recipe-step")
+      win.app.lv_buttons.should contain("continue") # the fixture: it is paused
       win.app.leave_frame_loop?(true).should be_true
       win.app.leaving_lines.should be_nil
     end
