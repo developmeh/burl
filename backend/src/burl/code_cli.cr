@@ -10,28 +10,68 @@ module Burl
   # each serve in port order. A socket nobody answers at is skipped: it is
   # what a server killed without closing leaves.
   #
-  # A router notebook's code works only while it shows (plan 2583, PF1 and
-  # PF2). With no name this lists the router's notebooks and starts none:
-  # it asks `code-state`, never `show-code`. With a name it shows that
-  # notebook's code, or starts its span over, and prints the router's words
-  # under it; with `--hide` it ends it. A serve's own line is unchanged.
+  # A notebook's code works only while it shows (plan 2583, PF1 and PF2;
+  # REVIEW 2939 for a serve). With no name this lists the notebooks and
+  # starts none. With a router notebook's name it shows that one's code, or
+  # starts its span over; with a notebook's file it does the same at every
+  # serve of that file. `--hide` ends a router notebook's.
   module CodeCLI
     def self.run(stdout : IO, stderr : IO, name : String? = nil, hide : Bool = false) : Int32
-      return named(name, hide, stdout, stderr) if name
+      if name
+        return file(name, hide, stdout, stderr) if File.file?(name)
+        return named(name, hide, stdout, stderr)
+      end
       lines = [] of String
       refusals = [] of String
       router(lines, refusals)
+      hinted = !lines.empty?
+      silent = false
       Serve::CodeSocket.all.each do |path|
-        code, left, notebook = Serve::CodeSocket.ask(path)
-        lines << CodeWords.line(code, left, notebook)
+        answer = Serve::CodeSocket.ask(path)
+        silent = true unless answer.code
+        lines << serve_line(answer)
       rescue Serve::CodeSocket::Down
       rescue ex : Serve::CodeSocket::Refused
         refusals << CodeWords.refused(ex.message.to_s)
       end
+      lines << CodeWords.show_hint(Serve::Gate::SHOW_FOR.total_minutes.to_i) if silent && !hinted
       lines.each { |line| stdout.puts line }
       refusals.each { |line| stderr.puts line }
       stderr.puts CodeWords::NOTHING_RUNNING if lines.empty? && refusals.empty?
       lines.empty? ? 1 : 0
+    end
+
+    private def self.serve_line(answer : Serve::CodeSocket::Answer) : String
+      code = answer.code
+      seconds_left = answer.seconds_left
+      return CodeWords.not_showing(answer.notebook) unless code && seconds_left
+      if showing_left = answer.showing_left
+        CodeWords.showing_line(code, seconds_left, answer.notebook, showing_left)
+      else
+        CodeWords.line(code, seconds_left, answer.notebook)
+      end
+    end
+
+    # `code notes.burl`: shows the code of every serve of that file.
+    private def self.file(name : String, hide : Bool, stdout : IO, stderr : IO) : Int32
+      if hide
+        stderr.puts CodeWords.refused(CodeWords.serve_no_hide(Serve::Gate::SHOW_FOR))
+        return 1
+      end
+      notebook = File.realpath(name)
+      shown = 0
+      refusals = [] of String
+      Serve::CodeSocket.all.each do |path|
+        next unless Serve::CodeSocket.ask(path).notebook == notebook
+        stdout.puts serve_line(Serve::CodeSocket.ask(path, "show"))
+        shown += 1
+      rescue Serve::CodeSocket::Down
+      rescue ex : Serve::CodeSocket::Refused
+        refusals << CodeWords.refused(ex.message.to_s)
+      end
+      refusals.each { |line| stderr.puts line }
+      stderr.puts CodeWords.no_serve_of(notebook) if shown == 0 && refusals.empty?
+      shown == 0 ? 1 : 0
     end
 
     # One line per notebook the router is serving, from what it says without

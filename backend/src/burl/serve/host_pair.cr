@@ -381,6 +381,8 @@ module Burl
           refuse(context, 409, PAIR_HEADLESS)
           return true
         end
+        # An ask to pair lights the line at home, with or without a code.
+        code_asked!(context)
         case serve_code_verdict(context.request.headers[CODE_HEADER]?)
         in Gate::Verdict::Throttled
           refuse(context, 429, "too many attempts for this code; wait for it to change")

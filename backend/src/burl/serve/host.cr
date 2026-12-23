@@ -393,7 +393,10 @@ module Burl
                      @fork_exe : String? = nil,
                      # Each accepted socket's per-read limit (`TimedServer`);
                      # a spec shortens it.
-                     @read_timeout : Time::Span = READ_TIMEOUT)
+                     @read_timeout : Time::Span = READ_TIMEOUT,
+                     # A router notebook's host: its browsers wait for Allow, and
+                     # its sentence names the router (REVIEW 2939).
+                     @router : Bool = false)
         raise ArgumentError.new("a mount is empty or looks like /n/name, not #{@mount.inspect}") unless @mount.empty? || @mount.matches?(MOUNT)
         @address = nil
         # One per server, because its tier-1 index is what stops a
@@ -763,6 +766,7 @@ module Burl
         in Gate::Verdict::Denied
           serve_session_refusal(context, 401, "wrong code")
         in Gate::Verdict::NotShowing
+          code_asked!(context)
           context.response.headers[CODE_STATE_HEADER] = CODE_NOT_SHOWING
           serve_session_refusal(context, 401, not_showing_sentence)
         in Gate::Verdict::Admitted
@@ -1200,6 +1204,7 @@ require "./host_sync"
 require "./host_sync_up"
 require "./host_call"
 require "./host_clear"
+require "./host_code_asked"
 require "./host_code_show"
 require "./host_reads"
 require "./host_sign_in"

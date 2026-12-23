@@ -6,7 +6,7 @@ module Burl
     NOTHING_RUNNING = "no burl serve or router is running as you"
     SERVE_OTHER     = "this serve runs as another user"
     ROUTER_OTHER    = "this router runs as another user"
-    ONLY_CODE       = "serve answers only code here"
+    ONLY_CODE       = "serve answers only code and show here"
 
     # One code: `code 482913  (18s)  /home/me/notes.burl` for a serve, or
     # `code 551204  (18s)  recipes` for one of the router's notebooks.
@@ -39,6 +39,33 @@ module Burl
     # goes on showing, rounded up: `code 551204  (18s)  recipes  shows 5 min more`.
     def self.showing_line(code : String, seconds_left : Int32, notebook : String, showing_left : Int32) : String
       "#{line(code, seconds_left, notebook)}  shows #{(showing_left / 60.0).ceil.to_i} min more"
+    end
+
+    # A serve's notebook with no code showing, on its own line in serve's
+    # output (REVIEW 2939).
+    NO_CODE = "no code showing"
+
+    # What serve says at its start where Enter shows a code, and where it
+    # does not.
+    def self.enter_hint(show_for : Time::Span) : String
+      "#{NO_CODE}; press Enter to show one for #{show_for.total_minutes.to_i} minutes"
+    end
+
+    def self.ask_hint : String
+      "#{NO_CODE}; run burl-backend code <notebook> to show one"
+    end
+
+    # Serve's log line for a showing started `how`. No digits.
+    def self.shown_log(show_for : Time::Span, how : String) : String
+      "burl-serve: a code shows for #{show_for.total_minutes.to_i} minutes, asked #{how}"
+    end
+
+    def self.no_serve_of(path : String) : String
+      "no serve of #{path} is running as you"
+    end
+
+    def self.serve_no_hide(show_for : Time::Span) : String
+      "a serve's code ends by itself after #{show_for.total_minutes.to_i} minutes"
     end
 
     def self.refused(reason : String) : String

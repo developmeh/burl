@@ -223,7 +223,7 @@ module Burl
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend sign-key PATH
              burl-backend router [--bind=ADDRESS] [--port=N]
-             burl-backend code
+             burl-backend code [NOTEBOOK [--hide]]
              burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
                                  | resume NAME | receive NAME on|off
                                  | list
@@ -1808,7 +1808,10 @@ module Burl
       end
 
       with_database(positional[0]) do |db|
-        gate = Serve::Gate.new
+        # No code until one is asked for, at this terminal or with
+        # `burl-backend code` (REVIEW 2939).
+        gate = Serve::Gate.new(on_demand: true)
+        Serve::CodeShowTrace.watch(gate)
         # The persistent key, minted on first serve and read back after.
         # `Serve::Host` defaults to an unsaved one so that constructing a
         # server is never a side effect on the machine; persistence
@@ -1829,8 +1832,8 @@ module Burl
         # and never signed here (plan 2622, HK7).
         host.statement_reader = ->(root : Identity::Root) { Serve::HostStatement.stored(root, host_key.pair) }
         address = host.bind(bind, port)
-        # What `burl-backend code` asks for the code (N4 part D).
-        code_socket = Serve::CodeSocket.new(gate, File.realpath(positional[0]), address.port).start
+        # What `burl-backend code` asks about the code (N4 part D).
+        code_socket = Serve::CodeSocket.new(gate, File.realpath(positional[0]), address.port, log: stderr).start
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
         # What a fetch hands over beyond the notes (#420, #433), the
@@ -1890,7 +1893,7 @@ module Burl
         # it; after that a change is the client's refusal, not this
         # screen's.
         stdout.puts "host #{host_key.shown_fingerprint}"
-        Serve::CodeLines.forever(gate, stdout, print_code)
+        Serve::CodeLines.forever(gate, stdout, print_code, log: stderr)
       end
       OK
     end

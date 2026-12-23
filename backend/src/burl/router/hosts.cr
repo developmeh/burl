@@ -82,6 +82,7 @@ module Burl
             # window) answers it over the control socket, which is where
             # the router's Accept happens (plan 1629, ROUTER-3).
             pairing: true,
+            router: true,
             # Whether a phone's changes come back in is this notebook's own tick
             # (plan 1702). A phone's fork request is always allowed, as in the app
             # (plan 1507, FIX F3): both routes admit only a caller the gate admits.

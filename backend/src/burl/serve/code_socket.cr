@@ -7,22 +7,27 @@ require "./gate"
 
 module Burl
   module Serve
-    # The socket `burl-backend code` asks a running serve for its current
-    # code (N4 part D, REVIEW 2037). Off a terminal serve prints no codes,
-    # so this is how a serve under a unit is paired from.
+    # The socket `burl-backend code` asks a running serve about its code
+    # (N4 part D, REVIEW 2037; REVIEW 2939). Off a terminal serve prints no
+    # codes, so this is how a serve under a unit is paired from.
     #
     # One socket per serve, named by its port, beside the router's:
     # `$XDG_RUNTIME_DIR/burl-serve-<port>.sock`, or the config directory
-    # where there is no XDG_RUNTIME_DIR (macOS). It answers one command,
-    # `code`, with the code, its seconds left and the notebook, as one JSON
-    # line, the router's control protocol. Only the user running serve gets
-    # an answer: the file is 0600 in a 0700 directory, and each connection's
-    # user is also asked of the kernel (`PeerUid`), which still holds when
-    # the directory is shared or before the file's mode is set.
+    # where there is no XDG_RUNTIME_DIR (macOS). It answers two commands,
+    # `code`, which only reads, and `show`, which starts the code showing
+    # or starts its span over. Each answers one JSON line, the router's
+    # control protocol. Only the user running serve gets an answer: the
+    # file is 0600 in a 0700 directory, and each connection's user is also
+    # asked of the kernel (`PeerUid`), which still holds when the directory
+    # is shared or before the file's mode is set. The asking side asks the
+    # same of the serve before it sends anything.
     class CodeSocket
       MAX_LINE     = 4096
       READ_TIMEOUT = 5.seconds
-      LIMIT        = {% if flag?(:darwin) %} 104 {% else %} 108 {% end %}
+      # How long the asking side waits for each socket, so one that answers
+      # nothing does not hold up the rest.
+      ASK_TIMEOUT = 2.seconds
+      LIMIT       = {% if flag?(:darwin) %} 104 {% else %} 108 {% end %}
 
       # Something already answers at this socket: another serve on the same
       # port, bound to a different address.
@@ -33,6 +38,11 @@ module Burl
 
       # The serve answered no, with its own sentence.
       class Refused < Exception; end
+
+      # What a serve says about its code. `code` and `seconds_left` are nil
+      # while none shows; `showing_left` is nil too for a gate that shows its
+      # code for as long as it runs.
+      record Answer, notebook : String, code : String?, seconds_left : Int32?, showing_left : Int32?
 
       getter path : String
       # The only user given a code; settable so a spec can prove the refusal.
@@ -52,7 +62,8 @@ module Burl
           .sort_by { |path| File.basename(path)[/\d+/]?.try(&.to_i) || 0 }
       end
 
-      def initialize(@gate : Gate, @notebook : String, port : Int32, dir : String = CodeSocket.dir)
+      def initialize(@gate : Gate, @notebook : String, port : Int32, dir : String = CodeSocket.dir,
+                     @log : IO? = nil)
         @path = CodeSocket.path(port, dir)
         @server = nil.as(UNIXServer?)
       end
@@ -116,37 +127,67 @@ module Burl
 
       private def answer(line : String?) : String
         return failure(CodeWords::ONLY_CODE) unless line && line.bytesize <= MAX_LINE
-        command = JSON.parse(line).as_h?.try(&.["cmd"]?).try(&.as_s?)
-        return failure(CodeWords::ONLY_CODE) unless command == "code"
-        result = {code: @gate.code, seconds_left: @gate.seconds_remaining, notebook: @notebook}
-        {ok: true, result: result}.to_json
+        case JSON.parse(line).as_h?.try(&.["cmd"]?).try(&.as_s?)
+        when "code" then state
+        when "show" then show
+        else             failure(CodeWords::ONLY_CODE)
+        end
       rescue JSON::ParseException
         failure(CodeWords::ONLY_CODE)
+      end
+
+      private def show : String
+        if @gate.on_demand?
+          @gate.show!
+          @log.try(&.puts(CodeWords.shown_log(@gate.show_for, "on the socket")))
+        end
+        state
+      end
+
+      private def state : String
+        left = @gate.showing_seconds_left
+        showing = @gate.showing?
+        result = JSON.build do |json|
+          json.object do
+            json.field "notebook", @notebook
+            json.field "showing", showing
+            if showing
+              json.field "code", @gate.code
+              json.field "seconds_left", @gate.seconds_remaining
+              left.try { |seconds| json.field "showing_left", seconds }
+            end
+          end
+        end
+        %({"ok":true,"result":#{result}})
       end
 
       private def failure(message : String) : String
         {ok: false, error: message}.to_json
       end
 
-      # The asking half: `{code, seconds left, notebook}` from the serve at
-      # `path`. Raises `Down` when nothing answers there and `Refused` with
-      # the serve's own sentence when it says no.
-      def self.ask(path : String, timeout : Time::Span = READ_TIMEOUT) : {String, Int32, String}
+      # The asking half: sends `command` to the serve at `path`. Raises `Down`
+      # when nothing answers there and `Refused` with the serve's own
+      # sentence when it says no, or when the serve there runs as another
+      # user than `expected_uid`, which is sent nothing.
+      def self.ask(path : String, command : String = "code", timeout : Time::Span = ASK_TIMEOUT,
+                   expected_uid : UInt32 = PeerUid.own) : Answer
         socket = begin
           UNIXSocket.new(path)
         rescue Socket::Error
           raise Down.new("nothing answers at #{path}")
         end
         begin
+          raise Refused.new(CodeWords::SERVE_OTHER) unless PeerUid.allowed?(socket, expected_uid)
           socket.read_timeout = timeout
           socket.write_timeout = timeout
-          socket << %({"cmd":"code"}) << '\n'
+          socket << {cmd: command}.to_json << '\n'
           socket.flush
           line = socket.gets(MAX_LINE + 1) || raise Down.new("#{path} closed without answering")
           reply = JSON.parse(line)
           raise Refused.new(reply["error"]?.try(&.as_s?) || "no answer") unless reply["ok"]?.try(&.as_bool?)
           result = reply["result"]
-          {result["code"].as_s, result["seconds_left"].as_i, result["notebook"].as_s}
+          Answer.new(result["notebook"].as_s, result["code"]?.try(&.as_s), result["seconds_left"]?.try(&.as_i),
+            result["showing_left"]?.try(&.as_i))
         rescue ex : IO::Error | JSON::ParseException | KeyError | TypeCastError
           raise Down.new("#{path} did not answer: #{ex.message}")
         ensure

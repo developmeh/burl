@@ -9,7 +9,7 @@ module Burl
       # is on demand has them. Nil on burl-ui's own Serve, where a code signs
       # in at once.
       def sign_ins : SignIns?
-        return nil unless @gate.on_demand?
+        return nil unless @router && @gate.on_demand?
         @sign_ins ||= SignIns.new(@gate.clock, @gate.session_idle)
       end
 

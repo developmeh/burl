@@ -32,7 +32,7 @@ module Burl
 
       # How many showings there have been, so each has its own number
       # (`#showing_now`).
-      @showings : Int32 = 0
+      getter showings : Int32 = 0
 
       # Starts the code showing for `show_for`, from now.
       def show! : Nil
