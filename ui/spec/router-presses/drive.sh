@@ -386,6 +386,11 @@ press "Sign out" $(regions "$b2" "$GREY" | tail -1)
 b3="$(moved "$b2" browser-signed-out)"
 same "$b2" "$b3" && fail "Sign out changed nothing on the page" || ok "Sign out changed the page (the browser is gone from the list)"
 await grep -q "^signed out 401" "$t/browser.log" && ok "after Sign out the browser reads nothing (401)" || fail "the browser still reads after Sign out: $(cat "$t/browser.log")"
+# A browser's sign-in uses up its code, and the pushes below ask for the code that shows. In the same 30-second step
+# that is still the browser's, so the next section starts once another one shows.
+browser_code="$(sed -n 's/^code //p' "$t/browser.log")"
+new_code_shows() { local shown; shown="$(ctl show-code | sed -n 's/.*"code":"\([0-9]*\)".*/\1/p')"; [ -n "$shown" ] && [ "$shown" != "$browser_code" ]; }
+AWAIT_S=35 await new_code_shows && ok "a code the browser did not use shows" || fail "no new code showed within 35 s of the browser's sign-out: $(ctl show-code)"
 # --- Receiving (plan 1702) ------------------------------------------------------------------------------------
 # The tick and the Held forks button are the two controls this section presses; their places are the frame's own
 # (REVIEW 1708), and each press is judged by what the router then does with a phone's push, not by what was drawn.
