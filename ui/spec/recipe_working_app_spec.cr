@@ -251,7 +251,9 @@ describe "a list worked out off the window, in the window" do
       file = File.tempfile("rw", ".txt") { |io| io << "x" }
       begin
         app.rw_goto(inbox)
-        app.attach_file!(file.path)
+        other = File.tempfile("rw2", ".txt") { |io| io << "y" }
+        app.attach_file!(other.path)
+        other.delete
         recipe = notes.all.find! { |n| n.title == "R" }.id
         app.rw_goto(recipe)
         app.rw_start!
@@ -268,7 +270,9 @@ describe "a list worked out off the window, in the window" do
         notes.attachments.list(inbox).size.should eq(1)
         rw_drain(app)
         app.rw_goto(inbox)
-        app.attach_file!(file.path)
+        other = File.tempfile("rw2", ".txt") { |io| io << "y" }
+        app.attach_file!(other.path)
+        other.delete
         notes.attachments.list(inbox).size.should eq(2)
       ensure
         file.delete
