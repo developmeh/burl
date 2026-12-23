@@ -386,3 +386,36 @@ describe "a list worked out off the window that cannot all be (note 2897 unit 4)
     end
   end
 end
+
+# Works out a list that rewrites each home task, lets `meanwhile` write to
+# "Pay rent", and yields Inbox as it is after the landing.
+private def ld_rewritten(meanwhile : String?, &)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    inbox, _ = ld_notes(notes)
+    run = ld_run(notes, ld_file("  Replace text of task with \"Settled +home\""))
+    held = ld_work(db, run)
+    run.status.to_s.should eq("Done")
+    ld_edit(notes, inbox, "Pay rent", meanwhile)
+    held.land(notes)
+    yield ld_body(notes, inbox)
+  end
+end
+
+describe "a line the list rewrote, changed meanwhile (note 2897 unit 4)" do
+  # Predicted: deleted stays deleted, though the list had new text for it.
+  it "stays deleted" do
+    ld_rewritten(nil) do |inbox|
+      inbox.lines.count("Settled +home").should eq(1)
+      inbox.should_not contain("Pay rent")
+    end
+  end
+
+  # Predicted: what somebody typed stays, and the recipe's text gives way.
+  it "keeps what was typed" do
+    ld_rewritten("Pay the rent +home") do |inbox|
+      inbox.should contain("Pay the rent +home")
+      inbox.lines.count("Settled +home").should eq(1)
+    end
+  end
+end
