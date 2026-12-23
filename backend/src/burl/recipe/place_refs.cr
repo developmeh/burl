@@ -76,6 +76,36 @@ module Burl
         end
       end
 
+      # A mark for each step that calls a verb note, at any depth, with a step
+      # `.marks` would mark. A run looks by the words alone, so without this the
+      # verb could write under another heading that has the old name. A verb with
+      # a problem in its own text has the linter's mark already.
+      def self.call_marks(notes : Notes, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
+        lost = {} of Int64 => Int32
+        reads.compact_map do |read|
+          next unless read.signature.origin.notebook?
+          callee = read.signature.note_id || next
+          next unless vocabulary.verb_problems(callee).zero?
+          count = reached(vocabulary, callee).sum { |id| lost[id] ||= lost_in(notes, id, vocabulary) }
+          next if count.zero?
+          start, stop = read.words.first? || {0, 0}
+          title = notes.find(callee).try(&.title) || "note #{callee}"
+          Issue.new(read.line, start, stop, "#{title} has #{count == 1 ? "1 problem" : "#{count} problems"}, so this step cannot run.")
+        end
+      end
+
+      private def self.lost_in(notes : Notes, id : Int64, vocabulary : Vocabulary) : Int32
+        note = notes.find(id) || return 0
+        return 0 unless note.body.matches?(/::[0-9a-f]{32}"/)
+        marks(notes, note.body, Recipe.step_reads(note.body, note.format, vocabulary, id), vocabulary).size
+      end
+
+      private def self.reached(vocabulary : Vocabulary, verb : Int64) : Array(Int64)
+        seen = [verb]
+        seen.each { |id| vocabulary.library.calls[id]?.try(&.each { |call| seen << call.callee unless seen.includes?(call.callee) }) }
+        seen
+      end
+
       private def self.lost(host : Run::VerbsHost, ref : Ref) : String?
         count = ref.names
         return nil if count.zero? || ref.ids.size < count
