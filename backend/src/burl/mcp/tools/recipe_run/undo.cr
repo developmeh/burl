@@ -72,6 +72,9 @@ module Burl
         end
         @notes.atomically do
           # A note a person has put away since the run is theirs.
+          # The stamp rests on the schema's trigger, which moves `updated_at` on
+          # every archive and move to Deleted. burl's own rewrites of a body
+          # (link binding, a recipe's step) put back the stamp read just before.
           written.each do |note|
             words = put_away_words(note) || next
             mine = kept.put_away.find(&.id.== note)
