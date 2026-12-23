@@ -20,6 +20,7 @@ class Burl::UI::App
     "proposals" => "open-proposals",
     "conflicts" => "open-conflicts",
     "sync"      => "sync",
+    "recipe"    => "open-running-recipe",
   }
 
   getter fpa_ran = [] of String
@@ -54,6 +55,9 @@ class Burl::UI::App
     @bell = Burl::Bell::Summary.new(true, 1, 1, 0, [] of Burl::Bell::Update, [] of Burl::Bell::Asking)
     @queued_write_conflicts = 1
     pin_sync!("ready")
+    @recipe_ran = {"Ran Active", @tree.items.first.id}
+    say_status!("Ran Active")
+    footer_file_drawn(RaylibCompose::Rect.new(@panes.body.x + 240, footer.y + 2, 60, footer.h - 4))
   end
 
   def fpa_point(target : String) : {Int32, Int32}
@@ -63,6 +67,7 @@ class Burl::UI::App
              when "proposals" then @proposal_link
              when "conflicts" then footer_conflict_chip_bounds
              when "sync"      then footer_sync_bounds
+             when "recipe"    then @recipe_line
              end
     x, y, w, h = bounds || raise "#{target} is not on the footer"
     {x + w // 2, y + h // 2}

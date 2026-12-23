@@ -331,6 +331,8 @@ module Burl
           # counted anything. It opens on the default tab (BELLTABS:
           # Changes, or Questions with tracking off); a press on the bell's
           # second number asks for Questions after (`#open_bell_on!`).
+          # A press on the footer's line about a recipe (app_recipe_working.cr).
+          "open-running-recipe" => -> { open_footer_recipe!; nil },
           "open-bell" => -> {
             (reset_bell_tab!; forget_cleared!; @mode = Mode::Bell) if bell_counted?
             nil

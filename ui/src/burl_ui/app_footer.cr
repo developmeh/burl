@@ -188,7 +188,7 @@ module Burl
         in .proposals? then @actions["open-proposals"].call
         in .conflicts? then @actions["open-conflicts"].call # the Conflicts view (plan 2052 S7)
         in .sync?      then @actions["sync"].call
-        in .recipe?    then open_footer_recipe!
+        in .recipe?    then @actions["open-running-recipe"].call
         end
       end
 
