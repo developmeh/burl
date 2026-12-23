@@ -4,20 +4,23 @@ module Burl
     # can be read (note 2883, *Where two rulings disagree*, 4 and 5).
     module NoteMarks
       def self.marks(notes : Notes, body : String, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
-        paths(notes, reads, body.split('\n')) + first_tables(notes, reads, vocabulary)
+        paths(notes, reads, body) + first_tables(notes, reads, vocabulary)
       end
 
       # A note path in quotes whose part before the first word in braces
       # names no note: `"Diary > {today}"` with no note Diary. A run would
       # stop there. A step above may make the note (`may_place?`), and so may
       # the recipe that calls a verb, so those paths are left to the run.
-      private def self.paths(notes : Notes, reads : Array(BurlRecipe::StepRead), lines : Array(String)) : Array(Issue)
+      private def self.paths(notes : Notes, reads : Array(BurlRecipe::StepRead), body : String) : Array(Issue)
+        # Split only for a path that names no note: a long note takes long.
+        lines = nil.as(Array(String)?)
         reads.flat_map do |read|
-          next [] of Issue if lines[read.block - 1]?.try(&.matches?(NOT_A_RECIPE))
           read.slots.compact_map do |slot, token|
             next if slot.literal || !slot.note?
             next unless token.kind.quoted? && token.closed
             missing, parent = missing_part(notes, token.text) || next
+            lines ||= body.split('\n')
+            next if lines[read.block - 1]?.try(&.matches?(NOT_A_RECIPE))
             next if reads.any? { |above| above.block == read.block && above.line < read.line && may_place?(above, missing) }
             said = parent ? %(#{parent} has no note titled "#{missing}" under it.) : %(No note is titled "#{missing}".)
             Issue.new(read.line, token.start, token.stop, said)

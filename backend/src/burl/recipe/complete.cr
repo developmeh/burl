@@ -287,8 +287,13 @@ module Burl
             block.line == number || block.lines.any? { |l| l.is_a?(BurlRecipe::Meta) && l.line == number }
           end
         else
-          Recipe.fences(body).any? { |d| d.first <= row + 1 < d.first + d.lines.size }
+          fence_step_line?(Recipe.fences(body), row)
         end
+      end
+
+      # The same for a markdown note, from its recipe fences.
+      def self.fence_step_line?(fences : Array(BurlRecipe::Fence), row : Int32) : Bool
+        fences.any? { |d| d.first <= row + 1 < d.first + d.lines.size }
       end
 
       # Whether `typed`, a step being written, already reads as a verb, so

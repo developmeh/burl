@@ -66,7 +66,7 @@ module Burl
         @recipe_kept.name_places = if format == Burl::Recipe::FORMAT
                                      BurlRecipe::Names.places(text, library, id)
                                    else
-                                     Burl::Recipe.fences(text).flat_map do |fence|
+                                     body_fences.flat_map do |fence|
                                        BurlRecipe::Names.places(fence.lines.join('\n'), library, id, fence: true, first: fence.first)
                                      end
                                    end

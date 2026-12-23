@@ -123,7 +123,7 @@ module Burl
         # link or quote begun (those are a slot's), and not a schedule.
         typing = cursor.col == line.size && !typed.empty? && !typed.includes?("[[") && !typed.includes?('"') &&
                  !typed.starts_with?(Burl::Recipe::Schedule::WORD) &&
-                 Burl::Recipe::Complete.step_line?(text, format, cursor.row)
+                 recipe_step_line?(cursor.row)
         unless typing
           @rc_dismissed = nil
           return close_recipe_complete!
@@ -439,7 +439,7 @@ module Burl
         return unless format == Burl::Recipe::FORMAT || format == "markdown"
         return if @body_editor.cursors.size != 1 || @body_editor.selecting?
         cursor = @body_editor.cursor
-        return unless Burl::Recipe::Complete.step_line?(@body_editor.text, format, cursor.row)
+        return unless recipe_step_line?(cursor.row)
         line = @body_editor.line(cursor.row)
         start = reopened_step_start(line)
         return if line[start..].starts_with?(Burl::Recipe::Schedule::WORD)

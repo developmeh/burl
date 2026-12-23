@@ -17,19 +17,30 @@ module Burl
       # What a piece of a fence's text is, besides text (`StyledSpan#recipe`).
       alias RecipePiece = BurlRecipe::Names::Place | VerbWords
 
-      @fence_note_memo = RaylibWidgets::BodyMemo(Bool, String?).new
+      @body_fences_memo = RaylibWidgets::BodyMemo(Array(BurlRecipe::Fence), Nil).new
+      NO_FENCES = [] of BurlRecipe::Fence
 
       # The names and verb words to mark, by note row, while the open note
       # is laid out. Nil for any other text laid out by the same code: a
       # card, guidance, or a version from the history.
       @fence_marks : {Hash(Int32, Array(BurlRecipe::Names::Place)), VerbRuns}? = nil
 
-      # Whether the open note is markdown with a recipe fence in it. Every
-      # frame asks, so it is kept without joining the note's text.
+      # The recipe fences of the open markdown note; none for any other note.
+      # Kept until the text changes, since finding them reads every line.
+      private def body_fences : Array(BurlRecipe::Fence)
+        return NO_FENCES unless @body_format == "markdown"
+        @body_fences_memo.get(@body_editor, nil) { Burl::Recipe.fences(body_text) }
+      end
+
+      # Whether the open note is markdown with a recipe fence in it.
       private def recipe_fence_note? : Bool
-        @fence_note_memo.get(@body_editor, @body_format) do |lines|
-          @body_format == "markdown" && lines.any?(&.includes?(BurlRecipe::Fences::RECIPE_OPENER))
-        end
+        !body_fences.empty?
+      end
+
+      # `Complete.step_line?` of the open note's 0-based `row`.
+      private def recipe_step_line?(row : Int32) : Bool
+        return Burl::Recipe::Complete.fence_step_line?(body_fences, row) unless @body_format == Burl::Recipe::FORMAT
+        Burl::Recipe::Complete.step_line?(body_text, Burl::Recipe::FORMAT, row)
       end
 
       # `StructuredKey`'s entry: a verb note or a title that changes what a

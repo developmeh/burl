@@ -253,7 +253,7 @@ module Burl
       def caret_fence_rows : {Int32, Int32}?
         return nil unless @body_note_id && @body_format == "markdown" && editing_body?
         row = @body_editor.cursor.row
-        Burl::Recipe.fences(@body_editor.text).each do |doc|
+        body_fences.each do |doc|
           first = doc.first - 1
           last = first + doc.lines.size - 1
           return {first, last} if row >= first && row <= last

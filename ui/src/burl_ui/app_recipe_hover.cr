@@ -56,7 +56,7 @@ module Burl
         format = @body_format || ""
         return nil unless format == Burl::Recipe::FORMAT || format == "markdown"
         text = @body_editor.text
-        return nil unless row < @body_editor.line_count && Burl::Recipe::Complete.step_line?(text, format, row)
+        return nil unless row < @body_editor.line_count && recipe_step_line?(row)
         if (memo = @recipe_kept.hover) && memo[0] == row && memo[1] == text.hash
           return memo[2]
         end
