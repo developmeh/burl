@@ -123,7 +123,7 @@ module Burl
           return "unchanged" unless leaf.step.slots.any? { |(slot, _)| slot.kind.note? }
           return "already in #{task_target_title(leaf)}"
         end
-        titles = item.changes.map { |change| @notes.find(change.note_id).try(&.title) || "note #{change.note_id}" }
+        titles = item.changes.map { |change| recipe_panel_title(change.note_id) || "note #{change.note_id}" }
         case leaf.step.verb_note
         when BurlRecipe::Stdlib::MOVE            then "moved from #{titles.first} to #{titles.last}"
         when .in?(BurlRecipe::Stdlib::ADDS_ROWS) then "added to #{titles.first}"

@@ -9,6 +9,7 @@ module Burl
     class App
       # A preview's lines, each `{indent, text, ink}`, a link as it reads.
       def recipe_preview_lines(state : RecipeRunState) : Array({Int32, String, Symbol})
+        @panel_titles.clear
         recipe_sight_rows(state).map { |indent, text, ink| {indent, Burl::WikiLinks.as_read(text), ink} }
       end
 
@@ -213,6 +214,7 @@ module Burl
       # through is marked ".." and its own steps are listed under it as
       # "its line N", indented a level per call (vn-step-into).
       def recipe_step_lines(run : Burl::Recipe::Run) : Array({String, Symbol})
+        @panel_titles.clear
         recipe_work_of(run).try { |work| return recipe_counted_steps(work) }
         upcoming = run.status.paused? && !run.at_gate? ? run.frames.last.next_record : nil
         entered = run.frames.compact_map(&.call)
@@ -315,6 +317,7 @@ module Burl
       # called from, first (vn-step-into).
       # A link stands as it reads.
       def recipe_detail_lines(state : RecipeRunState, run : Burl::Recipe::Run) : Array({String, Symbol})
+        @panel_titles.clear
         recipe_work_of(run).try { |work| return work.detail }
         recipe_detail_rows(state, run).map { |text, ink| {Burl::WikiLinks.as_read(text), ink} }
       end
@@ -413,7 +416,7 @@ module Burl
           open = recipe_run_state.try(&.sets_open.includes?(name)) || false
           lines << {"#{name.ljust(14)}#{shown}\t#{open ? "hide" : "show"}", :set_binding}
           if open
-            value.item_labels.each { |label| lines << {"#{App::SET_INDENT}#{recipe_set_first([label], 1)}", :hint} }
+            value.item_labels.first(recipe_panel_rows).each { |label| lines << {"#{App::SET_INDENT}#{recipe_set_first([label], 1)}", :hint} }
           else
             lines << {"#{App::SET_INDENT}#{recipe_set_first(value.labels(App::SET_LABELS), value.count)}", :hint}
           end

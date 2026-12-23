@@ -73,8 +73,18 @@ module Burl
         "would put #{title} under the guidance of #{change.after}"
       end
 
+      # Titles read for the panel being worded. It is worded on every frame
+      # drawn and names a note once for each task or row of a list, and reading
+      # a note reads its body too. `#recipe_step_lines`, `#recipe_detail_lines`
+      # and `#recipe_preview_lines` empty it, so a rename shows at once.
+      @panel_titles = {} of Int64 => String?
+
+      private def recipe_panel_title(id : Int64) : String?
+        @panel_titles.fetch(id) { @panel_titles[id] = @notes.find(id).try(&.title) }
+      end
+
       private def recipe_note_title(id : Int64) : String
-        @notes.find(id).try(&.title) || "note #{id}"
+        recipe_panel_title(id) || "note #{id}"
       end
 
       # A note a verb makes, or a file it copies into one: the new note by

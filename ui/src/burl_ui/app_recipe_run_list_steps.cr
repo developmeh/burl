@@ -94,7 +94,7 @@ module Burl
         list = record.step.list || return lines
         word = recipe_list_word(node)
         all = recipe_run_state.try(&.lists_all.includes?(record.step.line)) || false
-        shown = all ? node.passes : node.passes.first(LIST_LOOK_ITEMS)
+        shown = node.passes.first(all ? recipe_panel_rows : LIST_LOOK_ITEMS)
         body = recipe_verb_body_lines(record.step)
         shown.each_with_index do |pass, k|
           lines << {"#{pad}    #{word} #{k + 1}: #{pass.label}", :ink}
@@ -111,7 +111,7 @@ module Burl
             lines << {"#{pad}    #{text}#{one ? "  (one #{word})" : ""}", :hint}
           end
         end
-        lines << {"#{pad}    show all #{node.passes.size}", :steps_all} if node.passes.size > shown.size
+        lines << {"#{pad}    show all #{node.passes.size}", :steps_all} if !all && node.passes.size > shown.size
         lines << {"#{pad}    no #{word}s left: changes nothing", :hint}
         lines
       end
@@ -200,13 +200,55 @@ module Burl
         lines = [{"THIS STEP'S CHANGE", :hint},
                  {"line #{focus.step.line} called #{focus.step.verb_title}, which went through " \
                   "#{recipe_list_noun(node.passes.size, word)} in one write:", :hint}]
-        said = focus.leaves.select(&.outcome.written?).flat_map { |leaf| recipe_done_texts(leaf) }
         all = state.lists_all.includes?(focus.step.line)
-        shown = all ? said : said.first(LIST_CHANGES_SHOWN)
+        shown, total = recipe_done_in_view(focus, all ? recipe_panel_rows : LIST_CHANGES_SHOWN)
         shown.each { |text| lines << {"+ #{text}", :ok} }
-        lines << {"show all #{said.size} changes", :changes_all} if said.size > shown.size
-        lines << {"nothing to do: it was already done", :ok} if said.empty?
+        lines << {"show all #{total} changes", :changes_all} if !all && total > shown.size
+        lines << {"nothing to do: it was already done", :ok} if total == 0
         lines
+      end
+
+      # The rows the panel can show from its top to the window's foot. No list
+      # in it is worded past them: it is worded again on every frame drawn.
+      private def recipe_panel_rows : Int32
+        content_h // RUN_DOC_ROW
+      end
+
+      # A list call that has run, gone through once: the steps that wrote, and
+      # how many lines they are. A call's steps do not change once it has run.
+      @done_list : {Burl::Recipe::Run::Record, Array(Burl::Recipe::Run::Record), Int32}?
+
+      private def recipe_done_list(focus : Burl::Recipe::Run::Record)
+        if (kept = @done_list) && kept[0].same?(focus)
+          return kept
+        end
+        written = focus.leaves.select(&.outcome.written?)
+        @done_list = {focus, written, written.sum { |leaf| recipe_done_count(leaf) }}
+      end
+
+      # The first `rows` of what a list call's steps did, and how many there are
+      # in all: the rest are counted, not worded.
+      private def recipe_done_in_view(focus : Burl::Recipe::Run::Record, rows : Int32) : {Array(String), Int32}
+        _, written, total = recipe_done_list(focus)
+        shown = [] of String
+        written.each do |leaf|
+          break if shown.size >= rows
+          shown.concat(recipe_done_texts(leaf))
+        end
+        {shown.first(rows), total}
+      end
+
+      # `#recipe_done_texts(leaf).size` without its words: a move of one task and
+      # an added row are one line, and a file moved between notes is one line for
+      # its two changes.
+      private def recipe_done_count(leaf : Burl::Recipe::Run::Record) : Int32
+        name = leaf.step.signature.name
+        return 1 if name == "tasks.move_one" || name.starts_with?("rows.add_")
+        moved = leaf.changes.count do |gone|
+          gone.field == "attachment" && gone.after.nil? &&
+            leaf.changes.any? { |c| c.field == "attachment" && c.before.nil? && c.after == gone.before }
+        end
+        leaf.changes.size - moved
       end
 
       # What one built-in step under a list call did, worded as done: a
@@ -236,7 +278,7 @@ module Burl
         case value = leaf.bindings[slot[1].text]?
         when BurlRecipe::Task then value.text
         when BurlRecipe::Row  then value.key
-        when Int64            then @notes.find(value).try(&.title)
+        when Int64            then recipe_panel_title(value)
         end
       end
 
