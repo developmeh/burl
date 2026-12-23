@@ -232,17 +232,23 @@ module BurlMd
       end
     end
 
+    # The positions `.extract` looked at, for a spec that bounds them.
+    class Work
+      property steps : Int64 = 0_i64
+    end
+
     # Every link in `body`, in the order they appear.
     #
     # Duplicates are kept: two `[[Storage engine]]`s in one note are two
     # occurrences, because the UI has to colour both. Callers that want
     # each link once (`Notes#sync_links!` does) ask `.distinct`, which
     # owns the one correct rule for what "the same link twice" means.
-    def self.extract(body : String) : Array(Ref)
+    def self.extract(body : String, work : Work? = nil) : Array(Ref)
       refs = [] of Ref
       chars = body.chars
       i = 0
       while i < chars.size - 1
+        work.try { |w| w.steps += 1 }
         unless chars[i] == '[' && chars[i + 1] == '['
           i += 1
           next
@@ -260,6 +266,7 @@ module BurlMd
         j = i + 2
         close = nil.as(Int32?)
         while j < chars.size - 1
+          work.try { |w| w.steps += 1 }
           break if chars[j] == '\n'
           if chars[j] == ']' && chars[j + 1] == ']'
             close = j
@@ -268,8 +275,10 @@ module BurlMd
           open = j if chars[j] == '[' && chars[j + 1] == '['
           j += 1
         end
+        # The line, or the text, ended with no closer, so no opener before
+        # `j` can close either: the scan goes on from there.
         unless close
-          i += 2
+          i = j
           next
         end
         if ref = parse(chars[(open + 2)...close].join, open, close + 2 - open)
