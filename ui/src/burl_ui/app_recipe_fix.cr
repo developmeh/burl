@@ -43,10 +43,18 @@ module Burl
 
       # What the fix button of line `row` says, or nil when it has none.
       def recipe_fix_word(row : Int32) : String?
-        issue = @recipe_lint_all[row]?.try(&.find(&.fix)) || return nil
-        issue.fix_word || FIX_WORD
+        fix = row_fixes(row).first? || return nil
+        fix.fix_word || FIX_WORD
       end
 
+      # The marks a row's button fixes. Where one has a word of its own, those
+      # alone: that fix chooses something, and the button says what, so the row's
+      # other fixes wait for the next look.
+      private def row_fixes(row : Int32) : Array(Burl::Recipe::Issue)
+        fixes = @recipe_lint_all[row]?.try(&.select(&.fix)) || [] of Burl::Recipe::Issue
+        chosen = fixes.select(&.fix_word)
+        chosen.empty? ? fixes : chosen
+      end
       # The width of a fix button.
       def recipe_fix_button_w(row : Int32) : Int32
         measure_text(recipe_fix_word(row) || FIX_WORD, MENU_FONT_SIZE) + 2 * FIX_PAD
@@ -67,7 +75,7 @@ module Burl
       # A reason row's fix button: line `row`'s fixes alone.
       def recipe_fix_row!(row : Int32) : Nil
         return if recipe_fix_refused?
-        edits = (@recipe_lint_all[row]? || return).compact_map(&.fix)
+        edits = row_fixes(row).compact_map(&.fix)
         return if edits.empty?
         before = body_text
         write_recipe_fix!(before, BurlRecipe::Fix.shape(before, edits), 1)
