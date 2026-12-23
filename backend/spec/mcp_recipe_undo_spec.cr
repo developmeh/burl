@@ -10,7 +10,8 @@ rescue ex : Burl::MCP::Tools::ToolFailure
 end
 
 private def bodies(notes : Burl::Notes) : Array({String, String})
-  notes.children(nil).map { |note| {note.title, note.body} }.sort!
+  # The Deleted section a first Delete makes stays, as after the tool.
+  notes.children(nil).reject(&.title.== "Deleted").map { |note| {note.title, note.body} }.sort!
 end
 
 private def add(tools : Burl::MCP::Tools, text : String) : WireAnswer

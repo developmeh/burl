@@ -19,36 +19,43 @@ module Burl
       STEPS_LISTED = 200
       STEP_TEXT    = 200
 
+      # Built-in steps come from the registry, each on its own: the picker
+      # shows a family as one row, and an agent needs every verb's words.
+      # The rest (burl's own list verbs, the reading steps, this notebook's
+      # verbs) are the picker's.
       private def recipe_steps(arguments : JSON::Any) : String
         query = arguments["query"]?.try(&.as_s?) || ""
         raise ToolFailure.new("query is at most #{STEP_TEXT} bytes") if query.bytesize > STEP_TEXT
-        offers = Burl::Recipe::Complete.steps(query, Burl::Recipe::Vocabulary.of(@notes)).reject do |offer|
-          spec = Burl::Recipe::Complete.spec_of(offer.signature)
-          !spec.nil? && !spec.sent
-        end
+        built = Verbs.matching(query).map(&.verb.verb_spec).select { |spec| spec.recipe && spec.sent }
+        offers = Burl::Recipe::Complete.steps(query, Burl::Recipe::Vocabulary.of(@notes))
+          .select { |offer| Burl::Recipe::Complete.spec_of(offer.signature).nil? }
+        listed = built.map { |spec| built_in_step(spec) } + offers.map { |offer| offered_step(offer) }
         JSON.build do |json|
           json.object do
-            json.field "steps" do
-              json.array { offers.first(STEPS_LISTED).each { |offer| recipe_step(json, offer) } }
-            end
-            json.field "more", offers.size - STEPS_LISTED if offers.size > STEPS_LISTED
+            json.field "steps", listed.first(STEPS_LISTED)
+            json.field "more", listed.size - STEPS_LISTED if listed.size > STEPS_LISTED
           end
         end
       end
 
-      private def recipe_step(json : JSON::Builder, offer : Burl::Recipe::Complete::Offer) : Nil
+      private def built_in_step(spec : Verbs::Spec) : Hash(String, String)
+        step = {"pattern" => spec.pattern, "does" => one_line(spec.doc.summary),
+                "writes" => one_line(spec.doc.writes), "source" => "built-in"}
+        spec.result.try { |kind| step["holds"] = kind.to_s.downcase }
+        step
+      end
+
+      private def offered_step(offer : Burl::Recipe::Complete::Offer) : Hash(String, String)
         signature = offer.signature
         notebook = signature.origin.notebook? && !signature.burl_own?
-        json.object do
-          json.field "pattern", one_line(signature.pattern)
-          json.field "does", one_line(offer.doc.first?.try(&.[1]) || "")
-          writes = offer.doc.find { |label, _| label == "Writes" }.try(&.[1])
-          # burl's own verbs that go through a list say no more than their text.
-          writes ||= "what its steps write" if signature.burl_own?
-          writes.try { |text| json.field "writes", one_line(text) }
-          signature.result.try { |kind| json.field "holds", kind.to_s.downcase }
-          json.field "source", notebook ? "notebook" : "built-in"
-        end
+        step = {"pattern" => one_line(signature.pattern), "does" => one_line(offer.doc.first?.try(&.[1]) || ""),
+                "source" => notebook ? "notebook" : "built-in"}
+        writes = offer.doc.find { |label, _| label == "Writes" }.try(&.[1])
+        # burl's own verbs that go through a list say no more than their text.
+        writes ||= "what its steps write" if signature.burl_own?
+        writes.try { |text| step["writes"] = one_line(text) }
+        signature.result.try { |kind| step["holds"] = kind.to_s.downcase }
+        step
       end
 
       private def one_line(text : String) : String
