@@ -71,12 +71,9 @@ module BurlRecipe
 
     # A verb's slots, in its pattern: the word before the colon.
     private def head : Nil
-      from = 0
-      while open = @block.head.index('{', from)
-        from = open + 1
-        word = @block.head[from..].match(/\A\s*([A-Za-z_][A-Za-z0-9_]*)/) || next
-        start = @block.head_at + from + word.begin(1)
-        add(word[1], @block.line, start, start + word[1].size, binds: true)
+      Braces.each_match(@block.head, /\{\s*([A-Za-z_][A-Za-z0-9_]*)/) do |_, to, m|
+        stop = @block.head_at + to
+        add(m[1], @block.line, stop - m[1].size, stop, binds: true)
       end
     end
 

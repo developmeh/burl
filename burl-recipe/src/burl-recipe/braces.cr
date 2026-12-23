@@ -13,7 +13,7 @@ module BurlRecipe
     # A quote's, with their columns in `text`.
     def self.of(text : String) : Array(Brace)
       found = [] of Brace
-      text.scan(WORD) { |m| found << Brace.new(m.begin(0), m.end(0), m[1]) }
+      each_match(text, WORD) { |from, to, m| found << Brace.new(from, to, m[1]) }
       found
     end
 
@@ -31,9 +31,15 @@ module BurlRecipe
         next if fence = Attach.fence(line)
         spans = code_spans(line)
         heading = line.matches?(HEADING)
+        ending = heading ? line.rstrip.size : 0
+        span = 0
         of(line).each do |brace|
-          next if spans.any? { |(from, to)| brace.start < to && brace.stop > from }
-          mark = heading && line[brace.stop..].blank?
+          # Both lists run left to right, so no span is passed twice.
+          while span < spans.size && spans[span][1] <= brace.start
+            span += 1
+          end
+          next if span < spans.size && spans[span][0] < brace.stop
+          mark = heading && brace.stop >= ending
           found << brace.copy_with(line: n, mark: mark)
         end
       end
@@ -44,20 +50,45 @@ module BurlRecipe
     # is filled in is never read again.
     def self.fill_block(text : String, & : String -> String?) : String
       lines = text.split('\n')
-      # From the last, so the columns before one still stand.
-      of_block(text).reverse_each do |brace|
-        value = yield(brace.word) || next
-        line = lines[brace.line]
-        lines[brace.line] = "#{line[0, brace.start]}#{value}#{line[brace.stop..]}"
+      braces = of_block(text)
+      # Asked from the last to the first; each line is then built once.
+      values = braces.reverse.map { |brace| yield(brace.word) }.reverse!
+      braces.zip(values).group_by { |(brace, _)| brace.line }.each do |n, filled|
+        chars = lines[n].chars
+        cursor = 0
+        lines[n] = String.build do |io|
+          filled.each do |(brace, value)|
+            next unless value
+            (cursor...brace.start).each { |at| io << chars[at] }
+            io << value
+            cursor = brace.stop
+          end
+          (cursor...chars.size).each { |at| io << chars[at] }
+        end
       end
       lines.join('\n')
+    end
+
+    # Each match of *pattern* in *text* with its columns, counted on from
+    # the match before: `MatchData#begin` counts from the start of a text
+    # that holds more than ASCII.
+    def self.each_match(text : String, pattern : Regex, & : Int32, Int32, Regex::MatchData ->) : Nil
+      byte = 0
+      column = 0
+      text.scan(pattern) do |m|
+        column += text.byte_slice(byte, m.byte_begin(0) - byte).size
+        size = m[0].size
+        yield column, column + size, m
+        column += size
+        byte = m.byte_end(0)
+      end
     end
 
     # The columns of a line's code spans: a run of backticks to the next
     # run of as many. A run with no such match is text.
     private def self.code_spans(line : String) : Array({Int32, Int32})
       runs = [] of {Int32, Int32}
-      line.scan(/`+/) { |m| runs << {m.begin(0), m.end(0)} }
+      each_match(line, /`+/) { |from, to, _| runs << {from, to} }
       spans = [] of {Int32, Int32}
       k = 0
       while k < runs.size
