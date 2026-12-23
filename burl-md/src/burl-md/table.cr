@@ -175,8 +175,7 @@ module BurlMd
     # as a row (a plain line straight after a table) is one cell, as GFM
     # draws it.
     private def self.source_cells(raw : String) : Array(String)
-      chars = raw.chars
-      cells = TableSource.cells(raw).map { |(from, to)| chars[from...to].join.strip }
+      cells = TableSource.texts(raw).map(&.strip)
       return cells unless cells.empty?
       text = raw.strip
       text.empty? ? cells : [text]

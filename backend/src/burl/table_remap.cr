@@ -186,10 +186,11 @@ module Burl
         next if base_sids.includes?(sid) || spans
         ranges = BurlMd::TableSource.cells(text)
         next unless ranges.size == names.size
-        pieces = (0...names.size).reject { |i| gone.includes?(i) }.map { |i| text[ranges[i][0]...ranges[i][1]] }
+        cells = BurlMd::TableSource.texts(text, ranges)
+        pieces = (0...names.size).reject { |i| gone.includes?(i) }.map { |i| cells[i] }
         out[sid] = "#{text[0...ranges.first[0]]}#{pieces.join('|')}#{text[ranges.last[1]..]}"
         written = gone.compact_map do |i|
-          cell = text[ranges[i][0]...ranges[i][1]].strip
+          cell = cells[i].strip
           {i, names[i], cell} unless cell.empty?
         end
         result.held[sid] = Held.new(kept_is_mine ? :mine : :theirs, written) unless written.empty?
@@ -287,7 +288,7 @@ module Burl
     end
 
     private def self.cells_of(text : String) : Array(String)
-      BurlMd::TableSource.cells(text).map { |(from, to)| text[from...to].strip }
+      BurlMd::TableSource.texts(text).map(&.strip)
     end
 
     # Every top-level table in *lines*, by its header line's stable id.

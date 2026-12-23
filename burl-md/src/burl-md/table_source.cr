@@ -114,6 +114,14 @@ module BurlMd
       result
     end
 
+    # Each of `.cells` as written, *ranges* being what `.cells` answered.
+    # Taken off an array once: slicing the line by column for each cell
+    # walks it from the start every time.
+    def self.texts(line : String, ranges : Array({Int32, Int32}) = cells(line)) : Array(String)
+      chars = line.chars
+      ranges.map { |(from, to)| chars[from...to].join }
+    end
+
     # How many cells `line` has as *source*. The number a caller may
     # address, which is not the number the renderer draws: see the
     # module comment on ragged rows.
@@ -198,8 +206,7 @@ module BurlMd
       return nil if ranges.empty?
       return nil unless picks.compact_map(&.as?(Int32)).sort! == (0...ranges.size).to_a
       last = ranges.last[1]
-      chars = line.chars
-      fields = ranges.map { |(from, to)| chars[from...to].join }
+      fields = texts(line, ranges)
       if line[last]? != '|'
         return nil if picks.size != fields.size
         return nil if picks.last != fields.size - 1 && escaped?((fields.last + "|").chars, fields.last.size)
@@ -229,8 +236,7 @@ module BurlMd
       ranges = cells(line)
       return nil if ranges.size < 2 || index >= ranges.size
       last = ranges.last[1]
-      chars = line.chars
-      fields = ranges.map { |(from, to)| chars[from...to].join }
+      fields = texts(line, ranges)
       fields.delete_at(index)
       rest = "#{line[0...ranges.first[0]]}#{fields.join('|')}#{line[last..]}"
       cells(rest).empty? ? nil : rest

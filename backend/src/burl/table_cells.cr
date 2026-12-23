@@ -34,10 +34,12 @@ module Burl
       frame = frame(base, b)
       return nil unless frame == frame(mine, m) && frame == frame(theirs, t)
 
-      text = mine
+      base_cells = BurlMd::TableSource.texts(base, b)
+      mine_cells = BurlMd::TableSource.texts(mine, m)
+      their_cells = BurlMd::TableSource.texts(theirs, t)
+      taken = {} of Int32 => String
       conflicts = [] of Int32
       from_theirs = [] of Int32
-      # Right to left, so a splice never moves a range still to be used.
       # Who changed a cell is decided on its value, without the spaces
       # around it: burl's own writers respell a cell's padding
       # (`TableSource.replace`), so re-setting a hand-padded cell to the
@@ -45,20 +47,18 @@ module Burl
       # on the other copy (burl-support's F1, 2026-11-16). A cell taken
       # from the copy keeps the copy's spelling.
       (b.size - 1).downto(0) do |i|
-        base_cell = slice(base, b[i])
-        mine_cell = slice(mine, m[i])
-        theirs_cell = slice(theirs, t[i])
+        base_cell, mine_cell, theirs_cell = base_cells[i], mine_cells[i], their_cells[i]
         next if mine_cell == theirs_cell
         base_value, mine_value, theirs_value = base_cell.strip, mine_cell.strip, theirs_cell.strip
         next if mine_value == theirs_value && base_cell != mine_cell
         if base_value == mine_value && (base_value != theirs_value || base_cell == mine_cell)
-          text = "#{text[0...m[i][0]]}#{theirs_cell}#{text[m[i][1]..]}"
+          taken[i] = theirs_cell
           from_theirs << i
         elsif base_value != theirs_value && mine_value != theirs_value
           conflicts << i
         end
       end
-      Merged.new(text, conflicts.reverse, from_theirs.reverse)
+      Merged.new(splice(mine, m, taken), conflicts.reverse, from_theirs.reverse)
     end
 
     # One copy removed columns from a table and the other changed what a
@@ -90,7 +90,9 @@ module Burl
       b = BurlMd::TableSource.cells(base)
       k = BurlMd::TableSource.cells(kept)
       return false unless b.size == base_header.size && k.size == base_header.size
-      gone.any? { |i| slice(base, b[i]).strip != slice(kept, k[i]).strip }
+      was = BurlMd::TableSource.texts(base, b)
+      now = BurlMd::TableSource.texts(kept, k)
+      gone.any? { |i| was[i].strip != now[i].strip }
     end
 
     # A cell conflict for an added row with text in a column the other copy
@@ -118,18 +120,24 @@ module Burl
     # The line with every cell emptied: its pipes and whatever sits
     # outside them.
     private def self.frame(line : String, cells : Array({Int32, Int32})) : String
-      String.build do |io|
-        at = 0
-        cells.each do |(from, to)|
-          io << line[at...from]
-          at = to
-        end
-        io << line[at..]
-      end
+      splice(line, cells, Hash(Int32, String).new(""), every: true)
     end
 
-    private def self.slice(line : String, range : {Int32, Int32}) : String
-      line[range[0]...range[1]]
+    # *line* with the text of each cell in *taken* put in place of that
+    # cell's, or of every cell when *every* is true, built in one pass.
+    private def self.splice(line : String, cells : Array({Int32, Int32}), taken : Hash(Int32, String),
+                            every : Bool = false) : String
+      chars = line.chars
+      at = 0
+      String.build do |io|
+        cells.each_with_index do |(from, to), i|
+          next unless every || taken.has_key?(i)
+          (at...from).each { |k| io << chars[k] }
+          io << taken[i] unless every
+          at = to
+        end
+        (at...chars.size).each { |k| io << chars[k] }
+      end
     end
 
     # One body row of a top-level table: its header's names and the row's
