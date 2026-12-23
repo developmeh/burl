@@ -59,7 +59,7 @@ private def rw_app(&)
     app = Burl::UI::App.new(notes, db)
     app.rw_open!(recipe.id)
     body = ->(id : Int64) { notes.find(id).not_nil!.body }
-    yield app, -> { {body.call(inbox), body.call(today), body.call(log)} }
+    yield app, -> { {body.call(inbox), body.call(today), body.call(log)} }, notes, inbox
   end
 end
 
@@ -87,9 +87,25 @@ describe "a list worked out off the window, in the window" do
       app.rw_buttons.should eq(["stop"])
       app.rw_footer.should eq("Running R: 1 of 3")
       rw_finish(app)
-      bodies.call.should eq({"", "Walk +health\nOne +home\nTwo +home\nThree +home", "Start\n\nAfter"})
+      bodies.call.should eq({"", "Walk +health\nOne +home\nTwo +home\nThree +home", "Start\nAfter"})
       app.rw_status.should eq("Done")
       app.rw_footer.should be_nil
+    end
+  end
+
+  # Predicted: an edit made while the list runs waits for it, and lands just
+  # before the list does, so the task moves with what was typed.
+  it "keeps an edit waiting, and moves what was typed" do
+    rw_app do |app, bodies, notes, inbox|
+      app.rw_start!
+      app.rw_turn!
+      base = notes.blocks.of(inbox)
+      typed = base.map { |b| {b.stable_id.as(String?), b.text.sub("Two", "Second")} }
+      expect_raises(Burl::Queued) { notes.merge_body_lines(inbox, typed, base, Burl::Blocks::Side::Mine) }
+      bodies.call.should eq(RW_BEFORE)
+      rw_finish(app)
+      bodies.call[0].should eq("")
+      bodies.call[1].should eq("Walk +health\nOne +home\nSecond +home\nThree +home")
     end
   end
 
