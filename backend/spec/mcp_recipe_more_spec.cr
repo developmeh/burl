@@ -50,7 +50,7 @@ describe "burl_recipe_run, after security's read" do
       top = notes.create(nil, "Team")
       held = notes.create(top.id, "Held")
       other = notes.create(nil, "Other")
-      Burl::Guidance.new(db.db).set(top, ["Be brief."])
+      Burl::Guidance.new(db.db).set(top.id, ["Be brief."])
       leaves_no_trace(db) do
         answer = wire_run(tools, wire_recipe("Move [[Held]] under [[Other]]"), base: wire_base(tools, held.id))
         answer.status.should eq("failed")
