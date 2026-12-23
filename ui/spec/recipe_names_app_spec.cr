@@ -16,7 +16,7 @@ class Burl::UI::App
     apply_pane_row!(@splitter.position)
   end
 
-  def rn_type!(text : String) : Nil
+  def rn_text!(text : String) : Nil
     @body_editor = RaylibWidgets::TextEditor.new(text)
   end
 
@@ -145,7 +145,7 @@ describe "names in a recipe's text" do
       app.rn_inked(1).should eq [{"late", :name}]
       read = app.rn_read_from
       read.should_not be_nil
-      app.rn_type!("#{app.rn_line(0)}\n#{app.rn_line(1)}\n```\nOther prose.")
+      app.rn_text!("#{app.rn_line(0)}\n#{app.rn_line(1)}\n```\nOther prose.")
       app.rn_row(1).should eq [{"late", :name}]
       app.rn_read_from.should eq read
       app.rn_inked(1).should eq [{"late", :name}]
@@ -200,7 +200,7 @@ describe "the value card of a recipe's name" do
     with_test_db do |db|
       app, _, _ = rn_app(db)
       app.rn_pass!
-      app.rn_type!(RN_BODY.sub("Recipe: Late\n", "Recipe: Late\n  Doc: d\n"))
+      app.rn_text!(RN_BODY.sub("Recipe: Late\n", "Recipe: Late\n  Doc: d\n"))
       card = app.rn_card(2, RN_BODY.lines[1].size - 2).not_nil!
       card.first.should eq "late  2 tasks, set on line 3"
       card.last.should eq "from before your last change"
@@ -227,7 +227,7 @@ describe "the value card of a recipe's name" do
       app, _, _ = rn_app(db)
       app.rn_failed_pass!
       app.rn_card(1, app.rn_line(1).size - 2).should eq ["late  tasks, set on line 2", "the preview could not run"]
-      app.rn_type!(RN_BODY + "\n")
+      app.rn_text!(RN_BODY + "\n")
       app.rn_card(1, app.rn_line(1).size - 2).should eq ["late  tasks, set on line 2", "counting..."]
     end
   end
