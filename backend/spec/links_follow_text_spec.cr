@@ -146,6 +146,24 @@ GL_CASES = {
     notes.land_queued!([entry], "queue_applied.spec", 1_i64).should eq(1)
     nil
   },
+  # A recipe's list call (note 2897, unit 3): its steps change the lines in
+  # memory, and the notes are written once, at its end. The link is moved from
+  # A to D, and then changed there, so only the last text counts.
+  "paging" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    notes.create(nil, "C")
+    d = notes.create(nil, "D", body: "Text").id
+    notes.atomically do
+      notes.paging do
+        before = {Burl::Verbs::LineRuns.of(notes, a), Burl::Verbs::LineRuns.of(notes, d)}
+        Burl::Verbs::LineRuns.write(notes, d, [{a, before[0], [{nil.as(String?), "Moved"}]}, {d, before[1], before[1] + before[0]}])
+        moved = Burl::Verbs::LineRuns.of(notes, d)
+        Burl::Verbs::LineRuns.write(notes, d, [{d, moved, [moved[0], {moved[1][0], "See [[C]]."}]}])
+      end
+    end
+    notes.find(d).not_nil!.body.should eq("Text\nSee [[C]].")
+    nil
+  },
   "force_body_lines" => ->(notes : Burl::Notes) {
     a, _ = gl_pair(notes)
     notes.create(nil, "C")
@@ -280,7 +298,7 @@ GL_STEPS = %w[bind_link_ids! bind_referrers! bind_after_drain! recording_binding
 # Reads.
 GL_READS = %w[all ancestors annotations attachments backlinks blocks blocks_at children count
   count_with_icon create_preview deleted_from find find_with_hash links_out merkle next_sort_key
-  ref_links rename_preview rename_referrers resolve_embed resolve_ref resolve_stable_id
+  pages ref_links rename_preview rename_referrers resolve_embed resolve_ref resolve_stable_id
   resolve_title search search_like search_regexp search_regexp_totals search_titles_like
   search_titles_like_totals search_totals session sort_key_between subtree subtree_attachments subtree_blocks subtree_guidance
   table_resync_queries tagged_with views would_cycle? write_conflict_lines write_conflict_newest writer]
