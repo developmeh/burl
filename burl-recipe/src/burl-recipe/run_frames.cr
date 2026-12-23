@@ -248,7 +248,7 @@ module BurlRecipe
     # One that runs out of memory is stopped by the outermost list call.
     private def execute_list(record : Record) : Nil
       depth = @frames.size
-      @passed = 0 if @listing == 0
+      @items_done = 0 if @listing == 0
       @listing += 1
       begin
         @host.listed do

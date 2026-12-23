@@ -37,12 +37,12 @@ module BurlRecipe
     property between : Proc(Int32, Bool)? = nil
 
     # How many items of the running list are done.
-    @passed = 0
+    @items_done = 0
 
     private def item_done! : Nil
-      @passed += 1
+      @items_done += 1
       ask = @between || return
-      raise ListStopped.new unless ask.call(@passed)
+      raise ListStopped.new unless ask.call(@items_done)
     end
 
     private def check_room! : Nil
