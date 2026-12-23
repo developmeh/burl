@@ -1,0 +1,103 @@
+require "./spec_helper"
+require "./support/recipe_wire"
+
+# `burl_recipe_undo` (note 2955, slice 2): takes back one run of this
+# session, all of it or nothing.
+private def undo(tools : Burl::MCP::Tools, run : String) : {Bool, String}
+  {false, tools.call("burl_recipe_undo", JSON::Any.new({"run" => JSON::Any.new(run)}))}
+rescue ex : Burl::MCP::Tools::ToolFailure
+  {true, ex.message.not_nil!}
+end
+
+private def bodies(notes : Burl::Notes) : Array({String, String})
+  notes.children(nil).map { |note| {note.title, note.body} }.sort!
+end
+
+private def add(tools : Burl::MCP::Tools, text : String) : WireAnswer
+  wire_run(tools, wire_recipe(%(Add text "#{text}" to [[Log]])))
+end
+
+describe "burl_recipe_undo" do
+  it "takes back a run of every kind of write, and says it did" do
+    with_wire do |_, notes, tools|
+      notes.create(nil, "Log", "- [ ] a")
+      notes.create(nil, "Old", "kept")
+      before = bodies(notes)
+      id = notes.children(nil).find!(&.title.== "Log").id
+      old = notes.children(nil).find!(&.title.== "Old").id
+      recipe = wire_recipe(%(Tasks of [[Log]] as t), %(Set status of t to "done"),
+        %(Make markdown note "New"), "Delete [[Old]]")
+      answer = wire_run(tools, recipe, base: wire_base(tools, id, old))
+      answer.status.should eq("ran")
+      answer["undo"].as_bool.should be_true
+      error, said = undo(tools, answer["run"].as_s)
+      error.should be_false
+      JSON.parse(said)["status"].should eq("undone")
+      bodies(notes).should eq(before)
+    end
+  end
+
+  it "gives no id to a preview, a failed run or a run that wrote nothing" do
+    with_wire do |_, notes, tools|
+      notes.create(nil, "Log", "- [ ] a")
+      wire_run(tools, wire_recipe(%(Add text "x" to [[Log]])), preview: true)["run"]?.should be_nil
+      wire_run(tools, wire_recipe(%(Add text "x" to line like "zzz" in [[Log]])))["run"]?.should be_nil
+      wire_run(tools, wire_recipe("Tasks of [[Log]] as t"))["run"]?.should be_nil
+    end
+  end
+
+  it "takes back nothing when a note the run wrote has changed since" do
+    with_wire do |_, notes, tools|
+      notes.create(nil, "Log")
+      run = add(tools, "x")["run"].as_s
+      add(tools, "later")
+      after = bodies(notes)
+      error, said = undo(tools, run)
+      error.should be_true
+      said.should contain("Log")
+      bodies(notes).should eq(after)
+    end
+  end
+
+  it "takes a run back once" do
+    with_wire do |_, notes, tools|
+      notes.create(nil, "Log")
+      run = add(tools, "x")["run"].as_s
+      undo(tools, run)[0].should be_false
+      undo(tools, run)[0].should be_true
+    end
+  end
+
+  it "keeps the last 20 runs of the session" do
+    with_wire do |_, notes, tools|
+      notes.create(nil, "Log")
+      ids = Array.new(21) { |i| add(tools, "x#{i}")["run"].as_s }
+      ids.uniq.size.should eq(21)
+      undo(tools, ids.first)[1].should contain("no run #{ids.first}")
+      undo(tools, ids.last)[0].should be_false
+    end
+  end
+
+  it "knows no run of another session" do
+    with_wire do |db, notes, tools|
+      notes.create(nil, "Log")
+      run = add(tools, "x")["run"].as_s
+      undo(wire_tools(notes, db), run)[0].should be_true
+    end
+  end
+
+  it "says on the step that Archive cannot be fully taken back" do
+    with_wire do |_, notes, tools|
+      notes.create(nil, "Log")
+      answer = wire_run(tools, wire_recipe("Archive [[Log]]"))
+      answer["steps"][0]["undo"].as_s.should contain("history")
+    end
+  end
+
+  it "is not offered without --recipes" do
+    with_wire do |db, notes, _|
+      tools = Burl::MCP::Tools.new(notes, db)
+      expect_raises(Exception) { tools.call("burl_recipe_undo", JSON.parse(%({"run":"r1"}))) }
+    end
+  end
+end
