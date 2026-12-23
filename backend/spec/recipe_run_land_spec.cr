@@ -42,8 +42,8 @@ private def ld_work(db : Burl::Database, run : Burl::Recipe::Run) : Burl::Verbs:
   run.step!
   reader = Burl::Database.open_reader(db.path, read_only: true)
   begin
-    recipe = db.db.scalar("SELECT id FROM notes WHERE title = 'R'").as(Int64)
-    run.hold_step!(Burl::Notes.new(reader.db), recipe)
+    recipe, body = db.db.query_one("SELECT id, body FROM notes WHERE title = 'R'", as: {Int64, String})
+    run.hold_step!(Burl::Notes.new(reader.db), recipe, body)
   ensure
     reader.close
   end

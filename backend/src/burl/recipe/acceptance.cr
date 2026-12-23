@@ -239,6 +239,21 @@ module Burl
         PlaceRefs.lost_marks(@notes, now.body, Recipe.step_reads(now.body, now.format, vocabulary, id), vocabulary).empty?
       end
 
+      # The same as `#reach_of`, with each verb note's text as `vocabulary`
+      # read it, which is what a run holding it runs.
+      def reach_read(body : String, vocabulary : Vocabulary) : Hash(String, String)
+        library = vocabulary.library
+        reach = {} of String => String
+        BurlRecipe::Accept.calls(body, library).each do |call|
+          reached(library, call.callee).each do |verb|
+            found = @notes.find(verb) || next
+            text = library.body(verb) || next
+            reach[found.stable_id] = hash_of(text, vocabulary.resolve)
+          end
+        end
+        reach
+      end
+
       # The verb notes `body` reaches at any depth, each stable id to its
       # hash now: through the recipe's steps and its own verbs', never an
       # example's (`BurlRecipe::Accept.calls`).
