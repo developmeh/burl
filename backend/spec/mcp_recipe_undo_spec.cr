@@ -71,6 +71,47 @@ describe "burl_recipe_undo" do
     end
   end
 
+  # The run archived it, and a person has put it away again since.
+  {
+    "deleted it"                            => ->(notes : Burl::Notes, id : Int64) { notes.delete(id) },
+    "brought it back and archived it again" => ->(notes : Burl::Notes, id : Int64) {
+      sleep 5.milliseconds
+      notes.set_archived(id, false)
+      sleep 5.milliseconds
+      notes.set_archived(id, true)
+    },
+  }.each do |what, person|
+    it "takes back nothing where the run archived a note and a person #{what} since" do
+      with_wire do |_, notes, tools|
+        log = notes.create(nil, "Log")
+        run = wire_run(tools, wire_recipe("Archive [[Log]]"))["run"].as_s
+        person.call(notes, log.id)
+        undo(tools, run)[0].should be_true
+        notes.find(log.id).not_nil!.read_only?.should be_true
+      end
+    end
+  end
+
+  it "takes back an Archive of its own" do
+    with_wire do |_, notes, tools|
+      log = notes.create(nil, "Log")
+      run = wire_run(tools, wire_recipe("Archive [[Log]]"))["run"].as_s
+      undo(tools, run)[0].should be_false
+      notes.find(log.id).not_nil!.archived?.should be_false
+    end
+  end
+
+  it "says in the answer of a run too big to keep that it cannot be taken back" do
+    with_wire do |db, notes, _|
+      notes.create(nil, "Log")
+      tools = wire_tools(notes, db, Burl::MCP::RecipeLimits.new(kept_bytes: 10))
+      answer = add(tools, "x")
+      answer["undo"].as_bool.should be_false
+      answer["run"]?.should be_nil
+      answer["undo_why"].as_s.should contain("cannot be taken back")
+    end
+  end
+
   it "still takes a run back after a newer build has taken the session over" do
     with_wire do |db, notes, tools|
       notes.create(nil, "Log")

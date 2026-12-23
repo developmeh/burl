@@ -38,6 +38,7 @@ module Burl
             if @outcome.status == "ran" && !@outcome.written.empty?
               @outcome.run_id.try { |id| json.field "run", id }
               json.field "undo", !@outcome.run_id.nil?
+              json.field "undo_why", "this run is too big to keep, so it cannot be taken back" unless @outcome.run_id
             end
             json.field("steps") { steps(json, @run.records) }
             notes(json)

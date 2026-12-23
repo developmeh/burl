@@ -27,14 +27,25 @@ module Burl
         end
       end
 
+      # A note the run itself left archived or in Deleted, and its
+      # `updated_at` then: any later putting away moves it.
+      struct Left
+        include JSON::Serializable
+
+        getter id : Int64
+        getter stamp : String
+
+        def initialize(@id, @stamp)
+        end
+      end
+
       struct Kept
         include JSON::Serializable
 
         getter id : String
         getter steps : Array(Step)
-        # The notes the run itself left archived or in Deleted, which taking
-        # it back may write.
-        getter put_away : Array(Int64)
+        # What taking it back may write though it is put away.
+        getter put_away : Array(Left)
 
         def initialize(@id, @steps, @put_away)
         end
@@ -47,7 +58,7 @@ module Burl
       end
 
       # The id to take the run back by, or nil when it is too big to keep.
-      def keep(steps : Array(Step), put_away : Array(Int64)) : String?
+      def keep(steps : Array(Step), put_away : Array(Left)) : String?
         kept = Kept.new("r#{Random::Secure.hex(4)}", steps, put_away)
         return if kept.to_json.bytesize > @bytes
         restore(@all + [kept])
