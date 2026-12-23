@@ -1,6 +1,6 @@
 # Predictions, written before any port was run
 
-2026-12-23. Queries at `fd5663b5`. Ports as in `ports.sha256`, plus type corrections by their porters (C1 `src/main.cr`, H1 the two `io_encrypter.cr` files, T2 and T3 `compute.cr`); no flaw line moved.
+2026-12-23. Queries at `fd5663b5`. Ports as in `ports.sha256`, plus type corrections by their porters (C1 `src/main.cr`, H1 the two `io_encrypter.cr` files, T2 and T3 `compute.cr`, Q1 `form_builder.cr`); no flaw line moved.
 
 **What counts.** A hit is one of the eight alert queries (`measured.qls`) on the porter's flaw line. Table queries are run and listed, and count for nothing. Each tree is run twice, with the shipped pack alone and with Kemal's names added; the predictions below are the same for both. "Fixed" is the statement the flaw line became.
 
