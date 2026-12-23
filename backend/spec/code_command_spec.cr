@@ -279,9 +279,12 @@ describe "a serve's code socket" do
         raise "serve made no code socket in 20 s" if Time.instant > deadline
         sleep 20.milliseconds
       end
-      status, printed, _ = code_cli
+      status, listed, _ = code_cli
       status.should eq(0)
-      printed.should match(/\Acode \d{6}  \(\d+s\)  #{Regex.escape(File.realpath(path))}\n\z/)
+      listed.should contain("#{File.realpath(path)}    no code showing")
+      status, shown, _ = code_cli([path])
+      status.should eq(0)
+      shown.should match(/\Acode \d{6}  \(\d+s\)  #{Regex.escape(File.realpath(path))}  shows 5 min more\n\z/)
     end
   end
 end
