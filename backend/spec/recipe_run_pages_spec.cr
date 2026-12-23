@@ -269,7 +269,8 @@ end
 describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
   # Predicted: the second list is what the first left in Today, the line that
   # was there and the three that came, though the plan was made before either
-  # ran. The step after it reads Filed as the second list left it.
+  # ran. A subtask goes with its task and is no row of its own. The last two
+  # steps read Filed as the second list left it, so nothing is left to move.
   it "gives a later step the notes as the run has changed them" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
@@ -278,7 +279,7 @@ describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
       notes.find(inbox.id).not_nil!.body.should eq("Read a book +fun")
       notes.find(today.id).not_nil!.body.lines.first.should eq("Walk +health")
       notes.find(filed.id).not_nil!.body.lines.skip(2).map(&.split(" | ").first.lchop("| ")).should eq(
-        ["Walk +health", "Buy stamps +home", "two sheets", "Ask [[Ann]] +home", "Pay rent +home"])
+        ["Walk +health", "Buy stamps +home", "Ask [[Ann]] +home", "Pay rent +home"])
     end
   end
 
