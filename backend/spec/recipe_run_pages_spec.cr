@@ -229,7 +229,59 @@ describe "a list is planned with each note read once (note 2897 unit 3)" do
   end
 end
 
+# Everything a note holds that a Move could touch: its text, each line with
+# its id, and each remark as it stands.
+private def pg_whole(db : Burl::Database, id : Int64) : {String, Array({String, String}), Array(String), Array(Int64)}
+  notes = Burl::Notes.new(db.db)
+  note = notes.find(id).not_nil!
+  remarks = notes.annotations(id).map(&.inspect).sort!
+  {note.body, pg_lines(notes, note), remarks, notes.links_out(id).map(&.id).sort!}
+end
+
+describe "a list call over 2,000 tasks (note 2897 unit 3)" do
+  # Predicted: after the Move the Inbox keeps its one other line. After the
+  # undo both notes are as before it: every line under its own id, the
+  # remark on a task that moved, on one that stayed and on one in the target,
+  # and the link in a moved task. Asked of the file on a fresh handle.
+  it "is taken back whole by its undo: lines, ids, remarks and links" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Ann")
+      tasks = (1..2000).map { |i| i % 100 == 0 ? "Ask [[Ann]] #{i} +home\n  about #{i}" : "Task #{i} +home" }
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: "Read a book +fun\n#{tasks.join('\n')}").id
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health").id
+      { {inbox, 0}, {inbox, 700}, {inbox, 2020}, {today, 0} }.each do |id, line|
+        notes.annotate(id, notes.blocks.of(id)[line].stable_id, "Remark on line #{line}")
+      end
+      before = {pg_whole(db, inbox), pg_whole(db, today)}
+      before.map(&.[2].size).should eq({3, 1})
+      run = pg_run(notes, PG_MOVE)
+      pg_done run
+      after = {pg_whole(db, inbox), pg_whole(db, today)}
+      after[0][0].should eq("Read a book +fun")
+      after[1][1].size.should eq(2021)
+      run.undo!
+      {pg_whole(db, inbox), pg_whole(db, today)}.should eq(before)
+    end
+  end
+end
+
 describe "a list call reads and leaves what it did before (note 2897 unit 3)" do
+  # Predicted: the second list is what the first left in Today, the line that
+  # was there and the three that came, though the plan was made before either
+  # ran. The step after it reads Filed as the second list left it.
+  it "gives a later step the notes as the run has changed them" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, today, filed = pg_notes(notes)
+      pg_done pg_run(notes, "#{PG_MOVE}\n  Tasks of [[Today]] as now\n  Add rows to [[Filed]] from now\n  Tasks of now not in [[Filed]] as left\n  Move left to [[Inbox]]")
+      notes.find(inbox.id).not_nil!.body.should eq("Read a book +fun")
+      notes.find(today.id).not_nil!.body.lines.first.should eq("Walk +health")
+      notes.find(filed.id).not_nil!.body.lines.skip(2).map(&.split(" | ").first.lchop("| ")).should eq(
+        ["Walk +health", "Buy stamps +home", "two sheets", "Ask [[Ann]] +home", "Pay rent +home"])
+    end
+  end
+
   # Predicted: each task's third step reads Today with that task in it, and
   # moves it on, so all three end in Done, in order, and Today is as it was.
   it "shows a later step what an earlier one in the list did" do
