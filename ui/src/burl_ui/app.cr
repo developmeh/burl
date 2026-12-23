@@ -590,7 +590,7 @@ module Burl
         # queued, and the save zone says "finishing ..., then quitting".
         (@quit_requested || @window_closed) && !exports_pending? && !held_after_exports? && ready_to_quit? &&
           # Plan 2623 slice 4: up to 5 s for changes waiting on the lock.
-          queue_lets_close?(close_pressed)
+          !quit_waits_for_answer? && queue_lets_close?(close_pressed)
       end
 
       @window_closed = false
@@ -600,6 +600,12 @@ module Burl
       # in this file (`checks.burl-seams`).
       private def withdraw_window_close! : Nil
         @window_closed = false
+      end
+
+      # Text typed after Stay in the leave box is kept by the next quit too.
+      # Here because `@quit_kept` is written only in this file.
+      private def keep_again_at_next_quit! : Nil
+        @quit_kept = false
       end
 
       # Set by `#open_database!` when it is asked for the notebook already
@@ -1899,6 +1905,7 @@ module Burl
           @raise_requested = true
           return
         end
+        return if ask_before_new? { open_database!(path, outgoing_save_optional) }
         # The guidance box is written before the swap, which resets the
         # mode, and a refused leave keeps it and opens nothing (plan 285,
         # GUIDEHIDESTRAND). The body is flushed below; guidance never was.
@@ -1983,6 +1990,7 @@ module Burl
         return if refuse_switch_while_replaced! || refuse_switch_losing_drafts! # rule:switchkeep-new
         # Waits for running exports, as `#open_database!` does.
         return if switch_waits_for_exports?(path) { new_database!(path) }
+        return if ask_before_new? { new_database!(path) }
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites).
         waiting_for_lock do
@@ -2267,6 +2275,7 @@ module Burl
         return if save_as_waits_for_exports?(path)
         # Before the copy, so a refused switch leaves no copy behind.
         return if refuse_switch_while_replaced! || refuse_switch_losing_drafts! # rule:switchkeep-saveas
+        return if ask_before_leaving?("Save As", "save under a new name") { save_as!(path) }
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites). The outgoing save first, as for
         # `#open_database!` (plan 285 (e), lane-busy2), so a refused save
@@ -6436,10 +6445,10 @@ module Burl
         # `#shutdown!` runs for every way of leaving. The key is the
         # table's `Everywhere` row (plan 1501 slice 3-1), so it can be
         # rebound like any other.
-        return if dispatch_keys(Keys::Chain::Everywhere) { |row| fire!(row); true }
+        return if @leave_question.nil? && dispatch_keys(Keys::Chain::Everywhere) { |row| fire!(row); true }
         # Plan 186: the frame view's one link, "details", ahead of whatever
         # mode would otherwise take the press (`#frame_view_details_click?`).
-        return if Raylib::MouseButton::Left.pressed? && frame_view_details_click?(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        return if @leave_question.nil? && Raylib::MouseButton::Left.pressed? && frame_view_details_click?(Raylib.get_mouse_x, Raylib.get_mouse_y)
         # Everything this frame asks the database, in one place and under
         # one rescue (#311). Its own comment carries the ordering, which
         # is load-bearing, and the argument for the rescue.
@@ -6475,7 +6484,9 @@ module Burl
         # occlusion -- and each returns false for a press outside
         # itself, so the chain is an ordering and not a priority.
         # In Decorate mode the offer strips are regions to pick, not buttons.
-        if decorating? || !(update_guidance_offer || update_shader_offer)
+        if @leave_question
+          update_leave_question
+        elsif decorating? || !(update_guidance_offer || update_shader_offer)
           # Every mode's update, from the one registry (#571 slice 5,
           # `App#mode_answer` in `app_kit.cr`): a panel through its kit
           # declaration, a mode that opens nothing through its own update.

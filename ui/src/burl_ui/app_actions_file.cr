@@ -72,28 +72,7 @@ module Burl
           # one should be built *on* this one (pick a path, then write
           # this database to it), not instead of it.
           "new-empty-database" => -> {
-            @file_menu.close
-            # Not while the open notebook is away from its path, as
-            # `#open_database!` refuses (BUG AWAYREADERS).
-            unless refuse_while_away! || refuse_switch_while_replaced! || refuse_switch_losing_drafts! # rule:switchkeep-untitled
-              # Plan 285 (lane-busywrites): the outgoing save waits for the lock,
-              # as `#open_database!` does.
-              waiting_for_lock do
-                flush_body! if @mode == Mode::EditBody
-                # Same ordering `#open_database!` documents: the replacement
-                # is constructed before anything about the current database
-                # is touched, so a failure leaves the user looking at the
-                # file they had.
-                fresh = Burl::Database.in_memory(App.untitled_path)
-                @db.save if dirty_needs_save?
-                # #394, `#open_database!`'s reason: a running host reads this
-                # `@db`, so it stops before the close (BUG DISCLOOSE).
-                stop_serving!
-                begin_notebook_swap!
-                @db.close
-                reset_to!(Notes.new(fresh.db), fresh)
-              end
-            end
+            new_empty_database!
             nil
           },
           # "New database...": the menu's own way to reach the same
@@ -333,6 +312,39 @@ module Burl
             nil
           },
         })
+      end
+
+      # The `new-empty-database` action. A method of its own, since the leave
+      # box runs it again and the action table cannot name itself while built.
+      private def new_empty_database! : Nil
+        @file_menu.close
+        # Not while the open notebook is away from its path, as
+        # `#open_database!` refuses (BUG AWAYREADERS).
+        unless refuse_while_away! || refuse_switch_while_replaced! || refuse_switch_losing_drafts! || # rule:switchkeep-untitled
+               ask_before_new? { new_empty_database! }
+          # Plan 285 (lane-busywrites): the outgoing save waits for the lock,
+          # as `#open_database!` does.
+          waiting_for_lock do
+            flush_body! if @mode == Mode::EditBody
+            # Same ordering `#open_database!` documents: the replacement
+            # is constructed before anything about the current database
+            # is touched, so a failure leaves the user looking at the
+            # file they had.
+            fresh = Burl::Database.in_memory(App.untitled_path)
+            @db.save if dirty_needs_save?
+            # #394, `#open_database!`'s reason: a running host reads this
+            # `@db`, so it stops before the close (BUG DISCLOOSE).
+            stop_serving!
+            begin_notebook_swap!
+            @db.close
+            reset_to!(Notes.new(fresh.db), fresh)
+          end
+        end
+      end
+
+      # A quit the person said yes to in the leave box (app_recipe_leave.cr).
+      private def request_quit! : Nil
+        @quit_requested = true
       end
 
       # Takes a quit back (`#refuse_quit_once!`, plan 285, NEWERQUITLOSS-R2).

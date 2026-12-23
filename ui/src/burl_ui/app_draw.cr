@@ -397,6 +397,8 @@ module Burl
         clear_drawn_regions
         # raygui's controls wear the live scheme's control colors (`chrome.cr`).
         RayguiControls.push
+        # Nothing under the leave question takes its press.
+        Raygui.lock if @leave_question
         # The note bar's and the guidance box's tracks are this frame's
         # too (plan 285): a frame that does not draw the body pane must not
         # leave last frame's track for the next press to land on.
@@ -603,6 +605,7 @@ module Burl
         draw_decorate_overlay if @mode == Mode::Decorate
         # The "panels >" list (DM10), over the outline and the footer it sits on.
         draw_decorate_panels_list
+        draw_leave_question if @leave_question
         # The pane layout this frame was drawn with, recorded now for the
         # manifest -- see `@drawn_layout_regions`.
         @drawn_layout_regions = layout_regions

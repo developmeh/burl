@@ -94,6 +94,7 @@ module Burl
       private def forget_recipes!(db : Database) : Nil
         recipe_abandon_work!
         @recipe_kept.name_clock.leave # a pass still reading stops
+        forget_leave_question! unless db.same?(@db)
         @recipe_kept = db.same?(@db) ? RecipeKept.new(@recipe_kept.runs) : RecipeKept.new
       end
     end

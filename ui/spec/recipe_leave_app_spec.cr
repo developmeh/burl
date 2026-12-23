@@ -194,12 +194,12 @@ describe "another notebook with a run paused" do
     it "asks first, and changes nothing on Stay (#{road})" do
       lv_window do |win|
         win.app.lv_click!("recipe-step")
-        files = Dir.children(File.dirname(win.a)).select(&.ends_with?(".burl")).sort
+        files = Dir.children(File.dirname(win.a)).select(&.ends_with?(".burl")).sort!
         go.call(win)
         win.app.leaving_lines.should eq(lv_asked(what, verb))
         win.app.leave_stay!
         win.app.lv_path.should eq(win.a)
-        Dir.children(File.dirname(win.a)).select(&.ends_with?(".burl")).sort.should eq(files)
+        Dir.children(File.dirname(win.a)).select(&.ends_with?(".burl")).sort!.should eq(files)
         win.app.lv_buttons.should contain("continue")
       end
     end

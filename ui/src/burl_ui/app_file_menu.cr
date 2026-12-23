@@ -1137,6 +1137,7 @@ module Burl
         end
         if (stable_id = target.note_stable_id) &&
            (found = NoteLocator.find(@settings.existing_recent_paths, stable_id))
+          return if ask_before_new? { receive_note_link!(url, target) }
           begin
             open_database!(found)
           rescue ex
@@ -2829,6 +2830,7 @@ module Burl
           close_file_browser!
           return
         end
+        return if ask_before_new? { import_into!(path) }
         open_database!(path)
         close_file_browser!
         @import_link = nil

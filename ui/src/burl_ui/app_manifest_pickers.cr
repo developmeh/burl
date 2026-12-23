@@ -66,6 +66,7 @@ module Burl
         # guard's question, `delete_armed`, is written beside it on the
         # same terms (`#manifest_tree_questions`).
         manifest_tree_questions(j)
+        j.field "leave_question", leaving_lines
         # The wikilink dropdown's model-side ground truth (ticket
         # #41), on exactly the contract the `find` object earlier in the
         # manifest keeps, and needed more than that one is: this surface has
