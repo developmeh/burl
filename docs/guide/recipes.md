@@ -318,7 +318,9 @@ A note whose format is recipe has a run bar under it.
 - **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
 
-A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. It refuses if a note the run wrote has changed since, or if you have done something else after the run.
+A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. The one thing it does not bring back is the version history of a note the run archived. It refuses if a note the run wrote has changed since, or if you have done something else after the run.
+
+A list can be of any length. When going through one needs more memory than the computer has free, the preview or the run stops at that step and says `this step needs more memory than the computer has free, so burl stopped it. It wrote nothing.` What the steps before it wrote stays.
 
 ## Try a recipe on sample notes
 
