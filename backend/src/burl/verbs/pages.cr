@@ -125,6 +125,8 @@ module Burl
       @open = {} of Int64 => Page
       # What each step since the last landing gave as its undo, still empty.
       @waiting = [] of Hash(String, JSON::Any)
+      # The lines the steps took from one note to another.
+      @moves = [] of Held::Move
 
       def initialize(@notes : Notes)
       end
@@ -155,7 +157,19 @@ module Burl
       # since the landing before holds it for all of them, since nothing but
       # lines changed between, and an undo goes from the last step back.
       def write(note : Int64, books : Array({Int64, Array(Line), Array(Line)})) : Done
-        books.each { |id, _, after| page(id).lines = after.map { |(own, text)| {(own || Blocks.new_stable_id).as(String?), text} } }
+        gone = [] of {Int64, String, String}
+        came = [] of {Int64, String, String}
+        books.each do |id, _, after|
+          page = page(id)
+          kept = after.compact_map(&.[0]).to_set
+          page.lines.each { |(own, text)| gone << {id, own, text} if own && !kept.includes?(own) }
+          page.lines = after.map do |(own, text)|
+            line = own || Blocks.new_stable_id
+            came << {id, line, text} unless own
+            {line.as(String?), text}
+          end
+        end
+        moved(gone, came)
         none = {} of String => JSON::Any
         undo = {"wrote" => JSON::Any.new(none), "data" => JSON::Any.new({"lines" => JSON::Any.new([] of JSON::Any)})}
         @waiting << undo
@@ -176,13 +190,28 @@ module Burl
       # as it was read, and its lines as the list left them.
       def held : Held
         books = @open.compact_map { |id, page| {id, @notes.blocks.of(id), page.lines} unless page.read == page.lines }
-        Held.new(books, @waiting)
+        Held.new(books, @waiting, @moves)
       end
 
       # Forgets everything: a list that failed made nothing.
       def drop : Nil
         @open = {} of Int64 => Page
         @waiting = [] of Hash(String, JSON::Any)
+        @moves = [] of Held::Move
+      end
+
+      # A line that left one note and came to another, with the same text,
+      # was moved: the landing has to know, to move what it reads by then.
+      private def moved(gone : Array({Int64, String, String}), came : Array({Int64, String, String})) : Nil
+        came.each do |(to, line, text)|
+          at = gone.index { |(from, _, was)| from != to && was == text } || next
+          from, old, _ = gone.delete_at(at)
+          if first = @moves.index { |move| move.id == old }
+            from, old = @moves[first].from, @moves[first].old
+            @moves.delete_at(first)
+          end
+          @moves << Held::Move.new(from, old, to, line)
+        end
       end
 
       private def page(id : Int64) : Page
