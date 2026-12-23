@@ -19,6 +19,10 @@ private def ld_file(steps : String) : String
   "Verb: File {items: no tasks}\n  Doc: Nothing is left.\n  items: the tasks"
 end
 
+# The same, of the open ones only.
+private LD_OPEN = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as open\n" \
+                  "  Tasks of open with project \"home\" as home\n  Move home to [[Today]]"
+
 private def ld_notes(notes : Burl::Notes) : {Burl::Note, Burl::Note}
   {notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home\n  two sheets\nRead a book +fun\nPay rent +home"),
    notes.create(nil, "Today", format: "todotxt", body: "Walk +health")}
@@ -38,7 +42,8 @@ private def ld_work(db : Burl::Database, run : Burl::Recipe::Run) : Burl::Verbs:
   run.step!
   reader = Burl::Database.open_reader(db.path, read_only: true)
   begin
-    run.hold_step!(Burl::Notes.new(reader.db))
+    recipe = db.db.scalar("SELECT id FROM notes WHERE title = 'R'").as(Int64)
+    run.hold_step!(Burl::Notes.new(reader.db), recipe)
   ensure
     reader.close
   end
@@ -163,11 +168,11 @@ describe "a list worked out off the window (note 2897 unit 4)" do
 end
 
 # Works the Move out, lets `meanwhile` write, and lands it.
-private def ld_moved(meanwhile : Proc(Burl::Notes, Burl::Note, Burl::Note, Nil), &)
+private def ld_moved(meanwhile : Proc(Burl::Notes, Burl::Note, Burl::Note, Nil), body : String = LD_MOVE, &)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
     inbox, today = ld_notes(notes)
-    run = ld_run(notes, LD_MOVE)
+    run = ld_run(notes, body)
     held = ld_work(db, run)
     meanwhile.call(notes, inbox, today)
     held.land(notes)
@@ -200,8 +205,18 @@ describe "a task the list moves, changed meanwhile (note 2897 unit 4)" do
   # Predicted: a task ticked meanwhile is no longer picked, so it stays.
   it "stays when it was ticked" do
     edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) { ld_edit(n, inbox, "Pay rent", "x Pay rent +home") }
-    ld_moved(edit) do |_, inbox, today|
+    ld_moved(edit, LD_OPEN) do |_, inbox, today|
       inbox.should eq("Read a book +fun\nx Pay rent +home")
+      today.should_not contain("Pay rent")
+    end
+  end
+
+  # Predicted: a task that lost the word the recipe picks by stays, as it
+  # reads now.
+  it "stays when the recipe no longer picks it" do
+    edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) { ld_edit(n, inbox, "Pay rent", "Pay rent +work") }
+    ld_moved(edit) do |_, inbox, today|
+      inbox.should eq("Read a book +fun\nPay rent +work")
       today.should_not contain("Pay rent")
     end
   end
@@ -227,5 +242,37 @@ describe "a task the list moves, changed meanwhile (note 2897 unit 4)" do
       inbox.should eq("Read a book +fun")
       today.should end_with("Pay rent +home\n  by friday")
     end
+  end
+end
+
+# Works the Move out, lets `meanwhile` write, and expects the landing to be
+# refused with `reason` and to write nothing.
+private def ld_refused(reason : String, meanwhile : Proc(Burl::Notes, Burl::Note, Burl::Note, Nil))
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    inbox, today = ld_notes(notes)
+    run = ld_run(notes, LD_MOVE)
+    held = ld_work(db, run)
+    meanwhile.call(notes, inbox, today)
+    before = {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db) + 0}
+    expect_raises(Burl::Verbs::Refused, reason) { held.land(notes) }
+    {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}.should eq(before)
+  end
+end
+
+describe "a landing that is refused (note 2897 unit 4)" do
+  # Predicted: the recipe reads otherwise than when the run began.
+  it "writes nothing once the recipe was edited" do
+    edit = ->(n : Burl::Notes, _i : Burl::Note, _t : Burl::Note) do
+      recipe = n.all.find! { |note| note.title == "R" }
+      n.set_body(recipe.id, recipe.body + "\n  Add text \"more\" to [[Today]]")
+    end
+    ld_refused("changed while it ran", edit)
+  end
+
+  # Predicted: a note the run writes is archived by now, so neither is
+  # written.
+  it "writes nothing once a note it writes was archived" do
+    ld_refused("Today was archived", ->(n : Burl::Notes, _i : Burl::Note, today : Burl::Note) { n.set_archived(today.id, true) })
   end
 end
