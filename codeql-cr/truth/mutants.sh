@@ -7,7 +7,10 @@
 # truth/ into WORKDIR/<id>, replaces the row's `before` line with its
 # `after` line in that copy (refusing unless exactly one line matches and
 # exactly one line changes), then runs the fixture tests and run.sh on the
-# copy. The mutant is red when either fails, and green when both pass. A
+# copy. The mutant is red when a fixture or a bench case its row names in
+# `guards` turns (named.sh says which); "RED, NOT AS NAMED" when something
+# else turns; "DID NOT RUN" when the queries or the bench could not run;
+# and green when both pass. Only red counts in T. A
 # green mutant is a source, sink, receiver or stop the tests would not
 # miss: it gets a case, or a written reason in its row's `guards`.
 #
@@ -25,7 +28,7 @@ shift
 mkdir -p "$work"
 want=" $* "
 
-T=0 U=0 green="" broken=""
+T=0 U=0 green="" broken="" unnamed=""
 while IFS=$'\t' read -r id file before after guards measured; do
   [ "$id" = id ] && continue
   [ "$want" = "  " ] || [[ "$want" == *" $id "* ]] || continue
@@ -55,10 +58,22 @@ while IFS=$'\t' read -r id file before after guards measured; do
     echo "$id DID NOT RUN"
     continue
   fi
-  if [ "$red" = yes ]; then T=$((T + 1)); echo "$id red"; else green="$green $id"; echo "$id GREEN"; fi
+  if [ "$red" != yes ]; then
+    green="$green $id"
+    echo "$id GREEN"
+  elif what=$("$truth/named.sh" "$guards" "$d/tests.log" "$d/truth.log"); then
+    T=$((T + 1))
+    echo "$id red ($what)"
+  else
+    # Something turned, and nothing the row names: the row does not say
+    # what guards this line, so it is not counted.
+    unnamed="$unnamed $id"
+    echo "$id RED, NOT AS NAMED ($what)"
+  fi
 done <"$truth/mutants.tsv"
 
 echo "T $T of U $U mutants turned a test red"
 [ -z "$broken" ] || echo "did not run:$broken"
 [ -z "$green" ] || echo "green:$green"
-[ -z "$green$broken" ] || exit 1
+[ -z "$unnamed" ] || echo "red, not as named:$unnamed"
+[ -z "$green$broken$unnamed" ] || exit 1

@@ -96,7 +96,12 @@ the control that the names, and nothing in the library, switch the rule
 on.
 
 `mutants.sh` prints T of U: how many of the library's lines, once broken,
-turn a test or this set red.
+turn a test or a case of this set that their row names. A row names a
+case by its id, a fixture by its folder under `ql/test/security` or by a
+method of its `test.cr` (`named.sh` reads the logs and says which one
+turned). A mutant that turns only something else is printed as
+"RED, NOT AS NAMED", one whose queries or bench could not run as
+"DID NOT RUN"; neither counts in T, and either makes the run fail.
 
 ## The rule for a change that makes a query report less
 
