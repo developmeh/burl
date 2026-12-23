@@ -55,6 +55,7 @@ module Burl
         chosen = fixes.select(&.fix_word)
         chosen.empty? ? fixes : chosen
       end
+
       # The width of a fix button.
       def recipe_fix_button_w(row : Int32) : Int32
         measure_text(recipe_fix_word(row) || FIX_WORD, MENU_FONT_SIZE) + 2 * FIX_PAD
