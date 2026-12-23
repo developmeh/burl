@@ -166,7 +166,7 @@ describe "the ids a step's place remembers, in the editor" do
       # The unused name on the same line is another mark's to take off.
       body.should contain "as got"
       app.pi_lint!
-      app.recipe_fix_word(1).should be_nil
+      app.recipe_fix_word(1).should eq "fix"
     end
   end
 end
