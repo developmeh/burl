@@ -69,10 +69,30 @@ class Burl::UI::App
     @db
   end
 
+  # Starts the pass that reads the names of the open recipe.
+  def ws_names_pass! : Nil
+    recipe_names_tick!(0.0)
+    recipe_names_tick!(Burl::UI::NamePassClock::PAUSE)
+  end
+
+  def ws_names_running? : Bool
+    @jobs.busy?(NAMES_JOB)
+  end
+
+  def ws_land! : Nil
+    @jobs.drain
+  end
+
+  # The card of the name `word` on row `row`.
+  def ws_name_card(row : Int32, word : String) : String
+    place = recipe_name_at(row, @body_editor.line(row).index!(word)).not_nil!
+    recipe_name_card_lines(recipe_name_card_for(place)).join('\n')
+  end
+
   # What the app keeps about recipes under a key of its own.
   def self.ws_kept_outside : Array(String)
     {{ @type.instance_vars.map(&.name.stringify) }}.select do |name|
-      name.matches?(/\A(?:recipe|verb|used_by|todo_marks|name)_.*(?:key|memo|when|kept|vocab)\z/) || {"recipe_runs", "recipe_examples"}.includes?(name)
+      name.matches?(/\A(?:recipe|verb|used_by|todo_marks|name)_.*(?:key|memo|when|kept|vocab)\z/) || {"recipe_runs", "recipe_examples", "names_known", "find_notes"}.includes?(name)
     end - ["recipe_kept"]
   end
 end
@@ -85,14 +105,14 @@ end
 
 # A notebook at `path` whose verb renames a note to `title`. Answers the
 # recipe's id.
-private def ws_make(path : String, title : String, schedule : Bool = false, accept : Bool = false) : Int64
+private def ws_make(path : String, title : String, schedule : Bool = false, accept : Bool = false, body : String? = nil) : Int64
   db = Burl::Database.create(path)
   notes = Burl::Notes.new(db.db)
-  notes.create(nil, "Inbox", "a line")
+  notes.create(nil, "Inbox", body ? title : "a line", format: body ? "todotxt" : "markdown")
   notes.create(nil, "Other", "a line")
   notes.create(nil, "Tidy", ws_verb(title), format: "recipe")
   due = schedule ? "\n  Schedule: every day at 07:00" : ""
-  recipe = notes.create(nil, "Weekly", %(Recipe: Weekly#{due}\n  Tidy up [[Inbox]]\n  Rename [[Other]] to "step two"), format: "recipe")
+  recipe = notes.create(nil, "Weekly", body || %(Recipe: Weekly#{due}\n  Tidy up [[Inbox]]\n  Rename [[Other]] to "step two"), format: "recipe")
   Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id) if accept
   db.save
   db.close
@@ -107,14 +127,14 @@ end
 private record WsWindow, app : Burl::UI::App, a : String, b : String, recipe : Int64
 
 # A window on notebook A with its recipe open, and a notebook B beside it.
-private def ws_window(schedule = false, accept_b = false, &)
+private def ws_window(schedule = false, accept_b = false, body : String? = nil, &)
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
     a, b = File.join(dir, "a.burl"), File.join(dir, "b.burl")
-    recipe = ws_make(a, "from A", schedule, accept: schedule)
-    ws_make(b, "from B", schedule, accept: accept_b).should eq(recipe)
+    recipe = ws_make(a, "from A", schedule, accept: schedule, body: body)
+    ws_make(b, "from B", schedule, accept: accept_b, body: body).should eq(recipe)
     db = Burl::Database.open(a)
     app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
     begin
@@ -271,6 +291,36 @@ describe "a scheduled recipe after another notebook is opened" do
       win.app.ws_frame!
       ws_titles(win.b).should eq(["from B", "step two"])
       ws_titles(win.a).should eq(["Inbox", "Other"])
+    end
+  end
+end
+
+# The task in Inbox is the only text that differs.
+private WS_NAMED = "Recipe: Weekly\n  Tasks of [[Inbox]] with status \"open\" as late\n  Rename [[Other]] to \"{late}\""
+
+describe "a recipe's names after another notebook is opened" do
+  it "have no value until its own notebook is read" do
+    ws_window(body: WS_NAMED) do |win|
+      win.app.ws_names_pass!
+      win.app.ws_land!
+      win.app.ws_name_card(1, "late").should contain("from A") # the fixture: a card shows the task
+      win.app.open_database!(win.b)
+      win.app.ws_open!(win.recipe)
+      win.app.ws_name_card(1, "late").should_not contain("from A")
+      win.app.ws_names_pass!
+      win.app.ws_land!
+      win.app.ws_name_card(1, "late").should contain("from B")
+    end
+  end
+
+  it "take nothing from a pass that began in the first" do
+    ws_window(body: WS_NAMED) do |win|
+      win.app.ws_names_pass!
+      win.app.ws_names_running?.should be_true
+      win.app.open_database!(win.b)
+      win.app.ws_open!(win.recipe)
+      win.app.ws_land!
+      win.app.ws_name_card(1, "late").should_not contain("from A")
     end
   end
 end
