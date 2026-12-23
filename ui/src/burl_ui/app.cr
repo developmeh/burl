@@ -3668,7 +3668,7 @@ module Burl
       # work, it is where #563 learns the work happened at all.
       private def write_body! : Nil
         return unless id = @body_note_id
-        pin_places!(id)
+        unpinned = pin_places!(id)
         # Per block, not per body (ticket #46). The editor has carried an
         # id per line since the first half of that ticket landed, so this
         # writes the lines that actually changed and leaves every other
@@ -3713,6 +3713,8 @@ module Burl
         commits_before = @db.commits
         merge = begin
           @notes.atomically do
+            # Before the lines: what is accepted is the text as it stands.
+            unpinned.try { |text| Burl::Recipe::Acceptance.new(@notes.session, @notes).carry_saved!(id, text, @body_editor.text) }
             flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
             record_edited_todo_lines!(flushed)
             spans_written = write_rich_spans!(id, flushed)

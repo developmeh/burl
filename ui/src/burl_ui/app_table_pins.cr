@@ -11,7 +11,10 @@ module Burl
       # line, so the two never differ and the next save does not take them
       # out; the editor hides them (`BodyDisplay`). A note with no such step
       # skips the read entirely.
-      private def pin_places!(id : Int64) : Nil
+      #
+      # Answers the text as it was before the ids, or nil when none were
+      # written: what `#write_body!` needs to keep an accept.
+      private def pin_places!(id : Int64) : String?
         format = @body_format || return
         return unless format == Burl::Recipe::FORMAT || format == "markdown"
         text = @body_editor.text
@@ -41,6 +44,7 @@ module Burl
           end
         end
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(caret.row, col))
+        text
       end
     end
   end

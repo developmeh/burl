@@ -199,6 +199,16 @@ module Burl
           Merkle.bin(hash_of(body)), note.stable_id, @device_id)
       end
 
+      # The same for a save by the editor, which writes the ids a step remembers
+      # the first time. `typed` is the text before burl added them: when it is
+      # not the text in the file, the person changed something too, and nothing
+      # is carried.
+      def carry_saved!(note_id : Int64, typed : String, body : String) : Nil
+        note = @notes.find(note_id) || return
+        return unless note.body == typed
+        WriteTransaction.open(@db) { |conn| carry!(conn, note, body, Vocabulary.of(@notes)) }
+      end
+
       # The verb notes `body` reaches at any depth, each stable id to its
       # hash now: through the recipe's steps and its own verbs', never an
       # example's (`BurlRecipe::Accept.calls`).
