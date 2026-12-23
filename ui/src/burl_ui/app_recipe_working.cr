@@ -95,6 +95,7 @@ module Burl
         run = state.run || return
         landed = refusing("run the recipe") do
           work.working.error.try { |error| raise error }
+          flush_body! if @body_autosaver.dirty?
           recipe_land_waiting!
           work.working.held.try(&.land(@notes))
         end
