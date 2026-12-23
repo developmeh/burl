@@ -220,15 +220,30 @@ name. `ql/lib/Macros.qll` has classes for those, and three queries under
 `ql/src/macros/` list them: `MacroDefinitions`, `InlineMacros` and
 `PossibleMacroCalls`.
 
-The code inside a `{% if %}`, `{% for %}` or `{% verbatim %}` block, and
-inside a `macro` definition, is text to the extractor: the file parses,
-and no call or assignment written there is in the tables the other
-queries read. So that such a file does not pass for one that was read
+The branches of a `{% if %}` block are read as code, every branch of it,
+whichever the compiler would take: the extractor parses each branch's text
+by itself, at the lines it is written on, and stores it under its block
+(`src/codeql_cr/branches.cr`). Nothing is evaluated. A report inside a
+branch ends with the condition the branch is compiled on, as written, and
+a value one branch gives never reaches a read in the other branch of the
+same block. The code under an `elsif` is reported with its own condition
+alone, without the conditions before it. A `{% begin %}` block is such a
+block with one branch that is always compiled, and a report in it says
+nothing more. A branch is left as text when it holds `{{ }}`, a `{% for %}`
+or a `{% verbatim %}`, or does not parse by itself, and then its whole
+block counts as not read. Branch code is in the AST tables only, which the
+security queries read: the two first tables, of calls and of string
+interpolations, still hold nothing written inside a block.
+
+The code inside a `{% for %}` or `{% verbatim %}` block, inside such an
+unread `{% if %}` block, and inside a `macro` definition, is text to the
+extractor: the file parses, and no call or assignment written there is in
+the tables the other queries read. So that such a file does not pass for one that was read
 whole, the extractor's last line counts them,
 
-    codeql-cr-extractor: 5 file(s), 0 did not parse, 1 macro block(s) of 5 line(s) in 1 file(s) not read, 1 macro definition(s) of 5 line(s) not read
+    codeql-cr-extractor: 5 file(s), 0 did not parse, 1 macro block(s) of 5 line(s) in 1 file(s) not read, 1 macro definition(s) of 5 line(s) not read, 0 macro block(s) of 0 line(s) read branch by branch
 
-and each one is a row of `UnreadMacroCode` (`ql/lib/Crystal.qll`), which
+and each unread one is a row of `UnreadMacroCode` (`ql/lib/Crystal.qll`), which
 `ql/src/macros/UnreadMacroCode.ql` lists with its lines. A block inside a
 block is counted once, as the outer one. A clean answer from a query
 covers what is outside these lines only.
@@ -457,10 +472,13 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
   entry to a method of another object the flow stops, as above:
   `missed_open_queue` in `LocalTaint/test.cr` is that case. Handlers that
   fill such a queue inside a macro block are not read at all.
-- **A program start inside `{% if %}` is not counted.** This is the macro
-  limit above, met in practice: `backend/src` starts a program in 10
-  places and the database holds 9, because the tenth is inside
-  `{% if flag?(:darwin) %}` (2026-12-12).
+- **A program start inside `{% if %}` is not in the first tables.** This is
+  the macro limit above, met in practice: `backend/src` starts a program in
+  10 places and the table of calls holds 9, because the tenth is inside
+  `{% if flag?(:darwin) %}` (2026-12-12). The AST tables hold the code of a
+  block that is read branch by branch: of the 19 macro blocks in `backend/src` 17 are read
+  branch by branch and 2, of 12 lines, are not; in `ui/src` 7 of 15 are
+  read and 8, of 137 lines, are not (2026-12-23).
 - **A `Def` is not always a method.** The compiler also makes a `Def`,
   named `->`, for each proc literal: 80 of the 4,151 in `backend/src`
   (2026-12-12).

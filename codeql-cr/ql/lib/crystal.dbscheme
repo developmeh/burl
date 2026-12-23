@@ -123,7 +123,16 @@ arg_interpolation(
 // text a macro generated, and the row is where that macro was expanded in
 // the written code; 4 the compiler pasted written code into the
 // expansion and kept where it was written, and the row is that place,
-// with the start written as the end.
+// with the start written as the end. 5, 6 and 7 are 0, 1 and 2 for a node
+// of code read from a branch of a `{% if %}` block: written code, at its
+// own lines, that the compiler may or may not compile. The root of each
+// such branch is a child of its block and has one row in
+// crystal_macro_branch_code: `branch` is 0 for the code kept when the
+// condition holds and 1 for the other (`unless` has them the other way around in the source), and `condition` is the condition as written, inside
+// `not (...)` for the branch taken when it does not hold. 8 and 9 are 0
+// and 1 for a Var the parser gave as a call with no receiver and no
+// arguments: the write that makes the name a local is in such a branch,
+// which the parser saw as text.
 //
 // Every node but a file's root has one row in crystal_ast_node_parent.
 // `parent_index` counts the parent's children in the order the compiler's
@@ -148,6 +157,12 @@ crystal_ast_node_parent(
   unique int node: @crystal_ast_node ref,
   int parent: @crystal_ast_node ref,
   int parent_index: int ref
+);
+
+crystal_macro_branch_code(
+  unique int root: @crystal_ast_node ref,
+  int branch: int ref,
+  string condition: string ref
 );
 
 crystal_alias_def(

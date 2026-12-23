@@ -52,4 +52,4 @@ where
   not isContainmentGuardedJoin(c) and
   not isInlineContainedJoin(c) and
   reachesFileSystem(c)
-select c, "Path joined from an unchecked value (" + how + "): " + describe(v) + "."
+select c, "Path joined from an unchecked value (" + how + "): " + describe(v) + "." + macroBranchNote(c)

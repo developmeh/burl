@@ -143,4 +143,4 @@ predicate turnsOff(Ast::Call c, string how) {
 
 from Ast::Call c, string how
 where turnsOff(c, how)
-select c, "TLS certificate validation is turned off (" + how + ")."
+select c, "TLS certificate validation is turned off (" + how + ")." + macroBranchNote(c)

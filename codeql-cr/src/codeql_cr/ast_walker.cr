@@ -38,14 +38,40 @@ module CodeqlCr
     # The compiler pasted written code into an expansion and kept where it
     # was written. The row is that place, with the start as the end.
     PASTED_START_ONLY = 4
+    # Added to one of the first three for a node of code read from a branch
+    # of a `{% if %}` block (branches.cr): 5, 6 and 7. The location is the
+    # parser's, as for 0, 1 and 2; the code is written, and whether it is
+    # compiled is not known.
+    IN_MACRO_BRANCH = 5
+    # Added to 0 or 1 for a read of a local that the parser took for a call
+    # with no receiver and no arguments, because the write that makes the
+    # name a local is inside a `{% if %}` branch (branches.cr): 8 and 9.
+    CALL_READ_AS_LOCAL = 8
 
     @depth = 0
+    @branch = false
+    # The row of each `{% if %}` block walked, by the node's object id, so
+    # that a branch read afterwards can be stored under it.
+    @blocks = {} of UInt64 => Row
+    # The object ids of the nodes that take CALL_READ_AS_LOCAL.
+    property locals_from_calls = Set(UInt64).new
 
     def initialize(@trap : Trap, @file : String)
     end
 
     def walk(root : Crystal::ASTNode) : Nil
       Ast.store(root, nil, self)
+    end
+
+    # Stores `root`, the code of one branch of `block`, as a child of the
+    # block, and gives its label. Nil when the block was not walked.
+    def walk_branch(root : Crystal::ASTNode, block : Crystal::MacroIf) : String?
+      parent = @blocks[block.object_id]?
+      return nil unless parent
+      @branch = true
+      Ast.store(root, parent, self)
+    ensure
+      @branch = false
     end
 
     def open(table : String, node : Crystal::ASTNode, parent : Row?) : Row
@@ -55,11 +81,18 @@ module CodeqlCr
       end
       id = @trap.fresh
       location, origin = location_of(id, node, parent)
+      if @branch
+        origin += IN_MACRO_BRANCH
+      elsif @locals_from_calls.includes?(node.object_id)
+        origin += CALL_READ_AS_LOCAL
+      end
       @trap.tuple("crystal_ast_node_location", Label.new(id), Label.new(location), origin)
       if parent
         @trap.tuple("crystal_ast_node_parent", Label.new(id), Label.new(parent.id), parent.next_index)
       end
-      Row.new(id, table, location)
+      row = Row.new(id, table, location)
+      @blocks[node.object_id] = row if node.is_a?(Crystal::MacroIf) && !@branch
+      row
     end
 
     def close(row : Row) : String

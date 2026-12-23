@@ -103,7 +103,8 @@ describe CodeqlCr::Qll do
     fields = CodeqlCr::Ast.classes.sum(&.fields.size)
     (atoms.size - 6).should eq fields
     (atoms(all: true).size - 10).should eq fields
-    declared.should eq fields + 2
+    # Three tables belong to no class: location, parent and macro branch code.
+    declared.should eq fields + 3
   end
 
   it "gives a shared field to the abstract class, and not again to each class under it" do

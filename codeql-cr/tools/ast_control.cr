@@ -48,6 +48,7 @@ def main(argv : Array(String)) : Int32
   total = tally.counts.values.sum
   puts "ast_control: locations: #{tally.origins[0]} with the parser's start and end, #{tally.origins[1]} with its start only, " \
        "#{tally.origins[2]} taken from the nearest ancestor; the deepest tree is #{tally.deepest} nodes"
+  puts "ast_control: #{tally.in_branches} more nodes are code read from the branches of {% if %} blocks, checked for a location and a parent and not compared"
   puts "ast_control: #{tally.files} files (#{tally.unparsed} did not parse), #{total} nodes of #{tally.counts.size} classes: " \
        "each has one location row, and per class the counts and locations equal the control walker's"
   0

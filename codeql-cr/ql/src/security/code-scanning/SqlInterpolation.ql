@@ -59,4 +59,5 @@ where
     ) and
   (if n = 1 then verb = "is" else verb = "are")
 select c,
-  "SQL built by interpolation (" + why + "): " + pasted + " " + verb + " pasted into a string run as SQL."
+  "SQL built by interpolation (" + why + "): " + pasted + " " + verb + " pasted into a string run as SQL." +
+    macroBranchNote(c)

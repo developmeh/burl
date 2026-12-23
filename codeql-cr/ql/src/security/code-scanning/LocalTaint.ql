@@ -26,4 +26,4 @@ where
   what != "HTTP request" and
   isSink(sink, kind, c, how) and
   flowsTo(source, sink, kind)
-select c, "A value from " + what + " reaches " + kind + " (" + how + ")."
+select c, "A value from " + what + " reaches " + kind + " (" + how + ")." + macroBranchNote(c)

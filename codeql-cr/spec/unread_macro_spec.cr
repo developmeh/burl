@@ -72,21 +72,23 @@ describe CodeqlCr::UnreadMacroWalker do
 end
 
 describe CodeqlCr::Unread do
-  it "counts blocks, their lines and their files, and definitions apart" do
+  it "counts blocks, their lines and their files, and definitions apart, with no branch read" do
     summary(ONE_BLOCK, NESTED, ONLY_DEFINITION, NO_MACRO).should eq(
       "2 macro block(s) of 10 line(s) in 2 file(s) not read, " \
-      "1 macro definition(s) of 3 line(s) not read")
+      "1 macro definition(s) of 3 line(s) not read, " \
+      "0 macro block(s) of 0 line(s) read branch by branch")
   end
 
   it "says so when nothing was left unread" do
     summary(NO_MACRO).should eq(
       "0 macro block(s) of 0 line(s) in 0 file(s) not read, " \
-      "0 macro definition(s) of 0 line(s) not read")
+      "0 macro definition(s) of 0 line(s) not read, " \
+      "0 macro block(s) of 0 line(s) read branch by branch")
   end
 end
 
 describe "CodeqlCr.extract" do
-  it "writes a warning row at each unread block's lines, and names the file once" do
+  it "writes a warning row at each unread block's lines, none for a block read branch by branch, and names the file once" do
     work = File.tempname("codeql-cr-spec")
     begin
       Dir.mkdir_p(work)
@@ -98,13 +100,13 @@ describe "CodeqlCr.extract" do
       trap = File.read(File.join(work, "trap", path + ".trap"))
       rows = CodeqlCrSpecHelper.tuples(trap, "diagnostics")
       rows.map { |r| {r[1], r[2]} }.should eq [
-        {30_i64, CodeqlCr::UNREAD_BLOCK}, {30_i64, CodeqlCr::UNREAD_BLOCK},
-        {30_i64, CodeqlCr::UNREAD_DEFINITION},
+        {30_i64, CodeqlCr::UNREAD_BLOCK}, {30_i64, CodeqlCr::UNREAD_DEFINITION},
       ]
-      rows[0][4].as(String).should match(/\A#{Regex.escape(path)}:2:\d+: macro block of 5 line\(s\) is not read\z/)
-      total.blocks.should eq 2
+      rows[0][4].as(String).should match(/\A#{Regex.escape(path)}:8:\d+: macro block of 5 line\(s\) is not read\z/)
+      total.blocks.should eq 1
+      {total.read_blocks, total.read_lines}.should eq({1, 5})
       diag.to_s.lines.size.should eq 1
-      diag.to_s.should contain "2 macro block(s) of 10 line(s) not read, at lines 2-6, 8-12"
+      diag.to_s.should contain "1 macro block(s) of 5 line(s) not read, at lines 8-12"
       diag.to_s.should contain %("cliSummaryTable":false)
     ensure
       FileUtils.rm_rf(work)

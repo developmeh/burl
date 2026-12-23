@@ -122,4 +122,4 @@ where
     |
       writtenName(secret), ", "
     )
-select c, "A secret (" + names + ") is hashed with " + hash + "."
+select c, "A secret (" + names + ") is hashed with " + hash + "." + macroBranchNote(c)

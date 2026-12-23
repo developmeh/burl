@@ -1105,3 +1105,59 @@ predicate isEdgeTestOfFixedText(Ast::Call test) {
     )
   )
 }
+
+// Code read from the branches of `{% if %}` blocks (plan 2818). The
+// extractor reads every branch, and which one is compiled is not known,
+// so two branches of one block are alternatives.
+/** Holds if `n` is in the code of a branch whose root is `root`. */
+pragma[nomagic]
+private predicate inBranchCode(Ast::AstNode n, Ast::AstNode root) {
+  crystal_macro_branch_code(root, _, _) and n = root
+  or
+  exists(Ast::AstNode parent | inBranchCode(parent, root) and n.getParent() = parent)
+}
+
+/**
+ * Holds if `n` is code of the branch `branch` of the block `block`: 0 the
+ * code compiled when the condition holds, 1 the other. A node in a block inside that branch is in
+ * the branch too.
+ */
+pragma[nomagic]
+predicate inMacroBranch(Ast::AstNode n, Ast::MacroIf block, int branch) {
+  exists(Ast::AstNode root |
+    inBranchCode(n, root) and crystal_macro_branch_code(root, branch, _) and root.getParent() = block
+  )
+  or
+  exists(Ast::MacroIf inner | inMacroBranch(n, inner, _) |
+    branch = 0 and inner = block.getThen().getAChild*()
+    or
+    branch = 1 and inner = block.getElse().getAChild*()
+  )
+}
+
+/** Holds if `a` and `b` are in two branches of one `{% if %}` block: only one of them is compiled. */
+pragma[nomagic]
+predicate inAlternativeBranches(Ast::AstNode a, Ast::AstNode b) {
+  exists(Ast::MacroIf block, int i, int j |
+    inMacroBranch(a, block, i) and inMacroBranch(b, block, j) and i != j
+  )
+}
+
+/**
+ * Gets what a report says of the place of `n`: nothing for code outside
+ * any `{% if %}` block and for code of a `{% begin %}` block, which is
+ * always compiled (its condition reads `true`), and for code in a branch
+ * the condition of the nearest block around it, as written, inside
+ * `not (...)` for the branch taken when it does not hold.
+ */
+string macroBranchNote(Ast::AstNode n) {
+  not inBranchCode(n, _) and result = ""
+  or
+  exists(Ast::AstNode root, string condition |
+    inBranchCode(n, root) and crystal_macro_branch_code(root, _, condition)
+  |
+    condition = "true" and result = ""
+    or
+    condition != "true" and result = " In a macro branch, compiled when: " + condition + "."
+  )
+}

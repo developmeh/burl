@@ -142,3 +142,4 @@ url-helper-block-name	lib/UrlGuards.qll	    not exists(Ast::Block b | b.getArgs(
 url-fixed-text-call	lib/LocalFlow.qll	  kind = "url" and isFixedTextWithoutNumber(n.(Ast::Call))	  none()	url/helper_names and url/helper_number fixed	-
 url-fixed-text-number	lib/SecuritySyntax.qll	  not pastesNumber(n)	  any()	url/numeric_host and url/helper_number flawed	-
 url-number-argument	lib/SecuritySyntax.qll	    not (isOwnCall(n) and m = n.getAChild()) and	    any() and	url/helper_number fixed	-
+branch-alternatives	lib/LocalFlow.qll	    not inAlternativeBranches(w, read)	    any()	MacroBranches fixture: passed_over_from_the_other_branch would be a row	-

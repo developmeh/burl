@@ -22,8 +22,12 @@
 # (codeql_cr/ast_walker.cr). A file that does not parse still gets its
 # `files` row and a `diagnostics` row, is reported on stderr and in the
 # CLI's diagnostic directory, and the run goes on. A file that parses can
-# still hold code that is not read: the body of a `{% if %}`, `{% for %}` or
-# `{% verbatim %}` block and of a `macro` definition is text here. Each such
+# still hold code that is not read: the body of a `{% for %}` or
+# `{% verbatim %}` block and of a `macro` definition is text here. The
+# branches of a `{% if %}` block and the body of a `{% begin %}` block are
+# read as code, every one of them, where
+# each parses alone (codeql_cr/branches.cr); a block with a branch that does
+# not is text too. Each such
 # piece gets a `diagnostics` row of its own, a file with a block is named in
 # the diagnostic directory, and the last line on stderr counts them, so a
 # run with none says so.
@@ -44,6 +48,7 @@ require "compiler/crystal/syntax"
 require "json"
 require "./codeql_cr/ast"
 require "./codeql_cr/ast_walker"
+require "./codeql_cr/branches"
 require "./codeql_cr/dbscheme"
 require "./codeql_cr/qll"
 require "./codeql_cr/expansions"
@@ -263,6 +268,9 @@ module CodeqlCr
 
   UNREAD_BLOCK      = "macro-block-not-read"
   UNREAD_DEFINITION = "macro-definition-not-read"
+  # A `{% if %}` block every branch of which was read as code
+  # (codeql_cr/branches.cr). It is counted, and has no diagnostics row.
+  READ_BLOCK = "macro-block-read"
 
   # Finds the outermost unread macro code of a file. A block inside a
   # block, or inside a definition, is part of the outer one and is not
@@ -271,9 +279,17 @@ module CodeqlCr
   class UnreadMacroWalker < Visitor
     getter found = [] of UnreadMacro
 
+    # `branches` is what Branches.read gave for the file; without it every
+    # block counts as not read.
+    def initialize(@branches : Branches::Result? = nil)
+    end
+
     def visit(node : ASTNode) : Bool
       case node
-      when MacroIf, MacroFor, MacroVerbatim
+      when MacroIf
+        note(node, @branches.try(&.whole?(node)) ? READ_BLOCK : UNREAD_BLOCK)
+        false
+      when MacroFor, MacroVerbatim
         note(node, UNREAD_BLOCK)
         false
       when Macro
@@ -301,6 +317,8 @@ module CodeqlCr
     getter block_files = 0
     getter definitions = 0
     getter definition_lines = 0
+    getter read_blocks = 0
+    getter read_lines = 0
 
     def add(found : Array(UnreadMacro)) : Nil
       in_blocks = found.select { |m| m.kind == UNREAD_BLOCK }
@@ -310,11 +328,15 @@ module CodeqlCr
       @block_files += 1 unless in_blocks.empty?
       @definitions += in_definitions.size
       @definition_lines += in_definitions.sum(&.lines)
+      read = found.select { |m| m.kind == READ_BLOCK }
+      @read_blocks += read.size
+      @read_lines += read.sum(&.lines)
     end
 
     def summary : String
       "#{@blocks} macro block(s) of #{@block_lines} line(s) in #{@block_files} file(s) not read, " \
-      "#{@definitions} macro definition(s) of #{@definition_lines} line(s) not read"
+      "#{@definitions} macro definition(s) of #{@definition_lines} line(s) not read, " \
+      "#{@read_blocks} macro block(s) of #{@read_lines} line(s) read branch by branch"
     end
   end
 
@@ -323,6 +345,7 @@ module CodeqlCr
   # crystal.dbscheme: the file parsed, and this part of it is text.
   def self.unread_rows(trap : Trap, file : String, path : String, found : Array(UnreadMacro)) : Nil
     found.each do |m|
+      next if m.kind == READ_BLOCK
       loc = location(trap, file, m.line, m.column, m.end_line, m.end_column)
       what = m.kind == UNREAD_BLOCK ? "macro block" : "macro definition"
       message = "#{what} of #{m.lines} line(s) is not read"
@@ -386,14 +409,23 @@ module CodeqlCr
       trap = Trap.new
       file = file_label(trap, path)
       begin
-        root = parse(source, path)
+        root, branches = Branches.read(parse(source, path), path)
         top_level_defs(root).each do |row|
           loc = location(trap, file, row.line, row.column, row.end_line, row.end_column)
           trap.tuple("top_level_defs", Label.new(trap.fresh), row.name, Label.new(loc))
         end
         root.accept(CallWalker.new(trap, file))
-        AstWalker.new(trap, file).walk(root)
-        macros = UnreadMacroWalker.new
+        walker = AstWalker.new(trap, file)
+        walker.locals_from_calls = branches.locals_from_calls
+        walker.walk(root)
+        branches.read.each do |branch|
+          code = branch.root
+          next unless code
+          label = walker.walk_branch(code, branch.block)
+          next unless label
+          trap.tuple("crystal_macro_branch_code", Label.new(label), branch.index, branch.condition)
+        end
+        macros = UnreadMacroWalker.new(branches)
         root.accept(macros)
         unread_rows(trap, file, path, macros.found)
         unread.try &.add(macros.found)

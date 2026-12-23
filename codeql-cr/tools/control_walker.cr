@@ -65,6 +65,12 @@ module AstControl
     getter nodes = [] of Seen
     getter problems = [] of String
     getter diagnostics = 0
+    # Nodes of code the extractor read from the branches of `{% if %}`
+    # blocks (origin 5, 6 or 7). This walk has no such nodes: it sees a
+    # branch as text, as the parser gives it. They are checked like any
+    # node (one _def row, a location, a parent, a path to the root) and
+    # counted here, not compared.
+    getter in_branches = 0
 
     # `tables` maps a `_def` table to its class, as the extractor names it.
     def initialize(trap : String, tables : Hash(String, String))
@@ -97,7 +103,17 @@ module AstControl
       defined.each do |id, klass|
         if row = located[id]?
           if span = spans[row[0]]?
-            @nodes << Seen.new(klass, span, row[1])
+            case row[1]
+            when 5, 6, 7
+              @in_branches += 1
+            when 8, 9
+              # A read of a local that the parser gave as a call, and that
+              # this walk still sees as that call.
+              @problems << "#{id} (#{klass}) has origin #{row[1]}, which only a Var takes" unless klass == "Var"
+              @nodes << Seen.new("Call", span, row[1] - 8)
+            else
+              @nodes << Seen.new(klass, span, row[1])
+            end
           else
             @problems << "the location row of #{id} (#{klass}) names #{row[0]}, which no locations_default row defines"
           end
@@ -152,6 +168,7 @@ module AstControl
     getter files = 0
     getter unparsed = 0
     property deepest = 0
+    property in_branches = 0
 
     def add(nodes : Array(Seen)) : Nil
       @files += 1
@@ -191,6 +208,7 @@ module AstControl
     walker = Walker.new
     root.accept(walker)
     tally.add(walker.nodes)
+    tally.in_branches += written.in_branches
     tally.deepest = walker.deepest if walker.deepest > tally.deepest
 
     want = walker.nodes.group_by(&.klass)

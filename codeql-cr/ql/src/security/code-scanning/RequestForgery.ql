@@ -54,4 +54,4 @@ where
   what = "HTTP request" and
   isUrlSink(sink, c, how) and
   flowsTo(source, sink, "url")
-select c, "A value from " + what + " picks the host of " + how + "."
+select c, "A value from " + what + " picks the host of " + how + "." + macroBranchNote(c)

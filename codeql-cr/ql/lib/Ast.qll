@@ -35,7 +35,10 @@ class AstNode extends @crystal_ast_node {
    * expanded code has two more: 3 it is in text a macro generated,
    * and the location is where that macro was expanded in the written
    * code; 4 the compiler pasted written code into the expansion, and
-   * the location is where that code was written, start only.
+   * the location is where that code was written, start only. Written
+   * code read from a branch of a macro `if` block has 5, 6 and 7 for
+   * 0, 1 and 2, and a read of a local that the parser took for a call
+   * has 8 and 9 for 0 and 1 (see crystal.dbscheme).
    */
   int getLocationOrigin() { crystal_ast_node_location(this, _, result) }
 

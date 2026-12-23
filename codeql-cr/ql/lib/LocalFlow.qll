@@ -145,7 +145,8 @@ private predicate assignedThenRead(Ast::AstNode w, string name, Ast::AstNode val
     startsBefore(w, read) and
     not insideWrite(read, w) and
     not replacedBetween(w, scope, name, read) and
-    not hiddenByBlock(w, name, read)
+    not hiddenByBlock(w, name, read) and
+    not inAlternativeBranches(w, read)
   )
 }
 

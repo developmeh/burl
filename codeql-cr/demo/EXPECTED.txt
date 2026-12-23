@@ -47,7 +47,7 @@ $ pingnote notes read-visible "../secret.txt"
 this file is outside the notes directory
 
 == 3. make a database of demo/app
-codeql-cr-extractor: 5 file(s), 0 did not parse, 1 macro block(s) of 5 line(s) in 1 file(s) not read, 1 macro definition(s) of 5 line(s) not read
+codeql-cr-extractor: 5 file(s), 0 did not parse, 1 macro block(s) of 5 line(s) in 1 file(s) not read, 1 macro definition(s) of 5 line(s) not read, 0 macro block(s) of 0 line(s) read branch by branch
 Successfully created database
 codeql database create: exit 0
 
@@ -184,7 +184,7 @@ src/pingnote/store.cr:50     sql    false-positive  flagged (as planted)
 
 == 6. a file that does not parse: demo/broken
 codeql-cr-extractor: cannot parse demo/broken/pings.cr:10:1: expecting token ')', not 'end'
-codeql-cr-extractor: 2 file(s), 1 did not parse, 0 macro block(s) of 0 line(s) in 0 file(s) not read, 0 macro definition(s) of 0 line(s) not read
+codeql-cr-extractor: 2 file(s), 1 did not parse, 0 macro block(s) of 0 line(s) in 0 file(s) not read, 0 macro definition(s) of 0 line(s) not read, 0 macro block(s) of 0 line(s) read branch by branch
 Successfully created database
 codeql database create: exit 0
 -- what the CLI reports (codeql database export-diagnostics)

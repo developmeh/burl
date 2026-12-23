@@ -21,4 +21,5 @@ where
   shellOut(c, how) and
   e = pastedAt(builtString(c, part), _) and
   not isQuoted(e)
-select c, "Shell-out built by interpolation (" + how + "): " + describe(e) + " is pasted in."
+select c,
+  "Shell-out built by interpolation (" + how + "): " + describe(e) + " is pasted in." + macroBranchNote(c)

@@ -5,7 +5,7 @@
 | BoolLiteral | 1 | 1 |
 | Call | 50 | 50 |
 | ClassDef | 8 | 8 |
-| Def | 6 | 6 |
+| Def | 8 | 8 |
 | Expressions | 17 | 17 |
 | Include | 1 | 1 |
 | InstanceVar | 3 | 3 |
@@ -18,9 +18,9 @@
 | Nop | 1 | 1 |
 | NumberLiteral | 5 | 5 |
 | OpAssign | 1 | 1 |
-| Path | 33 | 33 |
+| Path | 35 | 35 |
 | Require | 1 | 1 |
-| StringLiteral | 8 | 8 |
+| StringLiteral | 10 | 10 |
 | SymbolLiteral | 1 | 1 |
 | TypeDeclaration | 3 | 3 |
 | Var | 29 | 29 |

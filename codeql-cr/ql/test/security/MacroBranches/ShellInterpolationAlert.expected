@@ -1,0 +1,4 @@
+| test.cr:10:5:10:26 | Call | Shell-out built by interpolation (system): host is pasted in. In a macro branch, compiled when: flag?(:darwin). |
+| test.cr:21:5:21:30 | Call | Shell-out built by interpolation (system): host is pasted in. In a macro branch, compiled when: not (flag?(:darwin)). |
+| test.cr:33:5:33:31 | Call | Shell-out built by interpolation (system): host is pasted in. In a macro branch, compiled when: not (flag?(:darwin)). |
+| test.cr:44:3:44:29 | Call | Shell-out built by interpolation (system): host is pasted in. |
