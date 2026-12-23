@@ -92,3 +92,71 @@ describe "a heading renamed on one computer and its step edited on another" do
     end
   end
 end
+
+# Whether home's accept of the recipe holds after a copy's changes are merged
+# in, and what waits for an answer there. Each block edits one side.
+private def tc_accept(there_edit : (Burl::Notes, Burl::Note, Burl::Note) -> Nil,
+                      home_edit : (Burl::Notes, Burl::Note) -> Nil = ->(_notes : Burl::Notes, _plan : Burl::Note) { nil }) : {Bool, Int32}
+  held = {false, 0}
+  with_test_db do |home|
+    notes = Burl::Notes.new(home.db)
+    plan = notes.create(nil, "Plan", TC_PLAN, format: "markdown")
+    notes.create(nil, "Tidy", "Verb: Tidy\n  Doc: Looks.\n  Find task in [[Plan]] as got", format: "recipe")
+    body = Burl::Recipe::PlaceRefs.bind(notes, "#{TC_RECIPE}\n  Tidy").not_nil!
+    recipe = notes.create(nil, "R", body, format: "recipe")
+    acceptance = Burl::Recipe::Acceptance.new(home.db, notes)
+    acceptance.accept!(recipe.id).should be_true
+    home.save
+    with_scratch_path do |copy_path|
+      home.publish_copy_to(copy_path)
+      copy = Burl::Database.open(copy_path)
+      begin
+        there = Burl::Notes.new(copy.db)
+        all = there.all
+        there_edit.call(there, all.find!(&.stable_id.== plan.stable_id), all.find!(&.stable_id.== recipe.stable_id))
+      ensure
+        copy.save
+        copy.close
+      end
+      home_edit.call(notes, plan)
+      home.save
+      home.import_from!(copy_path)
+      held = {acceptance.accepted?(recipe.id), Burl::Conflicts.pending(home).size}
+    end
+  end
+  held
+end
+
+# The cases security-coordinator named (2026-12-23), from the accept's side.
+describe "an accept when a rename comes from another computer" do
+  # Predicted: the copy changes the heading's line alone, as a computer with no
+  # rewrite of its own would, so this computer writes the step and carries the
+  # accept; and so it does when both computers renamed it.
+  it "stays when this computer writes the step itself, and nobody is asked" do
+    line_only = ->(notes : Burl::Notes, plan : Burl::Note, _recipe : Burl::Note) do
+      notes.blocks.set_text(notes.blocks.of(plan.id).find!(&.text.== "## Costs").stable_id, "## Spend")
+    end
+    rename = ->(notes : Burl::Notes, plan : Burl::Note, _recipe : Burl::Note) { tc_rename(notes, plan) }
+    tc_accept(line_only).should eq({true, 0})
+    tc_accept(rename, ->(notes : Burl::Notes, plan : Burl::Note) { tc_rename(notes, plan) }).should eq({true, 0})
+  end
+
+  # Predicted: the rewritten step arrives from the other computer, and home
+  # never makes it, so home asks to accept it, and asks nothing else.
+  it "asks when the rewritten step arrives from the other computer" do
+    tc_accept(->(notes : Burl::Notes, plan : Burl::Note, _recipe : Burl::Note) { tc_rename(notes, plan) }).should eq({false, 0})
+  end
+
+  # Predicted: what came with the rename is somebody else's text, so it asks.
+  it "is not carried when another change to the recipe or to its verb comes too" do
+    tc_accept(->(notes : Burl::Notes, plan : Burl::Note, recipe : Burl::Note) do
+      tc_rename(notes, plan)
+      tc_edit(notes, recipe, "Count got as n", "Count got as total")
+    end).first.should be_false
+    tc_accept(->(notes : Burl::Notes, plan : Burl::Note, _recipe : Burl::Note) do
+      tc_rename(notes, plan)
+      verb = notes.all.find!(&.title.== "Tidy")
+      notes.set_body(verb.id, "#{verb.body}\n  Find task in [[Plan]] as more")
+    end).first.should be_false
+  end
+end

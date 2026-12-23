@@ -22,6 +22,12 @@ module Burl
         was.zip(now).all? { |(old, new)| old == new || finds_same?(old, new) }
       end
 
+      # Two things are meant here. A quote that remembers tables or code blocks
+      # may find more than it did, and its heading may have another id: what a
+      # step finds is the note's content, which whoever may write the note decides
+      # with or without a rewrite (`recipe_accept_carried_spec.cr`, "a heading
+      # over the same table is typed again"). And a quote whose ids were taken
+      # out is never the same (`new.ids.empty?`), so it is accepted again.
       private def self.finds_same?(old : Quote, new : Quote) : Bool
         return false if new.ids.empty? || new.ids.size < new.headings || new.headings.zero?
         return new.words == old.words if old.ids.empty?

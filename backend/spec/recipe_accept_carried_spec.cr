@@ -106,6 +106,18 @@ describe "an accept carried over burl's own rewrite of a step" do
     end
   end
 
+  # Predicted: the place finds the same table under a heading with another id,
+  # and the query decides what is found, so the words are as accepted.
+  it "stays when a heading over the same table is typed again" do
+    with_test_db do |db|
+      a = ac_case(db)
+      before = a.body
+      a.notes.set_body_lines(a.plan.id, a.notes.blocks.of(a.plan.id).map { |b| {b.text == "## Costs" ? nil : b.stable_id.as(String?), b.text} })
+      a.body.should_not eq before
+      a.accepted?.should be_true
+    end
+  end
+
   # Predicted: the step takes the heading made again under its name, which is
   # not what it was accepted with: another id.
   it "is not carried to another heading with the same name" do
