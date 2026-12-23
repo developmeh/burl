@@ -24,9 +24,10 @@ module Burl
       @drawn_fix_buttons = [] of {Int32, Int32, Int32, Int32, Int32}
 
       # How many marked lines a fix answers: what "fix N" counts. An unused
-      # name's fix changes words, so only its own row's button makes it.
+      # name's fix changes words, and one with a word of its own chooses what a
+      # step finds, so only their own row's button makes those.
       def recipe_fixable_lines : Int32
-        @recipe_lint_all.count { |_, issues| issues.any? { |issue| issue.fix && !issue.info } }
+        @recipe_lint_all.count { |_, issues| issues.any? { |issue| issue.fix && !issue.info && !issue.fix_word } }
       end
 
       # Whether line `row`'s drawn marks include one with a fix.
@@ -40,9 +41,15 @@ module Burl
         @drawn_fix_buttons.map { |b| b[4] + 1 }.uniq!.sort!
       end
 
+      # What the fix button of line `row` says, or nil when it has none.
+      def recipe_fix_word(row : Int32) : String?
+        issue = @recipe_lint_all[row]?.try(&.find(&.fix)) || return nil
+        issue.fix_word || FIX_WORD
+      end
+
       # The width of a fix button.
-      def recipe_fix_button_w : Int32
-        measure_text(FIX_WORD, MENU_FONT_SIZE) + 2 * FIX_PAD
+      def recipe_fix_button_w(row : Int32) : Int32
+        measure_text(recipe_fix_word(row) || FIX_WORD, MENU_FONT_SIZE) + 2 * FIX_PAD
       end
 
       # "fix N" on the RUN bar: every fix, until none is left. Read from
@@ -107,10 +114,10 @@ module Burl
       # The fix button after a reason's last row, when its line has a fix.
       private def draw_recipe_fix_button(row : Int32, text_x : Int32, text : String, y : Int32) : Nil
         x = text_x + measure_text(text, MENU_FONT_SIZE) + FIX_GAP
-        w = recipe_fix_button_w
+        w = recipe_fix_button_w(row)
         h = ROW_HEIGHT - 4
         Raylib.draw_rectangle(x, y, w, h, RUN_BUTTON_BG)
-        draw_text(FIX_WORD, x + FIX_PAD, y + 1, MENU_FONT_SIZE, Chrome.ink)
+        draw_text(recipe_fix_word(row) || FIX_WORD, x + FIX_PAD, y + 1, MENU_FONT_SIZE, Chrome.ink)
         record_region("body.recipe_fix", x, y, w, h)
         @drawn_fix_buttons << {x, y, w, h, row}
       end

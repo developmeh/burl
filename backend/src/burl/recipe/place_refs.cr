@@ -59,6 +59,9 @@ module Burl
         end
       end
 
+      # What the button of such a mark says.
+      USE_NOW = "use what it finds now"
+
       # A mark for each step that no longer finds a thing it remembers, so the
       # recipe does not run: where it went, or that it is gone. The fix, **use
       # what it finds now**, takes the ids out, and the next save remembers
@@ -72,7 +75,7 @@ module Burl
           said = lost(host, ref) || next
           line = lines[ref.line - 1]
           fixed = line[0, ref.start + 1] + ref.words + line[(ref.stop - 1)..]
-          Issue.new(ref.line, ref.start, ref.stop, said, fix: BurlRecipe::Edit.new(ref.line, [fixed]))
+          Issue.new(ref.line, ref.start, ref.stop, said, fix: BurlRecipe::Edit.new(ref.line, [fixed]), fix_word: USE_NOW)
         end
       end
 

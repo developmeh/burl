@@ -299,7 +299,7 @@ module Burl
       # spells every verb on it) is read whole, never clipped at the edge.
       private def recipe_reason_lines(row : Int32) : Array(String)
         text = (@recipe_lint_rows[row]? || [] of Burl::Recipe::Issue).map(&.message).join(' ')
-        button = recipe_row_fixable?(row) ? FIX_GAP + recipe_fix_button_w : 0
+        button = recipe_row_fixable?(row) ? FIX_GAP + recipe_fix_button_w(row) : 0
         wrap_lint_reason(text, {body_text_x + body_text_width - recipe_reason_x(row) - button, 80}.max)
       end
 

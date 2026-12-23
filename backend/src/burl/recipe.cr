@@ -36,8 +36,10 @@ module Burl
     # (half-open, in characters), and the reason, written for a person. An
     # `info` mark is drawn gray and is no problem (REVIEW 2114 item 2).
     # `fix` is set on a mark with one right answer (RECIPEFIX, REVIEW 2151).
+    # `fix_word` is the button's word when it is not "fix": such a fix chooses
+    # something, so only its own row makes it and "fix N" does not count it.
     record Issue, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false,
-      fix : BurlRecipe::Edit? = nil, waits : Bool = false
+      fix : BurlRecipe::Edit? = nil, waits : Bool = false, fix_word : String? = nil
 
     # `body` with every mark that has a fix fixed, as go fmt rewrites a
     # file (`BurlRecipe::Fix`): a recipe note whole, a markdown note's
