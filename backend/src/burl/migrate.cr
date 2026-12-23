@@ -386,7 +386,11 @@ module Burl
     # file is not in it. Every migration here ends in a checkpoint
     # (`Database.open` saves after one), so the WAL can only hold a newer
     # stamp than the header, never an older one.
+    #
+    # A file this process holds is asked through its open connection
+    # (`Database.held_version`), which can also see a newer stamp.
     def self.stamped_version(path : String) : Int32?
+      return Database.held_version(path) if Database.held_by_this_process?(path)
       File.open(path, "rb") do |file|
         header = Bytes.new(100)
         return nil unless file.read(header) == 100

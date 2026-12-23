@@ -580,6 +580,19 @@ module Burl
       end
     end
 
+    # The format of a file this process holds (`.held_by_this_process?`),
+    # asked through the connection that holds it: closing a descriptor of
+    # one's own on that file drops SQLite's SHARED lock. Nil when that
+    # connection cannot answer: SQLite cannot read the file, or a pool with
+    # room for no second connection has its one in use.
+    def self.held_version(path : String) : Int32?
+      return nil unless key = file_key(path)
+      holder = @@held_mutex.synchronize { @@held_files[key]?.try(&.first?) }
+      holder.try(&.db.scalar("PRAGMA user_version").as(Int64).to_i32)
+    rescue DB::Error | SQLite3::Exception
+      nil
+    end
+
     # Whether `path` names the file this database has open: the same
     # spelling, or the same device and inode, so a symlink, a symlinked
     # directory or a hard link to it all count. Never for an in-memory
@@ -3946,6 +3959,7 @@ module Burl
     # The file's `user_version`, from its header (bytes 60 to 63, big
     # endian), without opening it, or nil when it is not that long.
     def self.header_version(path : String) : Int64?
+      return held_version(path).try(&.to_i64) if held_by_this_process?(path)
       File.open(path) do |file|
         file.seek(60)
         bytes = Bytes.new(4)
