@@ -7,6 +7,16 @@ require "./spec_helper"
 
 private PG_DAY = Time.utc(2026, 12, 22)
 
+# How often a note's lines were read from the file.
+class Burl::Blocks
+  class_property pg_reads = 0
+
+  def of(session : DB::Database | DB::Connection, note_id : Int64) : Array(Block)
+    Burl::Blocks.pg_reads += 1
+    previous_def
+  end
+end
+
 private def pg_run(notes : Burl::Notes, body : String) : Burl::Recipe::Run
   recipe = notes.create(nil, "R", body: body, format: "recipe")
   vocabulary = Burl::Recipe::Vocabulary.of(notes)
@@ -172,6 +182,49 @@ describe "a list call writes each note once (note 2897 unit 3)" do
       end
       pg_done(run)
       seen.should eq([{1, 3}, {2, 3}])
+    end
+  end
+end
+
+# How often lines are read when `count` tasks are moved, previewed or run.
+private def pg_reads(count : Int32, body : String, run : Bool) : Int32
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    notes.create(nil, "Inbox", format: "todotxt", body: (1..count).join('\n') { |i| "Task #{i} +home" })
+    notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
+    made = pg_run(notes, body)
+    Burl::Blocks.pg_reads = 0
+    run ? pg_done(made) : made.preview.size.should(eq(2))
+    Burl::Blocks.pg_reads
+  end
+end
+
+describe "a list is planned with each note read once (note 2897 unit 3)" do
+  # Predicted: as many reads for 40 tasks as for 10. Planning read both
+  # notes again for every task, five times for a Move, before the run began.
+  {"burl's": PG_MOVE, "a person's": pg_file("  Move task to [[Today]]")}.each do |whose, body|
+    {preview: false, run: true}.each do |what, run|
+      it "in the #{what} of #{whose} verb" do
+        few = pg_reads(10, body, run)
+        few.should be > 0
+        pg_reads(40, body, run).should eq(few)
+      end
+    end
+  end
+
+  # Predicted: what is changed between the plan and the next one is seen, and
+  # a preview leaves no pages behind.
+  it "and read again for the next plan" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, today, _ = pg_notes(notes)
+      made = pg_run(notes, PG_MOVE)
+      made.preview
+      notes.pages.should be_nil
+      notes.set_body(today.id, "Walk +health\nPay rent +home")
+      pg_done made
+      notes.find(inbox.id).not_nil!.body.should eq("Read a book +fun\nPay rent +home")
+      notes.find(today.id).not_nil!.body.should eq("Walk +health\nPay rent +home\nBuy stamps +home\n  two sheets\nAsk [[Ann]] +home")
     end
   end
 end
