@@ -132,9 +132,10 @@ describe "a step that follows its heading" do
       with_test_db do |db|
         notes, plan = pr_setup(db)
         recipe = pr_recipe(notes, place)
+        was = notes.find(recipe.id).not_nil!.updated_at
         pr_retype(notes, plan, {"## Costs" => "## Spend"})
         pr_place(notes, recipe).should eq after
-        notes.find(recipe.id).not_nil!.updated_at.should eq recipe.updated_at
+        notes.find(recipe.id).not_nil!.updated_at.should eq was
       end
     end
   end

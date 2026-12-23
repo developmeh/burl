@@ -51,11 +51,12 @@ describe "a name the recipe makes itself" do
   end
 
   # Predicted: the same for a heading that comes in with text: added, put in
-  # place of another, or typed over a heading's words.
+  # place of another, or typed over a heading's words. The last two steps name
+  # Log in a place of their own, which they only replace, so it is remembered.
   it "gets no id when a step writes a heading of that name" do
     [%(Add text "## Costs" to [[Plan]]), %(Replace heading named "Log" in [[Plan]] with "## Costs"),
      %(Replace text of heading named "Log" in [[Plan]] with "Costs")].each do |step|
-      mn_pins(MN_FINDS.first(3) + [step]).should eq([] of String), step
+      mn_pins(MN_FINDS.first(3) + [step]).reject("Log").should eq([] of String), step
     end
   end
 

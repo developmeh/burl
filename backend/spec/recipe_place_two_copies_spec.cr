@@ -13,12 +13,14 @@ private def tc_rename(notes : Burl::Notes, plan : Burl::Note) : Nil
   notes.set_body_lines(plan.id, notes.blocks.of(plan.id).map { |b| {b.stable_id.as(String?), b.text == "## Costs" ? "## Spend" : b.text} })
 end
 
-# The recipe saved with `from` typed over as `to`, as the editor saves it: a
-# quote the person changed gets the ids of what it finds now.
+# The recipe saved with `from` typed over as `to`, as the editor saves it: each
+# line keeps its id, and a quote the person changed gets the ids of what it
+# finds now.
 private def tc_edit(notes : Burl::Notes, recipe : Burl::Note, from : String, to : String) : Nil
   was = notes.find(recipe.id).not_nil!.body
   body = was.sub(from, to)
-  notes.set_body(recipe.id, Burl::Recipe::PlaceRefs.bind(notes, body, saved: was) || body)
+  lines = (Burl::Recipe::PlaceRefs.bind(notes, body, saved: was) || body).split('\n')
+  notes.set_body_lines(recipe.id, notes.blocks.of(recipe.id).map_with_index { |b, i| {b.stable_id.as(String?), lines[i]} })
 end
 
 # The recipe at home after the copy's changes are merged in, its ids taken
