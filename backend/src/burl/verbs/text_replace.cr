@@ -58,6 +58,7 @@ module Burl
           description: "#{does}.",
           params: [param, Param.new("t", Kind::Text, "The new text")],
           writes: true,
+          sent: true,
           result: nil,
           guards: @what.note? ? "n" : nil,
           guards_reason: @what.note? ? nil : "a place names its note, which the step checks once it has found it",

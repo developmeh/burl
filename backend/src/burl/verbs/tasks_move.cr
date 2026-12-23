@@ -32,6 +32,7 @@ module Burl
           Param.new("n", Kind::Note, "The #{Tasks::FORMAT} note to append them to"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "n",
         # A recipe reaches it through burl's own verb text, which calls
@@ -147,6 +148,7 @@ module Burl
           Param.new("n", Kind::Note, "The #{Tasks::FORMAT} note to append it to"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "n",
         mcp: false,

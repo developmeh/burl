@@ -27,6 +27,7 @@ module Burl
           Param.new("parent", Kind::Note, "The note it goes under"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "x",
         mcp: false,

@@ -303,7 +303,7 @@ module Burl
                 json.field "version", @server_version
               end
             end
-            json.field "instructions", INSTRUCTIONS
+            json.field "instructions", @tools.recipes? ? INSTRUCTIONS + RECIPE_INSTRUCTIONS : INSTRUCTIONS
           end
         end
       end
@@ -381,6 +381,19 @@ module Burl
         and `-` or `--` for dashes.
 
         `burl_help` has the rest, by topic: editing, tasks, task-writes, search, notebook, tool-details, reading.
+
+        TEXT
+
+      # Added with `--recipes`. Fixed text: nothing from a notebook is ever
+      # put in it (security-coordinator, 2026-12-23).
+      RECIPE_INSTRUCTIONS = <<-TEXT
+
+        RECIPES. `burl_recipe_run` runs a recipe you send, once: several steps in one
+        write. A first line `Recipe: <name>`, then one indented step a line, as
+        `Add text "done" to [[Log]]`. Prefer it when a job takes several tool calls.
+        `preview: true` shows the changes and writes nothing. A run that changes or
+        removes text needs `base`, each such note's hash: without it the answer is
+        the preview, with the `base` to send. A failed run writes nothing.
 
         TEXT
 

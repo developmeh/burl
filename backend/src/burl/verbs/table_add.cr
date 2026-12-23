@@ -26,6 +26,7 @@ module Burl
           Param.new("c", Kind::Text, "The columns' names, joined by and"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "n",
         mcp: false,

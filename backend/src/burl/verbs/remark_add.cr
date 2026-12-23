@@ -27,6 +27,7 @@ module Burl
           Param.new("p", Kind::Text, "The place, as heading named \"Log\" in [[Plan]]"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: nil,
         guards_reason: "the place says which note, and the step checks that note itself",
@@ -86,7 +87,10 @@ module Burl
       # since a remark under a person's name is how that person rules
       # (burl-coordinator, 2026-12-22). A person's remark has their device's
       # id, which has no space in it.
+      # A sent recipe's remark is the agent's, as `burl_annotation_add`'s is
+      # (note 2955); the MCP gives the name.
       private def author(args : Args) : String
+        args.raw["_run_author"]?.try(&.as_s?).try { |name| return name }
         Attribution.recipe(args.raw["_run_recipe"]?.try(&.as_s?) || "").author.rstrip
       end
     end

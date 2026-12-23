@@ -44,6 +44,7 @@ module Burl
           Param.new("template", Kind::Note, "The note to copy, with every note under it"),
         ],
         writes: true,
+        sent: true,
         result: Kind::Note,
         guards: "parent",
         doc: Doc.new(
@@ -287,6 +288,7 @@ module Burl
           Param.new("row", Kind::Row, "The row whose fields fill {field}"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "parent",
         mcp: false,

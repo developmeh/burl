@@ -32,6 +32,7 @@ module Burl
           description: "Takes each #{KINDS[@kind]} of a list out of its note.",
           params: [Param.new("t", @kind, "The #{things} to delete")],
           writes: true,
+          sent: true,
           result: nil,
           guards: nil,
           guards_reason: "the list says which notes, and the step checks each itself",

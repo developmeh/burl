@@ -1,0 +1,183 @@
+module Burl
+  module MCP
+    # The JSON `burl_recipe_run` answers with.
+    class RecipeAnswer
+      OUTCOMES = {"ran" => "written", "preview" => "would write", "needs_base" => "would write",
+                  "skipped" => "not run", "failed" => "not kept"}
+
+      def initialize(@notes : Notes, @limits : RecipeLimits, @run : Burl::Recipe::Run,
+                     @outcome : SentRecipe::Outcome)
+      end
+
+      def self.marked(marks : Array(RecipeMarks::Mark)) : String
+        JSON.build do |json|
+          json.object do
+            json.field "status", "marked"
+            json.field "wrote", false
+            json.field "issues" do
+              json.array { marks.each(&.to_json(json)) }
+            end
+          end
+        end
+      end
+
+      def text : String
+        JSON.build do |json|
+          json.object do
+            json.field "status", @outcome.status
+            json.field "wrote", @outcome.status == "ran" && !@outcome.written.empty?
+            if @outcome.status == "failed"
+              json.field "failed" do
+                json.object do
+                  json.field "line", @outcome.line
+                  json.field "reason", @outcome.reason
+                end
+              end
+            end
+            json.field("steps") { steps(json, @run.records) }
+            notes(json)
+          end
+        end
+      end
+
+      # After a run: the hash of each note written. Before one: the hashes
+      # to send back, as they stood when this call began.
+      private def notes(json : JSON::Builder) : Nil
+        case @outcome.status
+        when "ran"
+          json.field "notes" do
+            json.array do
+              @outcome.written.each do |id|
+                hash = @notes.merkle.hash_of(id) || next
+                json.object do
+                  json.field "id", id
+                  json.field "hash", hash
+                end
+              end
+            end
+          end
+        when "preview", "needs_base"
+          json.field "base" do
+            json.object do
+              (@outcome.needed.to_a | @outcome.changed).each do |id|
+                @outcome.before[id]?.try { |hash| json.field id.to_s, hash }
+              end
+            end
+          end
+          if @outcome.status == "needs_base"
+            json.field("missing") { titled(json, @outcome.missing) }
+            json.field("changed") { titled(json, @outcome.changed) }
+          end
+        end
+      end
+
+      private def titled(json : JSON::Builder, ids : Enumerable(Int64)) : Nil
+        json.array do
+          ids.each do |id|
+            json.object do
+              json.field "id", id
+              json.field "title", @notes.find(id).try(&.title)
+            end
+          end
+        end
+      end
+
+      private def steps(json : JSON::Builder, records : Array(Burl::Recipe::Run::Record)) : Nil
+        json.array do
+          records.each do |record|
+            next if record.outcome.pending?
+            step(json, record)
+          end
+        end
+      end
+
+      private def step(json : JSON::Builder, record : Burl::Recipe::Run::Record) : Nil
+        json.object do
+          json.field "line", record.step.line
+          json.field "outcome", said(record)
+          record.step.bind.try { |name| json.field "binds", name }
+          # A verb note is named, with its steps under it. burl's own list
+          # steps read as the one step written.
+          if record.call? && !BurlRecipe::Stdlib.own_step?(record.step.verb_note)
+            json.field "verb_note", record.step.verb_title
+            json.field("steps") { steps(json, record.children) }
+          else
+            written(json, record)
+          end
+        end
+      end
+
+      private def said(record : Burl::Recipe::Run::Record) : String
+        case record.outcome
+        in .written?      then OUTCOMES[@outcome.status]
+        in .read?         then "read"
+        in .already_done? then "already done"
+        in .failed?       then "failed"
+        in .not_kept?     then "not kept"
+        in .pending?      then "not run"
+        end
+      end
+
+      private def written(json : JSON::Builder, record : Burl::Recipe::Run::Record) : Nil
+        archive = record.step.signature.name == "note.archive"
+        deleted = record.leaves.select(&.step.signature.name.== "delete.note").flat_map(&.dones)
+        unless record.changes.empty?
+          json.field "changes" do
+            json.array { record.changes.each { |change| change(json, change, hide: archive && change.field == "body") } }
+          end
+        end
+        if archive
+          # By number only: a question's text is not said.
+          closed = record.changes.select(&.field.== "body").sum { |c| (c.came - c.went).size }
+          json.field "questions_closed", closed
+        end
+        unless deleted.empty?
+          ids = deleted.flat_map { |done| @outcome.deleted[done.note]? || [done.note] }
+          json.field("deleted") { titled(json, ids) }
+        end
+      end
+
+      private def change(json : JSON::Builder, change : BurlRecipe::Change, hide : Bool) : Nil
+        json.object do
+          json.field "note" do
+            json.object do
+              json.field "id", change.note_id
+              json.field "title", @notes.find(change.note_id).try(&.title)
+            end
+          end
+          json.field "field", change.field
+          next if hide
+          added, removed = lines(change)
+          room = @limits.lines
+          json.field "added", added.first(room)
+          room = {room - added.size, 0}.max
+          json.field "removed", removed.first(room)
+          more = added.size + removed.size - @limits.lines
+          json.field "more", more if more > 0
+        end
+      end
+
+      # The lines that come and the lines that go. A body is cut to what
+      # differs between its first and last changed lines.
+      private def lines(change : BurlRecipe::Change) : {Array(String), Array(String)}
+        unless change.field == "body" || change.field == "created"
+          return {[change.after].compact, [change.before].compact}
+        end
+        if runs = change.runs
+          return {runs.flat_map(&.came), runs.flat_map(&.went)}
+        end
+        went = change.before.presence.try(&.split('\n')) || [] of String
+        came = change.after.presence.try(&.split('\n')) || [] of String
+        head = 0
+        while head < went.size && head < came.size && went[head] == came[head]
+          head += 1
+        end
+        tail = 0
+        while tail < went.size - head && tail < came.size - head && went[-1 - tail] == came[-1 - tail]
+          tail += 1
+        end
+        {came[head, came.size - head - tail], went[head, went.size - head - tail]}
+      end
+    end
+  end
+end

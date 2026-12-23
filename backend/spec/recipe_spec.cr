@@ -12,7 +12,7 @@ private def recipe_spec_built_ins : Array(Burl::Verbs::Spec)
   fake = ->(name : String, pattern : String, result : Burl::Verbs::Kind?) {
     params = Burl::Verbs.slots(pattern).map { |s| Burl::Verbs::Param.new(s.name, s.kind, s.name) }
     Burl::Verbs::Spec.new(name: name, pattern: pattern, tool: "t_#{name}", title: name, description: name,
-      params: params, writes: true, doc: doc, result: result, guards_reason: "spec")
+      params: params, writes: true, sent: true, doc: doc, result: result, guards_reason: "spec")
   }
   Burl::Verbs::REGISTRY.map(&.verb_spec) + [
     fake.call("note.ensure", "Ensure note {path: text} from template {template: note}", Burl::Verbs::Kind::Note),
@@ -101,7 +101,7 @@ describe Burl::Recipe do
     loose = Burl::Verbs::Spec.new(name: "note.loose", pattern: "Note {what: text} {day: date}", tool: "t_loose",
       title: "l", description: "l", params: [Burl::Verbs::Param.new("what", Burl::Verbs::Kind::Text, "w"),
                                              Burl::Verbs::Param.new("day", Burl::Verbs::Kind::Date, "d")],
-      writes: false, doc: doc, result: nil, guards_reason: "spec")
+      writes: false, sent: true, doc: doc, result: nil, guards_reason: "spec")
     vocab = Burl::Recipe::Vocabulary.new(([] of {Int64, String, String}), ->(ref : Burl::WikiLinks::Ref) { nil.as(Int64?) },
       recipe_spec_built_ins + [loose])
     Burl::Recipe.lint(%(Recipe: r\n  Note on "{today}"), "recipe", vocab).should be_empty

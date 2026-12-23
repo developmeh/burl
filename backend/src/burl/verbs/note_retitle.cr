@@ -16,6 +16,7 @@ module Burl
           Param.new("title", Kind::Text, "The new title"),
         ],
         writes: true,
+        sent: true,
         guards: "id",
         result: Kind::Note,
         doc: Doc.new(

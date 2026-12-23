@@ -36,6 +36,7 @@ module Burl
           Param.new("to", Kind::Note, "The #{Tasks::FORMAT} note to append them to"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "from",
         # A recipe's `Move open tasks of` is burl's own verb text, which

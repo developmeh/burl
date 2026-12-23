@@ -70,6 +70,7 @@ module Burl
           description: "Add text to a note, #{TextAdd.goes(@where)}.",
           params: @under ? [target, text] : [text, target],
           writes: true,
+          sent: true,
           result: nil,
           guards: @where.note? ? "n" : nil,
           guards_reason: @where.note? ? nil : "a place names its note, which the step checks once it has found it",

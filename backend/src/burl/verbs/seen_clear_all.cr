@@ -38,6 +38,7 @@ module Burl
         description: "Mark everything the list shows as new as seen, on this machine.",
         params: [Param.new("list", Kind::Text, "changes, remarks or both")],
         writes: true,
+        sent: false,
         guards: nil,
         guards_reason: "it names no note: it marks every note or remark the list counts",
         result: nil,

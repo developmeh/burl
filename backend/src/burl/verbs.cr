@@ -83,6 +83,11 @@ module Burl
       writes : Bool,
       doc : Doc,
       result : Kind?,
+      # Whether a recipe an agent sends (`burl_recipe_run`, note 2955) has
+      # the verb. No default: a new verb says so, and one with no tool that
+      # does the same is a `false` until argued (security-coordinator,
+      # 2026-12-23).
+      sent : Bool,
       result_slot : String? = nil,
       guards : String? = nil,
       guards_reason : String? = nil,

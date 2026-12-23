@@ -18,6 +18,7 @@ require "../smart_view"
 require "../verbs"
 require "./announcer"
 require "./path_roots"
+require "./recipe_flag"
 
 # The nine sections (#518; `questions.cr` is plan 308's). **This is
 # the only file that requires them**, and `layering-rules.sh` is the
@@ -43,6 +44,7 @@ require "./tools/note_read"
 require "./help_topics"
 require "./tools/writes"
 require "./tools/attachments"
+require "./tools/recipe_run"
 require "./tools/tasks"
 require "./tools/reintegration"
 require "./tools/databases"
@@ -270,7 +272,8 @@ module Burl
       @path_roots : PathRoots
 
       def initialize(@notes : Notes, @db : Database, announcer : Announcer? = nil,
-                     attach_roots : Array(String) = [] of String)
+                     attach_roots : Array(String) = [] of String, @recipes : Bool = false,
+                     @recipe_limits : RecipeLimits = RecipeLimits.new)
         @path_roots = PathRoots.new(@db.path, attach_roots)
         @announcer = announcer || Announcer.new(@notes, @db)
         # Built here rather than injected, unlike `@notes`. There is
@@ -683,6 +686,13 @@ module Burl
         return unless MUTATING.includes?(name)
         id = archived_target(name, args)
         return if id.nil?
+        put_away_words(id).try { |words| raise ToolFailure.new(words) }
+      end
+
+      # The words a write is refused with for a note that is archived or in
+      # Deleted, or nil for any other. The tools and a sent recipe say the
+      # same ones.
+      def put_away_words(id : Int64) : String?
         row = Notes.brief(@db.db, id)
         return if row.nil? || (row[1].zero? && row[2].zero?)
         # The section carries `deleted` too (ADR-0066); each tool answers for
@@ -694,16 +704,14 @@ module Burl
         # (ADR-0066), so the guard adds no read through `Notes` (the spec
         # "reads the flag off the row" counts them).
         unless row[2].zero?
-          raise ToolFailure.new(
-            "note #{id} (#{row[0].inspect}) is in Deleted: it is read-only, and only a person " \
-            "deletes it for good, in burl. burl_note_restore with its id puts back a note at " \
-            "the top of Deleted. Nothing was written.")
+          return "note #{id} (#{row[0].inspect}) is in Deleted: it is read-only, and only a person " \
+                 "deletes it for good, in burl. burl_note_restore with its id puts back a note at " \
+                 "the top of Deleted. Nothing was written."
         end
-        raise ToolFailure.new(
-          "note #{id} (#{row[0].inspect}) is archived: it is read-only, and its " \
-          "history was collapsed when it was archived. Archiving is one-way from here " \
-          "-- a person moves a note back out of the Archive section in burl itself. " \
-          "Read it with burl_note_read; nothing was written.")
+        "note #{id} (#{row[0].inspect}) is archived: it is read-only, and its " \
+        "history was collapsed when it was archived. Archiving is one-way from here " \
+        "-- a person moves a note back out of the Archive section in burl itself. " \
+        "Read it with burl_note_read; nothing was written."
       end
 
       def call(name : String, arguments : JSON::Any) : String
@@ -715,6 +723,7 @@ module Burl
         # the tools vanished from `tools/list` and answered `tools/call`
         # perfectly.
         @newer_outcome = nil
+        @recipe_committed = false
         raise UnknownTool.new("Unknown tool: #{name}") unless definitions.any? { |d| d.name == name }
         # WLOG-9: before the tool reads, so it reads what an older burl
         # kept and this one has now applied. Before the count below, so a
@@ -729,12 +738,13 @@ module Burl
         # changed something, and the message promises it did not.
         refuse_if_archived(name, arguments)
 
-        text = dispatch_verb(name, arguments) || dispatch_read(name, arguments) ||
+        text = dispatch_recipe(name, arguments) ||
+               dispatch_verb(name, arguments) || dispatch_read(name, arguments) ||
                dispatch_write(name, arguments) ||
                dispatch_annotations(name, arguments)
         raise UnknownTool.new("Unknown tool: #{name}") if text.nil?
 
-        if MUTATING.includes?(name)
+        if MUTATING.includes?(name) || @recipe_committed
           # A write through this server answers a question as surely as
           # one from burl-ui, and `data_version` cannot see it: the counter
           # moves only for other connections' commits (plan 309).
@@ -935,9 +945,13 @@ module Burl
       # from the listing alone would be a tool you can still call by
       # knowing its name, which is not a refusal.
       def definitions : Array(Definition)
-        return DEFINITIONS unless Guidance::Operator.denied?
-        DEFINITIONS.reject { |d| d.name.starts_with?("burl_guidance_") }
+        offered = @recipes ? DEFINITIONS + [RECIPE_RUN_DEFINITION] : DEFINITIONS
+        return offered unless Guidance::Operator.denied?
+        offered.reject { |d| d.name.starts_with?("burl_guidance_") }
       end
+
+      # Whether this server was started with `--recipes`.
+      getter? recipes : Bool
 
       # The table itself. A constant rather than a method because it is
       # fixed at compile time — which is also why `initialize`'s declared

@@ -39,6 +39,7 @@ module Burl
           Param.new("name", Kind::Text, "The new filename"),
         ],
         writes: true,
+        sent: true,
         result: Kind::Attachment,
         result_slot: "name",
         guards: "note",

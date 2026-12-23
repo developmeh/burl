@@ -374,7 +374,7 @@ private class VerbsNotebookVerb
   SPEC = Burl::Verbs::Spec.new(
     name: "zz.mine", pattern: "Tidy {folder: note}", tool: "burl_zz_mine", title: "Tidy",
     description: "Spec only.", params: [Burl::Verbs::Param.new("folder", Burl::Verbs::Kind::Note, "Folder")],
-    writes: false, source: Burl::Verbs::Source::Notebook, result: nil,
+    writes: false, sent: true, source: Burl::Verbs::Source::Notebook, result: nil,
     doc: Burl::Verbs::Doc.new(summary: "Spec only, mentions note.", writes: "Nothing.", preview: "Nothing."))
 
   def verb_spec : Burl::Verbs::Spec

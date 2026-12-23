@@ -6,7 +6,7 @@ burl-mcp - Model Context Protocol server for a .burl notes database
 
 # SYNOPSIS
 
-*burl-mcp* _PATH.burl_ [*--as* _NAME_] [*--attach-root* _DIR_]...++
+*burl-mcp* _PATH.burl_ [*--as* _NAME_] [*--attach-root* _DIR_]... [*--recipes*]++
 *burl-mcp* (*--version*|*-v*)
 
 # DESCRIPTION
@@ -32,6 +32,12 @@ create* _PATH_ or opening it in burl itself.
 are attributed to "burl-mcp on <host>".
 A name of 32 hexadecimal characters is refused, because that is how a
 person's device id reads.
+
+*--recipes* adds the tool *burl_recipe_run*, which lints a recipe the
+assistant sends and runs it once, in one write. A failed step writes
+nothing, and a run that changes or removes text needs the hash of each
+such note. It can do no more than the other tools can. Without the flag
+the server offers and says what it did before.
 
 *--attach-root* _DIR_ lets *burl_merge_report* and *burl_database_create*
 reach _DIR_. Repeat it for more than one directory. *burl_merge_report*

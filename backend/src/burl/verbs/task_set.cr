@@ -100,6 +100,7 @@ module Burl
           description: "#{does}, in todo.txt or markdown.",
           params: params,
           writes: true,
+          sent: true,
           result: nil,
           guards_reason: "a task says which note it is in, and the step checks that note itself",
           mcp: false,

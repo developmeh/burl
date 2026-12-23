@@ -58,8 +58,8 @@ module Burl
       # A run that does not say so is held to what a scheduled one may do.
       # `title` is the recipe's, for a step that signs what it writes.
       def initialize(notes : Notes, steps : Array(Step), vocabulary : Vocabulary, today : Time,
-                     pressed : Bool = false, title : String? = nil)
-        super(VerbsHost.new(notes, vocabulary, pressed: pressed, title: title), steps, today)
+                     pressed : Bool = false, title : String? = nil, host : VerbsHost? = nil)
+        super(host || VerbsHost.new(notes, vocabulary, pressed: pressed, title: title), steps, today)
         # Every preview and run of a recipe comes through here.
         self.room = MemoryRoom.asked
       end

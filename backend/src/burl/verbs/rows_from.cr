@@ -96,6 +96,7 @@ module Burl
           description: "Add a row to the end of #{table}: #{gives}.",
           params: params,
           writes: true,
+          sent: true,
           result: nil,
           guards: "n",
           mcp: false,

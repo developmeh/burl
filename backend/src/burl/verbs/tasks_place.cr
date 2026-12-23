@@ -47,6 +47,7 @@ module Burl
             Param.new("p", Kind::Text, "The place, as #{example}"),
           ],
           writes: true,
+          sent: true,
           result: nil,
           guards: nil,
           guards_reason: "the place and each task say which notes, and the step checks those itself",

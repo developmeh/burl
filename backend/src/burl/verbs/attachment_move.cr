@@ -50,6 +50,7 @@ module Burl
           Param.new("to", Kind::Note, "Note to move it to"),
         ],
         writes: true,
+        sent: true,
         result: Kind::Attachment,
         result_slot: "file",
         guards: "to",

@@ -32,6 +32,7 @@ module Burl
           Param.new("t", Kind::Tasks, "The tasks, one row each"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "n",
         # A recipe reaches it through burl's own verb text, which calls
@@ -135,6 +136,7 @@ module Burl
           Param.new("t", Kind::Task, "The task the row is for"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "n",
         mcp: false,
@@ -174,6 +176,7 @@ module Burl
           Param.new("t", Kind::Task, "The task the row is for"),
         ],
         writes: true,
+        sent: true,
         result: nil,
         guards: "n",
         mcp: false,

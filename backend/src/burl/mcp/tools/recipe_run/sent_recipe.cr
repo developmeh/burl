@@ -1,0 +1,177 @@
+require "../../../recipe"
+require "../../../recipe/sent_host"
+require "../../../recipe/sent_base"
+
+module Burl
+  module MCP
+    # One sent recipe, from its text to its answer.
+    class SentRecipe
+      # Raised to take back everything the run wrote.
+      private class TakenBack < Exception
+      end
+
+      alias Run = Burl::Recipe::Run
+
+      # What the run left, for the answer. `before` holds every note's hash
+      # as it stood when the run's write window opened.
+      class Outcome
+        property status = "ran"
+        property line : Int32? = nil
+        property reason : String? = nil
+        property before = {} of Int64 => String
+        property needed = Set(Int64).new
+        property missing = [] of Int64
+        property changed = [] of Int64
+        property written = Set(Int64).new
+        property deleted = {} of Int64 => Array(Int64)
+        property held : Time::Span = Time::Span.zero
+        property limit : String? = nil
+      end
+
+      def initialize(@tools : Tools, @notes : Notes, @db : Database, @limits : RecipeLimits,
+                     @text : String, @preview : Bool, @base : Hash(Int64, String), @author : String)
+      end
+
+      # The answer's JSON. A marked or failed one is raised as a
+      # `ToolFailure`, so it reaches the agent as an error.
+      def answer : String
+        Burl::Trace.tracer.span("burl.mcp.recipe") do |span|
+          vocabulary = Burl::Recipe::Vocabulary.of(@notes)
+          marks = RecipeMarks.of(@text, vocabulary)
+          unless marks.empty?
+            span.attributes["burl.mcp.recipe.outcome"] = "marked"
+            raise Tools::ToolFailure.new(RecipeAnswer.marked(marks))
+          end
+          planned = Run.plan(@text, Burl::Recipe::FORMAT, vocabulary, nil)
+          if planned.is_a?(String)
+            span.attributes["burl.mcp.recipe.outcome"] = "marked"
+            raise Tools::ToolFailure.new(RecipeAnswer.marked([RecipeMarks::Mark.new(1, 0, 0, planned)]))
+          end
+          run = started(vocabulary, planned)
+          outcome = Outcome.new
+          perform(run, planned, outcome)
+          report(span, run, outcome)
+          text = RecipeAnswer.new(@notes, @limits, run, outcome).text
+          raise Tools::ToolFailure.new(text) if outcome.status == "failed"
+          text
+        end
+      end
+
+      private def started(vocabulary : Burl::Recipe::Vocabulary, planned : Array(Run::Step)) : Run
+        host = Burl::Recipe::SentHost.new(@notes, vocabulary, @author,
+          ->(id : Int64) { @tools.put_away_words(id) })
+        run = Run.new(@notes, planned, vocabulary, Time.local, host: host)
+        run.conditions = Run.conditions(BurlRecipe::Parser.note(@text))
+        run
+      end
+
+      # Runs it: in one write window when a step writes, and with no lock
+      # when none does.
+      private def perform(run : Run, planned : Array(Run::Step), outcome : Outcome) : Nil
+        return drive(run, outcome) unless writes?(planned)
+        if SchemaKnowledge.from_the_future?(@db.db)
+          @tools.recipe_met_newer
+          return fail(outcome, nil, "a newer burl has written this notebook, so this one does not write it; nothing was written")
+        end
+        begin
+          @notes.atomically do |conn|
+            conn.query_each("SELECT note_id, hash FROM note_hashes") do |row|
+              id = row.read(Int64)
+              Merkle.hex?(row.read(Bytes?)).try { |hash| outcome.before[id] = hash }
+            end
+            drive(run, outcome)
+            raise TakenBack.new unless outcome.status == "ran"
+          end
+          @tools.recipe_committed unless outcome.written.empty?
+        rescue TakenBack
+          # The window took back what the run wrote.
+        end
+      end
+
+      private def drive(run : Run, outcome : Outcome) : Nil
+        began = Time.instant
+        over = -> { Time.instant - began > @limits.hold }
+        asked = run.room
+        run.room = -> { !over.call && (asked.nil? || asked.call) }
+        while run.step!
+          count(run, outcome)
+          break if run.finished? || over.call || outcome.written.size > @limits.notes_written
+        end
+        outcome.held = Time.instant - began
+        judge(run, outcome, over.call)
+      end
+
+      # The notes written so far: each a step wrote, and each under a note
+      # a step deleted.
+      private def count(run : Run, outcome : Outcome) : Nil
+        run.records.flat_map(&.leaves).each do |leaf|
+          next unless leaf.outcome.written?
+          leaf.dones.each do |done|
+            done.wrote.each_key { |id| outcome.written << id }
+            outcome.written << done.note unless leaf.changes.empty?
+            next unless leaf.step.signature.name == "delete.note"
+            under = outcome.deleted[done.note] ||= [done.note] + @notes.subtree(done.note, Tools::UNBOUNDED_DEPTH).map(&.id)
+            outcome.written.concat(under)
+          end
+        end
+      end
+
+      private def judge(run : Run, outcome : Outcome, over : Bool) : Nil
+        if over
+          outcome.limit = "hold"
+          return fail(outcome, nil, "the run took longer than #{@limits.hold.total_seconds} s, so it wrote nothing")
+        end
+        if outcome.written.size > @limits.notes_written
+          outcome.limit = "notes"
+          return fail(outcome, nil, "the run would write #{outcome.written.size} notes, and the limit is " \
+                                    "#{@limits.notes_written}; it wrote nothing")
+        end
+        if failed = run.records.find(&.outcome.failed?)
+          return fail(outcome, failed.step.line, failed.reason || "refused")
+        end
+        return outcome.status = "skipped" if run.status.skipped?
+        based(run, outcome)
+      end
+
+      private def based(run : Run, outcome : Outcome) : Nil
+        needed = Burl::Recipe::SentBase.needed(run.records).select { |id| outcome.before.has_key?(id) }.to_set
+        outcome.changed = @base.compact_map { |id, hash| id unless outcome.before[id]? == hash }
+        outcome.missing = needed.reject { |id| @base.has_key?(id) }.to_a
+        outcome.needed = needed
+        if @preview
+          outcome.status = "preview"
+        elsif !outcome.missing.empty? || !outcome.changed.empty?
+          outcome.status = "needs_base"
+        end
+      end
+
+      private def fail(outcome : Outcome, line : Int32?, reason : String) : Nil
+        outcome.status = "failed"
+        outcome.line = line
+        outcome.reason = reason
+      end
+
+      # Whether any step, or any step of a verb it calls, writes.
+      private def writes?(steps : Array(Run::Step)) : Bool
+        waiting = steps.dup
+        while step = waiting.pop?
+          waiting.concat(step.inner)
+          step.list.try { |list| waiting.concat(list.inner).concat(list.empty) }
+          next unless step.signature.origin.built_in?
+          return true if Verbs.find(step.signature.name).try(&.verb_spec.writes)
+        end
+        false
+      end
+
+      # Never note text: the outcome, the limit met, the counts and how
+      # long the lock was held.
+      private def report(span : Burl::OTel::Span, run : Run, outcome : Outcome) : Nil
+        span.attributes["burl.mcp.recipe.outcome"] = outcome.status
+        outcome.limit.try { |limit| span.attributes["burl.mcp.recipe.limit"] = limit }
+        span.attributes["burl.mcp.recipe.steps"] = run.records.size.to_i64
+        span.attributes["burl.mcp.recipe.notes_written"] = outcome.written.size.to_i64
+        span.attributes["burl.mcp.recipe.held_ms"] = outcome.held.total_milliseconds.to_i64
+      end
+    end
+  end
+end

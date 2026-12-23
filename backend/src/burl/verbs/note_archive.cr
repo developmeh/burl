@@ -23,6 +23,7 @@ module Burl
                      "burl_note_read still reads it.",
         params: [Param.new("id", Kind::Note, "The note to archive")],
         writes: true,
+        sent: true,
         guards: nil,
         guards_reason: "archiving is the transition into the archived state, so it " \
                        "answers an already-archived note itself",

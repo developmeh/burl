@@ -47,13 +47,14 @@ Log.setup do |c|
 end
 
 def usage
-  Burl::TerminalText::ERROR.puts "usage: burl-mcp PATH.burl [--as NAME] [--attach-root DIR]..."
+  Burl::TerminalText::ERROR.puts "usage: burl-mcp PATH.burl [--as NAME] [--attach-root DIR]... [--recipes]"
   Burl::TerminalText::ERROR.puts "       burl-mcp --version"
   Burl::TerminalText::ERROR.puts
   Burl::TerminalText::ERROR.puts "Serves the Model Context Protocol over stdin/stdout against"
   Burl::TerminalText::ERROR.puts "an existing burl database. Launched by an MCP client, not by hand."
   Burl::TerminalText::ERROR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
   Burl::TerminalText::ERROR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
+  Burl::TerminalText::ERROR.puts "--recipes adds burl_recipe_run, which runs a recipe the assistant sends, once."
   Burl::TerminalText::ERROR.puts "--attach-root DIR lets burl_merge_report and burl_database_create use notebooks under DIR; repeatable. By default only the notebook's own folder. burl_attachment_add needs no DIR: it takes a file from any folder."
   exit 1
 end
@@ -67,7 +68,8 @@ if ARGV == ["--version"] || ARGV == ["-v"]
   exit 0
 end
 
-attach_roots, args = Burl::MCP::PathRoots.split(ARGV) || usage
+recipes, argv = Burl::MCP::RecipeFlag.split(ARGV)
+attach_roots, args = Burl::MCP::PathRoots.split(argv) || usage
 as_name, rest = Burl::Attribution.split_as(args) || usage
 path = rest[0]?
 usage unless path
@@ -218,7 +220,8 @@ begin
   Burl::WriteLog.replay!(database.db)
   # Plan 285, A1b: notices a replacement while no tool is being called.
   Burl::MCP::ReplacementWatch.new(database).start
-  tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database, attach_roots: attach_roots)
+  tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database, attach_roots: attach_roots,
+    recipes: recipes)
   # Plan 247, COMPACTMCP: compacts once this server has written and gone
   # quiet, holding the lock every request holds.
   request_lock = Mutex.new
@@ -230,9 +233,7 @@ begin
   # exec, started with these arguments. The notebook and attach roots are
   # absolute, because the client may have deleted the folder this process
   # was started in (BUG MCPDEADCWD).
-  exec_args = [File.expand_path(path)]
-  as_name.try { |name| exec_args.concat(["--as", name]) }
-  attach_roots.each { |root| exec_args.concat(["--attach-root", File.expand_path(root)]) }
+  exec_args = Burl::MCP.exec_args(path, as_name, attach_roots, recipes: recipes)
   swap = Burl::MCP::Swap.new(Burl::VERSION, exec_args, protocol, tools, database, compactor,
     flush: -> { exporter.try(&.flush); nil })
 
