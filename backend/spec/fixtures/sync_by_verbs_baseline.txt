@@ -28,6 +28,9 @@
 # is placed by the lines around it, not by its key. Only desk-merge and desk-send moved. Their row counts
 # are unchanged but for home.edge_copies, 3 to 2, since the line list now differs in fewer places: two paragraphs added at the end of one note keep the blank line above each, where
 # the two blank lines used to come first and the paragraphs ran together.
+# Re-recorded for OLDBASE (plan 2622), twice, identical: home notes the tree it took (met:code:took) and marks
+# the consumed pin "from code", which moves the ids' labels in every table of desk-send; no other row changed. The sender's list gains its own merge result (import:<id>:merged).
+# With these left out, every table held to the record before it.
 desk-pull	rebuilt.attribution_writes	6 77ad1e3c8bd9c906
 desk-pull	rebuilt.blocks	35 7a32043e9a9af5d5
 desk-pull	rebuilt.edge_copies	2 c35e9a6020cca26a
@@ -69,22 +72,22 @@ desk-merge	kept	1 09a318c02780b932
 desk-merge	times	1 8e8f1bdb3cb8991a
 desk-send	home.attribution_writes	7 7c9cde11d53144b1
 desk-send	home.blocks	39 9e9dd6d0ebc44801
-desk-send	home.edge_copies	2 b1cdf8a38e23f08b
-desk-send	home.imports	1 f9ad7b662c6da71f
-desk-send	home.line_attributions	39 2c78dd2ddd930058
-desk-send	home.merkle_roots	9 a94d1f8db21b6da9
-desk-send	home.note_hashes	3 d02f0a65e0a6cf47
-desk-send	home.note_log	5 91b70f4668f2666f
+desk-send	home.edge_copies	2 deb5ed4c85d2948f
+desk-send	home.imports	1 445bcd26622f30c9
+desk-send	home.line_attributions	39 b9ca106a4b7efd52
+desk-send	home.merkle_roots	10 8a8bbcfcee70d38a
+desk-send	home.note_hashes	3 8e6dd786c1d557d8
+desk-send	home.note_log	5 84e2b3adc89ee9ee
 desk-send	home.notebook_identity	1 e952df9aca5f865d
-desk-send	home.notes	3 46547c8a0b149b12
+desk-send	home.notes	3 347d40e16f716492
 desk-send	home.notes_fts	3 333e2114b74e6ee8
 desk-send	home.notes_fts_config	1 3d2d7e71c1568337
 desk-send	home.notes_fts_data	12 e26386be07c07d16
 desk-send	home.notes_fts_docsize	3 c245ebfc721e3818
 desk-send	home.notes_fts_idx	10 71ca824f11b5d025
-desk-send	home.object_edges	62 17a63a3882082511
-desk-send	home.objects	56 34f05f6855ac4645
-desk-send	sent	1 9d7fbd45329608c2
+desk-send	home.object_edges	62 0f879f738e05a87e
+desk-send	home.objects	56 b82520fd9c597522
+desk-send	sent	1 8eac5ec6a44cb681
 phone-sync	home.attribution_writes	5 56166edd6e3d0001
 phone-sync	home.blocks	4 0238151db3215a68
 phone-sync	home.line_attributions	5 ee67d36b2820f2fb
