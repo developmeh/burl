@@ -137,7 +137,7 @@ module Burl
           draw_text("both sides moved its lines, each differently", x + 50, y, PROPOSAL_SMALL, Chrome.hint)
           y = draw_proposal_order_card(row, x + 46, y + 22, w - 46)
         else
-          draw_text("theirs: #{first_line(row.theirs_text)} | yours: #{first_line(row.mine_text || "")}",
+          draw_text(proposal_sides_line(row),
             x + 50, y, PROPOSAL_SMALL, Chrome.hint)
           y += 18
           also = proposal_also_changed_by(row)
@@ -148,6 +148,11 @@ module Burl
         end
         return y + 16 if closed
         draw_proposal_item_buttons(row, x + 50, y + 4)
+      end
+
+      # What a waiting item says of its two sides, their hidden ids left out.
+      def proposal_sides_line(row : Burl::Conflicts::Pending) : String
+        "theirs: #{first_line(BodyDisplay.strip(row.theirs_text))} | yours: #{first_line(BodyDisplay.strip(row.mine_text || ""))}"
       end
 
       private def first_line(text : String) : String
@@ -183,9 +188,9 @@ module Burl
       # side by side, the lines each side moved in blue. Past
       # `PROPOSAL_ORDER_LINES` lines the box ends with how many more.
       private def draw_proposal_order_card(row : Burl::Conflicts::Pending, x : Int32, y : Int32, w : Int32) : Int32
-        base = (row.base_text || "").lines
-        mine = (row.mine_text || "").lines
-        theirs = row.theirs_text.lines
+        base = BodyDisplay.strip(row.base_text || "").lines
+        mine = BodyDisplay.strip(row.mine_text || "").lines
+        theirs = BodyDisplay.strip(row.theirs_text).lines
         shown = {[base.size, mine.size, theirs.size].max, PROPOSAL_ORDER_LINES}.min
         box_h = 34 + shown * 19
         Raylib.draw_rectangle(x, y - 12, w, box_h, Palette.background)

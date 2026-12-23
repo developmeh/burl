@@ -93,6 +93,18 @@ module Burl
       MERGE_BUTTON_GAP =  8
       MERGE_DIVIDER_W  =  6
 
+      # `text`, typed in panes that show no hidden id, with each line that
+      # reads as one of `conflict`'s sides in that side's own words, mine
+      # before theirs before the base.
+      private def with_hidden_ids(text : String, conflict : Burl::Conflicts::Pending?) : String
+        return text unless conflict
+        stored = {} of String => String
+        {conflict.base_text, conflict.theirs_text, conflict.mine_text}.each do |side|
+          side.try(&.split('\n').each { |line| stored[BodyDisplay.strip(line)] = line })
+        end
+        text.split('\n').join('\n') { |line| stored[line]? || line }
+      end
+
       private def merge_border_color : Raylib::Color
         Chrome.border
       end
@@ -125,9 +137,11 @@ module Burl
         conflict = current_conflict || return
         return if conflict.scalar? || conflict.lane
 
-        base_chars = (conflict.base_text || "").chars
-        mine_text = conflict.mine_text || ""
-        theirs_text = conflict.theirs_text
+        # The panes show no hidden id. A line left as one side had it gets its
+        # own ids back when it is saved (`#merge_editor_confirm!`).
+        base_chars = BodyDisplay.strip(conflict.base_text || "").chars
+        mine_text = BodyDisplay.strip(conflict.mine_text || "")
+        theirs_text = BodyDisplay.strip(conflict.theirs_text)
         mine_chars = mine_text.chars
         theirs_chars = theirs_text.chars
 
@@ -204,7 +218,7 @@ module Burl
       def merge_editor_confirm! : Nil
         editor = @merge_editor
         return unless editor
-        resolve_current!(Burl::Conflicts::Resolution::Edited, editor.resolution.text)
+        resolve_current!(Burl::Conflicts::Resolution::Edited, with_hidden_ids(editor.resolution.text, @merge_conflict))
         @merge_editor = nil
         @merge_wrap = nil
         @merge_conflict = nil

@@ -106,17 +106,17 @@ module Burl
         # first row, "Take all" when more than one version was sent.
         append_conflict_label(acc, choices, header, TAKE_BOTH_VERSION,
           rows.size > 1 ? "Take all" : "Take both", inner, Palette.link_dangling)
-        was = "was, before both edits: #{rows.first?.try(&.base_text) || "not recorded"}"
+        was = "was, before both edits: #{rows.first?.try(&.base_text).try { |text| BodyDisplay.strip(text) } || "not recorded"}"
         acc.concat(wrap_rows([StyledSpan.new(was, Palette.muted, small)], inner))
         append_conflict_label(acc, choices, "mine - in the note now", 0, "Keep mine", inner)
-        append_conflict_version(acc, rows.first?.try(&.mine_text) || "", Palette.text, inner)
+        append_conflict_version(acc, BodyDisplay.strip(rows.first?.try(&.mine_text) || ""), Palette.text, inner)
         several = rows.size > 1
         rows.each_with_index do |row, i|
           version = i + 1
           arrived = "#{row.origin.label} - #{remark_time_label(row.created_at)}"
           append_conflict_label(acc, choices, several ? "#{version} #{arrived}" : arrived,
             version, several ? "Take #{version}" : "Take this", inner)
-          append_conflict_version(acc, row.theirs_text, Palette.link_dangling, inner)
+          append_conflict_version(acc, BodyDisplay.strip(row.theirs_text), Palette.link_dangling, inner)
         end
         acc.concat(wrap_rows([StyledSpan.new(CONFLICT_HINT, Palette.muted, small)], inner))
         {acc, choices}

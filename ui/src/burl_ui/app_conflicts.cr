@@ -982,7 +982,14 @@ module Burl
       # never have held -- as the `conflict-same-name-different-bytes`
       # frame draws it. The frame's "…" is `Footer::ELLIPSIS`, as the
       # footer spells every one.
+      #
+      # The hidden ids of its links and places are left out, as everywhere a
+      # line is shown.
       def conflict_side_text(conflict : Burl::Conflicts::Pending, side : String) : String?
+        stored_side_text(conflict, side).try { |text| BodyDisplay.strip(text) }
+      end
+
+      private def stored_side_text(conflict : Burl::Conflicts::Pending, side : String) : String?
         if lane = conflict.lane
           return case side
           when "base" then lane.base
