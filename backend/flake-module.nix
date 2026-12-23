@@ -95,6 +95,9 @@
         # SPECSHARD, nix/spec-shards.sh): 79 s against 7:43 for one, on the
         # desk at start load 13 (2026-12-08).
         shards = 8;
+        # A shard peaks near 1 GB on the desk (2026-12-23), so eight at the cap
+        # stay at 24 GB of its 46.
+        capMB = 3072;
         # openssh: ssh_agent_spec starts a real ssh-agent and makes its
         # keys with ssh-keygen and ssh-add. strace: identity_atomic_spec's
         # witness that AtomicReplace fsyncs a temporary before renaming it

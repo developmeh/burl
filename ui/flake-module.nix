@@ -2806,7 +2806,7 @@
             crystal spec --no-color
           '';
           installPhase = "touch $out";
-        } // (import ../nix/spec-cap.nix).env { mb = 3072; });
+        } // (import ../nix/spec-cap.nix).env { mb = 4096; });
 
         # #532: the mutation runner's per-mutant build entry for `ui/`,
         # the half of `checks.burl-mutation-entry-backend` (whose comment

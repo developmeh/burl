@@ -194,7 +194,7 @@
       # four suites still build and run on darwin; only their coverage
       # goes unmeasured there.
       checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-        burl-coverage = pkgs.stdenv.mkDerivation {
+        burl-coverage = pkgs.stdenv.mkDerivation ({
           name = "burl-coverage";
           # Each suite's source is unpacked by `measure`, one at a time, at
           # the path its binary was compiled in.
@@ -327,7 +327,10 @@
                  "$TMPDIR/cov/$s/spec-binary/cobertura.xml" "$out/$s/"
             done
           '';
-        };
+        }
+        # Each suite is one process under kcov, which is slower and holds more
+        # than a shard (nix/spec-cap-watch.sh).
+        // (import ../spec-cap.nix).env { mb = 6144; quiet = 1800; });
       };
     };
 }
