@@ -27,6 +27,10 @@ class Burl::UI::App
     recipe_turn!(Time::Span.zero)
   end
 
+  def rw_steps : Array(String)
+    recipe_step_lines(recipe_run_state.not_nil!.run.not_nil!).map(&.[0].strip)
+  end
+
   def rw_probe! : Nil
     drain_queue!
   end
@@ -90,6 +94,8 @@ describe "a list worked out off the window, in the window" do
       bodies.call.should eq(RW_BEFORE)
       app.rw_buttons.should eq(["stop"])
       app.rw_footer.should eq("Running R: 1 of 3")
+      app.rw_steps.should contain(">  line 3  Move, 1 of 3")
+      app.rw_steps.join(' ').should_not contain("written")
       rw_finish(app)
       bodies.call.should eq({"", "Walk +health\nOne +home\nTwo +home\nThree +home", "Start\nAfter"})
       app.rw_status.should eq("Done")

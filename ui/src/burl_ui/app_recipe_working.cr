@@ -18,6 +18,10 @@ module Burl
         getter? goes_on : Bool
         # A script's hook (`recipe-run-part`): it gets no more turns.
         property? held = false
+        # The panel's two columns as they read at the start, drawn until the
+        # list ends: nothing of it is written till then.
+        property steps = [] of {String, Symbol}
+        property detail = [] of {String, Symbol}
 
         def initialize(@note, @state, @record, @total, @working, @reader, @goes_on)
         end
@@ -45,9 +49,25 @@ module Burl
         reader = Burl::Database.open_reader(@db.path, read_only: true)
         @write_queue.try(&.hold!)
         working = Burl::Recipe::Working.new(run, Burl::Notes.new(reader.db), id, body)
-        @recipe_kept.working[id] = RecipeWork.new(id, state, record, total, working, reader, goes_on)
+        work = RecipeWork.new(id, state, record, total, working, reader, goes_on)
+        @recipe_kept.working[id] = work
+        # Read before the first turn, while the run stands before its list.
+        steps, detail = recipe_step_lines(run), recipe_detail_lines(state, run)
+        work.steps, work.detail = steps, detail
         async_changed!
         true
+      end
+
+      # The list `run` is working out off the window, once its panel was read.
+      private def recipe_work_of(run : Burl::Recipe::Run) : RecipeWork?
+        @recipe_kept.working.each_value.find { |work| work.state.run.same?(run) && !work.steps.empty? }
+      end
+
+      # The row that read `running` counts the items instead.
+      private def recipe_counted_steps(work : RecipeWork) : Array({String, Symbol})
+        return work.steps if work.total == 0
+        count = "#{work.working.done.clamp(0, work.total)} of #{work.total}"
+        work.steps.map { |text, ink| {text.sub(/  running\z/, ", #{count}"), ink} }
       end
 
       private def recipe_working? : Bool

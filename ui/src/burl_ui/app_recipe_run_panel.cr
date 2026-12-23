@@ -213,6 +213,7 @@ module Burl
       # through is marked ".." and its own steps are listed under it as
       # "its line N", indented a level per call (vn-step-into).
       def recipe_step_lines(run : Burl::Recipe::Run) : Array({String, Symbol})
+        recipe_work_of(run).try { |work| return recipe_counted_steps(work) }
         upcoming = run.status.paused? && !run.at_gate? ? run.frames.last.next_record : nil
         entered = run.frames.compact_map(&.call)
         lines = recipe_condition_rows(run)
@@ -314,6 +315,7 @@ module Burl
       # called from, first (vn-step-into).
       # A link stands as it reads.
       def recipe_detail_lines(state : RecipeRunState, run : Burl::Recipe::Run) : Array({String, Symbol})
+        recipe_work_of(run).try { |work| return work.detail }
         recipe_detail_rows(state, run).map { |text, ink| {Burl::WikiLinks.as_read(text), ink} }
       end
 
