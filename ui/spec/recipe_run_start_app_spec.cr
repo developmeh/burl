@@ -42,6 +42,12 @@ class Burl::UI::App
     recipe_run_state.not_nil!.run.not_nil!.status.to_s
   end
 
+  # The right column, as one string.
+  def rs_detail : String
+    state = recipe_run_state.not_nil!
+    recipe_detail_lines(state, state.run.not_nil!).map(&.[0]).join("\n")
+  end
+
   # Changes the recipe's last step on screen.
   def rs_type! : Nil
     row = (0...@body_editor.line_count).find! { |i| @body_editor.line(i).includes?(%("After")) }
@@ -173,6 +179,25 @@ describe "a list call, shown before it starts" do
       made.call.should eq(["One", "Two"])
       log.call.should eq("Start")
       app.rs_status.should eq("Paused")
+    end
+  end
+
+  # Predicted (no button is there then): paused before the list, NEXT says
+  # what step and step into do. While the list starts it says neither, and
+  # still says that the list writes all or none.
+  {"a verb's list call" => RS_LIST,
+   "burl's own list step" => "  Tasks of [[Inbox]] as all\n  Move all to [[Later]]"}.each do |name, steps|
+    it "names no step button in NEXT while #{name} starts" do
+      rs_app(steps) do |app, _, _|
+        app.recipe_step!
+        app.rs_detail.should contain("step runs it")
+        app.rs_detail.should contain("step into shows")
+        app.recipe_step!
+        app.rs_bar[2].should eq("running")
+        app.rs_detail.should contain("It writes")
+        app.rs_detail.should_not contain("step runs")
+        app.rs_detail.should_not contain("step into")
+      end
     end
   end
 
