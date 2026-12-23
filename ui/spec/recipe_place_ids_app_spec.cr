@@ -23,6 +23,11 @@ class Burl::UI::App
     @body_autosaver.edited
   end
 
+  def pi_undo! : Nil
+    run_script("editor-undo")
+    @body_autosaver.edited
+  end
+
   def pi_save! : Nil
     flush_body!
   end
@@ -115,6 +120,23 @@ describe "the ids a step's place remembers, in the editor" do
       lines = notes.find(recipe.id).not_nil!.body.lines
       lines[0].should contain %("Log")
       lines[4].should contain %("Log::#{line_id.call("## Log")}")
+    end
+  end
+
+  # Predicted: a recipe accepted before burl wrote ids stays accepted when a
+  # save adds them and nothing else, and is not when the save has a typed
+  # word too.
+  it "keep the accept when the save adds only them" do
+    {false, true}.each do |typed|
+      pi_app("Recipe: R\n  Find \"h2[Costs] > table\" in [[Plan]] as got") do |app, notes, recipe, line_id|
+        acceptance = Burl::Recipe::Acceptance.new(notes.session, notes)
+        acceptance.accept!(recipe.id).should be_true
+        app.pi_type!(0, 9, "!")
+        app.pi_undo! unless typed
+        app.pi_save!
+        notes.find(recipe.id).not_nil!.body.should contain "table::#{line_id.call("| A |")}"
+        acceptance.accepted?(recipe.id).should eq !typed
+      end
     end
   end
 end
