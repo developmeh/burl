@@ -38,3 +38,19 @@ Some flaws are not:
 - clients other than the standard library's are not known.
 
 An instance verb, such as `client.get(path)`, is never reported: its host was fixed when the client was made.
+
+## Measured, and why it is not in the default suite
+
+As of 2026-12-23.
+
+On the ground-truth bench, 24 of 25 planted flaws are reported. The one missed is `url/public_suffix`, a regex that ends in `\.co\.uk\z`. Of 26 safe lines, 3 are reported: `url/helper_block`, `url/helper_other_file` and `url/helper_ivar`, each a helper method that fixes the host.
+
+Six published fixes were replayed, the code before each one and after it. Five are rewritten in Crystal; Invidious is a Crystal program's own code.
+
+| Result | Pairs |
+|---|---|
+| Reported before the fix and not after it | 2: Recurly, Outstatic |
+| Missed | 3: Recurly in its Kemal form, Invidious, papra |
+| Reported before the fix and still after it | 1: rembg |
+
+So on real flaws it reports 3 of 6. All six pairs had been run before the last change to the query. No pair that was unseen when the query was written has been run, so this is no claim that it is effective against request forgery.
