@@ -33,14 +33,12 @@ private def ld_run(notes : Burl::Notes, body : String) : Burl::Recipe::Run
 end
 
 # Runs the step before the list, then works the list out on a second,
-# read-only handle, in one snapshot.
+# read-only handle.
 private def ld_work(db : Burl::Database, run : Burl::Recipe::Run) : Burl::Verbs::Held
   run.step!
   reader = Burl::Database.open_reader(db.path, read_only: true)
   begin
-    held = nil
-    reader.snapshot { held = run.hold_step!(Burl::Notes.new(reader.db)) }
-    held.not_nil!
+    run.hold_step!(Burl::Notes.new(reader.db))
   ensure
     reader.close
   end
