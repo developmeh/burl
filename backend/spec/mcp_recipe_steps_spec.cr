@@ -12,12 +12,16 @@ private def patterns(found : Array(JSON::Any)) : Array(String)
 end
 
 describe "burl_recipe_steps" do
-  it "lists every built-in step a sent recipe may use, and no other" do
+  # One pattern a verb, as the picker shows it; a verb's other wordings are
+  # the `nearest` of a mark.
+  it "lists every verb a sent recipe may use, and no other" do
     with_wire do |_, _, tools|
-      found = patterns(steps(tools, ""))
-      Burl::Verbs::REGISTRY.map(&.verb_spec).each do |spec|
-        found.includes?(spec.pattern).should eq(spec.recipe && spec.sent) if spec.recipe
-      end
+      found = patterns(steps(tools, "")).to_set
+      specs = Burl::Verbs::REGISTRY.map(&.verb_spec)
+      offered = specs.select { |spec| spec.recipe && spec.sent }
+      missing = offered.group_by(&.name).reject { |_, ways| ways.any? { |way| found.includes?(way.pattern) } }
+      missing.keys.should eq([] of String)
+      specs.reject(&.sent).each { |spec| found.includes?(spec.pattern).should be_false }
     end
   end
 

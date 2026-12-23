@@ -42,7 +42,10 @@ module Burl
         json.object do
           json.field "pattern", one_line(signature.pattern)
           json.field "does", one_line(offer.doc.first?.try(&.[1]) || "")
-          offer.doc.find { |label, _| label == "Writes" }.try { |_, text| json.field "writes", one_line(text) }
+          writes = offer.doc.find { |label, _| label == "Writes" }.try(&.[1])
+          # burl's own verbs that go through a list say no more than their text.
+          writes ||= "what its steps write" if signature.burl_own?
+          writes.try { |text| json.field "writes", one_line(text) }
           signature.result.try { |kind| json.field "holds", kind.to_s.downcase }
           json.field "source", notebook ? "notebook" : "built-in"
         end

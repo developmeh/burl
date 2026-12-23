@@ -26,7 +26,7 @@ describe "burl_recipe_undo" do
       id = notes.children(nil).find!(&.title.== "Log").id
       old = notes.children(nil).find!(&.title.== "Old").id
       recipe = wire_recipe(%(Tasks of [[Log]] as t), %(Set status of t to "done"),
-        %(Make markdown note "New"), "Delete [[Old]]")
+        %(Make markdown note "New" under [[Log]]), "Delete [[Old]]")
       answer = wire_run(tools, recipe, base: wire_base(tools, id, old))
       answer.status.should eq("ran")
       answer["undo"].as_bool.should be_true

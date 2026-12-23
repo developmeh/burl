@@ -17,13 +17,12 @@ describe "burl-mcp --recipes" do
     Burl::MCP.exec_args("/n/a.burl", nil, [] of String, recipes: false).should eq(["/n/a.burl"])
   end
 
-  # Slice 1 has the run tool alone; the step list and undo are slice 2.
-  it "adds burl_recipe_run and removes nothing" do
+  it "adds the three recipe tools and removes nothing" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       plain = Burl::MCP::Tools.new(notes, db).definitions.map(&.name)
       flagged = wire_tools(notes, db).definitions.map(&.name)
-      (flagged - plain).should eq(["burl_recipe_run"])
+      (flagged - plain).should eq(["burl_recipe_run", "burl_recipe_steps", "burl_recipe_undo"])
       (plain - flagged).should be_empty
     end
   end
