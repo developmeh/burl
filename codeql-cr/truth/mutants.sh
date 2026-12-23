@@ -43,10 +43,14 @@ while IFS=$'\t' read -r id file before after guards measured; do
   U=$((U + 1))
   red=no
   "$codeql" test run --search-path="$pack" --additional-packs="$d/codeql-cr/ql" "$d/codeql-cr/ql/test" </dev/null >"$d/tests.log" 2>&1 || red=yes
-  "$d/codeql-cr/truth/run.sh" "$d/truth-work" </dev/null >"$d/truth.log" 2>&1 || red=yes
+  bench=0
+  TRUTH_MUTANT_APPLIED=$id "$d/codeql-cr/truth/run.sh" "$d/truth-work" </dev/null >"$d/truth.log" 2>&1 || bench=$?
+  [ "$bench" = 0 ] || red=yes
   # A mutant whose queries do not compile or run proves nothing about the
   # tests: it is counted in U and not in T, and named apart.
-  if grep -qiE 'fatal|compilation failed|error: |run.sh: (database create|analyze) failed' "$d/tests.log" "$d/truth.log"; then
+  # run.sh ends with 2 when it could not run the bench at all (a manifest
+  # that does not check, no CLI, a failed create): that is no verdict.
+  if [ "$bench" = 2 ] || grep -qiE 'fatal|compilation failed|error: |run.sh: (database create|analyze) failed' "$d/tests.log" "$d/truth.log"; then
     broken="$broken $id"
     echo "$id DID NOT RUN"
     continue

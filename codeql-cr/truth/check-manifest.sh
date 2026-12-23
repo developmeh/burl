@@ -113,6 +113,9 @@ while IFS= read -r row; do
   IFS=$'\t' read -r -a m <<<"$row"
   where="mutants.tsv row $n"
   [ "${#m[@]}" -eq 6 ] || { fail "$where: ${#m[@]} columns, not 6"; continue; }
+  # mutants.sh runs the bench on a copy with one row applied, and names it:
+  # that row's line is gone there by design.
+  [ "${m[0]}" != "${TRUTH_MUTANT_APPLIED:-}" ] || continue
   [ -f "$ql/${m[1]}" ] || { fail "$where (${m[0]}): no file ql/${m[1]}"; continue; }
   got=$(grep -cxF -- "${m[2]}" "$ql/${m[1]}" || true)
   [ "$got" = 1 ] || fail "$where (${m[0]}): its line is on $got lines of ql/${m[1]}, not one"
