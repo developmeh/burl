@@ -1,0 +1,15 @@
+# The same with a request waiting (REVIEW 2939): the address and the time,
+# pinned by `serve-pin-asked`, since the harness cannot make one over the
+# network.
+mode Serve
+
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+
+footer_file serving 127.0.0.1:7373
+
+serve_code No code showing.
+serve_code_button Show a code
+serve_asked 192.168.1.77 wants to connect, asked at 14:31.

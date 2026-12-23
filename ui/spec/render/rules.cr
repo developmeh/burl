@@ -656,6 +656,12 @@ class Manifest
   # the panel drew none.
   getter serve_sign_line : String
   getter serve_sign_button : String
+  # The running panel's code half (REVIEW 2939): the code line or "No code
+  # showing.", its button's label, and the line naming who wants to connect.
+  # Each is empty when the panel drew none.
+  getter serve_code : String
+  getter serve_code_button : String
+  getter serve_asked : String
   # #434's merge preview, as the panel states it. A frame with no
   # preview open reads as empty strings and zeroes, which is what those
   # frames mean -- and is why `merge_preview_source` on a frame that
@@ -1237,6 +1243,9 @@ class Manifest
     @serve_words = j["serve_words"]?.try(&.as_s?) || ""
     @serve_sign_line = j["serve_sign_line"]?.try(&.as_s?) || ""
     @serve_sign_button = j["serve_sign_button"]?.try(&.as_s?) || ""
+    @serve_code = j["serve_code"]?.try(&.as_s?) || ""
+    @serve_code_button = j["serve_code_button"]?.try(&.as_s?) || ""
+    @serve_asked = j["serve_asked"]?.try(&.as_s?) || ""
     held = j["held_forks"]?
     @held_forks_rows = held.try(&.["rows"]?.try(&.as_a.map(&.as_s))) || [] of String
     @held_forks_confirm = held.try(&.["confirm"]?.try(&.as_s?)) || ""
@@ -6513,6 +6522,18 @@ class Rules
         sign_line_want = line.split(' ', 2)[1]? || ""
         check "serve_sign_line: expected #{sign_line_want.inspect}, got #{@manifest.serve_sign_line.inspect}" do
           @manifest.serve_sign_line == sign_line_want
+        end
+      when "serve_code", "serve_code_button", "serve_asked"
+        # The code half of the running panel (REVIEW 2939). Rest of line,
+        # exact; an empty rest says none was drawn.
+        code_want = line.split(' ', 2)[1]? || ""
+        code_got = case line.split(' ', 2)[0]
+                   when "serve_code"        then @manifest.serve_code
+                   when "serve_code_button" then @manifest.serve_code_button
+                   else                          @manifest.serve_asked
+                   end
+        check "#{line.split(' ', 2)[0]}: expected #{code_want.inspect}, got #{code_got.inspect}" do
+          code_got == code_want
         end
       when "serve_sign_button"
         # The button under that line, by its label, `!` before a greyed

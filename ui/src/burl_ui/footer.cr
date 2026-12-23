@@ -825,9 +825,10 @@ module Burl
       # Nothing here says whether the network can reach the notebook: the
       # address does, and what is not encrypted is on the Serve panel
       # (Paul, REVIEW 2916).
-      def self.serving_status(address : String, port : Int32, code : String,
-                              seconds_remaining : Int32) : String
-        "serving #{address}:#{port}#{SEPARATOR}code #{code} (#{seconds_remaining}s)"
+      def self.serving_status(address : String, port : Int32, code : String? = nil,
+                              seconds_remaining : Int32? = nil) : String
+        line = "serving #{address}:#{port}"
+        code && seconds_remaining ? "#{line}#{SEPARATOR}code #{code} (#{seconds_remaining}s)" : line
       end
 
       # `could not save - another program is writing`,

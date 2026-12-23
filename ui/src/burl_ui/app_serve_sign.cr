@@ -258,6 +258,9 @@ module Burl
       # not draw it.
       private def manifest_serve_running(j : JSON::Builder, words : String?) : Nil
         j.field "serve_words", words
+        j.field "serve_code", @serve_code_drawn
+        j.field "serve_code_button", @serve_code_button
+        j.field "serve_asked", @serve_asked_drawn
         j.field "serve_sign_line", @sign_key_drawn.try(&.line)
         j.field "serve_sign_button", @sign_key_drawn.try(&.button)
       end

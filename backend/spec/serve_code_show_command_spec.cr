@@ -138,7 +138,7 @@ describe "a serve's code socket, `code` and `show`" do
   it "refuses any other command, and starts nothing" do
     with_show_dir do |dir|
       with_socket(dir, 7373, "/n.burl") do |socket, gate|
-        {%({"cmd":"hide"}), %({"cmd":"show-code"}), %(show), %({})}.each do |line|
+        [%({"cmd":"hide"}), %({"cmd":"show-code"}), %(show), "{}"].each do |line|
           reply = raw_command(socket.path, line)
           reply["ok"].as_bool.should be_false
           reply["error"].as_s.should eq("serve answers only code and show here")
@@ -175,7 +175,7 @@ describe "a serve's code socket, `code` and `show`" do
   it "logs a showing as asked on the socket, with no digits, and nothing for code" do
     with_show_dir do |dir|
       log = IO::Memory.new
-      with_socket(dir, 7373, "/n.burl", log: log) do |socket, gate|
+      with_socket(dir, 7373, "/n.burl", log: log) do |socket, _|
         raw_command(socket.path, %({"cmd":"code"}))
         log.to_s.should eq("")
         raw_command(socket.path, %({"cmd":"show"}))

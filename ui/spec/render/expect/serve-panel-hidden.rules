@@ -1,0 +1,15 @@
+# The running panel after Hide (REVIEW 2939): no code, the button that
+# shows one, and no line about anybody, since nobody asked.
+mode Serve
+
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+
+# No code, so none in the footer.
+footer_file serving 127.0.0.1:7373
+
+serve_code No code showing.
+serve_code_button Show a code
+serve_asked 

@@ -4894,6 +4894,9 @@ serve-panel-open	file-menu,serve	4	1000x700
 # port is DEFAULT_PORT on loopback. `serve_code_spec.cr` holds the other
 # half: with the clock unset the real code is drawn.
 serve-panel-running	file-menu,serve,serve-start	4	1000x700
+# Hide, and a request from the network while no code shows (REVIEW 2939).
+serve-panel-hidden	file-menu,serve,serve-start,serve-hide-code	4	1000x700
+serve-panel-asked	file-menu,serve,serve-start,serve-hide-code,serve-pin-asked	4	1000x700
 # "Sign this computer's key" under the words line (plan 2622, SIGNBTN;
 # frames on note 2738). `serve-panel-running` above is the first state:
 # its fixture's root has signed nothing, so it draws the not-signed line

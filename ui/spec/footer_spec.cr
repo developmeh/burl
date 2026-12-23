@@ -333,6 +333,10 @@ describe Burl::UI::Footer do
         .should eq("serving 127.0.0.1:7373 - code 482913 (18s)")
     end
 
+    it "has no code while none shows" do
+      Burl::UI::Footer.serving_status("127.0.0.1", 7373).should eq("serving 127.0.0.1:7373")
+    end
+
     # The address says whether the network can reach it, and the Serve
     # panel says what is not encrypted (Paul, REVIEW 2916).
     it "says nothing more at an address the network can reach" do

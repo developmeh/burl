@@ -17,7 +17,7 @@ private class TerminalOut < IO::Memory
 end
 
 private OFF_TERMINAL = "codes are not printed here; run burl-backend code to see the current one"
-private SERVE_OFF = "codes are not printed here; run burl-backend code <notebook> to show one"
+private SERVE_OFF    = "codes are not printed here; run burl-backend code <notebook> to show one"
 
 private def with_code_rig(&)
   dir = File.tempname("burl-code-lines")
@@ -103,7 +103,7 @@ describe "burl-backend serve's code lines" do
   # REVIEW 2939: serve shows a code only when asked.
   it "prints no code at its start, at a terminal and with --print-code, bare or =true" do
     with_code_rig do |dir|
-      { {TerminalOut.new, [] of String}, {IO::Memory.new, ["--print-code"]}, {IO::Memory.new, ["--print-code=true"]}}.each do |printed, flags|
+      { {TerminalOut.new, [] of String}, {IO::Memory.new, ["--print-code"]}, {IO::Memory.new, ["--print-code=true"]} }.each do |printed, flags|
         serve(dir, printed, flags)
         wait_for(printed, "no code showing")
         sleep 500.milliseconds

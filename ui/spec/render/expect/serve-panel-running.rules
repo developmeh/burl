@@ -28,3 +28,8 @@ serve_words this machine's words  guilt . ride . venue . hero . emotion
 # sentence, so a wrap that cut it fails here.
 serve_sign_line This computer's key is not signed yet. Phones and computers cannot pair, and paired ones cannot sync, until it is.
 serve_sign_button Sign this computer's key
+
+# Pressing Start shows the first code (REVIEW 2939): the code, and Hide.
+serve_code code ######  (18s)
+serve_code_button Hide
+serve_asked 

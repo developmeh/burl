@@ -504,6 +504,8 @@ module Burl
       private def serving_status_text : String?
         return nil unless host = @serve_host
         return nil unless address = host.address
+        # No code, so none in the line (REVIEW 2939).
+        return Footer.serving_status(address.address, address.port) unless host.gate.showing?
         # The panel's placeholder, for the panel's reason
         # (`#serve_code_line`): under BURL_UI_CLOCK only, the drawn code
         # and countdown are fixed, and the gate is not asked.
