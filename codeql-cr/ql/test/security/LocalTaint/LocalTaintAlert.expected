@@ -27,3 +27,7 @@
 | test.cr:313:5:313:27 | Call | A value from ENV reaches shell (system command, shell). |
 | test.cr:324:1:324:23 | Call | A value from ENV reaches shell (system command, shell). |
 | test.cr:342:5:342:40 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:366:3:366:50 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:376:13:376:57 | Call | A value from ENV reaches path (File.join). |
+| test.cr:384:13:384:52 | Call | A value from ENV reaches path (File.join). |
+| test.cr:391:13:391:60 | Call | A value from ENV reaches path (File.join). |

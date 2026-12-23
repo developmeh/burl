@@ -28,3 +28,7 @@
 | test.cr | 313 | (no def) | shell | system command, shell | ENV | 311 | 1 | outer |
 | test.cr | 324 | (no def) | shell | system command, shell | ENV | 319 | 1 | again |
 | test.cr | 342 | found_in_own_flag | shell | system command, shell | ARGV | 342 | 0 | (no local) |
+| test.cr | 366 | found_hash_default | shell | system command, shell | ARGV | 366 | 0 | (no local) |
+| test.cr | 376 | found_beside_a_check | path | File.join | ENV | 372 | 0 | (no local) |
+| test.cr | 384 | found_other_slice | path | File.join | ENV | 382 | 1 | target |
+| test.cr | 391 | found_other_block | path | File.join | ENV | 389 | 1 | wanted |

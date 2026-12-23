@@ -357,3 +357,36 @@ def stopped_path_cast(root : String, db)
   id = db.scalar("SELECT max(id) FROM notes").as(Int64)
   File.read(File.join(root, "#{id}.md"))
 end
+
+# Found: a fetch from a table of fixed text gives back the default when the
+# key is missing, and the default is from outside.
+FETCHED_COMMANDS = {"list" => "ls", "space" => "df"}
+
+def found_hash_default
+  system(FETCHED_COMMANDS.fetch(ARGV[0], ARGV[1]))
+end
+
+# Found: the method checks the name and gives back something else.
+private def checked_name_suffix(name : String) : String
+  raise "bad name" unless name.matches?(/\A[a-z]+\z/)
+  ENV["EXPORT_SUFFIX"]
+end
+
+def found_beside_a_check(root : String)
+  File.read(File.join(root, checked_name_suffix("notes")))
+end
+
+# Found: one slice is checked and another is used. A call with arguments is
+# not the same value twice.
+def found_other_slice(root : String)
+  target = ENV["TARGET"]
+  raise "no folders" if target.byte_slice(0, 1).includes?("/")
+  File.read(File.join(root, target.byte_slice(1, 8)))
+end
+
+# Found: as above for a call with a block.
+def found_other_block(root : String)
+  wanted = ENV["WANTED"]
+  raise "no folders" if wanted.try { |text| text[0, 1] }.includes?("/")
+  File.read(File.join(root, wanted.try { |text| text[1..] }))
+end
