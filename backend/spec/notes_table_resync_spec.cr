@@ -133,14 +133,18 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
 
   # Predicted: an id made well before the save is new to the note all the same.
   # A step in a list gives its lines their ids at once, and the note is written
-  # when the list is over (burl-recipeiter, note 2897).
+  # when the list is over (burl-recipeiter, note 2897). A list run off
+  # the window lands as a merge into what the person wrote meanwhile.
   it "takes a heading whose id was made before the save that brings it" do
-    with_test_db do |db|
-      notes, log, recipe, heading = rs_setup(db)
-      made = "01900000000070008000000000000001"
-      lines = notes.blocks.of(log.id).map { |b| {b.stable_id == heading ? made.as(String?) : b.stable_id.as(String?), b.text} }
-      notes.set_body_lines(log.id, lines)
-      notes.find(recipe.id).not_nil!.body.should contain "Filed calls::#{made}"
+    [false, true].each do |merged|
+      with_test_db do |db|
+        notes, log, recipe, heading = rs_setup(db)
+        made = "01900000000070008000000000000001"
+        lines = notes.blocks.of(log.id).map { |b| {b.stable_id == heading ? made.as(String?) : b.stable_id.as(String?), b.text} }
+        base = notes.blocks.of(log.id)
+        merged ? notes.merge_body_lines(log.id, lines, base, Burl::Blocks::Side::Theirs) : notes.set_body_lines(log.id, lines)
+        notes.find(recipe.id).not_nil!.body.should contain "Filed calls::#{made}"
+      end
     end
   end
 
