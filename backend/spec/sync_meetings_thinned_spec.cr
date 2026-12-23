@@ -227,4 +227,32 @@ describe Burl::Meetings, "when what was sent was thinned away, or sent by a type
       end
     end
   end
+
+  # Two computers that only ever type a code have no records, only the names
+  # of the trees they took in and of their merges' results.
+  {"a", "b"}.each do |writer|
+    {"a", "b"}.each do |deleter|
+      it "keeps a line deleted between two that type codes (written on #{writer}, deleted on #{deleter})" do
+        with_test_db do |home|
+          Burl::Notes.new(home.db).create(nil, "P", body: SMQ_OLD.join('\n'))
+          home.save
+          fleet = SmqFleet.new(home)
+          begin
+            fleet.copy("b", "a")
+            fleet.sync("b", "a", signed: false)
+            fleet.add(writer, "new")
+            fleet.add(writer == "a" ? "b" : "a", "other", under: "old 6")
+            fleet.sync("b", "a", signed: false)
+            fleet.delete(deleter, "new")
+            3.times do
+              fleet.sync("b", "a", signed: false)
+              {"a", "b"}.each { |name| {name, fleet.lines(name)}.should eq({name, SMQ_OLD + ["other"]}) }
+            end
+          ensure
+            fleet.close
+          end
+        end
+      end
+    end
+  end
 end
