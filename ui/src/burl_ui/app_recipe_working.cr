@@ -109,8 +109,8 @@ module Burl
         begin
           @notes.append_body(inbox.id, typed)
           raise "recipe-run-part: the edit did not wait"
-        rescue queued : Burl::Queued
-          note_queued!(queued)
+        rescue ex : Burl::Queued
+          note_queued!(ex)
         end
       ensure
         self.lists_shown_first = false
