@@ -112,21 +112,33 @@ trap cleanup EXIT
 # Each side has its own config directory, so its own host key and its own
 # recent_hosts, as two machines would.
 mkdir -p "$OUT/a" "$OUT/b"
+# A runtime folder each, so the two serves' sockets do not share a name.
+mkdir -m 700 "$OUT/a/run" "$OUT/b/run" || die "runtime folders"
 XDG_CONFIG_HOME="$OUT/a/config" "$BACKEND" create "$OUT/a/notes.burl" >/dev/null || die "create A"
 XDG_CONFIG_HOME="$OUT/b/config" "$BACKEND" create "$OUT/b/notes.burl" >/dev/null || die "create B"
 
 holds_5353() { "$@" ss -lun | grep -q ':5353 '; }
 watch_a() { "$DISCOVER" watch "$@" 2>>"$OUT/a/watch.err"; }
 watch_b() { inb "$DISCOVER" watch "$@" 2>>"$OUT/b/watch.err"; }
+# show_code SIDE: asks SIDE's serve for a code, which it shows only when
+# asked, waiting for the serve to be there to ask.
+show_code() {
+  for _ in $(seq 1 100); do
+    XDG_CONFIG_HOME="$OUT/$1/config" XDG_RUNTIME_DIR="$OUT/$1/run" "$BACKEND" code "$OUT/$1/notes.burl" >/dev/null 2>&1 && return 0
+    sleep 0.1
+  done
+  return 1
+}
 # serve SIDE LOG ARGS...: starts a serve and waits for its host line.
 serve() {
   local side=$1 log=$2; shift 2
   local run=()
   [ "$side" = b ] && run=(nsenter --net="/proc/$bpid/ns/net" --preserve-credentials)
-  XDG_CONFIG_HOME="$OUT/$side/config" "${run[@]}" "$BACKEND" serve "$OUT/$side/notes.burl" --print-code "$@" \
+  XDG_CONFIG_HOME="$OUT/$side/config" XDG_RUNTIME_DIR="$OUT/$side/run" "${run[@]}" "$BACKEND" serve "$OUT/$side/notes.burl" --print-code "$@" \
     >"$log" 2>&1 &
   last_pid=$!
   pids+=("$last_pid")
+  show_code "$side"
   for _ in $(seq 1 100); do grep -q '^code ' "$log" 2>/dev/null && return 0; sleep 0.1; done
   echo "netns-serve: serve on $side never printed a code; its log:" >&2; cat "$log" >&2
   return 1
@@ -287,10 +299,11 @@ sethost='syscall('"$nr"', $ARGV[0], length $ARGV[0]) == 0 or die "sethostname: $
 # next arm served (measured: `$!` was comm `bash`, the server a separate
 # pid). Called directly, nsenter execs unshare, which execs bash, which
 # execs burl-backend, so `$!` is the server.
-nsenter --net="/proc/$bpid/ns/net" --preserve-credentials unshare --uts bash -c "perl -e '$sethost' .x && echo hostname=\$(uname -n) && XDG_CONFIG_HOME='$OUT/b/config' exec '$BACKEND' serve '$OUT/b/notes.burl' --print-code --bind=0.0.0.0" \
+nsenter --net="/proc/$bpid/ns/net" --preserve-credentials unshare --uts bash -c "perl -e '$sethost' .x && echo hostname=\$(uname -n) && XDG_CONFIG_HOME='$OUT/b/config' XDG_RUNTIME_DIR='$OUT/b/run' exec '$BACKEND' serve '$OUT/b/notes.burl' --print-code --bind=0.0.0.0" \
   >"$OUT/7-b-serve.log" 2>&1 &
 b_pid=$!
 pids+=("$b_pid")
+show_code b
 for _ in $(seq 1 100); do grep -q '^code ' "$OUT/7-b-serve.log" 2>/dev/null && break; [ -e "/proc/$b_pid" ] || break; sleep 0.1; done
 check "7 setup: B's hostname really is .x (sethostname as syscall $nr on $(uname -m))" grep -qx 'hostname=.x' "$OUT/7-b-serve.log"
 check "7 B says it is not advertising" grep -q 'not advertising' "$OUT/7-b-serve.log"

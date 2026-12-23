@@ -55,6 +55,11 @@ puts "source #{(size / 1_048_576.0).round(1)} MB, chunk #{IO::DEFAULT_BUFFER_SIZ
 begin
   {"none", "count", "frame", "frame-4mb", "frame-budget"}.each do |mode|
     runs.times do |i|
+      # A serve shows a code only when asked, for 5 minutes: ask again
+      # before each run.
+      until Process.run(backend, ["code", host_copy]).success?
+        sleep 100.milliseconds
+      end
       code = fresh_code(log, codes(log))
       last_byte = nil.as(Time::Instant?)
       calls = 0

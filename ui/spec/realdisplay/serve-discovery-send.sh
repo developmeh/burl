@@ -81,6 +81,8 @@ start_b() {
   XDG_CONFIG_HOME="$OUT/b/config" nsenter --net="/proc/$bpid/ns/net" --preserve-credentials \
     "$BURL_BACKEND" serve "$OUT/b/notes.burl" --print-code --bind=0.0.0.0 --receive=true >"$OUT/b/serve.log" 2>&1 &
   serve_pid=$!
+  # A serve shows a code only when asked, for 5 minutes.
+  for _ in $(seq 1 100); do XDG_CONFIG_HOME="$OUT/b/config" "$BURL_BACKEND" code "$OUT/b/notes.burl" >/dev/null 2>&1 && break; sleep 0.1; done
   for _ in $(seq 1 100); do grep -q '^code ' "$OUT/b/serve.log" 2>/dev/null && break; sleep 0.1; done
   fp_b="$(sed -n 's/^host \(v2:[^ ]*\).*/\1/p' "$OUT/b/serve.log")"
   [ -n "$fp_b" ] || die "B never printed its host line: $(cat "$OUT/b/serve.log")"

@@ -22,8 +22,9 @@ end
 private def sst_env(&)
   base = File.tempname("burl-spec-sst")
   Dir.mkdir_p(base)
-  saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"}.map { |v| {v, ENV[v]?} }
+  saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"}.map { |v| {v, ENV[v]?} }
   saved.each { |(var, _)| ENV[var] = File.join(base, var.downcase) }
+  Dir.mkdir(File.join(base, "xdg_runtime_dir"), 0o700)
   begin
     yield base
   ensure
@@ -41,7 +42,8 @@ private def sst_serve(base : String, root : Burl::Identity::Root?, &)
   stdout = IO::Memory.new
   spawn { Burl::CLI.run(["serve", path, "--port=0", "--print-code"], stdout, IO::Memory.new) }
   deadline = Time.instant + 20.seconds
-  until stdout.to_s =~ /^code \d{6} /m
+  # A serve shows no code until it is asked for one.
+  until Burl::CLI.run(["code", path], IO::Memory.new, IO::Memory.new) == 0 && stdout.to_s =~ /^code \d{6} /m
     raise "serve printed no code; printed:\n#{stdout}" if Time.instant > deadline
     sleep 20.milliseconds
   end

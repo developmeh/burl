@@ -195,6 +195,8 @@ case "$control" in
     cp "$notebook" "$work/host.burl"
     "$FRAME_STALL_HOST_BACKEND" serve "$work/host.burl" --print-code --receive=true >"$work/host.log" 2>&1 &
     host_pid=$!
+    # A serve shows a code only when asked, for 5 minutes.
+    for _ in $(seq 1 300); do "$FRAME_STALL_HOST_BACKEND" code "$work/host.burl" >/dev/null 2>&1 && break; sleep 0.1; done
     for _ in $(seq 1 300); do grep -q '^code ' "$work/host.log" 2>/dev/null && break; sleep 0.1; done
     # A code lasts 30 s from when the host prints it, and the first one may
     # already be nearly spent. Wait for a fresh one and launch at once with
