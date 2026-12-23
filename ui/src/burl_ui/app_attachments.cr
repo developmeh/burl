@@ -1182,6 +1182,7 @@ module Burl
           return true
         end
         return say_held_record!("File not attached") if held_record_refused?
+        return true if say_recipe_blocks!("add a file")
         return false unless editor_refused?
         title = @tree.selected_row.try(&.item.title) || ""
         say_refusal!(Footer.attach_refused(File.basename(path), title))

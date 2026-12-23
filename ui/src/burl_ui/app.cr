@@ -2108,6 +2108,7 @@ module Burl
         # ID1-ROOT): the footer says what to run instead, for as long as it
         # lasts (`#sign_refusal_text`).
         return if note_sign_refusal!(cause)
+        return if say_recipe_blocks!("make that change")
         say_refusal!(Footer.write_refused(verb, hint))
       end
 

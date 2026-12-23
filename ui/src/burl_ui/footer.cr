@@ -174,6 +174,12 @@ module Burl
         "#{count} #{count == 1 ? "change" : "changes"} waiting for #{holder || "another program"}"
       end
 
+      # Note 2897 unit 4, frame rq-04 (REVIEW 2917 Q3): what cannot wait in
+      # the queue while a recipe works a list out.
+      def self.when_recipe_ended(what : String, title : String) : String
+        "You can #{what} when #{title} has ended."
+      end
+
       # Note 2897 unit 4, frame rq-03 (REVIEW 2917 Q3): edits made while a
       # recipe works a list out, at once.
       def self.waiting_for_recipe(count : Int32) : String

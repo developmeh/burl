@@ -191,6 +191,15 @@ module Burl
         self.lists_shown_first = false
       end
 
+      # Says `what` cannot be done until the recipe working a list out has
+      # ended. False while none is.
+      private def say_recipe_blocks!(what : String) : Bool
+        work = @recipe_kept.working.each_value.first? || return false
+        note = @notes.find(work.note) || return false
+        say_refusal!(Footer.when_recipe_ended(what, note.title))
+        true
+      end
+
       # Ends `work`'s hold on the window: its handle and its queue hold.
       private def recipe_work_drop!(work : RecipeWork) : Nil
         @recipe_kept.working.delete(work.note)
