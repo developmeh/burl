@@ -43,7 +43,7 @@
         packages = with pkgs; [ crystal shards cmark-gfm ];
       };
 
-      checks.burl-recipe-spec = pkgs.stdenv.mkDerivation {
+      checks.burl-recipe-spec = pkgs.stdenv.mkDerivation ({
         name = "burl-recipe-spec";
         inherit src;
         nativeBuildInputs = [ pkgs.crystal ];
@@ -55,9 +55,10 @@
           cp -r ${burlMdSrc}/. lib/burl-md/
           cp -r ${todotxtSrc}/. lib/todotxt/
         '' + cmark.archives + ''
+          ${(import ../nix/spec-cap.nix).install}
           crystal spec --no-color
         '';
         installPhase = "touch $out";
-      };
+      } // (import ../nix/spec-cap.nix).env { mb = 2048; });
     };
 }

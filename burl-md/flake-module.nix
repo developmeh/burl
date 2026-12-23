@@ -25,7 +25,7 @@
         packages = with pkgs; [ crystal shards cmark-gfm ];
       };
 
-      checks.burl-md-spec = pkgs.stdenv.mkDerivation {
+      checks.burl-md-spec = pkgs.stdenv.mkDerivation ({
         name = "burl-md-spec";
         inherit src;
         nativeBuildInputs = [ pkgs.crystal ];
@@ -34,9 +34,10 @@
           mkdir -p lib/cmark
           cp -r ${cmark.src}/. lib/cmark/
         '' + cmark.archives + ''
+          ${(import ../nix/spec-cap.nix).install}
           crystal spec --no-color
         '';
         installPhase = "touch $out";
-      };
+      } // (import ../nix/spec-cap.nix).env { mb = 2048; });
     };
 }

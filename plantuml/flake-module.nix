@@ -364,17 +364,18 @@
       # already carries `features/`, so nothing is widened for it -- but
       # like every source here a feature file nix can see is a TRACKED
       # one: an untracked `.feature` silently does not run.
-      legacyPackages.plantumlChecks.plantuml-spec = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-spec = pkgs.stdenv.mkDerivation ({
         name = "plantuml-spec";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
           export BURL_PLANTUML_DOT=${pinnedDot}
+          ${(import ../nix/spec-cap.nix).install}
           crystal spec --no-color
         '';
         installPhase = "touch $out";
-      };
+      } // (import ../nix/spec-cap.nix).env { mb = 2048; });
 
       # The feature files' shape: tags, docstrings, and every step in
       # README.md's vocabulary (`features/check.sh`). The spec suite

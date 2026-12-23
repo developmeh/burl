@@ -252,6 +252,48 @@
           cp log $out
         '';
 
+        # A spec process that grows without end, or never ends, is stopped
+        # and named, and the shards beside it finish (nix/spec-cap-watch.sh;
+        # 2026-12-23, when two shards at 35 and 46 GB had the desk's kernel
+        # pick what to kill). Linux only, as the shared spec binary is.
+        burl-spec-cap =
+          let
+            specBinary = import ../spec-binary.nix { inherit pkgs lib; };
+            cap = import ../spec-cap.nix;
+            fixture = pkgs.writeTextDir "capfix/spec/cap_spec.cr" ''
+              require "spec"
+
+              describe "cap" do
+                it "passes first" do
+                  1.should eq 1
+                end
+
+                it "grows without end" do
+                  held = [] of Bytes
+                  loop do
+                    held << Bytes.new(8 * 1024 * 1024, 1_u8)
+                    sleep 50.milliseconds
+                  end
+                end
+
+                it "never ends" do
+                  loop { }
+                end
+
+                it "passes last" do
+                  2.should eq 2
+                end
+              end
+            '';
+            bin = specBinary.mkSpecBinary { dir = "capfix"; src = fixture; };
+          in
+          pkgs.runCommand "burl-spec-cap" (cap.env { mb = 300; quiet = 10; }) ''
+            bash ${../spec-cap-spec.sh} ${../spec-shards.sh} ${bin}/bin/spec-binary > log 2>&1 \
+              || { cat log; exit 1; }
+            cat log
+            grep -q '^spec-cap-spec: every case holds$' log || { echo "the cases did not run"; exit 1; }
+            cp log $out
+          '';
         # Every dev shell with Crystal in it runs nix/crystal-cache-hook.sh,
         # which gives a hand-typed `crystal spec` the cache `just` uses
         # (plan 281, 121), and the hook exports what the justfile does

@@ -746,6 +746,7 @@
           done
         fi
       '' + ''
+        SPEC_CAP_WATCH=${../nix/spec-cap-watch.sh} SPEC_CAP_MB=3072 SPEC_CAP_QUIET_S=300 \
         HARNESS=${./spec/render/harness.sh} \
         RENDER_DISPLAYS="''${render_displays:-''${DISPLAY:-}}" \
         BURL_UI="''${burl_ui:-${config.legacyPackages.plain-burl-ui}/bin/burl-ui}" \
@@ -2703,7 +2704,7 @@
         # through the real C library with no display and no GPU. That is
         # the property that lets burl's layout be asserted as arithmetic
         # rather than only as pixels.
-        burl-ui-spec = pkgs.stdenv.mkDerivation {
+        burl-ui-spec = pkgs.stdenv.mkDerivation ({
           name = "burl-ui-spec";
           # `spec/` minus all of `spec/render/`, not `crystal spec` minus
           # a few of it. Nothing under `spec/render/` is opened by
@@ -2801,10 +2802,11 @@
             # runs, so both derivations test the one thing that ships.
             mkdir -p generated
             cp ${config.packages.burl-ui-help-text} generated/burl-ui-help.txt
+            ${(import ../nix/spec-cap.nix).install}
             crystal spec --no-color
           '';
           installPhase = "touch $out";
-        };
+        } // (import ../nix/spec-cap.nix).env { mb = 3072; });
 
         # #532: the mutation runner's per-mutant build entry for `ui/`,
         # the half of `checks.burl-mutation-entry-backend` (whose comment

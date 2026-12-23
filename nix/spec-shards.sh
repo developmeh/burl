@@ -87,6 +87,8 @@ for i in $(seq 0 $((n - 1))); do
   sum=$((sum + ${line%% *}))
 done
 grep -hE '^crystal spec [^ ]+:[0-9]+ # ' "$base"/*/log | sort -u
+# A shard the cap stopped has no summary of its own; this says why.
+grep -H '^spec-cap: stopped by the cap' "$base"/*/log | sed 's|^.*/\([0-9]*\)/log:|shard \1: |'
 if [ "$failed" = 0 ] && [ "$sum" != "$total" ]; then
   echo "spec-shards: the shards ran $sum examples and the suite has $total"
   failed=1

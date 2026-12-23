@@ -9,6 +9,7 @@
 # a spec check still runs every example and still means "every example
 # passed".
 { pkgs, lib }:
+let cap = import ./spec-cap.nix; in
 rec {
   # A suite's source, rooted at the repository, so the suite sits at
   # `$NIX_BUILD_TOP/source/<dir>` in every derivation that unpacks it.
@@ -28,6 +29,7 @@ rec {
         export HOME=$TMPDIR
         cd ${dir}
         ${preBuild}
+        ${cap.install}
         find spec -name '*_spec.cr' | sort \
           | sed 's|^|require "./|; s|$|"|' > spec_binary_entry.cr
         # Crystal's default debug level, line tables only, is what kcov
@@ -76,7 +78,7 @@ rec {
   # still means "every example passed": it fails unless every shard
   # passed and their example counts add up to the whole suite's. 1 runs
   # the binary as before. Linux only, like the binary itself.
-  mkSpecCheck = { name, dir, bin, nativeBuildInputs ? [ ], buildInputs ? [ ], preBuild ? "", env ? { }, shards ? 1 }:
+  mkSpecCheck = { name, dir, bin, nativeBuildInputs ? [ ], buildInputs ? [ ], preBuild ? "", env ? { }, shards ? 1, capMB ? 2048, capQuiet ? 600 }:
     let
       # The line that runs the suite, on Linux. passthru carries it, so a
       # derivation that runs the same suite another way (muta-cr's
@@ -109,8 +111,9 @@ rec {
       '' + (if pkgs.stdenv.hostPlatform.isLinux then ''
         ${enterCompiledDir bin}
       '' + suiteRun else ''
+        ${cap.install}
         crystal spec --no-color
       '');
       installPhase = "touch $out";
-    } // env);
+    } // cap.env { mb = capMB; quiet = capQuiet; } // env);
 }
