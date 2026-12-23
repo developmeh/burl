@@ -30,7 +30,7 @@ sink-file-join	lib/SecuritySinks.qll	    isCallOn(c, "File", "join") and how = "
 sink-path-new	lib/SecuritySinks.qll	    isCallOn(c, "Path", "new") and how = "Path.new" and result = c.getArgs(i)	    none()	UncheckedPathJoin fixture	-
 sink-path-brackets	lib/SecuritySinks.qll	    isCallOn(c, "Path", "[]") and how = "Path[]" and result = c.getArgs(i)	    none()	UncheckedPathJoin fixture	-
 sink-pasted-path	lib/SecuritySinks.qll	    pathName(c.getObj()) = ["File", "Dir", "FileUtils"] and	    pathName(c.getObj()) = ["NOPE"] and	UncheckedPathJoin fixture	-
-stop-number	lib/LocalFlow.qll	  (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))	  none()	LocalTaint fixture (stopped_path_cast): a database row cast to a number, which is not a call and so has no other stop	-
+stop-number	lib/LocalFlow.qll	  castToNumberOrBool(n)	  none()	LocalTaint fixture (stopped_path_cast): a database row cast to a number, which is not a call and so has no other stop	-
 stop-sql-quoted	lib/LocalFlow.qll	  kind = "sql" and isQuotedSqlName(n)	  none()	LocalTaint fixture (quoted_table)	-
 stop-enclosed-basename	lib/LocalFlow.qll	    isEnclosedBasename(n)	    none()	path/bare_basename fixed (must-not goes red)	-
 stop-tests-variable	lib/LocalFlow.qll	    testGuards(n, keyOf(n))	    none()	path/inline_join fixed and the other checked path rows (taint)	-

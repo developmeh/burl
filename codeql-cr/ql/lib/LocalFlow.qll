@@ -413,7 +413,7 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
  */
 predicate isBarrier(Ast::AstNode n, string kind) {
   kind = ["shell", "sql", "path"] and
-  (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))
+  castToNumberOrBool(n)
   or
   // A value read from a constant hash of fixed text that nothing changes.
   kind = ["shell", "sql", "path", "url"] and isFixedHashLookup(n)
