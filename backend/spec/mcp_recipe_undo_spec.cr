@@ -73,7 +73,7 @@ describe "burl_recipe_undo" do
 
   # The run archived it, and a person has put it away again since.
   {
-    "deleted it"                            => ->(notes : Burl::Notes, id : Int64) { notes.delete(id) },
+    "deleted it"                            => ->(notes : Burl::Notes, id : Int64) { Burl::Deleted.trash!(notes, id); nil },
     "brought it back and archived it again" => ->(notes : Burl::Notes, id : Int64) {
       sleep 5.milliseconds
       notes.set_archived(id, false)
