@@ -137,9 +137,10 @@ private def mo_make(path : String, day : String = "Day") : {Burl::Database, Int6
   notes = Burl::Notes.new(db.db)
   notes.create(nil, "Old inbox", "Call the school", format: "todotxt")
   notes.create(nil, "Log", "## Filed#{MO_TABLE}", format: "markdown")
-  diary = notes.create(nil, "Diary", "")
+  # Plain, since a check follows a markdown note's time stamp, which a move sets too.
+  diary = notes.create(nil, "Diary", "", format: "plain")
   notes.create(diary.id, day, "")
-  notes.create(nil, "Diary", "The second one")
+  notes.create(nil, "Diary", "The second one", format: "plain")
   notes.create(nil, "Plain", "nothing", format: "plain")
   notes.create(nil, "Tidy", MO_VERB, format: "recipe")
   recipe = notes.create(nil, "Kept", MO_RECIPE, format: "recipe")

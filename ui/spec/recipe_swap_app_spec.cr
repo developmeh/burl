@@ -75,6 +75,11 @@ class Burl::UI::App
     recipe_names_tick!(Burl::UI::NamePassClock::PAUSE)
   end
 
+  # A job's work ends as it is started, and its result waits to be applied.
+  def ws_jobs_at_once! : Nil
+    @jobs = Burl::UI::Jobs.new(->(body : Proc(Nil)) { body.call; nil })
+  end
+
   def ws_names_running? : Bool
     @jobs.busy?(NAMES_JOB)
   end
@@ -313,8 +318,9 @@ describe "a recipe's names after another notebook is opened" do
     end
   end
 
-  it "take nothing from a pass that began in the first" do
+  it "take nothing from a pass that ended in the first" do
     ws_window(body: WS_NAMED) do |win|
+      win.app.ws_jobs_at_once!
       win.app.ws_names_pass!
       win.app.ws_names_running?.should be_true
       win.app.open_database!(win.b)
