@@ -23,6 +23,11 @@ module Burl
       # network.
       @serve_asked_pinned : Burl::Serve::Host::CodeAsk? = nil
 
+      # A frame that draws no running panel drew none of it.
+      private def serve_code_undrawn! : Nil
+        @serve_code_drawn = @serve_asked_drawn = @serve_code_button = nil
+      end
+
       def pin_serve_asked! : Nil
         @serve_asked_pinned = Burl::Serve::Host::CodeAsk.new("192.168.1.77", Time.local(2026, 12, 23, 14, 31, 0))
       end

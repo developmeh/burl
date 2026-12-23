@@ -782,7 +782,7 @@ module Burl
 
         row = content_top - off
         @serve_words_drawn = nil
-        @serve_code_drawn = @serve_asked_drawn = @serve_code_button = nil
+        serve_code_undrawn!
         sign_key_undrawn!
         row = if host = @serve_host
                 draw_serve_running(x, row, text_w, host)
