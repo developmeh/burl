@@ -2,6 +2,7 @@ require "burl-recipe"
 require "../notes"
 require "../table_rows"
 require "./line_runs"
+require "./held"
 
 module Burl
   module Verbs
@@ -171,6 +172,19 @@ module Burl
         waiting.last.merge!(LineRuns.write_now(@notes, books[0][0], books).undo.as_h)
       end
 
+      # What the list made, with nothing written: each changed note's blocks
+      # as it was read, and its lines as the list left them.
+      def held : Held
+        books = @open.compact_map { |id, page| {id, @notes.blocks.of(id), page.lines} unless page.read == page.lines }
+        Held.new(books, @waiting)
+      end
+
+      # Forgets everything: a list that failed made nothing.
+      def drop : Nil
+        @open = {} of Int64 => Page
+        @waiting = [] of Hash(String, JSON::Any)
+      end
+
       private def page(id : Int64) : Page
         @open[id] ||= Page.new(id, LineRuns.read(@notes, id))
       end
@@ -185,6 +199,29 @@ module Burl
     # changed notes once at its end. When it raises nothing is written. **It
     # is called inside a write window**, which keeps every other writer out
     # while the pages are ahead of the file.
+    # A list call worked out and not written (note 2897 unit 4): the block
+    # reads in one snapshot, on one connection of a read-only handle, and
+    # what it changes stays in the pages that come back.
+    def working_out(&) : Verbs::Held
+      @db.as(DB::Database).using_connection do |conn|
+        conn.exec "BEGIN"
+        begin
+          on_connection(conn) do
+            @blocks.on_connection(conn) do
+              @merkle.on_connection(conn) do
+                pages = @pages = Verbs::Pages.new(self)
+                yield
+                pages.held
+              end
+            end
+          end
+        ensure
+          @pages = nil
+          conn.exec "COMMIT"
+        end
+      end
+    end
+
     def paging(&) : Nil
       pages = @pages = Verbs::Pages.new(self)
       yield

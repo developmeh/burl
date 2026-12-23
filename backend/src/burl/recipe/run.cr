@@ -64,6 +64,13 @@ module Burl
         self.room = MemoryRoom.asked
       end
 
+      # Runs the next step, a list call, on `reader`, a read-only handle, and
+      # writes nothing. What it made lands with `Verbs::Held#land` (note 2897
+      # unit 4).
+      def hold_step!(reader : Notes) : Verbs::Held
+        host.as(VerbsHost).working_out(reader) { step! }
+      end
+
       # Called with the window's connection as each writing step lands, in
       # that step's own write, or right after it for a verb that opens its own
       # (`VerbForward#own_window?`): a scheduled run keeps its count so (plan 2623
@@ -148,6 +155,8 @@ module Burl
           begin
             @listed = true
             @list_wrote = false
+            next_working { yield } if @working
+            return if @working
             @notes.atomically do |conn|
               @notes.paging { yield }
               @landing.try(&.call(conn)) if @list_wrote
@@ -155,6 +164,28 @@ module Burl
           ensure
             @listed = false
           end
+        end
+
+        # Whether a list is being worked out, on a handle that writes nothing.
+        @working = false
+
+        # Runs the block with `reader` as this host's notes, and gives back
+        # what its list made.
+        def working_out(reader : Notes, & : ->) : Verbs::Held
+          window, @notes = @notes, reader
+          @working = true
+          reader.working_out { yield }
+        ensure
+          @notes = window.not_nil!
+          @working = false
+        end
+
+        # A list that fails made nothing.
+        private def next_working(& : ->) : Nil
+          yield
+        rescue ex
+          @notes.pages.try(&.drop)
+          raise ex
         end
 
         # The verb, with a list call's pages written first when it does more
@@ -169,6 +200,9 @@ module Burl
         property landing : Proc(DB::Connection, Nil)? = nil
 
         def run(verb : String, args : JSON::Any) : BurlRecipe::Done
+          if @working && !(listed? && forward(verb).lines_only?)
+            raise Verbs::Refused.new("#{verb} changes more than lines, so it runs on the window")
+          end
           return settled(verb).run(@notes, given(args)).tap { @list_wrote = true } if listed?
           landing = @landing || return forward(verb).run(@notes, given(args))
           return counted_after(verb, args, landing) if forward(verb).own_window?

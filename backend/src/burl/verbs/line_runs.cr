@@ -43,14 +43,20 @@ module Burl
       # `.write`, to the file.
       def self.write_now(notes : Notes, note : Int64, books : Array({Int64, Array(Line), Array(Line)})) : Done
         books.each { |id, _, after| notes.set_body_lines(id, after) }
-        kept = books.map do |id, before, _|
+        record(notes, note, books.map { |id, before, _| {id, before} })
+      end
+
+      # What was written, for undo: each note's runs of lines from `befores`
+      # to what it reads now.
+      def self.record(notes : Notes, note : Int64, befores : Array({Int64, Array(Line)})) : Done
+        kept = befores.map do |id, before|
           now = read(notes, id)
           runs = parts(before, now).map do |_, went, a, came|
             {"line" => a, "went" => went.map(&.to_a), "came" => came.map(&.[0])}
           end
           {"note" => id, "runs" => runs}
         end
-        Verbs.done(notes, note, books.map(&.[0]), {"lines" => kept})
+        Verbs.done(notes, note, befores.map(&.[0]), {"lines" => kept})
       end
 
       # A run that found nothing to write in `note`.
