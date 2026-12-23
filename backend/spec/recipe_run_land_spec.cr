@@ -272,6 +272,24 @@ describe "a landing that is refused (note 2897 unit 4)" do
     ld_refused("changed while it ran", edit)
   end
 
+  # Predicted: a verb note the recipe calls was edited, so what was accepted
+  # is not what ran.
+  it "writes nothing once a verb note it calls was edited" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, today = ld_notes(notes)
+      verb = notes.create(nil, "Send", format: "recipe",
+        body: "Verb: Send {items: tasks}\n  Doc: Sends them.\n  items: the tasks\n  Move items to [[Today]]")
+      run = ld_run(notes, "Recipe: R\n  Tasks of [[Inbox]] with project \"home\" as home\n  Send home")
+      held = ld_work(db, run)
+      run.status.to_s.should eq("Done")
+      notes.set_body(verb.id, verb.body.sub("Sends them.", "Sends all of them."))
+      there = {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}
+      expect_raises(Burl::Verbs::Refused, "changed while it ran") { held.land(notes) }
+      {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}.should eq(there)
+    end
+  end
+
   # Predicted: the target is gone, so the tasks stay where they are.
   it "writes nothing once the note it moves to was deleted" do
     ld_refused("Today was deleted", ->(n : Burl::Notes, _i : Burl::Note, today : Burl::Note) { n.delete(today.id) })
