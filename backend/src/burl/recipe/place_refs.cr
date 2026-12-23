@@ -79,6 +79,12 @@ module Burl
         end
       end
 
+      # Those marks, and `TableRefs`' own for a table: every step that would act on
+      # something else than what it remembers.
+      def self.lost_marks(notes : Notes, body : String, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
+        marks(notes, body, reads, vocabulary) + TableRefs.taken_over(notes, body, reads, vocabulary)
+      end
+
       # A mark for each step that calls a verb note, at any depth, with a step
       # `.marks` would mark. A run looks by the words alone, so without this the
       # verb could write under another heading that has the old name. A verb with
@@ -100,7 +106,7 @@ module Burl
       private def self.lost_in(notes : Notes, id : Int64, vocabulary : Vocabulary) : Int32
         note = notes.find(id) || return 0
         return 0 unless note.body.matches?(/::[0-9a-f]{32}"/)
-        marks(notes, note.body, Recipe.step_reads(note.body, note.format, vocabulary, id), vocabulary).size
+        lost_marks(notes, note.body, Recipe.step_reads(note.body, note.format, vocabulary, id), vocabulary).size
       end
 
       private def self.reached(vocabulary : Vocabulary, verb : Int64) : Array(Int64)

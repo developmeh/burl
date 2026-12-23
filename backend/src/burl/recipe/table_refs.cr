@@ -43,6 +43,25 @@ module Burl
         end
       end
 
+      # A mark for each step pinned to a heading that is gone, whose name another
+      # table has. The run would take that one, so the step is marked (SPEC 1, *How
+      # a table is named*), with the button that takes the id out.
+      def self.taken_over(notes : Notes, body : String, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
+        refs(reads, vocabulary).compact_map do |ref|
+          name, pinned = TableNames.split(ref.text)
+          next unless pinned
+          found = notes.find(ref.note) || next
+          next unless found.format == "markdown"
+          lines = TableNames.lines_of(notes, ref.note)
+          next if lines.any? { |(id, _)| id == pinned }
+          next unless TableNames.find(lines, ref.text).status.found?
+          line = body.split('\n')[ref.line - 1]
+          fixed = line[0, ref.start + 1] + name + line[(ref.stop - 1)..]
+          Issue.new(ref.line, ref.start, ref.stop, "The table #{name} this step used is gone from #{found.title}, and another has its name.",
+            fix: BurlRecipe::Edit.new(ref.line, [fixed]), fix_word: PlaceRefs::USE_NOW)
+        end
+      end
+
       # A mark for each step whose table name finds no table: AC 5's
       # sentence, naming the recipe by its `Recipe:` line, two tables with
       # the name, or a heading with none under it (REVIEW 2792 Q1, Q2). A

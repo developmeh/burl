@@ -236,7 +236,7 @@ module Burl
         id = was.try(&.id) || @db.query_one?("SELECT id FROM notes WHERE stable_id = ?", stable, as: Int64) || return false
         now = @notes.find(id) || return false
         return false unless was.nil? || was.body == now.body || Carry.same?(was.body, now.body, now.format, vocabulary, id)
-        PlaceRefs.marks(@notes, now.body, Recipe.step_reads(now.body, now.format, vocabulary, id), vocabulary).empty?
+        PlaceRefs.lost_marks(@notes, now.body, Recipe.step_reads(now.body, now.format, vocabulary, id), vocabulary).empty?
       end
 
       # The verb notes `body` reaches at any depth, each stable id to its

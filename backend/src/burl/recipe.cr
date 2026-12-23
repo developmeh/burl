@@ -114,7 +114,7 @@ module Burl
       if notes = vocabulary.notes
         reads = step_reads(body, format, vocabulary, note_id)
         issues += TableRefs.marks(notes, body, reads, vocabulary)
-        issues += PlaceRefs.marks(notes, body, reads, vocabulary)
+        issues += PlaceRefs.lost_marks(notes, body, reads, vocabulary)
         issues += PlaceRefs.call_marks(notes, reads, vocabulary)
         issues += NoteMarks.marks(notes, body, reads, vocabulary)
       end
