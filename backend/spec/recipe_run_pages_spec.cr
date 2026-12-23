@@ -212,6 +212,16 @@ describe "a list is planned with each note read once (note 2897 unit 3)" do
     end
   end
 
+  # Predicted: the same for a list that also makes a note for each task, whose
+  # preview changes more than lines: planning writes nothing, so it keeps the
+  # lines it has read.
+  it "in the preview of a list that also makes notes" do
+    body = pg_file("  Make markdown note \"{task}\" under [[Today]]\n  Move task to [[Today]]")
+    few = pg_reads(10, body, false)
+    few.should be > 0
+    pg_reads(40, body, false).should eq(few)
+  end
+
   # Predicted: what is changed between the plan and the next one is seen, and
   # a preview leaves no pages behind.
   it "and read again for the next plan" do
