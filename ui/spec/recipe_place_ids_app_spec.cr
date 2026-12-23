@@ -28,6 +28,11 @@ class Burl::UI::App
     @body_autosaver.edited
   end
 
+  # The marks read again, as the next frame reads them.
+  def pi_lint! : Nil
+    refresh_recipe_lint!
+  end
+
   def pi_save! : Nil
     flush_body!
   end
@@ -137,6 +142,29 @@ describe "the ids a step's place remembers, in the editor" do
         notes.find(recipe.id).not_nil!.body.should contain "table::#{line_id.call("| A |")}"
         acceptance.accepted?(recipe.id).should eq !typed
       end
+    end
+  end
+
+  # Predicted: the mark's own button says what it does and "fix N" does not
+  # count it, since it chooses what the step finds. It changes no word a person
+  # sees, and the step then remembers the other table.
+  it "are taken afresh by the mark's own button" do
+    pi_app("Recipe: R\n  Find \"h2[Costs] > table\" in [[Plan]] as got") do |app, notes, recipe, line_id|
+      app.pi_type!(0, 9, "!")
+      app.pi_save!
+      was = line_id.call("| A |")
+      plan = notes.all.find!(&.title.== "Plan")
+      notes.set_body(plan.id, PI_PLAN.sub("| A |\n|---|\n| 1 |", "| B |\n|---|\n| 2 |"))
+      app.pi_lint!
+      app.recipe_fix_word(1).should eq "use what it finds now"
+      app.recipe_fixable_lines.should eq 0
+      app.recipe_fix_row!(1)
+      app.pi_save!
+      body = notes.find(recipe.id).not_nil!.body
+      body.should contain %("h2[Costs] > table::#{line_id.call("| B |")}::)
+      body.should_not contain was
+      app.pi_lint!
+      app.recipe_fix_word(1).should be_nil
     end
   end
 end
