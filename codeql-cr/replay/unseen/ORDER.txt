@@ -1,0 +1,8 @@
+# The order the pairs are run in, fixed before any run. Each pair: before, then fixed.
+# A run that stops goes on from the first pair without a result. C2 has no port.
+P1 P2 P3 P4 P5
+Q1 Q2 Q3 Q4 Q5
+C1 C3 C4 C5
+S1 S2 S3 S4 S5
+T1 T2 T3 T4 T5
+H1 H2 H3 H4 H5
