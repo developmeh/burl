@@ -25,6 +25,18 @@ module Burl
         needed
       end
 
+      # The first note of `put_away`, the notes archived or in Deleted when
+      # the run started, that the run wrote: in `wrote`, or with another
+      # hash now. `gave` are the notes a file was moved off, which a note
+      # put away allows. **Asked of the run as a whole**, so it holds for a
+      # verb that refuses nothing.
+      def self.put_away_written(put_away : Set(Int64), before : Hash(Int64, String), after : Hash(Int64, String),
+                                wrote : Set(Int64), gave : Set(Int64)) : Int64?
+        put_away.find do |id|
+          !gave.includes?(id) && (wrote.includes?(id) || before[id]? != after[id]?)
+        end
+      end
+
       # Whether a change removes or rewrites a line that says something.
       def self.takes?(change : BurlRecipe::Change) : Bool
         return false unless change.field == "body"

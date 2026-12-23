@@ -19,6 +19,9 @@ module Burl
         property line : Int32? = nil
         property reason : String? = nil
         property before = {} of Int64 => String
+        # Every note there was then, and those of them archived or in Deleted.
+        property stood = Set(Int64).new
+        property put_away = Set(Int64).new
         property needed = Set(Int64).new
         property missing = [] of Int64
         property changed = [] of Int64
@@ -78,11 +81,9 @@ module Burl
         end
         begin
           @notes.atomically do |conn|
-            conn.query_each("SELECT note_id, hash FROM note_hashes") do |row|
-              id = row.read(Int64)
-              Merkle.hex?(row.read(Bytes?)).try { |hash| outcome.before[id] = hash }
-            end
+            stand(conn, outcome)
             drive(run, outcome)
+            held_to(conn, run, outcome) unless outcome.status == "failed"
             raise TakenBack.new unless outcome.status == "ran"
           end
           @tools.recipe_committed unless outcome.written.empty?
@@ -93,6 +94,38 @@ module Burl
           @tools.recipe_met_newer
           fail(outcome, nil, ex.message || "a newer burl has written this notebook; nothing was written")
         end
+      end
+
+      # The notes as they stand when the window opens.
+      private def stand(conn : DB::Connection, outcome : Outcome) : Nil
+        outcome.before = hashes(conn)
+        conn.query_each("SELECT id, archived, deleted, stable_id FROM notes") do |row|
+          id, archived, deleted = row.read(Int64), row.read(Int64), row.read(Int64)
+          outcome.stood << id
+          next if row.read(String) == Deleted::SECTION_STABLE_ID
+          outcome.put_away << id unless archived.zero? && deleted.zero?
+        end
+      end
+
+      private def hashes(conn : DB::Connection) : Hash(Int64, String)
+        found = {} of Int64 => String
+        conn.query_each("SELECT note_id, hash FROM note_hashes") do |row|
+          id = row.read(Int64)
+          Merkle.hex?(row.read(Bytes?)).try { |hash| found[id] = hash }
+        end
+        found
+      end
+
+      # Fails a run that wrote a note put away, whatever its verbs let by.
+      private def held_to(conn : DB::Connection, run : Run, outcome : Outcome) : Nil
+        gave = Set(Int64).new
+        run.records.flat_map(&.leaves).each do |leaf|
+          next unless leaf.step.signature.name == "attachment.move"
+          leaf.dones.each { |done| gave << done.undo["data"]["from"].as_i64 }
+        end
+        id = Burl::Recipe::SentBase.put_away_written(outcome.put_away, outcome.before, hashes(conn),
+          outcome.written, gave) || return
+        fail(outcome, nil, @tools.put_away_words(id) || "a note put away would be written")
       end
 
       private def drive(run : Run, outcome : Outcome) : Nil
@@ -142,7 +175,10 @@ module Burl
       end
 
       private def based(run : Run, outcome : Outcome) : Nil
-        needed = Burl::Recipe::SentBase.needed(run.records).select { |id| outcome.before.has_key?(id) }.to_set
+        needed = Burl::Recipe::SentBase.needed(run.records).select { |id| outcome.stood.includes?(id) }.to_set
+        if unhashed = needed.find { |id| !outcome.before.has_key?(id) }
+          return fail(outcome, nil, "note #{unhashed} has no hash to check a base against, so nothing was written")
+        end
         outcome.changed = @base.compact_map { |id, hash| id unless outcome.before[id]? == hash }
         outcome.missing = needed.reject { |id| @base.has_key?(id) }.to_a
         outcome.needed = needed

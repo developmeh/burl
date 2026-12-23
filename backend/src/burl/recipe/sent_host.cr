@@ -38,9 +38,10 @@ module Burl
       end
 
       private def offered!(verb : String) : Nil
-        spec = Verbs.find(verb).try(&.verb_spec) || return
-        return if spec.sent
-        raise Verbs::Refused.new("\"#{spec.pattern}\" is not a step a sent recipe has")
+        spec = Verbs.find(verb).try(&.verb_spec)
+        return if spec && spec.sent
+        step = spec ? "\"#{spec.pattern}\"" : "this"
+        raise Verbs::Refused.new("#{step} is not a step a sent recipe has")
       end
 
       # A step's refusal, said in the tools' words when it names a note
