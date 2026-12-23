@@ -377,9 +377,9 @@ module Burl
         lines = [] of {String, Symbol}
         bindings.each do |name, value|
           shown = case value
-                  in Int64 then "note   [[#{@notes.find(value).try(&.title)}]]"
+                  in Int64 then "note   [[#{recipe_bound_title(value)}]]"
                     # An attachment says the note it is on (Paul, REVIEW 2139).
-                  in Burl::Recipe::Run::Attached then "attachment   #{value.filename} on #{@notes.find(value.note).try(&.title)}"
+                  in Burl::Recipe::Run::Attached then "attachment   #{value.filename} on #{recipe_bound_title(value.note)}"
                   in String                      then "#{recipe_text_kind(name, kinds)}   #{value}"
                   in BurlRecipe::Task            then "task   #{value.text}"
                   in BurlRecipe::Tasks           then "tasks   #{value.noun}"
@@ -413,6 +413,11 @@ module Burl
           end
         end
         lines
+      end
+
+      # The title of a note a name holds, also once the run's undo took it away.
+      private def recipe_bound_title(id : Int64) : String
+        recipe_run_state.try { |state| state.gone[id]? if state.undone } || recipe_note_title(id)
       end
 
       # The kind a text value is shown with: the one declared for `name`,

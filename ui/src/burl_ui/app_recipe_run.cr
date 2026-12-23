@@ -56,6 +56,10 @@ module Burl
         property started : String = ""
         property undo_tag : String? = nil
         property undone : Bool = false
+        # Once undone: the titles, by id, of the notes the run's names hold that
+        # went with it. A note made later may get the same id, so a title here
+        # goes before the notebook's.
+        property gone = {} of Int64 => String
         # Whether this run, once finished, has been recorded in its
         # recipe's history as a run by hand (plan 430 backlog (h)).
         property recorded : Bool = false
@@ -607,8 +611,23 @@ module Burl
         tag = "recipe-run-#{@recipe_run_serial}"
         state.undo_tag = tag
         @ctl.push_run(tag,
-          undo_it: -> { run.undo!; state.undone = true; reload_from_disk!; nil },
+          undo_it: -> { recipe_undo!(state, run); reload_from_disk!; nil },
           redo_it: -> { raise Burl::Verbs::Refused.new("A run is not redone: run the recipe again."); nil })
+      end
+
+      # Takes the run back, and keeps the titles of the notes that go with it.
+      # The panel is at the recipe's own steps after it (`Run#undo!`), so the
+      # names inside a verb are not asked for.
+      private def recipe_undo!(state : RecipeRunState, run : Burl::Recipe::Run) : Nil
+        titles = {} of Int64 => String
+        run.records.flat_map(&.bindings.values).each do |value|
+          id = value.is_a?(Burl::Recipe::Run::Attached) ? value.note : value
+          next if !id.is_a?(Int64) || titles.has_key?(id)
+          @notes.find(id).try { |note| titles[id] = note.title }
+        end
+        run.undo!
+        state.undone = true
+        state.gone = titles.reject { |id, _| @notes.find(id) }
       end
 
       # A finished run by hand of a recipe with a `Schedule:` line goes in
