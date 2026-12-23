@@ -746,7 +746,7 @@
           done
         fi
       '' + ''
-        SPEC_CAP_WATCH=${../nix/spec-cap-watch.sh} SPEC_CAP_MB=3072 SPEC_CAP_QUIET_S=300 \
+        SPEC_CAP_WATCH=${../nix/spec-cap-watch.sh} SPEC_CAP_MB=2048 SPEC_CAP_QUIET_S=300 \
         HARNESS=${./spec/render/harness.sh} \
         RENDER_DISPLAYS="''${render_displays:-''${DISPLAY:-}}" \
         BURL_UI="''${burl_ui:-${config.legacyPackages.plain-burl-ui}/bin/burl-ui}" \
@@ -2806,7 +2806,7 @@
             crystal spec --no-color
           '';
           installPhase = "touch $out";
-        } // (import ../nix/spec-cap.nix).env { mb = 4096; });
+        } // (import ../nix/spec-cap.nix).env { mb = 6144; });
 
         # #532: the mutation runner's per-mutant build entry for `ui/`,
         # the half of `checks.burl-mutation-entry-backend` (whose comment
