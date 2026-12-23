@@ -27,6 +27,47 @@ module Burl
         end
       end
 
+      # Where the footer's line was drawn, and what it said once a list ended.
+      @recipe_line : Tuple(Int32, Int32, Int32, Int32)? = nil
+      @recipe_ran : {String, Int64}? = nil
+
+      def footer_file_drawn(rect : RaylibCompose::Rect) : Nil
+        @recipe_line = rect.to_tuple
+      end
+
+      # The recipe the footer's line is about, when it is about one: a press
+      # on the line opens it (REVIEW 2917 Q3, frame rq-01).
+      private def footer_recipe_id : Int64?
+        line = footer_file_details
+        if line == recipe_running_text
+          return @recipe_kept.working.each_key.first? || @recipe_kept.starting.try(&.note)
+        end
+        ran = @recipe_ran || return
+        ran[1] if line == ran[0]
+      end
+
+      private def in_footer_recipe?(px : Int32, py : Int32) : Bool
+        x, y, w, h = @recipe_line || return false
+        return false unless px >= x && px < x + w && py >= y && py < y + h
+        !footer_recipe_id.nil?
+      end
+
+      private def open_footer_recipe! : Nil
+        id = footer_recipe_id || return
+        navigate_to!(id)
+        sync_body_to_selection!
+        recipe_run_state.try(&.panel=(RecipePanel::Steps))
+      end
+
+      # Says once that a list's recipe ran to its end.
+      private def recipe_say_ran!(work : RecipeWork, run : Burl::Recipe::Run) : Nil
+        return unless run.status.done?
+        note = @notes.find(work.note) || return
+        line = "Ran #{note.title}"
+        @recipe_ran = {line, note.id}
+        say_status!(line)
+      end
+
       # A frame's share for the lists being worked out: nearly all of it
       # while nobody is doing anything, and a little while somebody is.
       RECIPE_IDLE_SHARE  = 12.milliseconds
@@ -105,6 +146,7 @@ module Burl
           return
         end
         as_recipe(work.note) { recipe_go_on!(state, run, work.goes_on?) }
+        recipe_say_ran!(work, run)
       end
 
       # What follows a list that landed.

@@ -58,6 +58,13 @@ class Burl::UI::App
     @body_autosaver.edited
   end
 
+  # As the footer draws its line, then a press on it.
+  def rw_press_line : Bool
+    y = footer_y + 4
+    footer_file_drawn(RaylibCompose::Rect.new(100, y, 200, 16))
+    footer_target_clicked!(150, y + 2)
+  end
+
   def rw_undo! : Nil
     @actions["undo"].call
   end
@@ -81,6 +88,10 @@ class Burl::UI::App
 
   def rw_buttons : Array(String)
     recipe_run_bar_parts[1].map(&.[0])
+  end
+
+  def rw_open_note : Int64?
+    @body_note_id
   end
 
   def rw_footer : String?
@@ -192,6 +203,28 @@ describe "a list worked out off the window, in the window" do
       app.rw_status.should eq("Done")
       app.rw_undo!
       bodies.call.should eq(RW_BEFORE)
+    end
+  end
+
+  # Predicted: the footer's line opens the recipe, with stop, while its list
+  # runs, and says once that it ran, as a link too. A line about anything
+  # else is no link.
+  it "links the footer's line to the recipe" do
+    rw_app do |app, _, notes, inbox|
+      recipe = notes.all.find! { |n| n.title == "R" }.id
+      app.rw_start!
+      app.rw_turn!
+      app.rw_goto(inbox)
+      app.rw_press_line.should be_true
+      app.rw_open_note.should eq(recipe)
+      app.rw_buttons.should eq(["stop"])
+      app.rw_goto(inbox)
+      rw_drain(app)
+      app.footer_file_details.should eq("Ran R")
+      app.rw_press_line.should be_true
+      app.rw_open_note.should eq(recipe)
+      app.say_status!("Something else")
+      app.rw_press_line.should be_false
     end
   end
 

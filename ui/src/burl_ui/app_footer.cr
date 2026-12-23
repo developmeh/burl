@@ -160,6 +160,7 @@ module Burl
         Proposals
         Conflicts
         Sync
+        Recipe
       end
 
       # The target under a press, or nil: the one list. Nav
@@ -174,6 +175,7 @@ module Burl
         return FooterTarget::Proposals if in_footer_proposals?(px, py)
         return FooterTarget::Conflicts if in_footer_conflicts?(px, py)
         return FooterTarget::Sync if in_footer_sync?(px, py)
+        return FooterTarget::Recipe if in_footer_recipe?(px, py)
         nil
       end
 
@@ -186,6 +188,7 @@ module Burl
         in .proposals? then @actions["open-proposals"].call
         in .conflicts? then @actions["open-conflicts"].call # the Conflicts view (plan 2052 S7)
         in .sync?      then @actions["sync"].call
+        in .recipe?    then open_footer_recipe!
         end
       end
 

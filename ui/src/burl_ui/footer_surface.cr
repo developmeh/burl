@@ -69,6 +69,8 @@ module Burl
         # MR-PANE (note 1068): where the file zone drew "[ Proposals ]", or
         # nil when it did not, so a click goes where the link was drawn.
         abstract def footer_proposals_drawn(rect : RaylibCompose::Rect?) : Nil
+        # Where the file zone's line was drawn.
+        abstract def footer_file_drawn(rect : RaylibCompose::Rect) : Nil
         # The bell (plan 369 slice 2, frames U2 and U3), drawn by the host
         # with its right edge at `right`, in the footer band at `y`, `h`
         # tall; the left edge it drew to, or nil for no bell. The host
@@ -255,8 +257,10 @@ module Burl
         # The *truncated* string's width: the zone is as wide as what
         # reached the framebuffer, not as wide as the path would have
         # liked to be.
-        canvas.record("footer.file", RaylibCompose::Rect.new(file_x, y + 2,
-          canvas.measure(file_text, @font_size), rect.h - 4))
+        file_rect = RaylibCompose::Rect.new(file_x, y + 2,
+          canvas.measure(file_text, @font_size), rect.h - 4)
+        canvas.record("footer.file", file_rect)
+        @host.footer_file_drawn(file_rect)
         link = file_text.index(Footer::PROPOSALS_LINK).try do |at|
           RaylibCompose::Rect.new(file_x + canvas.measure(file_text[0, at], @font_size), y + 2,
             canvas.measure(Footer::PROPOSALS_LINK, @font_size), rect.h - 4)
