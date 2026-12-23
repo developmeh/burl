@@ -126,3 +126,34 @@ describe "a step that takes a note's first table" do
     end
   end
 end
+
+# SPEC 2, *Places*: "A place MUST be one thing ... It is marked while you
+# write when the note is named by a link." The run stops by itself, so the
+# mark is a gray note: a recipe whose `Only if` skips it on a day with nothing
+# to do has to go on skipping.
+describe "a step that writes to a place that is not one thing" do
+  it "says how many it finds now" do
+    nm_notes do |notes|
+      notes.create(nil, "Plan", "## Costs\n\nText\n\n## Costs\n\n## Log", format: "markdown")
+      two = %(There are 2 of heading named "Costs" in Plan. Say which one, or this step stops.)
+      nm_marks(notes, %(  Add text "New" to heading named "Costs" in [[Plan]])).should eq [{2, %("Costs"), two, true}]
+      none = %(There is no "h2[Gone]" in Plan now, and with none this step stops.)
+      nm_marks(notes, %(  Add text "New" to "h2[Gone]" in [[Plan]])).should eq [{2, %("h2[Gone]"), none, true}]
+    end
+  end
+
+  # Predicted: none for one thing, for a step that reads, for a word only the
+  # run can fill, and below a step that writes, which may make the place.
+  it "says nothing where there is one, or only the run can tell" do
+    nm_notes do |notes|
+      notes.create(nil, "Plan", "## Costs\n\nText\n\n## Costs\n\n## Log", format: "markdown")
+      [%(  Add text "New" to heading named "Log" in [[Plan]]),
+       %(  Find heading named "Costs" in [[Plan]] as got),
+       %(  Add text "New" to heading named "{today}" in [[Plan]])].each do |steps|
+        nm_marks(notes, steps).select(&.[2].includes?("this step stops")).should be_empty
+      end
+      made = nm_marks(notes, %(  Add text "## Gone" to [[Plan]]\n  Add text "New" to heading named "Gone" in [[Plan]]))
+      made.should be_empty
+    end
+  end
+end
