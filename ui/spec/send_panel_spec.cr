@@ -211,6 +211,20 @@ describe "the Serve panel's Send (plan 412 F3-P2)" do
     end
   end
 
+  it "sends to an address typed without http://" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url.lchop("http://"), gate.code)
+        app.send_check!
+        app.usp_send_error.should be_nil
+        app.send_now!
+        app.usp_finish_send!
+        app.usp_send_error.should be_nil
+        usp_title(home, "Made in the fork").should_not be_nil
+      end
+    end
+  end
+
   it "checks, then sends a fork home, and says what the host did" do
     usp_home do |home, host, gate, plan|
       usp_fork_app(home, plan) do |app, _fork, _made|

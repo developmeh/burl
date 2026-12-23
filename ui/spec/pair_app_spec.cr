@@ -190,6 +190,22 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
     end
   end
 
+  it "asks at an address typed without http://" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        app.pairapp_fields!(host.base_url.lchop("http://"), gate.code)
+        app.pair_start!
+        pairapp_check!(app)
+        app.pairapp_error.should be_nil
+        app.pair_stage.should eq("waiting")
+      end
+    end
+  end
+
   it "reads refused, and Cancel stops waiting with home still pending" do
     with_pairapp do |app, agent, store, db|
       me = pairapp_key(agent, "pauls-mbp")

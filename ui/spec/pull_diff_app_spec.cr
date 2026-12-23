@@ -13,6 +13,10 @@ class Burl::UI::App
     @pull_code_field.set(code)
   end
 
+  def upd_code : String
+    @pull_code_field.text
+  end
+
   def upd_rebuilding? : Bool
     @pull_rebuilding
   end
@@ -106,6 +110,16 @@ describe "the Pull panel by diff" do
       upd_body(desk, "Log").should contain("written at home")
       desk.db.scalar("SELECT count(*) FROM sync_peer_roots WHERE scope = ?", Burl::SyncExchange::TREE_SCOPE)
         .as(Int64).should be > 0
+    end
+  end
+
+  it "pulls from an address typed without http://" do
+    upd_pair do |app, desk, host|
+      app.upd_fields!(host.base_url.lchop("http://"), app.upd_code)
+      app.upd_check_and_fetch!
+      app.upd_finish_pull!
+      app.apply_merge_preview!
+      upd_body(desk, "Log").should contain("written at home")
     end
   end
 
