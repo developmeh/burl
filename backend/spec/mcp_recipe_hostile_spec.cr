@@ -20,6 +20,14 @@ private def hostile(tools : Burl::MCP::Tools, recipe : String) : WireAnswer | St
   answer
 end
 
+# An answer that is a sentence, not JSON.
+private def refused(tools : Burl::MCP::Tools, recipe : String) : String?
+  tools.call("burl_recipe_run", JSON::Any.new({"recipe" => JSON::Any.new(recipe)}))
+  nil
+rescue ex : Burl::MCP::Tools::ToolFailure
+  ex.message
+end
+
 private LOOK = "Verb: Look each of {t: task}\n  Doc: d\n  t: the task\n  Tasks of [[In]] as same\n\n" \
                "Verb: Look each of {ts: tasks}\n  Doc: d\n  ts: the tasks\n  Decompose ts as t and others\n" \
                "  Look each of t\n  Look each of others\n\n" \
@@ -69,7 +77,6 @@ describe "a sent recipe made to run away" do
     "one long run of to" => wire_recipe("Add text \"a\" " + "to [[Log]] " * 5000),
     "one run of words"   => wire_recipe("Add text " + "a " * 30_000),
     "one run of braces"  => wire_recipe("Add text \"" + "{" * 60_000 + "\" to [[Log]]"),
-    "one run of links"   => wire_recipe("Delete " + "[[" * 30_000),
     "499 names"          => "Recipe: r\n" + Array.new(498) { |i| "  Tasks of [[In]] as t#{i}" }.join('\n'),
   }.each do |what, recipe|
     it "answers #{what}" do
@@ -83,7 +90,22 @@ describe "a sent recipe made to run away" do
   it "refuses thousands of lines before reading them" do
     with_wire do |_, _, tools|
       recipe = "Recipe: r\n" + "  Set status of x to \"a\"\n" * 2000
-      hostile(tools, recipe).should eq("a recipe is at most 500 lines")
+      refused(tools, recipe).should eq("a recipe is at most 500 lines")
+    end
+  end
+
+  it "refuses a line of links that nothing closes before reading it" do
+    with_wire do |_, _, tools|
+      recipe = wire_recipe("Delete " + "[[" * 30_000)
+      refused(tools, recipe).should eq("a line of a recipe holds at most 100 [[")
+    end
+  end
+
+  it "answers lines full of links that nothing closes" do
+    with_wire do |_, notes, tools|
+      hostile_notes(notes)
+      line = "  Delete " + "[[" * 100 + "x" * 30
+      hostile(tools, "Recipe: r\n" + Array.new(250, line).join(%(\n)))
     end
   end
 

@@ -13,7 +13,10 @@ module Burl
       # and the marks, each at most this many lines.
       text_lines : Int32 = 500,
       marks : Int32 = 20,
-      names : Int32 = 30
+      names : Int32 = 30,
+      # Reading a line for its links takes time that grows with the square
+      # of the `[[` in it that nothing closes.
+      links : Int32 = 100
 
     class Tools
       RECIPE_TOOL = "burl_recipe_run"
@@ -46,6 +49,9 @@ module Burl
         end
         if text.count('\n') >= @recipe_limits.text_lines
           raise ToolFailure.new("a recipe is at most #{@recipe_limits.text_lines} lines")
+        end
+        if text.each_line.any? { |line| line.scan("[[").size > @recipe_limits.links }
+          raise ToolFailure.new("a line of a recipe holds at most #{@recipe_limits.links} [[")
         end
         SentRecipe.new(self, @notes, @db, @recipe_limits, text,
           preview: arguments["preview"]?.try(&.as_bool?) || false,
