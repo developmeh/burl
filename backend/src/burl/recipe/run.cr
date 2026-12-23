@@ -68,6 +68,10 @@ module Burl
       # Runs the next step, a list call, on `reader`, a read-only handle, and
       # writes nothing. What it made lands with `Verbs::Held#land` (note 2897
       # unit 4).
+      #
+      # `body` must be the text the run was planned from, as the caller holds
+      # it, never the note read again here: an edit in between would be taken
+      # for what runs.
       def hold_step!(reader : Notes, recipe : Int64, body : String) : Verbs::Held
         verbs = host.as(VerbsHost)
         guard = LandingGuard.new(verbs.notes, recipe, body, verbs.vocabulary)
