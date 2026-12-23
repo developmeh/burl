@@ -54,6 +54,16 @@ private def ld_line(notes : Burl::Notes, note : Burl::Note, starts : String) : S
   notes.blocks.of(note.id).find! { |b| b.text.starts_with?(starts) }.stable_id
 end
 
+# Somebody else's edit of the one line starting `starts`, the other lines
+# keeping their ids; nil deletes it.
+private def ld_edit(notes : Burl::Notes, note : Burl::Note, starts : String, to : String?) : Nil
+  lines = notes.blocks.of(note.id).compact_map do |b|
+    next {b.stable_id.as(String?), b.text} unless b.text.starts_with?(starts)
+    to.try { |text| {b.stable_id.as(String?), text} }
+  end
+  notes.set_body_lines(note.id, lines)
+end
+
 private def ld_entries(db : Burl::Database) : Int64
   db.db.scalar("SELECT COUNT(*) FROM note_log").as(Int64)
 end
@@ -96,7 +106,7 @@ describe "a list worked out off the window (note 2897 unit 4)" do
       inbox, today = ld_notes(notes)
       run = ld_run(notes, LD_MOVE)
       held = ld_work(db, run)
-      notes.set_body(inbox.id, ld_body(notes, inbox).sub("Read a book", "Read two books"))
+      ld_edit(notes, inbox, "Read a book", "Read two books +fun")
       held.land(notes)
       ld_body(notes, inbox).should eq("Read two books +fun")
       ld_body(notes, today).should contain("Pay rent +home")
@@ -111,7 +121,7 @@ describe "a list worked out off the window (note 2897 unit 4)" do
       inbox, today = ld_notes(notes)
       run = ld_run(notes, LD_MOVE)
       held = ld_work(db, run)
-      notes.set_body(inbox.id, ld_body(notes, inbox).sub("Read a book", "Read two books"))
+      ld_edit(notes, inbox, "Read a book", "Read two books +fun")
       held.land(notes)
       run.undo!
       ld_body(notes, inbox).should eq("Buy stamps +home\n  two sheets\nRead two books +fun\nPay rent +home")
@@ -150,6 +160,74 @@ describe "a list worked out off the window (note 2897 unit 4)" do
       run.status.to_s.should eq("Failed")
       held.land(notes)
       {ld_body(notes, inbox), ld_body(notes, today)}.should eq(before)
+    end
+  end
+end
+
+# Works the Move out, lets `meanwhile` write, and lands it.
+private def ld_moved(meanwhile : Proc(Burl::Notes, Burl::Note, Burl::Note, Nil), &)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    inbox, today = ld_notes(notes)
+    run = ld_run(notes, LD_MOVE)
+    held = ld_work(db, run)
+    meanwhile.call(notes, inbox, today)
+    held.land(notes)
+    yield run, ld_body(notes, inbox), ld_body(notes, today), -> { ld_body(notes, inbox) }
+  end
+end
+
+describe "a task the list moves, changed meanwhile (note 2897 unit 4)" do
+  # Predicted: it moves with its new text, and Inbox does not keep a copy.
+  # Undo then gives Inbox the new text back.
+  it "moves with its new text" do
+    edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) { ld_edit(n, inbox, "Pay rent", "Pay the rent +home") }
+    ld_moved(edit) do |run, inbox, today, reread|
+      inbox.should eq("Read a book +fun")
+      today.should eq("Walk +health\nBuy stamps +home\n  two sheets\nPay the rent +home")
+      run.undo!
+      reread.call.should contain("Pay the rent +home")
+    end
+  end
+
+  # Predicted: a deleted task is not put into Today.
+  it "stays deleted" do
+    edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) { ld_edit(n, inbox, "Pay rent", nil) }
+    ld_moved(edit) do |_, inbox, today|
+      inbox.should eq("Read a book +fun")
+      today.should eq("Walk +health\nBuy stamps +home\n  two sheets")
+    end
+  end
+
+  # Predicted: a task ticked meanwhile is no longer picked, so it stays.
+  it "stays when it was ticked" do
+    edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) { ld_edit(n, inbox, "Pay rent", "x Pay rent +home") }
+    ld_moved(edit) do |_, inbox, today|
+      inbox.should eq("Read a book +fun\nx Pay rent +home")
+      today.should_not contain("Pay rent")
+    end
+  end
+
+  # Predicted: Today has that task by now, so it stays where it was, and
+  # Today has it once.
+  it "stays when the target has it by now" do
+    edit = ->(n : Burl::Notes, _i : Burl::Note, today : Burl::Note) do
+      n.set_body_lines(today.id, n.blocks.of(today.id).map { |b| {b.stable_id.as(String?), b.text} } + [{nil.as(String?), "Pay rent +home"}])
+    end
+    ld_moved(edit) do |_, inbox, today|
+      inbox.should eq("Read a book +fun\nPay rent +home")
+      today.lines.count("Pay rent +home").should eq(1)
+    end
+  end
+
+  # Predicted: a line written under the task meanwhile goes with it.
+  it "takes a line put under it meanwhile" do
+    edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) do
+      n.set_body_lines(inbox.id, n.blocks.of(inbox.id).map { |b| {b.stable_id.as(String?), b.text} } + [{nil.as(String?), "  by friday"}])
+    end
+    ld_moved(edit) do |_, inbox, today|
+      inbox.should eq("Read a book +fun")
+      today.should end_with("Pay rent +home\n  by friday")
     end
   end
 end
