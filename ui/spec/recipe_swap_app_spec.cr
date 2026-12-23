@@ -197,6 +197,7 @@ describe "a run that is open when another notebook is opened" do
       win.app.ws_click!("recipe-step")
       win.app.ws_buttons.should contain("continue") # the fixture: it is paused
       win.app.open_database!(win.b)
+      win.app.leave_go! # asked about first (REVIEW 2952)
       win.app.ws_open!(win.recipe)
       win.app.ws_buttons.should eq(WS_IDLE)
       2.times { win.app.ws_click!("recipe-continue") }
@@ -210,6 +211,7 @@ describe "a run that is open when another notebook is opened" do
       win.app.ws_click!("recipe-step")
       copy = win.b.sub("b.burl", "copy.burl")
       win.app.save_as!(copy)
+      win.app.leave_go!
       win.app.ws_db.path.should eq(copy) # the fixture: it is in the copy
       win.app.ws_open!(win.recipe)
       win.app.ws_buttons.should eq(WS_IDLE)
@@ -222,6 +224,7 @@ describe "a run that is open when another notebook is opened" do
     ws_window do |win|
       win.app.ws_click!("recipe-step")
       win.app.new_database!(win.b.sub("b.burl", "new.burl"))
+      win.app.leave_go!
       notes = win.app.ws_notes
       made = 0_i64
       while made < win.recipe
@@ -238,6 +241,7 @@ describe "a run that is open when another notebook is opened" do
     ws_window do |win|
       win.app.ws_click!("recipe-step")
       win.app.ws_action!("new-empty-database")
+      win.app.leave_go!
       File.exists?(win.app.ws_db.path).should be_false # the fixture: nothing was written
       win.app.ws_db.path.should_not eq(win.a)
       notes = win.app.ws_notes
