@@ -76,6 +76,22 @@ class Burl::UI::App
     footer_target_clicked!(150, y + 2)
   end
 
+  # The worker of the one list being worked out.
+  def rw_worker : Burl::Recipe::Working
+    @recipe_kept.working.each_value.first.working
+  end
+
+  def rw_has_run? : Bool
+    !recipe_run_state.try(&.run).nil?
+  end
+
+  # A line added to note `id` while its write has to wait.
+  def rw_add_waiting(id : Int64, line : String) : Nil
+    @notes.append_body(id, line)
+  rescue ex : Burl::Queued
+    note_queued!(ex)
+  end
+
   def rw_undo! : Nil
     @actions["undo"].call
   end
@@ -277,6 +293,47 @@ describe "a list worked out off the window, in the window" do
       ensure
         file.delete
       end
+    end
+  end
+
+  # Predicted: run, pressed again while the list runs, does nothing: one
+  # worker, its count unmoved, and the tasks move once.
+  it "takes no second run while one works" do
+    rw_app do |app, bodies|
+      app.rw_start!
+      app.rw_turn!
+      worker = app.rw_worker
+      app.rw_start!
+      app.rw_worker.should be(worker)
+      app.rw_footer.should eq("Running R, 1 of 3")
+      rw_drain(app)
+      bodies.call[1].should eq("Walk +health\nOne +home\nTwo +home\nThree +home")
+    end
+  end
+
+  # Predicted: stop ends the worker itself, not only the window's hold on it.
+  it "ends the worker when stopped" do
+    rw_app do |app|
+      app.rw_start!
+      app.rw_turn!
+      worker = app.rw_worker
+      app.recipe_stop!
+      worker.finished?.should be_true
+    end
+  end
+
+  # Predicted: a landing that is not allowed leaves no run behind, whose rows
+  # would read as written.
+  it "drops the run when the landing is not allowed" do
+    rw_app do |app, bodies, notes|
+      recipe = notes.all.find! { |n| n.title == "R" }.id
+      app.rw_start!
+      app.rw_turn!
+      app.rw_add_waiting(recipe, "  Add text \"More\" to [[Log]]")
+      rw_drain(app)
+      app.footer_file_details.should eq("The recipe, or a verb note it calls, changed while it ran, so nothing was written.")
+      app.rw_has_run?.should be_false
+      bodies.call.should eq(RW_BEFORE)
     end
   end
 
