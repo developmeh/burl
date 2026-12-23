@@ -52,6 +52,12 @@ class Burl::UI::App
     !@recipe_kept.working.empty?
   end
 
+  # A keystroke the autosave has not taken yet.
+  def rw_type_unsaved(text : String) : Nil
+    @body_editor.insert(text)
+    @body_autosaver.edited
+  end
+
   def rw_undo! : Nil
     @actions["undo"].call
   end
@@ -199,6 +205,20 @@ describe "a list worked out off the window, in the window" do
       app.rw_any_working?.should be_true
       rw_drain(app)
       bodies.call[2].should eq("Start\nAfter")
+    end
+  end
+
+  # Predicted: typing the autosave has not taken yet is taken before the
+  # list lands, and the task moves with it.
+  it "takes what was typed and not yet saved before it lands" do
+    rw_app do |app, bodies, _, inbox|
+      app.rw_start!
+      app.rw_turn!
+      app.rw_goto(inbox)
+      app.rw_type_unsaved("New ")
+      rw_drain(app)
+      bodies.call[0].should eq("")
+      bodies.call[1].should eq("Walk +health\nNew One +home\nTwo +home\nThree +home")
     end
   end
 
