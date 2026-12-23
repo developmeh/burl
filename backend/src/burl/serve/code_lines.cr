@@ -66,7 +66,9 @@ module Burl
       # dropped: never echoed by serve, logged or kept.
       private def self.read_enters(gate : Gate, input : IO, log : IO?) : Nil
         # A serve sent to the background would be stopped by reading its
-        # terminal; ignored, the read fails instead and is tried again.
+        # terminal; ignored, the read fails instead and is tried again. The
+        # whole process ignores it, and `serve` starts no other program that
+        # would inherit that.
         Signal::TTIN.ignore
         loop do
           begin
