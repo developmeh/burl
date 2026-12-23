@@ -4,7 +4,42 @@ module Burl
     # can be read (note 2883, *Where two rulings disagree*, 4 and 5).
     module NoteMarks
       def self.marks(notes : Notes, body : String, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
-        paths(notes, reads, body) + first_tables(notes, reads, vocabulary)
+        paths(notes, reads, body) + first_tables(notes, reads, vocabulary) + places(notes, reads, vocabulary)
+      end
+
+      # A step that writes to a place that is now two things, or none (SPEC 2,
+      # *Places*). The run stops there by itself, so this is a gray note, and a
+      # recipe that `Only if` skips on such a day still skips. A step above that
+      # writes may make the place or take it away, so below one nothing is said.
+      private def self.places(notes : Notes, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
+        host = nil.as(Run::VerbsHost?)
+        reads.flat_map do |read|
+          next [] of Issue if reader?(read) || reads.any? { |above| above.block == read.block && above.line < read.line && !reader?(above) }
+          read.slots.compact_map(&.[0].part.try(&.slot)).uniq!.compact_map do |name|
+            place = BurlRecipe::Places.of(read.slots, name)
+            token = (place.query || place.words).try(&.[1]) || next
+            next unless token.kind.quoted? && token.closed && token.ids.nil? && BurlRecipe::Braces.of(token.text).empty?
+            note = place.source.try(&.[1].ref).try { |ref| vocabulary.resolve.call(ref) } || next
+            typed = BurlRecipe::Filled.typed(token.text)
+            ask = place.query ? BurlRecipe::Run::Ask.new(note, query: typed) : BurlRecipe::Run::Ask.new(note, place.type, place.how, typed)
+            count = found(host ||= Run::VerbsHost.new(notes, vocabulary), ask) || next
+            next if count == 1
+            asked = [place.query ? nil : place.type, place.query ? nil : place.how, token.text.inspect, "in", notes.find(note).try(&.title)].compact.join(' ')
+            said = count.zero? ? "There is no #{asked} now, and with none this step stops." : "There are #{count} of #{asked}. Say which one, or this step stops."
+            Issue.new(read.line, token.start, token.stop, said, info: true)
+          end
+        end
+      end
+
+      private def self.reader?(read : BurlRecipe::StepRead) : Bool
+        read.signature.origin.built_in? && BurlRecipe::TaskSets.reader?(read.signature.name)
+      end
+
+      # How many things `ask` finds, or nil when the note cannot be asked.
+      private def self.found(host : Run::VerbsHost, ask : BurlRecipe::Run::Ask) : Int32?
+        host.find(ask).size
+      rescue BurlRecipe::Refused
+        nil
       end
 
       # A note path in quotes whose part before the first word in braces
