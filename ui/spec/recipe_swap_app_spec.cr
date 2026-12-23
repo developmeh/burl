@@ -61,6 +61,10 @@ class Burl::UI::App
     reset_to!(Burl::Notes.new(@db.db), @db)
   end
 
+  def ws_action!(name : String) : Nil
+    @actions[name].call
+  end
+
   def ws_notes : Burl::Notes
     @notes
   end
@@ -218,6 +222,24 @@ describe "a run that is open when another notebook is opened" do
     ws_window do |win|
       win.app.ws_click!("recipe-step")
       win.app.new_database!(win.b.sub("b.burl", "new.burl"))
+      notes = win.app.ws_notes
+      made = 0_i64
+      while made < win.recipe
+        made = notes.create(nil, "One", "Recipe: One\n  Not a step", format: "recipe").id
+      end
+      made.should eq(win.recipe)
+      win.app.ws_open!(made)
+      win.app.ws_buttons.should eq(WS_IDLE)
+    end
+  end
+
+  # A notebook with no file yet: its path is only the name it would save to.
+  it "ends with its notebook when stepped through (New, with no file yet)" do
+    ws_window do |win|
+      win.app.ws_click!("recipe-step")
+      win.app.ws_action!("new-empty-database")
+      File.exists?(win.app.ws_db.path).should be_false # the fixture: nothing was written
+      win.app.ws_db.path.should_not eq(win.a)
       notes = win.app.ws_notes
       made = 0_i64
       while made < win.recipe
