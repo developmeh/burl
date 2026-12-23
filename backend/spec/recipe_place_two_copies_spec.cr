@@ -1,0 +1,87 @@
+require "./spec_helper"
+
+# Epic RECIPES 2, slice 3, unit B4 (note 2892; 2861, *Design of the binding*,
+# "Two computers"): one computer renames a heading, so burl rewrites the step
+# that names it, and a person edits that step on another. The person's words
+# win and are bound again. Each example says what was predicted.
+
+private TC_PLAN = "## Costs\n\n| A |\n|---|\n| 1 |\n\n## Log\n\n| B |\n|---|\n| 2 |"
+
+private TC_RECIPE = %(Recipe: R\n  Find "h2[Costs] > table" in [[Plan]] as got\n  Count got as n)
+
+private def tc_rename(notes : Burl::Notes, plan : Burl::Note) : Nil
+  notes.set_body_lines(plan.id, notes.blocks.of(plan.id).map { |b| {b.stable_id.as(String?), b.text == "## Costs" ? "## Spend" : b.text} })
+end
+
+# The recipe saved with `from` typed over as `to`, as the editor saves it: a
+# quote the person changed gets the ids of what it finds now.
+private def tc_edit(notes : Burl::Notes, recipe : Burl::Note, from : String, to : String) : Nil
+  was = notes.find(recipe.id).not_nil!.body
+  body = was.sub(from, to)
+  notes.set_body(recipe.id, Burl::Recipe::PlaceRefs.bind(notes, body, saved: was) || body)
+end
+
+# The recipe at home after the copy's changes are merged in, its ids taken
+# out, and the lines that wait there for an answer. `renames` says which side
+# renames the heading; the other edits the step.
+private def tc_merge(renames : Symbol, from : String, to : String) : {String, Array({String?, String})}
+  body, waiting = "", [] of {String?, String}
+  with_test_db do |home|
+    notes = Burl::Notes.new(home.db)
+    plan = notes.create(nil, "Plan", TC_PLAN, format: "markdown")
+    recipe = notes.create(nil, "R", Burl::Recipe::PlaceRefs.bind(notes, TC_RECIPE).not_nil!, format: "recipe")
+    home.save
+    with_scratch_path do |copy_path|
+      home.publish_copy_to(copy_path)
+      copy = Burl::Database.open(copy_path)
+      begin
+        there = Burl::Notes.new(copy.db)
+        plan_there = there.all.find!(&.stable_id.== plan.stable_id)
+        recipe_there = there.all.find!(&.stable_id.== recipe.stable_id)
+        renames == :copy ? tc_rename(there, plan_there) : tc_edit(there, recipe_there, from, to)
+      ensure
+        copy.save
+        copy.close
+      end
+      renames == :copy ? tc_edit(notes, recipe, from, to) : tc_rename(notes, plan)
+      home.save
+      home.import_from!(copy_path)
+      body = notes.find(recipe.id).not_nil!.body.gsub(/(?:::[0-9a-f]{32})+/, "")
+      waiting = Burl::Conflicts.pending(home).map { |row| {row.mine_text, row.theirs_text} }
+      STDERR.puts "two copies, #{renames} renames, #{from.inspect} to #{to.inspect}:\n#{notes.find(recipe.id).not_nil!.body}\nwaiting #{waiting}"
+    end
+  end
+  {body, waiting}
+end
+
+describe "a heading renamed on one computer and its step edited on another" do
+  # Predicted: two lines of the recipe changed, so both go in and nothing is
+  # asked. The control: it shows the rename does arrive.
+  it "takes both when the person edited another line" do
+    {:home, :copy}.each do |renames|
+      body, waiting = tc_merge(renames, "Count got as n", "Count got as total")
+      body.should eq TC_RECIPE.sub("Costs", "Spend").sub("as n", "as total")
+      waiting.should be_empty
+    end
+  end
+
+  # Predicted: the design's rule, and likely not what happens today: burl's
+  # rewrite and the person's words meet on one line, which may be asked about.
+  it "keeps the person's words, with the new name, when both changed the step's line" do
+    {:home, :copy}.each do |renames|
+      body, waiting = tc_merge(renames, "as got", "as costs")
+      body.should eq TC_RECIPE.sub("Costs", "Spend").sub("as got", "as costs")
+      waiting.should be_empty
+    end
+  end
+
+  # Predicted: the person looks for another heading, so the rename is nothing
+  # to them: their words stand and nothing is asked. Likely asked today.
+  it "keeps the person's query when they changed what the step looks for" do
+    {:home, :copy}.each do |renames|
+      body, waiting = tc_merge(renames, "h2[Costs]", "h2[Log]")
+      body.should eq TC_RECIPE.sub("h2[Costs]", "h2[Log]")
+      waiting.should be_empty
+    end
+  end
+end
