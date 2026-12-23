@@ -322,10 +322,10 @@ class Screens(private val a: Activity) {
         val codes = codeRow { codes -> setEnabled(button, field.text.isNotBlank() && codes.code().length == 6) }
         body.addView(codes.view, lp(top = 10))
         if (from == null) {
-            body.addView(text("Six digits that change every 30 s. Home's serve prints each one: on a service, in " +
-                "journalctl --user -u burl-serve -f", 12f, Palette.MUTED), lp(top = 24))
+            body.addView(text("Six digits that change every 30 s. On home, press Show a code in burl’s Serve panel, " +
+                "or run burl-backend code with the notebook’s file.", 12f, Palette.MUTED), lp(top = 24))
         } else {
-            val where = if (from.address.contains("/n/")) "the router’s window" else "burl’s Serve panel there"
+            val where = if (from.address.contains("/n/")) "the router’s window" else "burl’s Serve panel there after Show a code"
             body.addView(text("Six digits that change every 30 s, shown beside ${from.title} in $where.",
                 12f, Palette.MUTED), lp(top = 24))
             val then = LinearLayout(a).apply {

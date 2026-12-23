@@ -617,10 +617,18 @@ That has one consequence, and it is not optional: **a rate limit is
 load-bearing.** Six digits is a 10^6 space with a 30–90 second validity
 window; unlimited guessing on a LAN exhausts it in minutes. The server
 allows `MAX_ATTEMPTS = 3` failures per time step and then burns that step,
-which puts an exhaustive search past 10^6/3 steps — decades — and makes
+which makes
 the limit, rather than the digit count, the thing that must not be dropped.
 It is asserted by a spec for the same reason `wal_autocheckpoint=0` is
 (0015): with one honest client, removing it changes nothing observable.
+
+**Amended 2026-12-23 (REVIEW 2939).** A code is admitted only while
+somebody at home has it showing. Pressing Start in burl-ui shows one for 5
+minutes, and so does **Show a code**; **Hide** ends it. `burl-backend
+serve` shows none until Enter at its terminal or `burl-backend code
+<notebook>`. A request never makes a code: one that carries a code, or
+asks to pair, while none shows puts one line at home with its address and
+the time. Starting the server is therefore not the pairing by itself.
 
 ### 8. Discovery: the manual address is the product; mDNS is reserved, not chosen against
 

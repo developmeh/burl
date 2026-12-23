@@ -18,12 +18,12 @@ module Burl
     # LAN — where a request costs well under a millisecond — walks the
     # whole space in minutes.
     #
-    # `MAX_ATTEMPTS` failures per step and then the step is burned puts an
-    # exhaustive search past 10^6/3 steps, which is decades. So the limit
-    # is load-bearing in exactly the way ADR-0015's `wal_autocheckpoint=0`
-    # is: with one honest client, removing it changes nothing anybody can
-    # observe, and `serve_spec.cr` asserts it for that reason rather than
-    # trusting the comment.
+    # So a code is admitted only while somebody at home has it showing
+    # (`gate_show.cr`), and `MAX_ATTEMPTS` failures in a step burn the
+    # step. Both are load-bearing in exactly the way ADR-0015's
+    # `wal_autocheckpoint=0` is: with one honest client, removing either
+    # changes nothing anybody can observe, and the specs assert them for
+    # that reason rather than trusting the comment.
     #
     # ## Failures only, and keyed on the step
     #

@@ -1,14 +1,15 @@
 module Burl
   module Serve
-    # A router notebook's code shows only when someone asks to see it
-    # (plan 2583, PF1; Paul, REVIEW 2558 items 1a and 1b). The gate is
-    # made `on_demand`, and its code is admitted only between `#show!` and
-    # the end of `SHOW_FOR`, or `#hide!`. Showing again starts the span
-    # over. Reading whether it shows never starts it, because the router
-    # window asks every 2 seconds.
+    # A notebook's code shows only when somebody at home asks to see it
+    # (plan 2583, PF1; Paul, REVIEW 2558 items 1a and 1b, and REVIEW
+    # 2939). The router, burl-ui's Serve and `burl-backend serve` make
+    # their gate `on_demand`, and its code is admitted only between
+    # `#show!` and the end of `SHOW_FOR`, or `#hide!`. Showing again starts
+    # the span over. Reading whether it shows never starts it, because the
+    # router window asks every 2 seconds.
     #
-    # A gate that is not on demand, burl-ui's own Serve, shows its code for
-    # as long as it runs, as before.
+    # A gate that is not on demand admits its code for as long as it runs.
+    # Add a person makes one, which lasts as long as its dialog.
     class Gate
       # How long a code works once shown (Paul, REVIEW 2558 item 1b: "5
       # minutes"). A hand-set number, so each showing's end is reported

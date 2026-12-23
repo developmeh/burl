@@ -2694,8 +2694,9 @@ perf-ab *args:
 # it, never this checkout's: opening a notebook migrates it to the opener's
 # format, and --no-migrate=true makes serve refuse, unchanged, a notebook
 # in any other format. Port 7373 is the one the laptop's firewall opens;
-# BIND defaults to this machine's own LAN address. The six-digit code the
-# phone asks for prints here. Needs a burl release with --no-migrate.
+# BIND defaults to this machine's own LAN address. Press Enter here to show
+# the six-digit code the phone asks for. Needs a burl release with
+# --no-migrate.
 serve-phone NOTEBOOK BIND="":
     #!/usr/bin/env bash
     set -euo pipefail

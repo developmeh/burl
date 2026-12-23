@@ -276,8 +276,8 @@ object KeyWords {
     // yet it cannot know, so it names both places.
     fun codeHint(address: String): String =
         "Six digits that change every 30 s, shown " + when {
-            address.isBlank() -> "in home’s Serve panel, or on the notebook’s Pairings page in the router window."
+            address.isBlank() -> "in home’s Serve panel after Show a code, or on the notebook’s Pairings page in the router window."
             viaRouter(address) -> "on the notebook’s Pairings page in the router window."
-            else -> "in home’s Serve panel."
+            else -> "in home’s Serve panel after Show a code."
         }
 }

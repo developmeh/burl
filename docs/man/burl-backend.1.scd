@@ -45,7 +45,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *router* (pairs|accept _ID_|refuse _ID_|links _NAME_|sign-out _NAME_ _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_|sign-key [_NAME_])++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
-*burl-backend* *code* [_NAME_ [--hide]]++
+*burl-backend* *code* [_NOTEBOOK_ [--hide]]++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._]++
@@ -395,8 +395,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	printed line carries the fork's *root*.
 
 *serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)] [*--no-migrate=*(*true*|*false*)] [*--print-code*[*=*(*true*|*false*)]]
-	Listen until interrupted and print the six-digit code a client
-	needs to reach this database (ADR-0034). Listens on port 7373
+	Listen until interrupted, and show the six-digit code a client
+	needs to reach this database when asked (ADR-0034). Listens on port 7373
 	unless *--port* names another, and binds 127.0.0.1 unless *--bind*
 	names something else -- reaching the LAN is a second,
 	explicit decision. Serves read-only unless *--receive=true*, which
@@ -408,12 +408,18 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	client holding the code also learns this machine's name, which it
 	shows and never trusts.
 
+	No code works when *serve* starts. Press Enter at its terminal, or run
+	*burl-backend code* _PATH_, and one works for 5 minutes. Doing either
+	again starts the 5 minutes over. A request that carries a code, or
+	asks to pair, while none shows starts none.
+
 	The code changes every 30 seconds, and *serve* prints each new one
-	only when its output is a terminal. Anywhere else, such as a
-	systemd journal, it prints one line instead, "codes are not printed
-	here; run burl-backend code to see the current one", because anyone
-	who can read that output could use the code. *--print-code* prints
-	the codes anyway, for a pipe or a file you keep to yourself.
+	while it shows, only when its output is a terminal. Anywhere else, such
+	as a systemd journal, it prints one line instead, "codes are not
+	printed here; run burl-backend code <notebook> to show one", because
+	anyone who can read that output could use the code. *--print-code*
+	prints the codes anyway, and they are then in that pipe, file or
+	journal.
 
 	With *--forks=true*, a device holding the code may also ask for a
 	fork of one note and the notes under it, and receives it as a
@@ -769,20 +775,28 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	passphrase. burl never asks for a passphrase: it says to start an agent or
 	to run ssh-add, and exits 1. A key that is already signed asks nothing.
 
-*code* [_NAME_ [*--hide*]]
-	Print the current code of every *serve* running as you, and whether
-	each router notebook shows one. A router notebook's code works only
-	while it shows, so with no _NAME_ nothing starts showing. Each router
+*code* [_NOTEBOOK_ [*--hide*]]
+	Say whether each router notebook and each *serve* running as you
+	shows a code, and print the codes that show. A code works only while
+	it shows, and with no _NOTEBOOK_ nothing starts showing. Each router
 	notebook gets one line, such as "recipes    no code showing", or
 	"code 551204  (18s)  recipes  shows 5 min more" while its code shows,
 	then a line saying how to show one. After those comes each *serve* in
-	port order, such as "code 482913  (18s)  /home/me/notes.burl". A paused
-	notebook has no code. This is how to pair with a *serve* or router
+	port order, such as "code 482913  (18s)  /home/me/notes.burl
+	shows 5 min more", or "/home/me/notes.burl    no code showing". A
+	paused notebook has no code. This is how to pair with a *serve* or router
 	whose output is not a terminal, since those print no codes.
 
-	With _NAME_, the router shows that notebook's code for 5 minutes, or
-	starts the 5 minutes over, and prints its line with this router's
-	words under it, such as
+	With the file of a *serve*, such as *burl-backend code notes.burl*,
+	that serve shows its code for 5 minutes, or starts the 5 minutes over,
+	and the line is printed. *--hide* is refused for a file: a serve's code
+	ends by itself. When no serve of the file runs as you, the command says
+	so and exits 1. A file in the current folder is taken as the file even
+	if a router notebook has its name.
+
+	With the _NAME_ of a router notebook, the router shows that notebook's
+	code for 5 minutes, or starts the 5 minutes over, and prints its line
+	with this router's words under it, such as
 	"words  expose . machine . warrior . list . water". *--hide* ends
 	the code at once and prints "recipes    no code showing". A _NAME_
 	the router does not serve is refused, and the command exits 1.
