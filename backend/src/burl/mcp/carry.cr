@@ -2,6 +2,7 @@ require "json"
 require "base64"
 require "random/secure"
 require "../terminal_text"
+require "./recipe_runs"
 
 module Burl
   module MCP
@@ -48,8 +49,12 @@ module Burl
       # after it. Base64.
       getter pending : String
 
+      # The sent runs that can still be taken back.
+      getter runs : Array(RecipeRuns::Kept) = [] of RecipeRuns::Kept
+
       def initialize(@from_version, @trigger, @client_name, @protocol_version, @asks,
-                     @compaction_owed, @tools_digest, pending : Bytes)
+                     @compaction_owed, @tools_digest, pending : Bytes,
+                     @runs = [] of RecipeRuns::Kept)
         @pending = Base64.strict_encode(pending)
       end
 

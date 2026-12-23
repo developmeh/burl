@@ -945,7 +945,7 @@ module Burl
       # from the listing alone would be a tool you can still call by
       # knowing its name, which is not a refusal.
       def definitions : Array(Definition)
-        offered = @recipes ? DEFINITIONS + [RECIPE_RUN_DEFINITION] : DEFINITIONS
+        offered = @recipes ? DEFINITIONS + [RECIPE_RUN_DEFINITION, RECIPE_STEPS_DEFINITION, RECIPE_UNDO_DEFINITION] : DEFINITIONS
         return offered unless Guidance::Operator.denied?
         offered.reject { |d| d.name.starts_with?("burl_guidance_") }
       end

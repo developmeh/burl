@@ -1,0 +1,79 @@
+module Burl
+  module MCP
+    # `burl_recipe_undo`: one kept run taken back, all of it or nothing.
+    class Tools
+      RECIPE_UNDO_TOOL = "burl_recipe_undo"
+
+      RECIPE_UNDO_DEFINITION = Definition.new(
+        name: RECIPE_UNDO_TOOL,
+        title: "Take back a recipe's run",
+        description: "Take back one `burl_recipe_run` of this session, by the id it answered: all of it, " \
+                     "or nothing when a note it wrote has changed since. The last 20 runs are kept.",
+        input_schema: <<-JSON)
+          {"type":"object","properties":{"run":{"type":"string","description":"The run's id"}},"required":["run"]}
+          JSON
+
+      getter recipe_runs : RecipeRuns { RecipeRuns.new(@recipe_limits.runs_kept, @recipe_limits.kept_bytes) }
+
+      # Keeps what taking `run` back needs, and returns its id.
+      def recipe_keep(run : Burl::Recipe::Run, written : Set(Int64)) : String?
+        steps = run.taken.map do |taken|
+          dones = taken.dones.map { |done| RecipeRuns::Done.new(done.note, done.undo) }
+          RecipeRuns::Step.new(taken.line, taken.verb, dones)
+        end
+        recipe_runs.keep(steps, written.select { |id| put_away_words(id) }.to_a)
+      end
+
+      private def recipe_undo(arguments : JSON::Any) : String
+        id = arguments["run"]?.try(&.as_s?) || raise ToolFailure.new("Missing required argument: run")
+        raise ToolFailure.new("run is the id a run answered with") if id.bytesize > 32
+        kept = recipe_runs.find(id) || raise ToolFailure.new("there is no run #{id} in this session")
+        written = take_back(kept)
+        recipe_runs.forget(id)
+        recipe_committed
+        JSON.build do |json|
+          json.object do
+            json.field "status", "undone"
+            json.field "run", id
+            json.field "notes" do
+              json.array do
+                written.each do |note|
+                  hash = @notes.merkle.hash_of(note) || next
+                  json.object do
+                    json.field "id", note
+                    json.field "hash", hash
+                  end
+                end
+              end
+            end
+          end
+        end
+      rescue ex : BurlRecipe::Run::Refused | Verbs::Refused | ReadOnly::Refused
+        raise ToolFailure.new("#{ex.message}; nothing was written")
+      rescue ex : NewerFileRefused | UnknownSchemaRefused
+        recipe_met_newer
+        raise ToolFailure.new(ex.message || "a newer burl has written this notebook; nothing was written")
+      end
+
+      # The notes taking `kept` back wrote.
+      private def take_back(kept : RecipeRuns::Kept) : Array(Int64)
+        host = Burl::Recipe::SentHost.new(@notes, Burl::Recipe::Vocabulary.of(@notes), agent_author,
+          ->(note : Int64) { put_away_words(note) })
+        host.until = Time.instant + @recipe_limits.hold
+        written = kept.steps.flat_map(&.dones).flat_map { |done| done.undo["wrote"].as_h.keys.map(&.to_i64) }.uniq!
+        taken = kept.steps.map do |step|
+          dones = step.dones.map { |done| BurlRecipe::Done.new(done.note, done.undo) }
+          BurlRecipe::Run::Taken.new(step.line, step.verb, dones)
+        end
+        @notes.atomically do
+          # A note a person has put away since the run is theirs.
+          (written - kept.put_away).each do |note|
+            put_away_words(note).try { |words| raise Verbs::Refused.new(words) }
+          end
+          BurlRecipe::Run.take_back(host, taken)
+        end
+        written
+      end
+    end
+  end
+end

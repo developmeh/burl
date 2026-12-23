@@ -29,6 +29,8 @@ module Burl
         property deleted = {} of Int64 => Array(Int64)
         property held : Time::Span = Time::Span.zero
         property limit : String? = nil
+        # The id to take the run back by.
+        property run_id : String? = nil
       end
 
       def initialize(@tools : Tools, @notes : Notes, @db : Database, @limits : RecipeLimits,
@@ -55,6 +57,9 @@ module Burl
           run = started(vocabulary, planned)
           outcome = Outcome.new
           perform(run, planned, outcome)
+          if outcome.status == "ran" && !outcome.written.empty?
+            outcome.run_id = @tools.recipe_keep(run, outcome.written)
+          end
           report(span, run, outcome)
           text = RecipeAnswer.new(@notes, @limits, run, outcome).text
           raise Tools::ToolFailure.new(text) if outcome.status == "failed"

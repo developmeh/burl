@@ -37,7 +37,10 @@ person's device id reads.
 assistant sends and runs it once, in one write. A failed step writes
 nothing, and a run that changes or removes text needs the hash of each
 such note. It can do no more than the other tools can. Without the flag
-the server offers and says what it did before.
+the server offers and says what it did before. It also adds
+*burl_recipe_steps*, which lists the steps such a recipe may use, and
+*burl_recipe_undo*, which takes back one run of the session: all of it, or
+nothing when a note it wrote has changed since.
 
 *--attach-root* _DIR_ lets *burl_merge_report* and *burl_database_create*
 reach _DIR_. Repeat it for more than one directory. *burl_merge_report*

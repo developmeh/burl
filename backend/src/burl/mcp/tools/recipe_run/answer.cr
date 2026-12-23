@@ -35,6 +35,10 @@ module Burl
                 end
               end
             end
+            if @outcome.status == "ran" && !@outcome.written.empty?
+              @outcome.run_id.try { |id| json.field "run", id }
+              json.field "undo", !@outcome.run_id.nil?
+            end
             json.field("steps") { steps(json, @run.records) }
             notes(json)
           end
@@ -131,6 +135,9 @@ module Burl
           # By number only: a question's text is not said.
           closed = record.changes.select(&.field.== "body").sum { |c| (c.came - c.went).size }
           json.field "questions_closed", closed
+        end
+        if archive
+          json.field "undo", "taking the run back unarchives; the history archiving collapsed stays gone"
         end
         unless deleted.empty?
           ids = deleted.flat_map { |done| @outcome.deleted[done.note]? || [done.note] }

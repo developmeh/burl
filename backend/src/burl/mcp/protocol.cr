@@ -394,6 +394,8 @@ module Burl
         `preview: true` shows the changes and writes nothing. A run that changes or
         removes text needs `base`, each such note's hash: without it the answer is
         the preview, with the `base` to send. A failed run writes nothing.
+        `burl_recipe_steps` lists the steps there are; `burl_recipe_undo` takes a run
+        of this session back by the id it answered.
 
         TEXT
 

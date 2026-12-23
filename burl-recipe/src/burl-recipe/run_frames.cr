@@ -136,34 +136,7 @@ module BurlRecipe
     # archiving dropped stays gone, which no note's hash covers). A verb
     # note's steps are steps like any other here.
     def undo! : Nil
-      leaves = written_leaves
-      latest = {} of String => JSON::Any
-      leaves.each do |leaf|
-        leaf.dones.each do |done|
-          done.undo["wrote"]?.try(&.as_h?).try(&.each { |id, hash| latest[id] = hash })
-          done.touched.each { |id, hash| latest[id.to_s] = JSON::Any.new(hash) if latest.has_key?(id.to_s) }
-        end
-      end
-      @host.check!(JSON::Any.new({"wrote" => JSON::Any.new(latest)}))
-      # One window around every step's undo: a verb's undo can still
-      # refuse for a reason the hashes do not cover (archive's parent gone
-      # since, say), and then every step already undone in this loop rolls
-      # back with it, so "nothing was undone" stays true (burl-support F3).
-      # Each verb's own window joins this one (`Host#atomically`: the
-      # backend's nests).
-      @host.atomically do
-        leaves.reverse_each do |leaf|
-          verb = verb_of(leaf.step) || next
-          # A set step's items too go last first (ADR-0064, ruling 8).
-          leaf.dones.reverse_each do |done|
-            begin
-              @host.undo(verb, done.undo)
-            rescue ex : Refused
-              raise Refused.new("#{own_line(leaf)} could not be undone, so nothing was: #{ex.message}")
-            end
-          end
-        end
-      end
+      Run.take_back(@host, taken)
       @records.each(&.reset_written!)
       top = @frames.first
       @frames = [top]
@@ -173,12 +146,50 @@ module BurlRecipe
       @status = Status::Stopped
     end
 
-    # The recipe's own line that ran `leaf`, with the verb it calls: "Line 3
-    # (Clear all)". A verb note's steps have line numbers of their own, in a
-    # note that is not the one open.
-    private def own_line(leaf : Record) : String
-      step = (@records.find { |record| record.leaves.any?(&.same?(leaf)) } || leaf).step
-      "Line #{step.line} (#{step.signature.label})"
+    # One written step as taking it back needs it, which a run's records
+    # give and which can be kept apart from them. `line` is the recipe's
+    # own line that ran it, with the verb it calls: "Line 3 (Clear all)". A
+    # verb note's steps have line numbers of their own, in a note that is
+    # not the one open.
+    record Taken, line : String, verb : String?, dones : Array(Done)
+
+    # The written steps, in the order they ran.
+    def taken : Array(Taken)
+      @records.flat_map do |record|
+        line = "Line #{record.step.line} (#{record.step.signature.label})"
+        record.leaves.select(&.outcome.written?).map { |leaf| Taken.new(line, verb_of(leaf.step), leaf.dones) }
+      end
+    end
+
+    # `#undo!`'s work, on steps that may have outlived their run.
+    def self.take_back(host : Host, taken : Array(Taken)) : Nil
+      latest = {} of String => JSON::Any
+      taken.each do |step|
+        step.dones.each do |done|
+          done.undo["wrote"]?.try(&.as_h?).try(&.each { |id, hash| latest[id] = hash })
+          done.touched.each { |id, hash| latest[id.to_s] = JSON::Any.new(hash) if latest.has_key?(id.to_s) }
+        end
+      end
+      host.check!(JSON::Any.new({"wrote" => JSON::Any.new(latest)}))
+      # One window around every step's undo: a verb's undo can still
+      # refuse for a reason the hashes do not cover (archive's parent gone
+      # since, say), and then every step already undone in this loop rolls
+      # back with it, so "nothing was undone" stays true (burl-support F3).
+      # Each verb's own window joins this one (`Host#atomically`: the
+      # backend's nests).
+      host.atomically do
+        taken.reverse_each do |step|
+          verb = step.verb || next
+          # A set step's items too go last first (ADR-0064, ruling 8).
+          step.dones.reverse_each do |done|
+            begin
+              host.undo(verb, done.undo)
+            rescue ex : Refused
+              raise Refused.new("#{step.line} could not be undone, so nothing was: #{ex.message}")
+            end
+          end
+        end
+      end
     end
 
     private def written_leaves : Array(Record)

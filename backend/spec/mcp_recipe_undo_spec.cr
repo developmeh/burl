@@ -59,6 +59,30 @@ describe "burl_recipe_undo" do
     end
   end
 
+  it "takes back nothing from a note a person has archived since" do
+    with_wire do |_, notes, tools|
+      log = notes.create(nil, "Log")
+      run = add(tools, "x")["run"].as_s
+      tools.call("burl_note_archive", JSON.parse(%({"id":#{log.id}})))
+      error, said = undo(tools, run)
+      error.should be_true
+      said.should contain("archived")
+    end
+  end
+
+  it "still takes a run back after a newer build has taken the session over" do
+    with_wire do |db, notes, tools|
+      notes.create(nil, "Log")
+      run = add(tools, "x")["run"].as_s
+      carry = Burl::MCP::Carry.new("1.0.0", "launch_path", nil, nil, [] of Burl::MCP::Carry::Ask, false, nil,
+        Bytes.empty, tools.recipe_runs.all)
+      successor = wire_tools(notes, db)
+      successor.recipe_runs.restore(Burl::MCP::Carry.from_json(carry.to_json).runs)
+      undo(successor, run)[0].should be_false
+      wire_body(notes, notes.children(nil).find!(&.title.== "Log").id).should eq("")
+    end
+  end
+
   it "takes a run back once" do
     with_wire do |_, notes, tools|
       notes.create(nil, "Log")

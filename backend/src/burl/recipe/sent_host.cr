@@ -16,6 +16,9 @@ module Burl
     # - what it signs, it signs as the agent (`author`);
     # - a reason carries no question's text.
     class SentHost < Run::VerbsHost
+      # When taking a run back must be done by, or nil.
+      property until : Time::Instant? = nil
+
       # `put_away` gives the words a tool refuses a write to a note with,
       # or nil for a note it may write (`MCP::Tools#put_away_words`).
       def initialize(notes : Notes, vocabulary : Vocabulary, @author : String,
@@ -35,6 +38,13 @@ module Burl
       def run(verb : String, args : JSON::Any) : BurlRecipe::Done
         offered!(verb)
         guarded(args) { super }
+      end
+
+      def undo(verb : String, undo : JSON::Any) : Nil
+        if @until.try { |at| Time.instant > at }
+          raise Verbs::Refused.new("taking the run back took too long")
+        end
+        super
       end
 
       private def offered!(verb : String) : Nil

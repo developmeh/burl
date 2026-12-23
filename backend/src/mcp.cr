@@ -54,7 +54,7 @@ def usage
   Burl::TerminalText::ERROR.puts "an existing burl database. Launched by an MCP client, not by hand."
   Burl::TerminalText::ERROR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
   Burl::TerminalText::ERROR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
-  Burl::TerminalText::ERROR.puts "--recipes adds burl_recipe_run, which runs a recipe the assistant sends, once."
+  Burl::TerminalText::ERROR.puts "--recipes adds burl_recipe_run, burl_recipe_steps and burl_recipe_undo."
   Burl::TerminalText::ERROR.puts "--attach-root DIR lets burl_merge_report and burl_database_create use notebooks under DIR; repeatable. By default only the notebook's own folder. burl_attachment_add needs no DIR: it takes a file from any folder."
   exit 1
 end
@@ -243,6 +243,7 @@ begin
   list_changed = false
   if carry = Burl::MCP::Carry.take
     tools.announcer.restore(carry.asks)
+    tools.recipe_runs.restore(carry.runs)
     compactor.owe! if carry.compaction_owed
     protocol.restore(carry.protocol_version, carry.client_name, carry.tools_digest,
       "burl-mcp #{Burl::VERSION} took over this session from #{carry.from_version}.")

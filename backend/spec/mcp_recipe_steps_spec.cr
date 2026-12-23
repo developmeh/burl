@@ -21,13 +21,13 @@ describe "burl_recipe_steps" do
     end
   end
 
-  it "says what each does and whether it writes" do
+  it "says what each does and what it writes" do
     with_wire do |_, _, tools|
       found = steps(tools, "add text")
       found.should_not be_empty
       found.each do |step|
         step["does"].as_s.should_not be_empty
-        step["writes"].as_bool.should be_true
+        step["writes"].as_s.should_not be_empty
       end
     end
   end
@@ -38,7 +38,7 @@ describe "burl_recipe_steps" do
                                 "  folder: the folder\n  Archive folder", format: "recipe")
       found = steps(tools, "tidy")
       patterns(found).should eq(["Tidy {folder: note}"])
-      found[0]["own"].as_bool.should be_true
+      found[0]["source"].as_s.should eq("notebook")
       found[0]["does"].as_s.should_not contain("\n")
     end
   end

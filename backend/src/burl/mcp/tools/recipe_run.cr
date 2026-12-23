@@ -18,7 +18,10 @@ module Burl
       # of the `[[` in it that nothing closes.
       links : Int32 = 100,
       # What the hold is measured by; a spec gives its own.
-      clock : Proc(Time::Instant) = -> { Time.instant }
+      clock : Proc(Time::Instant) = -> { Time.instant },
+      # The runs that can still be taken back, and their records.
+      runs_kept : Int32 = 20,
+      kept_bytes : Int32 = 8_388_608
 
     class Tools
       RECIPE_TOOL = "burl_recipe_run"
@@ -44,7 +47,13 @@ module Burl
       @recipe_committed = false
 
       private def dispatch_recipe(name : String, arguments : JSON::Any) : String?
-        return unless name == RECIPE_TOOL
+        case name
+        when RECIPE_UNDO_TOOL  then return recipe_undo(arguments)
+        when RECIPE_STEPS_TOOL then return recipe_steps(arguments)
+        when RECIPE_TOOL
+        else
+          return
+        end
         text = arguments["recipe"]?.try(&.as_s?) || raise ToolFailure.new("Missing required argument: recipe")
         if text.bytesize > @recipe_limits.text_bytes
           raise ToolFailure.new("a recipe is at most #{@recipe_limits.text_bytes // 1024} KiB")
@@ -85,6 +94,10 @@ module Burl
   end
 end
 
+require "../recipe_runs"
+require "../../recipe/complete"
 require "./recipe_run/sent_recipe"
+require "./recipe_run/steps"
+require "./recipe_run/undo"
 require "./recipe_run/answer"
 require "./recipe_run/marks"
