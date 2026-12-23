@@ -32,6 +32,7 @@ module Burl
         panel = @stamp_panel || return
         note = @stamp_panel_note || return
         name = File.basename(path)
+        return if attach_refused?(path)
         bytes = File.read(path).to_slice
         if refusal = PictureCaps.refusal(name, bytes)
           say_refusal!(refusal)
@@ -41,7 +42,6 @@ module Burl
           say_refusal!(PictureCaps.unreadable(name))
           return
         end
-        return if attach_refused?(path)
         hash = Burl::Attachments.content_digest(stored)
         store_stamp_picture!(note, filename, stored, hash)
         # The same bytes as a tile already in the grid (one of burl's own, or
