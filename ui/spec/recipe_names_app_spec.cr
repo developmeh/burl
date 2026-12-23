@@ -232,6 +232,20 @@ describe "the value card of a recipe's name" do
     end
   end
 
+  # burl-recipewrite, 2026-12-22: the note a run made is gone after its undo,
+  # and the card showed that note's fields empty. The step that read is
+  # still done after an undo, which only takes the steps that wrote back.
+  it "shows a run's value until the run is undone, then what the preview says" do
+    with_test_db do |db|
+      app, _, _ = rn_app(db, "Recipe: Late\n  Tasks of [[Inbox]] with status \"open\" as late\n  Make note \"Day\" under [[Inbox]] from template [[Plan]] as page")
+      app.run_script("recipe-run")
+      app.rn_card(2, app.rn_line(2).size - 2).not_nil!.last.should eq "from this run"
+      app.run_script("recipe-undo-run")
+      app.rn_pass!
+      app.rn_card(2, app.rn_line(2).size - 2).not_nil!.last.should eq "known once line 3 has run"
+    end
+  end
+
   it "reads nothing for a note that holds no recipe" do
     with_test_db do |db|
       app, _, inbox = rn_app(db)
