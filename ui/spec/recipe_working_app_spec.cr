@@ -42,6 +42,10 @@ class Burl::UI::App
     !@recipe_kept.working.empty?
   end
 
+  def rw_undo! : Nil
+    @actions["undo"].call
+  end
+
   def rw_delete! : Nil
     delete_selected_guarded!
     confirm_delete!
@@ -166,7 +170,7 @@ describe "a list worked out off the window, in the window" do
       bodies.call.should eq({"", "Walk +health\nOne +home\nTwo +home\nThree +home", "Start\nAfter"})
       app.rw_goto(recipe)
       app.rw_status.should eq("Done")
-      app.undo!
+      app.rw_undo!
       bodies.call.should eq(RW_BEFORE)
     end
   end
