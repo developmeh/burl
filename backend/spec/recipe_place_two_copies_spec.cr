@@ -80,10 +80,7 @@ describe "a heading renamed on one computer and its step edited on another" do
   # Predicted: the person looks for another heading, so the rename is nothing
   # to them: their words stand and nothing is asked. Likely asked today.
   it "keeps the person's query when they changed what the step looks for" do
-    {:home, :copy}.each do |renames|
-      body, waiting = tc_merge(renames, "h2[Costs]", "h2[Log]")
-      body.should eq TC_RECIPE.sub("h2[Costs]", "h2[Log]")
-      waiting.should be_empty
-    end
+    got = [:home, :copy].map { |renames| tc_merge(renames, "h2[Costs]", "h2[Log]") }
+    got.should eq Array.new(2) { {TC_RECIPE.sub("h2[Costs]", "h2[Log]"), [] of {String?, String}} }
   end
 end
