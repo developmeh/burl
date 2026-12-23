@@ -350,3 +350,10 @@ class Listing
     name == "long" ? "-l" : name
   end
 end
+
+# Stopped: a database value cast to a number. A cast is no call, so only
+# the number stop holds it.
+def stopped_path_cast(root : String, db)
+  id = db.scalar("SELECT max(id) FROM notes").as(Int64)
+  File.read(File.join(root, "#{id}.md"))
+end
