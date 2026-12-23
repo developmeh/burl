@@ -82,7 +82,7 @@ module Burl
           BurlRecipe::Calls.step_reads(text, library, id).each do |read|
             sig = read.signature
             case sig.origin
-            in .built_in?  then return false unless lines_only?(sig)
+            in .built_in? then return false unless lines_only?(sig)
             in .notebook? then sig.note_id.try { |called| notes << called }
             in .local?
             end
