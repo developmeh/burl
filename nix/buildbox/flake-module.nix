@@ -364,6 +364,8 @@
             bin = specBinary.mkSpecBinary { dir = "capfix"; src = fixture; };
           in
           pkgs.runCommand "burl-spec-cap" (cap.env { mb = 300; quiet = 10; }) ''
+            export HOME=$TMPDIR
+            mkdir t && export TMPDIR=$PWD/t
             bash ${../spec-cap-spec.sh} ${../spec-shards.sh} ${bin}/bin/spec-binary > log 2>&1 \
               || { cat log; exit 1; }
             cat log
