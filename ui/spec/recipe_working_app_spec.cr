@@ -80,8 +80,8 @@ class Burl::UI::App
     @actions["undo"].call
   end
 
-  def rw_archive! : Nil
-    @actions["archive"].call
+  def rw_remove_file! : Nil
+    remove_attachment(0)
   end
 
   def rw_delete! : Nil
@@ -248,24 +248,28 @@ describe "a list worked out off the window, in the window" do
   # for another change that cannot wait. Once the recipe ends, both go in.
   it "says when a file or another change can be made" do
     rw_app do |app, _, notes, inbox|
-      app.rw_start!
-      app.rw_turn!
-      app.rw_goto(inbox)
       file = File.tempfile("rw", ".txt") { |io| io << "x" }
       begin
+        app.rw_goto(inbox)
+        app.attach_file!(file.path)
+        recipe = notes.all.find! { |n| n.title == "R" }.id
+        app.rw_goto(recipe)
+        app.rw_start!
+        app.rw_turn!
+        app.rw_goto(inbox)
         app.drop_file!(file.path)
         app.footer_file_details.should eq("You can add a file when R has ended.")
         app.rw_say("")
         app.attach_file!(file.path)
         app.footer_file_details.should eq("You can add a file when R has ended.")
-        notes.attachments.list(inbox).should be_empty
-        app.rw_archive!
+        app.rw_say("")
+        app.rw_remove_file!
         app.footer_file_details.should eq("You can make that change when R has ended.")
-        notes.find(inbox).not_nil!.archived?.should be_false
+        notes.attachments.list(inbox).size.should eq(1)
         rw_drain(app)
         app.rw_goto(inbox)
         app.attach_file!(file.path)
-        notes.attachments.list(inbox).size.should eq(1)
+        notes.attachments.list(inbox).size.should eq(2)
       ensure
         file.delete
       end
