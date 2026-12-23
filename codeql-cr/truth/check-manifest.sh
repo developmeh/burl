@@ -106,6 +106,8 @@ done < <(grep -nE '^[[:space:]]*(private )?def (self\.)?(handle_)?(missed|false_
 # a row too, but only when that row is run, and a run of some ids never
 # reads the others.
 ql=$(dirname "$truth")/ql
+tab=$'\t'
+applied=$(awk -F'\t' -v id="${TRUTH_MUTANT_APPLIED:-}" 'NR > 1 && $1 == id { print $2 "\t" $3 }' "$truth/mutants.tsv")
 n=0
 while IFS= read -r row; do
   n=$((n + 1))
@@ -114,8 +116,8 @@ while IFS= read -r row; do
   where="mutants.tsv row $n"
   [ "${#m[@]}" -eq 6 ] || { fail "$where: ${#m[@]} columns, not 6"; continue; }
   # mutants.sh runs the bench on a copy with one row applied, and names it:
-  # that row's line is gone there by design.
-  [ "${m[0]}" != "${TRUTH_MUTANT_APPLIED:-}" ] || continue
+  # that row's line is gone there by design, for every row that names it.
+  [ "${m[1]}$tab${m[2]}" != "$applied" ] || continue
   [ -f "$ql/${m[1]}" ] || { fail "$where (${m[0]}): no file ql/${m[1]}"; continue; }
   got=$(grep -cxF -- "${m[2]}" "$ql/${m[1]}" || true)
   [ "$got" = 1 ] || fail "$where (${m[0]}): its line is on $got lines of ql/${m[1]}, not one"
