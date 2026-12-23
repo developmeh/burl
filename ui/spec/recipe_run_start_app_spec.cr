@@ -189,7 +189,8 @@ describe "a list call, shown before it starts" do
   # verb's call is headed NOW then; burl's own list step has no heading.
   {"a verb's list call"       => {RS_LIST, "NEXT"},
    "a verb with a list in it" => {"  Tasks of [[Inbox]] as all\n  Make all of [[Inbox]]", "NEXT"},
-   "burl's own list step"     => {"  Tasks of [[Inbox]] as all\n  Move all to [[Later]]", nil}}.each do |name, (steps, heading)|
+   "burl's own list step"     => {"  Tasks of [[Inbox]] as all\n  Move all to [[Later]]", nil},
+   "burl's own step for rows" => {"  Tasks of [[Inbox]] as all\n  Make note \"{name}\" under [[Box]] from template [[Log]] with:\n    | name |\n    | Ana  |\n    | Ben  |", nil}}.each do |name, (steps, heading)|
     it "names no step button while #{name} starts" do
       rs_app(steps) do |app, _, _|
         app.recipe_step!
