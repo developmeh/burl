@@ -1,4 +1,5 @@
 require "./find"
+require "./made_names"
 
 module Burl
   module Recipe
@@ -23,6 +24,12 @@ module Burl
           query? ? BurlRecipe::Remembered.names(words).try(&.size) || 0 : 1
         end
 
+        # The names the words give: of headings, or of the thing named.
+        def called : Array(String)
+          return [words] unless query?
+          BurlRecipe::Remembered.names(words).try(&.compact_map(&.pattern.try(&.text))) || [] of String
+        end
+
         def ask(words : String) : BurlRecipe::Run::Ask
           typed = BurlRecipe::Filled.typed(words)
           query? ? BurlRecipe::Run::Ask.new(note, query: typed) : BurlRecipe::Run::Ask.new(note, type, how, typed)
@@ -36,12 +43,16 @@ module Burl
       # `body` with the ids of what each quote finds now, or nil when none
       # changes. A quote that has ids keeps them, unless the person changed
       # it: `saved` is the text the edit began from. One that finds nothing,
-      # or a name two headings have, gets none.
+      # or a name two headings have, gets none. A name the recipe makes itself
+      # (`MadeNames`) gets none either, and loses the ids it has here, at a
+      # save by a person and at no other time.
       def self.bind(notes : Notes, body : String, format : String = FORMAT, note_id : Int64? = nil,
                     saved : String? = nil) : String?
         vocabulary = Vocabulary.of(notes)
         host = Run::VerbsHost.new(notes, vocabulary)
+        made = MadeNames.of(notes, body, format, vocabulary, note_id)
         rewrite(body, refs(body, format, vocabulary, note_id)) do |ref|
+          next ref.words if MadeNames.includes?(made, ref.note, ref.called)
           next if !ref.ids.empty? && (saved.nil? || saved.includes?(%("#{ref.quote}")))
           found = host.remembers(ref.ask(ref.words))
           found ? BurlRecipe::Remembered.write(ref.words, found.things, found.headings) : ref.words
@@ -109,7 +120,7 @@ module Burl
         lost_marks(notes, note.body, Recipe.step_reads(note.body, note.format, vocabulary, id), vocabulary).size
       end
 
-      private def self.reached(vocabulary : Vocabulary, verb : Int64) : Array(Int64)
+      def self.reached(vocabulary : Vocabulary, verb : Int64) : Array(Int64)
         seen = [verb]
         seen.each { |id| vocabulary.library.calls[id]?.try(&.each { |call| seen << call.callee unless seen.includes?(call.callee) }) }
         seen
