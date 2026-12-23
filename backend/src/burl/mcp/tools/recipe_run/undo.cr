@@ -63,7 +63,7 @@ module Burl
       # The notes taking `kept` back wrote.
       private def take_back(kept : RecipeRuns::Kept) : Array(Int64)
         host = Burl::Recipe::SentHost.new(@notes, Burl::Recipe::Vocabulary.of(@notes), agent_author,
-          ->(note : Int64) { put_away_words(note) })
+          ->(note : Int64) { put_away_words(note).as(String?) })
         host.until = Time.instant + @recipe_limits.hold
         written = kept.steps.flat_map(&.dones).flat_map { |done| done.undo["wrote"].as_h.keys.map(&.to_i64) }.uniq!
         taken = kept.steps.map do |step|
