@@ -478,7 +478,7 @@ module Burl
         end
         sibling = run.frames.last.records.skip_while { |r| !r.same?(call) }[1]?
         pause = sibling ? "pauses at #{run.frames.size > 1 ? "its " : ""}line #{sibling.step.line}" : "pauses after it"
-        lines = [{"NEXT", :hint},
+        lines = [recipe_next_heading,
                  {"line #{call.step.line} calls #{recipe_callee(call.step)}#{given}.", :ink}]
         return lines unless recipe_offers_step?
         lines << {"step runs all of it and #{pause}.", :hint}

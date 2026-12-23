@@ -64,6 +64,11 @@ module Burl
         recipe_run_state.try { |state| !recipe_starting?(state) } != false
       end
 
+      # The heading over what the call does: NOW while its list starts.
+      private def recipe_next_heading : {String, Symbol}
+        {recipe_offers_step? ? "NEXT" : "NOW", :hint}
+      end
+
       # Whether `record` is the list call that starts, or its call.
       private def recipe_starting_at?(record : Burl::Recipe::Run::Record) : Bool
         state = recipe_run_state || return false

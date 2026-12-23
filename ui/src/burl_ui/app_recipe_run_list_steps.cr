@@ -73,7 +73,7 @@ module Burl
         given = values.empty? ? "" : " with #{values.join(", ")}"
         # burl's own: its clauses are burl's, shown as rl8-17 draws them.
         clauses = call.step.signature.burl_own? ? "burl's clauses" : "its list clause"
-        lines = [{"NEXT", :hint},
+        lines = [recipe_next_heading,
                  {"line #{call.step.line} calls #{call.step.verb_title}#{given}.", :ink},
                  {"It writes all #{recipe_list_noun(node.passes.size, word)} or none.", :hint}]
         return lines unless recipe_offers_step?
