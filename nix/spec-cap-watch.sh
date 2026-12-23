@@ -14,25 +14,27 @@ pid=$1 now=$2
 max=${SPEC_CAP_MB:?} quiet=${SPEC_CAP_QUIET_S:?}
 me=$$
 
-# The pids of PID and of everything under it, this watcher's own tree left
-# out, then their summed VmRSS and VmSwap in MB on the first line.
+# The summed VmRSS and VmSwap in MB of PID and everything under it, then
+# their pids, this watcher's own tree left out. A Crystal compiler an example
+# runs, and what it starts, is not summed: a compile of several GB is healthy.
 tree() {
   if [ -r "/proc/$pid/status" ]; then
     cat /proc/[0-9]*/status 2>/dev/null |
-      awk '/^Pid:/{p=$2} /^PPid:/{pp[p]=$2} /^VmRSS:|^VmSwap:/{kb[p]+=$2} END{for(p in pp) print p, pp[p], kb[p]+0}'
+      awk '/^Name:/{n=$2} /^Pid:/{p=$2; name[p]=n} /^PPid:/{pp[p]=$2} /^VmRSS:|^VmSwap:/{kb[p]+=$2} END{for(p in pp) print p, pp[p], kb[p]+0, name[p]}'
   else
-    ps -axo pid=,ppid=,rss=
+    ps -axo pid=,ppid=,rss=,comm=
   fi | awk -v root="$pid" -v me="$me" '
-    {parent[$1]=$2; kb[$1]=$3}
+    {parent[$1]=$2; kb[$1]=$3; compiler[$1] = ($4 ~ /(^|\/)(crystal|\.crystal-wrappe[d]?)$/)}
     END {
       for (p in parent) {
-        q = p; in_tree = 0
+        q = p; in_tree = 0; under_compiler = 0
         for (i = 0; i < 64 && q > 1; i++) {
           if (q == me) break
           if (q == root) { in_tree = 1; break }
+          if (compiler[q]) under_compiler = 1
           q = parent[q]
         }
-        if (in_tree) { list = list " " p; sum += kb[p] }
+        if (in_tree) { list = list " " p; if (!under_compiler) sum += kb[p] }
       }
       printf "%d%s\n", sum / 1024, list
     }'

@@ -339,9 +339,21 @@
             fixture = pkgs.writeTextDir "capfix/spec/cap_spec.cr" ''
               require "spec"
 
+              # Run again under the compiler's name, this holds more than the cap.
+              if ENV["CAPFIX_HOG"]?
+                held = Bytes.new(400 * 1024 * 1024, 1_u8)
+                sleep 3.seconds
+                exit held[0] == 1 ? 0 : 1
+              end
+
               describe "cap" do
-                it "passes first" do
-                  1.should eq 1
+                it "passes first, with a compiler that holds more than the cap" do
+                  dir = File.tempname("capfix")
+                  Dir.mkdir(dir)
+                  compiler = File.join(dir, "crystal")
+                  File.copy(Process.executable_path.not_nil!, compiler)
+                  File.chmod(compiler, 0o755)
+                  Process.run(compiler, env: {"CAPFIX_HOG" => "1", "SPEC_CAP_WATCH" => nil}).success?.should be_true
                 end
 
                 it "grows without end" do
