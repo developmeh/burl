@@ -192,7 +192,8 @@ module Burl
       # as it was read, and its lines as the list left them.
       def held : Held
         books = @open.compact_map { |id, page| {id, @notes.blocks.of(id), page.lines} unless page.read == page.lines }
-        Held.new(books, @waiting, @moves.values)
+        titles = books.compact_map { |id, _, _| @notes.find(id).try { |note| {id, note.title} } }.to_h
+        Held.new(books, @waiting, @moves.values, titles)
       end
 
       # Forgets everything: a list that failed made nothing.

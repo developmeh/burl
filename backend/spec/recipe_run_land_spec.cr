@@ -79,7 +79,7 @@ describe "a list worked out off the window (note 2897 unit 4)" do
       inbox, today = ld_notes(notes)
       run = ld_run(notes, LD_MOVE)
       there = -> { {notes.find(inbox.id).try(&.body), notes.find(today.id).try(&.body), ld_entries(db)} }
-    before = there.call
+      before = there.call
       ld_work(db, run)
       run.status.to_s.should eq("Done")
       there.call.should eq(before)
@@ -255,9 +255,10 @@ private def ld_refused(reason : String, meanwhile : Proc(Burl::Notes, Burl::Note
     run = ld_run(notes, LD_MOVE)
     held = ld_work(db, run)
     meanwhile.call(notes, inbox, today)
-    before = {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db) + 0}
+    there = -> { {notes.find(inbox.id).try(&.body), notes.find(today.id).try(&.body), ld_entries(db)} }
+    before = there.call
     expect_raises(Burl::Verbs::Refused, reason) { held.land(notes) }
-    {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}.should eq(before)
+    there.call.should eq(before)
   end
 end
 

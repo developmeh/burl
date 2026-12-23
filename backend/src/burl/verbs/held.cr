@@ -15,7 +15,8 @@ module Burl
       # fit what a moved line reads by then.
       private record Landing, base : Array(Blocks::Block), lines : Array(LineRuns::Line)
 
-      def initialize(@books : Array(Book), @waiting : Array(Hash(String, JSON::Any)), @moves : Array(Move))
+      def initialize(@books : Array(Book), @waiting : Array(Hash(String, JSON::Any)), @moves : Array(Move),
+                     @titles : Hash(Int64, String))
       end
 
       # Raises when the landing may not write, inside its own write.
@@ -48,7 +49,7 @@ module Burl
           note = notes.find(id)
           next if note && !note.deleted? && !note.archived?
           how = note.try(&.archived?) && !note.try(&.deleted?) ? "archived" : "deleted"
-          raise Refused.new("#{note.try(&.title) || "A note it writes"} was #{how} while the recipe ran, so nothing was written.")
+          raise Refused.new("#{note.try(&.title) || @titles[id]?} was #{how} while the recipe ran, so nothing was written.")
         end
       end
 
