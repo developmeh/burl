@@ -242,6 +242,7 @@ describe "a list worked out off the window, in the window" do
   # straight in.
   it "writes nothing when another notebook is opened" do
     rw_app do |app, bodies|
+      first = app.db.path
       app.rw_start!
       app.rw_turn!
       with_test_db do |other|
@@ -250,6 +251,8 @@ describe "a list worked out off the window, in the window" do
         app.open_database!(other.path)
         app.rw_any_working?.should be_false
         app.queue_count_line.should be_nil
+        app.open_database!(first)
+        app.rw_any_working?.should be_false
       end
       bodies.call.should eq(RW_BEFORE)
     end
