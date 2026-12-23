@@ -200,12 +200,11 @@ module Burl
         waiting = steps.dup
         seen = 0
         while step = waiting.pop?
-          # The call on the rest of a list is the list call again, so
-          # walking it would never end.
-          next if step.rest
           # No plan is this long; past it, take the lock rather than go on.
           return true if (seen += 1) > BurlRecipe::Run::PLANNED_STEPS
           waiting.concat(step.inner)
+          # A list clause is `inner`. Never `list.inner`: its call on the rest
+          # carries the same list, so walking it would not end.
           step.list.try { |list| waiting.concat(list.empty) }
           next unless step.signature.origin.built_in?
           return true if Verbs.find(step.signature.name).try(&.verb_spec.writes)

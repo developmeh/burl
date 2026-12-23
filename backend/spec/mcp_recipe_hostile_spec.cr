@@ -30,7 +30,7 @@ private def hostile_notes(notes : Burl::Notes, tasks : Int32 = 3) : Nil
 end
 
 describe "a sent recipe made to run away" do
-  # Red when the walk goes into the call on the rest: it then reaches its
+  # Red when the walk follows `list.inner`: it then reaches its
   # ceiling and says the recipe writes.
   it "walks a list that only reads and finds that it writes nothing" do
     with_wire do |_, notes, _|
