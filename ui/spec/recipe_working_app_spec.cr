@@ -80,6 +80,10 @@ class Burl::UI::App
     @actions["undo"].call
   end
 
+  def rw_archive! : Nil
+    @actions["archive"].call
+  end
+
   def rw_delete! : Nil
     delete_selected_guarded!
     confirm_delete!
@@ -236,6 +240,35 @@ describe "a list worked out off the window, in the window" do
       app.rw_open_note.should eq(recipe)
       app.rw_say("Something else")
       app.rw_press_line.should be_false
+    end
+  end
+
+  # Predicted: a file cannot wait in the queue, so the footer says when it
+  # can be added, and nothing is attached (REVIEW 2917 Q3, frame rq-04). So
+  # for another change that cannot wait. Once the recipe ends, both go in.
+  it "says when a file or another change can be made" do
+    rw_app do |app, _, notes, inbox|
+      app.rw_start!
+      app.rw_turn!
+      app.rw_goto(inbox)
+      file = File.tempfile("rw", ".txt") { |io| io << "x" }
+      begin
+        app.drop_file!(file.path)
+        app.footer_file_details.should eq("You can add a file when R has ended.")
+        app.rw_say("")
+        app.attach_file!(file.path)
+        app.footer_file_details.should eq("You can add a file when R has ended.")
+        notes.attachments.list(inbox).should be_empty
+        app.rw_archive!
+        app.footer_file_details.should eq("You can make that change when R has ended.")
+        notes.find(inbox).not_nil!.archived?.should be_false
+        rw_drain(app)
+        app.rw_goto(inbox)
+        app.attach_file!(file.path)
+        notes.attachments.list(inbox).size.should eq(1)
+      ensure
+        file.delete
+      end
     end
   end
 
