@@ -167,7 +167,7 @@ module Burl
           @pair_error = PAIR_NEEDS_IDENTITY
           return
         end
-        url = @pull_url_field.text.strip
+        url = pull_address
         code = @pull_code_field.text.strip
         if url.empty? || code.empty?
           @pair_error = "a host address and a code are both required to pair"

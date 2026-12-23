@@ -293,7 +293,7 @@ module Burl
       # pulled from a row is listed later under the same name (frame 05).
       def disc_pull_name : String?
         return nil unless source = @disc_source
-        url = @pull_url_field.text.strip
+        url = pull_address
         source.snapshot.rows.find { |r| r.base_url == url }.try(&.name)
       end
 
@@ -305,7 +305,7 @@ module Burl
       # met again by code, as burl-backend pull meets it (plan 2622, CH7).
       def disc_pull_fingerprint : String?
         return nil unless source = @disc_source
-        url = @pull_url_field.text.strip
+        url = pull_address
         shown = source.snapshot.rows.find { |r| r.base_url == url }.try(&.shown_fingerprint)
         shown if shown.try(&.starts_with?(Burl::Serve::HostKeyPair::FINGERPRINT_PREFIX)) # rule:rownewkey
       end
@@ -320,7 +320,7 @@ module Burl
       def disc_other_host_text(outcome : String) : String?
         return nil unless disc_pull_fingerprint
         name = disc_pull_name || return nil
-        DISC_OTHER_HOST % {@pull_url_field.text.strip, name, outcome}
+        DISC_OTHER_HOST % {pull_address, name, outcome}
       end
 
       # The release edge of a click inside the band, from `#update_serve`.
@@ -602,7 +602,7 @@ module Burl
                                 text_w : Int32, snap : Burl::Discovery::Listing::Snapshot,
                                 hovered : Bool) : Nil
         fetching = transfer_running?
-        target = @pull_url_field.text.strip == r.base_url
+        target = pull_address == r.base_url
         # The row being pulled from or sent to: "pulling" or "sending", the
         # word that is both its look and its one tag (frame 07,
         # send-sending).

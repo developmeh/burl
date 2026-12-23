@@ -14,7 +14,7 @@ module Burl
       # notebook is not paired with, a code is what a person types next, so
       # it is the warning for a code.
       def web_server_warning : String?
-        url = @pull_url_field.text.strip
+        url = pull_address
         return nil unless Burl::Serve::Client.https?(url)
         asked = {url, @pull_code_field.text.strip.empty?, @db.path}
         if (held = @web_server_warned) && held[0] == asked
@@ -33,7 +33,7 @@ module Burl
       private def draw_web_server_warning(left : Int32, row : Int32, text_w : Int32) : Int32
         warning = web_server_warning || return row
         top, band_h = serve_scroll_band
-        web_server_lines(warning, @pull_url_field.text.strip, text_w, MENU_FONT_SIZE).each do |line|
+        web_server_lines(warning, pull_address, text_w, MENU_FONT_SIZE).each do |line|
           record_in_serve_band("panel.serve.web-server", left, row, text_w)
           draw_text(line, left, row, MENU_FONT_SIZE, SERVE_WARNING)
           @web_server_drawn << line if row >= top && row + MENU_FONT_SIZE <= top + band_h

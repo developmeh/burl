@@ -305,6 +305,13 @@ module Burl
         @pull_via_link = false
       end
 
+      # The address in the field as Pull, Send and Pair ask it: `http://` in
+      # front of one typed without a scheme, as the phone's app reads it.
+      private def pull_address : String
+        typed = @pull_url_field.text.strip
+        typed.empty? || typed.includes?("://") ? typed : "http://#{typed}"
+      end
+
       # An address chosen from the Serve panel's list replaces whatever was
       # typed, and leaves a link pull the way typing does (plan 411, D1-2).
       def fill_pull_address!(url : String) : Nil
@@ -316,7 +323,7 @@ module Burl
       # `pull-pin-fetching:` script step, for frame 07's golden, which no
       # scenario could otherwise reach without a host (plan 411, D1-2).
       def pin_pull_fetching!(bytes : Int64, total : Int64?) : Nil
-        @pull_destination = pull_destination_for(@pull_url_field.text.strip)
+        @pull_destination = pull_destination_for(pull_address)
         @pull_stage = "fetching"
         @pull_bytes = bytes
         @pull_total = total
@@ -383,7 +390,7 @@ module Burl
         retire_send_check!
         @pull_via_link = false
         @pull_error = nil
-        url = @pull_url_field.text.strip
+        url = pull_address
         # The code typed, or this machine's signature for a host it paired
         # with (plan 411, SLICE ID1-PAIR).
         code = serve_credential(url, @pull_code_field.text.strip)
@@ -469,7 +476,7 @@ module Burl
         @pull_checked_url = @pull_url_field.text
         @pull_checked_code = @pull_code_field.text
         @pull_checked_db = @db.path
-        @pull_destination = pull_destination_for(@pull_url_field.text.strip)
+        @pull_destination = pull_destination_for(pull_address)
         @pull_stage = "related"
       end
 
@@ -479,7 +486,7 @@ module Burl
         # A script's action can arrive in the frame the notebook changed,
         # before `#update_serve` retires the check.
         return retire_pull_check! unless @db.path == @pull_checked_db
-        url = @pull_url_field.text.strip
+        url = pull_address
         code = serve_credential(url, @pull_code_field.text.strip) || return retire_pull_check!
         # Chosen at *check* time and reused here, not recomputed: the
         # panel drew this path before the button, and recomputing would

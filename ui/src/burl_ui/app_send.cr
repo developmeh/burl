@@ -118,7 +118,7 @@ module Burl
         return if transfer_running?
         retire_pull_check!
         retire_send_check!
-        url = @pull_url_field.text.strip
+        url = pull_address
         # The code typed, or this machine's signature for a host it paired
         # with (plan 411, SLICE ID1-PAIR).
         code = serve_credential(url, @pull_code_field.text.strip)
@@ -186,7 +186,7 @@ module Burl
         # script, in the frame the notebook changed.
         retire_send_check_if_edited!
         return unless @send_stage == "related"
-        url = @pull_url_field.text.strip
+        url = pull_address
         code = serve_credential(url, @pull_code_field.text.strip) || return retire_send_check!
         # Asked again: a merge may have landed since the check.
         if send_waits?(@send_named) # rule:panelwaitsnow
@@ -439,7 +439,7 @@ module Burl
         when "unreachable" then pin_send_unreachable!
         when "older"
           @send_stage = "ask"
-          @send_error = send_failure_text(@pull_url_field.text.strip, Burl::Serve::Client::OlderHome.new(arg))
+          @send_error = send_failure_text(pull_address, Burl::Serve::Client::OlderHome.new(arg))
         when "sent"
           conflicts, _, bytes = arg.partition(':')
           pin_send_sent!(conflicts.to_i, bytes.empty? ? nil : bytes.to_i64)
@@ -458,7 +458,7 @@ module Burl
         @send_from_here = fork
         @send_fingerprint = "v2:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc"
         @send_verdict = "pinned"
-        @send_target = disc_send_target(@pull_url_field.text.strip)
+        @send_target = disc_send_target(pull_address)
         @send_size = File.size(@db.path)
         @send_checked_url = @pull_url_field.text
         @send_checked_code = @pull_code_field.text
@@ -468,7 +468,7 @@ module Burl
 
       # `send-pin-sending:<bytes>:<total>`: the upload held at a count.
       def pin_send_sending!(bytes : Int64, total : Int64) : Nil
-        @send_url = @pull_url_field.text.strip
+        @send_url = pull_address
         @send_target = disc_send_target(@send_url)
         @send_bytes = bytes
         @send_total = total
@@ -487,7 +487,7 @@ module Burl
                    when 429 then "too many attempts for this code; wait for it to change"
                    else          "drain rejected"
                    end
-        url = @pull_url_field.text.strip
+        url = pull_address
         @send_stage = "ask"
         @send_error = send_refusal_text(url, Burl::Serve::Client::Refused.new(
           "the host answered #{status}: #{sentence}", status, sentence))
@@ -496,7 +496,7 @@ module Burl
       # `send-pin-unreachable`: nothing answered at the address.
       def pin_send_unreachable! : Nil
         @send_stage = "ask"
-        @send_error = Burl::Serve::Client.unreachable_sentence(@pull_url_field.text.strip, @db.path)
+        @send_error = Burl::Serve::Client.unreachable_sentence(pull_address, @db.path)
       end
 
       # `send-pin-sent:<conflicts>`: the host's answer to a send that landed.
