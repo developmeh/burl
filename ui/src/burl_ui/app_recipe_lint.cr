@@ -126,9 +126,6 @@ module Burl
         end
       end
 
-      @recipe_waiting_key : {UInt64, Int32}? = nil
-      @recipe_waiting : Int32? = nil
-
       # The row whose unused names say nothing yet, since the caret is
       # writing below it (`Recipe.waiting_line`). Asked only when an unused
       # name is there, and again only when the text or the caret's row
@@ -137,11 +134,11 @@ module Burl
         return nil if !editing_body? || todo_lint_shown?
         return nil unless @recipe_lint_rows.values.any?(&.any? { |issue| issue.info && issue.fix })
         key = {text.hash, @body_editor.cursor.row}
-        unless key == @recipe_waiting_key
-          @recipe_waiting = Burl::Recipe.waiting_line(text, @body_format || "", key[1] + 1).try(&.- 1)
-          @recipe_waiting_key = key
+        unless key == @recipe_kept.waiting_key
+          @recipe_kept.waiting = Burl::Recipe.waiting_line(text, @body_format || "", key[1] + 1).try(&.- 1)
+          @recipe_kept.waiting_key = key
         end
-        @recipe_waiting
+        @recipe_kept.waiting
       end
 
       # The verbs a step in note `id` can name, with that note read as

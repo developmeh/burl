@@ -1,4 +1,7 @@
 require "./app"
+require "./find_notes"
+require "./name_card"
+require "./name_pass_clock"
 
 module Burl
   module UI
@@ -35,6 +38,23 @@ module Burl
         property verb_picks_key : {String, Int32}? = nil
         property hover : {Int32, UInt64, RecipeHoverCard?}? = nil
 
+        # `App#recipe_waiting_row`, for a text and the caret's row.
+        property waiting_key : {UInt64, Int32}? = nil
+        property waiting : Int32? = nil
+
+        # `App#recipe_name_places`.
+        property name_places_key : {Int64, UInt64, String, String}? = nil
+        property name_places = [] of BurlRecipe::Names::Place
+        # When the names are read, and what the last pass read: for which
+        # note, and at what time.
+        getter name_clock = NamePassClock(NamesKey).new
+        property names_known = [] of BurlRecipe::Run::Known
+        property find_notes : FindNotes = FindNotes.none
+        property names_note : Int64? = nil
+        property names_read_at = ""
+        property? names_failed = false
+        property name_card_memo : { {BurlRecipe::Names::Place, NamesKey, String, Int32}, NameCard }? = nil
+
         # The last status the bar showed for each recipe note.
         getter status = {} of Int64 => String
 
@@ -62,6 +82,7 @@ module Burl
       # notebook. After a merge into the open notebook the runs stay, since
       # that is the same one.
       private def forget_recipes!(db : Database) : Nil
+        @recipe_kept.name_clock.leave # a pass still reading stops
         @recipe_kept = db.same?(@db) ? RecipeKept.new(@recipe_kept.runs) : RecipeKept.new
       end
     end

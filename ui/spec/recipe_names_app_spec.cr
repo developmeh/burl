@@ -34,7 +34,7 @@ class Burl::UI::App
   # A pass on a notebook file that is not there, as a deleted one is.
   def rn_failed_pass! : Nil
     key = names_key.not_nil!
-    known = App.recipe_names_job("/nowhere/gone.burl", @body_editor.text, "recipe", key[0], Time.utc(2026, 8, 23), @name_clock)
+    known = App.recipe_names_job("/nowhere/gone.burl", @body_editor.text, "recipe", key[0], Time.utc(2026, 8, 23), @recipe_kept.name_clock)
     recipe_names_landed!(key, known)
   end
 
@@ -65,7 +65,7 @@ class Burl::UI::App
 
   # The text the kept names were read from.
   def rn_read_from : UInt64?
-    @name_places_key.try(&.[1])
+    @recipe_kept.name_places_key.try(&.[1])
   end
 
   def rn_card(row : Int32, col : Int32) : Array(String)?

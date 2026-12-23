@@ -27,7 +27,7 @@ class Burl::UI::App
 
   # The note's fence was looked at for names at all.
   def fr_read? : Bool
-    !@name_places_key.nil?
+    !@recipe_kept.name_places_key.nil?
   end
 
   def fr_card(row : Int32, col : Int32) : Array(String)

@@ -40,25 +40,15 @@ module Burl
         Failed
       end
 
-      @name_places_key : {Int64, UInt64, String, String}? = nil
-      @name_places = [] of BurlRecipe::Names::Place
       @name_frame = NameFrame.new({} of Int32 => Array(BurlRecipe::Names::Place), [] of BurlRecipe::Names::Place)
       @name_boxes = [] of NameBox
       # What the last frame drew, for the render manifest, which may not ask
       # again: it is written after the notebook has closed.
       @drawn_names_lit = [] of String
       @drawn_name_card = [] of String
-      @name_clock = NamePassClock(NamesKey).new
-      # What the last pass read, for which note, and when.
-      @names_known : Array(BurlRecipe::Run::Known) = [] of BurlRecipe::Run::Known
-      @find_notes = FindNotes.none
-      @names_note : Int64? = nil
-      @names_read_at = ""
-      @names_failed = false
       @name_hover = TreeTooltip::Hover(BurlRecipe::Names::Place).new
       # The name Ctrl+I opened the card for, until the next key or click.
       @name_key_place : BurlRecipe::Names::Place? = nil
-      @name_card_memo : { {BurlRecipe::Names::Place, NamesKey, String, Int32}, NameCard }? = nil
 
       # --- where the names are ---------------------------------------------
 
@@ -70,16 +60,16 @@ module Burl
         return [] of BurlRecipe::Names::Place unless id && (format == Burl::Recipe::FORMAT || recipe_fence_note?)
         text = @body_editor.text
         key = {id, text.hash, format, recipe_inputs(id)}
-        return @name_places if key == @name_places_key
-        @name_places_key = key
+        return @recipe_kept.name_places if key == @recipe_kept.name_places_key
+        @recipe_kept.name_places_key = key
         library = recipe_vocabulary(id, text).library
-        @name_places = if format == Burl::Recipe::FORMAT
-                         BurlRecipe::Names.places(text, library, id)
-                       else
-                         Burl::Recipe.fences(text).flat_map do |fence|
-                           BurlRecipe::Names.places(fence.lines.join('\n'), library, id, fence: true, first: fence.first)
-                         end
-                       end
+        @recipe_kept.name_places = if format == Burl::Recipe::FORMAT
+                                     BurlRecipe::Names.places(text, library, id)
+                                   else
+                                     Burl::Recipe.fences(text).flat_map do |fence|
+                                       BurlRecipe::Names.places(fence.lines.join('\n'), library, id, fence: true, first: fence.first)
+                                     end
+                                   end
       end
 
       # The name at 0-based `row` and column `col` of the text.
@@ -148,14 +138,16 @@ module Burl
       # One frame of `seconds`: starts a pass when one is due, and tells one
       # that has started to give way when something else is waiting.
       def recipe_names_tick!(seconds : Float64) : Nil
-        return @name_clock.leave if recipe_name_places.empty?
-        key = names_key || return @name_clock.leave
-        return unless @name_clock.tick(key, seconds, quiet: !@jobs.others?(NAMES_JOB), running: recipe_run_going?)
-        path, text, format, day, clock = @db.path, @body_editor.text, @body_format || "", recipe_run_day, @name_clock
+        return @recipe_kept.name_clock.leave if recipe_name_places.empty?
+        key = names_key || return @recipe_kept.name_clock.leave
+        return unless @recipe_kept.name_clock.tick(key, seconds, quiet: !@jobs.others?(NAMES_JOB), running: recipe_run_going?)
+        path, text, format, day, clock = @db.path, @body_editor.text, @body_format || "", recipe_run_day, @recipe_kept.name_clock
+        kept = @recipe_kept
         places = recipe_name_places
         @jobs.submit(NAMES_JOB) do
           read = App.recipe_names_job(path, text, format, key[0], day, clock)
-          -> { recipe_names_landed!(key, read, text, places) }
+          # Another notebook may be open by now.
+          -> { recipe_names_landed!(key, read, text, places) if kept.same?(@recipe_kept) }
         end
       end
 
@@ -181,14 +173,14 @@ module Burl
 
       private def recipe_names_landed!(key : NamesKey, read : Burl::Recipe::NamePass::Read | NamesEnd,
                                        text = "", places = [] of BurlRecipe::Names::Place) : Nil
-        return @name_clock.gave_way if read.is_a?(NamesEnd) && read.gave_way?
-        @name_clock.landed(key)
-        @names_failed = read.is_a?(NamesEnd)
-        @names_known = read.is_a?(NamesEnd) ? [] of BurlRecipe::Run::Known : read.names
-        @find_notes = read.is_a?(NamesEnd) ? FindNotes.none : FindNotes.new(text.lines, read.nothing, places)
-        @names_note = key[0]
-        @names_read_at = recipe_run_clock
-        @name_card_memo = nil
+        return @recipe_kept.name_clock.gave_way if read.is_a?(NamesEnd) && read.gave_way?
+        @recipe_kept.name_clock.landed(key)
+        @recipe_kept.names_failed = read.is_a?(NamesEnd)
+        @recipe_kept.names_known = read.is_a?(NamesEnd) ? [] of BurlRecipe::Run::Known : read.names
+        @recipe_kept.find_notes = read.is_a?(NamesEnd) ? FindNotes.none : FindNotes.new(text.lines, read.nothing, places)
+        @recipe_kept.names_note = key[0]
+        @recipe_kept.names_read_at = recipe_run_clock
+        @recipe_kept.name_card_memo = nil
       end
 
       # A gray note for each Find that found nothing, as the last pass read
@@ -197,9 +189,9 @@ module Burl
       # has since changed: then only one of the notebook as it is shows.
       private def recipe_nothing_notes : Array(Burl::Recipe::Issue)
         key = names_key
-        return [] of Burl::Recipe::Issue if key.nil? || @names_note != key[0] || @find_notes.empty? || @body_format != Burl::Recipe::FORMAT
-        return [] of Burl::Recipe::Issue if recipe_run_going? && !@name_clock.fresh?(key)
-        @find_notes.standing(@body_editor.text.lines).map do |found|
+        return [] of Burl::Recipe::Issue if key.nil? || @recipe_kept.names_note != key[0] || @recipe_kept.find_notes.empty? || @body_format != Burl::Recipe::FORMAT
+        return [] of Burl::Recipe::Issue if recipe_run_going? && !@recipe_kept.name_clock.fresh?(key)
+        @recipe_kept.find_notes.standing(@body_editor.text.lines).map do |found|
           Burl::Recipe::Issue.new(found.line, found.start, found.stop, found.message, info: true)
         end
       end
@@ -254,14 +246,14 @@ module Burl
       def recipe_name_card_for(place : BurlRecipe::Names::Place) : NameCard
         key = names_key || return NameCard.of(place, nil, NameCard::From.before_change, step: "", marked: nil)
         run = recipe_names_run
-        memo_key = {place, key, @names_read_at, run ? run.records.count { |record| !record.outcome.pending? } : -1}
-        if (memo = @name_card_memo) && memo[0] == memo_key
+        memo_key = {place, key, @recipe_kept.names_read_at, run ? run.records.count { |record| !record.outcome.pending? } : -1}
+        if (memo = @recipe_kept.name_card_memo) && memo[0] == memo_key
           return memo[1]
         end
         known, from = recipe_name_value(place, key, run)
         card = NameCard.of(place, known, from, step: recipe_name_step(place.bound), marked: recipe_marked_above(place),
-          failed: @names_failed && @name_clock.fresh?(key))
-        @name_card_memo = {memo_key, card}
+          failed: @recipe_kept.names_failed? && @recipe_kept.name_clock.fresh?(key))
+        @recipe_kept.name_card_memo = {memo_key, card}
         card
       end
 
@@ -277,13 +269,13 @@ module Burl
           fields = BurlRecipe::Run::Known.fields_of(value, run.host)
           return {BurlRecipe::Run::Known.new(place.name, place.bound, value, fields: fields), NameCard::From.run}
         end
-        from = @name_clock.fresh?(key) ? NameCard::From.preview(@names_read_at) : NameCard::From.before_change
-        return {nil, from} unless @names_note == key[0]
-        found = @names_known.find { |known| known.name == place.name && known.line == place.bound }
+        from = @recipe_kept.name_clock.fresh?(key) ? NameCard::From.preview(@recipe_kept.names_read_at) : NameCard::From.before_change
+        return {nil, from} unless @recipe_kept.names_note == key[0]
+        found = @recipe_kept.names_known.find { |known| known.name == place.name && known.line == place.bound }
         # A line added above the step moved it since the pass: its name
         # still says which value is its own, when only one step sets it.
-        unless found || @name_clock.fresh?(key)
-          same = @names_known.select(&.name.== place.name)
+        unless found || @recipe_kept.name_clock.fresh?(key)
+          same = @recipe_kept.names_known.select(&.name.== place.name)
           found = same.first if same.size == 1
         end
         {found, from}
