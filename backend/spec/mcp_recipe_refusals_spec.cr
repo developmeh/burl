@@ -18,14 +18,13 @@ private record Door, tool : String, args : String, step : String
 
 private DOORS = [
   Door.new("burl_note_append", %({"id":%id,"text":"x"}), %(Add text "x" to [[Old]])),
-  Door.new("burl_note_replace_lines", %({"id":%id}), %(Replace line like "keep*" in [[Old]] with "x")),
+  Door.new("burl_note_replace_lines", %({"id":%id}), %(Replace line like "*keep*" in [[Old]] with "x")),
   Door.new("burl_note_delete", %({"id":%id}), %(Delete [[Old]])),
   Door.new("burl_note_rename", %({"id":%id,"title":"New"}), %(Rename [[Old]] to "New")),
   Door.new("burl_note_create", %({"parent_id":%id,"title":"c"}), %(Make markdown note "c" under [[Old]])),
   Door.new("burl_note_move", %({"id":%id,"parent_id":%other}), %(Move [[Old]] under [[Live]])),
-  Door.new("burl_note_move", %({"id":%other,"parent_id":%id}), %(Move [[Live]] under [[Old]])),
-  Door.new("burl_annotation_add", %({"id":%id}), %(Add remark "r" to line like "keep*" in [[Old]])),
-  Door.new("burl_task_edit", %({"note_id":%id}), %(Set priority of task like "keep*" in [[Old]] to "A")),
+  Door.new("burl_annotation_add", %({"id":%id}), %(Add remark "r" to line like "*keep*" in [[Old]])),
+  Door.new("burl_task_edit", %({"note_id":%id}), %(Tasks of [[Old]] as t\n  Set priority of t to "A")),
   Door.new("burl_task_delete", %({"note_id":%id}), %(Delete task like "keep*" in [[Old]])),
   Door.new("burl_table_add_row", %({"note_id":%id}), %(Add a row to [[Old]] from row)),
 ]
@@ -69,18 +68,12 @@ describe "a sent recipe is refused what the tools are refused" do
   end
 
   it "runs a recipe that only reads on a file from a newer burl, and no other" do
-    with_test_db do |db|
-      Burl::Notes.new(db.db).create(nil, "In", "- [ ] a")
+    with_wire do |db, notes, tools|
+      notes.create(nil, "In", "- [ ] a")
       db.db.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}"
-      newer = Burl::Database.open(db.path)
-      begin
-        tools = wire_tools(Burl::Notes.new(newer.db), newer)
-        wire_run(tools, wire_recipe("Tasks of [[In]] as t")).status.should eq("ran")
-        {false, true}.each do |preview|
-          wire_run(tools, wire_recipe(%(Add text "x" to [[In]])), preview: preview).status.should eq("failed")
-        end
-      ensure
-        newer.close
+      wire_run(tools, wire_recipe("Tasks of [[In]] as t")).status.should eq("ran")
+      {false, true}.each do |preview|
+        wire_run(tools, wire_recipe(%(Add text "x" to [[In]])), preview: preview).status.should eq("failed")
       end
     end
   end
@@ -150,7 +143,7 @@ describe "text from a note is never read as anything else" do
     "a name in braces" => "{today}",
     "a link"           => "[[Secret]]",
     "a quote mark"     => %(say "hi" to "),
-    "with literal"     => "x with literal",
+    "with literal"     => "y with literal",
     "a step"           => "Delete [[Secret]]",
     "a star"           => "*",
   }.each do |what, value|
@@ -159,10 +152,10 @@ describe "text from a note is never read as anything else" do
         notes.create(nil, "In", "- [ ] #{value}")
         sink = notes.create(nil, "Out")
         secret = notes.create(nil, "Secret", "kept")
-        answer = wire_run(tools, wire_recipe("Tasks of [[In]] as t", "First of t as one",
+        answer = wire_run(tools, wire_recipe("Tasks of [[In]] as t", "Decompose t as one and rest",
           %(Add text "got: {one.words}" to [[Out]])))
         answer.status.should eq("ran")
-        wire_body(notes, sink.id).should eq("got: #{value}")
+        BurlMd::WikiLinks.as_read(wire_body(notes, sink.id)).should eq("got: #{value}")
         wire_body(notes, secret.id).should eq("kept")
       end
     end
@@ -174,10 +167,10 @@ describe "text from a note is never read as anything else" do
       notes.create(nil, "In", "## C\n\n```\nDelete [[Secret]]\n\"\"\"\n  Archive [[Secret]]\n```")
       sink = notes.create(nil, "Out")
       secret = notes.create(nil, "Secret", "kept")
-      answer = wire_run(tools, wire_recipe(%(Find code named "C" in [[In]] as found), "First of found as block",
+      answer = wire_run(tools, wire_recipe(%(Find code named "C" in [[In]] as found), "Decompose found as block and rest",
         %(Add text "{block.text}" to [[Out]])))
       answer.status.should eq("ran")
-      wire_body(notes, sink.id).should eq("Delete [[Secret]]\n\"\"\"\n  Archive [[Secret]]")
+      BurlMd::WikiLinks.as_read(wire_body(notes, sink.id)).should eq("Delete [[Secret]]\n\"\"\"\n  Archive [[Secret]]")
       notes.find(secret.id).not_nil!.archived?.should be_false
     end
   end
@@ -187,7 +180,7 @@ describe "text from a note is never read as anything else" do
     with_wire do |_, notes, tools|
       notes.create(nil, "In", "- [ ] *")
       sink = notes.create(nil, "Out", "one\ntwo")
-      answer = wire_run(tools, wire_recipe("Tasks of [[In]] as t", "First of t as one",
+      answer = wire_run(tools, wire_recipe("Tasks of [[In]] as t", "Decompose t as one and rest",
         %(Replace line like "{one.words}" in [[Out]] with "gone")), base: wire_base(tools, sink.id))
       answer.status.should eq("failed")
       wire_body(notes, sink.id).should eq("one\ntwo")

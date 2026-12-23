@@ -110,14 +110,14 @@ describe "burl_recipe_run" do
         answer = nil
         leaves_no_trace(db) do
           answer = wire_run(tools, wire_recipe(%(Add text "moved" to [[Log]]),
-            %(Make markdown note "x" under "No such note")))
+            %(Add text "y" to line like "zzz" in [[Log]])))
         end
         answer = answer.not_nil!
         answer.error.should be_true
         answer.status.should eq("failed")
         answer["wrote"].as_bool.should be_false
         answer["failed"]["line"].as_i.should eq(3)
-        answer.reason.should eq("there is no note No such note")
+        answer.reason.should eq(%(there is no line like "zzz" in Log))
         answer["steps"][0]["outcome"].as_s.should eq("not kept")
         answer["steps"][0]["changes"][0]["added"].as_a.map(&.as_s).should eq(["moved"])
         wire_body(notes, log.id).should eq("")
@@ -148,11 +148,13 @@ describe "burl_recipe_run" do
     end
 
     it "gives the same words for a step that would fail" do
-      with_wire do |db, _, tools|
+      with_wire do |db, notes, tools|
+        notes.create(nil, "Log")
         answer = nil
-        leaves_no_trace(db) { answer = wire_run(tools, wire_recipe(%(Archive "Nowhere")), preview: true) }
+        step = %(Add text "y" to line like "zzz" in [[Log]])
+        leaves_no_trace(db) { answer = wire_run(tools, wire_recipe(step), preview: true) }
         answer.not_nil!.status.should eq("failed")
-        answer.not_nil!.reason.should eq("there is no note Nowhere")
+        answer.not_nil!.reason.should eq(%(there is no line like "zzz" in Log))
       end
     end
   end
