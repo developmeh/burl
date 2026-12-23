@@ -528,6 +528,8 @@ module Burl
       # run; true when it did. From the editor, Esc leaves the editor and the
       # run stays paused.
       def recipe_run_escape! : Bool
+        return true if leave_escape!
+
         return false unless @mode == Mode::Tree && recipe_panel_open?
         recipe_close!
         true
