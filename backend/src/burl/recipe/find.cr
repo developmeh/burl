@@ -66,6 +66,72 @@ module Burl
           found.map { |thing| place(looked, thing, type) }
         end
 
+        # What a step can remember of a place: the first line of each table or
+        # code block it finds, and the headings its words name, outermost first.
+        record Remembers, things : Array(String), headings : Array(String)
+
+        # The same for the place of `ask`, whose names are typed in full. Nil
+        # when it finds nothing, when a name is two headings', and in a note
+        # that has no headings. Tasks and lines change every day, so for those
+        # it is the heading alone, though there is nothing under it.
+        def remembers(ask : BurlRecipe::Run::Ask) : Remembers?
+          looked = look(ask.note)
+          return nil unless looked.markdown?
+          type, chains, things = ask.query ? remembered_query(looked, ask) : remembered_words(looked, ask)
+          return nil unless chains.uniq!.size == 1
+          Remembers.new(type.in?("table", "code") ? things.map { |thing| looked.ids[thing.line] } : [] of String,
+            chains[0].map { |line| looked.ids[line] })
+        rescue BurlRecipe::Refused
+          nil
+        end
+
+        private def remembered_words(looked : Looked, ask : BurlRecipe::Run::Ask) : {String, Array(Array(Int32)), Array(BurlMd::Thing)}
+          type, found = by_words(looked, ask)
+          named = type.in?("table", "code") ? found.compact_map(&.above.first?) : found
+          {type, named.map { |heading| [heading.line] }, found}
+        end
+
+        private def remembered_query(looked : Looked, ask : BurlRecipe::Run::Ask) : {String, Array(Array(Int32)), Array(BurlMd::Thing)}
+          parts = BurlRecipe::Query.read(ask.query.not_nil!)
+          raise BurlRecipe::Refused.new(parts) if parts.is_a?(String)
+          type = parts.last.type
+          parts = parts[0...-1] if type.in?("line", "task")
+          raise BurlRecipe::Refused.new(BurlRecipe::Places::NOT_A_PLACE) if parts.empty?
+          last = parts.last
+          found = candidates(looked, last.type).select { |thing| reads?(looked, last, thing) }
+          chains = [] of Array(Int32)
+          found.select! do |thing|
+            chain = chain(looked, parts[0...-1], thing, last.direct) || next false
+            chain << thing.line if thing.kind.heading?
+            chains << chain
+          end
+          {type, chains, found}
+        end
+
+        # The headings `parts` name above `thing`, by line, outermost first, as
+        # `#under?` finds them. Nil when it is not under them.
+        private def chain(looked : Looked, parts : Array(BurlRecipe::Query::Part), thing : BurlMd::Thing, direct : Bool) : Array(Int32)?
+          part = parts.last? || return [] of Int32
+          (direct ? thing.above.first(1) : thing.above).each do |heading|
+            next unless (part.type == "heading" || heading.level == part.type[1].to_i) && reads?(looked, part, heading)
+            over = chain(looked, parts[0...-1], heading, part.direct) || next
+            return over << heading.line
+          end
+          nil
+        end
+
+        # A heading as a query names it, and the ids of those above it, the
+        # nearest first.
+        record HeadingAt, level : Int32, words : String, above : Array(String)
+
+        # Each heading of `note`, by its line's id.
+        def headings(note : Int64) : Hash(String, HeadingAt)
+          looked = look(note)
+          looked.things.select(&.kind.heading?).to_h do |thing|
+            {looked.ids[thing.line], HeadingAt.new(thing.level, thing.text, thing.above.map { |over| looked.ids[over.line] })}
+          end
+        end
+
         # What `Find` gives for each of `notes`, as lists. The notes' lines
         # are one read, however many notes there are.
         def things(notes : Array(Int64), ask : BurlRecipe::Run::Ask) : Hash(Int64, BurlRecipe::Run::Value)

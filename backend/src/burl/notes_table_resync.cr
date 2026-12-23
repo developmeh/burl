@@ -13,7 +13,9 @@ module Burl
     #
     # So the links say which saves matter: one read of the notes that link
     # the saved one, and the save looks no further unless one of them, or
-    # the note itself, holds a pinned table name.
+    # the note itself, holds a quote that ends in a line id: a pinned table
+    # name, or a place that remembers what it found (`Recipe::PlaceRefs`,
+    # slice 3). A link's id has `]]` after it, so a link is none.
 
     @publishing_depth = 0
     @tables_to_resync = Set(Int64).new
@@ -47,7 +49,7 @@ module Burl
       @db.query(<<-SQL, id, id, Recipe::FORMAT) do |rs|
         SELECT id, format, body FROM notes
         WHERE (id = ? OR id IN (SELECT src_id FROM links WHERE dst_id = ? AND kind = 'ref'))
-          AND archived = 0 AND format IN (?, 'markdown') AND body LIKE '%table named "%::%'
+          AND archived = 0 AND format IN (?, 'markdown') AND body LIKE '%::________________________________"%'
         SQL
         rs.each { recipes << {rs.read(Int64), rs.read(String), rs.read(String)} }
       end
@@ -56,7 +58,9 @@ module Burl
       @table_resync_queries += 1
       vocabulary = Recipe::Vocabulary.of(self)
       recipes.each do |recipe, format, body|
-        rewritten = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe) || next
+        table = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe)
+        place = Recipe::PlaceRefs.resync(self, table || body, id, vocabulary, format, recipe)
+        rewritten = place || table || next
         rewrite_recipe_in_place!(recipe, rewritten)
       end
     rescue NewerFileRefused | UnknownSchemaRefused | WriteRefused | HeldElsewhereRefused | QueueAhead | Queued | ReadOnly::Refused
