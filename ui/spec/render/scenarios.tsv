@@ -10129,3 +10129,6 @@ names-fence-card	pointer:536:128,frame:2,wait:1,wait:1	6	1280x800
 names-unused	-	4	1280x800
 # A Find that finds nothing now: its gray note comes from the pass.
 find-nothing	wait:1,wait:1,frame:2	4	1280x800
+# A paused run is asked about before it is left (REVIEW 2952).
+leave-paused-quit	recipe-step,quit	4	1280x800
+leave-paused-open	recipe-step,new-empty-database	4	1280x800

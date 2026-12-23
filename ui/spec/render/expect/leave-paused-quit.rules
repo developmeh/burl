@@ -1,0 +1,4 @@
+# REVIEW 2952: a quit with a run paused asks first.
+mode Tree
+recipe_run_panel steps
+recipe_run_status paused
