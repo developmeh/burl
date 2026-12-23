@@ -112,6 +112,13 @@ module Burl
       Writer.new("recipe #{title}", "mcp", host)
     end
 
+    # burl's own rewrite of a recipe's step after a rename (slice 3, note 2892):
+    # not the person's write, and not whoever renamed the heading.
+    def self.burl : Writer
+      host = self.host
+      Writer.new("burl on #{host}", "mcp", host)
+    end
+
     # burl-mcp's `--as NAME`, taken out of its arguments: the name, or nil
     # when none was passed, and what is left. Nil when `--as` has no name
     # after it, an empty one, or one shaped like a device id: a remark's

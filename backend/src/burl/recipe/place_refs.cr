@@ -59,6 +59,41 @@ module Burl
         end
       end
 
+      # A mark for each step that no longer finds a thing it remembers, so the
+      # recipe does not run: where it went, or that it is gone. The fix, **use
+      # what it finds now**, takes the ids out, and the next save remembers
+      # afresh. A second heading with the name hides nothing from a step.
+      def self.marks(notes : Notes, body : String, reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Issue)
+        kept = refs(reads, vocabulary).reject(&.ids.empty?)
+        return [] of Issue if kept.empty?
+        host = Run::VerbsHost.new(notes, vocabulary)
+        lines = body.split('\n')
+        kept.compact_map do |ref|
+          said = lost(host, ref) || next
+          line = lines[ref.line - 1]
+          fixed = line[0, ref.start + 1] + ref.words + line[(ref.stop - 1)..]
+          Issue.new(ref.line, ref.start, ref.stop, said, fix: BurlRecipe::Edit.new(ref.line, [fixed]))
+        end
+      end
+
+      private def self.lost(host : Run::VerbsHost, ref : Ref) : String?
+        count = ref.names
+        return nil if count.zero? || ref.ids.size < count
+        things = ref.ids[0...-count]
+        found = host.finds(ref.ask(ref.words))
+        gone = (things.empty? ? ref.ids.last(1) : things).find { |id| !found.includes?(id) } || return nil
+        named = ref.query? ? BurlRecipe::Remembered.names(ref.words).try(&.last?).try(&.pattern).try(&.text) : nil
+        name = named || ref.words
+        now = host.heading_of(ref.note, gone)
+        if things.empty?
+          return "The heading #{name} this step found is gone." unless now
+          return now == name ? "The heading #{name} has moved, and this step no longer finds it." : "The heading #{name} is now #{now}, and this step no longer finds it."
+        end
+        type = (ref.type || BurlRecipe::Query.read(BurlRecipe::Filled.typed(ref.words)).as?(Array(BurlRecipe::Query::Part)).try(&.last.type)) == "code" ? "code block" : "table"
+        return "A #{type} this step found under #{name} is gone." unless now
+        "The #{type} under #{name} has moved#{" to #{now}" unless now.empty? || now == name}, and this step no longer finds it."
+      end
+
       # The quote of `ref` as it has to read now. As written, it may find more
       # than before: the query decides what is found. Words burl writes must
       # find the same things and no more, so a heading above is added until
@@ -95,7 +130,11 @@ module Burl
       # Each quote of `body` whose names are typed in full, in a note a link
       # names.
       def self.refs(body : String, format : String, vocabulary : Vocabulary, note_id : Int64?) : Array(Ref)
-        Recipe.step_reads(body, format, vocabulary, note_id).flat_map do |read|
+        refs(Recipe.step_reads(body, format, vocabulary, note_id), vocabulary)
+      end
+
+      private def self.refs(reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Ref)
+        reads.flat_map do |read|
           names = read.slots.compact_map(&.[0].part.try(&.slot)).uniq!
           names.compact_map do |name|
             place = BurlRecipe::Places.of(read.slots, name)

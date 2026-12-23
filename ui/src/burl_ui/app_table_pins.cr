@@ -46,6 +46,18 @@ module Burl
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(caret.row, col))
         text
       end
+
+      # The buffer's lines written, and the accept kept when burl's ids are all
+      # that they add: `typed`, the text before those, is then what the file has.
+      # Anything else is the person's change, and it asks again.
+      private def flush_keeping_accept!(id : Int64, typed : String?) : Burl::Blocks::BufferMerge
+        return BodyBlocks.flush!(@notes, id, @body_editor, @body_base) unless typed && @notes.find(id).try(&.body) == typed
+        flushed = nil.as(Burl::Blocks::BufferMerge?)
+        Burl::Recipe::Acceptance.new(@notes.session, @notes).carrying([id]) do
+          flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
+        end
+        flushed.not_nil!
+      end
     end
   end
 end

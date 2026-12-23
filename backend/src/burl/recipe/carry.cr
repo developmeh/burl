@@ -6,7 +6,7 @@ module Burl
     # so an accept of the first is one of the second (slice 3, note 2892,
     # *Acceptance follows burl's own rewrite*, 3 and 4). It only compares: that
     # the rewrite is burl's own, and that the first text was accepted, is for
-    # the write that asks (`Notes#rewrite_recipe_in_place!`).
+    # the write that asks (`Notes#rewrite_recipes_in_place!`).
     module Carry
       # A quote that can hold ids: its line and columns, the marks included,
       # what it holds, and how many of its ids, the last, are headings'. A

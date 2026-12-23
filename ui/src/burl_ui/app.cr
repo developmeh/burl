@@ -3713,9 +3713,7 @@ module Burl
         commits_before = @db.commits
         merge = begin
           @notes.atomically do
-            # Before the lines: what is accepted is the text as it stands.
-            unpinned.try { |text| Burl::Recipe::Acceptance.new(@notes.session, @notes).carry_saved!(id, text, @body_editor.text) }
-            flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
+            flushed = flush_keeping_accept!(id, unpinned)
             record_edited_todo_lines!(flushed)
             spans_written = write_rich_spans!(id, flushed)
             flushed

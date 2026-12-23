@@ -132,6 +132,26 @@ module Burl
           end
         end
 
+        # The ids of what the words of `ask` find now, however many headings have
+        # the name: each table or code block, and each heading that is named.
+        def finds(ask : BurlRecipe::Run::Ask) : Set(String)
+          looked = look(ask.note)
+          return Set(String).new unless looked.markdown?
+          _, chains, things = ask.query ? remembered_query(looked, ask) : remembered_words(looked, ask)
+          (things.map(&.line) + chains.compact_map(&.last?)).map { |line| looked.ids[line] }.to_set
+        rescue BurlRecipe::Refused
+          Set(String).new
+        end
+
+        # The words of the heading over line `id` of `note`, or of the heading
+        # it is. Empty when no heading is over it, and nil when it is gone.
+        def heading_of(note : Int64, id : String) : String?
+          looked = look(note)
+          line = looked.ids.index(id) || return nil
+          thing = looked.things.find { |one| one.line == line && !one.kind.line? } || return nil
+          thing.kind.heading? ? thing.text : thing.above.first?.try(&.text) || ""
+        end
+
         # What `Find` gives for each of `notes`, as lists. The notes' lines
         # are one read, however many notes there are.
         def things(notes : Array(Int64), ask : BurlRecipe::Run::Ask) : Hash(Int64, BurlRecipe::Run::Value)

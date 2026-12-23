@@ -57,38 +57,42 @@ module Burl
       return unless @db.query_one?("SELECT format FROM notes WHERE id = ?", id, as: String) == "markdown"
       @table_resync_queries += 1
       vocabulary = Recipe::Vocabulary.of(self)
+      rewrites = {} of Int64 => {String, String}
       recipes.each do |recipe, format, body|
         table = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe)
         place = Recipe::PlaceRefs.resync(self, table || body, id, vocabulary, format, recipe)
-        rewritten = place || table || next
-        rewrite_recipe_in_place!(recipe, rewritten, vocabulary)
+        (place || table).try { |rewritten| rewrites[recipe] = {body, rewritten} unless skips_archived?(recipe) }
       end
+      rewrite_recipes_in_place!(rewrites) unless rewrites.empty?
     rescue NewerFileRefused | UnknownSchemaRefused | WriteRefused | HeldElsewhereRefused | QueueAhead | Queued | ReadOnly::Refused
       # Best effort, as an invisible rewrite is: the next save of the
       # table's note tries again, and until then the step reads the table
       # by its pinned id, or is marked.
     end
 
-    # `body` written over a recipe's lines in place: the same lines, so
+    # Each note's new text written over its lines in place: the same lines, so
     # the same blocks, their ids kept; its `updated_at` put back, since a
     # rewrite the person did not make is no edit of theirs, as a link
     # rebind is not (`#bind_link_ids!`). Neither a recipe note nor a
-    # markdown one has rich spans.
+    # markdown one has rich spans. The writer named is burl on this computer.
     #
-    # An accept of the recipe goes with it, in this one write: a look at a
-    # text later could not tell burl's rewrite from somebody else's.
-    private def rewrite_recipe_in_place!(id : Int64, body : String, vocabulary : Recipe::Vocabulary) : Nil
-      return if skips_archived?(id)
-      updated_at = @db.query_one?("SELECT updated_at FROM notes WHERE id = :id", id, as: String) || return
-      publishing(id) do
-        WriteTransaction.open(@db) do |conn|
-          find(id).try { |note| Recipe::Acceptance.new(@db, self).carry!(conn, note, body, vocabulary) }
-        end
-        @blocks.rewrite_texts(id, Blocks.split(body))
-        WriteTransaction.open(@db) do |conn|
-          conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
+    # One write for all of them, and the accepts of the recipes they reach go
+    # with it (`Acceptance#carrying`): a look at a text later could not tell
+    # burl's rewrite from somebody else's. `rewrites` has each text as it was
+    # read too: a note written since then is left for its own next save.
+    private def rewrite_recipes_in_place!(rewrites : Hash(Int64, {String, String})) : Nil
+      in_write_window do |conn|
+        now = rewrites.select { |id, (was, _)| find(id).try(&.body) == was }
+        Recipe::Acceptance.new(@db, self, @device_id).carrying(now.keys) do
+          written_by(Attribution.burl) { now.each { |id, (_, body)| rewrite_recipe_in_place!(conn, id, body) } }
         end
       end
+    end
+
+    private def rewrite_recipe_in_place!(conn : DB::Connection, id : Int64, body : String) : Nil
+      updated_at = conn.query_one("SELECT updated_at FROM notes WHERE id = ?", id, as: String)
+      publishing(id) { attributing(id) { @blocks.rewrite_texts(id, Blocks.split(body)) } }
+      conn.exec "UPDATE notes SET updated_at = ? WHERE id = ?", updated_at, id
     end
   end
 end

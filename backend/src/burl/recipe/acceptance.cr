@@ -187,26 +187,56 @@ module Burl
         wrote
       end
 
-      # The accept of a recipe carried to `body`, the text burl's own rewrite of
-      # a step leaves (slice 3, note 2892). Only for the write that makes the
-      # rewrite, in its window and before it: the recipe and every verb it
-      # calls have to be as accepted, and `body` the same but for what the
-      # rewrite may change (`Carry.same?`). The time stays, since a new one
-      # would change from when the schedule counts.
-      def carry!(conn : DB::Connection, note : Note, body : String, vocabulary : Vocabulary) : Nil
-        return unless accepted?(note.id) && Carry.same?(note.body, body, note.format, vocabulary, note.id)
-        conn.exec("UPDATE recipe_acceptance SET recipe_hash = ? WHERE note_stable_id = ? AND device = ?",
-          Merkle.bin(hash_of(body)), note.stable_id, @device_id)
+      # Runs the block, burl's own rewrite of the notes `changing`, and keeps the
+      # accept of each recipe that it reaches, whether the step is the recipe's
+      # or a verb's it calls (slice 3, note 2892). Only for the code that makes
+      # the rewrite, inside its write window, so the texts and the accepts
+      # land together.
+      #
+      # A recipe is judged by itself, against what stood before any note was
+      # written: it and every verb it reaches were as accepted, each changed
+      # note is the same but for what a rewrite may change (`Carry.same?`), it
+      # reaches the same verbs, and no step of them has lost what it found. The
+      # time stays, since a new one would change from when the schedule counts.
+      def carrying(changing : Array(Int64), &) : Nil
+        before = changing.compact_map { |id| @notes.find(id) }.to_h { |note| {note.stable_id, note} }
+        held = holding(before.keys.to_set)
+        yield
+        return if held.empty?
+        vocabulary = Vocabulary.of(@notes)
+        held.each do |note_id, reach|
+          note = @notes.find(note_id) || next
+          now = fingerprint(note.body)
+          next unless now[1].keys.to_set == reach
+          covered = reach + Set{note.stable_id}
+          next unless covered.all? { |stable| carries?(before[stable]?, stable, vocabulary) }
+          @db.exec("UPDATE recipe_acceptance SET recipe_hash = ?, reach = ? WHERE note_stable_id = ? AND device = ?",
+            Merkle.bin(now[0]), now[1].to_json, note.stable_id, @device_id)
+        end
       end
 
-      # The same for a save by the editor, which writes the ids a step remembers
-      # the first time. `typed` is the text before burl added them: when it is
-      # not the text in the file, the person changed something too, and nothing
-      # is carried.
-      def carry_saved!(note_id : Int64, typed : String, body : String) : Nil
-        note = @notes.find(note_id) || return
-        return unless note.body == typed
-        WriteTransaction.open(@db) { |conn| carry!(conn, note, body, Vocabulary.of(@notes)) }
+      # The recipes accepted here as they stand that are one of `notes` or reach
+      # one, each with the verbs it reaches.
+      private def holding(notes : Set(String)) : Array({Int64, Set(String)})
+        rows = @db.query_all(<<-SQL, @device_id, as: {Int64, String, String?})
+          SELECT n.id, n.stable_id, a.reach FROM recipe_acceptance a
+          JOIN notes n ON n.stable_id = a.note_stable_id WHERE a.device = ?
+          SQL
+        rows.compact_map do |(id, stable, raw)|
+          reach = raw ? parse_reach(raw) || next : {} of String => String
+          covered = reach.keys.to_set
+          next unless notes.includes?(stable) || notes.intersects?(covered)
+          {id, reach_of(@notes.find(id).not_nil!.body).keys.to_set} if accepted?(id)
+        end
+      end
+
+      # Whether note `stable`, which was `was` when it is one of those changed,
+      # still does what was accepted.
+      private def carries?(was : Note?, stable : String, vocabulary : Vocabulary) : Bool
+        id = was.try(&.id) || @db.query_one?("SELECT id FROM notes WHERE stable_id = ?", stable, as: Int64) || return false
+        now = @notes.find(id) || return false
+        return false unless was.nil? || was.body == now.body || Carry.same?(was.body, now.body, now.format, vocabulary, id)
+        PlaceRefs.marks(@notes, now.body, Recipe.step_reads(now.body, now.format, vocabulary, id), vocabulary).empty?
       end
 
       # The verb notes `body` reaches at any depth, each stable id to its
