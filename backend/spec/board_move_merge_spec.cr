@@ -95,6 +95,20 @@ private def bmm_doing_first(db : Burl::Database, blocks : Burl::Blocks)
   end
 end
 
+# Adds *texts* under the line whose text is *under*, or right above the
+# first lane when it is nil.
+private def bmm_insert(db : Burl::Database, blocks : Burl::Blocks, under : String?, *texts : String)
+  id = bmm_id(db)
+  lines = blocks.of(id)
+  at = under ? lines.index! { |b| b.text == under } : lines.index!(&.text.starts_with?("### ")) - 1
+  prev = lines[at].ordinal
+  stop = lines[at + 1]?.try(&.ordinal)
+  texts.each do |text|
+    blocks.insert(id, text, after: prev, before: stop)
+    prev = blocks.of(id).find! { |b| b.text == text }.ordinal
+  end
+end
+
 private def bmm_edit(db : Burl::Database, from : String, to : String)
   blocks = Burl::Blocks.new(db.db)
   line = blocks.of(bmm_id(db)).find! { |b| b.text == from }
@@ -413,6 +427,59 @@ describe "what the board tier leaves to the note's line order (plan 1009, BOARD-
       result = home.import_from!(cp)
       result.reorders_declined.should eq(1)
       bmm_body(home).should contain("### Todo {swimlane}\n#{CUT}\n")
+    end
+  end
+
+  # The copy adds a lane and drags one card, and home changes any other
+  # line. The merge raised here (`NotFoundError`, since v1.80.0), so such a
+  # note could never be synced again.
+  it "takes a lane the copy added and a card it dragged when home changed another line" do
+    {TABLES => "- [ ] tables: done by hand", "After the board." => "After the board, at home."}.each do |from, to|
+      bmm_fork do |home, cp|
+        bmm_copy(cp) do |c, b|
+          bmm_insert(c, b, FORK, "### New {swimlane}", "- [ ] first of the new lane")
+          bmm_move(c, b, [CUT], RECORD)
+        end
+        bmm_edit(home, from, to)
+        home.save
+        result = home.import_from!(cp)
+        result.conflict_count.should eq(0)
+        result.reorders_declined.should eq(0)
+        body = bmm_body(home)
+        body.should contain(to)
+        body.should contain("#{RECORD}\n#{CUT}\n")
+        body.should contain("#{FORK}\n### New {swimlane}\n- [ ] first of the new lane\n\n## Notes")
+      end
+    end
+  end
+
+  it "puts a lane the copy added under the card home dragged into the lane above it" do
+    bmm_fork do |home, cp|
+      bmm_copy(cp) do |c, b|
+        bmm_insert(c, b, RECORD, "### Review {swimlane}", "- [ ] first of the new lane")
+        bmm_move(c, b, [CUT], FORK)
+      end
+      bmm_move(home, Burl::Blocks.new(home.db), [TABLES], RECORD)
+      home.save
+      home.import_from!(cp).conflict_count.should eq(0)
+      body = bmm_body(home)
+      body.should contain("#{RECORD}\n#{TABLES}\n### Review {swimlane}\n- [ ] first of the new lane\n")
+      body.should contain("#{FORK}\n#{CUT}\n")
+    end
+  end
+
+  it "keeps a lane the copy put above every other lane there" do
+    bmm_fork do |home, cp|
+      bmm_copy(cp) do |c, b|
+        bmm_insert(c, b, nil, "### Ideas {swimlane}", "- [ ] first of the new lane")
+        bmm_move(c, b, [CUT], RECORD)
+      end
+      bmm_edit(home, TABLES, "- [ ] tables: done by hand")
+      home.save
+      home.import_from!(cp).conflict_count.should eq(0)
+      body = bmm_body(home)
+      body.should contain("### Ideas {swimlane}\n- [ ] first of the new lane\n### Todo {swimlane}\n")
+      body.should contain("#{RECORD}\n#{CUT}\n")
     end
   end
 end
