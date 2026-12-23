@@ -46,27 +46,32 @@
 # after it move down one.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 30
+recipe_complete_rows 34
 recipe_complete_row 0 Record weekly numbers {week: date}  verb note  Verbs
 recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 6 Rename {id: note} to {title: text}  built-in  note.retitle
-recipe_complete_row 7 Replace {p: text} with {t: text}  built-in  text.replace_place
-recipe_complete_row 10 Make todo.txt note {title: text} under {parent: note}  built-in  note.make_todotxt
-recipe_complete_row 11 Add text {t: text} before {p: text}  built-in  text.add_before
-recipe_complete_row 13 Add a row to {n: note} from {t: task}  built-in  rows.add_one
-recipe_complete_row 15 Clear due of {t: task}  built-in  task.clear_due
-recipe_complete_row 16 Set {c: text} of {r: row} to {v: text}  built-in  table.set_cell
-recipe_complete_row 19 Add rows to {n: note} from {t: tasks}  built-in
-recipe_complete_row 20 Clear due of {t: tasks}  built-in
-recipe_complete_row 21 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
-recipe_complete_row 22 Move tasks from {from: note} to {to: note}  built-in
-recipe_complete_row 23 Set {c: text} of {t: rows} to {v: text}  built-in
-recipe_complete_row 24 Declare {v: text}  built-in
-recipe_complete_row 25 Destructure {r: row}  built-in
-recipe_complete_row 26 Rows from {x: notes} taking {k: text}  built-in
-recipe_complete_row 27 Rows of {n: note}  built-in
-recipe_complete_row 28 Decompose {x: tasks}  built-in
-recipe_complete_row 29 Notes of {x: note}  built-in
-recipe_complete_footer 6 of 30 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_row 7 Add remark {t: text} to {p: text}  built-in  remark.add
+recipe_complete_row 8 Replace {p: text} with {t: text}  built-in  text.replace_place
+recipe_complete_row 11 Make todo.txt note {title: text} under {parent: note}  built-in  note.make_todotxt
+recipe_complete_row 12 Move {x: note} under {parent: note}  built-in  note.move
+recipe_complete_row 13 Move {t: tasks} before {p: text}  built-in  tasks.move_before
+recipe_complete_row 14 Add text {t: text} before {p: text}  built-in  text.add_before
+recipe_complete_row 16 Add a row to {n: note} from {t: task}  built-in  rows.add_one
+recipe_complete_row 18 Clear due of {t: task}  built-in  task.clear_due
+recipe_complete_row 19 Set {c: text} of {r: row} to {v: text}  built-in  table.set_cell
+recipe_complete_row 21 Move {t: task} to {n: note}  built-in  tasks.move_one
+recipe_complete_row 22 Move {x: notes} under {parent: note}  built-in
+recipe_complete_row 23 Add rows to {n: note} from {t: tasks}  built-in
+recipe_complete_row 24 Clear due of {t: tasks}  built-in
+recipe_complete_row 25 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
+recipe_complete_row 26 Move tasks from {from: note} to {to: note}  built-in
+recipe_complete_row 27 Set {c: text} of {t: rows} to {v: text}  built-in
+recipe_complete_row 28 Declare {v: text}  built-in
+recipe_complete_row 29 Destructure {r: row}  built-in
+recipe_complete_row 30 Rows from {x: notes} taking {k: text}  built-in
+recipe_complete_row 31 Rows of {n: note}  built-in
+recipe_complete_row 32 Decompose {x: tasks}  built-in
+recipe_complete_row 33 Notes of {x: note}  built-in
+recipe_complete_footer 6 of 34 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s
