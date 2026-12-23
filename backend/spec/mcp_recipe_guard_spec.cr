@@ -3,6 +3,14 @@ require "./support/recipe_wire"
 
 # The three places security-coordinator found failing open (2026-12-23),
 # and the question text a reason must not carry.
+# Tools whose host refuses no write, so only the end check stands. `Delete`
+# takes an archived note, which the tool does not.
+private class LenientTools < Burl::MCP::Tools
+  def put_away_words(id : Int64) : String?
+    nil
+  end
+end
+
 private def guard_host(notes : Burl::Notes) : Burl::Recipe::SentHost
   Burl::Recipe::SentHost.new(notes, Burl::Recipe::Vocabulary.of(notes), "a", ->(_id : Int64) { nil.as(String?) })
 end
@@ -30,8 +38,22 @@ describe "what a sent run is held to whatever the verb does" do
     written(wrote: Set{2_i64}).should be_nil
   end
 
+  it "takes back a run that wrote a note put away, when nothing before the end refused it" do
+    with_wire do |db, notes, tools|
+      old = notes.create(nil, "Old", "kept")
+      tools.call("burl_note_archive", JSON.parse(%({"id":#{old.id}})))
+      lenient = LenientTools.new(notes, db, recipes: true)
+      answer = wire_run(lenient, wire_recipe("Delete [[Old]]"), base: wire_base(tools, old.id))
+      answer.status.should eq("failed")
+      answer.reason.should eq("a note put away would be written")
+      notes.find(old.id).not_nil!.archived?.should be_true
+    end
+  end
+
   it "lets a note put away give up a file" do
     written(wrote: Set{1_i64}, after: {1_i64 => "b"}, gave: Set{1_i64}).should be_nil
+    # Only the note the file left.
+    written(put_away: Set{1_i64, 2_i64}, wrote: Set{1_i64}, gave: Set{2_i64}).should eq(1)
   end
 
   it "renames a note an archived note links to" do

@@ -74,10 +74,6 @@ module Burl
       # when none does.
       private def perform(run : Run, planned : Array(Run::Step), outcome : Outcome) : Nil
         return drive(run, outcome) unless SentRecipe.writes?(planned)
-        if SchemaKnowledge.from_the_future?(@db.db)
-          @tools.recipe_met_newer
-          return fail(outcome, nil, "a newer burl has written this notebook, so this one does not write it; nothing was written")
-        end
         begin
           @notes.atomically do |conn|
             stand(conn, outcome)
