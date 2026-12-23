@@ -95,14 +95,46 @@ module Burl
 
       # `text`, typed in panes that show no hidden id, with each line that
       # reads as one of `conflict`'s sides in that side's own words, mine
-      # before theirs before the base.
+      # before theirs before the base. In any other line each link written as
+      # a side wrote it gets that side's id again, mine first, since a save
+      # would bind it by its title alone, and another note may have that.
       private def with_hidden_ids(text : String, conflict : Burl::Conflicts::Pending?) : String
         return text unless conflict
+        sides = [conflict.mine_text, conflict.theirs_text, conflict.base_text].compact
         stored = {} of String => String
-        {conflict.base_text, conflict.theirs_text, conflict.mine_text}.each do |side|
-          side.try(&.split('\n').each { |line| stored[BodyDisplay.strip(line)] = line })
+        sides.reverse_each { |side| side.split('\n').each { |line| stored[BodyDisplay.strip(line)] = line } }
+        ids = link_ids(sides)
+        seen = Hash(String, Int32).new(0)
+        text.split('\n').join('\n') { |line| stored[line]? || with_link_ids(line, ids, seen) }
+      end
+
+      # The ids each link has in the first of `sides` that binds it, in order,
+      # by the link as it reads.
+      private def link_ids(sides : Array(String)) : Hash(String, Array(String))
+        ids = {} of String => Array(String)
+        sides.each do |side|
+          found = {} of String => Array(String)
+          side.split('\n').each do |line|
+            Burl::WikiLinks.extract(line).each do |ref|
+              ref.id.try { |id| (found[ref.literal(line)] ||= [] of String) << id }
+            end
+          end
+          found.each { |link, list| ids[link] ||= list }
         end
-        text.split('\n').join('\n') { |line| stored[line]? || line }
+        ids
+      end
+
+      private def with_link_ids(line : String, ids : Hash(String, Array(String)), seen : Hash(String, Int32)) : String
+        insert = [] of {Int32, String}
+        Burl::WikiLinks.extract(line).each do |ref|
+          next if ref.bound?
+          link = ref.literal(line)
+          list = ids[link]? || next
+          insert << {ref.id_at, list[seen[link]]? || list.last}
+          seen[link] += 1
+        end
+        insert.reverse_each { |(at, id)| line = "#{line[0, at]}#{Burl::WikiLinks::ID_SEPARATOR}#{id}#{line[at..]}" }
+        line
       end
 
       private def merge_border_color : Raylib::Color
