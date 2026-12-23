@@ -31,7 +31,7 @@ To see what a step already written does, rest the pointer on its line for a seco
 
 Names are drawn in a color of their own, in quotes too, and so are `{today}` and the other date words. A word that should be a name but keeps the plain color is one no earlier step sets, often a typing mistake. While you edit, putting the caret on a name lights every place that uses it.
 
-To see what a name holds before you run anything, rest the pointer on it for a second, or put the caret on it while editing and press Ctrl/Cmd+I. A list shows how many items it has and the first three. One item, such as a task or a note, shows each of its fields. burl reads these values shortly after you stop typing and writes nothing, and the card says when they were read. A name set by a step that writes, such as the note `Make note` makes, may have no value yet: its card says which line has to run first. While you step through a recipe, and after it has run, the card shows that run's values. A recipe with a mark shows values only for the names set above the first marked line. Names inside `Example:` and `Background:` blocks have no color or card. In a recipe fence, both work only while you edit the note.
+To see what a name holds before you run anything, rest the pointer on it for a second, or put the caret on it while editing and press Ctrl/Cmd+I. A list shows how many items it has and the first three. One item, such as a task or a note, shows each of its fields. burl reads these values shortly after you stop typing and writes nothing, and the card says when they were read. A name set by a step that writes, such as the note `Make note` makes, may have no value yet: its card says which line has to run first. While you step through a recipe, and after it has run, the card shows that run's values. A recipe with a mark shows values only for the names set above the first marked line. Names inside `Example:` and `Background:` blocks have no color or card.
 
 [Every step burl has](#every-step-burl-has) lists the built-in steps. A notebook can add steps of its own (see [Write your own step](#write-your-own-step-a-verb-note)).
 
@@ -338,7 +338,9 @@ In the preview, a step that reads says what it gives, as `gives 2 notes: Inbox, 
 - `would add 2 lines to New, which line 2 makes:` is for a note that an earlier step makes, and the lines are listed under it.
 - `would leave Weekly without the table Notes of Pay` names another recipe that would stop working.
 
-A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. It refuses if a note the run wrote has changed since, or if you have done something else after the run. A run that a schedule started has no undo.
+A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. The one thing it does not bring back is the version history of a note the run archived. It refuses if a note the run wrote has changed since, or if you have done something else after the run. A run that a schedule started has no undo.
+
+A list can be of any length. When going through one needs more memory than the computer has free, the preview or the run stops at that step and says `this step needs more memory than the computer has free, so burl stopped it. It wrote nothing.` What the steps before it wrote stays.
 
 ## Try a recipe on sample notes
 
