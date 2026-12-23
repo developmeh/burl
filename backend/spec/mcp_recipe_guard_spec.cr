@@ -79,3 +79,22 @@ describe "what a sent run is held to whatever the verb does" do
     end
   end
 end
+
+# The 2 s run from when the text arrives, so the reading of it counts.
+describe "the clock of a sent run" do
+  it "has started before the text is read" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      log = notes.create(nil, "Log")
+      start = Time.instant
+      asked = 0
+      # The first time asked for is the arrival; every later one is 3 s on.
+      clock = -> { (asked += 1) == 1 ? start : start + 3.seconds }
+      tools = wire_tools(notes, db, Burl::MCP::RecipeLimits.new(clock: clock))
+      answer = wire_run(tools, wire_recipe(%(Add text "a" to [[Log]])))
+      answer.status.should eq("failed")
+      answer.reason.should contain("took longer")
+      wire_body(notes, log.id).should eq("")
+    end
+  end
+end

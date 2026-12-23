@@ -33,7 +33,8 @@ module Burl
 
       def initialize(@tools : Tools, @notes : Notes, @db : Database, @limits : RecipeLimits,
                      @text : String, @preview : Bool, @base : Hash(Int64, String), @author : String)
-        @began = Time.instant
+        # The 2 s run from here, so the lint and the plan count too.
+        @began = @limits.clock.call
       end
 
       # The answer's JSON. A marked or failed one is raised as a
@@ -130,7 +131,7 @@ module Burl
 
       private def drive(run : Run, outcome : Outcome) : Nil
         held_from = Time.instant
-        over = -> { Time.instant - @began > @limits.hold }
+        over = -> { @limits.clock.call - @began > @limits.hold }
         asked = run.room
         run.room = -> { !over.call && (asked.nil? || asked.call) }
         # Not one step once the time is gone.

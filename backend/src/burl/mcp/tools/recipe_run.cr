@@ -16,7 +16,9 @@ module Burl
       names : Int32 = 30,
       # Reading a line for its links takes time that grows with the square
       # of the `[[` in it that nothing closes.
-      links : Int32 = 100
+      links : Int32 = 100,
+      # What the hold is measured by; a spec gives its own.
+      clock : Proc(Time::Instant) = -> { Time.instant }
 
     class Tools
       RECIPE_TOOL = "burl_recipe_run"
