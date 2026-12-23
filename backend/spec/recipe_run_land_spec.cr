@@ -419,3 +419,34 @@ describe "a line the list rewrote, changed meanwhile (note 2897 unit 4)" do
     end
   end
 end
+
+describe "a list being worked out (note 2897 unit 4)" do
+  # Predicted: asked after each of the two home tasks, with how many are done.
+  it "says how many items are done" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      ld_notes(notes)
+      run = ld_run(notes, ld_file("  Move task to [[Today]]"))
+      done = [] of Int32
+      run.between = ->(n : Int32) { done << n; true }
+      ld_work(db, run)
+      done.should eq([1, 2])
+    end
+  end
+
+  # Predicted: told to stop after the first task, the list makes nothing, and
+  # its step is still to run.
+  it "stops between two items and writes nothing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, today = ld_notes(notes)
+      run = ld_run(notes, ld_file("  Move task to [[Today]]"))
+      run.between = ->(_n : Int32) { false }
+      there = {ld_body(notes, inbox), ld_body(notes, today)}
+      held = ld_work(db, run)
+      run.status.to_s.should eq("Paused")
+      held.land(notes)
+      {ld_body(notes, inbox), ld_body(notes, today)}.should eq(there)
+    end
+  end
+end
