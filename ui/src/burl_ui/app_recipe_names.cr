@@ -257,10 +257,12 @@ module Burl
         card
       end
 
-      # The run whose values a card shows: one that has started and is at
-      # the recipe's own steps, not inside a verb.
+      # The run whose values a card shows: one that has started, is at the
+      # recipe's own steps and not inside a verb, and was not undone.
       private def recipe_names_run : Burl::Recipe::Run?
-        run = recipe_run_state.try(&.run) || return nil
+        state = recipe_run_state || return nil
+        run = state.run
+        return nil if run.nil? || state.undone
         run if run.frames.size <= 1 && run.records.any? { |record| !record.outcome.pending? }
       end
 
