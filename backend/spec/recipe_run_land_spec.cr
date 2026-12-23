@@ -262,6 +262,26 @@ private def ld_refused(reason : String, meanwhile : Proc(Burl::Notes, Burl::Note
   end
 end
 
+# Runs a recipe that moves through a verb note, edits the verb note before or
+# after the list is worked out, and expects the landing to write nothing.
+private def ld_verb_edit(*, before_work : Bool)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    inbox, today = ld_notes(notes)
+    verb = notes.create(nil, "Send", format: "recipe",
+      body: "Verb: Send {items: tasks}\n  Doc: Sends them.\n  items: the tasks\n  Move items to [[Today]]")
+    run = ld_run(notes, "Recipe: R\n  Tasks of [[Inbox]] with project \"home\" as home\n  Send home")
+    edit = -> { notes.set_body(verb.id, verb.body + "\n  Add text \"sent\" to [[Today]]") }
+    edit.call if before_work
+    held = ld_work(db, run)
+    run.status.to_s.should eq("Done")
+    edit.call unless before_work
+    there = {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}
+    expect_raises(Burl::Verbs::Refused, "changed while it ran") { held.land(notes) }
+    {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}.should eq(there)
+  end
+end
+
 describe "a landing that is refused (note 2897 unit 4)" do
   # Predicted: the recipe reads otherwise than when the run began.
   it "writes nothing once the recipe was edited" do
@@ -275,19 +295,13 @@ describe "a landing that is refused (note 2897 unit 4)" do
   # Predicted: a verb note the recipe calls was edited, so what was accepted
   # is not what ran.
   it "writes nothing once a verb note it calls was edited" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      inbox, today = ld_notes(notes)
-      verb = notes.create(nil, "Send", format: "recipe",
-        body: "Verb: Send {items: tasks}\n  Doc: Sends them.\n  items: the tasks\n  Move items to [[Today]]")
-      run = ld_run(notes, "Recipe: R\n  Tasks of [[Inbox]] with project \"home\" as home\n  Send home")
-      held = ld_work(db, run)
-      run.status.to_s.should eq("Done")
-      notes.set_body(verb.id, verb.body.sub("Sends them.", "Sends all of them."))
-      there = {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}
-      expect_raises(Burl::Verbs::Refused, "changed while it ran") { held.land(notes) }
-      {ld_body(notes, inbox), ld_body(notes, today), ld_entries(db)}.should eq(there)
-    end
+    ld_verb_edit(before_work: false)
+  end
+
+  # Predicted: the run reads its verb notes when it is made, so one edited
+  # after that and before the list is worked out refuses too: the old text ran.
+  it "writes nothing once a verb note was edited before the list was worked out" do
+    ld_verb_edit(before_work: true)
   end
 
   # Predicted: the target is gone, so the tasks stay where they are.
