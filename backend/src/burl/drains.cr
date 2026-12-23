@@ -240,9 +240,9 @@ module Burl
     end
 
     # The trees this file took in, over all its finished drains but those a
-    # revert took back.
+    # revert took back and those of `unsettled_old`, which left attachments out.
     def self.taken_in(session : DB::Database | DB::Connection) : Array(String)
-      session.query_all("SELECT DISTINCT theirs_root FROM imports WHERE finished_at IS NOT NULL AND state IS NOT 'declined'", as: Bytes)
+      session.query_all("SELECT DISTINCT theirs_root FROM imports WHERE finished_at IS NOT NULL AND state IS NOT 'declined' AND (carried_attachments = 1 OR skipped_attachments IS NOT NULL)", as: Bytes)
         .map { |hash| Merkle.hex(hash) }
     end
 

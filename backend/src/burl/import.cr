@@ -3357,7 +3357,8 @@ module Burl
     # a drain with nothing to do (sync_up_spec, the base example).
     private def self.discover_base(conn : DB::Connection, theirs_root : String,
                                    theirs_rows : Array({String, String, String}),
-                                   peer : String? = nil) : String
+                                   peer : String? = nil,
+                                   theirs_unsettled : Array({String, String}) = [] of {String, String}) : String
       # It names their live tree, as an upload pin does here.
       theirs_rows = theirs_rows.reject { |row| row[0].starts_with?(Meetings::PULLED_PREFIX) }
       named = theirs_rows.map(&.[1]).to_set
@@ -3379,11 +3380,17 @@ module Burl
       # still counts, so pins stand in when nothing else is shared verbatim
       # (pins outlive checkpoint thinning), rather than the old rule.
       voters = held_at_copy if voters.empty?
-      fork = voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }       # rule:forkorder
-      if met = recorded_meeting(conn, store, home_rows, theirs_rows, peer, fork) # rule:recordedmeeting
+      fork = voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} } # rule:forkorder
+      # A drain from before ADR-0055 left attachments out and says so nowhere
+      # until the next drain settles it. The tree it took in is no meeting: from
+      # there, what it left out reads as agreed on and never arrives.
+      partial = (Drains.unsettled_old(conn, "main", "") + theirs_unsettled).map { |(id, _)| "import:#{id}:consumed" }.to_set
+      home_met = home_rows.reject { |row| partial.includes?(row[0]) }          # rule:partialours
+      theirs_met = theirs_rows.reject { |row| partial.includes?(row[0]) }      # rule:partialtheirs
+      if met = recorded_meeting(conn, store, home_met, theirs_met, peer, fork) # rule:recordedmeeting
         return met
       end
-      if met = last_meeting(store, home_rows, theirs_rows, shared.to_set)
+      if met = last_meeting(store, home_met, theirs_met, shared.to_set)
         fork = met if fork.nil? || met[2] >= fork[2] # rule:lastmeeting
       end
       if fork

@@ -77,7 +77,7 @@ module Burl
         copy_id = chosen
         unless chosen
           begin
-            discovered = discover_base(conn, up.root, rows, peer)
+            discovered = discover_base(conn, up.root, rows, peer, up.drains)
           rescue ex : NoCommonRoot
             # As `.file_claims`: a fork this copy did not make. Its base can
             # be read here only if the upload stored it.
