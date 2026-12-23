@@ -1,0 +1,8 @@
+# Note 2897 unit 4: the three reading steps have run, and the list call on line
+# 6 is about to start. Its row says running, the bar has no button and says
+# running, and the footer names the recipe.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_step 3 >  line 6  File  running
+footer_file Running File the new tasks

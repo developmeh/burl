@@ -606,6 +606,9 @@ module Burl
           recipe_count_pause!(step["recipe-count-pause:".size..].to_i)
         when "recipe-count-paused"
           recipe_count_paused!
+        when "recipe-run-shown"
+          # Note 2897, unit 4: run, stopped at the frame that says so.
+          recipe_run_shown!
         when .starts_with?("external-sql:")
           # RL8, frame rl8-14: a write by another process between two steps,
           # on `ExternalWrite`'s own separate connection, so the selection

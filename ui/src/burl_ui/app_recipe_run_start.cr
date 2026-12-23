@@ -19,6 +19,8 @@ module Burl
         getter? goes_on : Bool
         property? drawn = false
         property? shown = false
+        # A script's hook (`recipe-run-shown`): the list never starts.
+        property? held = false
 
         def initialize(@note, @goes_on)
         end
@@ -78,7 +80,7 @@ module Burl
       # longer go on stays paused before it, and the footer says why.
       private def recipe_start_shown_list! : Nil
         start = @recipe_kept.starting || return
-        return unless start.shown?
+        return if start.held? || !start.shown?
         @recipe_kept.starting = nil
         state = @recipe_kept.runs[start.note]?
         return if state.nil? || start.note != recipe_subject_id
@@ -88,6 +90,16 @@ module Burl
           recipe_run_steps!(state, run, goes_on: true) if start.goes_on? && !run.finished?
         end
       rescue RecipeRunHalt
+      end
+
+      # "recipe-run-shown": runs the recipe to its first list call and stays at
+      # the frame that says it is running, so a scenario can draw it.
+      def recipe_run_shown! : Nil
+        self.lists_shown_first = true
+        recipe_run!
+        @recipe_kept.starting.try(&.held=(true)) || raise "recipe-run-shown: the run came to no list call"
+      ensure
+        self.lists_shown_first = false
       end
 
       # The footer while a list call runs (REVIEW 2917 Q3).
