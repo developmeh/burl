@@ -478,10 +478,11 @@ module Burl
         end
         sibling = run.frames.last.records.skip_while { |r| !r.same?(call) }[1]?
         pause = sibling ? "pauses at #{run.frames.size > 1 ? "its " : ""}line #{sibling.step.line}" : "pauses after it"
-        [{"NEXT", :hint},
-         {"line #{call.step.line} calls #{recipe_callee(call.step)}#{given}.", :ink},
-         {"step runs all of it and #{pause}.", :hint},
-         {"step into pauses before its first line, with step out to finish it.", :hint}]
+        lines = [{"NEXT", :hint},
+                 {"line #{call.step.line} calls #{recipe_callee(call.step)}#{given}.", :ink}]
+        return lines unless recipe_offers_step?
+        lines << {"step runs all of it and #{pause}.", :hint}
+        lines << {"step into pauses before its first line, with step out to finish it.", :hint}
       end
 
       # The text of the verb note's line `record` runs, as written there,

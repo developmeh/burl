@@ -58,6 +58,12 @@ module Burl
         @recipe_kept.starting.try { |start| @recipe_kept.runs[start.note]?.same?(state) } || false
       end
 
+      # Whether NEXT may say what step and step into do. Not while a list
+      # call starts: neither button is there.
+      private def recipe_offers_step? : Bool
+        recipe_run_state.try { |state| !recipe_starting?(state) } != false
+      end
+
       # Whether `record` is the list call that starts, or its call.
       private def recipe_starting_at?(record : Burl::Recipe::Run::Record) : Bool
         state = recipe_run_state || return false

@@ -73,11 +73,12 @@ module Burl
         given = values.empty? ? "" : " with #{values.join(", ")}"
         # burl's own: its clauses are burl's, shown as rl8-17 draws them.
         clauses = call.step.signature.burl_own? ? "burl's clauses" : "its list clause"
-        [{"NEXT", :hint},
-         {"line #{call.step.line} calls #{call.step.verb_title}#{given}.", :ink},
-         {"It writes all #{recipe_list_noun(node.passes.size, word)} or none.", :hint},
-         {"step runs it and pauses after it.", :hint},
-         {"step into shows #{clauses} and each #{word} first, read-only, then runs it the same way.", :hint}]
+        lines = [{"NEXT", :hint},
+                 {"line #{call.step.line} calls #{call.step.verb_title}#{given}.", :ink},
+                 {"It writes all #{recipe_list_noun(node.passes.size, word)} or none.", :hint}]
+        return lines unless recipe_offers_step?
+        lines << {"step runs it and pauses after it.", :hint}
+        lines << {"step into shows #{clauses} and each #{word} first, read-only, then runs it the same way.", :hint}
       end
 
       # --- step into: read-only (frame rl8-10) ------------------------------
