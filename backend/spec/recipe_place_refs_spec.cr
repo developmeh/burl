@@ -296,19 +296,19 @@ describe "a verb whose step no longer finds what it remembers" do
       add = %(Verb: Note it\n  Doc: Adds a line.\n  Add text "New" to "h2[Costs]" in [[Plan]])
       notes.create(nil, "Note it", Burl::Recipe::PlaceRefs.bind(notes, add).not_nil!, format: "recipe")
       notes.create(nil, "Do it", "Verb: Do it\n  Doc: Calls the other.\n  Note it", format: "recipe")
-      recipe = notes.create(nil, "R", "Recipe: R\n  Do it", format: "recipe")
+      body = "Recipe: R\n  Schedule: every day at 07:00\n  Do it"
+      recipe = notes.create(nil, "R", body, format: "recipe")
       pr_marks(notes, recipe).should be_empty
       pr_retype(notes, plan, {"## Costs" => "## All *", "## Old" => "## Costs"})
-      body = notes.find(plan.id).not_nil!.body
+      before = notes.find(plan.id).not_nil!.body
       mark = pr_marks(notes, recipe)
-      mark.map { |issue| {issue.line, issue.message} }.should eq [{2, "Do it has 1 problem, so this step cannot run."}]
-      Burl::Recipe::Run.plan("Recipe: R\n  Do it", "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id).should eq "1 problem"
+      mark.map { |issue| {issue.line, issue.message} }.should eq [{3, "Do it has 1 problem, so this step cannot run."}]
+      Burl::Recipe::Run.plan(body, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id).should eq "1 problem"
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
-      notes.create(nil, "Chores", "[[R]] due:2099-01-05 rec:1d", format: "todotxt")
       acceptance.accept!(recipe.id)
       Burl::Recipe::TodoSchedule.run_all!(notes, acceptance, Burl::Recipe::Schedule::TableRunLog.new(db.db), Time.utc(2099, 1, 5, 7, 0), "device-a")
         .map { |done| {done.outcome, done.reason} }.should eq [{"failed", "1 problem"}]
-      notes.find(plan.id).not_nil!.body.should eq body
+      notes.find(plan.id).not_nil!.body.should eq before
     end
   end
 end

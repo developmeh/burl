@@ -123,7 +123,13 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       kept = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text} }[lines.size + 1..]
       notes.set_body_lines(log.id, kept)
       notes.find(recipe.id).not_nil!.body.should contain "Filed calls::#{heading}"
-      rs_marks(notes, recipe).size.should eq 1
+      rs_marks(notes, recipe).should eq [%(The table Filed calls this step used is gone from Calls log, and another has its name.)]
+      Burl::Recipe.lint(notes.find(recipe.id).not_nil!.body, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id)[0].fix.not_nil!.lines
+        .should eq [%(  Find table named "Filed calls" in [[Calls log]] as filed)]
+      verb = notes.create(nil, "Read it", notes.find(recipe.id).not_nil!.body.sub("Recipe: Calls this week", "Verb: Read it\n  Doc: Reads."), format: "recipe")
+      verb.body.should contain heading
+      caller = notes.create(nil, "C", "Recipe: C\n  Read it", format: "recipe")
+      rs_marks(notes, caller).should eq ["Read it has 1 problem, so this step cannot run."]
       notes.set_body_lines(log.id, [{nil.as(String?), "Nothing"}])
       notes.set_body(log.id, RS_LOG)
       fresh = notes.blocks.of(log.id).first.stable_id

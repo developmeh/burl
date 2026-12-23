@@ -47,7 +47,7 @@ describe "an accept carried over burl's own rewrite of a step" do
         a.retype!({"## Costs" => "## Spend"})
         a.body.should contain "Spend"
         a.accepted?.should be_true
-        db.db.query_one("SELECT accepted_at FROM recipe_acceptance", as: String).should eq "2026-01-02T03:04:05.000Z"
+        db.db.query_one("SELECT accepted_at FROM recipe_acceptance WHERE note_stable_id = ?", a.recipe.stable_id, as: String).should eq "2026-01-02T03:04:05.000Z"
       end
     end
   end
