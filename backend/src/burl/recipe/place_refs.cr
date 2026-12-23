@@ -12,7 +12,7 @@ module Burl
     module PlaceRefs
       # One quote: its line, its columns (the marks included), the note it is
       # looked for in, its words and ids, and how a step asks for them.
-      private record Ref, line : Int32, start : Int32, stop : Int32, note : Int64, words : String, ids : Array(String),
+      record Ref, line : Int32, start : Int32, stop : Int32, note : Int64, words : String, ids : Array(String),
         type : String?, how : String? do
         def query? : Bool
           how.nil?
@@ -92,7 +92,9 @@ module Burl
         (things - now.things).empty? && (more || now.things.size == things.size)
       end
 
-      private def self.refs(body : String, format : String, vocabulary : Vocabulary, note_id : Int64?) : Array(Ref)
+      # Each quote of `body` whose names are typed in full, in a note a link
+      # names.
+      def self.refs(body : String, format : String, vocabulary : Vocabulary, note_id : Int64?) : Array(Ref)
         Recipe.step_reads(body, format, vocabulary, note_id).flat_map do |read|
           names = read.slots.compact_map(&.[0].part.try(&.slot)).uniq!
           names.compact_map do |name|

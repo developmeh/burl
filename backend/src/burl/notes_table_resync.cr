@@ -61,7 +61,7 @@ module Burl
         table = Recipe::TableRefs.resync(self, body, id, vocabulary, format, recipe)
         place = Recipe::PlaceRefs.resync(self, table || body, id, vocabulary, format, recipe)
         rewritten = place || table || next
-        rewrite_recipe_in_place!(recipe, rewritten)
+        rewrite_recipe_in_place!(recipe, rewritten, vocabulary)
       end
     rescue NewerFileRefused | UnknownSchemaRefused | WriteRefused | HeldElsewhereRefused | QueueAhead | Queued | ReadOnly::Refused
       # Best effort, as an invisible rewrite is: the next save of the
@@ -74,10 +74,16 @@ module Burl
     # rewrite the person did not make is no edit of theirs, as a link
     # rebind is not (`#bind_link_ids!`). Neither a recipe note nor a
     # markdown one has rich spans.
-    private def rewrite_recipe_in_place!(id : Int64, body : String) : Nil
+    #
+    # An accept of the recipe goes with it, in this one write: a look at a
+    # text later could not tell burl's rewrite from somebody else's.
+    private def rewrite_recipe_in_place!(id : Int64, body : String, vocabulary : Recipe::Vocabulary) : Nil
       return if skips_archived?(id)
       updated_at = @db.query_one?("SELECT updated_at FROM notes WHERE id = :id", id, as: String) || return
       publishing(id) do
+        WriteTransaction.open(@db) do |conn|
+          find(id).try { |note| Recipe::Acceptance.new(@db, self).carry!(conn, note, body, vocabulary) }
+        end
         @blocks.rewrite_texts(id, Blocks.split(body))
         WriteTransaction.open(@db) do |conn|
           conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id

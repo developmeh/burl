@@ -187,6 +187,18 @@ module Burl
         wrote
       end
 
+      # The accept of a recipe carried to `body`, the text burl's own rewrite of
+      # a step leaves (slice 3, note 2892). Only for the write that makes the
+      # rewrite, in its window and before it: the recipe and every verb it
+      # calls have to be as accepted, and `body` the same but for what the
+      # rewrite may change (`Carry.same?`). The time stays, since a new one
+      # would change from when the schedule counts.
+      def carry!(conn : DB::Connection, note : Note, body : String, vocabulary : Vocabulary) : Nil
+        return unless accepted?(note.id) && Carry.same?(note.body, body, note.format, vocabulary, note.id)
+        conn.exec("UPDATE recipe_acceptance SET recipe_hash = ? WHERE note_stable_id = ? AND device = ?",
+          Merkle.bin(hash_of(body)), note.stable_id, @device_id)
+      end
+
       # The verb notes `body` reaches at any depth, each stable id to its
       # hash now: through the recipe's steps and its own verbs', never an
       # example's (`BurlRecipe::Accept.calls`).
