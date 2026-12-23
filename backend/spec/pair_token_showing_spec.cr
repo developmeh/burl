@@ -39,7 +39,7 @@ private def with_token_show_home(gate : Burl::Serve::Gate, &)
     db.save
     signer = token_show_signer("nixos")
     Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, signer.root) }
-    host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { signer.root.as(Burl::Identity::Root?) }, pairing: true)
+    host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, home_root: -> { signer.root.as(Burl::Identity::Root?) }, pairing: true)
     spec_sign_key!(host, signer)
     host.bind("127.0.0.1", 0)
     spawn { host.listen }

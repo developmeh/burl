@@ -17,6 +17,7 @@ private class TerminalOut < IO::Memory
 end
 
 private OFF_TERMINAL = "codes are not printed here; run burl-backend code to see the current one"
+private SERVE_OFF = "codes are not printed here; run burl-backend code <notebook> to show one"
 
 private def with_code_rig(&)
   dir = File.tempname("burl-code-lines")
@@ -92,31 +93,22 @@ describe "burl-backend serve's code lines" do
     with_code_rig do |dir|
       printed = IO::Memory.new
       serve(dir, printed)
-      wait_for(printed, OFF_TERMINAL)
+      wait_for(printed, SERVE_OFF)
       sleep 200.milliseconds
       printed.to_s.should_not match(CODE_LINE)
-      printed.to_s.lines.count(OFF_TERMINAL).should eq(1)
+      printed.to_s.lines.count(SERVE_OFF).should eq(1)
     end
   end
 
-  it "prints a code line at a terminal, as before, and no start line" do
+  # REVIEW 2939: serve shows a code only when asked.
+  it "prints no code at its start, at a terminal and with --print-code, bare or =true" do
     with_code_rig do |dir|
-      printed = TerminalOut.new
-      serve(dir, printed)
-      wait_for(printed, "code ")
-      printed.to_s.should match(/^code \d{6}  \(\d+s\)$/m)
-      printed.to_s.should_not contain(OFF_TERMINAL)
-    end
-  end
-
-  it "prints code lines anywhere with --print-code, bare or =true" do
-    with_code_rig do |dir|
-      {"--print-code", "--print-code=true"}.each do |flag|
-        printed = IO::Memory.new
-        serve(dir, printed, [flag])
-        wait_for(printed, "code ")
-        printed.to_s.should match(/^code \d{6}  \(\d+s\)$/m)
-        printed.to_s.should_not contain(OFF_TERMINAL)
+      { {TerminalOut.new, [] of String}, {IO::Memory.new, ["--print-code"]}, {IO::Memory.new, ["--print-code=true"]}}.each do |printed, flags|
+        serve(dir, printed, flags)
+        wait_for(printed, "no code showing")
+        sleep 500.milliseconds
+        printed.to_s.should_not match(CODE_LINE)
+        printed.to_s.should_not contain(SERVE_OFF)
       end
     end
   end
@@ -125,7 +117,7 @@ describe "burl-backend serve's code lines" do
     with_code_rig do |dir|
       printed = IO::Memory.new
       serve(dir, printed, ["--print-code=false"])
-      wait_for(printed, OFF_TERMINAL)
+      wait_for(printed, SERVE_OFF)
       printed.to_s.should_not match(CODE_LINE)
     end
   end

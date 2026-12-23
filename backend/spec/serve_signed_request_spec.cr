@@ -155,7 +155,7 @@ private class SignedHome
   property clock = Time.utc(2026, 11, 19, 12, 0, 0)
   # Home's nonces, on `clock`, which a spec moves to cross their lifetime.
   getter nonces : Burl::Serve::Nonces { Burl::Serve::Nonces.new(-> { @clock }) }
-  getter gate = Burl::Serve::Gate.new
+  property gate = Burl::Serve::Gate.new
 
   def initialize(@db, @agent, @home, @phone, @stranger)
   end
@@ -214,7 +214,8 @@ private class SignedHome
   end
 end
 
-private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, mount : String = "", forks : Bool = false, &)
+private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, mount : String = "", forks : Bool = false,
+                             on_demand : Bool = false, &)
   sreq_with_agent do |agent|
     roots = {"home", "phone", "stranger"}.map do |name|
       key = agent.keygen("ed25519", "burl_#{name}")
@@ -237,6 +238,7 @@ private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, m
       signed.dual_stack = dual_stack
       signed.mount = mount
       signed.forks = forks
+      signed.gate = Burl::Serve::Gate.new(on_demand: on_demand)
       signed.start!
       begin
         yield signed
@@ -297,6 +299,16 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
 
       # Control: the same machine, started and with identity on, is in.
       s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(200)
+    end
+  end
+
+  # REVIEW 2939: a Serve's code shows only when asked, and a paired machine
+  # signs, so it needs none.
+  it "answers a paired machine's signed request while no code shows" do
+    with_signed_home(on_demand: true) do |s|
+      s.gate.showing?.should be_false
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(200)
+      s.host.code_asked.should be_nil
     end
   end
 

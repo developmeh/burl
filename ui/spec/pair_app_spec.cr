@@ -135,7 +135,7 @@ private def with_pair_home(home : Burl::Identity::Root, receive : Bool = false,
   with_test_db do |db|
     Burl::Notes.new(db.db).create(nil, "Home note", body: "on home")
     db.save
-    host = Burl::Serve::Host.new(db, gate, log: nil, receive_enabled: receive,
+    host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, receive_enabled: receive,
       home_root: -> { home.as(Burl::Identity::Root?) })
     host.host_statement = pairapp_statement(Burl::Attribution.identity.not_nil!, home, host.host_key.pair) if signed
     host.bind("127.0.0.1", 0)
@@ -376,7 +376,7 @@ describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
       phone = pairapp_key(agent, "pauls-pixel")
       store.update! { |c| c.global = home }
       gate = Burl::Serve::Gate.new
-      host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { app.link_home },
+      host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, home_root: -> { app.link_home },
         stopped: ->(fingerprint : String) { app.serve_stopped_list.stopped?(fingerprint, app.stop_notebook) })
       host.bind("127.0.0.1", 0)
       spawn { host.listen }
@@ -457,7 +457,7 @@ end
 private def with_pair_request(&)
   with_pairapp do |app, agent, store, db|
     gate = Burl::Serve::Gate.new
-    host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { app.link_home },
+    host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, home_root: -> { app.link_home },
       stopped: ->(fingerprint : String) { app.serve_stopped_list.stopped?(fingerprint, app.stop_notebook) })
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
@@ -1211,7 +1211,7 @@ end
 # waiting for Accept.
 private def with_pairapp_request(app, store, db, phone : Burl::Identity::Root, &)
   gate = Burl::Serve::Gate.new
-  host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { app.link_home })
+  host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, home_root: -> { app.link_home })
   host.bind("127.0.0.1", 0)
   spawn { host.listen }
   Fiber.yield

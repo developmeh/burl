@@ -243,7 +243,7 @@ describe "a serve's code socket" do
     end
   end
 
-  it "answers only code" do
+  it "answers only code and show" do
     with_code_dir do |dir|
       serve_socket(dir, 7373, "/n.burl") do |socket|
         client = UNIXSocket.new(socket.path)
@@ -252,7 +252,7 @@ describe "a serve's code socket" do
         reply = JSON.parse(client.gets.not_nil!)
         client.close
         reply["ok"].as_bool.should be_false
-        reply["error"].as_s.should eq("serve answers only code here")
+        reply["error"].as_s.should eq("serve answers only code and show here")
       end
     end
   end

@@ -12,7 +12,7 @@ private def bsi_host(gate : Burl::Serve::Gate = Burl::Serve::Gate.new, mount : S
   with_test_db do |db|
     Burl::Notes.new(db.db).create(title: "Served", body: "one line", parent_id: nil)
     db.save
-    host = Burl::Serve::Host.new(db, gate, log: nil, mount: mount)
+    host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, mount: mount)
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
     Fiber.yield

@@ -27,7 +27,7 @@ private def with_crw_host(gate : Burl::Serve::Gate, &)
   with_test_db do |db|
     Burl::Notes.new(db.db).create(nil, "Start", body: "Start")
     db.save
-    host = Burl::Serve::Host.new(db, gate, log: nil)
+    host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?)
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
     Fiber.yield
