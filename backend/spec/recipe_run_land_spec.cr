@@ -222,6 +222,25 @@ describe "a task the list moves, changed meanwhile (note 2897 unit 4)" do
     end
   end
 
+  # Predicted: a task that stays keeps the lines under it, which the list was
+  # moving too.
+  it "keeps the lines under a task that stays" do
+    edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) { ld_edit(n, inbox, "Buy stamps", "Buy stamps +work") }
+    ld_moved(edit) do |_, inbox, today|
+      inbox.should eq("Buy stamps +work\n  two sheets\nRead a book +fun")
+      today.should eq("Walk +health\nPay rent +home")
+    end
+  end
+
+  # Predicted: a line the list left where it was, deleted meanwhile, stays
+  # deleted.
+  it "keeps a line it did not move deleted" do
+    edit = ->(n : Burl::Notes, inbox : Burl::Note, _t : Burl::Note) { ld_edit(n, inbox, "Read a book", nil) }
+    ld_moved(edit) do |_, inbox, _today|
+      inbox.should_not contain("Read a book")
+    end
+  end
+
   # Predicted: Today has that task by now, so it stays where it was, and
   # Today has it once.
   it "stays when the target has it by now" do
@@ -313,5 +332,57 @@ describe "a landing that is refused (note 2897 unit 4)" do
   # written.
   it "writes nothing once a note it writes was archived" do
     ld_refused("Today was archived", ->(n : Burl::Notes, _i : Burl::Note, today : Burl::Note) { n.set_archived(today.id, true) })
+  end
+end
+
+describe "a list worked out off the window that cannot all be (note 2897 unit 4)" do
+  # Predicted: a task moved on twice by one list is followed to where it
+  # ended, with what was typed meanwhile.
+  it "follows a task it moved twice" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, _ = ld_notes(notes)
+      later = notes.create(nil, "Later", format: "todotxt", body: "Sleep +health")
+      run = ld_run(notes, ld_file("  Move task to [[Today]]\n  Tasks of [[Today]] with project \"home\" as there\n" \
+                                  "  Move there to [[Later]]"))
+      held = ld_work(db, run)
+      run.status.to_s.should eq("Done")
+      ld_edit(notes, inbox, "Pay rent", "Pay the rent +home")
+      held.land(notes)
+      ld_body(notes, later).should contain("Pay the rent +home")
+      ld_body(notes, later).should_not contain("Pay rent")
+    end
+  end
+
+  # Predicted: a step that changes more than lines cannot be worked out off
+  # the window, and says so.
+  it "fails a step that changes more than lines" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, today = ld_notes(notes)
+      run = ld_run(notes, ld_file("  Move task to [[Today]]\n  Archive [[Today]]"))
+      there = {ld_body(notes, inbox), ld_body(notes, today)}
+      held = ld_work(db, run)
+      run.records.compact_map(&.reason).join(" ").should contain("runs on the window")
+      held.land(notes)
+      {ld_body(notes, inbox), ld_body(notes, today)}.should eq(there)
+    end
+  end
+
+  # Predicted: accepted when the run began and not when it lands, so nothing
+  # is written.
+  it "writes nothing once the recipe is no longer accepted" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox, today = ld_notes(notes)
+      run = ld_run(notes, LD_MOVE)
+      recipe = notes.all.find! { |note| note.title == "R" }
+      Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id).should be_true
+      held = ld_work(db, run)
+      db.db.exec("DELETE FROM recipe_acceptance")
+      there = {ld_body(notes, inbox), ld_body(notes, today)}
+      expect_raises(Burl::Verbs::Refused, "changed while it ran") { held.land(notes) }
+      {ld_body(notes, inbox), ld_body(notes, today)}.should eq(there)
+    end
   end
 end
