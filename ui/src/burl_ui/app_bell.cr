@@ -545,7 +545,7 @@ module Burl
         # The bell itself: its other number switches tabs, the number of
         # the tab showing closes the popup (BELLTABS).
         if in_footer_bell?(px, py)
-          bell_footer_click!(px)
+          bell_footer_click!(footer_bell_tab_at(px))
           return
         end
         x, y, w, h = bell_popup_bounds

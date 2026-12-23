@@ -101,6 +101,10 @@ private FPA_MODES = {
 }
 
 describe "a press on the footer's targets" do
+  it "is held here for every target the footer has" do
+    Burl::UI::App::FooterTarget.names.map(&.downcase).sort!.should eq Burl::UI::App::FPA_VERBS.keys.sort!
+  end
+
   FPA_MODES.each do |mode, action|
     Burl::UI::App::FPA_VERBS.each do |target, verb|
       it "runs #{verb} once from #{mode}" do

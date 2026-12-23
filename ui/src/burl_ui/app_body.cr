@@ -2285,7 +2285,7 @@ module Burl
       # (plan 285, REVIEW 1698).
       private record EditBodyPress, gesture : PressRoute::Gesture,
         toolbar_button : RaylibWidgets::Button?, gutter_block : String?, remark_block : String?,
-        remark_plus : Int32?, remark_line : String?
+        remark_plus : Int32?, remark_line : String?, footer_target : FooterTarget?
 
       private def edit_body_press(mx : Int32, my : Int32, left_pressed : Bool, right_pressed : Bool) : EditBodyPress
         # The two hit tests the table consults, asked only for a press
@@ -2315,6 +2315,9 @@ module Burl
         # Plan 185 S2d: a card's `+ add remark`, or back into an editor
         # that a click outside left open, asked on the gutter's terms.
         remark_line = left_pressed ? remark_press_line(mx, my) : nil
+        # The footer's target as drawn this frame, before the leave moves it
+        # (plan 369 slice 2; every bound reads the footer's current state).
+        footer_target = left_pressed ? footer_target_at(mx, my) : nil
         gesture = PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes,
@@ -2338,10 +2341,17 @@ module Burl
           # lint row's fix and an Example line's run (BARHIT-SIBLINGS).
           on_recipe_run: left_pressed && (on_recipe_run?(mx, my) || !recipe_fix_button_at(mx, my).nil? ||
                                           !recipe_example_button_at(mx, my).nil?),
-          # Plan 369 slice 2: the bell as drawn this frame, before the leave
-          # moves it (`#footer_bell_bounds` reads the footer's current state).
-          on_footer_bell: left_pressed && in_footer_bell?(mx, my))
-        EditBodyPress.new(gesture, toolbar_button, gutter_block, remark_block, remark_plus, remark_line)
+          on_footer_target: !footer_target.nil?)
+        EditBodyPress.new(gesture, toolbar_button, gutter_block, remark_block, remark_plus, remark_line,
+          footer_target)
+      end
+
+      # A press on one of the footer's targets while a note is edited: which
+      # one, and which of the bell's tabs (BELLTABS), are asked before the
+      # leave moves them, and the target is acted on after it.
+      private def leave_body_editor_for_footer!(target : FooterTarget?, px : Int32) : Nil
+        tab = footer_bell_tab_at(px)
+        leave_body_editor_then { target.try { |on| press_footer_target!(on, tab) } }
       end
 
       private def update_edit_body : Nil
@@ -2554,12 +2564,8 @@ module Burl
           # something (open an attachment, press `+ add file`).
           leave_body_editor_then { handle_click(mx, my) }
           return
-        in PressRoute::Gesture::LeaveAndOpenBell
-          # The bell, asked before the leave; opened after it, wherever the
-          # leave put it. Which tab, too, is asked before the leave moves the
-          # bell (BELLTABS: the second number opens Questions).
-          tab = footer_bell_tab_at(mx)
-          leave_body_editor_then { open_bell_on!(tab) }
+        in PressRoute::Gesture::LeaveAndPressFooter
+          leave_body_editor_for_footer!(press.footer_target, mx)
           return
         in PressRoute::Gesture::Leave
           # The same click-away, landing somewhere with nothing to route

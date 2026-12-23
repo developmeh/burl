@@ -44,8 +44,7 @@ module Burl
 
       # A press on the bell in the footer, open or closed (`#bell_click`,
       # `#footer_target_clicked!`).
-      def bell_footer_click!(px : Int32) : Nil
-        tab = footer_bell_tab_at(px)
+      def bell_footer_click!(tab : BellFace::Tab) : Nil
         if @mode == Mode::Bell
           tab == @bell_tab ? close_bell! : (@bell_tab = tab)
         else

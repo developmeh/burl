@@ -130,17 +130,17 @@ module Burl
 
       # A press while the caret is in the body, by the arms
       # `#update_edit_body` takes for the same gesture: a click-away leaves the
-      # editor and then clicks (or opens the bell), a press on a dead strip only
+      # editor and then clicks (or presses the footer's target), a press on a dead strip only
       # leaves, and the rest reach `#handle_click` as before.
       private def scripted_edit_body_click(px : Int32, py : Int32) : Nil
-        case edit_body_press(px, py, true, false).gesture
+        press = edit_body_press(px, py, true, false)
+        case press.gesture
         when .ignore?
           update_editor_pointer(px, py, @mode == Mode::EditBody, false, clicking: true, held: true)
         when .leave_and_click?
           leave_body_editor_then { handle_click(px, py) }
-        when .leave_and_open_bell?
-          tab = footer_bell_tab_at(px)
-          leave_body_editor_then { open_bell_on!(tab) }
+        when .leave_and_press_footer?
+          leave_body_editor_for_footer!(press.footer_target, px)
         when .leave?
           leave_body_editor!
         else

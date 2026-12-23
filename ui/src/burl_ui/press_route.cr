@@ -85,10 +85,10 @@ module Burl
         LeaveAndClick
         # Click-away that does not: the divider, its gaps, the footer.
         Leave
-        # Plan 369 slice 2: a press on the footer bell. Leaves the editor,
-        # then opens the bell's popup -- the target asked before the leave,
+        # Plan 369 slice 2: a press on one of the footer's targets. Leaves
+        # the editor, then acts on the target -- asked before the leave,
         # against the footer as drawn, never replayed at its x after it.
-        LeaveAndOpenBell
+        LeaveAndPressFooter
       end
 
       # What a press or a held button does to the caret -- the second of
@@ -150,7 +150,7 @@ module Burl
                             on_gutter : Bool = false,
                             on_search_surface : Bool = false,
                             on_remark_add : Bool = false,
-                            on_footer_bell : Bool = false,
+                            on_footer_target : Bool = false,
                             on_recipe_run : Bool = false) : Gesture
         return Gesture::ToolbarButton if left_pressed && on_toolbar
         # The RUN bar covers the text, the gutter and any card under it, so
@@ -193,13 +193,13 @@ module Burl
         end
         if left_pressed && !in_body_pane
           return Gesture::ClickContextControls if in_context_controls
-          # The footer bell (plan 369 slice 2, burl-support's F1). Leaving the
-          # editor re-lays the footer out and the bell moves, so the click-away
+          # The footer's targets (plan 369 slice 2, burl-support's F1). Leaving
+          # the editor re-lays the footer out and they move, so the click-away
           # below, replayed at this x after the leave, hit-tested a layout that
           # was never drawn: swallowed between the panes, and past CONTEXT's x
-          # whatever had moved under it. `on_footer_bell` is the footer as
+          # whatever had moved under it. `on_footer_target` is the footer as
           # drawn this frame, asked before the leave.
-          return Gesture::LeaveAndOpenBell if on_footer_bell
+          return Gesture::LeaveAndPressFooter if on_footer_target
           # The drawer, before the x-band below and **because of it**
           # (#510). The band below routes a click-away that lands on
           # something and the `Leave` under it one that lands on nothing,

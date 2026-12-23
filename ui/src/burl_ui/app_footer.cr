@@ -151,11 +151,46 @@ module Burl
         px >= x && px < x + w && py >= y && py < y + h
       end
 
-      # The footer's click targets, asked before every pane arm in
-      # `#handle_click`: plan 2052 S4's conflicts chip, plan 409 slice 4's
-      # `changes` chip (F4a -> F4b). And plan 369 slice 2's bell, which
-      # opens its popup. Each is false on a frame that did not
-      # draw it. True when the press was one of them and has been acted on.
+      # What a press on the footer can be for: plan 409 slice 4's `changes`
+      # chip, plan 369 slice 2's bell, the Proposals link, plan 2052 S4's
+      # conflicts chip and plan 411's Sync.
+      enum FooterTarget
+        Changes
+        Bell
+        Proposals
+        Conflicts
+        Sync
+      end
+
+      # The target under a press, or nil: the one list. Nav
+      # (`#tree_press_route`), the editor (`#edit_body_press`) and
+      # `#footer_target_clicked!` all ask it, so a target cannot be drawn
+      # and answered in one mode only. Each is absent on a frame that did
+      # not draw it.
+      private def footer_target_at(px : Int32, py : Int32) : FooterTarget?
+        return nil if py < footer_y
+        return FooterTarget::Changes if in_footer_changes?(px, py)
+        return FooterTarget::Bell if in_footer_bell?(px, py)
+        return FooterTarget::Proposals if in_footer_proposals?(px, py)
+        return FooterTarget::Conflicts if in_footer_conflicts?(px, py)
+        return FooterTarget::Sync if in_footer_sync?(px, py)
+        nil
+      end
+
+      # What a press on `target` does. `bell_tab` is the tab a press on the
+      # bell asks for (`#footer_bell_tab_at`), read where the press landed.
+      private def press_footer_target!(target : FooterTarget, bell_tab : BellFace::Tab) : Nil
+        case target
+        in .changes?   then @actions["toggle-changes"].call
+        in .bell?      then bell_footer_click!(bell_tab)
+        in .proposals? then @actions["open-proposals"].call
+        in .conflicts? then @actions["open-conflicts"].call # the Conflicts view (plan 2052 S7)
+        in .sync?      then @actions["sync"].call
+        end
+      end
+
+      # The footer's targets, asked before every pane arm in `#handle_click`.
+      # True when the press was one of them and has been acted on.
       private def footer_target_clicked!(px : Int32, py : Int32) : Bool
         # Plan 369 slice 2: while the bell's popup is open, a press is its
         # own -- a row, a link, or a click away -- for a scripted `click:` as
@@ -163,17 +198,8 @@ module Burl
         # popup takes it.
         if @mode == Mode::Bell
           bell_click(px, py)
-        elsif in_footer_changes?(px, py)
-          @actions["toggle-changes"].call
-        elsif in_footer_bell?(px, py)
-          bell_footer_click!(px)
-        elsif in_footer_proposals?(px, py)
-          @actions["open-proposals"].call
-        elsif in_footer_conflicts?(px, py)
-          # Plan 2052 S7: the conflicts chip opens the Conflicts view.
-          @actions["open-conflicts"].call
-        elsif in_footer_sync?(px, py)
-          @actions["sync"].call
+        elsif target = footer_target_at(px, py)
+          press_footer_target!(target, footer_bell_tab_at(px))
         else
           return false
         end

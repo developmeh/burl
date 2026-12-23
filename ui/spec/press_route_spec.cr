@@ -126,13 +126,13 @@ private def gesture(x : Int32, y : Int32,
                     left_pressed = false, right_pressed = false,
                     in_body_pane = false, on_toolbar = false,
                     in_context_controls = false, on_gutter = false,
-                    on_search_surface = false, on_footer_bell = false,
+                    on_search_surface = false, on_footer_target = false,
                     on_recipe_run = false) : Gesture
   Burl::UI::PressRoute.body_gesture(x, y,
     left_pressed: left_pressed, right_pressed: right_pressed, panes: PANES,
     in_body_pane: in_body_pane, on_toolbar: on_toolbar,
     in_context_controls: in_context_controls, on_gutter: on_gutter,
-    on_search_surface: on_search_surface, on_footer_bell: on_footer_bell,
+    on_search_surface: on_search_surface, on_footer_target: on_footer_target,
     on_recipe_run: on_recipe_run)
 end
 
@@ -779,12 +779,12 @@ end
 # BEFORE the leave, against the footer as drawn, and opened after it.
 describe "the footer bell in Mode::EditBody (plan 369 slice 2)" do
   it "opens the bell from between the panes, where a click-away routes nowhere" do
-    gesture(500, FOOTER_Y, left_pressed: true, on_footer_bell: true).should eq Gesture::LeaveAndOpenBell
+    gesture(500, FOOTER_Y, left_pressed: true, on_footer_target: true).should eq Gesture::LeaveAndPressFooter
   end
 
   it "opens the bell past CONTEXT's x too, rather than replaying the click there" do
     gesture(PANES.context.x + 10, FOOTER_Y, left_pressed: true,
-      on_footer_bell: true).should eq Gesture::LeaveAndOpenBell
+      on_footer_target: true).should eq Gesture::LeaveAndPressFooter
   end
 
   # The controls: the same two points with no bell under them keep the
@@ -795,7 +795,7 @@ describe "the footer bell in Mode::EditBody (plan 369 slice 2)" do
   end
 
   it "declines a right press on the bell, as on the rest of the footer" do
-    gesture(500, FOOTER_Y, right_pressed: true, on_footer_bell: true).should eq Gesture::Ignore
+    gesture(500, FOOTER_Y, right_pressed: true, on_footer_target: true).should eq Gesture::Ignore
   end
 end
 

@@ -5,7 +5,7 @@
 #
 # - a press on the bell's SECOND number opens the popup on Questions, from
 #   the tree and from the editor (BELLTABS; a footer press goes through
-#   PressRoute, #457's class, and the editor's through LeaveAndOpenBell,
+#   PressRoute, #457's class, and the editor's through LeaveAndPressFooter,
 #   the bell's F1), with a press on the FIRST number as the control;
 # - 'Open Updates' opens the view; a real click on a row opens the note
 #   with '← Updates'; Esc goes back to the list, and Esc again closes it.
@@ -67,7 +67,7 @@ rd_key Escape; rd_shot q2
 at_most "Esc closes it (low band vs before)" 0 "$(px "$(rd_diff_in u0 q2 $LOW_BAND)")"
 
 # The same press from the editor, where the leave moves the bell before
-# the popup opens (LeaveAndOpenBell).
+# the popup opens (LeaveAndPressFooter).
 rd_chord ctrl e; rd_shot e0
 rd_click $EDIT_SECOND_X $BELL_Y; rd_shot e1
 more_than "from the editor, the second number opens a popup (low band)" 0 "$(px "$(rd_diff_in u0 e1 $LOW_BAND)")"
