@@ -6,7 +6,15 @@ module Burl
     # NAMES; frames names-03 to names-08): what it is and which line sets
     # it, what it holds, and where that was read. It draws nothing.
     # Each of `rows` is its cells, which the drawing lines up in columns.
-    record NameCard, name : String, detail : String, rows : Array(Array(String)), footer : Array(String) do
+    struct NameCard
+      getter name : String
+      getter detail : String
+      getter rows : Array(Array(String))
+      getter footer : Array(String)
+
+      def initialize(@name : String, @detail : String, @rows : Array(Array(String)), @footer : Array(String))
+      end
+
       # Where the values were read, as the card's last line says it.
       record From, text : String do
         def self.preview(time : String) : From

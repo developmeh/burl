@@ -4,7 +4,12 @@ module BurlRecipe
   # never changes what a step means*; burl-coordinator, 2026-12-21, from
   # the security read of slice WIRE), so a `*`, a `|` or a `+project` in
   # one is matched as itself, and only what was typed is a pattern.
-  record Filled, parts : Array({String, Bool}) do
+  struct Filled
+    getter parts : Array({String, Bool})
+
+    def initialize(@parts : Array({String, Bool}))
+    end
+
     # `text` with nothing filled in: all of it is the pattern.
     def self.typed(text : String) : Filled
       new([{text, false}])
