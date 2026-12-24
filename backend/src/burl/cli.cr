@@ -2105,7 +2105,7 @@ module Burl
     # by diff"): home sends only what `db` lacks, and home is rebuilt at
     # `destination` from that and what `db` holds, so `report` and `merge`
     # read it as they read a whole snapshot. False, with nothing written,
-    # when home has no such route, a whole download is already parked at
+    # when home has no such route or does not serve `db`'s notebook, a whole download is already parked at
     # `destination`, or home failed to send an attachment its tree named
     # even after planning again (`Serve::Client.pull_by_diff`): the caller
     # then downloads the snapshot as before, resuming it if it can.

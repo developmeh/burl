@@ -550,7 +550,7 @@ module Burl
       # lacks, counted by `counted`, and home's copy is then rebuilt at
       # `destination` from that and this notebook, so the merge preview
       # reads it as it reads a whole snapshot. False, with nothing written,
-      # when the host has no such route, a whole download is parked at
+      # when the host has no such route or does not serve this notebook, a whole download is parked at
       # `destination`, or the host failed to send an attachment its tree
       # named even after planning again (`Serve::Client.pull_by_diff`); the
       # caller then fetches the snapshot as before.
