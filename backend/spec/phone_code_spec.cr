@@ -504,7 +504,28 @@ describe "what the phone's app is told (PHONECODE)" do
       url = home.host.base_url
       credential = Burl::Serve::Client::Signed.new(home.phone, home.host.host_key.pair.fingerprint, address: url)
       home.close
-      JSON.parse(Burl::PhoneEngine.code_asked(url, credential, show: true))["no"].as_s.should eq("no_answer")
+      said = JSON.parse(Burl::PhoneEngine.code_asked(url, credential, show: true))
+      said["no"].as_s.should eq("no_answer")
+      # What the sheet says was waited is the limit that was in force.
+      said["waited"].as_i.should eq(Burl::Serve::Client::CONNECT_TIMEOUT.total_seconds.to_i)
+    end
+  end
+
+  it "says how long it waited for a home that took the connection and went silent" do
+    silent = TCPServer.new("127.0.0.1", 0)
+    was = Burl::Serve::Client.idle_timeout
+    Burl::Serve::Client.idle_timeout = 1.second
+    begin
+      with_phone_code_home(router: false, mount: "") do |home|
+        url = "http://127.0.0.1:#{silent.local_address.port}"
+        credential = Burl::Serve::Client::Signed.new(home.phone, home.host.host_key.pair.fingerprint, address: url)
+        said = JSON.parse(Burl::PhoneEngine.code_asked(url, credential, show: true))
+        said["no"].as_s.should eq("no_answer")
+        said["waited"].as_i.should eq(1)
+      end
+    ensure
+      Burl::Serve::Client.idle_timeout = was
+      silent.close
     end
   end
 end

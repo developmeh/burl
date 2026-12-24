@@ -46,9 +46,11 @@ fun main() {
     check("it can be shown again", none("expired").buttons, listOf(Button.DONE, Button.SHOW_AGAIN))
     check("no digits with none", none("hidden").digits, null)
 
-    fun no(why: No, said: String = "") = CodeSheet.failed(at, why, said)
+    fun no(why: No, said: String = "", waited: Int = 5) = CodeSheet.failed(at, why, said, waited)
     check("out of reach", boxes(no(No.NO_ANSWER)),
-        listOf("No answer from nixos" to listOf("It did not answer at 192.168.1.44:7374 in 10 seconds.")))
+        listOf("No answer from nixos" to listOf("It did not answer at 192.168.1.44:7374 in 5 seconds.")))
+    check("gone silent", boxes(no(No.NO_ANSWER, waited = 30)),
+        listOf("No answer from nixos" to listOf("It did not answer at 192.168.1.44:7374 in 30 seconds.")))
     check("not signed", boxes(no(No.NOT_SIGNED)),
         listOf("nixos has not signed its key" to listOf("Sign its key on nixos, then try again.")))
     check("too old", boxes(no(No.TOO_OLD)),
@@ -57,7 +59,7 @@ fun main() {
         listOf("nixos stopped this phone" to listOf("Press Start beside this phone on nixos, then ask again.")))
     check("the pairing is gone", boxes(no(No.UNPAIRED)), listOf("Not paired for Recipes on nixos" to
         listOf("It serves another notebook there now, or this pairing was removed there.")))
-    check("a web server", boxes(CodeSheet.failed(Notebook("Recipes", "nixos", "https://burl.example.com/n/recipes"), No.WEB_SERVER, "")),
+    check("a web server", boxes(CodeSheet.failed(Notebook("Recipes", "nixos", "https://burl.example.com/n/recipes"), No.WEB_SERVER, "", 0)),
         listOf("No code through a web server" to
             listOf("The web server at burl.example.com could read it. Show the code on nixos instead.")))
     check("not served", boxes(no(No.NOT_SERVED)), listOf("nixos no longer serves this notebook" to emptyList<String>()))
