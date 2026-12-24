@@ -97,7 +97,7 @@ module Burl
           "recipe-fix"               => -> { recipe_fix_all! },
           "recipe-accept"            => -> { recipe_accept! },
           "recipe-accept-confirm"    => -> { recipe_accept_confirm! },
-          "recipe-go-on"             => -> { recipe_go_on! },
+          "recipe-go-on"             => -> { recipe_trigger_go_on! },
           "recipe-schedule"          => -> { recipe_schedule! },
           # A recipe's examples (plan 430 RL7, app_recipe_examples.cr).
           "recipe-examples"     => -> { recipe_examples! },

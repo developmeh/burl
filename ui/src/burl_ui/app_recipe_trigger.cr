@@ -74,7 +74,7 @@ module Burl
       end
 
       # A person's "go on" on a held recipe: what waited runs next.
-      def recipe_go_on! : Nil
+      def recipe_trigger_go_on! : Nil
         note = @body_note_id.try { |id| @notes.find(id) } || return
         refusing("go on") { Burl::Recipe::Trigger.go_on!(trigger_seen, note, schedule_now) }
         @trigger_looked = nil
