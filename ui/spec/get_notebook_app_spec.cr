@@ -261,6 +261,16 @@ class Burl::UI::App
     @mode.serve?
   end
 
+  # A row of the empty window as the last frame drew it.
+  def gn_drawn!(x : Int32, y : Int32, w : Int32, h : Int32, url : String) : Nil
+    @link_search_hits << {x, y, w, h, url}
+  end
+
+  # Where a press of the real mouse goes while the tree has the keys.
+  def gn_press_route(x : Int32, y : Int32) : Burl::UI::PressRoute::TreePress
+    tree_press_route(x, y, true, false)
+  end
+
   def gn_pull_url : String
     @pull_url_field.text
   end
@@ -281,6 +291,18 @@ private def gn_picking(name : String = "research on studio-mac", &)
 end
 
 describe "the press on Get notebook" do
+  # No note is open in the empty window, so a press outside the tree would
+  # otherwise go to the tree, which takes no press out there.
+  it "takes a real press on the button, which lies outside the tree" do
+    gn_world do |w|
+      w.app.spec_actions["escape"].call
+      w.app.gn_found!(w.url, "research on studio-mac")
+      w.app.gn_drawn!(650, 425, 140, 26, w.url)
+      w.app.gn_press_route(720, 437).should eq(Burl::UI::PressRoute::TreePress::ClickFooter)
+      w.app.gn_press_route(720, 600).should eq(Burl::UI::PressRoute::TreePress::TreeMouse)
+    end
+  end
+
   it "asks where with burl's picker, the name filled in, beside the notebook last open" do
     gn_picking do |w|
       w.app.gn_picking?.should be_true
@@ -331,7 +353,7 @@ describe "the press on Get notebook" do
       w.app.spec_actions["browse-confirm"].call
       w.app.gn_picking?.should be_true
       File.read(dest).should eq("mine")
-      w.app.gn_pull_url.should_not eq(w.url)
+      w.app.gn_serve_panel?.should be_false
     end
   end
 
@@ -339,7 +361,7 @@ describe "the press on Get notebook" do
     gn_picking do |w|
       w.app.spec_actions["escape"].call
       w.app.gn_picking?.should be_false
-      w.app.gn_pull_url.should_not eq(w.url)
+      w.app.gn_serve_panel?.should be_false
       w.app.db.in_memory?.should be_true
       gn_files(w.folder).reject(&.starts_with?("other.burl")).should eq([] of String)
     end
