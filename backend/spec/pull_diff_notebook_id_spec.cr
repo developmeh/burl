@@ -22,7 +22,8 @@ describe "a pull by diff into another notebook" do
         spawn { host.listen }
         Fiber.yield
         begin
-          with_test_dir do |dir|
+          with_scratch_path("") do |dir|
+            Dir.mkdir(dir)
             pulled = File.join(dir, "pulled.burl")
             url = host.base_url
             identity = Burl::Serve::Client.identify(url, gate.code, known: File.join(dir, "known_hosts"),
