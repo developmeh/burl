@@ -4662,7 +4662,7 @@ describe Burl::MCP::Tools do
         # the date. `TodoLine#completed` moves the priority behind the
         # dates for exactly this reason -- see its own comment, and the
         # transition examples in `todotxt_spec.cr`.
-        expected[3] = "x #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
+        expected[3] = "x #{Time.local.to_s("%Y-%m-%d")} #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
         # Byte for byte, which is what catches a body rebuilt out of
         # parsed tasks: that version is *also* three correct task lines,
         # and it has silently lost all three blank lines between them.
@@ -4682,7 +4682,7 @@ describe Burl::MCP::Tools do
         # keep in step -- and the first one to fall behind would fail
         # silently.
         typed_out = Burl::Blocks.split(TASKS_BODY)
-        typed_out[3] = "x #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
+        typed_out[3] = "x #{Time.local.to_s("%Y-%m-%d")} #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
         typed_out = Burl::Blocks.join(typed_out)
 
         twin = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
@@ -5105,7 +5105,7 @@ describe Burl::MCP::Tools do
         # where `#with_pair` puts a pair the line does not carry.
         today = Time.local.to_s("%Y-%m-%d")
         lines = Burl::Blocks.split(notes.find(id).not_nil!.body)
-        lines[3].should eq("x #{today} (A) Pay rent +Home due:2026-09-01 estimate:3h id:42")
+        lines[3].should eq("x #{today} #{today} (A) Pay rent +Home due:2026-09-01 estimate:3h id:42")
         # And the completed task reports the pairs it now carries.
         result["task"]["pairs"]["estimate"].as_s.should eq("3h")
         result["task"]["pairs"]["due"].as_s.should eq("2026-09-01")
@@ -5129,7 +5129,7 @@ describe Burl::MCP::Tools do
           tools.call("burl_task_complete", args(%({"note_id":#{id},"line":0,"kv":"estimate:3h"})))
         end
         notes.find(id).not_nil!.body.should eq(TASKS_BODY.sub("Call Mom @Phone +Family",
-          "x #{Time.local.to_s("%Y-%m-%d")} Call Mom @Phone +Family estimate:3h"))
+          "x #{Time.local.to_s("%Y-%m-%d")} #{Time.local.to_s("%Y-%m-%d")} Call Mom @Phone +Family estimate:3h"))
       end
     end
 
@@ -5555,19 +5555,20 @@ describe Burl::MCP::Tools do
         line = -> { Burl::Blocks.split(notes.find(id).not_nil!.body)[0] }
 
         # done true is the same completion burl_task_complete performs:
-        # marker, today's date, priority moved behind the dates.
+        # marker, today's dates, priority moved behind the dates.
         tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"done":true})))
-        line.call.should eq("x #{today} Call Mom @Phone +Family")
+        line.call.should eq("x #{today} #{today} Call Mom @Phone +Family")
         # reopen true takes both back together.
         tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"reopen":true})))
-        line.call.should eq("Call Mom @Phone +Family")
+        line.call.should eq("#{today} Call Mom @Phone +Family")
+        ticked = TASKS_BODY.sub("Call Mom @Phone +Family", "#{today} Call Mom @Phone +Family")
 
         # Reopening an open task is a state no-op -- and an edit whose
         # every field reproduces the line writes nothing at all.
         result = JSON.parse(tools.call("burl_task_edit",
           args(%({"note_id":#{id},"line":3,"reopen":true}))))
         result["changed"].as_bool.should be_false
-        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+        notes.find(id).not_nil!.body.should eq(ticked)
 
         # The affirmative-only flags refuse everything else, loudly.
         expect_raises(Burl::MCP::Tools::ToolFailure, /done:false is ambiguous/) do
@@ -5580,7 +5581,7 @@ describe Burl::MCP::Tools do
           tools.call("burl_task_edit",
             args(%({"note_id":#{id},"line":0,"done":true,"reopen":true})))
         end
-        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+        notes.find(id).not_nil!.body.should eq(ticked)
       end
     end
 
