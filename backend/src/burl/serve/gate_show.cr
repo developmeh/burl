@@ -63,10 +63,10 @@ module Burl
         !showing_seconds_left.nil?
       end
 
-      # Which showing the code is in now: a number each `#show!` changes, or
-      # nil when none shows. A pair token is good only in the showing it was
-      # made in (`PairAsks`). A gate that is not on demand is always in its
-      # one showing, 0.
+      # Which showing the code is in now: a number each new showing changes
+      # and `#show!` keeps while one shows, or nil when none shows. A pair
+      # token is good only in the showing it was made in (`PairAsks`). A gate
+      # that is not on demand is always in its one showing, 0.
       def showing_now : Int32?
         return 0 unless @on_demand
         now = @clock.call
