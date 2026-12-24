@@ -40,6 +40,10 @@ class Burl::UI::App
     press_bell_target!(kind, payload)
   end
 
+  def bta_marks! : Nil
+    refresh_guidance_marks!
+  end
+
   def bta_failed? : Bool
     @to_accept_failed
   end
@@ -209,6 +213,35 @@ describe "REVIEW 3022: the bell's To accept tab" do
       app.bta_open_tab!
       app.bta_press!(Burl::UI::App::BellTarget::NotNow, 5_i64)
       {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
+    end
+  end
+
+  it "lists a note whose guidance is not accepted when the tab is the first thing asked of a new window" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      rules = notes.create(nil, "Rules")
+      Burl::Guidance.new(db.db, writer: nil).set(rules.id, ["Write plainly."])
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.bta_open_tab!
+      app.bta_rows.should eq(["GUIDANCE", "Rules|"])
+    end
+  end
+
+  it "lists a second note as soon as it gets guidance, without the popup opening again" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      rules = notes.create(nil, "Rules")
+      Burl::Guidance.new(db.db, writer: nil).set(rules.id, ["Write plainly."])
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.bta_open_tab!
+      app.to_accept_count.should eq(1)
+      more = notes.create(nil, "More rules")
+      Burl::Guidance.new(db.db, writer: nil).set(more.id, ["Write briefly."])
+      db.save
+      app.bta_marks!
+      app.to_accept_count.should eq(2)
     end
   end
 end
