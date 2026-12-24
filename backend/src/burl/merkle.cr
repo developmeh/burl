@@ -2415,8 +2415,9 @@ module Burl
     # file is only rows, so a body can differ from the one its key names;
     # a reader that acts on a guidance hash (a press, a signature) asks
     # here, and so acts on the text it hands out. One read of the bodies
-    # serves both, a statement for every `BATCH_ROWS` lines, since the
-    # guidance box asks for the selected note every frame.
+    # serves both, a statement for every `BATCH_ROWS` lines. The window
+    # asks for every note that carries guidance each time the file or the
+    # selection changes (`App#refresh_guidance_marks!`), not every frame.
     def guidance_as_read(guidance : GuidanceObject) : GuidanceRead
       text = object(guidance.hash) || raise Error.new("no object #{guidance.hash}")
       bodies = {} of String => String

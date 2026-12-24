@@ -853,7 +853,9 @@ module Burl
 
     # Said once per process, not once per frame.
     #
-    # The UI calls `#object_for` on the selected note every frame, so an
+    # The UI called `#object_for` on the selected note every frame when
+    # this was written (it now asks when the file or the selection
+    # changes, `App#refresh_guidance_marks!`), so an
     # unguarded `STDERR.puts` is thousands of lines a second -- and
     # `Guidance` is constructed per call at several sites, so the flag
     # cannot live on an instance.
@@ -973,8 +975,8 @@ module Burl
     # The lines of the note's stored guidance text: what `#accept!`
     # records and `#cascade` gives an agent, which a file written without
     # burl can make differ from the note's lines. Nil when the note has
-    # none this build can read. The guidance box reaches it every frame,
-    # as it does `#object_for`, so it does not raise; a terminal prints
+    # none this build can read. The guidance box reaches it whenever it
+    # is rebuilt, as it does `#object_for`, so it does not raise; a terminal prints
     # these before it asks (`CLI.guidance_accept`).
     def stored_lines(note_id : Int64) : Array(String)?
       object = object_for(note_id) || return nil

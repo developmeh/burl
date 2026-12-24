@@ -39,6 +39,10 @@ class Burl::UI::App
     @unaccepted_notes
   end
 
+  def gm_box : GuidanceView?
+    guidance_view
+  end
+
   def gm_switch!(notes : Burl::Notes, db : Burl::Database) : Nil
     reset_to!(notes, db)
   end
@@ -111,6 +115,34 @@ describe "the guidance marks' gate (BUG GUIDEPERF, note 736)" do
       from_outside(db) { |other| Burl::Guidance.new(other.db).accept!(guided.id) }
       app.gm_frame!
       app.gm_unaccepted.should_not contain(guided.id)
+    end
+  end
+
+  # The file is only rows: the body stored for an accepted line can be
+  # changed there with no guidance write at all. The key moves with any
+  # commit from outside, and the rebuild compares the press with the text
+  # the file then holds, so the mark and the box are back on the very next
+  # frame.
+  it "shows an accepted text as not accepted once its stored body is another, from outside" do
+    with_guided_notes do |app, db, guided, _|
+      app.accept_guidance!
+      app.gm_unaccepted.should_not contain(guided.id)
+      app.gm_box.not_nil!.own_accepted.should be_true
+      from_outside(db) do |other|
+        store = Burl::Merkle.new(other.db)
+        object = Burl::Guidance.new(other.db).object_for(guided.id).not_nil!
+        block = store.block_object(object.blocks.first)
+        body = Burl::Merkle.serialize_block(block.stable_id, "Be careless.", block.rich_spans)
+        other.db.exec("UPDATE objects SET body = ?, size = ? WHERE hash = ?",
+          body, body.bytesize, Burl::Merkle.bin(object.blocks.first))
+      end
+      before = app.gm_runs
+      app.gm_frame!
+      (app.gm_runs - before).should eq(1)
+      app.gm_unaccepted.should contain(guided.id)
+      box = app.gm_box.not_nil!
+      box.own_accepted.should be_false
+      Burl::Guidance.new(db.db).stored_lines(guided.id).should eq(["Be careless."])
     end
   end
 
