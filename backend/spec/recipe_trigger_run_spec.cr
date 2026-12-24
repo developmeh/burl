@@ -75,6 +75,19 @@ private class TriggerRig
     @notes.find(into.id).not_nil!.body.split("ran").size - 1
   end
 
+  def by(author : String, host : String, &)
+    @notes.written_by(Burl::Attribution::Writer.new(author, "mcp", host)) { yield }
+  end
+
+  # The newest row's detail, and the changes it names.
+  def detail(recipe : Burl::Note) : JSON::Any
+    JSON.parse(@log.list(recipe.stable_id).first.detail)
+  end
+
+  def because(recipe : Burl::Note) : Array(JSON::Any)
+    detail(recipe)["because"]["changes"].as_a
+  end
+
   def rows(recipe : Burl::Note) : Array(String)
     @log.list(recipe.stable_id).map(&.outcome)
   end
@@ -523,6 +536,65 @@ describe "a recipe a Trigger: line starts" do
       rig.restart
       rig.check(86_400, floor: 1, ceiling: 1).should be_empty
       rig.ran(into).should eq 1
+    end
+  end
+
+  # Condition c (security-coordinator): the run's row says what changed and
+  # whose write it was. No writer is better than a wrong one.
+  it "records who wrote the text a run started for" do
+    with_trigger_rig do |rig|
+      recipe = rig.counter("Count", rig.note("Log"))
+      rig.accept(recipe)
+      rig.by("an agent", "studio") { rig.note("Page", "hi", under: rig.trial) }
+      rig.check(0).should eq ["Count"]
+      change = rig.because(recipe).first
+      change["kind"].should eq "added"
+      writer = change["writer"]
+      {writer["client"].as_s, writer["author"].as_s, writer["host"].as_s, writer["here"].as_bool}
+        .should eq({"mcp", "an agent", "studio", false})
+    end
+  end
+
+  it "says a write was made here only when nothing has synced since" do
+    with_trigger_rig do |rig|
+      recipe = rig.counter("Count", rig.note("Log"))
+      rig.accept(recipe)
+      here = Burl::Attribution.host
+      rig.by("me", here) { rig.note("Page", "hi", under: rig.trial) }
+      rig.check(0).should eq ["Count"]
+      rig.because(recipe).first["writer"]["here"].as_bool.should be_true
+      rig.db.exec("INSERT INTO imports (import_id, source_kind, fork_root, theirs_root, pre_import_root) " \
+                  "VALUES ('one', 'copy', x'00', x'00', x'00')")
+      rig.by("me", here) { rig.note("Second", "hi", under: rig.trial) }
+      rig.check(100).should eq ["Count"]
+      rig.because(recipe).first["writer"]["here"].as_bool.should be_false
+    end
+  end
+
+  it "names no writer for a rename or a removal, though the text had one" do
+    with_trigger_rig do |rig|
+      recipe = rig.counter("Count", rig.note("Log"))
+      page = rig.by("an agent", "studio") { rig.note("Page", "hi", under: rig.trial) }
+      rig.accept(recipe)
+      rig.notes.rename(page.id, "Renamed")
+      rig.check(0).should eq ["Count"]
+      change = rig.because(recipe).first
+      {change["kind"].as_s, change["writer"].raw}.should eq({"name or place", nil})
+      Burl::Deleted.trash!(rig.notes, page.id)
+      rig.check(100).should eq ["Count"]
+      change = rig.because(recipe).first
+      {change["kind"].as_s, change["writer"].raw}.should eq({"removed", nil})
+    end
+  end
+
+  it "lists five changes and counts the rest" do
+    with_trigger_rig do |rig|
+      recipe = rig.counter("Count", rig.note("Log"))
+      rig.accept(recipe)
+      7.times { |i| rig.note("Page #{i}", under: rig.trial) }
+      rig.check(0).should eq ["Count"]
+      rig.because(recipe).size.should eq 5
+      rig.detail(recipe)["because"]["more"].as_i.should eq 2
     end
   end
 end

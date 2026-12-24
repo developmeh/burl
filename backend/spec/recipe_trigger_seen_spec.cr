@@ -17,7 +17,7 @@ end
 
 private def one_entry : Hash(String, Burl::Recipe::Trigger::Seen::Entry)
   entry = Burl::Recipe::Trigger::Seen::Entry.new("parent")
-  entry.children["child"] = Burl::Recipe::Trigger::Seen::Child.new("subtree", "own")
+  entry.children["child"] = Burl::Recipe::Trigger::Seen::Child.new("subtree", "body", "place")
   entry.last_run = 12_i64
   {"recipe" => entry}
 end
@@ -28,8 +28,8 @@ describe Burl::Recipe::Trigger::Seen do
       seen = Burl::Recipe::Trigger::Seen.new("/a.burl", dir)
       seen.write(one_entry)
       back = Burl::Recipe::Trigger::Seen.new("/a.burl", dir).read["recipe"]
-      {back.parent, back.children["child"].hash, back.children["child"].own, back.last_run}
-        .should eq({"parent", "subtree", "own", 12})
+      {back.parent, back.children["child"].hash, back.children["child"].body, back.children["child"].place, back.last_run}
+        .should eq({"parent", "subtree", "body", "place", 12})
       Burl::Recipe::Trigger::Seen.new("/b.burl", dir).read.should be_empty
     end
   end
