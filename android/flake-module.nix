@@ -296,7 +296,8 @@
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncEntryActs.kt test/SyncEntryActsTest.kt -d syncentry-test.jar
           java -cp syncentry-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncEntryActsTestKt
           # LINKALL: which notebook a burl link opens in.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkSearch.kt test/LinkSearchTest.kt -d linksearch-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkSearch.kt app/src/co/burl/droid/BurlLink.kt \
+            app/src/co/burl/droid/Patterns.kt test/LinkSearchTest.kt -d linksearch-test.jar
           java -cp linksearch-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkSearchTestKt
           # DROID-MULTI: the notebook index and the words of m1-m6 and m3r.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Notebooks.kt app/src/co/burl/droid/Found.kt \

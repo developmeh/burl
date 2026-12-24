@@ -1,3 +1,4 @@
+import co.burl.droid.BurlLink
 import co.burl.droid.LinkSearch
 import co.burl.droid.LinkWords
 
@@ -43,6 +44,15 @@ fun main() {
     check("the not-found title", LinkWords.MISSING_TITLE, "This note is not on this phone")
     check("one notebook", LinkWords.missingLine(1), "The notebook on this phone does not hold it. A sync may bring it, if it is newer than the last one.")
     check("several notebooks", LinkWords.missingLine(3), "None of the 3 notebooks on this phone holds it. A sync may bring it, if it is newer than the last one.")
+
+    // LINKHOME part 6 (REVIEW 3020). Which notebook a link's eight name: a
+    // copy says its own id, since its folder is named "nb1".
+    val idOf = mapOf("nb1" to "6a1b2c3d99", "nb2" to "77778888aa", "nb3" to "")
+    // A 40 link, as a person is given it: the note, then the eight of its notebook.
+    val link = BurlLink.parse("burl://note/01a2a9adbb807f6286371a0bdbf0bee277778888")!!
+    check("the copy whose id begins with the link's eight", LinkSearch.named(ids, link.notebook) { idOf.getValue(it) }, "nb2")
+    check("no copy does", LinkSearch.named(ids, "01234567") { idOf.getValue(it) }, null)
+    check("a link that names no notebook asks no copy", LinkSearch.named(ids, null) { error("asked") }, null)
 
     if (failures > 0) { println("$failures failed"); System.exit(1) }
     println("all passed")
