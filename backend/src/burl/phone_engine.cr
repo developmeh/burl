@@ -334,10 +334,13 @@ module Burl
     # key stops it before anything is pinned, in `ADD_NEEDS_UPDATE`'s words
     # (plan 2622, HK6c).
     def self.pull_first(base_url : String, code : Serve::Client::Credential, stable_id : String, path : String,
-                        progress : Proc(Int64, Int64, Bool)? = nil) : Serve::Client::Forked
+                        progress : Proc(Int64, Int64, Bool)? = nil, *, expect : String? = nil,
+                        notebook_hint : String? = nil) : Serve::Client::Forked
       waiting = pending_at(path)
       raise Waiting.new(waiting) if waiting > 0
-      identity, _ = reach(base_url) { in_phone_words(ADD_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code) } }
+      identity, _ = reach(base_url) do
+        in_phone_words(ADD_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code, expect, notebook_hint: notebook_hint) }
+      end
       fresh = "#{path}.pulling"
       forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress, gzip: true, proved: identity)
       replace!(fresh, path)
@@ -541,8 +544,11 @@ module Burl
     # again." is never the phone's.
     ADD_NEEDS_UPDATE = "Update burl on <computer>, then add it again."
 
-    def self.offer(base_url : String, code : Serve::Client::Credential) : Offer
-      identity, _ = reach(base_url) { in_phone_words(ADD_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code) } }
+    def self.offer(base_url : String, code : Serve::Client::Credential, *, expect : String? = nil,
+                   notebook_hint : String? = nil) : Offer
+      identity, _ = reach(base_url) do
+        in_phone_words(ADD_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code, expect, notebook_hint: notebook_hint) }
+      end
       Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity), identity.name,
         identity.public_key.try { |offered| Serve::HostKeyPair.fingerprint_of(offered) })
     end

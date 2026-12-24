@@ -358,9 +358,9 @@ module Burl
     # has not signed its key it does the same, with
     # `Serve::Client::PAIR_NOT_SIGNED` (plan 2622, CH6).
     def self.connect(base_url : String, code : String, store : String, signer : Identity::Signs?,
-                     dir : String? = nil) : Connected
+                     dir : String? = nil, *, expect : String? = nil, notebook_hint : String? = nil) : Connected
       identity = begin
-        reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }[0]
+        reach(base_url) { Serve::Client.authenticate(base_url, code, expect, pin: false, notebook_hint: notebook_hint) }[0]
       rescue ex : Serve::Client::OlderHome
         # Nothing was asked of it, so all that is known is its address.
         return Connected.new(nil, nil, "", nil, nil, nil, stop: older_sentence(ex.computer, ADD_NEEDS_UPDATE))
@@ -458,9 +458,12 @@ module Burl
     # `Serve::Client::OlderHome` with Pair's sentence (plan 2622, HK6c,
     # F5b). One that has not signed its key stops before the word is asked
     # for, with nothing pinned (`Serve::Client::HomeNotSigned`).
-    def self.pair_meet(base_url : String, code : String) : PairChecking
+    def self.pair_meet(base_url : String, code : String, *, expect : String? = nil,
+                       notebook_hint : String? = nil) : PairChecking
       identity, _ = reach(base_url) do
-        in_phone_words(Serve::Client::PAIR_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code, pin: false) }
+        in_phone_words(Serve::Client::PAIR_NEEDS_UPDATE) do
+          Serve::Client.authenticate(base_url, code, expect, pin: false, notebook_hint: notebook_hint)
+        end
       end
       Serve::Client.require_offered_key!(base_url, identity)
       home = reach(base_url) { Serve::Client.pair_home(base_url, code, met: identity) }
