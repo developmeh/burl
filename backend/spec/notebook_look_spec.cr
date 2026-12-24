@@ -67,6 +67,18 @@ describe "the look for one notebook on the network" do
     end
   end
 
+  # A short window cuts the last row off, so a met one is never the one cut
+  # for a computer not met.
+  it "lists a computer met before ahead of one that answered first" do
+    recent = [Burl::Discovery::Lister::Recent.new("127.0.0.1", 8080_u16, "studio-mac", Time.utc, fingerprint: FP)]
+    with_look(recent: recent) do |look, computer, asker|
+      look_reply(computer, asker, look_advert("research on nixos", 8081, "SHA256:#{"b" * 43}"))
+      look_reply(computer, asker, look_advert("research on studio-mac", 8080))
+      found = look.run(within: 300.milliseconds)
+      found.computers.map { |c| {c.name, c.met} }.should eq([{"research on studio-mac", true}, {"research on nixos", false}])
+    end
+  end
+
   it "lists nothing for this computer's own answer" do
     with_look(own: FP) do |look, computer, asker|
       look_reply(computer, asker, look_advert("research on studio-mac", 8080))
