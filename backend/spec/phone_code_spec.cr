@@ -506,8 +506,18 @@ describe "what the phone's app is told (PHONECODE)" do
       home.close
       said = JSON.parse(Burl::PhoneEngine.code_asked(url, credential, show: true))
       said["no"].as_s.should eq("no_answer")
-      # What the sheet says was waited is the limit that was in force.
-      said["waited"].as_i.should eq(Burl::Serve::Client::CONNECT_TIMEOUT.total_seconds.to_i)
+      # Refused at once: nothing was waited, so the sheet names no time.
+      said["waited"].raw.should be_nil
+    end
+  end
+
+  it "gives the connection's own limit to a connection that was never made" do
+    [true, false].each do |asked|
+      ran_out = -> { raise Burl::Serve::Client::ConnectTimeout.new("timed out") }
+      ex = expect_raises(Burl::Serve::Client::Unreachable) do
+        asked ? Burl::Serve::Client.silent_is_unreachable("http://127.0.0.1:1") { ran_out.call } : Burl::PhoneEngine.reach("http://127.0.0.1:1") { ran_out.call }
+      end
+      ex.waited.should eq(Burl::Serve::Client::CONNECT_TIMEOUT)
     end
   end
 

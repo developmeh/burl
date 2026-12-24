@@ -49,6 +49,8 @@ fun main() {
     fun no(why: No, said: String = "", waited: Int = 5) = CodeSheet.failed(at, why, said, waited)
     check("out of reach", boxes(no(No.NO_ANSWER)),
         listOf("No answer from nixos" to listOf("It did not answer at 192.168.1.44:7374 in 5 seconds.")))
+    check("refused at once", boxes(no(No.NO_ANSWER, waited = 0)),
+        listOf("No answer from nixos" to listOf("It did not answer at 192.168.1.44:7374.")))
     check("gone silent", boxes(no(No.NO_ANSWER, waited = 30)),
         listOf("No answer from nixos" to listOf("It did not answer at 192.168.1.44:7374 in 30 seconds.")))
     check("not signed", boxes(no(No.NOT_SIGNED)),
