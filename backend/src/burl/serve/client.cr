@@ -204,10 +204,10 @@ module Burl
       # names another is not that host's. A kept key that differs stops a
       # code or a link before it is sent (`.first_expected`).
       def self.identify(base_url : String, code : Credential, known : String = KnownHosts.path,
-                        keys : String = KnownHostKeys.path) : Identity
+                        keys : String = KnownHostKeys.path, *, expect : String? = nil) : Identity
         nonce = Random::Secure.hex(16)
         response, answered_by = in_words_for(code) do
-          asked(base_url, "/host", code, first_expected(base_url, code, known, keys), nonce)
+          asked(base_url, "/host", code, first_expected(base_url, code, known, keys, expect), nonce)
         end
         parsed = JSON.parse(response.body)
         key = offered_key(base_url, parsed)
@@ -267,7 +267,7 @@ module Burl
                             known_hosts : String = KnownHosts.path, *, pin : Bool = true,
                             roots : Array(Burl::Identity::Root) = [] of Burl::Identity::Root,
                             keys : String = KnownHostKeys.path) : {Identity, KnownHosts::Verdict}
-        answered = identify(base_url, code, known_hosts, keys)
+        answered = identify(base_url, code, known_hosts, keys, expect: expect)
         identity = recognized(base_url, answered, code, roots, known_hosts, keys)
         # A fingerprint a person read is compared with what the host sent.
         check_named!(base_url, code, expect, expect ? answered : identity)

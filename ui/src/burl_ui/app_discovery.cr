@@ -611,7 +611,7 @@ module Burl
         # send-sending).
         moving = (fetching && target) ? (@send_stage == "sending" ? "sending" : "pulling") : nil
         pulling = !moving.nil?
-        quiet = !r.answering?
+        quiet = r.silent?
         # Every row but that one is greyed during a transfer, as it takes
         # no clicks.
         dim = quiet || (fetching && !pulling)

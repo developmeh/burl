@@ -31,7 +31,10 @@ module Burl
       struct Expected
         getter fingerprint : String
 
-        def initialize(@fingerprint, @home : String, @kept_in : String? = nil)
+        # `refusal` is what to raise for another key, where the caller has
+        # its own words for it.
+        def initialize(@fingerprint, @home : String, @kept_in : String? = nil,
+                       @refusal : Proc(String, Exception)? = nil)
         end
 
         def self.of(public_key : Bytes, home : String) : Expected
@@ -41,6 +44,9 @@ module Burl
         # Raises when `offered` is another key.
         def check!(offered : String) : Nil
           return if offered == fingerprint
+          if refusal = @refusal
+            raise refusal.call(offered)
+          end
           if kept_in = @kept_in
             raise KnownHostKeys.changed(@home, fingerprint, offered, kept_in)
           end
@@ -155,16 +161,28 @@ module Burl
       # answers, names that key, and `.authenticate` goes on only when the
       # root signed. A link that names no key is a host's from before the
       # channel.
-      private def self.first_expected(base_url : String, code : Credential, known : String, keys : String) : Expected?
-        return nil if code.is_a?(Signed)
+      private def self.first_expected(base_url : String, code : Credential, known : String, keys : String,
+                                      expect : String? = nil) : Expected?
+        return named_key(base_url, code, expect) if code.is_a?(Signed)
         kept = kept_key(base_url, known, keys)
-        return kept unless code.is_a?(Bearer)
+        return kept || named_key(base_url, code, expect) unless code.is_a?(Bearer)
         host = KnownHosts.host_of(base_url) || base_url
         named = code.key || raise OlderHome.new(host)
         linked = Expected.new(HostKeyPair.fingerprint_of(named.hexbytes), host)
         # The key kept decides, and a link that names another stops.
         kept.try &.check!(linked.fingerprint)
         linked
+      end
+
+      # The new key a caller named, as a Serve row shows it, to require of
+      # the connection, so that a host without it is sent nothing. Nil with
+      # none named, or with an old key's name, which no handshake shows.
+      private def self.named_key(base_url : String, code : Credential, expect : String?) : Expected?
+        return nil unless expect && expect.starts_with?(HostKeyPair::FINGERPRINT_PREFIX) # rule:namedfirst
+        refusal = ->(offered : String) do
+          OtherHost.new(other_host_sentence(base_url, code, expect, offered, expect)).as(Exception)
+        end
+        Expected.new(expect, KnownHosts.host_of(base_url) || base_url, refusal: refusal)
       end
 
       # Runs the first request, and says a host that has not updated in the

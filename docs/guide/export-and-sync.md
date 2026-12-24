@@ -55,7 +55,7 @@ In the same panel, type the host's address and code and click **Pull**, then **F
 
 **Computers** lists the burls announcing on your network. It also lists each host you have pulled from before, if the host answers when burl tries it. A row such as "notes on nixos (ab12)" gives the notebook's file name, the computer's name, and the first four characters of its serve key's fingerprint. The line under it is the address and port. The list asks the network over and over while it is open, and each round of asking is called a look.
 
-The computers this notebook syncs with are listed as soon as Serve opens, the last synced first, each with its whole address and when it was last synced. An empty address field is filled with the first one's address, and no code is needed for it. Such a row reads **asking...** until the computer answers, and **not answering** if it does not. It keeps its place in the list, and a computer found on the network does not add a second row.
+The computers this notebook syncs with are listed as soon as Serve opens, the last synced first, each with its whole address and when it was last synced. An empty address field is filled with the first one's address, and no code is needed for it. Opening Serve asks each of those addresses at once, also one outside this network, as it does the hosts you pulled from. Such a row reads **asking...** until the computer answers, and **not answering** if it does not. It keeps its place in the list, and a computer found on the network does not add a second row.
 
 The tags at the right say where a row came from, and whether it still answers:
 

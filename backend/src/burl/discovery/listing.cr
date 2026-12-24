@@ -125,6 +125,14 @@ module Burl
         def answering? : Bool
           @misses < MISSES_BEFORE_QUIET
         end
+
+        # Whether the list says "not answering". A remembered computer that
+        # has never answered says so after one look, though its row moves no
+        # sooner than any other (`#answering?`).
+        def silent? : Bool
+          return true unless answering?
+          !@synced_at.nil? && !@asking && @last_answered.nil? && @misses > 0
+        end
       end
 
       # Everything one frame of the list needs, taken at one moment. A

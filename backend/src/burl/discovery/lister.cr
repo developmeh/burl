@@ -429,11 +429,7 @@ module Burl
       private def count_misses : Nil
         @rows.each do |key, row|
           next if @answered.includes?(key)
-          # A remembered computer that has never answered is not answering
-          # after one look: it has nothing to be quiet after.
-          misses = row.misses + 1
-          misses = {misses, Listing::MISSES_BEFORE_QUIET}.max if row.synced_at && !row.last_answered
-          missed = copy(row, misses: misses, asking: false)
+          missed = copy(row, misses: row.misses + 1, asking: false)
           claim = @claims[key]?
           if claim && !missed.answering?
             @origins[key] = claim[0]
