@@ -31,6 +31,21 @@ module Burl
       now.to_s("%Y-%m-%d")
     end
 
+    # *todo* ticked or unticked, the one way burl does it: a completed line
+    # carries both dates (ADR-0031 rule 1), and opening it again takes the
+    # completion date and leaves the creation date. A line that is already
+    # *done* comes back as it is.
+    #
+    # *created* is the date for a line that has none, and each caller says
+    # where it comes from: a gesture on a known line reads its id (rule 3,
+    # `.minted_on?`); the MCP task tools pass *on*, since rule 3 does not
+    # bind them.
+    def self.tick(todo : Todotxt::TodoLine, done : Bool, on : String, created : String) : Todotxt::TodoLine
+      return todo if todo.done == done
+      return todo.reopened unless done
+      stamp(todo, created).completed(on: on)
+    end
+
     # *todo* with *on* as its creation date, or *todo* unchanged.
     #
     # Unchanged in two cases, and the second is the interesting one:

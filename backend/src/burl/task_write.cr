@@ -117,14 +117,8 @@ module Burl
     def complete(address : LineAddress, done : Bool, today : String,
                  infer_creation : Bool = true) : Result
       rewrite(address) do |todo, stable_id|
-        if todo.done == done
-          todo
-        elsif done
-          created = (infer_creation ? TaskDates.minted_on?(stable_id) : nil) || today
-          TaskDates.stamp(todo, created).completed(on: today)
-        else
-          todo.reopened
-        end
+        created = (infer_creation ? TaskDates.minted_on?(stable_id) : nil) || today
+        TaskDates.tick(todo, done, today, created)
       end
     end
 
@@ -189,7 +183,7 @@ module Burl
       after = case note.format
               when Tasks::FORMAT
                 todo = Todotxt.parse_line(before)
-                todo.done ? before : TaskDates.stamp(todo, created).completed(on: today).to_line
+                todo.done ? before : TaskDates.tick(todo, true, today, created).to_line
               when Tasks::MARKDOWN_FORMAT
                 body = Blocks.join(lines)
                 item = MarkdownTasks.scan(body).find { |i| i.line == row }

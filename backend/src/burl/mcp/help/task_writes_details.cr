@@ -28,8 +28,8 @@ module Burl
           key:value pair -- rewritten in place where the line already carries the
           key, appended where it does not, and pairs the call does not name are
           untouched; the due argument rejects a kv pair that also names due. done
-          true completes the task exactly as burl_task_complete does, stamping
-          today's date; reopen true clears the completion marker and date. done and
+          true completes the task exactly as burl_task_complete does, with the same
+          two dates; reopen true clears the completion marker and date. done and
           reopen are affirmative-only and rejected together. changed false means
           the line came back byte-identical and nothing was written. A priority
           change that would break an order the note already has is REJECTED: where
@@ -46,15 +46,18 @@ module Burl
 
           burl_task_complete:
           Mark one task done, and nothing else in the note changes. On a todotxt
-          note the line gains a leading "x " and today's completion date; on an
-          unadopted markdown item the checkbox cell becomes [x] -- one character of
-          one line, the rest of the line untouched. An adopted markdown item (see
+          note the line gains a leading "x " and today's completion date, followed
+          by its creation date (today, where it had none); on an unadopted
+          markdown item the checkbox cell becomes [x] -- one character of one
+          line, the rest of the line untouched. An adopted markdown item (see
           adopted in burl_task_list) gets both: the cell becomes [x], which is its
           done mark, and the completion date goes in front of the creation date
           behind it -- "- [x] <completed> <created> text", with no todo.txt "x " (a
           line still spelled "- [x] x <completed> <created> text" reads the same).
-          This is the same edit as ticking the task in burl, so the result is
-          indistinguishable from one. Address the task with the note_id and line
+          This is the edit that ticking the task in burl makes, but for one thing:
+          on a todotxt line with no creation date, a tick in burl takes that date
+          from when the line was written, and this takes today. Address the task
+          with the note_id and line
           burl_task_list reports; line is an index into the note's own lines,
           counting blank ones, not a position in that list. Pass the task's raw
           from that listing too: if the line has changed under the index, the call

@@ -293,16 +293,14 @@ module Burl
             end
           end
           if state_changed
-            todo =
-              if done
-                # Today, in the local calendar day. todo.txt dates are days
-                # rather than instants, and a task completed at eleven at
-                # night is completed today — which UTC would call tomorrow
-                # for a good part of the world.
-                todo.completed(Time.local.to_s("%Y-%m-%d"))
-              else
-                todo.reopened
-              end
+            # Today, in the local calendar day. todo.txt dates are days
+            # rather than instants, and a task completed at eleven at
+            # night is completed today — which UTC would call tomorrow
+            # for a good part of the world. A line with no creation date
+            # gets today as that too (ADR-0031's amendment: rule 3 does
+            # not bind these tools).
+            today = TaskDates.today
+            todo = TaskDates.tick(todo, done, today, created: today)
           end
           if pairs && appended
             # One `#with_pair` per key, after the completion rewrite so
@@ -921,12 +919,10 @@ module Burl
         end
         pairs.each { |key, value| todo = todo.with_pair(key, value) } if pairs
         todo = todo.with_due(arg_s?(args, "due")) if arg_given?(args, "due")
-        if done
-          # Today, in the local calendar day — the same stamp
-          # `#task_complete` writes, for the same reason.
-          todo = todo.completed(Time.local.to_s("%Y-%m-%d"))
-        elsif reopen
-          todo = todo.reopened
+        if done || reopen
+          # The same tick `#task_complete` makes, with the same dates.
+          today = TaskDates.today
+          todo = TaskDates.tick(todo, !!done, today, created: today)
         end
         check_text_kept_fields(todo) if arg_given?(args, "text")
 

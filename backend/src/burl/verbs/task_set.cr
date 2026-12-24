@@ -154,7 +154,7 @@ module Burl
         return found.raw if found.done == done
         created = TaskDates.minted_on?(id) || day
         if todo = found.todo
-          return (done ? TaskDates.stamp(todo, created).completed(on: day) : todo.reopened).to_line
+          return TaskDates.tick(todo, done, day, created).to_line
         end
         MarkdownFlush.restamp(found.raw, found.done, day) ||
           MarkdownFlush.toggle(found.raw, found.done, day, created) || found.raw

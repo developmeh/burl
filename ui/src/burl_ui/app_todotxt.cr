@@ -631,11 +631,7 @@ module Burl
         # milk`, a task now claiming to have been created three weeks
         # after it was finished. Rule 1 asks for a date on a line that
         # is completed; nothing asks for one on a line that is not.
-        toggled = if task.done
-                    task.reopened
-                  else
-                    TaskDates.stamp(task, todo_creation_date(row, today)).completed(on: today)
-                  end.to_line
+        toggled = TaskDates.tick(task, !task.done, today, todo_creation_date(row, today)).to_line
         return if toggled == source
 
         before = body_text
