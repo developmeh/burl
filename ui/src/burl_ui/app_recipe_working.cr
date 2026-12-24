@@ -353,6 +353,8 @@ module Burl
         # day it accepts on, and nothing is due before that.
         check_due!(Time.utc(2099, 1, 5, 7, 1), by_hand: true)
         work = @recipe_kept.working.each_value.find(&.due?) || raise "recipe-due-part: no due run left the window"
+        # The bar reads the harness's day, not the morning above.
+        TODAY_OVERRIDE.try { |day| work.state.started = "#{day} #{recipe_run_clock}" }
         items.times { work.working.turn(Time::Span.zero) }
         work.held = true
       ensure
