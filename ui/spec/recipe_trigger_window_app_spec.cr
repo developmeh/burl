@@ -65,6 +65,7 @@ class Burl::UI::App
     reload_from_disk!
     @tree.select_item(id)
     reload_body_from_tree!
+    recipe_accept!
     recipe_accept_confirm!
   end
 
@@ -73,6 +74,42 @@ class Burl::UI::App
     @tree.select_item(id)
     reload_body_from_tree!
     @mode = Mode::EditBody
+  end
+
+  def trigwin_open_accept!(id : Int64) : Nil
+    reload_from_disk!
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_accept!
+  end
+
+  def trigwin_accept_lines : Array(String)
+    recipe_accept_lines.map(&.[1])
+  end
+
+  def trigwin_bar : String?
+    recipe_run_bar_parts[2]
+  end
+
+  def trigwin_buttons : Array(String)
+    recipe_run_bar_parts[1].map(&.[0])
+  end
+
+  # As a day at the ceiling would leave it.
+  def trigwin_hold!(recipe : Burl::Note) : Nil
+    entries = trigger_seen.read
+    entries[recipe.stable_id].held_on = schedule_now.to_s("%F")
+    trigger_seen.write(entries)
+  end
+
+  def trigwin_go_on! : Nil
+    @actions["recipe-go-on"].call
+  end
+
+  def trigwin_history(id : Int64) : Array(String)
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_history_lines
   end
 
   def trigwin_stop_editing! : Nil
@@ -268,5 +305,53 @@ describe "a triggered recipe in the window" do
       File.read(file).includes?("Trigger.run_due!(")
     end
     callers.map { |file| File.basename(file) }.should eq(["app_recipe_trigger.cr"])
+  end
+end
+
+# What the bar, the accept panel and the history say (REVIEW 2982).
+describe "the words of a triggered recipe in the window" do
+  it "says on the bar what it runs on" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.accept(recipe)
+      win.app.trigwin_bar.should eq("runs when notes under Trial change")
+    end
+  end
+
+  it "says at the accept who can set it off, in a panel of its own" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.app.trigwin_open_accept!(recipe.id)
+      win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.accept("Trial"))
+      Burl::Recipe::Acceptance.new(win.db.db, win.notes).accepted?(recipe.id).should be_false
+    end
+  end
+
+  it "says it is held, and runs what waited after go on" do
+    trigger_window do |win|
+      log = win.note("Log")
+      recipe = win.counter(log)
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_hold!(recipe)
+      win.app.trigwin_finish!
+      win.lines(log).should eq(0)
+      win.app.trigwin_bar.to_s.should start_with("held: ran ")
+      win.app.trigwin_buttons.should contain("go on")
+      win.app.trigwin_go_on!
+      win.app.trigwin_finish!
+      win.lines(log).should eq(1)
+      win.app.trigwin_buttons.should_not contain("go on")
+    end
+  end
+
+  it "lists under a history row what made it run" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_finish!
+      win.app.trigwin_history(recipe.id).should contain(%("Page" added, writer not recorded))
+    end
   end
 end
