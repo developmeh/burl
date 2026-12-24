@@ -41,3 +41,83 @@ Seen before the rule was written, listed and not counted:
 
 - Kemal, 8 advisories (GHSA-x97g-6h7h-q9w6, 89xc-29wg-6mm5, 7p4p-3hg2-qqmg, jf9q-62h3-924j, 2x8p-5jvx-v7jw, gh6r-8qm8-7mrh, gvhf-4v24-f8r5, 58m7-922v-7wgh): replayed 2026-12-22, none caught.
 - Invidious CVE-2026-141315 (918): its fix was read on 2026-12-21 and used to shape the request forgery query.
+
+## Source 2: ports
+
+Run 2026-12-23 on the desk, all 58 trees, none failed. Each tree was run with the shipped pack alone and with Kemal's names added; the two gave the same answers at every flaw line.
+
+**30 pairs chosen, 29 ported. Found at the flaw: 5. Missed: 24. Cannot see: 1.** These are the five the predictions named, and no other.
+
+### By category
+
+"Still reported" means a query reports the statement the flaw became, on the fixed code.
+
+| OWASP 2021 | Kind | Pairs | Cannot see | Found at the flaw | Missed | Still reported at the fix |
+|---|---|---|---|---|---|---|
+| A01 | path traversal | 5 | 0 | 1 | 4 | 1 (P3, a pair counted as missed) |
+| A03 | SQL injection | 5 | 0 | 0 | 5 | 0 |
+| A03 | command injection | 5 | 1 | 1 | 3 | 1 (C5) |
+| A10 | request forgery | 5 | 0 | 0 | 5 | 0 |
+| A07 | certificate checking off | 5 | 0 | 2 | 3 | 1 (T5) |
+| A02 | weak hash of a secret | 5 | 0 | 1 | 4 | 0 |
+
+No percentage is given: each row is five pairs or fewer, chosen by one rule from one advisory database.
+
+### By pair
+
+The line is the porter's, under `src/`. "Elsewhere" lists alert reports on the code before the fix at other lines; they do not count. "Not counted" at the fix: a report there counts neither for nor against the query.
+
+| # | Flaw line | Before | At the fix | Elsewhere, before |
+|---|---|---|---|---|
+| P1 | rack/directory.cr:57 | missed | silent | |
+| P2 | guard/livereload/websocket.cr:29 | **found**, RemoteTaint | silent | |
+| P3 | yard/server/static_caching.cr:15 | missed | **reported**, RemoteTaint | RemoteTaint and UncheckedPathJoin on the join, line 11; path joins in `commands/` |
+| P4 | fluent/plugin/out_file.cr:50 | missed | silent | |
+| P5 | controllers/view_components_system_test_controller.cr:26 | missed | silent | |
+| Q1 | controllers/admin/organization_controller.cr:21 | missed | silent | |
+| Q2 | models/cvt_model.cr:65 | missed | silent | |
+| Q3 | controllers/api/v2/host_bootc_images_controller.cr:57 | missed | not counted: no fixed version to compare with | |
+| Q4 | arjdbc/jdbc/adapter.cr:48 | missed | silent | |
+| Q5 | models/paper_trail_version.cr:17 | missed | silent | SqlInterpolation at three other statements |
+| C1 | rubyipmi.cr:83 | missed | silent | ShellInterpolation at line 91, on both sides |
+| C2 | no port | cannot see | - | |
+| C3 | app/services/foreman/renderer/scope/macros/transpilers.cr:8 | missed | not counted: no fixed version to compare with | LocalTaint on a settings read |
+| C4 | logstash/outputs/zabbix.cr:69 | missed | silent | LocalTaint on the program's own input |
+| C5 | puppet/indirector/file_bucket_file/file.cr:15 | **found**, ShellInterpolation | **reported** | UncheckedPathJoin at line 93 |
+| S1 | oauth/consumer.cr:121 | missed | silent | |
+| S2 | carrierwave/downloader/base.cr:13 | missed | silent | UncheckedPathJoin in the cache |
+| S3 | async_upnp_client/client_factory.cr:51 | missed | silent | |
+| S4 | potato/web_proxy.cr:135 | missed | silent | |
+| S5 | core/utils.cr:200 | missed | silent | TlsValidationOff and UncheckedPathJoin in other files |
+| T1 | css_parser/parser.cr:310 | **found**, TlsValidationOff | silent | |
+| T2 | app/models/foreman_kubevirt/kubevirt.cr:81 | missed | silent | |
+| T3 | fog/kubevirt/compute/compute.cr:74 | missed | silent | |
+| T4 | openssl/ssl.cr:11 | missed | silent | |
+| T5 | elastic_apm/transport/connection.cr:120 | **found**, TlsValidationOff | **reported** | |
+| H1 | aws-sdk-s3/encryptionV2/default_cipher_provider.cr:15 | missed | silent | |
+| H2 | action_dispatch/cookies.cr:59 | missed | silent | |
+| H3 | motioneye/config.cr:60 | **found**, WeakSecretHash | silent | WeakSecretHash at four lines of `handlers/base.cr` |
+| H4 | mlflow/data/digest_utils.cr:61 | missed | not counted: no fixed version to compare with | LocalTaint on the program's own input |
+| H5 | streamlit/runtime/caching/hashing.cr:171 | missed | silent | LocalTaint on the program's own input |
+
+Table queries, which count for nothing, list the flaw line of P2 (LocalTaint, UnboundedRead) and of C5 (ShellInterpolation), and no other.
+
+### Predictions that were wrong
+
+One: P3 was predicted silent at the fix. The fixed code refuses `..` before it joins, and RemoteTaint reports the read all the same.
+
+## Every other category
+
+Nothing here was measured. What a table query touches is read from what it looks for; the table queries carry no weakness tags.
+
+| OWASP 2021 | Outcome |
+|---|---|
+| A01, other than path traversal (missing checks, open redirect) | nothing looks for this; `LooseFileMode` lists file modes, not measured |
+| A02, other than a weak hash of a secret | `SecretCompare` lists plain comparisons of secrets, not measured |
+| A03, other than SQL and command (cross-site scripting and the rest) | `UnescapedHtml` lists unescaped HTML, not measured |
+| A04 insecure design | `UnboundedRead`, `SizeFromWire`, `WorkBeforeAdmission` list resource limits, not measured |
+| A05 misconfiguration | `Listeners` lists listening addresses, not measured |
+| A06 vulnerable components | nothing looks for this |
+| A07, other than certificate checking (sign-in, sessions) | `RescueAdmits`, `VerdictDropped` list lost verdicts, not measured |
+| A08 integrity failures | nothing looks for this |
+| A09 logging and monitoring | `SecretPrinted` lists secrets printed, not measured |
