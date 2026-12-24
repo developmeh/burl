@@ -76,7 +76,13 @@ private class TriggerRig
   end
 
   def by(author : String, host : String, &)
-    @notes.written_by(Burl::Attribution::Writer.new(author, "mcp", host)) { yield }
+    was = @notes
+    @notes = Burl::Notes.new(@db, writer: Burl::Attribution::Writer.new(author, "mcp", host))
+    begin
+      yield
+    ensure
+      @notes = was
+    end
   end
 
   # The newest row's detail, and the changes it names.

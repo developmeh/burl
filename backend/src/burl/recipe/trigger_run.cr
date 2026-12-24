@@ -24,6 +24,18 @@ module Burl
             as: {String, String})
           rows.count { |(outcome, detail)| outcome == "failed" || (JSON.parse(detail)["written"]?.try(&.as_i?) || 0) > 0 }
         end
+
+        # Adds to a finished row what its run was started for.
+        def because!(recipe_stable_id : String, scheduled_for : String, device : String,
+                     because : Seen::Because) : Nil
+          WriteTransaction.open(@db) do |conn|
+            detail = detail_of(conn, recipe_stable_id, scheduled_for, device) || next
+            said = JSON.parse(detail).as_h? || next
+            said["because"] = JSON.parse(because.to_json)
+            conn.exec("UPDATE recipe_runs SET detail = ? WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+              said.to_json, recipe_stable_id, scheduled_for, device)
+          end
+        end
       end
 
       # A recipe with a change to run for: what was seen of it, and what that
@@ -126,6 +138,9 @@ module Burl
               next
             end
             waiting.delete(id)
+            due.entry.because = because(notes, due.entry, due.found) unless due.found.empty?
+            due.entry.because_for = occurrence_of(now)
+            mark!(notes, due.entry)
             apply!(due.entry, due.found)
             due.entry.again = false
             due.entry.owed = [] of String
@@ -172,6 +187,10 @@ module Burl
         date = now.to_s("%F")
         entries.each do |id, entry|
           take!(notes, entry, ran.wrote, entry.owed)
+          if (why = entry.because) && entry.because_for == ran.scheduled_for
+            log.because!(id, ran.scheduled_for, device, why)
+            entry.because = nil
+          end
           entry.held_on ||= date if log.counted_on(id, date, device, entry.counted_from) >= ceiling
         end
       end
@@ -189,8 +208,11 @@ module Burl
 
       private def self.occurrence(notes : Notes, acceptance : Acceptance, log : RunLog, recipe : Note, now : Time,
                                   device : String, pass : Schedule::Pass) : Schedule::Done?
-        Schedule.run_occurrence(notes, acceptance, log, recipe, "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}",
-          Schedule.stamp(now), device, false, pass: pass, record_held: false)
+        Schedule.run_occurrence(notes, acceptance, log, recipe, occurrence_of(now), Schedule.stamp(now), device, false, pass: pass, record_held: false)
+      end
+
+      private def self.occurrence_of(now : Time) : String
+        "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}"
       end
 
       private Log = ::Log.for("burl.recipes.trigger")

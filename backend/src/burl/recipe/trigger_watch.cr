@@ -16,6 +16,7 @@ module Burl
       # keeps, so that no change before it starts a run.
       def self.look(notes : Notes, watched : Note) : Seen::Entry
         entry = Seen::Entry.new(watched.stable_id)
+        mark!(notes, entry)
         under(notes, watched.id).each do |child|
           seen_of(notes, child).try { |now| entry.children[child.stable_id] = now }
         end
@@ -34,7 +35,7 @@ module Burl
           was = entry.children[child.stable_id]?
           next if was && was.hash == child.hash
           now = seen_of(notes, child) || next
-          if was && was.own == now.own
+          if was && was.body == now.body && was.place == now.place
             entry.children[child.stable_id] = now
           else
             found[child.stable_id] = now
@@ -97,8 +98,8 @@ module Burl
       # its text. Not what is under it.
       private def self.seen_of(notes : Notes, child : Under) : Seen::Child?
         note = notes.find(child.id) || return nil
-        own = {note.title, note.sort_key, note.archived?, note.format, note.body}.to_json
-        Seen::Child.new(child.hash, Digest::SHA256.hexdigest(own))
+        place = {note.title, note.sort_key, note.archived?, note.format}.to_json
+        Seen::Child.new(child.hash, Digest::SHA256.hexdigest(note.body), Digest::SHA256.hexdigest(place))
       end
     end
   end

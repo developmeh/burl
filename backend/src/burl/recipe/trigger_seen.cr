@@ -14,15 +14,36 @@ module Burl
       # `#locked`, so two windows, or a window and the timer, start one run.
       class Seen
         # A note directly under a watched one: the hash of it and all below
-        # it, and the digest of its own content. The hash says whether it has
-        # to be read at all, the digest whether what counts changed.
+        # it, and digests of its own content. The hash says whether it has to
+        # be read at all, the digests whether what counts changed.
         class Child
           include JSON::Serializable
-          property hash : String
-          property own : String
 
-          def initialize(@hash : String, @own : String)
+          property hash : String
+          # Its text, and apart from it its title, place and put-away.
+          property body : String
+          property place : String
+
+          def initialize(@hash : String, @body : String, @place : String)
           end
+        end
+
+        record Writer, client : String, author : String, host : String, here : Bool, from : String? do
+          include JSON::Serializable
+
+          @[JSON::Field(emit_null: true)]
+          @from : String?
+        end
+
+        record Change, note : String, kind : String, writer : Writer? do
+          include JSON::Serializable
+
+          @[JSON::Field(emit_null: true)]
+          @writer : Writer?
+        end
+
+        record Because, changes : Array(Change), more : Int32 do
+          include JSON::Serializable
         end
 
         # What is kept for one recipe.
@@ -45,6 +66,14 @@ module Burl
           # Children with a change no run has started for yet: a run that
           # writes one of them does not take it as seen for this recipe.
           property owed = [] of String
+          # The last recorded write and the count of syncs when its notes
+          # were seen, so a later write can be told from an earlier one.
+          property mark : Int64 = 0
+          property syncs : Int64 = 0
+          # What the run under way was started for, and its occurrence, until
+          # its row is finished and takes it.
+          property because : Because? = nil
+          property because_for : String? = nil
 
           def initialize(@parent : String)
           end
