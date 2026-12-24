@@ -502,7 +502,7 @@ A recipe can say its own numbers, under its `Trigger:` line, and as high as you 
 
 **What you see.** The RUN bar says `runs when notes under Lists change`. A run that wrote something says `Ran File the inbox` in the footer. A run with nothing to change writes nothing, says nothing and leaves no record. Click the RUN bar's words for the history: under each run, the notes that started it and whose write each was, where burl knows. It keeps no writer for a rename, a move or a removal. It says `written here` only when this computer made the write, nothing has synced in since the run before, and the notebook file was not replaced, as a whole pull replaces it. Otherwise it says which computer the write came from, and `on a computer named studio-mac` when it cannot tell whether that one is this one.
 
-**Two computers.** Each computer you have accepted the recipe on runs it for itself. Two recipes that write under each other's notes, on two computers, run until they are held, or without end if their own lines allow any number of runs.
+**Two computers.** Each computer you have accepted the recipe on runs it for itself. Two recipes that write under each other's notes, on two computers, set each other off through sync, at the pace of sync, until they are held, or without end if their own lines allow any number of runs.
 
 ## Skip a run when there is nothing to do
 

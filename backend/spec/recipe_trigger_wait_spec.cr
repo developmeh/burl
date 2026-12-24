@@ -76,6 +76,20 @@ private class PaceRig
     Burl::Recipe::Trigger.open_groups(@seen, recipe.stable_id).map(&.count)
   end
 
+  def log : Burl::Recipe::Trigger::RunLog
+    Burl::Recipe::Trigger::RunLog.new(@db)
+  end
+
+  def open_records(recipe : Burl::Note) : Array(Burl::Recipe::Schedule::RunRecord)
+    Burl::Recipe::Trigger.open_records(@seen, recipe.stable_id, "device-a")
+  end
+
+  # A row as one from another file would arrive.
+  def arrive(recipe : Burl::Note, key : String, outcome : String, detail : String) : Nil
+    @db.exec("INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
+             "VALUES (?, ?, 'device-a', ?, ?, x'', ?)", recipe.stable_id, key, outcome, key.lchop("trigger:")[0, 19], detail)
+  end
+
   def due(seconds : Number) : Int32
     Burl::Recipe::Trigger.due_count(@notes, Burl::Recipe::Acceptance.new(@db, @notes, "device-a"),
       Burl::Recipe::Trigger::RunLog.new(@db), @seen, pace_at(seconds.to_f), "device-a", floor: 1)
@@ -416,6 +430,49 @@ describe "the history of runs in quick succession" do
       pace_runs(rig, page, [0, 10, 20], ceiling: 3).size.should eq 3
       pace_runs(rig, page, [30], ceiling: 3).should be_empty
       rig.counts(recipe).should eq [1]
+    end
+  end
+end
+
+# The panel's row for a group (note 2997).
+private def pace_history(rig : PaceRig, recipe : Burl::Note) : Array(Burl::Recipe::Schedule::HistoryRow)
+  Burl::Recipe::Schedule.history(rig.log, recipe.stable_id, "device-a", rig.open_records(recipe))
+end
+
+describe "a group in the history panel" do
+  it "says how often, from when to when, and what it wrote, before and after it is written" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0, 60, 90, 150])
+      open = pace_history(rig, recipe).first
+      {open.outcome, open.note, open.count}.should eq({"ran 2 times", "10:01 to 10:02, wrote 2 changes", 2})
+      rig.check(300)
+      pace_history(rig, recipe).first.should eq open
+    end
+  end
+
+  it "counts the failures of a group, with the last reason" do
+    with_pace_rig do |rig|
+      recipe, log, page = pace_counter(rig)
+      Burl::Archive.archive!(rig.notes, log.id)
+      pace_runs(rig, page, [0, 10, 20])
+      group = pace_history(rig, recipe).first
+      {group.outcome, group.failed, group.count}.should eq({"failed 2 times", true, 2})
+      group.note.should end_with("nothing written")
+      group.reason.to_s.should start_with("line ")
+    end
+  end
+
+  it "reads an arriving row's numbers with a bound and its words cleaned and cut" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0])
+      detail = {"count" => 10_000_000_000, "failed" => -1, "reason" => "bad\u0007" + "x" * 500, "written" => 1}.to_json
+      rig.arrive(recipe, "trigger:2099-01-05T11:00:00.000", "failed", detail)
+      row = pace_history(rig, recipe).first
+      row.count.should eq 1
+      row.reason.to_s.size.should be <= 203
+      row.reason.to_s.should start_with("badx")
     end
   end
 end
