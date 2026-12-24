@@ -1948,11 +1948,11 @@ module Burl
                        "still acts on that one, so later notes go there too. An assistant " \
                        "reaches the new file only once someone points an MCP client at it. " \
                        "The new database has no notes but is a complete, valid .burl. Its " \
-                       "folder must exist. An existing file is never overwritten.",
+                       "folder must exist and its name end in .burl. An existing file is never overwritten.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "path":{"type":"string","description":"Absolute path for the new file, on the machine holding this server. Conventionally ends in .burl. ~ is not expanded and relative paths are rejected, because the client cannot see this process's working directory"}},
+               "path":{"type":"string","description":"Absolute path for the new file, on the machine holding this server. Ends in .burl. ~ is not expanded and relative paths are rejected, because the client cannot see this process's working directory"}},
              "required":["path"]}
             JSON
         ),

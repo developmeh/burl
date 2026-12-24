@@ -122,9 +122,10 @@ module Burl
         # Any folder (Paul, 2026-12-24). Its links are followed, so the file
         # named in the answer is the one made.
         path = File.join(PathRoots.resolve(directory) || directory, File.basename(path))
-        if File.basename(path).downcase.ends_with?("-wal") || File.basename(path).downcase.ends_with?("-shm") ||
-           File.basename(path).downcase.ends_with?("-journal")
-          raise ToolFailure.new("#{File.basename(path)} is the name of a database's side file; end the name in .burl")
+        # In any folder, so the name says it is a notebook: a name another
+        # program reads, or another database's side file, is not made.
+        unless File.basename(path).downcase.ends_with?(".burl")
+          raise ToolFailure.new("#{File.basename(path)} does not name a notebook; end the name in .burl")
         end
 
         # An error, not a soft "it was already there". `.create` refuses

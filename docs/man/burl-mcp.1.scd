@@ -49,10 +49,9 @@ Its text is built into burl-mcp and holds nothing from the notebook.
 
 *burl_merge_report*, *burl_database_create* and *burl_attachment_add* take a
 path in any directory the user running *burl-mcp* can reach. *burl_merge_report*
-reads only a regular file. *burl_database_create* never writes over a file that
-is there, and refuses the name of a database's side file (ending in *-wal*,
-*-shm* or *-journal*). *burl_attachment_add* names the file it took with
-symlinks followed, and refuses a device or a pipe.
+reads only a regular file. *burl_database_create* makes only a name ending in
+*.burl* and never writes over a file that is there. *burl_attachment_add* names
+the file it took with symlinks followed, and refuses a device or a pipe.
 
 *--attach-root* _DIR_ is still accepted and does nothing, so a client configured
 with it starts as before.
