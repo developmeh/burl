@@ -99,10 +99,12 @@ object CodeSheet {
         return sheet(n, listOf(Box("No code showing", listOfNotNull(why))), again)
     }
 
-    // `waited` is the seconds the engine gave home before it gave up.
+    // `waited` is the seconds the engine gave home before it gave up, 0
+    // when it gave up at once.
     fun failed(n: Notebook, why: No, said: String, waited: Int): Sheet {
         val (title, line) = when (why) {
-            No.NO_ANSWER -> "No answer from ${n.home}" to "It did not answer at ${computer(n.address)} in $waited seconds."
+            No.NO_ANSWER -> "No answer from ${n.home}" to "It did not answer at ${computer(n.address)}" +
+                if (waited > 0) " in $waited seconds." else "."
             No.NOT_SIGNED -> "${n.home} has not signed its key" to "Sign its key on ${n.home}, then try again."
             No.TOO_OLD -> "${n.home} runs an older burl" to "Update burl on ${n.home}, then try again."
             No.STOPPED -> "${n.home} stopped this phone" to "Press Start beside this phone on ${n.home}, then ask again."
