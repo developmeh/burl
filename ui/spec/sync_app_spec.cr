@@ -469,9 +469,10 @@ class Burl::UI::App
     [send_failure_text(url, ex), pair_failure_text(url, ex), sync_get_failure(url, ex)]
   end
 
-  # A row at `url` that shows the new key `key`, picked, with no code.
-  def syn_pick_moved!(url : String, key : String) : String?
+  # A row at `url` that shows the new key `key`, picked, and Pull's check run.
+  def syn_pick_moved!(url : String, key : String, code : String = "") : String?
     syn_list_row!(url, key)
+    @pull_code_field.set(code) unless code.empty?
     pull_check!
     @pull_error
   end
@@ -579,7 +580,7 @@ describe "A changed key, as a window says it (plan 411, SERVELAST)" do
       named = pair.host.host_key.pair.fingerprint
       kept = Burl::Serve::HostKeyPair.generate.fingerprint
       Burl::Serve::KnownHosts.check!(url, kept)
-      said = pair.app.syn_pick_moved!(url, named)
+      said = pair.app.syn_pick_moved!(url, named, "123456")
       said.should eq(Burl::Serve::KnownHostKeys.changed("127.0.0.2", kept, named, Burl::Serve::KnownHosts.path).message)
     end
   end
