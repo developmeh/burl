@@ -99,13 +99,26 @@
           "muta-cr: ${what}: expected the line `${lib.removeSuffix "\n" (bare old)}` exactly once, found it ${toString count} times";
         builtins.replaceStrings [ old ] [ new ] text;
 
+      # Sets `jobs`, how many processes a check of this file runs at once:
+      # NIX_BUILD_CORES, and never more than `most`. Nix's 0 means every
+      # core, so it gives `most` too.
+      jobsUpTo = most: ''
+        jobs=''${NIX_BUILD_CORES:-1}
+        [ "$jobs" -ge 1 ] && [ "$jobs" -le ${toString most} ] || jobs=${toString most}'';
+
+      # The guard suites' limit. Each arm is a `crystal spec` compile of
+      # 1.0 to 1.2 GB, and nix gives every check all the cores: on
+      # 2026-12-24 two suites together ran 32 each on the desk (32 cores,
+      # 46 GB), which put 23 GB in swap, took the load to 386 and made ssh
+      # time out. Six are about 7 GB a suite, 14 GB for both.
+      compilesAtOnce = 6;
+
       # `muta-cr map` for one root, in place of the line that runs its
       # suite. Everything the spec check sets up before that line (shards,
       # fixtures, environment) is kept, so the map runs the suite the check
       # passes. Up to 8 runs at a time.
       mapLine = root: extra: ''
-        jobs=''${NIX_BUILD_CORES:-1}
-        [ "$jobs" -ge 1 ] && [ "$jobs" -le 8 ] || jobs=8
+        ${jobsUpTo 8}
         muta-cr map --config ${config-file} --root ${root} --root-dir "$PWD" \
           --bare --jobs "$jobs" --out "$out" ${extra}
       '';
@@ -189,19 +202,21 @@
 
       # Each guard of one spec suite neutered in turn, and exactly the
       # examples spec/<suite>/mutants.tsv names must go red
-      # (guard-mutants.sh). One compile per arm, NIX_BUILD_CORES of them at
-      # a time.
+      # (guard-mutants.sh). One compile per arm, compilesAtOnce of them at a
+      # time.
       mutantsOf = name: suites: pkgs.stdenv.mkDerivation {
         inherit name src;
         nativeBuildInputs = [ pkgs.crystal pkgs.git pkgs.util-linux ];
         buildInputs = [ pkgs.libyaml ];
         buildPhase = ''
           export HOME=$TMPDIR
+          ${jobsUpTo compilesAtOnce}
+          echo "$jobs compiles at a time (NIX_BUILD_CORES ''${NIX_BUILD_CORES:-unset})"
           : > $TMPDIR/mutants.log
           status=0
           for suite in ${lib.concatStringsSep " " suites}; do
             set +e
-            bash ${./guard-mutants.sh} . "''${NIX_BUILD_CORES:-1}" "$suite" > $TMPDIR/suite.log 2>&1
+            bash ${./guard-mutants.sh} . "$jobs" "$suite" > $TMPDIR/suite.log 2>&1
             one=$?
             set -e
             cat $TMPDIR/suite.log
