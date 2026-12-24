@@ -113,7 +113,8 @@ module Burl
 
       # The schema at this build's format: no view, every trigger this
       # build's by name and text, the acceptance tables as burl writes them,
-      # and no generated or hidden column in any table. A `whole` notebook
+      # no generated or hidden column in any table, and no table or column this
+      # build does not declare. A `whole` notebook
       # lacks none of those triggers and tables. Returns the acceptance tables.
       private def self.judge!(conn : DB::Connection, whole : Bool) : Array(String)
         triggers = Set(String).new
@@ -131,10 +132,9 @@ module Burl
             table, as: {String, String?})
           raise NotCleared.new(UNLIKE_TABLES) unless type == "table" && SchemaKnowledge.declares_as?(type, table, sql.to_s)
         end
-        # Acceptance kept where this build does not look could not be removed.
-        other = conn.query_all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE '%accept%'",
-          as: String).reject { |name| ACCEPTANCE_TABLES.includes?(name.downcase) }
-        raise NotCleared.new(UNLIKE_TABLES) unless other.empty?
+        # What this build does not declare it cannot speak for: the merge's
+        # own test.
+        raise NotCleared.new(NEWER_NOTEBOOK) if whole && !SchemaKnowledge.undeclared(conn).empty?
         computed = conn.query_one(<<-SQL, as: Int64)
           SELECT count(*) FROM sqlite_schema s, pragma_table_xinfo(s.name) c
            WHERE s.type = 'table' AND s.sql LIKE 'CREATE TABLE%' AND c.hidden <> 0

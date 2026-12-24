@@ -819,6 +819,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	An interrupted transfer is kept beside _DESTINATION_, as a hidden
 	file named *.*_DESTINATION_*.part*, and resumed from there unless
 	*--resume=false*, which discards it and starts over.
+	A copy from a newer burl that holds a table or column this one does not
+	know is not kept: upgrade burl on this computer.
 	With *wire_gzip* true in *settings.json* (see
 	_docs/how-to/configure-burl.md_), *fetch* and *pull* ask the host
 	to gzip the body with an *X-Burl-Encoding: gzip* request header.

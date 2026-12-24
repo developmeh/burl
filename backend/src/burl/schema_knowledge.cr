@@ -510,6 +510,12 @@ module Burl
       end.to_set
     end
 
+    # What `conn` holds that this build's `schema.sql` does not declare, asked
+    # of the connection itself, for a file that is not open as a notebook.
+    def self.undeclared(conn : DB::Connection) : Array(String)
+      unknown_objects(conn)
+    end
+
     # Whether this build's own `schema.sql` declares an object of this
     # type and name, compared exactly as `#unknown_objects` compares.
     # `Import.source_checks!` asks it of a copy's views and triggers

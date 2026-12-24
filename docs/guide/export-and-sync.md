@@ -47,7 +47,7 @@ If the LAN box is unticked, or you never serve, burl announces nothing. No setti
 
 ## Pull from a host
 
-In the same panel, type the host's address and code and click **Pull**, then **Fetch**. The copy is downloaded and the import preview opens. Instead of typing the address, you can pick the host from the list under the code field.
+In the same panel, type the host's address and code and click **Pull**, then **Fetch**. The copy is downloaded and the import preview opens. Instead of typing the address, you can pick the host from the list under the code field. If the other computer runs a newer burl that keeps something yours does not know, nothing is kept and burl says so: upgrade burl on this computer.
 
 ### The "Computers" list
 
