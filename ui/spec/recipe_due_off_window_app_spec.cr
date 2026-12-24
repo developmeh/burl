@@ -66,6 +66,11 @@ class Burl::UI::App
     recipe_start_shown_list!
   end
 
+  # File > Open, on a notebook at `path`.
+  def dueoff_open!(path : String) : Nil
+    open_database!(path)
+  end
+
   def dueoff_leave! : Nil
     recipe_abandon_work!
   end
@@ -265,6 +270,55 @@ describe "a run that falls due over a list" do
     dueoff_window(first: DUEOFF_WRITE) do |win|
       win.app.dueoff_frame!
       win.app.dueoff_ask!("Quit").should be_false
+    end
+  end
+end
+
+# How many of this process's handles are on the notebook at `path` or on the
+# files beside it.
+private def dueoff_held(path : String) : Int32
+  Dir.glob("/proc/self/fd/*").count { |fd| File.readlink?(fd).try(&.starts_with?(path)) || false }
+end
+
+private def dueoff_records(path : String, stable : String) : Array(String)
+  reader = Burl::Database.open_reader(path, read_only: true)
+  begin
+    Burl::Recipe::Schedule::TableRunLog.new(reader.db).list(stable).map(&.outcome)
+  ensure
+    reader.close
+  end
+end
+
+# The notebook is closed at a switch. A working run asked anything of it
+# after that gets a connection the pool makes anew, which nothing closes.
+describe "another notebook opened while a scheduled recipe works" do
+  {"before it wrote" => {nil, [] of String}, "after it wrote" => {DUEOFF_WRITE, ["ran"]}}.each do |said, (first, outcomes)|
+    it "leaves no handle on the notebook it left, #{said}" do
+      dueoff_window(first: first) do |win|
+        win.app.dueoff_frame!
+        win.app.dueoff_working?.should be_true
+        left = win.db.path
+        other = File.join(File.dirname(left), "other.burl")
+        Burl::Database.create(other).close
+        win.app.dueoff_open!(other)
+        win.app.dueoff_working?.should be_false
+        dueoff_held(left).should eq(0)
+        dueoff_records(left, win.stable).should eq(outcomes)
+      end
+    end
+  end
+
+  # The open fails before anything of the run is ended.
+  it "goes on with the run when the other notebook cannot be opened" do
+    dueoff_window do |win|
+      win.app.dueoff_frame!
+      junk = File.join(File.dirname(win.db.path), "junk.burl")
+      File.write(junk, "not a notebook " * 100)
+      expect_raises(Exception) { win.app.dueoff_open!(junk) }
+      win.app.dueoff_working?.should be_true
+      win.app.dueoff_finish!
+      win.records.should eq(["ran"])
+      win.moved.should eq(3)
     end
   end
 end
