@@ -26,13 +26,13 @@ describe "the limits of a triggered recipe" do
   it "are 60 seconds between two runs and 500 writing runs a day when nothing says else" do
     built, said, err = build_limits
     {built, err}.should eq({true, ""})
-    said.should contain "floor 60 ceiling 500"
+    said.lines.map(&.strip).should contain "floor 60 ceiling 500"
   end
 
   it "are what the build sets" do
     built, said, _ = build_limits(floor: "2", ceiling: "3")
     built.should be_true
-    said.should contain "floor 2 ceiling 3"
+    said.lines.map(&.strip).should contain "floor 2 ceiling 3"
   end
 
   {"0", "-1", "1.5", "", "off", "060", "5s"}.each do |value|

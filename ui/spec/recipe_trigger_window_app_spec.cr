@@ -261,7 +261,10 @@ describe "a triggered recipe in the window" do
   # as what a run finished at once writes: here its own, under Trial.
   it "takes what a run worked off the window wrote as seen" do
     trigger_window do |win|
-      recipe = win.recipe("Tidy", "  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]")
+      # The line added to Log shows a second run, which would move nothing.
+      log = win.note("Log")
+      recipe = win.recipe("Tidy", "  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]" \
+                                  "\n  Add text \"ran\" to [[Log]]")
       win.note("Inbox", "One +home\nTwo +home", format: "todotxt")
       today = win.note("Today", under: win.trial, format: "todotxt")
       win.accept(recipe)
@@ -271,6 +274,7 @@ describe "a triggered recipe in the window" do
       win.app.trigwin_working?.should be_true
       win.app.trigwin_finish!
       win.lines(today).should eq(2)
+      win.lines(log).should eq(1)
       win.outcomes(recipe).should eq(["ran"])
     end
   end
@@ -356,6 +360,7 @@ describe "the words of a triggered recipe in the window" do
     trigger_window do |win|
       recipe = win.counter(win.note("Log"))
       win.app.trigwin_open_accept!(recipe.id)
+      win.app.trigwin_buttons.should contain("accept")
       win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.accept("Trial"))
       Burl::Recipe::Acceptance.new(win.db.db, win.notes).accepted?(recipe.id).should be_false
     end
