@@ -81,6 +81,13 @@ module Burl
         Burl::Recipe::Trigger::Words.runs(parent.title)
       end
 
+      # Whether the open recipe is held or stopped, so no change starts it.
+      private def recipe_trigger_waits_for_person? : Bool
+        note = @body_note_id.try { |id| @notes.find(id) } || return false
+        !Burl::Recipe::Trigger.held(trigger_seen, note.stable_id).nil? ||
+          Burl::Recipe::Trigger.stopped?(trigger_seen, note.stable_id)
+      end
+
       # Whether the bar offers stop to a recipe that is running by itself.
       private def recipe_trigger_active? : Bool
         return false unless recipe_trigger_parent

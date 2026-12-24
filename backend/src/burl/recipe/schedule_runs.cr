@@ -347,8 +347,10 @@ module Burl
 
       # The sentences under the panel's rows: an occurrence two machines ran
       # while apart (item 2: one occurrence, two records), and a failed run
-      # (what it wrote is kept, and nothing retries it), newest first.
-      def self.history_notes(rows : Array(HistoryRow)) : Array(String)
+      # (what it wrote is kept, and nothing retries it), newest first. A
+      # triggered recipe's next change runs it again, unless it is `held`, so
+      # only its newest failure is said.
+      def self.history_notes(rows : Array(HistoryRow), held : Bool = false) : Array(String)
         notes = [] of String
         rows.group_by(&.key).each_value do |same|
           first = same[0]
@@ -359,13 +361,29 @@ module Burl
               # words, and final for that occurrence (REVIEW 2149 item 4).
               notes << "#{r.day}: skipped at #{r.key[11, 5]? || "?"} because #{reason}. Not run again that day."
             end
-            next unless r.failed
-            what = r.reason.try { |text| text.starts_with?("line ") ? " at #{text.partition(':')[0]}" : ": #{text}" } || ""
-            kept = r.written.zero? ? "nothing was written" : "what it wrote was kept"
-            notes << "#{r.day} failed#{what}; #{kept}; no automatic retry."
+            next if !r.failed || triggered?(r)
+            notes << "#{r.day} failed#{failed_at(r)}; #{kept_of(r)}; no automatic retry."
           end
         end
-        notes + twice_note(rows)
+        notes + trigger_note(rows, held) + twice_note(rows)
+      end
+
+      private def self.triggered?(row : HistoryRow) : Bool
+        row.key.starts_with?(TRIGGERED)
+      end
+
+      private def self.trigger_note(rows : Array(HistoryRow), held : Bool) : Array(String)
+        last = rows.find { |row| row.failed && triggered?(row) } || return [] of String
+        said = "Last failed#{failed_at(last)}; #{kept_of(last)}."
+        [held ? said : "#{said} The next change runs it again."]
+      end
+
+      private def self.failed_at(row : HistoryRow) : String
+        row.reason.try { |text| text.starts_with?("line ") ? " at #{text.partition(':')[0]}" : ": #{text}" } || ""
+      end
+
+      private def self.kept_of(row : HistoryRow) : String
+        row.written.zero? ? "nothing was written" : "what it wrote was kept"
       end
     end
   end

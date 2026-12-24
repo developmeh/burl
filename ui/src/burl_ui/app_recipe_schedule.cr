@@ -216,7 +216,7 @@ module Burl
             y += RUN_DOC_ROW
           end
         end
-        notes = Burl::Recipe::Schedule.history_notes(rows)
+        notes = Burl::Recipe::Schedule.history_notes(rows, held: recipe_trigger_waits_for_person?)
         drawn.concat(notes)
         draw_recipe_lines(notes.map { |t| {0, t, :hint} }, x, y + RUN_DOC_ROW // 2)
         @drawn_run_schedule = drawn
