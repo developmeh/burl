@@ -10160,3 +10160,10 @@ note-link-look-notmet	new-empty-database,unheld-note-link:burl://note/0de0000000
 note-link-look-narrow	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:notmet	4	800x450
 note-link-look-two	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:two	4	1280x800
 note-link-look-none	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:none	4	1280x800
+# Plan 187, "Get notebook..." (REVIEW 2988): the press asks where with the
+# save picker; cancelling gets nothing; a name that is there is said so; and
+# after Save the Serve panel waits for the code.
+note-link-get-picker	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437	4	1280x800
+note-link-get-cancelled	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,escape	4	1280x800
+note-link-get-name-taken	new-empty-database,make-other:research.burl,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,type:research	4	1280x800
+note-link-get-asks-code	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,browse-confirm	4	1280x800
