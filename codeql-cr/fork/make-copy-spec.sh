@@ -105,6 +105,31 @@ git -C "$src" add -A && GIT_AUTHOR_NAME=other git -C "$src" commit -qm 'by someb
 copy "$work/by-other"
 expect 'a burl commit by another author: refused' test "$status" != 0 -a ! -e "$work/by-other"
 
+# A person whose patch is under codeql-cr since the last copy is credited in
+# the next one; no other line is.
+who='Co-Authored-By: A Contributor <a@contributor.example>'
+trailers() { printf '%s\n\n%s\nCo-Authored-By: Claude <noreply@anthropic.com>\nCo-Authored-By: spec <spec>\n' "$1" "$2"; }
+echo patched >"$cr/src/file"
+git -C "$src" add -A && git -C "$src" commit -qm "$(trailers patch "$who")"
+first_credit=$work/credit-first
+copy "$first_credit"
+expect 'the first copy credits nobody' test "$(git -C "$first_credit" log -1 --format=%B)" = "codeql-cr, copied from burl at $(git -C "$src" rev-parse HEAD)"
+credit=$work/credit
+copy "$credit"
+echo patched-again >"$cr/src/file"
+git -C "$src" add -A && git -C "$src" commit -qm "$(trailers patch "$who")"
+echo x >"$src/outside"
+git -C "$src" add -A && git -C "$src" commit -qm "$(trailers outside 'Co-Authored-By: Elsewhere <e@else.example>')"
+copy "$credit"
+expect 'credit: exit 0' test "$status" = 0
+expect 'credit: listed' grep -qxF "  $who" "$work/out"
+expect 'credit: the message has that line and no other' test "$(git -C "$credit" log -1 --format=%B)" = \
+  "$(printf 'codeql-cr, copied from burl at %s\n\n%s' "$(git -C "$src" rev-parse HEAD)" "$who")"
+echo later >"$cr/src/file"
+git -C "$src" commit -qam later
+copy "$credit"
+expect 'credit: not given twice' test "$(git -C "$credit" log -1 --format=%B)" = "codeql-cr, copied from burl at $(git -C "$src" rev-parse HEAD)"
+
 # untouched LABEL DIR: the script refuses DIR and writes nothing in it.
 untouched() {
   local before after

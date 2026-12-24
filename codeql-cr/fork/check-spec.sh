@@ -86,8 +86,11 @@ printf 'codeql-cr, copied from burl at 0123abc\n\nCo-Authored-By: Claude <x>\n' 
 refused 'a co-author line in the commit message' attribution
 
 clean
-printf 'codeql-cr, copied from burl at 0123abc\n\nCo-Authored-By: A Contributor <x>\n' >"$work/message"
-refused "a person's co-author line in the commit message" attribution
+printf 'codeql-cr, copied from burl at 0123abc\n\nCo-Authored-By: A Contributor <a@contributor.example>\n' >"$work/message"
+passes "a person's co-author line, with an address, in the commit message"
+
+refuses 'a generated-with line naming no tool' attribution src/main.cr 'Generated with something'
+refuses 'an Anthropic co-author' attribution src/main.cr 'Co-Authored-By: X <noreply@anthropic.com>'
 
 clean
 printf '# Co-Authored-By: A Contributor\n' >>"$work/tree/src/main.cr"
