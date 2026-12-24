@@ -89,11 +89,11 @@ fun main() {
     check("another version is not listed", Found.row("x on y", "10.0.0.1", 7374, mapOf("v" to "2")), null)
     check("the eight of a link are the subtype asked for", Found.subtype("6a1b2c3d"), "_6a1b2c3d")
     for (bad in listOf(null, "", "6a1b2c3", "6A1B2C3D", "6a1b2c3d4", "6a1b2c3g", "6a1b._su"))
+        check("nothing is asked for <$bad>", Found.subtype(bad), null)
     val tapped = 1_000_000L
     check("a pending link is kept for fifteen minutes", Found.pendingLives(tapped, tapped + 15 * 60_000L), true)
     check("and is dropped after them", Found.pendingLives(tapped, tapped + 15 * 60_000L + 1), false)
     check("and when the clock has gone back past the tap", Found.pendingLives(tapped, tapped - 1), false)
-        check("nothing is asked for <$bad>", Found.subtype(bad), null)
     // LINKHOME part 6: what a link's look lists.
     val stated = "v2:" + "ab".repeat(16)
     fun advert(host: String, key: String?) = Found.row("notes on desk", host, 7373,

@@ -11,7 +11,7 @@ private def with_found_home(&)
     note = Burl::Notes.new(db.db).create(nil, "Review", body: "text")
     gate = Burl::Serve::Gate.new
     key = Burl::Serve::HostKey.generate
-    host = Burl::Serve::Host.new(db, gate, log: nil, host_key: key)
+    host = Burl::Serve::Host.new(db, gate, log: nil, host_key: key, forks_enabled: true)
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
     Fiber.yield
