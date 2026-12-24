@@ -69,7 +69,7 @@ module Burl
       # The linked, not stopped key that signed this request, or nil once the
       # refusal is written.
       private def code_signer(context : HTTP::Server::Context) : String?
-        unless context.request.headers.has_key?(SignedRequest::SIGNER_HEADER) && !signed_carries_body?(context)
+        if !context.request.headers.has_key?(SignedRequest::SIGNER_HEADER) || signed_carries_body?(context)
           refuse_unlinked(context)
           return nil
         end

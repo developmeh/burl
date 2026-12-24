@@ -595,15 +595,7 @@ module Burl
         # its status is known, over the path as this host received it.
         ReplySignature.when_asked(context, @host_key)
 
-        case
-        when path == "/host"                then serve_host_key(context)
-        when path == "/roots"               then serve_roots(context, signer)
-        when PHONE_READS.includes?(path)    then serve_phone_read(context, path)
-        when path == "/burl"                then serve_snapshot(context)
-        when path == Web::IMPORT_LINK_ROUTE then serve_import_link(context)
-        when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
-        else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
-        end
+        serve_admitted(context, path, signer)
       rescue ex
         # A handler that raises past this leaks a Crystal backtrace onto
         # the wire. Say nothing useful to the caller and everything to the
@@ -618,6 +610,20 @@ module Burl
           refuse(context, 409, NOT_AT_PATH) rescue nil
         else
           refuse(context, 500, "the host could not answer that") rescue nil
+        end
+      end
+
+      # The `GET` routes behind admission: `#handle` has admitted the caller
+      # before it calls this.
+      private def serve_admitted(context : HTTP::Server::Context, path : String, signer : String?) : Nil
+        case
+        when path == "/host"                then serve_host_key(context)
+        when path == "/roots"               then serve_roots(context, signer)
+        when PHONE_READS.includes?(path)    then serve_phone_read(context, path)
+        when path == "/burl"                then serve_snapshot(context)
+        when path == Web::IMPORT_LINK_ROUTE then serve_import_link(context)
+        when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
+        else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
         end
       end
 
