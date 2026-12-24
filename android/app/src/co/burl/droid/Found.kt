@@ -17,13 +17,20 @@ object Found {
     const val KEY_PATH = "path"
     const val KEY_VERSION = "v"
     const val KEY_NAME = "name"
+    // The fingerprint of the key the computer says it serves with. An add from
+    // a link's look requires it of the connection before a code is sent.
+    const val KEY_NEW_FINGERPRINT = "fp2"
+    private val KEY = Regex("v2:[0-9A-Za-z+/=:_-]{1,100}")
+    // The most rows one look lists.
+    const val LINK_ROWS = 8
 
     private val PATH = Regex(Patterns.ROUTER_PATH)
 
     // `title` and `machine` split the advert's name, "<notebook> on
     // <machine>" (Advert.serving); `address` is what the row shows and
     // `baseUrl` what the phone pulls from and signs, path included.
-    data class Row(val title: String, val machine: String, val address: String, val baseUrl: String)
+    data class Row(val title: String, val machine: String, val address: String, val baseUrl: String,
+                   val key: String? = null)
 
     // The most bytes of UTF-8 a name may be, as the desk rules it
     // (Advert::MAX_NAME_BYTES).
@@ -61,8 +68,40 @@ object Found {
         // is spelled "%25" inside a URL (RFC 6874).
         val h = if (host.contains(':') && !host.startsWith("[")) "[${host.replace("%", "%25")}]" else host
         val address = "$h:$port${path ?: ""}"
-        return Row(title, machine, address, "http://$address")
+        val key = txt[KEY_NEW_FINGERPRINT]?.takeIf { KEY.matches(it) }
+        return Row(title, machine, address, "http://$address", key)
     }
+
+    // Whether an address an answer states may be dialed: private or link-local,
+    // and inside one of `subnets`, the (address, prefix length) pairs of the
+    // network the phone is on. A name is not looked up.
+    fun near(host: String, subnets: List<Pair<ByteArray, Int>>): Boolean {
+        val bare = host.substringBefore('%')
+        if (!NUMERIC.matches(bare)) return false
+        val at = try { java.net.InetAddress.getByName(bare).address } catch (e: java.net.UnknownHostException) { return false }
+        return private(at) && subnets.any { (net, bits) -> net.size == at.size && sameStart(net, at, bits) }
+    }
+
+    private val NUMERIC = Regex("[0-9.]+|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*")
+
+    private fun private(a: ByteArray): Boolean {
+        val first = a[0].toInt() and 0xff
+        val second = a[1].toInt() and 0xff
+        if (a.size == 4) return first == 10 || (first == 172 && second in 16..31) ||
+            (first == 192 && second == 168) || (first == 169 && second == 254)
+        return (first == 0xfe && second and 0xc0 == 0x80) || first and 0xfe == 0xfc
+    }
+
+    private fun sameStart(a: ByteArray, b: ByteArray, bits: Int): Boolean =
+        bits in 1..a.size * 8 && (0 until bits).all { i ->
+            (a[i / 8].toInt() xor b[i / 8].toInt()) and (0x80 shr (i % 8)) == 0
+        }
+
+    // What a link's look lists: the answers that state a key, one for each
+    // address and key, those `met` before first, LINK_ROWS at most.
+    fun linkRows(found: Collection<Row>, met: (Row) -> Boolean): List<Row> =
+        found.filter { it.key != null }.distinctBy { it.address to it.key }
+            .sortedByDescending { met(it) }.take(LINK_ROWS)
 
     // The row's second line: where it is served, and whether it is
     // already on this phone. A row always adds a new notebook, even from a
