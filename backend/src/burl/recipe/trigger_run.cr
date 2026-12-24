@@ -77,6 +77,7 @@ module Burl
         seen.locked do
           entries = seen.read
           entry = entries[recipe.stable_id]? || next
+          next unless entry.held_on
           entry.held_on = nil
           entry.counted_from = "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}"
           seen.write(entries)
