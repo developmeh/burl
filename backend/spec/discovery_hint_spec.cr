@@ -127,7 +127,7 @@ private def with_hint_browser(&)
   socket = UDPSocket.new(Socket::Family::INET)
   socket.bind("127.0.0.1", 0)
   browser = Burl::Discovery::Browser.new(port: group.local_address.port, group: "127.0.0.1", socket: socket,
-    interfaces: -> { Burl::Discovery::Interfaces::Choice.new([] of Burl::Discovery::Interface) })
+    interfaces: -> { Burl::Discovery::Interfaces::Choice.new([] of Burl::Discovery::Interface, [] of Burl::Discovery::Interfaces::Skipped) })
   begin
     yield browser, group, socket.local_address
   ensure
