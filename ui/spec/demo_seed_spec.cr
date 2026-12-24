@@ -98,4 +98,30 @@ describe "the demo seed" do
       File.delete(blocker)
     end
   end
+
+  # `ui/spec/render/seed/guidance-removed-no-text.sql` holds a press that
+  # SQL cannot sign: this signature, for exactly these values, under the
+  # render harness's fixed host key. When what a press's signature covers
+  # changes, this fails and the render scenario with it: put the value
+  # this example computes into both.
+  it "signs the render seed's press of a text the file does not hold as that seed says" do
+    key = File.tempname("burl-demo-spec", ".key")
+    File.write(key, "0gLe95VYnkdqBPiIQxMMlZvUw8JV+ypijSj6ABvpPTk=\n")
+    File.chmod(key, 0o600)
+    begin
+      pair = Burl::Serve::HostKeyPair.existing(key).not_nil!
+      with_test_db do |db|
+        seed_demo(db)
+        counter = db.db.query_one("SELECT at_counter FROM guidance_acceptance", as: Int64?)
+        counter.should eq(0)
+        claim = Burl::Guidance.press_claim("0de0000000000000000000000000b001", DEMO_STABLE_IDS[2], ("aa" * 32).hexbytes,
+          counter, "burl-demo-fixture", "2026-01-01T00:00:00.000Z")
+        pair.sign(Burl::AcceptSignature.statement(claim, pair.fingerprint)).hexstring.should eq(
+          "ae5b75ed441f6be0957bbcbc858d1f9784f319519954221dc09c5859f6432371" \
+          "928500f13ab5f921ecc785c481a1c5936fab8784aa8f20aaef66d31d8bcd830a")
+      end
+    ensure
+      File.delete(key)
+    end
+  end
 end
