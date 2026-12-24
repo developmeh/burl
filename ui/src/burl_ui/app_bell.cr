@@ -4,6 +4,7 @@ require "./bell_face"
 require "./app_updates_draw"
 # The popup's Changes and Questions tabs (BELLTABS, REVIEW 1165).
 require "./app_bell_tabs"
+require "./app_bell_to_accept"
 # Clear all and its Undo strip (REVIEW 1522 S4).
 require "./app_clear_all"
 
@@ -93,6 +94,8 @@ module Burl
       # its last count until that lands. An in-memory notebook has no path
       # to open a second handle on, so it scans everything here.
       private def refresh_bell!(seen : Burl::Seen, unseen : Array(Int64)?) : Nil
+        # What waits for an accept is read again when the popup next asks.
+        forget_to_accept!
         engine = @bell_engine ||= Burl::Bell.new(@db.db, @notes)
         # Reused while nothing the bell reads has changed (plan 1509 (i),
         # `Bell::Memo`): most refreshes change nothing it counts.
@@ -164,6 +167,7 @@ module Burl
         @bell_engine = nil
         @bell_memo = nil
         @bell = nil
+        forget_to_accept!
       end
 
       # --- the bell (U2, U3) -------------------------------------------------
@@ -289,6 +293,7 @@ module Burl
         in .questions? then bell.asking.map(&.note_id)
         in .remarks?   then bell.remarking.map(&.note_id)
         in .changes?   then bell.tracking ? bell.updates.map(&.note_id) : [] of Int64
+        in .to_accept? then to_accept_items.compact_map(&.open)
         end
       end
 
@@ -303,6 +308,7 @@ module Burl
       private def bell_popup_h(bell : Burl::Bell::Summary) : Int32
         rows = bell_row_ids(bell).size
         return (bell_untracked_changes?(bell) ? 124 : 118) if rows.zero?
+        return to_accept_popup_h if @bell_tab.to_accept?
         144 + (rows - 1) * BELL_ROW_PITCH
       end
 
@@ -352,7 +358,8 @@ module Burl
         bell = @bell || return targets
         x, y, w, h = bell_popup_bounds
         bell_tab_rects(bell).each { |(tab, _, rect)| targets << {BellTarget::Tab, rect, tab.value.to_i64} }
-        bell_row_ids(bell).each_with_index do |id, i|
+        to_accept_targets(x, y, w).each { |target| targets << target } if @bell_tab.to_accept?
+        (@bell_tab.to_accept? ? [] of Int64 : bell_row_ids(bell)).each_with_index do |id, i|
           kind, payload = @bell_tab.remarks? ? {BellTarget::RemarkRow, i.to_i64} : {BellTarget::Row, id}
           targets << {kind, {x + 5, y + 54 + i * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, payload}
         end
@@ -380,6 +387,7 @@ module Burl
         in .changes?   then ClearPlace::BellChanges
         in .remarks?   then ClearPlace::BellRemarks
         in .questions? then nil
+        in .to_accept? then nil
         end
       end
 
@@ -389,6 +397,7 @@ module Burl
         in .changes?   then cleared_at(ClearPlace::BellChanges)
         in .remarks?   then cleared_at(ClearPlace::BellRemarks)
         in .questions? then nil
+        in .to_accept? then nil
         end
       end
 
@@ -413,7 +422,7 @@ module Burl
         if bell_row_ids(bell).empty?
           draw_bell_empty(bell, x, y)
         else
-          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked)
+          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked, to_accept_count)
           room = w - 20 - (bell_clear_place(bell) ? measure_text(CLEAR_ALL, BELL_FONT) + 12 : 0)
           bell_text(Footer.truncate(line, room) { |s| measure_text(s, 13) }, x + 10, y + 40, 13, Palette.text)
           if bell_clear_place(bell)
@@ -424,6 +433,7 @@ module Burl
           in .questions? then draw_bell_asking(bell, x, y, w)
           in .remarks?   then draw_bell_remarking(bell, x, y, w)
           in .changes?   then draw_bell_updates(bell, x, y, w)
+          in .to_accept? then draw_bell_to_accept(x, y, w)
           end
         end
         if cleared = bell_cleared
@@ -458,6 +468,8 @@ module Burl
           bell_text(BELL_TURN_ON, x + 10, y + 66, BELL_FONT, Palette.link)
         elsif @bell_tab.questions?
           bell_text("No open questions.", x + 10, y + 46, 13, Palette.text)
+        elsif @bell_tab.to_accept?
+          bell_text(ToAcceptFace::EMPTY, x + 10, y + 46, 13, Palette.text)
         elsif @bell_tab.remarks?
           bell_text("No new remarks.", x + 10, y + 46, 13, Palette.text)
         else
@@ -603,6 +615,8 @@ module Burl
       private def open_bell_row!(note_id : Int64?) : Nil
         close_bell!
         id = note_id || return
+        # A To accept row: the note alone. Accepting is done there.
+        return navigate_to!(id) if @bell_tab.to_accept?
         if @bell_tab.questions? && (row = @bell.try(&.asking.find { |r| r.note_id == id }))
           open_bell_question!(id, row.line_id)
           return
@@ -681,6 +695,7 @@ module Burl
                          in .questions? then bell.asking.map(&.title)
                          in .remarks?   then bell.remarking.map { |r| "#{r.title}: #{r.line_text}" }
                          in .changes?   then bell.tracking ? bell.updates.map(&.title) : [] of String
+                         in .to_accept? then to_accept_items.map { |item| item.kind.row? ? "#{item.text} #{item.word}".rstrip : item.text }
                          end
                 titles.each { |t| j.string t }
               end

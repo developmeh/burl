@@ -1,0 +1,75 @@
+require "burl-backend/burl"
+
+module Burl
+  module UI
+    # The bell's To accept tab, as words and rows (REVIEW 3022, frames
+    # ta-01 and ta-02): what waits for an accept on this computer, under
+    # three headings. Every word but a note's title is burl's, and the
+    # title comes cleaned and cut from `Burl::ToAccept`. Nothing here
+    # accepts: a row opens its note.
+    module ToAcceptFace
+      # The most rows the popup draws; the rest are counted in one line.
+      ROWS = 12
+
+      GUIDANCE = "GUIDANCE"
+      RECIPES  = "RECIPES THAT START BY THEMSELVES"
+      LINES    = "DATED TODO LINES"
+      EMPTY    = "Nothing waits for your accept on this computer."
+      HINT     = "A row opens its note. You accept there, with the text on screen."
+
+      HEADING_H = 24
+      ROW_H     = 19
+      MORE_H    = 19
+
+      enum Kind
+        Heading
+        Row
+        More
+      end
+
+      # `open` is the note a press on a row shows; nil on a heading and on
+      # the count of what is not drawn.
+      record Item, kind : Kind, text : String, word : String = "", open : Int64? = nil do
+        def height : Int32
+          case kind
+          in .heading? then HEADING_H
+          in .row?     then ROW_H
+          in .more?    then MORE_H
+          end
+        end
+      end
+
+      def self.label(waiting : Int32) : String
+        waiting.zero? ? "To accept" : "To accept #{waiting}"
+      end
+
+      def self.line(waiting : Int32) : String
+        waiting == 1 ? "1 waits for your accept on this computer" : "#{waiting} wait for your accept on this computer"
+      end
+
+      def self.more(count : Int32) : String
+        "and #{count} more"
+      end
+
+      # The tab's lines, top to bottom: a heading over each kind that has
+      # rows, in the list's order, `cap` rows at most, then how many more.
+      def self.items(list : Burl::ToAccept::List, cap : Int32 = ROWS) : Array(Item)
+        items = [] of Item
+        room = cap
+        { {GUIDANCE, list.guidance}, {RECIPES, list.recipes}, {LINES, list.lines} }.each do |(heading, rows)|
+          next if rows.empty? || room <= 0
+          items << Item.new(Kind::Heading, heading)
+          rows.first(room).each { |row| items << Item.new(Kind::Row, row.title, row.word, row.open) }
+          room -= rows.size
+        end
+        hidden = list.count - items.count(&.kind.row?)
+        items << Item.new(Kind::More, more(hidden)) if hidden > 0
+        items
+      end
+
+      def self.height(items : Array(Item)) : Int32
+        items.sum(&.height)
+      end
+    end
+  end
+end

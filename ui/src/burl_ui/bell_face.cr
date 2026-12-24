@@ -1,3 +1,5 @@
+require "./to_accept_face"
+
 module Burl
   module UI
     # The footer bell's words and times (plan 369 slice 2): what the bell's
@@ -80,27 +82,35 @@ module Burl
         Changes
         Remarks
         Questions
+        # What waits for an accept on this computer (REVIEW 3022). The
+        # footer has no number for it: it is reached from inside the popup.
+        ToAccept
       end
 
       # A tab's label, carrying the bell's number for it; with tracking off
       # Changes has no number to carry (item 3, option B). Remarks carries
       # how many remarks are new.
-      def self.tab_label(tab : Tab, tracking : Bool, changed : Int32, open : Int32, remarks : Int32 = 0) : String
+      def self.tab_label(tab : Tab, tracking : Bool, changed : Int32, open : Int32, remarks : Int32 = 0,
+                         waiting : Int32 = 0) : String
         case tab
         in .changes?   then tracking ? "Changes #{changed}" : "Changes"
         in .remarks?   then "Remarks #{remarks}"
         in .questions? then "Questions #{open}"
+        in .to_accept? then ToAcceptFace.label(waiting)
         end
       end
 
       # The line under the tabs, the lit tab's own (item 2): BT1's "2 notes
       # changed since you looked", BT2's "1 open question in 1 note", R1's
       # "2 lines with new remarks since you looked".
-      def self.tab_line(tab : Tab, changed : Int32, open : Int32, notes : Int32, remarked : Int32 = 0) : String
+      def self.tab_line(tab : Tab, changed : Int32, open : Int32, notes : Int32, remarked : Int32 = 0,
+                        waiting : Int32 = 0) : String
         case tab
         in .changes?   then "#{plural(changed, "note")} changed since you looked"
         in .remarks?   then "#{plural(remarked, "line")} with new remarks since you looked"
         in .questions? then "#{plural(open, "open question")} in #{plural(notes, "note")}"
+        in .to_accept?
+          ToAcceptFace.line(waiting)
         end
       end
 

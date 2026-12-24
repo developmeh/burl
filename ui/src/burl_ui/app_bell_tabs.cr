@@ -39,6 +39,7 @@ module Burl
       # The tab the popup opens on when nothing asks for one: the
       # `open-bell` action, for a script or a key.
       def reset_bell_tab! : Nil
+        forget_to_accept!
         @bell_tab = @bell.try(&.tracking) == false ? BellFace::Tab::Questions : BellFace::Tab::Changes
       end
 
@@ -69,7 +70,7 @@ module Burl
         x, y, _, _ = bell_popup_bounds
         tx = x + 10
         BellFace::Tab.values.map do |tab|
-          label = BellFace.tab_label(tab, bell.tracking, bell.changed, bell.open, bell.remarks)
+          label = BellFace.tab_label(tab, bell.tracking, bell.changed, bell.open, bell.remarks, to_accept_count)
           w = measure_text(label, BELL_FONT) + 12
           rect = {tx, y + 5, w, 16}
           tx += w + 4
