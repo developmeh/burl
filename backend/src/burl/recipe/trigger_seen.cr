@@ -1,10 +1,21 @@
+require "digest/sha256"
 require "json"
 require "../paths"
 
 module Burl
   module Recipe
     module Trigger
+      # What this computer saw under the notes its triggered recipes watch,
+      # one file per notebook beside the timer's (note 2976). It grants
+      # nothing: without an accept nothing runs, and a lost file costs one
+      # run of an accepted recipe.
+      #
+      # Whoever reads, compares, runs and writes back does so inside
+      # `#locked`, so two windows, or a window and the timer, start one run.
       class Seen
+        # A note directly under a watched one: the hash of it and all below
+        # it, and the digest of its own content. The hash says whether it has
+        # to be read at all, the digest whether what counts changed.
         class Child
           include JSON::Serializable
           property hash : String
@@ -14,11 +25,18 @@ module Burl
           end
         end
 
+        # What is kept for one recipe.
         class Entry
           include JSON::Serializable
+          # The watched note's stable id.
           property parent : String
+          # By stable id.
           property children = {} of String => Child
+          # When its last triggered run started, in seconds, for the floor.
           property last_run : Int64? = nil
+          # The day it reached the ceiling. It starts no run until it is
+          # accepted again.
+          property held_on : String? = nil
 
           def initialize(@parent : String)
           end
@@ -27,18 +45,39 @@ module Burl
         getter path : String
 
         def initialize(notebook : String, state : String = Paths.state_dir)
-          @path = File.join(state, "recipe-trigger-seen.json")
+          name = Digest::SHA256.hexdigest(File.expand_path(notebook))[0, 16]
+          @path = File.join(state, "recipe-trigger-seen-#{name}.json")
         end
 
+        # By recipe stable id. A file that is not there or does not read has
+        # seen nothing.
         def read : Hash(String, Entry)
+          Hash(String, Entry).from_json(File.read(@path))
+        rescue File::NotFoundError | JSON::ParseException
           {} of String => Entry
         end
 
+        # Replaces the file, private to the user. Raises `File::Error` when
+        # it cannot, and the caller starts nothing until it can.
         def write(entries : Hash(String, Entry)) : Nil
+          Dir.mkdir_p(File.dirname(@path))
+          temporary = "#{@path}.#{Process.pid}.tmp"
+          File.write(temporary, entries.to_json, perm: 0o600)
+          File.rename(temporary, @path)
         end
 
+        # Runs the block while no one else holds this notebook's file. False,
+        # and the block not run, when another does: they see to the change.
         def locked(&) : Bool
-          yield
+          Dir.mkdir_p(File.dirname(@path))
+          File.open("#{@path}.lock", "w", perm: 0o600) do |lock|
+            begin
+              lock.flock_exclusive(blocking: false)
+            rescue IO::Error
+              return false
+            end
+            yield
+          end
           true
         end
       end
