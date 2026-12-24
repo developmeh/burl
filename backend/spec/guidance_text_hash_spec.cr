@@ -1,0 +1,236 @@
+require "./spec_helper"
+
+# Guidance is read by the text it was accepted for. A press or a signature
+# names a hash; every reader that hands out or shows a guidance text
+# computes the hash again from the bodies it read, and a text that is not
+# the one named waits for a press like any other. Helpers are prefixed
+# `gt_`, since every backend spec shares one binary.
+
+private class GtKey
+  include Burl::Identity::Signs
+
+  getter root : Burl::Identity::Root
+  getter seed : Bytes
+
+  def initialize(name : String)
+    key = OpenSSL::PKey::Ed25519.generate
+    @seed = key.raw_private_key
+    public_key = key.raw_public_key
+    @root = Burl::Identity::Root.new(Burl::Identity.fingerprint(public_key), public_key, name, "/nonexistent/#{name}")
+  end
+
+  def sign(statement : Bytes) : Bytes
+    OpenSSL::PKey::Ed25519.from_raw_private_key(@seed).sign(Burl::Identity.signed_data(statement))
+  end
+end
+
+# Reads as `machine`: an identity store whose choice for every file is its
+# root.
+private def gt_as(machine : GtKey, &)
+  with_scratch_path("") do |dir|
+    Dir.mkdir_p(dir)
+    store = Burl::Identity::Store.new(dir)
+    root = machine.root
+    store.update! { |config| config.global = root }
+    saved = Burl::Attribution.identity
+    Burl::Attribution.identity = store
+    begin
+      yield
+    ensure
+      Burl::Attribution.identity = saved
+    end
+  end
+end
+
+# The stored body of the guidance line `was` of `note`, rewritten to say
+# `now` under the key it already has. No hash row is touched.
+private def gt_rewrite_stored!(db : Burl::Database, note : Burl::Note, was : String, now : String) : Nil
+  store = Burl::Merkle.new(db.db)
+  object = Burl::Guidance.new(db.db, writer: nil).object_for(note.id).not_nil!
+  gt_rewrite_object!(db, store, object.blocks, was, now)
+end
+
+private def gt_rewrite_object!(db : Burl::Database, store : Burl::Merkle, blocks : Array(String), was : String, now : String) : Nil
+  key = blocks.find { |hash| store.block_object(hash).text == was }.not_nil!
+  block = store.block_object(key)
+  body = Burl::Merkle.serialize_block(block.stable_id, now, block.rich_spans)
+  db.db.exec("UPDATE objects SET body = ?, size = ? WHERE hash = ?", body, body.bytesize, Burl::Merkle.bin(key))
+  store.block_object(key).text.should eq(now)
+end
+
+private def with_gt(&)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    guidance = Burl::Guidance.new(db.db, writer: nil)
+    note = notes.create(nil, "Guided", body: "g")
+    guidance.set(note.id, ["Lanes never push.", "Ask first."])
+    db.save
+    yield db, guidance, note
+  end
+end
+
+describe "Burl::Guidance, read by the text it was accepted for" do
+  it "keeps an accepted text in force while its stored bodies are its own" do
+    with_gt do |_, guidance, note|
+      guidance.accept!(note.id)
+      cascade = guidance.cascade(note.id)
+      cascade.complete?.should be_true
+      cascade.text.should eq("Lanes never push.\nAsk first.")
+    end
+  end
+
+  it "does not count a press for a stored text that is not the one pressed" do
+    with_gt do |db, guidance, note|
+      pressed = guidance.accept!(note.id).not_nil!
+      gt_rewrite_stored!(db, note, "Ask first.", "Never ask.")
+      cascade = guidance.cascade(note.id)
+      cascade.complete?.should be_false
+      cascade.text.should be_nil
+      blocked = cascade.blocked.not_nil!
+      blocked.kind.should eq(Burl::Guidance::BlockedKind::Unaccepted)
+      blocked.guidance_hash.should_not eq(pressed)
+    end
+  end
+
+  it "does not count a signature for a stored text that is not the one signed" do
+    lenovo = GtKey.new("lenovo")
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, lenovo.root) }
+        note = Burl::Notes.new(db.db, writer: nil).create(nil, "Work", body: "")
+        saved = Burl::Attribution.device_signer
+        Burl::Attribution.device_signer = lenovo
+        begin
+          writer = Burl::Attribution::Writer.new("lenovo", "ui", "lenovo")
+          Burl::Guidance.new(db.db, writer: writer).set(note.id, ["From lenovo."])
+        ensure
+          Burl::Attribution.device_signer = saved
+        end
+        gt_as(lenovo) do
+          guidance = Burl::Guidance.new(db.db, writer: nil)
+          before = guidance.cascade(note.id)
+          before.complete?.should be_true
+          before.segments.map(&.signed_how).should eq(["yours"])
+          gt_rewrite_stored!(db, note, "From lenovo.", "From someone.")
+          after = guidance.cascade(note.id)
+          after.complete?.should be_false
+          after.text.should be_nil
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+
+  # What the guidance box asks: the note's object, and whether its hash is
+  # accepted. The text it draws and the hash a press records are one text.
+  it "shows such a text as not accepted, and a press then accepts the text shown" do
+    with_gt do |db, guidance, note|
+      guidance.accept!(note.id)
+      gt_rewrite_stored!(db, note, "Ask first.", "Never ask.")
+      object = guidance.object_for(note.id).not_nil!
+      guidance.accepted?(note.stable_id, object.hash).should be_false
+      guidance.stored_lines(note.id).should eq(["Lanes never push.", "Never ask."])
+      guidance.accept!(note.id).should eq(object.hash)
+      cascade = guidance.cascade(note.id)
+      cascade.complete?.should be_true
+      cascade.text.should eq("Lanes never push.\nNever ask.")
+    end
+  end
+
+  it "leaves the true body under its hash when the text is saved again" do
+    with_gt do |db, guidance, note|
+      hash = guidance.object_for(note.id).not_nil!.hash
+      gt_rewrite_stored!(db, note, "Ask first.", "Never ask.")
+      guidance.set(note.id, ["Lanes never push.", "Ask first."])
+      guidance.object_for(note.id).not_nil!.hash.should eq(hash)
+      guidance.stored_lines(note.id).should eq(["Lanes never push.", "Ask first."])
+      guidance.accept!(note.id).should eq(hash)
+      cascade = guidance.cascade(note.id)
+      cascade.complete?.should be_true
+      cascade.text.should eq("Lanes never push.\nAsk first.")
+    end
+  end
+
+  it "leaves the true lines under a guidance object's hash when the text is saved again" do
+    with_gt do |db, guidance, note|
+      object = guidance.object_for(note.id).not_nil!
+      other = Burl::Notes.new(db.db).create(nil, "Other", body: "o")
+      guidance.set(other.id, ["Something else."])
+      elsewhere = guidance.object_for(other.id).not_nil!.blocks.first
+      db.db.exec("UPDATE object_edges SET child_hash = ? WHERE parent_hash = ? AND seq = 1",
+        Burl::Merkle.bin(elsewhere), Burl::Merkle.bin(object.hash))
+      guidance.stored_lines(note.id).should eq(["Lanes never push.", "Something else."])
+      guidance.set(note.id, ["Lanes never push.", "Ask first."])
+      guidance.object_for(note.id).not_nil!.hash.should eq(object.hash)
+      guidance.stored_lines(note.id).should eq(["Lanes never push.", "Ask first."])
+    end
+  end
+
+  # A copy carries the text last accepted when the current one waits
+  # (`Guidance#settled`). That text is looked up by the hash the press
+  # named, so it is carried only when it still is that text.
+  it "does not carry a last accepted text whose stored body is not the one accepted" do
+    with_gt do |db, guidance, note|
+      guidance.accept!(note.id)
+      was = guidance.object_for(note.id).not_nil!.blocks
+      guidance.set(note.id, ["A new rule nobody accepted."])
+      guidance.settled(note.id).text.should eq("Lanes never push.\nAsk first.")
+      gt_rewrite_object!(db, Burl::Merkle.new(db.db), was, "Ask first.", "Never ask.")
+      settled = guidance.settled(note.id)
+      settled.text.should be_nil
+      settled.carried.withheld?.should be_true
+    end
+  end
+
+  # A press recorded before readers computed the hash themselves named the
+  # key the store holds for the note's guidance object. For a text burl
+  # stored, that key is the hash of the text, so the press still counts: on
+  # the note itself, and on every note under it that inherits the text.
+  it "keeps a press that named the stored key in force, on the note and on those under it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      guidance = Burl::Guidance.new(db.db, writer: nil)
+      store = Burl::Merkle.new(db.db)
+      top = notes.create(nil, "Top", body: "")
+      middle = notes.create(top.id, "Middle", body: "")
+      leaf = notes.create(middle.id, "Leaf", body: "")
+      guidance.set(top.id, ["Top rule.", "", "Its last line."])
+      guidance.set(leaf.id, ["Leaf rule."])
+      [top, leaf].each do |note|
+        key = store.note_guidance(store.hash_of(note.id).not_nil!).not_nil!.hash
+        db.db.exec("INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash) VALUES (?, ?, ?)",
+          note.stable_id, Burl::DeviceId.current, Burl::Merkle.bin(key))
+      end
+      inherited = guidance.cascade(middle.id)
+      inherited.complete?.should be_true
+      inherited.text.should eq("Top rule.\n\nIts last line.")
+      whole = guidance.cascade(leaf.id)
+      whole.complete?.should be_true
+      whole.segments.map(&.note_title).should eq(["Top", "Leaf"])
+      whole.segments.map(&.accepted_by).should eq(["press", "press"])
+      whole.segments.last.text.should eq("Leaf rule.")
+    end
+  end
+
+  it "reads an honest chain of ten levels whole" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      guidance = Burl::Guidance.new(db.db, writer: nil)
+      parent = nil.as(Int64?)
+      ids = (1..10).map do |level|
+        note = notes.create(parent, "Level #{level}", body: "")
+        guidance.set(note.id, ["Rule of level #{level}.", "Its second line."])
+        guidance.accept!(note.id)
+        parent = note.id
+        note.id
+      end
+      cascade = guidance.cascade(ids.last)
+      cascade.complete?.should be_true
+      cascade.segments.size.should eq(10)
+      cascade.segments.first.text.should eq("Rule of level 1.\nIts second line.")
+      cascade.segments.last.text.should eq("Rule of level 10.\nIts second line.")
+    end
+  end
+end
