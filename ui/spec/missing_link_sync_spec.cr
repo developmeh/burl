@@ -1,3 +1,4 @@
+require "./spec_helper"
 require "./support/app_helpers"
 
 # A link for a note this copy does not have yet: while the footer says
