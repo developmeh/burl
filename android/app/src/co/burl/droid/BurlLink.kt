@@ -8,6 +8,10 @@ data class BurlLink(val note: String, val line: String?, val notebook: String? =
     // The address as the frame shows it in "Opened from a link".
     val address: String get() = "burl://note/$note" + (line?.let { "#$it" } ?: "")
 
+    // The whole link as it was given, its notebook part included: what is
+    // put back in a field to be opened again.
+    val full: String get() = "burl://note/$note${notebook ?: ""}" + (line?.let { "#$it" } ?: "")
+
     companion object {
         // A stable id: lowercase hex, as burl writes them (32 characters
         // today; any length from 16 is accepted, so a longer id still opens).

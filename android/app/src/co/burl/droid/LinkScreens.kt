@@ -90,7 +90,7 @@ class LinkScreens(private val a: Activity, private val s: Screens) {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = s.dp(6) })
         val field = EditText(a).apply {
-            setText(prefill?.address ?: "")
+            setText(prefill?.full ?: "")
             hint = "burl://note/…"
             textSize = 13f
             typeface = Typeface.MONOSPACE
