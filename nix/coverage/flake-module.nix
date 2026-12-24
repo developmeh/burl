@@ -112,7 +112,7 @@
 #
 # ## Re-baselining
 #
-# The floors came from the first measurement minus a margin, never
+# The floors come from a measurement minus a margin, never
 # from an aspiration -- a floor that fails on the day it lands teaches
 # everyone to ignore it. Raise them when a suite genuinely improves.
 # Lowering one is a normal thing to do when code is *deleted* (the
@@ -153,30 +153,27 @@
 
       # suite -> percent floor, covered-line floor.
       #
-      # First measured 2026-09-02 on af6235e, kcov 43 / crystal 1.19.1:
+      # Raise the line floors at each release, to about 95% of the lines
+      # the suite then covers, rounded down; never lower one for that.
       #
-      #   todotxt         100.00%   207 / 207     95 examples
-      #   backend          96.94%  3800 / 3920   769 examples
-      #   raylib-widgets   99.54%  1514 / 1521   627 examples
-      #   pglite-embed     97.61%   612 / 627     68 examples
+      # Line floors as of 2026-12-24 (at e9e79506, s63): covered lines
+      # measured, then the floor.
       #
-      # Percent floors sit ~1.5 points under the measurement and line
-      # floors ~2% under. Neither margin is for noise: with `-no-pie`
-      # there is none to leave room for -- 88 successful runs of the
+      #   todotxt           207    203   (kept: 95% is 196)
+      #   backend         35263  33499
+      #   raylib-widgets   1835   1743
+      #   pglite-embed      613    600   (kept: 95% is 582)
+      #
+      # Percent floors are as first set on 2026-09-02, ~1.5 points under
+      # that measurement. Neither floor leaves room for noise: with
+      # `-no-pie` there is none -- 88 successful runs of the
       # raylib-widgets suite, idle and loaded, returned the same 1514
-      # every time, and six of todotxt returned the same 207. The
-      # margin is for honest churn, a branch landing with its spec in
-      # the same commit and dipping a point on the way past.
-      #
-      # 2% of the backend is ~76 lines, and the truncation experiment
-      # in this file's header took out 22 by deleting 37 examples. So
-      # the line floor catches a suite losing roughly a describe
-      # block's worth of reach, which is about the smallest thing worth
-      # failing a build over.
+      # every time, and six of todotxt returned the same 207. The margin
+      # is for honest churn, a branch that removes code.
       floors = {
         todotxt = { percent = "98.50"; lines = 203; };
-        backend = { percent = "95.40"; lines = 3724; };
-        raylib-widgets = { percent = "98.00"; lines = 1483; };
+        backend = { percent = "95.40"; lines = 33499; };
+        raylib-widgets = { percent = "98.00"; lines = 1743; };
         pglite-embed = { percent = "96.10"; lines = 600; };
       };
 
