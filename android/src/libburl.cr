@@ -393,6 +393,15 @@ fun jni_notebook_of = "Java_co_burl_droid_Engine_notebookOf"(env : LibJNI::JNIEn
   end
 end
 
+# Engine.met(baseUrl, fingerprint, appDir): "true" when this phone keeps
+# that key for the computer at that address.
+fun jni_met = "Java_co_burl_droid_Engine_met"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, fingerprint : Void*, app_dir : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    Burl::PhoneEngine.met?(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, fingerprint)).to_s
+  end
+end
+
 # Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
 # any copy is held (REVIEW 1578 Q4). Answers JSON:
 # {"fingerprint": "...", "name": "..." or null, "words": "..." or null,

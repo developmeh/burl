@@ -369,6 +369,14 @@ module Burl
       end
     end
 
+    # Whether `fingerprint` is the key this phone keeps for the computer at
+    # `base_url`. Read from what is kept: nothing is connected to.
+    def self.met?(base_url : String, fingerprint : String) : Bool
+      host = Serve::KnownHosts.host_of(base_url) || return false
+      kept = Serve::KnownHostKeys.entry_for(host).try(&.fingerprint) || Serve::KnownHosts.fingerprint_for(host)
+      kept == fingerprint
+    end
+
     # The id of the notebook the copy at `path` is, or "" for none: how the
     # app knows whether a link's notebook is on the phone.
     def self.notebook_at(path : String) : String

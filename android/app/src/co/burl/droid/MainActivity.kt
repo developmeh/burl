@@ -40,6 +40,7 @@ object Engine {
     external fun holds(path: String, noteSid: String): String
     external fun openQuestions(path: String): String
     external fun notebookOf(path: String): String
+    external fun met(baseUrl: String, fingerprint: String, appDir: String): String
     external fun held(): String
     external fun tree(): String
     external fun land(noteSid: String, lineSid: String): String
