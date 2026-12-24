@@ -13,8 +13,8 @@ private record FaHome, db : Burl::Database, rules : Burl::Note, tidy : Burl::Not
 
 private DUE = Time.utc(2099, 1, 5, 9, 12)
 
-private NOT_CLEARED = "burl could not remove what this notebook says is already accepted on this computer, " \
-                      "so it was not kept."
+private UNKNOWN = "the fetched notebook holds a view or trigger burl did not write, so it was not kept."
+private UNLIKE  = "the fetched notebook's acceptance tables are not as burl makes them, so it was not kept."
 
 private def fa_count(db : Burl::Database, table : String, device : String) : Int64
   db.db.query_one("SELECT count(*) FROM #{table} WHERE device = ?", device, as: Int64)
@@ -134,7 +134,7 @@ describe "a fetched notebook" do
     end
   end
 
-  # A file whose rows come back as they are removed.
+  # A trigger that would put the rows back as they are removed.
   it "is not kept when its acceptances cannot be removed" do
     fa_home do |home|
       home.db.db.exec("CREATE TRIGGER keep_me AFTER DELETE ON guidance_acceptance BEGIN " \
@@ -142,10 +142,10 @@ describe "a fetched notebook" do
                       "VALUES (old.note_stable_id, old.device, old.guidance_hash, old.at_counter); END")
       home.db.save
       fa_served(home.db) do |url, code, path|
-        expect_raises(Burl::Serve::Client::Corrupt, NOT_CLEARED) { Burl::Serve::Client.fetch(url, code, path) }
+        expect_raises(Burl::Serve::Client::Corrupt, UNKNOWN) { Burl::Serve::Client.fetch(url, code, path) }
         said = IO::Memory.new
         Burl::CLI.run(["fetch", url, path, "--code=#{code}"], IO::Memory.new, said).should_not eq(Burl::CLI::OK)
-        said.to_s.should contain(NOT_CLEARED)
+        said.to_s.should contain(UNKNOWN)
         said.to_s.should_not contain("NotCleared")
         File.exists?(path).should be_false
         File.exists?(Burl::Serve::Client.partial_path(path)).should be_false
@@ -179,6 +179,84 @@ describe "a fetched notebook" do
           desk.close
         end
       end
+    end
+  end
+end
+
+# The served notebook as a file that has just arrived, changed by `hostile`
+# with a plain connection.
+private def fa_arrived(*hostile : String, &)
+  fa_home do |home|
+    with_scratch_path do |path|
+      home.db.publish_snapshot_to(path)
+      DB.open("sqlite3://#{path}?max_pool_size=1") do |raw|
+        hostile.each { |statement| raw.exec(statement) }
+      end
+      yield path
+    end
+  end
+end
+
+private def fa_refused(sentence : String, *hostile : String) : Nil
+  fa_arrived(*hostile) do |path|
+    expect_raises(Burl::Serve::Client::NotCleared, sentence) { Burl::Serve::Client.unaccept!(path) }
+  end
+end
+
+# What the file at `path` holds for this computer, read from the file alone.
+private def fa_held_alone(path : String) : Int64
+  DB.open("sqlite3://#{path}?max_pool_size=1&mode=ro&immutable=1") do |raw|
+    %w[guidance_acceptance recipe_acceptance].sum(0_i64) do |table|
+      raw.query_one("SELECT count(*) FROM #{table} WHERE device = ?", Burl::DeviceId.current, as: Int64)
+    end
+  end
+end
+
+describe "a fetched notebook's schema" do
+  it "may not hold a view, under an acceptance table's name or any other" do
+    %w[guidance_acceptance recipe_acceptance].each do |table|
+      fa_refused(UNKNOWN, "DROP TABLE #{table}",
+        "CREATE VIEW #{table} AS SELECT 'x' AS note_stable_id, 'y' AS device")
+    end
+    fa_refused(UNKNOWN, "CREATE VIEW extra AS SELECT 1")
+  end
+
+  it "may not hold a trigger burl does not declare" do
+    fa_refused(UNKNOWN, "CREATE TRIGGER later AFTER UPDATE ON notes BEGIN SELECT 1; END")
+  end
+
+  it "may not hold a declared trigger's name over another body" do
+    fa_refused(UNKNOWN, "DROP TRIGGER notes_set_updated_at",
+      "CREATE TRIGGER notes_set_updated_at AFTER UPDATE ON notes BEGIN SELECT 1; END")
+  end
+
+  it "may not compute an acceptance's device" do
+    fa_refused(UNLIKE, "DROP TABLE guidance_acceptance",
+      "CREATE TABLE guidance_acceptance (note_stable_id TEXT, " \
+      "device TEXT GENERATED ALWAYS AS ('x') VIRTUAL, guidance_hash BLOB)")
+  end
+
+  # The control, and a file in WAL mode: the rows are gone from the file
+  # itself, which is all a rename carries.
+  it "leaves this computer's rows out of the file itself, a WAL one too" do
+    fa_arrived("PRAGMA journal_mode = WAL") do |path|
+      Burl::Serve::Client.unaccept!(path)
+      File.exists?("#{path}-wal").should be_false
+      File.exists?("#{path}-shm").should be_false
+      fa_held_alone(path).should eq(0)
+    end
+  end
+
+  # A notebook made before burl stripped its schema's comments.
+  it "takes a declared trigger that carries comments" do
+    fa_arrived do |path|
+      DB.open("sqlite3://#{path}?max_pool_size=1") do |raw|
+        sql = raw.query_one("SELECT sql FROM sqlite_schema WHERE name = 'notes_set_updated_at'", as: String)
+        raw.exec "DROP TRIGGER notes_set_updated_at"
+        raw.exec sql.sub("BEGIN", "BEGIN -- as schema.sql has it")
+      end
+      Burl::Serve::Client.unaccept!(path)
+      fa_held_alone(path).should eq(0)
     end
   end
 end
