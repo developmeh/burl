@@ -2147,6 +2147,11 @@ module Burl
         # undo refusing because a note changed since, plan 430 slice 3).
         say_status!(ex.message || verb)
         false
+      rescue ex : Burl::AcceptSignature::NoKey
+        # This computer's key could not be read or made, so nothing was
+        # recorded. The message says so and names the file.
+        say_status!(ex.message || verb)
+        false
       rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
         refuse_write!(verb, hint, cause: ex)
         false

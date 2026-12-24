@@ -123,6 +123,24 @@ module Burl
       pair.sign(statement(claim, pair.fingerprint))
     end
 
+    # Sees that this computer has a key to sign with, and makes it when it
+    # has none, so that a caller can do it before its write window opens.
+    # Raises `NoKey` as `.sign` does.
+    def self.ready! : Nil
+      keys.signing
+    rescue ex : Serve::HostKey::Error
+      raise NoKey.new("Not accepted: burl #{ex.message}")
+    end
+
+    # Signs `claim` with the key this computer already has, or nil when it
+    # has none. It never makes a key: this is for a row that goes on from one
+    # that verified, which no program may turn into this computer's first
+    # signature.
+    def self.sign_again(claim : Claim) : Bytes?
+      pair = keys.checking || return nil
+      pair.sign(statement(claim, pair.fingerprint))
+    end
+
     # Whether `signature` is this computer's key's signature of `claim`.
     # False for no signature and when this computer has no key.
     def self.signed?(claim : Claim, signature : Bytes?) : Bool

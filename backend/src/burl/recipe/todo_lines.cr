@@ -1,7 +1,7 @@
 require "digest/sha256"
 require "json"
 require "../device_id"
-require "../migrate"
+require "../accept_signature"
 require "../wiki_links"
 require "../write_transaction"
 
@@ -73,9 +73,13 @@ module Burl
 
       # Records line `id` as it reads in `text`. Nothing for a line that
       # schedules no recipe.
+      #
+      # The record is signed with this computer's host key (`#put!`). A
+      # press that cannot be signed raises `AcceptSignature::NoKey`; any
+      # other record that cannot be is not made, and the line waits.
       def record!(id : String, text : String, made : Made = Made::Typed) : Nil
         asked = parts(text) || return
-        WriteTransaction.open(@notes.session) { |conn| TodoLines.put!(conn, @device_id, id, asked, made) }
+        WriteTransaction.open(@notes.session) { |conn| put!(conn, id, asked, made) }
       end
 
       # The line was ticked: its record is used up. The row stays, so that a
@@ -141,14 +145,40 @@ module Burl
         text.starts_with?("x ")
       end
 
+      # Line `id`'s record, when this computer's host key signed it as a
+      # line's record for this notebook, this line, and exactly what the row
+      # holds (`#signed`). Any other row is none: one that came inside a file,
+      # one from before format 46, one whose columns were changed since, and
+      # a recipe's accept moved under a line's id. This is the one read of a
+      # line's record that decides anything.
       def stored(id : String) : Row?
-        digest, raw = @notes.session.query_one?(<<-SQL, PREFIX + id, @device_id, as: {Bytes, String?}) || return nil
-          SELECT recipe_hash, reach FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?
+        signed(id).try(&.[0])
+      end
+
+      # The record with the time its row was given.
+      private def signed(id : String) : {Row, String}?
+        session = @notes.session
+        found = session.query_one?(<<-SQL, PREFIX + id, @device_id, as: {Bytes, String?, String, Bytes?})
+          SELECT recipe_hash, reach, accepted_at, signature FROM recipe_acceptance
+           WHERE note_stable_id = ? AND device = ?
           SQL
+        digest, raw, at, signature = found || return nil
+        claim = claim(session, id, digest, raw || "", at) || return nil
+        return nil unless AcceptSignature.signed?(claim, signature)
         kept = Hash(String, String).from_json(raw || "{}")
-        Row.new(digest, Made.parse(kept["made"]), kept.has_key?("used"))
+        {Row.new(digest, Made.parse(kept["made"]), kept.has_key?("used")), at}
       rescue JSON::ParseException | TypeCastError | KeyError | ArgumentError
         nil
+      end
+
+      # What a line's record says, as its signature covers it: the line, what
+      # it asks for, and how the record was made and whether it is used up,
+      # as the row holds them. Its kind is a line's, so it is never a
+      # recipe's accept, whatever id its row is put under.
+      private def claim(session, id : String, digest : Bytes, kept : String,
+                        at : String) : AcceptSignature::Claim?
+        notebook = session.query_one?("SELECT id FROM notebook_identity", as: String) || return nil
+        AcceptSignature::Claim.new(AcceptSignature::Kind::Line, notebook, id, digest, kept, @device_id, at)
       end
 
       private def forget!(id : String) : Nil
@@ -157,22 +187,52 @@ module Burl
         end
       end
 
+      # Marks the record used up, or not, and signs it again under the time
+      # it has, with the key this computer already has. With no key by now a
+      # record that was to be used up is removed, so the line waits, and one
+      # that was to come back stays used up.
       private def mark!(id : String, made : Made, used : Bool) : Nil
+        row, at = signed(id) || return
+        kept = TodoLines.kept(made, used)
         WriteTransaction.open(@notes.session) do |conn|
-          conn.exec("UPDATE recipe_acceptance SET reach = ? WHERE note_stable_id = ? AND device = ?",
-            TodoLines.kept(made, used), PREFIX + id, @device_id)
+          signature = claim(conn, id, row.digest, kept, at).try { |said| AcceptSignature.sign_again(said) }
+          if signature
+            conn.exec("UPDATE recipe_acceptance SET reach = ?, signature = ? WHERE note_stable_id = ? AND device = ?",
+              kept, signature, PREFIX + id, @device_id)
+          elsif used
+            conn.exec("DELETE FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?", PREFIX + id, @device_id)
+          end
         end
       end
 
-      protected def self.put!(conn : DB::Connection, device : String, id : String, asked : Parts, made : Made) : Nil
-        conn.exec(<<-SQL, PREFIX + id, device, asked.digest, kept(made, false))
-          INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach)
-          VALUES (?, ?, ?, ?)
+      # Writes line `id`'s record, signed. A person's own writing and their
+      # press may make this computer's key. A record a run leaves for the
+      # next `rec:` line is signed only with the key that is there, since no
+      # person is. Only the press says so when there is no key.
+      private def put!(conn : DB::Connection, id : String, asked : Parts, made : Made) : Nil
+        kept = TodoLines.kept(made, false)
+        at = AcceptSignature.now
+        said = claim(conn, id, asked.digest, kept, at) || return
+        signature = made.run? ? AcceptSignature.sign_again(said) : written(said, made)
+        return unless signature
+        conn.exec(<<-SQL, PREFIX + id, @device_id, asked.digest, kept, at, signature)
+          INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at, signature)
+          VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(note_stable_id, device)
             DO UPDATE SET recipe_hash = excluded.recipe_hash,
                           reach = excluded.reach,
-                          accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                          accepted_at = excluded.accepted_at,
+                          signature = excluded.signature
           SQL
+      end
+
+      # A person's record, signed. Nil, for anything but a press, when this
+      # computer has no key and none can be made.
+      private def written(said : AcceptSignature::Claim, made : Made) : Bytes?
+        AcceptSignature.sign(said)
+      rescue ex : AcceptSignature::NoKey
+        raise ex if made.press?
+        nil
       end
 
       protected def self.kept(made : Made, used : Bool) : String

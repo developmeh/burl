@@ -135,8 +135,7 @@ module Burl
       # it never did. An occurrence from before this is not due.
       def accepted_at(note_id : Int64) : Time?
         note = @notes.find(note_id) || return nil
-        raw = @db.query_one?("SELECT accepted_at FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?",
-          note.stable_id, @device_id, as: String) || return nil
+        raw = row(note.stable_id).try(&.[2]) || return nil
         utc = Time.parse_iso8601(raw) rescue return nil
         local = utc.to_local
         Time.utc(local.year, local.month, local.day, local.hour, local.minute)
@@ -173,8 +172,14 @@ module Burl
       # accept, so a verb note another process wrote in between is not
       # accepted unseen (plan 430, V3). Read inside the write lock, so
       # nothing lands between the check and the write. True when it wrote.
+      #
+      # The row is signed with this computer's key, which is seen to, and
+      # made when there is none, before the write window opens. Raises
+      # `AcceptSignature::NoKey`, and records nothing, when there is no key
+      # and none can be made.
       def accept!(note_id : Int64, shown : {String, Hash(String, String)}? = nil) : Bool
         wrote = false
+        AcceptSignature.ready!
         WriteTransaction.open(@db) do |conn|
           # The reads go through the transaction's own connection: a notebook
           # that was never saved has no other (note 2945).
@@ -184,14 +189,20 @@ module Burl
           end
           note, now = found || next
           next if shown && shown != now
+          notebook = conn.query_one("SELECT id FROM notebook_identity", as: String)
+          hash = Merkle.bin(now[0])
+          reach = now[1].to_json
+          at = AcceptSignature.now
+          signature = AcceptSignature.sign(Acceptance.claim(notebook, note.stable_id, hash, reach, @device_id, at))
           wrote = true
-          conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(now[0]), now[1].to_json)
-            INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach)
-            VALUES (?, ?, ?, ?)
+          conn.exec(<<-SQL, note.stable_id, @device_id, hash, reach, at, signature)
+            INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at, signature)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(note_stable_id, device)
               DO UPDATE SET recipe_hash = excluded.recipe_hash,
                             reach = excluded.reach,
-                            accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                            accepted_at = excluded.accepted_at,
+                            signature = excluded.signature
             SQL
         end
         wrote
@@ -220,8 +231,20 @@ module Burl
           next unless now[1].keys.to_set == reach
           covered = reach + Set{note.stable_id}
           next unless covered.all? { |stable| carries?(before[stable]?, stable, vocabulary) }
-          @db.exec("UPDATE recipe_acceptance SET recipe_hash = ?, reach = ? WHERE note_stable_id = ? AND device = ?",
-            Merkle.bin(now[0]), now[1].to_json, note.stable_id, @device_id)
+          # The accept goes on under the time it was given, signed again for
+          # the text burl just wrote. Its row verified before the rewrite ran
+          # (`#holding`) and is read once more here; with no key by now the
+          # row stays as it was, which the new text no longer matches. That
+          # read is what keeps a rewrite from ever making this computer's
+          # key: it is false without one. `sign_again` cannot make one
+          # either, as a second guard.
+          at = row(note.stable_id).try(&.[2]) || next
+          notebook = @db.query_one?("SELECT id FROM notebook_identity", as: String) || next
+          hash = Merkle.bin(now[0])
+          carried = now[1].to_json
+          signature = AcceptSignature.sign_again(Acceptance.claim(notebook, note.stable_id, hash, carried, @device_id, at)) || next
+          @db.exec("UPDATE recipe_acceptance SET recipe_hash = ?, reach = ?, signature = ? WHERE note_stable_id = ? AND device = ?",
+            hash, carried, signature, note.stable_id, @device_id)
         end
       end
 
@@ -326,12 +349,36 @@ module Burl
       # never accepts. A v34 row's NULL reads as `{}`, a reach of no verbs,
       # so a recipe that calls a verb note must be accepted again, and one
       # that calls none stays accepted.
+      #
+      # Only a row this computer's host key signed is one (`#row`).
       def stored(note : Note) : {String, Hash(String, String)?}?
-        row = @db.query_one?(<<-SQL, note.stable_id, @device_id, as: {Bytes, String?})
-          SELECT recipe_hash, reach FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?
-          SQL
-        hash, raw = row || return nil
+        hash, raw, _ = row(note.stable_id) || return nil
         {Merkle.hex(hash), raw ? parse_reach(raw) : {} of String => String}
+      end
+
+      # This computer's row under `stable_id`, as its hash, its reach as
+      # stored and its time, when this computer's host key signed it as a
+      # recipe's accept for this notebook, this note and exactly those three
+      # (`AcceptSignature`). Any other row is none: one that came inside a
+      # file, one from before format 46, one whose columns were changed
+      # since, and a todo.txt line's record moved under a note's id. This is
+      # the one read of a recipe's accept that decides anything.
+      private def row(stable_id : String) : {Bytes, String?, String}?
+        found = @db.query_one?(<<-SQL, stable_id, @device_id, as: {Bytes, String?, String, Bytes?})
+          SELECT recipe_hash, reach, accepted_at, signature FROM recipe_acceptance
+           WHERE note_stable_id = ? AND device = ?
+          SQL
+        hash, raw, at, signature = found || return nil
+        notebook = @db.query_one?("SELECT id FROM notebook_identity", as: String) || return nil
+        {hash, raw, at} if AcceptSignature.signed?(Acceptance.claim(notebook, stable_id, hash, raw, @device_id, at), signature)
+      end
+
+      # What a recipe's accept says, as its signature covers it. The reach
+      # is the stored text itself, so a verb note added to it, taken from it
+      # or given another hash is another accept.
+      def self.claim(notebook : String, note_stable_id : String, hash : Bytes, reach : String?, device : String,
+                     at : String) : AcceptSignature::Claim
+        AcceptSignature::Claim.new(AcceptSignature::Kind::Recipe, notebook, note_stable_id, hash, reach || "", device, at)
       end
 
       private def parse_reach(raw : String) : Hash(String, String)?
