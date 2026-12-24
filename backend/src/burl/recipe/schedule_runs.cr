@@ -242,14 +242,10 @@ module Burl
                     else                hand ? "by hand #{clock}" : (late ? "ran late #{clock}" : "ran #{clock}")
                     end
           shown = hand && at ? shown_at(r, at, records) : at
-          note = case r.outcome
-                 when "skipped" then detail["reason"]?.try(&.as_s?) || "skip if missed"
-                 when "failed"  then written.zero? ? "nothing written" : "#{written} #{written == 1 ? "change" : "changes"} kept"
-                 else                written.zero? ? "already done" : "wrote #{written} #{written == 1 ? "change" : "changes"}"
-                 end
+          note = outcome_note(r.outcome, written, detail)
           if count > 1
             outcome = "#{r.outcome == "failed" ? "failed" : "ran"} #{count} times"
-            wrote = written.zero? ? "nothing written" : "wrote #{written} #{written == 1 ? "change" : "changes"}"
+            wrote = written.zero? ? "nothing written" : wrote_words(written)
             note = "#{clock_of(detail, "first")} to #{clock_of(detail, "last")}, #{wrote}"
           end
           who = r.device == device ? "this machine" : "another (#{r.device[0, 4]})"
@@ -261,6 +257,23 @@ module Burl
             device: r.device, ran: r.ran_at, changes: changes_of(detail), by_hand: hand,
             because: because_of(detail), count: count, recent: recent_of(detail), again: again_of(detail))
         end
+      end
+
+      # What a row says beside its outcome.
+      private def self.outcome_note(outcome : String, written : Int32, detail : JSON::Any) : String
+        case outcome
+        when "skipped" then detail["reason"]?.try(&.as_s?) || "skip if missed"
+        when "failed"  then written.zero? ? "nothing written" : "#{changes_words(written)} kept"
+        else                written.zero? ? "already done" : wrote_words(written)
+        end
+      end
+
+      private def self.wrote_words(written : Int32) : String
+        "wrote #{changes_words(written)}"
+      end
+
+      private def self.changes_words(written : Int32) : String
+        "#{written} #{written == 1 ? "change" : "changes"}"
       end
 
       private def self.shown(text : String) : String
