@@ -43,7 +43,7 @@ The Identity dialog's **Other people** section lists the people whose keys this 
 
 On the same network, one of you presses **Show a code** and the other presses **Type their code**:
 
-1. **Show a code** starts Serve with the network on, if it is not running, and shows Serve's code. While it shows, the same code also lets them pull a copy of your notebook. **Close** stops Serve again if Show a code started it.
+1. **Show a code** shows a code that adds a person and nothing else; if Serve is off, burl listens for that only, and **Close** ends it. The code works for 5 minutes; after that press **Show a code** again.
 2. On the other burl, **Type their code** lists the burls on this network. Pick the one marked **code on**, or type its address, type the code, and press **Pair**.
 3. Both screens now show the same two rows of five words. Read them to each other.
 4. On each side, pick a level and press **Allow**. Each Allow adds the other person on that side only, so one of you can trust the other without it being returned. **Reject** on the side that showed the code, or **Cancel** on the other, writes nothing.
