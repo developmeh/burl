@@ -69,14 +69,18 @@ describe "the serve tree's door into burl-ui" do
   it "builds the link's look in one file, begun by an unheld link alone" do
     built = [] of String
     begun = [] of String
+    started = [] of String
     Dir.glob(File.join(ui_src, "**", "*.cr")).sort.each do |path|
       name = File.basename(path)
       source = File.read(path)
       source.scan(/NotebookLook\.new\b/) { built << name }
       source.scan(/(?<!def )begin_link_search!\(/) { begun << name }
+      started << name if source.includes?("start_link_look!")
     end
     built.should eq(["app_link_search.cr"])
     begun.should eq(["app_file_menu.cr"])
+    # The call that opens the socket, named nowhere else.
+    started.should eq(["app_link_search.cr"])
     File.read(File.join(ui_src, "burl_ui", "app_file_menu.cr"))
       .should match(/def arrive_unheld_note_link!\(url : String\) : Nil\n(?:(?!      end\n).*\n)*?\s*begin_link_search!\(url\)/)
   end
