@@ -84,6 +84,12 @@ module Burl
 
       class OtherHost < Unverified; end # the key offered is not the one expected
 
+      # The computer serves another notebook than the eight characters asked
+      # for (`.authenticate`'s `notebook_hint`).
+      class OtherNotebook < Unverified; end
+
+      OTHER_NOTEBOOK = "That computer's notebook is not the one the link names. Nothing was fetched."
+
       # Nothing answered at all: no server at that address, the machine
       # is off the network, or the connection timed out. Its own class
       # so a caller can tell "the host said no" (`Refused`) from "there
@@ -247,11 +253,16 @@ module Burl
                             expect : String? = nil,
                             known_hosts : String = KnownHosts.path, *, pin : Bool = true,
                             roots : Array(Burl::Identity::Root) = [] of Burl::Identity::Root,
-                            keys : String = KnownHostKeys.path) : {Identity, KnownHosts::Verdict}
+                            keys : String = KnownHostKeys.path,
+                            notebook_hint : String? = nil) : {Identity, KnownHosts::Verdict}
         answered = identify(base_url, code, known_hosts, keys, expect: expect)
         identity = recognized(base_url, answered, code, roots, known_hosts, keys)
         # A fingerprint a person read is compared with what the host sent.
         check_named!(base_url, code, expect, expect ? answered : identity)
+        # Before anything is kept of this computer.
+        if notebook_hint && !identity.notebook.try(&.starts_with?(notebook_hint))
+          raise OtherNotebook.new(OTHER_NOTEBOOK)
+        end
         verdict = check_pin!(base_url, identity, code, known_hosts, keys, pin)
         return {identity, verdict} if verdict.unpinned? && !code.is_a?(Signed) # rule:pairedmeets
         {meet_new_key!(base_url, identity, code, roots, known_hosts, keys), verdict}
