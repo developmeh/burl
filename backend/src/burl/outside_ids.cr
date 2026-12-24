@@ -10,6 +10,13 @@ module Burl
   # (`SyncExchange.rebuild!`, `.switch!`), a fetched file (`Client.unaccept!`,
   # `Client.fork`), and `burl_note_restore`'s payload.
   #
+  # A write conflict a sync carries is left out when it names a note or a
+  # line by an id of another shape.
+  #
+  # Not asked: older versions in the history that arrives, the write
+  # conflicts a file brings in its own table, and the note and line ids in
+  # the identity rows (`Identity::Rows.union!`).
+  #
   # Only what arrives is asked. A notebook that already holds an id of
   # another shape opens and reads as before.
   module OutsideIds

@@ -1,5 +1,6 @@
 require "json"
 require "base64"
+require "./outside_ids"
 
 module Burl
   # The diff sync's exchange (plan 247, slice B; design note 1930): what one
@@ -435,9 +436,13 @@ module Burl
     # The phone takes home's pending queue for its lines (P2): its own
     # pending rows go, and home's come in. A pull is refused while answers
     # are unsent (`PhoneEngine#sync`, rule:pullguard), so nothing pending
-    # here is the phone's own work.
+    # here is the phone's own work. A row that names a note or a line by an
+    # id of another shape than burl makes is left out (`OutsideIds`).
     private def self.replace_write_conflicts!(conn : DB::Connection, live : Live) : Nil
-      WriteConflicts.replace_carried!(conn, live.write_conflicts.map do |row|
+      kept = live.write_conflicts.select do |row|
+        OutsideIds.valid?(row.note_stable_id) && OutsideIds.valid?(row.block_stable_id) # rule:conflictids
+      end
+      WriteConflicts.replace_carried!(conn, kept.map do |row|
         {row.note_stable_id, row.block_stable_id, row.base_text, row.theirs_text, row.origin, row.created_at}
       end)
     end
