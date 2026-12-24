@@ -710,6 +710,13 @@ behind authentication (§5) because it lets its holder test "did you ever
 hold this exact tree", and a multicast announcement is the opposite of
 behind anything.
 
+**Amended 2026-12-23 (plan 187, LINKHOME), Paul's ruling.** A record still
+announces nothing about the file, and, when asked for it, eight characters
+of the notebook's id, a hint. A computer asks for the DNS-SD subtype
+`_<8 hex>._sub._burl._tcp`; only a computer serving that notebook answers,
+and no announcement, goodbye or plain answer carries the eight. It proves
+nothing: the pull asks for the same code and checks the same host key.
+
 Until then, a host that wants to be discoverable can say so with the tool
 its own OS already ships, which the how-to documents rather than the tree
 depends on:

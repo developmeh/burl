@@ -30,7 +30,9 @@ module Burl
     #
     # So the foresight #323 asks for is real and points the other way:
     # **a discovery record carries machine identity and nothing about the
-    # file.** The useful thing it can carry is `fp`, the host key
+    # file.** (Asked for by the eight characters of its notebook's id, it
+    # also answers to them, a hint: §8, amended 2026-12-23. Nothing of
+    # them is announced.) The useful thing it can carry is `fp`, the host key
     # fingerprint -- and every property that makes it safe is a property
     # `serve/host_key.cr` already argued for a different reason:
     #
