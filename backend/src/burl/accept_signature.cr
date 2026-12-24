@@ -21,7 +21,9 @@ module Burl
     TAG = "burl accept v1"
 
     # What a row is. It is part of the statement, so a signature made for a
-    # row of one kind never counts for a row of another.
+    # row of one kind never counts for a row of another. What is signed is
+    # the word (`#word`), so a kind added here later changes no signature
+    # already made, and a word is never used again for another meaning.
     enum Kind
       # A person accepted a note's guidance text, or its removal.
       Guidance
@@ -29,8 +31,6 @@ module Burl
       Recipe
       # A burl on this computer wrote one todo.txt line that asks for a recipe.
       Line
-      # This computer has looked once at the todo.txt lines of a notebook.
-      Lines
 
       def word : String
         to_s.downcase
@@ -101,11 +101,25 @@ module Burl
 
     class_property keys : Keys = FileKeys.new
 
-    # Signs `claim` with this computer's key. Raises
-    # `Serve::HostKey::Error`, which names the file, when there is no key
+    # A signing that could not be made. Its message is for the person: it
+    # says that their press was not accepted, and names the key file.
+    class NoKey < Serve::HostKey::Error; end
+
+    # The time a row is given, as SQLite's own default writes it. It is
+    # made here and not by the database, because the signature covers it.
+    def self.now : String
+      Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ")
+    end
+
+    # Signs `claim` with this computer's key. Raises `NoKey`, which names the
+    # file, when there is no key
     # and none can be made: the caller then records nothing.
     def self.sign(claim : Claim) : Bytes
-      pair = keys.signing
+      pair = begin
+        keys.signing
+      rescue ex : Serve::HostKey::Error
+        raise NoKey.new("Not accepted: burl #{ex.message}")
+      end
       pair.sign(statement(claim, pair.fingerprint))
     end
 

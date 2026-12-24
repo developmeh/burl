@@ -829,7 +829,13 @@ module Burl
         # A removal that waits is what the strip offers on a note with no
         # guidance ("Accept removal"); it reads the file itself, as
         # `#accept!` does.
-        guidance.accept!(id) unless guidance.accept_removal!(id)
+        begin
+          guidance.accept!(id) unless guidance.accept_removal!(id)
+        rescue ex : Burl::AcceptSignature::NoKey
+          # This computer's key could not be read or made, so no press was
+          # recorded and the strip stays as it was.
+          return say_status!(ex.message || "Not accepted")
+        end
         @tail_autosaver.edited
         # Re-read rather than patch: the marks, the strip and the
         # CONTEXT links all derive from the database.

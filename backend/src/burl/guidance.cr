@@ -917,21 +917,39 @@ module Burl
     end
 
     # **Unknown is NOT accepted.** A missing row, a row for another
-    # device, and a row naming a different hash are all the same answer
-    # here, and it is "no".
+    # device, a row naming a different hash and a row this computer's key
+    # did not sign (`#press`) are all the same answer here, and it is "no".
     def accepted?(note_stable_id : String, guidance_hash : String) : Bool
-      !@db.query_one?(<<-SQL, note_stable_id, @device_id, Merkle.bin(guidance_hash), as: Int64).nil?
-        SELECT 1 FROM guidance_acceptance
-         WHERE note_stable_id = ? AND device = ? AND guidance_hash = ?
-        SQL
+      press(note_stable_id).try(&.hash) == guidance_hash
     end
 
     # This machine's press for the note, whatever it names, or nil.
+    #
+    # A press is this computer's own word, so its row counts only when this
+    # computer's host key signed it for this notebook, this note, this hash,
+    # this counter and this time (`AcceptSignature`). Any other row is no
+    # press at all: one that came inside a file, one from before format 46,
+    # one whose columns were changed since. A text some trusted key signed
+    # then stands as on a computer that never pressed, and a removal waits.
+    # This is the one read of `guidance_acceptance` that decides anything.
     def press(note_stable_id : String) : GuidanceWrites::Press?
-      row = @db.query_one?(<<-SQL, note_stable_id, @device_id, as: {Bytes, Int64?})
-        SELECT guidance_hash, at_counter FROM guidance_acceptance WHERE note_stable_id = ? AND device = ?
+      row = @db.query_one?(<<-SQL, note_stable_id, @device_id, as: {Bytes, Int64?, String, Bytes?})
+        SELECT guidance_hash, at_counter, accepted_at, signature FROM guidance_acceptance
+         WHERE note_stable_id = ? AND device = ?
         SQL
-      row.try { |(hash, at)| GuidanceWrites::Press.new(hash.hexstring, at) }
+      hash, at_counter, at, signature = row || return nil
+      notebook = @db.query_one?("SELECT id FROM notebook_identity", as: String) || return nil
+      claim = Guidance.press_claim(notebook, note_stable_id, hash, at_counter, @device_id, at)
+      GuidanceWrites::Press.new(hash.hexstring, at_counter) if AcceptSignature.signed?(claim, signature)
+    end
+
+    # What a press says, as its signature covers it. The counter is part of
+    # it: it places the press among the signed writes, so a changed counter
+    # is another press.
+    def self.press_claim(notebook : String, note_stable_id : String, hash : Bytes, at_counter : Int64?,
+                         device : String, at : String) : AcceptSignature::Claim
+      AcceptSignature::Claim.new(AcceptSignature::Kind::Guidance, notebook, note_stable_id, hash,
+        at_counter.try(&.to_s) || "", device, at)
     end
 
     # The signature that puts this exact text in force on this machine, or
@@ -1075,15 +1093,24 @@ module Burl
       true
     end
 
+    # Writes this machine's press, signed by its host key
+    # (`AcceptSignature`). The key is read, and made when this computer has
+    # none, before the write window opens. When it can be neither, this
+    # raises `AcceptSignature::NoKey` and no row is written or changed.
     private def record_press!(note_stable_id : String, hash : String, at_counter : Int64) : Nil
+      notebook = @db.query_one("SELECT id FROM notebook_identity", as: String)
+      at = AcceptSignature.now
+      bytes = Merkle.bin(hash)
+      signature = AcceptSignature.sign(Guidance.press_claim(notebook, note_stable_id, bytes, at_counter, @device_id, at))
       WriteTransaction.open(@db) do |conn|
-        conn.exec(<<-SQL, note_stable_id, @device_id, Merkle.bin(hash), at_counter)
-          INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, at_counter)
-          VALUES (?, ?, ?, ?)
+        conn.exec(<<-SQL, note_stable_id, @device_id, bytes, at, at_counter, signature)
+          INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, accepted_at, at_counter, signature)
+          VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(note_stable_id, device)
             DO UPDATE SET guidance_hash = excluded.guidance_hash,
+                          accepted_at = excluded.accepted_at,
                           at_counter = excluded.at_counter,
-                          accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                          signature = excluded.signature
           SQL
       end
     end
