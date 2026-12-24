@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "file_utils"
+require "../src/burl/recipe_timer"
 
 # Plan 430, slice TRIGGER: a `Trigger:` line starts its recipe when the notes
 # under the watched one change (notes 2871 and 2976). Each "no" stands beside
