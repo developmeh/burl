@@ -83,6 +83,19 @@ module Burl
       {rows, open.values.sum}
     end
 
+    # Every open question in the copy at `path`, by the bell's rule, for the
+    # badge in the Notebooks list (DROID-BADGE). Read as `Database.read_beside`
+    # reads: no file is written or made, and a `-wal` with no `-shm` is left
+    # unread. 0 for a path with no copy and for any copy that cannot be read,
+    # since the list then shows no badge.
+    def self.open_at(path : String) : Int32
+      Database.read_beside(path) do |db|
+        Bell.new(db, Notes.new(db)).open_questions.sum { |(_, lines)| lines.size }.to_i32
+      end
+    rescue DB::Error | SQLite3::Exception | Database::NotFoundError | IO::Error
+      0
+    end
+
     # Whether the copy at `path` holds the note `note_sid` (plan 1507,
     # LINKALL: a burl link opens in whichever notebook on the phone holds
     # the note). Read on a connection of its own, like `pending_at`, so it

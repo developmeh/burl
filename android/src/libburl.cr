@@ -363,6 +363,12 @@ fun jni_pending = "Java_co_burl_droid_Engine_pending"(env : LibJNI::JNIEnv, this
   end
 end
 
+# Engine.openQuestions(path): every open question in the copy at `path`, for
+# the Notebooks list's badge. It opens no engine.
+fun jni_open_questions = "Java_co_burl_droid_Engine_openQuestions"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*
+  BurlJni.answer(env) { Burl::PhoneEngine.open_at(BurlJni.from_jstring(env, path)).to_s }
+end
+
 # Engine.holds(path, noteSid): "true" when the copy at `path` holds the
 # note, read on a connection of its own, so any notebook on the phone can
 # be asked while another is open (plan 1507, LINKALL).
