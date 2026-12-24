@@ -21,11 +21,11 @@ module Burl
           dones = taken.dones.map { |done| RecipeRuns::Done.new(done.note, done.undo) }
           RecipeRuns::Step.new(taken.line, taken.verb, dones)
         end
-        left = written.select { |id| put_away_words(id) }.map { |id| RecipeRuns::Left.new(id, updated_at(id)) }
+        left = written.select { |id| put_away_words(id) }.map { |id| RecipeRuns::Left.new(id, note_stamp(id)) }
         recipe_runs.keep(steps, left)
       end
 
-      private def updated_at(id : Int64) : String
+      private def note_stamp(id : Int64) : String
         @db.db.scalar("SELECT updated_at FROM notes WHERE id = ?", id).as(String)
       end
 
@@ -78,7 +78,7 @@ module Burl
           written.each do |note|
             words = put_away_words(note) || next
             mine = kept.put_away.find(&.id.== note)
-            raise Verbs::Refused.new(words) unless mine && mine.stamp == updated_at(note)
+            raise Verbs::Refused.new(words) unless mine && mine.stamp == note_stamp(note)
           end
           BurlRecipe::Run.take_back(host, taken)
         end

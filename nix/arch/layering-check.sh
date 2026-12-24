@@ -140,7 +140,8 @@ arch_rule "raylib-widgets never requires burl" "$work/rule2"
 echo "rule: no mcp tool section reaches into another section"
 
 mcp_root="$root/backend/src/burl/mcp"
-grep -Hn '' "$mcp_root/tools.cr" "$mcp_root"/tools/*.cr >"$work/mcp-lines" || true
+grep -Hn '' "$mcp_root/tools.cr" "$mcp_root"/tools/*.cr "$mcp_root"/tools/*/*.cr \
+  >"$work/mcp-lines" || true
 
 arch_population "lines in the mcp tool sections" "$work/mcp-lines"
 
@@ -171,7 +172,9 @@ arch_population "lines in the mcp tool sections" "$work/mcp-lines"
 # burl-shape's 500 non-comment lines rather than raising that baseline.
 # Paul approved it on 2026-11-22 (question prompt on plan 284: "Raise the
 # section pin to 16 for tools/vocabulary.cr, as built").
-layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 16 || exit 2
+# 17 since plan 430 added `tools/recipe_run.cr`, the tools `--recipes` turns
+# on; its own folder `tools/recipe_run/` is the same section.
+layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 17 || exit 2
 
 
 layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"

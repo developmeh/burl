@@ -516,6 +516,57 @@ EOF
 expect 2 "rule 3 reports every crossing, not the first" -- \
   layering_rule3_violations "$work/mcp-two" "$work/out"
 
+# A section's own folder is that section: its files and the section's file may
+# name each other's defs, and the folder is held to the rule like any other.
+mcp_folder() {
+  mcp_defs
+  cat <<'EOF'
+backend/src/burl/mcp/tools/recipe_run/undo.cr:5:    class Tools
+backend/src/burl/mcp/tools/recipe_run/undo.cr:10:      private def take_back(id : String) : String
+backend/src/burl/mcp/tools/recipe_run/undo.cr:11:        id
+backend/src/burl/mcp/tools/recipe_run/undo.cr:12:      end
+backend/src/burl/mcp/tools/recipe_run/answer.cr:4:    class RecipeAnswer
+backend/src/burl/mcp/tools/recipe_run/answer.cr:25:      def status_line(id : String) : String
+backend/src/burl/mcp/tools/recipe_run/answer.cr:27:      end
+EOF
+}
+
+{ mcp_folder; cat <<'EOF'
+backend/src/burl/mcp/tools/recipe_run.cr:40:        take_back(id)
+backend/src/burl/mcp/tools/recipe_run/answer.cr:41:        take_back(id)
+EOF
+} >"$work/mcp-folder-own"
+expect 0 "rule 3 takes a section's folder for that section" -- \
+  layering_rule3_violations "$work/mcp-folder-own" "$work/out"
+
+{ mcp_folder; cat <<'EOF'
+backend/src/burl/mcp/tools/recipe_run/answer.cr:40:        offset = task_offset(args)
+EOF
+} >"$work/mcp-folder-out"
+expect 1 "rule 3 goes red on a reach out of a section's folder" -- \
+  layering_rule3_violations "$work/mcp-folder-out" "$work/out"
+
+{ mcp_folder; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        take_back(id)
+EOF
+} >"$work/mcp-folder-in"
+expect 1 "rule 3 goes red on a reach into a section's folder" -- \
+  layering_rule3_violations "$work/mcp-folder-in" "$work/out"
+
+{ mcp_folder; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        line = status_line(id)
+EOF
+} >"$work/mcp-folder-helper"
+expect 0 "rule 3 does not read a helper type's own def as a name others reach" -- \
+  layering_rule3_violations "$work/mcp-folder-helper" "$work/out"
+
+{ mcp_folder; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        answer = RecipeAnswer.new(id)
+EOF
+} >"$work/mcp-folder-type"
+expect 1 "rule 3 goes red on a helper type of another section's folder" -- \
+  layering_rule3_violations "$work/mcp-folder-type" "$work/out"
+
 
 # --- rule 3's STANDING, which is the half no finding-fixture can see ----
 #

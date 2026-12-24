@@ -116,7 +116,8 @@ layering_rule3_standing() {
 # *different* section defines (#518).
 #
 # Input is `grep -Hn ''` over `backend/src/burl/mcp/tools.cr` and
-# `backend/src/burl/mcp/tools/*.cr`: `<path>:<line>:<text>`. Output is
+# `backend/src/burl/mcp/tools/`, subfolders included: `<path>:<line>:<text>`.
+# A file in `tools/<section>/` is part of that section. Output is
 # `<path> <name> reaches-<section>`, with no line number, so a crossing
 # that merely moved does not read as a new one.
 #
@@ -186,8 +187,29 @@ layering_rule3_violations() {
       text = rest
       sub(/^[0-9]+:/, "", text)
       section = path
-      sub(/.*\//, "", section)
-      sub(/\.cr$/, "", section)
+      if (match(section, /\/mcp\/tools\/[^\/]+\//)) {
+        # Files under `tools/<section>/` belong to that section.
+        section = substr(section, RSTART + 11, RLENGTH - 12)
+      } else {
+        sub(/.*\//, "", section)
+        sub(/\.cr$/, "", section)
+      }
+
+      # In a section folder a name is reachable bare only from a reopened
+      # `class Tools`. Another type declared there is reached by its own name.
+      open = 1
+      if (path ~ /\/mcp\/tools\/[^\/]+\//) {
+        if (match(text, /^    (private )?(abstract )?(class|module|struct|record) +[A-Za-z0-9_]+/)) {
+          type = substr(text, RSTART, RLENGTH)
+          sub(/.* /, "", type)
+          intools[path] = (type == "Tools")
+          if (type != "Tools") {
+            if (!(type in owner)) owner[type] = section
+            isdef[N + 1] = 1
+          }
+        }
+        open = intools[path]
+      }
 
       order[++N] = N
       p[N] = path; s[N] = section; t[N] = text
@@ -196,14 +218,14 @@ layering_rule3_violations() {
         d = text
         sub(/^ +(private )?def (self\.)?/, "", d)
         sub(/[^a-z0-9_?!].*$/, "", d)
-        if (d != "" && !(d in owner)) owner[d] = section
+        if (open && d != "" && !(d in owner)) owner[d] = section
         isdef[N] = 1
       }
       if (text ~ /^      [A-Z][A-Z0-9_]* +=/) {
         c = text
         sub(/^      /, "", c)
         sub(/ .*$/, "", c)
-        if (!(c in owner)) owner[c] = section
+        if (open && !(c in owner)) owner[c] = section
         isdef[N] = 1
       }
     }
