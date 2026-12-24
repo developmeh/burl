@@ -45,7 +45,7 @@ describe "the recipe paragraph of the instructions" do
       told = instructions(tools)
       steps = told.lines.map(&.strip).select { |l| l.starts_with?("Tasks of [[Inbox]]") || l.starts_with?("Set due of ") }
       steps.size.should eq(2)
-      steps[0].should contain(%(with project "office"))
+      steps[0].should contain(%(and project "office"))
       wire_run(tools, wire_recipe(steps[0], steps[1]), preview: true).status.should eq("preview")
     end
   end
