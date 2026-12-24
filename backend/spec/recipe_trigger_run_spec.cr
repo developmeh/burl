@@ -25,9 +25,11 @@ private class TriggerRig
   getter acceptance : Burl::Recipe::Acceptance
   getter log : Burl::Recipe::Trigger::RunLog
   getter trial : Burl::Note
+  getter db : Burl::Merkle::Session
   property seen : Burl::Recipe::Trigger::Seen
 
   def initialize(db, @state : String)
+    @db = db.db
     @notes = Burl::Notes.new(db.db)
     @acceptance = Burl::Recipe::Acceptance.new(db.db, @notes, "device-a")
     @log = Burl::Recipe::Trigger::RunLog.new(db.db)
@@ -259,6 +261,47 @@ describe "a recipe a Trigger: line starts" do
       rig.check(100).should be_empty
       rig.check(200).should be_empty
       rig.ran(tally).should eq 1
+    end
+  end
+
+  # What the window does: its own pass takes the runs, so a run it has to
+  # finish later is recorded and taken as seen when it ends.
+  it "starts through a caller's pass, and takes a run finished later as seen" do
+    with_trigger_rig do |rig|
+      out_note = rig.note("Out", under: rig.trial)
+      recipe = rig.counter("Count", out_note)
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      pass = Burl::Recipe::Schedule::Pass.new
+      done = Burl::Recipe::Trigger.run_due!(rig.notes, rig.acceptance, rig.log, rig.seen, trigger_at(0), "device-a",
+        pass: pass)
+      done.map(&.title).should eq ["Count"]
+      pass.take_done!.should be_empty
+      rig.check(100).should be_empty
+    end
+  end
+
+  it "takes what a finished run wrote as seen when told of it" do
+    with_trigger_rig do |rig|
+      into = rig.note("Into", under: rig.trial)
+      rig.accept(rig.counter("Count", into))
+      rig.notes.set_body(into.id, "written by a run the window finished")
+      done = Burl::Recipe::Schedule::Done.new("Count", "trigger:2099-01-05T10:00:00", "ran", 1, nil, wrote: [into.id])
+      Burl::Recipe::Trigger.settle(rig.notes, rig.log, rig.seen, [done], trigger_at(0), "device-a")
+      rig.check(100).should be_empty
+    end
+  end
+
+  it "leaves no row for a triggered run that changed nothing, whichever log records it" do
+    with_trigger_rig do |rig|
+      plain = Burl::Recipe::Schedule::TableRunLog.new(rig.db)
+      plain.claim!("r", "trigger:2099-01-05T10:00:00", "device-a", "2099-01-05T10:00", "")
+      plain.record!(Burl::Recipe::Schedule::RunRecord.new("r", "trigger:2099-01-05T10:00:00", "device-a", "ran",
+        "2099-01-05T10:00", %({"written": 0})), "")
+      plain.claim!("r", "2099-01-05T07:00", "device-a", "2099-01-05T10:00", "")
+      plain.record!(Burl::Recipe::Schedule::RunRecord.new("r", "2099-01-05T07:00", "device-a", "ran",
+        "2099-01-05T10:00", %({"written": 0})), "")
+      plain.list("r").map(&.scheduled_for).should eq ["2099-01-05T07:00"]
     end
   end
 end
