@@ -1,3 +1,4 @@
+require "./spec_helper"
 require "./support/app_helpers"
 
 # A window opened by a link to a notebook this machine does not have:
