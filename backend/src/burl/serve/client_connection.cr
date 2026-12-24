@@ -165,6 +165,7 @@ module Burl
                                       expect : String? = nil) : Expected?
         return named_key(base_url, code, expect) if code.is_a?(Signed)
         kept = kept_key(base_url, known, keys)
+        stop_at_two_keys!(base_url, kept, expect)
         return kept || named_key(base_url, code, expect) unless code.is_a?(Bearer)
         host = KnownHosts.host_of(base_url) || base_url
         named = code.key || raise OlderHome.new(host)
@@ -172,6 +173,18 @@ module Burl
         # The key kept decides, and a link that names another stops.
         kept.try &.check!(linked.fingerprint)
         linked
+      end
+
+      # Stops before any connection where the caller names another new key
+      # than the one kept for the address: no host can prove both, and a code
+      # would go to the kept one first. A signed request does not come here:
+      # it goes to the named key only, and a home moves to a later key its
+      # root signed for.
+      private def self.stop_at_two_keys!(base_url : String, kept : Expected?, expect : String?) : Nil
+        return unless kept && expect && expect.starts_with?(HostKeyPair::FINGERPRINT_PREFIX)
+        return if kept.fingerprint == expect # rule:twokeys
+        host = KnownHosts.host_of(base_url) || base_url
+        raise OtherHost.new("the host key kept for #{host} is #{kept.fingerprint} and you named #{expect}. Nothing was sent")
       end
 
       # The new key a caller named, as a Serve row shows it, to require of
