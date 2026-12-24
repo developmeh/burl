@@ -50,12 +50,32 @@ describe "the demo seed" do
     sizes[0].should eq(sizes[1])
   end
 
-  it "accepts the guidance on its second note with this computer's key" do
+  # The one accept a program makes with no person there (burl-coordinator,
+  # 2026-12-24). It is of the seed's own text and of nothing else.
+  it "accepts the guidance it wrote on its second note, signed, and nothing else" do
     with_test_db do |db|
       seed_demo(db)
       guidance = Burl::Guidance.new(db.db)
       guidance.cascade(2_i64).complete?.should be_true
       guidance.cascade(5_i64).complete?.should be_false
+      second = Burl::Notes.new(db.db).find(2_i64).not_nil!
+      db.db.query_all("SELECT note_stable_id, lower(hex(guidance_hash)) FROM guidance_acceptance", as: {String, String})
+        .should eq([{second.stable_id, guidance.object_for(2_i64).not_nil!.hash}])
+      db.db.scalar("SELECT count(*) FROM recipe_acceptance").as(Int64).should eq(0)
+    end
+  end
+
+  # The window seeds only the file `Database.create` just made, and that
+  # refuses a path that holds anything, an empty file too. So the seed's
+  # accept never lands in a file that was there.
+  it "is only ever given a file that was not there" do
+    path = File.tempname("burl-demo-spec", ".burl")
+    File.write(path, "")
+    begin
+      expect_raises(Burl::Database::AlreadyExistsError) { Burl::Database.create(path) }
+      File.size(path).should eq(0)
+    ensure
+      File.delete(path)
     end
   end
 
