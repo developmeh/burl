@@ -62,3 +62,32 @@ describe "what is said when burl cannot tell, or will not run" do
     words.put_away("Trial", "archived").should eq "does not run: Trial is archived"
   end
 end
+
+# A row may have arrived by sync, so its reason is another computer's text.
+describe "a row's reason read from the history" do
+  it "keeps no more changes than burl lists, and no long field" do
+    with_test_db do |db|
+      log = Burl::Recipe::Trigger::RunLog.new(db.db)
+      long = "x" * 5000
+      writer = Burl::Recipe::Trigger::Seen::Writer.new(long, long, long, false, long)
+      change = Burl::Recipe::Trigger::Seen::Change.new(long, long, writer)
+      detail = {because: Burl::Recipe::Trigger::Seen::Because.new([change] * 50, Int32::MAX)}.to_json
+      at = "trigger:2099-01-05T10:00:00"
+      log.claim!("r", at, "device-a", "2099-01-05T10:00", "ab" * 32)
+      log.add(Burl::Recipe::Schedule::RunRecord.new("r", at, "device-a", "ran",
+        "2099-01-05T10:00", detail), "ab" * 32)
+      because = Burl::Recipe::Schedule.history(log, "r", "device-a").first.because.not_nil!
+      because.changes.size.should eq Burl::Recipe::Trigger::BECAUSE_LISTED
+      because.more.should eq 1_000_045
+      first = because.changes.first
+      said = first.writer.not_nil!
+      [first.note, first.kind, said.client, said.author, said.host, said.from.to_s].max_of(&.size).should eq 100
+    end
+  end
+
+  it "prints a fixed word for a kind burl does not write, and cuts where a copy came from" do
+    tw_line(tw_change("y" * 90)).should eq %("Roof" changed, writer not recorded)
+    said = %("Roof" text changed, from synced copy #{"a" * 40}...)
+    tw_line(tw_change("text", "import", from: "a" * 90)).should eq said
+  end
+end
