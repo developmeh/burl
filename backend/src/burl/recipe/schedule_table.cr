@@ -62,7 +62,7 @@ module Burl
         # call claimed it.
         def claim!(recipe_stable_id : String, scheduled_for : String, device : String,
                    ran_at : String, recipe_hash : String) : Bool
-          record!(RunRecord.new(recipe_stable_id, scheduled_for, device, "failed", ran_at, CLAIM_DETAIL), recipe_hash, finish: false)
+          record!(Schedule::RunRecord.new(recipe_stable_id, scheduled_for, device, "failed", ran_at, CLAIM_DETAIL), recipe_hash, finish: false)
         end
 
         # The claim now says `written` steps wrote, on `conn`, the window of
