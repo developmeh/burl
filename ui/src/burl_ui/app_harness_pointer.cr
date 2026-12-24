@@ -26,12 +26,21 @@ module Burl
       # `BURL_UI_SCRIPT` set), told once by `ui.cr`.
       @harness_run = false
 
+      # The actions that make a state up for a photograph. Only a harness
+      # run has them, so nothing else can name one, and none has a key.
+      HARNESS_ACTION_NAMES = {"serve-pin-asked"}
+
+      private def harness_actions
+        verb_table({"serve-pin-asked" => -> { pin_serve_asked!; nil }})
+      end
+
       # One setter for the things a harness run changes here, so `ui.cr`,
       # at burl-shape's 500 lines, spends one line on them: the pointer is
       # pinned, the Serve panel's list asks no network, and a recipe's list
       # call runs at once, since a script draws no frame between its steps.
       def harness_run=(on : Bool) : Nil
         @harness_run = on
+        @actions.merge!(harness_actions) if on
         self.discovery_live = !on
         self.lists_shown_first = !on
       end

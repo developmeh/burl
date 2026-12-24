@@ -401,7 +401,6 @@ module Burl
           "serve-stop"           => -> { stop_serving!; count_serve_carries!; reveal_serve_focus!; restart_discovery! },
           "serve-show-code"      => -> { show_serve_code! },
           "serve-hide-code"      => -> { hide_serve_code! },
-          "serve-pin-asked"      => -> { pin_serve_asked! },
           # "Sign this computer's key", under the running panel's words
           # line (`app_serve_sign.cr`).
           "serve-sign-key" => -> { sign_key! },
