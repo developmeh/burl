@@ -1,0 +1,5 @@
+# REVIEW 3022: the bell's To accept tab (bell-to-accept-put-off).
+mode Bell
+bell_popup true
+bell_tab to_accept
+region_count panel.bell.tab 4

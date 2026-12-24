@@ -10172,3 +10172,12 @@ note-link-get-picker	new-empty-database,unheld-note-link:burl://note/0de00000000
 note-link-get-cancelled	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,escape	4	1280x800
 note-link-get-name-taken	new-empty-database,make-other:research.burl,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,type:research	4	1280x800
 note-link-get-asks-code	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,browse-confirm	4	1280x800
+#
+# REVIEW 3022, the bell's To accept tab (frames ta-01, ta-02): what waits
+# for an accept on this computer. The tab is reached from inside the popup;
+# a row opens its note, Not now at its right end puts it off on this
+# computer, and Show them in the foot lists the rows put off.
+bell-to-accept	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:790:645	4	1280x800
+bell-to-accept-not-now	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:790:645,pointer:700:702	4	1280x800
+bell-to-accept-put-off	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:790:645,click:950:702	4	1280x800
+bell-to-accept-show-them	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:790:645,click:950:702,click:950:726	4	1280x800

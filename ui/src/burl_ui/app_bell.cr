@@ -697,7 +697,7 @@ module Burl
             j.field "remarks", bell.remarks
             j.field "idle", bell.idle?
             j.field "popup", @mode == Mode::Bell
-            j.field "tab", @bell_tab.to_s.downcase
+            j.field "tab", @bell_tab.to_s.underscore
             j.field "rows" do
               j.array do
                 titles = case @bell_tab
