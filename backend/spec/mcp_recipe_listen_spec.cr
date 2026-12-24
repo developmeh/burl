@@ -94,6 +94,17 @@ describe "burl-mcp --recipes, subscriptions/listen" do
     end
   end
 
+  # The carry is a file: what it holds is held to `listen`'s own rules.
+  it "takes from a handover only ids it would have kept, and four of them" do
+    with_wire do |_, _, tools|
+      successor = modern_protocol(tools)
+      ids = JSON.parse([("x" * 201), [1], {"a" => 1}, 1.5, "a", 2, "c", 4, "e", 6].to_json).as_a
+      successor.restore(nil, nil, nil, "took over", listens: ids)
+      told(successor).map(&.["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"].raw)
+        .should eq(["a", 2_i64, "c", 4_i64])
+    end
+  end
+
   it "tells a client of the old handshake as it does today" do
     with_wire do |_, _, tools|
       protocol = modern_protocol(tools)
