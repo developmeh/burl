@@ -1,35 +1,62 @@
 require "./spec_helper"
 require "../src/burl/serve"
 
-# A copy pulled by diff is the notebook it was pulled from, by its id as by
-# its notes (plan 187, slice LINKHOME part 5), also when the notebook that
-# pulled it is another one.
+# A pulled copy is the notebook it was pulled from, by its id as by its notes
+# (plan 187, slice LINKHOME part 5). So a pull goes by diff only from a
+# computer serving the puller's own notebook; from any other, and from one
+# that says none, the whole file is fetched.
 
 private def pdi_id(db : Burl::Database) : String
   Burl::Identity::Link.notebook_of(db.db).not_nil!
 end
 
-describe "a pull by diff into another notebook" do
-  it "gives the copy the id of the notebook it was pulled from" do
+# Serves `home` and yields a signed-in puller's view of it.
+private def pdi_served(home : Burl::Database, &)
+  gate = Burl::Serve::Gate.new
+  host = Burl::Serve::Host.new(home, gate, log: nil, host_key: Burl::Serve::HostKey.generate)
+  host.bind("127.0.0.1", 0)
+  spawn { host.listen }
+  Fiber.yield
+  begin
+    with_scratch_path("") do |dir|
+      Dir.mkdir(dir)
+      url = host.base_url
+      identity = Burl::Serve::Client.identify(url, gate.code, known: File.join(dir, "known_hosts"),
+        keys: File.join(dir, "known_host_keys"))
+      yield url, gate.code, identity, Burl::Serve::Client.roots(url, gate.code, identity), File.join(dir, "pulled.burl")
+    end
+  ensure
+    host.close
+  end
+end
+
+describe "a pull by diff" do
+  it "is not made from a computer serving another notebook" do
     with_test_db do |home|
       Burl::Notes.new(home.db).create(nil, "Plan", "first")
       home.save
       with_test_db do |desk|
         pdi_id(desk).should_not eq(pdi_id(home)) # the control
-        gate = Burl::Serve::Gate.new
-        host = Burl::Serve::Host.new(home, gate, log: nil, host_key: Burl::Serve::HostKey.generate)
-        host.bind("127.0.0.1", 0)
-        spawn { host.listen }
-        Fiber.yield
+        pdi_served(home) do |url, code, identity, roots, pulled|
+          Burl::Serve::Client.pull_by_diff(desk, url, code, identity, roots, pulled).should be_nil
+          File.exists?(pulled).should be_false
+        end
+      end
+    end
+  end
+
+  it "gives a copy of the same notebook that notebook's id" do
+    with_test_db do |home|
+      Burl::Notes.new(home.db).create(nil, "Plan", "first")
+      home.save
+      with_scratch_path do |desk_path|
+        home.publish_snapshot_to(desk_path)
+        desk = Burl::Database.open(desk_path)
         begin
-          with_scratch_path("") do |dir|
-            Dir.mkdir(dir)
-            pulled = File.join(dir, "pulled.burl")
-            url = host.base_url
-            identity = Burl::Serve::Client.identify(url, gate.code, known: File.join(dir, "known_hosts"),
-              keys: File.join(dir, "known_host_keys"))
-            roots = Burl::Serve::Client.roots(url, gate.code, identity)
-            got = Burl::Serve::Client.pull_by_diff(desk, url, gate.code, identity, roots, pulled)
+          Burl::Notes.new(home.db).create(nil, "Later", "second")
+          home.save
+          pdi_served(home) do |url, code, identity, roots, pulled|
+            got = Burl::Serve::Client.pull_by_diff(desk, url, code, identity, roots, pulled)
             got.try(&.size).should_not be_nil # it did go by diff
             copy = Burl::Database.open(pulled)
             begin
@@ -39,7 +66,25 @@ describe "a pull by diff into another notebook" do
             end
           end
         ensure
-          host.close
+          desk.close
+        end
+      end
+    end
+  end
+
+  it "is not made when the computer has not said which notebook it serves" do
+    with_test_db do |home|
+      Burl::Notes.new(home.db).create(nil, "Plan", "first")
+      home.save
+      with_scratch_path do |desk_path|
+        home.publish_snapshot_to(desk_path)
+        desk = Burl::Database.open(desk_path)
+        begin
+          pdi_served(home) do |url, code, _identity, roots, pulled|
+            Burl::Serve::Client.pull_by_diff(desk, url, code, nil, roots, pulled).should be_nil
+          end
+        ensure
+          desk.close
         end
       end
     end

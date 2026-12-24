@@ -710,7 +710,8 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
             desk.save
             met.call(credential).should be_empty
             with_scratch_path do |pulled|
-              Burl::Serve::Client.pull_by_diff(desk, url, credential, nil, Burl::Serve::Client.roots(url, credential), pulled).should_not be_nil
+              identity = Burl::Serve::Client.identify(url, credential)
+              Burl::Serve::Client.pull_by_diff(desk, url, credential, identity, Burl::Serve::Client.roots(url, credential, identity), pulled).should_not be_nil
               file = Burl::Database.open(pulled)
               begin
                 file.merkle.root_hash_named("pulled from:#{s.home.fingerprint}").should eq(s.db.merkle.root_hash)
