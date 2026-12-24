@@ -469,6 +469,28 @@ burl-ui runs a schedule only while it is open. To run a notebook's schedules whi
 
 On Linux the timer is a systemd user timer, and on macOS a launchd agent.
 
+## Run a recipe when notes change
+
+A recipe can run by itself when the notes under one note change:
+
+    Recipe: File the inbox
+      Trigger: the notes under [[Captures]] change
+      Move open tasks of "home" from [[Inbox]] to [[Home]]
+
+The `Trigger:` line goes under the `Recipe:` line, before the steps. It names one note. As with a schedule, the recipe runs by itself only on a computer where you have accepted it, and what is under the note when you accept does not start it.
+
+**What counts as a change.** A note directly under the named one is added, removed or deleted, moved in or out, renamed, moved up or down, archived, or given other text or another format. A change deeper down, to a note under one of those notes, does not count. It does not matter who made the change: you, an assistant, another computer you sync with, or another recipe. What a triggered run writes itself starts no triggered recipe on that computer.
+
+**Who can set it off.** Anyone who can write under the named note, a paired phone and an assistant included. Read and accept says so before you accept.
+
+**When it runs.** In burl, two seconds after the last change, so a burst of edits starts one run. burl waits while you type in a note. While burl is closed, the timer under [Run recipes while burl is closed](#run-recipes-while-burl-is-closed) starts it when it next looks. `recipes run-due` and assistants never start one.
+
+**Its limits.** One recipe runs no more than once in 60 seconds; changes made in between are kept for the next run. A recipe that has written or failed 500 times in one day is held: the RUN bar says `held: ran 500 times today`, and it stays held, the next day too, until you press **go on**. The waiting changes then run and the count starts again. Conditions such as `Skip if` apply to these runs too.
+
+**What you see.** The RUN bar says `runs when notes under Captures change`. A run that wrote something says `Ran File the inbox` in the footer. A run with nothing to change writes nothing, says nothing and leaves no record. Click the RUN bar's words for the history: under each run, the notes that started it and whose write each was, where burl knows. It keeps no writer for a rename, a move or a removal. It says `written here` only when this computer made the write and nothing has synced in since the run before.
+
+**Two computers.** Each computer you have accepted the recipe on runs it for itself. Two recipes that write under each other's notes, on two computers, run until they are held.
+
 ## Skip a run when there is nothing to do
 
 A recipe that files the inbox has nothing to do when the inbox is empty. A condition under its `Recipe:` line, before its steps, says so:
@@ -738,6 +760,7 @@ In each pattern, a braced slot such as `{id: note}` is a value you fill in, and 
 ## Questions this page answers
 
 - How do I automate a routine in my notebook?
+- Can a recipe run by itself when notes change, and what stops it running too often?
 - What steps can a recipe run?
 - How do I write a step of my own?
 - Can I see what a recipe will do before it runs?

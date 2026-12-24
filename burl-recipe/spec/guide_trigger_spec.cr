@@ -5,7 +5,7 @@ require "./spec_helper"
 
 private def guide_limit(name : String) : String
   source = File.read(File.join(__DIR__, "..", "..", "backend", "src", "burl", "recipe", "trigger_limits.cr"))
-  source.match!(/limit #{name}, "\w+", (\d+)/)[1]
+  source.match!(/limit #{name}, \w+, (\d+)/)[1]
 end
 
 describe "the guide on a recipe that runs when notes change" do
