@@ -95,6 +95,30 @@ describe "a browser's sign-in at Serve ends when the code stops showing" do
     gate.valid_session?(token).should be_false
   end
 
+  it "ends an import link it made with the code, which says so, and keeps it while the code shows" do
+    gate = sis_gate(ShowingClock.new)
+    gate.show!
+    sis_host(gate) do |host|
+      cookie = sis_cookie(host, gate.code)
+      kept, ended = Array.new(2) do
+        link = OnChannel.get("#{host.base_url}/import-link", headers: cookie.dup).headers["Location"]
+        HTTP::Headers{"Authorization" => "Bearer #{link.split('/').last.split('?').first}"}
+      end
+      gate.show!
+      sis_status(host, "/burl", kept).should eq(200)
+      sis_status(host, "/host", ended).should eq(200)
+      host.import_tokens.outstanding.should eq(1)
+
+      gate.hide!
+      host.import_tokens.outstanding.should eq(0)
+      {"/host", "/burl"}.each { |path| {path, sis_status(host, path, ended)}.should eq({path, 410}) }
+      gate.show!
+      sis_status(host, "/burl", ended).should eq(410)
+      # The one that was spent reads as spent.
+      sis_status(host, "/burl", kept).should eq(401)
+    end
+  end
+
   it "leaves a router's sign-in, once allowed, its 8 hours" do
     clock = ShowingClock.new
     gate = sis_gate(clock)

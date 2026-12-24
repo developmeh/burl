@@ -68,6 +68,15 @@ module Burl
     #   is a stale link for a little longer, not a durable credential: the
     #   token is still single use and still dies with the serve.
     #
+    # ## It ends with the code (Paul, 2026-12-24)
+    #
+    # The sign-in that asks for a link ends when its code stops showing
+    # (`Gate#mint_session`), and so does the link: `showing` says which
+    # showing is on, and a token is good only in the one it was minted in.
+    # Its id stays in the set until it is as old as `UNSPENT_LIFETIME`, so
+    # until then it is told it expired, as after. A download under way
+    # goes on, because the token was spent when it began.
+    #
     # ## Hand-rolled, and why that is not a crypto library written here
     #
     # HS256 is HMAC-SHA256 over `base64url(header) . base64url(payload)`,
@@ -98,11 +107,14 @@ module Burl
         "#{count} #{unit}#{count == 1 ? "" : "s"}"
       end
 
-      def initialize(secret : Bytes)
+      # `showing` is the gate's `#showing_now`. Left out, one showing never
+      # ends, as with a gate that is not on demand.
+      def initialize(secret : Bytes, @showing : Proc(Int32?) = -> : Int32? { 0 })
         @key = OpenSSL::HMAC.digest(:sha256, secret, SIGNING_LABEL)
         @sid = OpenSSL::HMAC.hexdigest(:sha256, secret, SID_LABEL)[0, 16]
-        # Token id => when it was minted, as its `iat` says (whole seconds).
-        @outstanding = {} of String => Time
+        # Token id => when it was minted, as its `iat` says (whole seconds),
+        # and in which showing, nil for one minted as the code stopped.
+        @outstanding = {} of String => {Time, Int32?}
         @mutex = Mutex.new
       end
 
@@ -112,9 +124,10 @@ module Burl
       # How many links are out, unspent and unexpired. For specs and the
       # log line; nothing decides anything on it.
       def outstanding(at : Time = Time.utc) : Int32
+        showing = @showing.call
         @mutex.synchronize do
           prune(at)
-          @outstanding.size
+          @outstanding.count { |_, held| good_in?(held[1], showing) }
         end
       end
 
@@ -124,9 +137,10 @@ module Burl
         iat = at.to_unix
         payload = {"sid" => @sid, "jti" => jti, "iat" => iat}.to_json
         body = "#{HEADER}.#{Base64.urlsafe_encode(payload, padding: false)}"
+        showing = @showing.call
         @mutex.synchronize do
           prune(at)
-          @outstanding[jti] = Time.unix(iat)
+          @outstanding[jti] = {Time.unix(iat), showing}
         end
         "#{body}.#{sign(body)}"
       end
@@ -147,13 +161,16 @@ module Burl
       end
 
       # Whether `token` is genuinely this session's and older than
-      # `UNSPENT_LIFETIME`, whether or not it was ever spent. A forged,
+      # `UNSPENT_LIFETIME`, whether or not it was ever spent, or was not
+      # spent before the code it was minted under stopped showing. A forged,
       # foreign or unreadable token is not "expired" -- it is refused, and
       # this answers false for it.
       def expired?(token : String?, at : Time = Time.utc) : Bool
         claims = verified_claims(token)
         return false unless claims
-        expired_at?(claims[1], at)
+        return true if expired_at?(claims[1], at)
+        showing = @showing.call
+        @mutex.synchronize { @outstanding[claims[0]]?.try { |held| !good_in?(held[1], showing) } || false }
       end
 
       private def admits?(token : String?, at : Time, spend : Bool) : Bool
@@ -161,9 +178,13 @@ module Burl
         return false unless claims
         jti, minted = claims
         return false if expired_at?(minted, at)
+        showing = @showing.call
         @mutex.synchronize do
           prune(at)
-          spend ? !!@outstanding.delete(jti) : @outstanding.has_key?(jti)
+          held = @outstanding[jti]? || return false
+          return false unless good_in?(held[1], showing) # rule:linkshowing
+          @outstanding.delete(jti) if spend
+          true
         end
       end
 
@@ -171,9 +192,13 @@ module Burl
         at - minted >= UNSPENT_LIFETIME
       end
 
+      private def good_in?(minted_in : Int32?, showing : Int32?) : Bool
+        !minted_in.nil? && minted_in == showing
+      end
+
       # Called with the mutex held.
       private def prune(at : Time) : Nil
-        @outstanding.reject! { |_, minted| expired_at?(minted, at) }
+        @outstanding.reject! { |_, held| expired_at?(held[0], at) }
       end
 
       # The token's id and mint time if its signature, header and session

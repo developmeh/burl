@@ -403,7 +403,9 @@ module Burl
         # re-hydration of N handles costing N full passes over the
         # archive; see `Blobs`.
         @blobs = Blobs.new(@database)
-        @import_tokens = ImportToken.new(@gate.secret)
+        # The gate alone, not `self`, which is not whole yet.
+        shown_by = @gate
+        @import_tokens = ImportToken.new(shown_by.secret, -> { shown_by.showing_now })
         @pair_requests = PairRequests.new(@gate.secret)
         # Root fingerprint => when that machine was last admitted by its
         # signature, for home's "Admitted without a code" rows. In memory:
@@ -569,11 +571,11 @@ module Burl
           return refuse(context, 429, "too many attempts for this code; wait for it to change")
         in Admission::Denied
           # An import link past `ImportToken::UNSPENT_LIFETIME` (#520, Paul
-          # 2026-09-25) is told so: a 410 with the reason, which the
-          # receiving burl reads by its status. Only on the two routes a
-          # bearer can be admitted to at all -- anywhere else an expired
-          # bearer is refused exactly as an unexpired one is -- and only
-          # once `#admit` has already refused it. The route test is not
+          # 2026-09-25), or whose code stopped showing, is told so: a 410
+          # with the reason, which the receiving burl reads by its status.
+          # Only on the two routes a bearer can be admitted to at all --
+          # anywhere else an expired bearer is refused exactly as an
+          # unexpired one is -- and only once `#admit` has already refused it. The route test is not
           # redundant with this arm: `#admit` denies a bearer on every
           # other route too. On `/burl`, `#expired?` runs after `#spend?`
           # has REFUSED the token, so nothing was consumed and asking is
