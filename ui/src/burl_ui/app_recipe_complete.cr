@@ -270,7 +270,7 @@ module Burl
       def recipe_click_row!(index : Int32) : Nil
         return if recipe_offer_shadowed?(index)
         @rc_selected = index
-        @actions["recipe-complete-accept"].call
+        as_typed { @actions["recipe-complete-accept"].call }
       end
 
       # A scripted press at (`px`, `py`) on the list, through the same hit

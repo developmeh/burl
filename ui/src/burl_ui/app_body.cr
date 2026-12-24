@@ -11,6 +11,7 @@ require "./app_verb_links"
 require "./app_recipe_names"
 require "./app_recipe_fence_reading"
 require "./app_recipe_complete"
+require "./app_recipe_vouch"
 require "./app_table_pins"
 require "./app_recipe_run"
 require "./app_body_repeat_press"
@@ -2950,7 +2951,7 @@ module Burl
           # events specifically so a caller can drain more than one per
           # frame; GetCharPressed returns 0 once the queue is empty.
           while (ch = Raylib.get_char_pressed) != 0
-            type_char(ch.chr)
+            typed_char!(ch.chr)
           end
         end
       end

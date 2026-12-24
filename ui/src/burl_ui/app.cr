@@ -3800,7 +3800,7 @@ module Burl
         commits_before = @db.commits
         merge = begin
           @notes.atomically do
-            flushed = flush_keeping_accept!(id, unpinned)
+            flushed = vouching_save(id, unpinned || @body_editor.text) { flush_keeping_accept!(id, unpinned) }
             record_edited_todo_lines!(flushed)
             spans_written = write_rich_spans!(id, flushed)
             flushed
@@ -3829,6 +3829,9 @@ module Burl
           note_spans_unreadable!
         end
         @body_autosaver.saved
+        # What is saved unvouched is not accepted, so the next save can be
+        # judged on its own.
+        @typed_buffer.loaded(@body_editor.text)
         @tail_autosaver.edited
         # `Note` is an immutable struct and `@tree` holds a snapshot of
         # them taken at load time, so a body written to SQLite leaves the
@@ -4685,6 +4688,7 @@ module Burl
         # only when it does not, and an offset measured against the wrong
         # one of those is an offset into a different string.
         @body_text_at_load = @body_editor.text
+        @typed_buffer.loaded(@body_text_at_load)
         refresh_dangling_links!
         restore_read_line_anchor!(read_at)
         # The position the last Escape kept is held by line, so the rebuild

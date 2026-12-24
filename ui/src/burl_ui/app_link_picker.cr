@@ -334,7 +334,7 @@ module Burl
         if Raylib::MouseButton::Left.pressed?
           if index = link_picker_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
             @link_picker_selected = index
-            @actions["link-picker-accept"].call
+            as_typed { @actions["link-picker-accept"].call }
             return
           end
         end

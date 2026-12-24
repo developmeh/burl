@@ -192,7 +192,7 @@ module Burl
         unless act = @actions[action]?
           raise "burl: spell menu entry #{action.inspect} has no matching action"
         end
-        act.call
+        typed_action?(action) ? as_typed { act.call } : act.call
       end
 
       # Back to the editor, not to the tree: this menu is opened from
