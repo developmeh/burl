@@ -47,6 +47,12 @@ private class TriggerRig
                                     "  Add text \"ran\" to [[#{into.title}]]", format: "recipe")
   end
 
+  # Makes the `Trigger:` line of a `.counter` recipe name `parent`.
+  def watch(recipe : Burl::Note, parent : Burl::Note) : Nil
+    body = @notes.find(recipe.id).not_nil!.body.sub(/under \[\[[^\]]+\]\]/, "under [[#{parent.title}]]")
+    @notes.set_body(recipe.id, body)
+  end
+
   def accept(recipe : Burl::Note) : Nil
     @acceptance.accept!(recipe.id)
     Burl::Recipe::Trigger.accepted!(@notes, @seen, recipe)
@@ -163,7 +169,9 @@ describe "a recipe a Trigger: line starts" do
     end
   end
 
-  it "is held after the day's ceiling of runs that wrote, the next day too, until accepted again" do
+  # Only a person's "go on" ends a hold, which is not built: the words and
+  # what it does wait (REVIEW 2982).
+  it "is held after the day's ceiling of runs that wrote, the next day too, though accepted again" do
     with_trigger_rig do |rig|
       tally = rig.note("Log")
       recipe = rig.counter("Count", tally)
@@ -176,7 +184,7 @@ describe "a recipe a Trigger: line starts" do
       rig.check(86_400, floor: 1, ceiling: 2).should be_empty
       rig.accept(recipe)
       rig.note("Page 3", under: rig.trial)
-      rig.check(86_410, floor: 1, ceiling: 2).should eq ["Count"]
+      rig.check(86_410, floor: 1, ceiling: 2).should be_empty
     end
   end
 
@@ -302,6 +310,102 @@ describe "a recipe a Trigger: line starts" do
       plain.record!(Burl::Recipe::Schedule::RunRecord.new("r", "2099-01-05T07:00", "device-a", "ran",
         "2099-01-05T10:00", %({"written": 0})), "")
       plain.list("r").map(&.scheduled_for).should eq ["2099-01-05T07:00"]
+    end
+  end
+
+  # security-coordinator, 2026-12-24: the floor, the day's count and the hold
+  # belong to the recipe, not to the note its `Trigger:` line names.
+  it "stays held when its line comes to name another note" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      other = rig.note("Other")
+      recipe = rig.counter("Count", into)
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      rig.check(0, floor: 1, ceiling: 1).should eq ["Count"]
+      rig.watch(recipe, other)
+      rig.accept(recipe)
+      rig.note("Under other", under: other)
+      rig.check(100, floor: 1, ceiling: 1).should be_empty
+      rig.check(86_400, floor: 1, ceiling: 1).should be_empty
+    end
+  end
+
+  it "takes what is under a newly named note as seen, and keeps its floor" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      other = rig.note("Other")
+      recipe = rig.counter("Count", into)
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      rig.check(0).should eq ["Count"]
+      rig.note("Already there", under: other)
+      rig.watch(recipe, other)
+      rig.acceptance.accept!(recipe.id)
+      rig.check(10).should be_empty
+      rig.note("Under other", under: other)
+      rig.check(20).should be_empty
+      rig.watch(recipe, rig.trial)
+      rig.acceptance.accept!(recipe.id)
+      rig.check(30).should be_empty
+      rig.note("Second", under: rig.trial)
+      rig.check(40).should be_empty
+      rig.check(70).should eq ["Count"]
+      rig.ran(into).should eq 2
+    end
+  end
+
+  # A write of one recipe starts no other in the same check.
+  it "does not start a recipe again for what another wrote in the same check" do
+    with_trigger_rig do |rig|
+      page = rig.note("Page", under: rig.trial)
+      into = rig.note("Log")
+      rig.accept(rig.counter("Writer", page))
+      rig.accept(rig.counter("Reader", into))
+      rig.notes.set_body(page.id, "by a person")
+      rig.check(0).should eq ["Writer", "Reader"]
+      rig.check(100).should be_empty
+      rig.ran(into).should eq 1
+    end
+  end
+
+  it "does not start it again for that when what was seen is lost" do
+    with_trigger_rig do |rig|
+      page = rig.note("Page", under: rig.trial)
+      into = rig.note("Log")
+      rig.accept(rig.counter("Writer", page))
+      rig.accept(rig.counter("Reader", into))
+      File.delete(rig.seen.path)
+      rig.check(0).should eq ["Writer", "Reader"]
+      rig.check(100).should be_empty
+    end
+  end
+
+  # A run that fails counts toward the day's ceiling as one that writes does,
+  # so one that always fails cannot fill the history.
+  it "is held after the day's ceiling of runs that failed" do
+    with_trigger_rig do |rig|
+      broken = rig.notes.create(nil, "Broken", body: "Recipe: Broken\n  Trigger: the notes under [[Trial]] change\n" \
+                                                     "  Archive [[Nowhere]]", format: "recipe")
+      rig.accept(broken)
+      3.times do |i|
+        rig.note("Page #{i}", under: rig.trial)
+        rig.check(i * 10, floor: 1, ceiling: 2)
+      end
+      rig.rows(broken).should eq ["failed", "failed"]
+    end
+  end
+
+  it "keeps the hold it finds in the history when what was seen is lost" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      recipe = rig.counter("Count", into)
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      rig.check(0, floor: 1, ceiling: 1).should eq ["Count"]
+      File.delete(rig.seen.path)
+      rig.check(10, floor: 1, ceiling: 1).should be_empty
+      rig.seen.read[recipe.stable_id].held_on.should eq "2099-01-05"
     end
   end
 end
