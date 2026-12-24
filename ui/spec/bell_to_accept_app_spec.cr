@@ -36,6 +36,14 @@ class Burl::UI::App
     @body_note_id
   end
 
+  def bta_press!(kind : BellTarget, payload : Int64? = nil) : Nil
+    press_bell_target!(kind, payload)
+  end
+
+  def bta_failed? : Bool
+    @to_accept_failed
+  end
+
   def bta_bell : Burl::Bell::Summary
     @bell.not_nil!
   end
@@ -46,8 +54,10 @@ private BTA_BY_HAND   = "Recipe: r\n  Archive [[Inbox]]"
 
 private def bta_app(&)
   previous = ENV["BURL_UI_SETTINGS"]?
+  state = ENV["XDG_STATE_HOME"]?
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    ENV["XDG_STATE_HOME"] = File.join(dir, "state")
     begin
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
@@ -61,6 +71,7 @@ private def bta_app(&)
       end
     ensure
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+      state ? (ENV["XDG_STATE_HOME"] = state) : ENV.delete("XDG_STATE_HOME")
     end
   end
 end
@@ -79,7 +90,8 @@ describe "REVIEW 3022: the bell's To accept tab" do
   it "opens the row's note and accepts nothing" do
     bta_app do |app, notes, db, tidy|
       app.bta_open_tab!
-      app.bta_targets.should eq([{Burl::UI::App::BellTarget::Row, tidy.id.as(Int64?)}])
+      app.bta_targets.should eq([{Burl::UI::App::BellTarget::Row, tidy.id.as(Int64?)},
+                                 {Burl::UI::App::BellTarget::NotNow, 0_i64.as(Int64?)}])
       app.bta_press_row!(tidy.id)
       app.mode.bell?.should be_false
       app.bta_note_id.should eq(tidy.id)
@@ -122,6 +134,81 @@ describe "REVIEW 3022: the bell's To accept tab" do
       app.bta_open_tab!
       app.to_accept_count.should eq(0)
       app.bta_rows.should be_empty
+    end
+  end
+
+  it "puts a row off with Not now: in burl's state folder, not in the notebook, and never as an accept" do
+    bta_app do |app, notes, db, tidy|
+      app.bta_open_tab!
+      before = db.db.scalar("SELECT total_changes()").as(Int64)
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.mode.bell?.should be_true
+      {app.to_accept_count, app.to_accept_put_off}.should eq({0, 1})
+      app.bta_rows.should be_empty
+      app.bta_targets.should eq([{Burl::UI::App::BellTarget::ShowPutOff, nil.as(Int64?)}])
+      app.bta_failed?.should be_false
+      File.file?(File.join(ENV["XDG_STATE_HOME"], "burl", "to-accept-not-now")).should be_true
+      db.db.scalar("SELECT total_changes()").as(Int64).should eq(before)
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+      acceptance.accepted?(tidy.id).should be_false
+      Burl::Recipe::Schedule.unaccepted(notes, acceptance).map(&.id).should eq([tidy.id])
+    end
+  end
+
+  it "keeps the row off when the popup opens again, and shows it again when its text changes" do
+    bta_app do |app, notes, _db, tidy|
+      app.bta_open_tab!
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.close_bell!
+      app.bta_open_tab!
+      {app.to_accept_count, app.to_accept_put_off}.should eq({0, 1})
+      notes.set_body(tidy.id, BTA_SCHEDULED + "\n  Archive [[Inbox]]")
+      app.bta_refresh!
+      {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
+    end
+  end
+
+  it "lists the rows put off with Show them, until the popup opens again" do
+    bta_app do |app, _notes, _db, _tidy|
+      app.bta_open_tab!
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_press!(Burl::UI::App::BellTarget::ShowPutOff)
+      {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
+      app.bta_rows.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
+      app.close_bell!
+      app.bta_open_tab!
+      {app.to_accept_count, app.to_accept_put_off}.should eq({0, 1})
+    end
+  end
+
+  it "still opens the note from the row's own band after Show them" do
+    bta_app do |app, _notes, _db, tidy|
+      app.bta_open_tab!
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_press!(Burl::UI::App::BellTarget::ShowPutOff)
+      app.bta_press_row!(tidy.id)
+      app.bta_note_id.should eq(tidy.id)
+    end
+  end
+
+  it "says so and keeps the row when the state folder cannot be written" do
+    bta_app do |app, _notes, _db, _tidy|
+      blocked = File.join(ENV["XDG_STATE_HOME"], "blocked")
+      Dir.mkdir_p(ENV["XDG_STATE_HOME"])
+      File.write(blocked, "a file where a folder is wanted")
+      ENV["XDG_STATE_HOME"] = blocked
+      app.bta_open_tab!
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_failed?.should be_true
+      {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
+    end
+  end
+
+  it "does nothing for a Not now whose row is not there" do
+    bta_app do |app, _notes, _db, _tidy|
+      app.bta_open_tab!
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 5_i64)
+      {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
     end
   end
 end

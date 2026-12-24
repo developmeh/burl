@@ -64,3 +64,20 @@ describe Burl::UI::ToAcceptFace do
     TaFace.height(items).should eq(TaFace::HEADING_H + 12 * TaFace::ROW_H + TaFace::MORE_H)
   end
 end
+
+describe "Burl::UI::ToAcceptFace, rows put off" do
+  it "says in the foot when a row put off comes back" do
+    TaFace.put_off(1).should eq("1 put off until its text changes.")
+    TaFace.put_off(3).should eq("3 put off until their text changes.")
+  end
+
+  it "says nothing waits when the count is zero" do
+    TaFace.line(0).should eq("Nothing waits for your accept on this computer.")
+  end
+
+  it "numbers the rows as the tab draws them, the cap's worth" do
+    list = taf_list(guidance: 2, recipes: 11, lines: 4)
+    TaFace.rows(list).map(&.title).should eq(TaFace.items(list).select(&.kind.row?).map(&.text))
+    TaFace.rows(list).size.should eq(12)
+  end
+end
