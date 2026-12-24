@@ -82,8 +82,8 @@ module Burl
       private def in_full(listed : Array(Hash(String, String)), query : String) : Array(Hash(String, String))
         named = query.strip.downcase
         ordered = listed.each_with_index.to_a.sort_by! do |step, at|
-          first = step.has_key?("narrows") || step["does"] == DECLARE_DOES
-          {step["pattern"].downcase.starts_with?(named) ? 0 : 1, first ? 0 : 1, at}
+          asked = step["pattern"].downcase.starts_with?(named) || step["does"] == DECLARE_DOES
+          {asked ? 0 : 1, step.has_key?("narrows") ? 0 : 1, at}
         end
         size = listed.sum { |step| step["pattern"].to_json.bytesize + 1 } + STEPS_HOW.bytesize + STEPS_KEYS
         full = [] of Hash(String, String)
