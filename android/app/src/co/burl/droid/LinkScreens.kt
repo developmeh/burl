@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 // Plan 1507, SLICE DROID-SCREENS: what a burl link draws.
@@ -68,6 +69,50 @@ class LinkScreens(private val a: Activity, private val s: Screens) {
         body.addView(pill("Back to the tree", primary = false, onTree), pillLp(top = if (onSync != null) 12 else 42))
         col.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return col
+    }
+
+    // One computer a look found: its notebook, where it is, and the mark for
+    // one this phone never met.
+    class LookRow(val title: String, val where: String, val mark: String?, val onPick: () -> Unit)
+
+    class Pill(val label: String, val primary: Boolean, val onClick: () -> Unit)
+
+    // The frames of REVIEW 3020 that stand where android-link-missing.svg
+    // stands: under `bar` and the strip, the headline, `above`, the rows,
+    // `below` and the pills. Every word of a row is in a native view.
+    fun look(bar: View, link: BurlLink, above: List<String>, rows: List<LookRow>, below: List<String>,
+             pills: List<Pill>, under: String? = null): View {
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette.BG) }
+        col.addView(bar)
+        col.addView(strip(link, null))
+        val body = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(s.dp(24), s.dp(48), s.dp(24), s.dp(16))
+        }
+        fun add(v: View, top: Int) = body.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(top) })
+        add(s.text(LinkWords.MISSING_TITLE, 18f, bold = true, gravity = Gravity.CENTER), 0)
+        for (words in above) add(s.text(words, 14f, Palette.MUTED), 18)
+        for (row in rows) add(lookRow(row), 14)
+        for (words in below) add(s.text(words, 14f, Palette.MUTED), 18)
+        pills.forEachIndexed { i, p -> body.addView(pill(p.label, p.primary, p.onClick), pillLp(top = if (i == 0) 32 else 12)) }
+        if (under != null) add(s.text(under, 14f, Palette.MUTED), 18)
+        col.addView(ScrollView(a).apply { addView(body) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        return col
+    }
+
+    private fun lookRow(row: LookRow): View {
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = s.rounded(Palette.PANEL, 8f, Palette.RULE)
+            setPadding(s.dp(14), s.dp(12), s.dp(14), s.dp(12))
+            setOnClickListener { row.onPick() }
+        }
+        box.addView(s.text(row.title, 15f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        box.addView(s.text(row.where, 12f, Palette.MUTED).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE })
+        if (row.mark != null) box.addView(s.text(row.mark, 12f, Palette.WARN, bold = true))
+        return box
     }
 
     // The paste box, over `under` (whatever screen is showing), on a scrim.

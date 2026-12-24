@@ -282,8 +282,18 @@ class Screens(private val a: Activity) {
     }
 
     fun connect(address: String, purpose: Purpose, problem: String?, back: () -> Unit,
-                onConnect: (address: String, code: String) -> Unit, from: Found.Row? = null): View {
+                onConnect: (address: String, code: String) -> Unit, from: Found.Row? = null,
+                warning: Pair<String, String>? = null): View {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(16)) }
+        // A computer a link's look found and this phone never met: said above
+        // everything else on the screen the code is typed on.
+        if (warning != null) body.addView(LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Palette.WARN_BG, 8f, Palette.WARN_RULE)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            addView(text(warning.first, 16f, Palette.WARN, bold = true))
+            addView(text(warning.second, 14f), lp(top = 6, side = 0))
+        }, lp())
         if (from != null) {
             body.addView(text("From", 12f, Palette.MUTED, bold = true), lp())
             body.addView(text(if (from.machine.isEmpty()) from.title else "${from.title} on ${from.machine}", 16f, bold = true),
@@ -414,7 +424,11 @@ class Screens(private val a: Activity) {
 
     // android-pick.svg: home's tree, one note chosen. `chosen` opens with
     // its ancestors expanded; nothing is chosen until a tap.
-    fun pick(home: String, offer: Offer, chosen: String?, back: () -> Unit, onPull: (String) -> Unit, top: View? = null): View {
+    // `linked`: the note a link names, and `holds` the part chosen for it
+    // (REVIEW 3020).
+    fun pick(home: String, offer: Offer, chosen: String?, back: () -> Unit, onPull: (String) -> Unit, top: View? = null,
+             linked: String? = null, holds: String? = null): View {
+        val parents = offer.titles.associate { it.id to it.parent }
         val expanded = mutableSetOf<String>()
         chosen?.let { expanded += offer.ancestors(it) }
         var choice = chosen?.takeIf { offer.byId.containsKey(it) }
@@ -466,6 +480,9 @@ class Screens(private val a: Activity) {
                     row.addView(radio, LinearLayout.LayoutParams(dp(18), dp(18)))
                     row.setOnClickListener { choice = t.id; render() }
                     list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+                    if (t.id == holds) list.addView(text(LinkWords.HOLDS, 12f, Palette.WARN, bold = true).apply {
+                        setPadding(dp(36 + depth * 18), 0, 0, dp(6))
+                    })
                     if (open) walk(t.id, depth + 1)
                 }
             }
@@ -473,7 +490,9 @@ class Screens(private val a: Activity) {
             val c = choice
             setEnabled(button, c != null)
             button.text = if (c != null) "Pull ${offer.label(c)}" else "Pick a note to pull"
-            above.text = if (c != null) "${offer.byId[c]!!.count} notes. Sync keeps this choice; change it here."
+            above.text = if (c != null && linked != null && linked in parents && !LinkPart.holds(parents, c, linked))
+                             LinkWords.notIn(offer.byId[c]!!.title)
+                         else if (c != null) "${offer.byId[c]!!.count} notes. Sync keeps this choice; change it here."
                          else "Nothing chosen yet."
         }
         val (foot, b) = bottom("Pull", false, " ") { choice?.let(onPull) }

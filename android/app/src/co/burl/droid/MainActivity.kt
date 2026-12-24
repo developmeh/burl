@@ -517,6 +517,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // followed then; following it again would leave the note the
         // reader went on to.
         pendingLink = if (savedInstanceState == null) BurlLink.parse(intent?.dataString) else null
+        linkOutside = pendingLink != null
         // SLEEP-1: a sync the Activity before this one started may still be
         // running on the engine thread. Opening the notebook would queue
         // behind it and draw nothing until it ends (the white screen after a
@@ -532,6 +533,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // The engine may still hold the notebook an earlier Activity left
             // open under a sync that ended after it was destroyed.
             if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+            savedLink()?.let { if (pendingLink == null) pendingLink = it }
             if (nb != null && copyFile().exists()) openNotebook()
             else {
                 runOnUiThread { firstRun() }
@@ -698,7 +700,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val link = BurlLink.parse(intent.dataString) ?: return
         Log.i(TAG, "link from another app: ${link.address}")
         // Queued behind any open in progress, so tree says whether a copy loaded.
-        engine.execute { routeOrSearch(link) }
+        engine.execute { linkOutside = true; routeOrSearch(link) }
     }
 
     private fun showScreen(view: View, onBack: (() -> Unit)?) {
@@ -730,11 +732,19 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // android-connect.svg, for whichever call needs the code next.
     private fun connect(purpose: Purpose, problem: String?) {
+        // An add from a link's look keeps the row it was tapped on: its
+        // address, its key, and the words for a computer never met.
+        val found = linkAdd?.takeIf { adding && purpose !is Purpose.Sync }
         // Back leaves an add (DROID-MULTI) as it leaves a sync: to the
         // notebook open before, or to first run.
-        val leave = { if (adding) cancelAdd() else if (copyFile().exists()) showNotebook() else firstRun() }
+        val leave = { if (found != null) cancelAdd { startLook(found.link) }
+                      else if (adding) cancelAdd() else if (copyFile().exists()) showNotebook() else firstRun() }
         // c6 (REVIEW 1685): the problem in words that name the fix.
         val said = problem?.let { SyncWords.connectProblem(it, prefs.getString("home", null), address()) }
+        val warning = found?.takeIf { !it.met }?.row?.let {
+            val machine = it.machine.ifEmpty { it.title }
+            LinkWords.notMet(machine) to LinkWords.onlyItsCode(machine)
+        }
         showScreen(screens.connect(address(), purpose, said,
             back = leave,
             onConnect = { addr, code ->
@@ -742,13 +752,14 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 if (purpose !is Purpose.Titles) prefs.edit().putString("address", addr).apply()
                 localNetwork.beforeConnect {
                     when (purpose) {
-                        is Purpose.Offer -> offer(addr, code)
+                        is Purpose.Offer ->
+                            if (found != null) offer(addr, code, "Add ${found.row.title}") else offer(addr, code)
                         is Purpose.Pull -> pull(addr, code, purpose.note)
                         is Purpose.Sync -> sync(addr, code, purpose.note)
                         is Purpose.Titles -> titlesAfterCheck(purpose.address, code)
                     }
                 }
-            }), leave)
+            }, from = found?.row, warning = warning), leave)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -772,7 +783,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // REVIEW 2611 N1b (Paul: "Read titles after the word matches"):
             // with a word to check, titles wait for it (`titlesAfterCheck`).
             if (!KeyWords.titlesAtConnect(gate.next)) { runOnUiThread { addCheck(addr, code, bar, gate as AddGate.Check) }; return@execute }
-            val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
+            val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir, foundKey(), foundHint())
             Log.i(TAG, "offer $addr: ${answer.take(80)}")
             runOnUiThread {
                 if (!answer.startsWith("ok:")) { connect(Purpose.Offer, answer.removePrefix("error:")); return@runOnUiThread }
@@ -789,7 +800,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun titlesAfterCheck(addr: String, code: String) {
         busy("Asking home what it holds…")
         engine.execute {
-            val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
+            val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir, foundKey(), foundHint())
             Log.i(TAG, "titles $addr: ${answer.take(80)}")
             runOnUiThread {
                 if (!answer.startsWith("ok:")) { connect(Purpose.Titles(addr), answer.removePrefix("error:")); return@runOnUiThread }
@@ -825,7 +836,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         addPairProblem = null
         val key = if (appPrefs.getString("nokey", null) != null) null else (loadKey() as? PhoneKey.Loaded.Ok)?.key
         val name = deviceName()
-        val answer = Engine.connect(baseUrl(addr), code, applicationInfo.dataDir, store, pairDir(), key, key?.publicKey, key?.let { name })
+        val answer = Engine.connect(baseUrl(addr), code, applicationInfo.dataDir, store, pairDir(), key, key?.publicKey, key?.let { name },
+            foundKey(), foundHint())
         Log.i(TAG, "connect $addr: ${answer.take(200)}")
         if (!answer.startsWith("ok:")) return if (key != null) AddGate.Stop(answer.removePrefix("error:")) else AddGate.Pull
         val o = org.json.JSONObject(answer.removePrefix("ok:"))
@@ -979,12 +991,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // android-pick.svg.
     private fun pick(addr: String, code: String, offered: Offer) {
         val host = Uri.parse(baseUrl(addr)).host ?: addr
-        showScreen(screens.pick(host, offered, prefs.getString("note", null),
+        val found = linkAdd?.takeIf { adding }
+        found?.offered = offered
+        val part = found?.let { f -> LinkPart.chosen(offered.titles.associate { it.id to it.parent }, f.link.note) }
+        showScreen(screens.pick(host, offered, part ?: prefs.getString("note", null),
             back = { connect(Purpose.Offer, null) },
             onPull = { id ->
                 prefs.edit().putString("label", offered.label(id)).apply()
                 pull(addr, code, id)
-            }, top = if (adding) newPairSlot() else null), { connect(Purpose.Offer, null) })
+            }, top = if (adding) newPairSlot() else null, linked = found?.link?.note, holds = part),
+            { connect(Purpose.Offer, null) })
     }
 
     // The first pull, or a pull of a different note: the copy held is
@@ -1007,8 +1023,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             cancelRequested = false; loggedAt = 0L
             val kept = keptAdd?.takeIf { adding }
             val answer = if (kept != null)
-                Engine.pullKept(baseUrl(addr), note, target.path, applicationInfo.dataDir, kept, kept.publicKey, deviceName(), pullProgress)
-            else Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir, pullProgress)
+                Engine.pullKept(baseUrl(addr), note, target.path, applicationInfo.dataDir, kept, kept.publicKey, deviceName(), pullProgress, foundHint())
+            else Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir, pullProgress,
+                foundKey(), foundHint())
             Log.i(TAG, "pull $note from $addr${if (kept != null) " (signed, kept pairing)" else ""}: $answer")
             if (!answer.startsWith("ok:")) {
                 runOnUiThread {
@@ -1021,12 +1038,29 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             prefs.edit().putString("note", note).apply()
             markSynced()
             val added = adding
+            val found = linkAdd?.takeIf { added }
+            var elsewhere: (() -> Unit)? = null
+            if (found != null) {
+                linkAdd = null
+                dropPending()
+                val offered = found.offered
+                val parents = offered?.titles?.associate { it.id to it.parent }.orEmpty()
+                val holder = LinkPart.chosen(parents, found.link.note)
+                if (offered == null || holder == null || LinkPart.holds(parents, note, found.link.note)) {
+                    linkOutside = false
+                    pendingLink = found.link
+                } else elsewhere = {
+                    showElsewhere(found.link, offered.byId[note]?.title ?: note,
+                        found.row.machine.ifEmpty { found.row.title }, offered.label(holder))
+                }
+            }
             if (kept != null) {
                 Log.i(TAG, "pull: the kept pairing binds the new notebook: ${Engine.bindKept(pairDir())}")
                 keptAdd = null
             }
             openNotebook()
             if (added) afterAdd(addr, code, note)
+            elsewhere?.let { runOnUiThread(it) }
         }
     }
 
@@ -1623,6 +1657,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // not yet in the index, becomes `nb` so what the add learns lands in
     // its own preferences, and m3r lists what this network serves.
     private fun startAdd() {
+        beginAdd()
+        showFound()
+    }
+
+    private fun beginAdd() {
+        linkAdd = null
         closeDrawer()
         if (!adding) {
             addingFrom = nb
@@ -1633,12 +1673,14 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             deleteSharedPreferences(Notebooks.prefsName(id))
             nb = id
         }
-        showFound()
     }
 
     // Leaving an add before its pull worked: back to the notebook open
     // before, or to first run when there was none.
-    private fun cancelAdd() {
+    // `then` runs in place of the screen the add was started from.
+    private fun cancelAdd(then: (() -> Unit)? = null) {
+        linkAdd = null
+        dropPending()
         stopBrowse()
         if (!adding) return
         val id = nb
@@ -1647,6 +1689,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         addingFrom = null
         engine.execute {
             if (id != null && id !in books.ids) { nbDir(id).deleteRecursively(); pagesFor(id).parentFile?.deleteRecursively(); deleteSharedPreferences(Notebooks.prefsName(id)) }
+            if (then != null) { runOnUiThread { then() }; return@execute }
             when {
                 nb == null || !copyFile().exists() -> runOnUiThread { firstRun() }
                 opened -> runOnUiThread { showNotebook() }
@@ -1682,6 +1725,176 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
+    // --- LINKHOME part 6 (REVIEW 3020): a link whose notebook is not on
+    // this phone. The computers on this network that say they serve it, and
+    // an add from the one tapped. Nothing is connected to before that tap.
+
+    // The add under way from such a look, or null. `offered` is what the
+    // computer listed, once it has.
+    private class LinkAdd(val link: BurlLink, val row: Found.Row, val met: Boolean) {
+        var offered: Offer? = null
+    }
+
+    @Volatile private var linkAdd: LinkAdd? = null
+
+    // The link waiting to be routed came from outside burl: the network is
+    // asked nothing until a tap on burl's own screen.
+    @Volatile private var linkOutside = false
+
+    private fun foundKey() = linkAdd?.row?.key ?: ""
+    private fun foundHint() = linkAdd?.link?.notebook ?: ""
+
+    // On the engine thread.
+    private fun notebookOf(id: String) = Engine.notebookOf(copyFile(id).path).removePrefix("ok:")
+
+    // On the engine thread. True when the link names a notebook that no copy
+    // here is, and the look, or the screen that offers it, takes the place
+    // of what is said today.
+    private fun lookFor(link: BurlLink): Boolean {
+        if (Found.subtype(link.notebook) == null) return false
+        if (LinkSearch.named(books.ids, link.notebook) { notebookOf(it) } != null) return false
+        val outside = linkOutside
+        runOnUiThread { if (outside) offerLook(link) else startLook(link) }
+        return true
+    }
+
+    private fun hasCopy() = books.ids.isNotEmpty() && copyFile().exists()
+
+    private fun leaveLook() {
+        stopBrowse()
+        if (hasCopy()) { showNotebook(); openDrawer() } else firstRun()
+    }
+
+    // The bar, and the button that leaves: the tree's, or on a phone with no
+    // notebook the way to add one by hand.
+    private fun lookBar(): View {
+        if (!hasCopy()) return screens.bar("burl", null, null)
+        val (words, ok) = chipWords()
+        return screens.bar("burl", null, screens.chip(words, ok), onMenu = { leaveLook() })
+    }
+
+    private fun leavePill() =
+        if (hasCopy()) LinkScreens.Pill("Back to the tree", false) { leaveLook() }
+        else LinkScreens.Pill("Connect to a computer yourself", false) { stopBrowse(); startAdd() }
+
+    private fun showLook(link: BurlLink, above: List<String>, rows: List<LinkScreens.LookRow> = emptyList(),
+                         below: List<String> = emptyList(), pills: List<LinkScreens.Pill> = listOf(leavePill()),
+                         under: String? = null): View {
+        val view = links.look(lookBar(), link, above, rows, below, pills, under)
+        showScreen(view) { leaveLook() }
+        return view
+    }
+
+    private fun offerLook(link: BurlLink) {
+        linkOutside = false
+        showLook(link, listOf(LinkWords.OUTSIDE),
+            pills = listOf(LinkScreens.Pill("Look on this network", true) { startLook(link) }, leavePill()))
+    }
+
+    // What burl said before there was a look, for a phone that cannot ask by
+    // subtype.
+    private fun withoutLook(link: BurlLink) {
+        if (hasCopy()) { showMissing(link); return }
+        firstRun()
+        Toast.makeText(this, LinkWords.MISSING_TITLE + ". " + LinkWords.missingLine(books.ids.size), Toast.LENGTH_LONG).show()
+    }
+
+    private fun startLook(link: BurlLink) {
+        stopBrowse()
+        linkOutside = false
+        var found: Collection<Found.Row> = emptyList()
+        val met = mutableMapOf<Found.Row, Boolean>()
+        var waited = false
+        var shown: View? = null
+        lateinit var asking: Browse
+        fun paint() {
+            // Something else took the screen: the look is over.
+            if (shown != null && root.getChildAt(0) !== shown) { if (browse === asking) stopBrowse(); return }
+            val rows = Found.linkRows(found) { met[it] == true }
+            shown = if (rows.isNotEmpty()) showLook(link, listOf(LinkWords.found(rows.size)),
+                rows.map { row ->
+                    val host = row.address.substringBefore(':')
+                    LinkScreens.LookRow(row.title, if (row.machine.isEmpty()) host else "on ${row.machine} · $host",
+                        if (met[row] == true) null else LinkWords.NOT_MET) { takeRow(link, row, met[row] == true) }
+                },
+                below = listOf(if (rows.size == 1) LinkWords.TAP else LinkWords.PICK))
+            else if (!waited) showLook(link, listOf(LinkWords.LOOKING))
+            else lookFailed(link)
+        }
+        localNetwork.beforeConnect {
+            asking = Browse(this, Found.subtype(link.notebook)) { got ->
+                found = got.values.toList()
+                val fresh = found.filter { it.key != null && it !in met }
+                engine.execute {
+                    val answers = fresh.associateWith {
+                        Engine.met(it.baseUrl, it.key!!, applicationInfo.dataDir) == "ok:true"
+                    }
+                    runOnUiThread { met.putAll(answers); if (browse === asking) paint() }
+                }
+            }
+            if (!asking.start()) { withoutLook(link); return@beforeConnect }
+            browse = asking
+            paint()
+            root.postDelayed({ if (browse === asking) { waited = true; paint() } }, LOOK_MILLIS)
+        }
+    }
+
+    // The not-found screen: what is offered today, under the new line.
+    private fun lookFailed(link: BurlLink): View {
+        val above = mutableListOf(LinkWords.NONE)
+        if (books.ids.isNotEmpty()) above += LinkWords.missingLine(books.ids.size)
+        val pills = mutableListOf<LinkScreens.Pill>()
+        val note = if (hasCopy()) prefs.getString("note", null) else null
+        if (note != null) {
+            val home = CopyAge.homeName(prefs.getString("home", null), address())
+            pills += LinkScreens.Pill("Sync with $home now", true) { stopBrowse(); connect(Purpose.Sync(note), null) }
+        }
+        pills += LinkScreens.Pill("Look again", note == null) { startLook(link) }
+        pills += leavePill()
+        return showLook(link, above, pills = pills, under = LinkWords.ELSEWHERE_NETWORK)
+    }
+
+    // A tap on a row: "Add a notebook" for that computer, with the kept
+    // pairing for its address when there is one, else its code.
+    private fun takeRow(link: BurlLink, row: Found.Row, met: Boolean) {
+        stopBrowse()
+        beginAdd()
+        linkAdd = LinkAdd(link, row, met)
+        savePending(link)
+        prefs.edit().putString("address", row.baseUrl).apply()
+        busy("Asking home what it holds…")
+        engine.execute {
+            val key = if (appPrefs.getString("nokey", null) != null) null else (loadKey() as? PhoneKey.Loaded.Ok)?.key
+            val kept = key != null &&
+                Engine.keptAt(row.baseUrl, store, key, key.publicKey, deviceName()).startsWith("ok:{")
+            runOnUiThread {
+                if (linkAdd?.row != row) return@runOnUiThread
+                if (kept) offerKept(row) else connect(Purpose.Offer, null)
+            }
+        }
+    }
+
+    // The part taken did not hold the linked note (REVIEW 3020, frame 9).
+    private fun showElsewhere(link: BurlLink, part: String, machine: String, holder: String) =
+        showLook(link, listOf(LinkWords.tookElsewhere(part, machine, holder)))
+
+    // The link a tap started an add for, kept while the add runs, so an app
+    // that was stopped halfway opens it once its notebook is here.
+    private fun savePending(link: BurlLink) = appPrefs.edit().putString("pendingLink", link.full)
+        .putLong("pendingLinkAt", System.currentTimeMillis()).apply()
+
+    private fun dropPending() = appPrefs.edit().remove("pendingLink").remove("pendingLinkAt").apply()
+
+    // On the engine thread, at a start: the link an add was stopped under,
+    // if it is still young and its notebook did arrive. Dropped either way.
+    private fun savedLink(): BurlLink? {
+        val link = BurlLink.parse(appPrefs.getString("pendingLink", null))
+        val at = appPrefs.getLong("pendingLinkAt", 0L)
+        dropPending()
+        if (link == null || !Found.pendingLives(at, System.currentTimeMillis())) return null
+        return link.takeIf { LinkSearch.named(books.ids, it.notebook) { id -> notebookOf(id) } != null }
+    }
+
     // o4 (REVIEW 1672): asks each found row once, with this phone's
     // signature, whether it keeps a pairing for the notebook that row serves
     // now (a signed GET /host, LINK-2c). Rows it does are repainted "paired ·
@@ -1704,6 +1917,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private fun stopBrowse() { browse?.stop(); browse = null }
 
+    // How long a look waits for its first answer before it says none came.
+    private val LOOK_MILLIS = 6_000L
+
     // o4: a found row this phone keeps a pairing for goes straight to the
     // picker, signed: no code, no Accept. Anything that stops it (home now
     // refuses the key, or serves another notebook) falls back to the code.
@@ -1714,12 +1930,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         engine.execute {
             val key = (loadKey() as? PhoneKey.Loaded.Ok)?.key
             val answer = if (key == null) "error:no key"
-                else Engine.offerKept(row.baseUrl, applicationInfo.dataDir, store, key, key.publicKey, deviceName())
+                else Engine.offerKept(row.baseUrl, applicationInfo.dataDir, store, key, key.publicKey, deviceName(), foundHint())
             Log.i(TAG, "offer ${row.baseUrl} with the kept pairing: ${answer.take(80)}")
             runOnUiThread {
                 if (key == null || !answer.startsWith("ok:")) {
                     keptRows[row.baseUrl] = false
-                    pickFound(row, withCode = true)
+                    if (linkAdd != null) connect(Purpose.Offer, null) else pickFound(row, withCode = true)
                     return@runOnUiThread
                 }
                 val offered = Offer.parse(answer.removePrefix("ok:"))
@@ -2158,11 +2374,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // No notebook holds it, and the link names one on this phone:
             // that one says the note is not here, with its Sync.
             // The open one first: a part of the named notebook that is open stays.
-            val home = LinkSearch.named(listOfNotNull(nb?.takeIf { it in books.ids }) + books.ids, link.notebook) {
-                Engine.notebookOf(copyFile(it).path).removePrefix("ok:")
-            }
+            val home = LinkSearch.named(listOfNotNull(nb?.takeIf { it in books.ids }) + books.ids, link.notebook) { notebookOf(it) }
             if (home != null && home != nb) { openLinkIn(home, link); return }
-            runOnUiThread { showMissing(link) }
+            if (!lookFor(link)) runOnUiThread { showMissing(link) }
             return
         }
         val o = org.json.JSONObject(json)
@@ -2233,7 +2447,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // A link typed or pasted in the app: routed like one from another app.
-    private fun openLink(link: BurlLink) = engine.execute { routeOrSearch(link) }
+    private fun openLink(link: BurlLink) = engine.execute { linkOutside = false; routeOrSearch(link) }
 
     // On the engine thread. A copy is open: route there, and route() looks in
     // the other notebooks when it lacks the note. None is loaded (first run
@@ -2244,8 +2458,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val said = when (val found = LinkSearch.find(books.ids, nb) { id ->
             Engine.holds(copyFile(id).path, link.note).removePrefix("ok:") == "true" }) {
             is LinkSearch.Found.In -> { openLinkIn(found.id, link); null }
-            is LinkSearch.Found.Nowhere -> LinkWords.MISSING_TITLE + ". " + LinkWords.missingLine(found.notebooks)
-            LinkSearch.Found.NoNotebooks -> "There is no copy on this phone yet to open it in. Connect to home first."
+            is LinkSearch.Found.Nowhere -> if (lookFor(link)) null
+                else LinkWords.MISSING_TITLE + ". " + LinkWords.missingLine(found.notebooks)
+            LinkSearch.Found.NoNotebooks -> if (lookFor(link)) null
+                else "There is no copy on this phone yet to open it in. Connect to home first."
         }
         if (said != null) runOnUiThread { Toast.makeText(this, said, Toast.LENGTH_LONG).show() }
     }
