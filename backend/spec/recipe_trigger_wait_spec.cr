@@ -380,7 +380,7 @@ describe "the history of runs in quick succession" do
     with_pace_rig do |rig|
       recipe, log, page = pace_counter(rig)
       pace_runs(rig, page, [0, 10, 20])
-      rig.remove(log)
+      Burl::Archive.archive!(rig.notes, log.id)
       pace_runs(rig, page, [30])
       rig.rows(recipe).map { |(_, outcome, _)| outcome }.should eq ["ran", "ran", "failed"]
       rig.open(recipe).should be_empty
