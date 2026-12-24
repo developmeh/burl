@@ -13,11 +13,12 @@ private record FaHome, db : Burl::Database, rules : Burl::Note, tidy : Burl::Not
 
 private DUE = Time.utc(2099, 1, 5, 9, 12)
 
-private UNKNOWN = "the fetched notebook holds a view or trigger burl did not write, so it was not kept."
-private UNLIKE  = "the fetched notebook's tables are not as burl makes them, so it was not kept."
-private NEWER   = "the fetched notebook was made by a newer burl, so it was not kept. Upgrade burl on this computer."
-private DAMAGED = "the fetched notebook failed its integrity check, so it was not kept."
-private OLDER   = "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
+private UNKNOWN     = "the fetched notebook holds a view or trigger burl did not write, so it was not kept."
+private UNLIKE      = "the fetched notebook's tables are not as burl makes them, so it was not kept."
+private NEWER       = "the fetched notebook was made by a newer burl, so it was not kept. Upgrade burl on this computer."
+private DAMAGED     = "the fetched notebook failed its integrity check, so it was not kept."
+private OLDER       = "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
+private NEWER_STAMP = "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}"
 
 private def fa_count(db : Burl::Database, table : String, device : String) : Int64
   db.db.query_one("SELECT count(*) FROM #{table} WHERE device = ?", device, as: Int64)
@@ -293,8 +294,23 @@ describe "a fetched notebook before it is kept" do
     fa_refused(UNLIKE, "ALTER TABLE notes ADD COLUMN extra TEXT GENERATED ALWAYS AS (title) VIRTUAL")
   end
 
-  it "may not be of a newer format" do
-    fa_refused(NEWER, "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}")
+  it "keeps a file of a newer format that passes, cleared and not upgraded" do
+    fa_arrived([NEWER_STAMP]) do |path|
+      Burl::Serve::Client.unaccept!(path)
+      Burl::Migrate.stamped_version(path).should eq(Burl::Migrate::CURRENT_VERSION + 1)
+      fa_held_alone(path).should eq(0)
+    end
+  end
+
+  it "says a newer burl made a newer file it cannot pass" do
+    fa_refused(NEWER, NEWER_STAMP, "CREATE TRIGGER later AFTER UPDATE ON notes BEGIN SELECT 1; END")
+    fa_refused(NEWER, NEWER_STAMP, "DROP TABLE guidance_acceptance",
+      "CREATE TABLE guidance_acceptance (note_stable_id TEXT, device TEXT, guidance_hash BLOB)")
+  end
+
+  it "may not keep acceptance in a table burl does not know" do
+    fa_refused(UNLIKE, "CREATE TABLE note_acceptances (note TEXT, computer TEXT)")
+    fa_refused(NEWER, NEWER_STAMP, "CREATE TABLE Accepted (note TEXT, computer TEXT)")
   end
 
   it "may not fail SQLite's integrity check" do
