@@ -51,7 +51,7 @@ private class PaceRig
 
   # An accepted recipe watching `parent` that adds a line to `into` on every
   # run, with `lines` under its `Trigger:` line.
-  def recipe(title : String, into : Burl::Note, *lines : String, parent : Burl::Note = @trial) : Burl::Note
+  def recipe(title : String, into : Burl::Note, *lines, parent : Burl::Note = @trial) : Burl::Note
     head = ["Recipe: #{title}", "  Trigger: the notes under [[#{parent.title}]] change"]
     body = (head + lines.to_a.map { |l| "  #{l}" } + ["  Add text \"ran\" to [[#{into.title}]]"]).join('\n')
     recipe = @notes.create(nil, title, body: body, format: "recipe")
