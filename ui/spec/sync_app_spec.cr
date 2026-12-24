@@ -464,6 +464,11 @@ class Burl::UI::App
     disc_choose!(0)
   end
 
+  # What Send, Pair and Sync each say for `ex` at `url`.
+  def syn_said_for(url : String, ex : Exception) : Array(String)
+    [send_failure_text(url, ex), pair_failure_text(url, ex), sync_get_failure(url, ex)]
+  end
+
   # A row at `url` that shows the new key `key`, picked, with no code.
   def syn_pick_moved!(url : String, key : String) : String?
     syn_list_row!(url, key)
@@ -560,6 +565,26 @@ private def syn_other_host(&)
   end
 end
 
+describe "A changed key, as a window says it (plan 411, SERVELAST)" do
+  it "is the sentence alone in Send, Pair and Sync" do
+    syn_pair do |pair|
+      changed = Burl::Serve::KnownHostKeys.changed("10.0.0.1", "v2:a", "v2:b", "known_hosts")
+      pair.app.syn_said_for("http://10.0.0.1:7373", changed).should eq([changed.message] * 3)
+    end
+  end
+
+  it "is the sentence alone in Pull" do
+    syn_pair do |pair|
+      url = "http://127.0.0.2:1"
+      named = pair.host.host_key.pair.fingerprint
+      kept = Burl::Serve::HostKeyPair.generate.fingerprint
+      Burl::Serve::KnownHosts.check!(url, kept)
+      said = pair.app.syn_pick_moved!(url, named)
+      said.should eq(Burl::Serve::KnownHostKeys.changed("127.0.0.2", kept, named, Burl::Serve::KnownHosts.path).message)
+    end
+  end
+end
+
 describe "Pair from a row that shows a new key (plan 411, SERVELAST)" do
   it "sends no code to a host there that does not prove that key" do
     syn_pair do |pair|
@@ -579,7 +604,7 @@ describe "Pair from a row that shows a new key (plan 411, SERVELAST)" do
         named = pair.host.host_key.pair.fingerprint
         said = pair.app.syn_pair_from_row!(url, named, "123456")
         changed = Burl::Serve::KnownHostKeys.changed("127.0.0.2", own, named, Burl::Serve::KnownHosts.path)
-        said.should eq("#{changed.class}: #{changed.message}")
+        said.should eq(changed.message)
         asked.should be_empty
       end
     end
