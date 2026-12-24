@@ -243,6 +243,34 @@ describe "Burl::SyncExchange.switch!" do
   end
 end
 
+describe "the write conflicts Burl::SyncExchange.switch! takes" do
+  it "leaves out a row whose note or line id is not 32 hex characters" do
+    sx_home do |home, phone, work, log, fork_root|
+      Burl::Notes.new(home.db).append_body(log.id, "home edit")
+      home.save
+      with_scratch_path do |fresh_path|
+        result = Burl::Fork.write!(home, work.id, fresh_path)
+        fresh = Burl::Database.open(fresh_path)
+        begin
+          payload = Burl::SyncExchange.down(home, SX_PEER, work.stable_id,
+            held_roots: [fork_root], fork: fresh, copy_id: result.copy_id)
+          Burl::SyncExchange.apply!(phone, payload)
+          line = Burl::Notes.new(home.db).blocks.of(log.id).first.stable_id
+          odd = "Q" * 32
+          rows = [{log.stable_id, line, "kept"}, {odd, line, "odd note"}, {log.stable_id, odd, "odd line"}].map do |(note, block, text)|
+            Burl::SyncExchange::ConflictRow.new(note, block, nil, text, "submitted", "2026-12-24T00:00:00.000Z")
+          end
+          live = payload.live.not_nil!.copy_with(write_conflicts: rows)
+          Burl::SyncExchange.switch!(phone, live) { |hash| raise "no bytes asked for, got #{hash}" }
+          phone.db.query_all("SELECT theirs_text FROM write_conflicts", as: String).should eq(["kept"])
+        ensure
+          fresh.close
+        end
+      end
+    end
+  end
+end
+
 # Home edits, writes a fresh fork, and the phone switches onto it, as
 # `PhoneEngine#sync` does. Returns the tree the phone held before.
 private def sx_switch_onto_fresh!(home : Burl::Database, phone : Burl::Database, work : Burl::Note,
