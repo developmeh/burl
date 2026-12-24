@@ -134,10 +134,11 @@ module Burl
       private class Finishing
         getter line : String
         getter go : Proc(Nil)
+        getter? quit : Bool
         property? drawn = false
         property? shown = false
 
-        def initialize(@line, @go)
+        def initialize(@line, @quit, @go)
         end
       end
 
@@ -156,7 +157,7 @@ module Burl
         return true if @recipe_finishing
         return false if @recipe_finish_said
         line = recipe_finish_line(verb) || return false
-        @recipe_finishing = Finishing.new(line, go)
+        @recipe_finishing = Finishing.new(line, verb == "Quit", go)
         async_changed!
         true
       end
@@ -175,9 +176,13 @@ module Burl
       private def recipe_finish_shown! : Nil
         finishing = @recipe_finishing || return
         return unless finishing.shown?
+        # The test hook's held list holds the line on screen with it.
+        return if @recipe_kept.working.each_value.any?(&.held)
         @recipe_finishing = nil
         @recipe_finish_said = true
         dispatch_guarded("leave", -> { finishing.go.call })
+        # Another notebook can be refused, and the run goes on: said again.
+        @recipe_finish_said = false unless finishing.quit?
       end
 
       private def recipe_due_working? : Bool
@@ -325,6 +330,20 @@ module Burl
         rescue ex : Burl::Queued
           note_queued!(ex)
         end
+      ensure
+        self.lists_shown_first = false
+      end
+
+      # A due run started as the minute's check starts it, its list off the
+      # window and stopped `items` done, so a script can leave it. A test hook.
+      def recipe_due_part!(items : Int32) : Nil
+        self.lists_shown_first = true
+        # A morning after any acceptance: a harness pins today before the
+        # day it accepts on, and nothing is due before that.
+        check_due!(Time.utc(2099, 1, 5, 7, 1), by_hand: true)
+        work = @recipe_kept.working.each_value.find(&.due?) || raise "recipe-due-part: no due run left the window"
+        items.times { work.working.turn(Time::Span.zero) }
+        work.held = true
       ensure
         self.lists_shown_first = false
       end

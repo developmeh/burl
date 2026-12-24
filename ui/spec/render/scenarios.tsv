@@ -9846,6 +9846,8 @@ rl8-run-shown	recipe-run-shown	4	1280x800
 # footer counts. In the second, a line typed meanwhile waits for it.
 rl8-run-part	recipe-run-part:212	4	1280x800
 rl8-run-edit-waits	recipe-run-part:212:Thursday	4	1280x800
+# Unit 10: a due run that has written, asked to quit 212 tasks into its list.
+rl8-due-finish	recipe-accept,recipe-due-part:212,quit	4	1280x800
 # Plan 430 RL8 unit 3b2 (SLICE 2467, REVIEW 2468 items 4, 6 and 10): stepping through
 # a list call. rl8-step-at-call pauses before it (frame rl8-09); rl8-step-into
 # shows its list clause and each task read-only, writing nothing (rl8-10);

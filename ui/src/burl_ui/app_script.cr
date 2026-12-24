@@ -611,6 +611,8 @@ module Burl
         when .starts_with?("recipe-run-part:")
           count, _, typed = step.partition(':')[2].partition(':')
           recipe_run_part!(count.to_i, typed.presence)
+        when .starts_with?("recipe-due-part:")
+          recipe_due_part!(step.partition(':')[2].to_i)
         when "recipe-run-shown"
           # Note 2897, unit 4: run, stopped at the frame that says so.
           recipe_run_shown!

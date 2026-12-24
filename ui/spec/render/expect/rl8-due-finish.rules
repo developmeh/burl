@@ -1,0 +1,4 @@
+# Note 2897 unit 10: quit over a due run that has written, with most of its
+# list left: the footer says what is finished first. The list is held by the
+# hook, so the line stays for the picture.
+footer_file Finishing "File the new tasks", then burl closes
