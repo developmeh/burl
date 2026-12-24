@@ -7,6 +7,7 @@ no DB.open address asks for a mode the driver drops	no-db-open-address-asks-for-
 no mcp tool section reaches into another section	no-mcp-tool-section-reaches-into-another-section.txt
 no method is defined in two spec files of one suite	no-method-is-defined-in-two-spec-files-of-one-suite.txt
 no nix file writes a usr-bin-env shebang into a script	no-nix-file-writes-a-usr-bin-env-shebang-into-a-script.txt
+no source file reads a whole number from JSON as 32 bits	no-source-file-reads-a-whole-number-from-json-as-32-bits.txt
 raylib-compose names no burl module	raylib-compose-names-no-burl-module.txt
 raylib-compose names raylib only in its adapter	raylib-compose-names-raylib-only-in-its-adapter.txt
 raylib-widgets never requires burl	raylib-widgets-never-requires-burl.txt

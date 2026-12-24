@@ -148,4 +148,14 @@ arch_population "sqlite3 addresses in backend/src and ui/src" "$work/addresses"
 shape_dropped_open_modes "$work/openfiles" "$work/openmodes"
 arch_rule "no DB.open address asks for a mode the driver drops" "$work/openmodes"
 
+# A whole number read out of JSON as 32 bits raises for one that is larger
+# (see `shape_narrow_whole_numbers`). Specs read what burl itself wrote, and
+# are not asked.
+echo "rule: no source file reads a whole number from JSON as 32 bits"
+grep -E '^(backend|ui|burl-recipe)/src/' "$work/files" >"$work/wholefiles"
+while IFS= read -r f; do grep -Hn 'JsonWhole\.of' "$f"; done <"$work/wholefiles" >"$work/wholes"
+arch_population "bounded reads of a whole number" "$work/wholes"
+shape_narrow_whole_numbers "$work/wholefiles" "$work/narrow"
+arch_rule "no source file reads a whole number from JSON as 32 bits" "$work/narrow"
+
 exit "$arch_rc"

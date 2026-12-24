@@ -1050,6 +1050,20 @@ echo "$work/shape/open.cr" >"$work/shape/open.list"
 expect 3 "dropped open modes: mode=ro and immutable=1 in a sqlite3 address are rows, carried lines too; a comment and a file: address are not" -- \
   shape_dropped_open_modes "$work/shape/open.list" "$work/out"
 
+# Whole numbers read as 32 bits: both names, through `try` and at a line's
+# end, are rows. `as_i64`, the bounded reader and a comment are not.
+cat >"$work/shape/whole.cr" <<'EOF'
+count = parsed["count"].as_i
+from = object["from"]?.try(&.as_i?)
+at = {run["line"].as_i, 2}
+size = parsed["size"].as_i64
+left = JsonWhole.of(result["left"]?)
+# `as_i?` raises, and so does value.as_i here.
+EOF
+echo "$work/shape/whole.cr" >"$work/shape/whole.list"
+expect 3 "whole numbers read as 32 bits: as_i and as_i? are rows; as_i64, the bounded reader and a comment are not" -- \
+  shape_narrow_whole_numbers "$work/shape/whole.list" "$work/out"
+
 # Counting by comment marker. Both fixtures have 4 code lines and 2
 # comment lines, so a limit of 4 passes them and a limit of 3 fails them.
 # The TypeScript one has a `#private` field, which is code there: counted

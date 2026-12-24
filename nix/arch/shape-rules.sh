@@ -231,3 +231,23 @@ shape_dropped_open_modes() {
       }' "$f"
   done <"$list" | sort -u >"$out"
 }
+
+# `<file>: <line>` for each call of `as_i` or `as_i?` in the listed Crystal
+# files. Both raise OverflowError for a number past 32 bits, `as_i?` too, so
+# a number from a file or another program goes through `Burl::JsonWhole.of`.
+#
+# A comment line is not asked. Which way it fails: a method of that name on
+# anything else is a row too (toward red), and a `to_i` on an `as_i64` is not
+# (toward green).
+shape_narrow_whole_numbers() {
+  local list="$1" out="$2" f
+  while IFS= read -r f; do
+    awk -v F="$f" '
+      /^[[:space:]]*#/ { next }
+      /\.as_i([^A-Za-z0-9_]|$)/ {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        print F ": " line
+      }' "$f"
+  done <"$list" | sort -u >"$out"
+}
