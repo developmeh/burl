@@ -97,6 +97,15 @@ end
 # the transport lives in `backend/`. `app_burl_links.cr` argues the same
 # split one layer up for the address grammar. A seam whose only test is a
 # desktop pass is a seam that gets tested once.
+# Frames of the window, for up to three seconds, until `handoff` has a socket.
+private def follow_until_bound(handoff : Burl::Instance::Handoff, path : String) : Nil
+  deadline = Time.instant + 3.seconds
+  until handoff.identity || Time.instant > deadline
+    handoff.follow(path)
+    sleep 20.milliseconds
+  end
+end
+
 describe Burl::Instance do
   describe "a handoff is the UI's, and that is a property of the requires" do
     # `discovery_spec.cr`'s shape, one subsystem over and for its reason:
@@ -636,6 +645,71 @@ describe Burl::Instance do
           Burl::Instance.deliver_to_most_recent("import y").should be_true
           first.take.should eq(["import y"])
           second.take.should be_empty
+        ensure
+          second.close
+          first.close
+        end
+      end
+    end
+
+    # Two windows on one notebook: the second binds nothing while the first
+    # answers. It must take the socket when the first stops.
+    it "takes a file over once the burl that answered for it has closed" do
+      with_instance_db do |x|
+        first = Burl::Instance::Handoff.new
+        second = Burl::Instance::Handoff.new
+        begin
+          first.follow(x)
+          second.follow(x)
+          second.identity.should be_nil # the control: the first holds it
+          first.close
+          follow_until_bound(second, x)
+          second.identity.should eq(Burl::Instance.identity(x))
+          Burl::Instance.deliver(x, "open #{x}").should be_true
+          second.take.should eq(["open #{x}"])
+        ensure
+          second.close
+          first.close
+        end
+      end
+    end
+
+    it "takes a file over from a burl that died and left its socket" do
+      with_instance_db do |x|
+        gone = UNIXServer.new(Burl::Instance.socket_path_for(x))
+        spawn do
+          while socket = gone.accept?
+            socket.gets
+            socket.puts(Burl::Instance::ACK)
+            socket.close
+          end
+        end
+        second = Burl::Instance::Handoff.new
+        begin
+          second.follow(x)
+          second.identity.should be_nil
+          gone.close(delete: false) # the file stays, as after a crash
+          follow_until_bound(second, x)
+          second.identity.should eq(Burl::Instance.identity(x))
+        ensure
+          second.close
+        end
+      end
+    end
+
+    # The socket file went from under a burl (a cleared cache) and another
+    # bound the same name: closing the first must leave the second's.
+    it "leaves a socket another burl has bound at its path" do
+      with_instance_db do |x|
+        first = Burl::Instance::Handoff.new
+        second = Burl::Instance::Handoff.new
+        begin
+          first.follow(x)
+          Burl::Instance.socket_paths_for(x).each { |path| File.delete?(path) }
+          second.follow(x)
+          Burl::Instance.holder?(x).should be_true
+          first.close
+          Burl::Instance.holder?(x).should be_true
         ensure
           second.close
           first.close
