@@ -175,7 +175,7 @@ module Burl
 
       # The occurrence's HH:MM.
       private def self.at(done : Recipe::Schedule::Done) : String
-        done.scheduled_for[11, 5]
+        done.scheduled_for.lchop(Recipe::Schedule::TRIGGERED)[11, 5]
       end
 
       # Shows one notification. Answers what happened, for the span:

@@ -181,7 +181,7 @@ module Burl
         end
         ordered.map do |r|
           hand = r.scheduled_for.starts_with?(HAND)
-          at = parse_now(hand ? r.scheduled_for.lchop(HAND) : r.scheduled_for)
+          at = parse_now(when_of(r)[0, 16])
           ran = parse_now(r.ran_at[0, Math.min(16, r.ran_at.size)])
           clock = r.ran_at.size >= 16 ? r.ran_at[11, 5] : "?"
           late = !hand && at && ran && ran - at >= LATE_AFTER
@@ -223,9 +223,9 @@ module Burl
       end
 
       # When a record's run belongs in the list: its occurrence, or for a
-      # run by hand the time it ran.
+      # run by hand or a triggered one, the time it ran.
       private def self.when_of(r : RunRecord) : String
-        r.scheduled_for.starts_with?(HAND) ? r.scheduled_for.lchop(HAND) : r.scheduled_for
+        r.scheduled_for.lchop(HAND).lchop(TRIGGERED)
       end
 
       # The sentence for one copy that ran a recipe twice in a day, the
