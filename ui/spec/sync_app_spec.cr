@@ -446,14 +446,27 @@ class Burl::UI::App
     serve_no_code_line
   end
 
-  # A row at `url` that shows the new key `key`, picked, with no code.
-  def syn_pick_moved!(url : String, key : String) : String?
+  # The same row picked, a code typed, and Pair pressed.
+  def syn_pair_from_row!(url : String, key : String, code : String) : String?
+    syn_list_row!(url, key)
+    @pull_code_field.set(code)
+    pair_start!
+    @pair_error
+  end
+
+  # Lists one row at `url` that shows the new key `key`, and clicks it.
+  def syn_list_row!(url : String, key : String) : Nil
     at = URI.parse(url)
     row = Burl::Discovery::Listing::Row.new("Studio Mac", at.host.not_nil!, at.host.not_nil!, at.port.not_nil!.to_u16,
       Burl::Discovery::Listing::Sources::Lan, new_fingerprint: key, synced_at: Time.utc, moved_from: "10.0.0.1:7373")
     use_discovery_source!(Burl::Discovery::FakeListing.new(Burl::Discovery::Listing::Snapshot.new(
       Burl::Discovery::Listing::State::Listed, [row], taken_at: Time.utc)))
     disc_choose!(0)
+  end
+
+  # A row at `url` that shows the new key `key`, picked, with no code.
+  def syn_pick_moved!(url : String, key : String) : String?
+    syn_list_row!(url, key)
     pull_check!
     @pull_error
   end
@@ -514,11 +527,11 @@ describe "Pull from a moved computer's row (plan 411, SERVELAST)" do
       asked = [] of String
       other = Burl::Serve::HostKeyPair.generate
       stand = StandIn.on_channel(other) { |context| asked << context.request.path; context.response.status_code = 404 }
-      port = stand.bind_tcp("127.0.0.1", 0).port
+      port = stand.bind_tcp("127.0.0.2", 0).port
       spawn { stand.listen }
       Fiber.yield
       begin
-        url = "http://127.0.0.1:#{port}"
+        url = "http://127.0.0.2:#{port}"
         # Pinned, so a signed request would be made for this address.
         Burl::Serve::KnownHosts.check!(url, other.fingerprint)
         said = pair.app.syn_pick_moved!(url, pair.host.host_key.pair.fingerprint)
@@ -526,6 +539,44 @@ describe "Pull from a moved computer's row (plan 411, SERVELAST)" do
         asked.should be_empty
       ensure
         stand.close
+      end
+    end
+  end
+end
+
+# Yields a host on the channel under its own key, at its address, with the
+# paths it was asked for.
+private def syn_other_host(&)
+  asked = [] of String
+  other = Burl::Serve::HostKeyPair.generate
+  stand = StandIn.on_channel(other) { |context| asked << context.request.path; context.response.status_code = 404 }
+  port = stand.bind_tcp("127.0.0.2", 0).port
+  spawn { stand.listen }
+  Fiber.yield
+  begin
+    yield "http://127.0.0.2:#{port}", other.fingerprint, asked
+  ensure
+    stand.close
+  end
+end
+
+describe "Pair from a row that shows a new key (plan 411, SERVELAST)" do
+  it "sends no code to a host there that does not prove that key" do
+    syn_pair do |pair|
+      syn_other_host do |url, _own, asked|
+        said = pair.app.syn_pair_from_row!(url, pair.host.host_key.pair.fingerprint, "123456")
+        said.should eq("#{url} is not Studio Mac. Nothing was sent.")
+        asked.should be_empty
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should be_nil
+      end
+    end
+  end
+
+  it "control: asks the host that does prove it" do
+    syn_pair do |pair|
+      syn_other_host do |url, own, asked|
+        pair.app.syn_pair_from_row!(url, own, "123456")
+        asked.should_not be_empty
       end
     end
   end
