@@ -30,7 +30,9 @@ module Burl
       # Makes the file at `path`, just arrived from another computer, fit to
       # keep. It is checked whole, upgraded where it lies when its format is
       # older than this build's, checked again, and left with none of this
-      # computer's acceptances. No other row changes but the upgrade's.
+      # computer's acceptances. No other row changes but the upgrade's. A file
+      # of a newer format is held to the same checks without an upgrade, and
+      # one that does not pass them is refused as newer.
       # Raises `NotCleared` when any of that fails, and the caller deletes the
       # file. A file that is no database is left for the caller to say so.
       def self.unaccept!(path : String, device : String = DeviceId.current) : Nil
@@ -39,7 +41,9 @@ module Burl
         beside = {"#{path}-wal", "#{path}-shm", "#{path}-journal"}
         # Left by an earlier try, and no part of what was fetched now.
         beside.each { |name| File.delete?(name) }
+        newer = false
         Database.on_arrived(path) do |db|
+          newer = db.using_connection { |conn| newer?(conn) }
           notebook = db.using_connection { |conn| admit!(conn) }
           upgrade!(db) if notebook
           db.using_connection do |conn|
@@ -58,16 +62,15 @@ module Burl
           end
         end
       rescue ex : NotCleared
-        raise ex
+        raise newer && ex.message != DAMAGED ? NotCleared.new(NEWER_NOTEBOOK) : ex
       rescue ex
         # Whatever stopped it, the file has not been shown fit to keep.
-        raise NotCleared.new("#{NOT_CLEARED} (#{ex.message})")
+        raise NotCleared.new(newer ? NEWER_NOTEBOOK : "#{NOT_CLEARED} (#{ex.message})")
       end
 
       # What is asked of the file before anything in it may run: SQLite's
-      # integrity check, no view, no trigger name this build never declared,
-      # and no format newer than its own. True for a notebook; a database that
-      # is none may hold no trigger at all.
+      # integrity check, no view and no trigger name this build never declared.
+      # True for a notebook; a database that is none may hold no trigger at all.
       private def self.admit!(conn : DB::Connection) : Bool
         raise NotCleared.new(DAMAGED) unless conn.query_all("PRAGMA quick_check", as: String) == ["ok"]
         notebook = !conn.query_one?("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'notes'",
@@ -77,9 +80,11 @@ module Burl
           declared = notebook && type == "trigger" && SchemaKnowledge.declares?(type, name)
           raise NotCleared.new(UNKNOWN_SCHEMA) unless declared
         end
-        version = conn.query_one("PRAGMA user_version", as: Int64)
-        raise NotCleared.new(NEWER_NOTEBOOK) if version > Migrate::CURRENT_VERSION
         notebook
+      end
+
+      private def self.newer?(conn : DB::Connection) : Bool
+        conn.query_one("PRAGMA user_version", as: Int64) > Migrate::CURRENT_VERSION
       end
 
       # This build's migration and nothing else an open does: no backup, key
@@ -126,6 +131,10 @@ module Burl
             table, as: {String, String?})
           raise NotCleared.new(UNLIKE_TABLES) unless type == "table" && SchemaKnowledge.declares_as?(type, table, sql.to_s)
         end
+        # Acceptance kept where this build does not look could not be removed.
+        other = conn.query_all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE '%accept%'",
+          as: String).reject { |name| ACCEPTANCE_TABLES.includes?(name.downcase) }
+        raise NotCleared.new(UNLIKE_TABLES) unless other.empty?
         computed = conn.query_one(<<-SQL, as: Int64)
           SELECT count(*) FROM sqlite_schema s, pragma_table_xinfo(s.name) c
            WHERE s.type = 'table' AND s.sql LIKE 'CREATE TABLE%' AND c.hidden <> 0
