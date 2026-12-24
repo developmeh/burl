@@ -483,7 +483,7 @@ Here `Inbox` is a note directly under `Lists`, so a task typed into it is filed 
 
 **A note that is put away.** While the named note is in Archive or Deleted the recipe does not run, and the RUN bar says so. Bring it back and changes not yet run for run then.
 
-**Who can set it off.** Anyone who can write under the named note, a paired phone and an assistant included. Read and accept says so before you accept.
+**Who can set it off.** Anyone who can write under the named note, a paired phone and an assistant included.
 
 **When it runs.** In burl, two seconds after the last change, so a burst of edits starts one run. burl waits while you type in a note. While burl is closed, the timer under [Run recipes while burl is closed](#run-recipes-while-burl-is-closed) starts it when it next looks. Neither the `recipes run-due` command nor an assistant starts one.
 

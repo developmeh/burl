@@ -3,9 +3,8 @@ require "./trigger_seen"
 module Burl
   module Recipe
     module Trigger
-      # What a person reads of a triggered recipe: the recommended answers of
-      # REVIEW 2982, all in one place, so another answer is a change of
-      # strings here.
+      # What a person reads of a triggered recipe: Paul's answers to REVIEW
+      # 2982, all in one place.
       module Words
         # A note's title and a computer's name are other people's text: cut
         # after this many characters.
@@ -36,8 +35,7 @@ module Burl
 
         # The sentence more in read and accept.
         def self.accept(parent : String) : String
-          "It will also run by itself when anyone who can write under #{cut(parent)} changes a note there, " \
-          "a paired phone and an assistant included."
+          "It will also run by itself when a note under #{cut(parent)} changes."
         end
 
         # One changed note under a history row. `title` is nil for a note
