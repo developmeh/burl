@@ -13,6 +13,9 @@ private record FaHome, db : Burl::Database, rules : Burl::Note, tidy : Burl::Not
 
 private DUE = Time.utc(2099, 1, 5, 9, 12)
 
+private NOT_CLEARED = "burl could not remove what this notebook says is already accepted on this computer, " \
+                      "so it was not kept."
+
 private def fa_count(db : Burl::Database, table : String, device : String) : Int64
   db.db.query_one("SELECT count(*) FROM #{table} WHERE device = ?", device, as: Int64)
 end
@@ -139,9 +142,42 @@ describe "a fetched notebook" do
                       "VALUES (old.note_stable_id, old.device, old.guidance_hash, old.at_counter); END")
       home.db.save
       fa_served(home.db) do |url, code, path|
-        expect_raises(Burl::Serve::Client::Corrupt) { Burl::Serve::Client.fetch(url, code, path) }
+        expect_raises(Burl::Serve::Client::Corrupt, NOT_CLEARED) { Burl::Serve::Client.fetch(url, code, path) }
+        said = IO::Memory.new
+        Burl::CLI.run(["fetch", url, path, "--code=#{code}"], IO::Memory.new, said).should_not eq(Burl::CLI::OK)
+        said.to_s.should contain(NOT_CLEARED)
+        said.to_s.should_not contain("NotCleared")
         File.exists?(path).should be_false
         File.exists?(Burl::Serve::Client.partial_path(path)).should be_false
+      end
+    end
+  end
+
+  # What a Sync that pulls whole does: fetch beside the open notebook, then
+  # merge. The open notebook's own accepts are what they were.
+  it "leaves the open notebook's accepts alone when a whole fetch is merged into it" do
+    fa_home do |home|
+      here = Burl::DeviceId.current
+      with_scratch_path do |desk_path|
+        home.db.publish_snapshot_to(desk_path)
+        desk = Burl::Database.open(desk_path)
+        begin
+          Burl::Notes.new(home.db.db).create(nil, "Later", body: "new at home")
+          home.db.save
+          held = {fa_count(desk, "guidance_acceptance", here), fa_count(desk, "recipe_acceptance", here)}
+          held[0].should be > 0
+          fa_served(home.db) do |url, code, path|
+            Burl::Serve::Client.fetch(url, code, path)
+            desk.import_from!(path)
+          end
+          notes = Burl::Notes.new(desk.db)
+          {fa_count(desk, "guidance_acceptance", here), fa_count(desk, "recipe_acceptance", here)}.should eq(held)
+          desk.db.query_one("SELECT count(*) FROM notes WHERE title = 'Later'", as: Int64).should eq(1)
+          Burl::Guidance.new(desk.db).cascade(home.rules.id).complete?.should be_true
+          Burl::Recipe::Acceptance.new(desk.db, notes).accepted?(home.tidy.id).should be_true
+        ensure
+          desk.close
+        end
       end
     end
   end
