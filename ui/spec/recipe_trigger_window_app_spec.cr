@@ -76,6 +76,10 @@ class Burl::UI::App
     @mode = Mode::EditBody
   end
 
+  def trigwin_reload! : Nil
+    reload_from_disk!
+  end
+
   def trigwin_open_accept!(id : Int64) : Nil
     reload_from_disk!
     @tree.select_item(id)
@@ -352,6 +356,18 @@ describe "the words of a triggered recipe in the window" do
       win.note("Page", under: win.trial)
       win.app.trigwin_finish!
       win.app.trigwin_history(recipe.id).should contain(%("Page" added, writer not recorded))
+    end
+  end
+end
+
+describe "a triggered recipe whose watched note is put away, in the window" do
+  it "says on the bar why it does not run" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.accept(recipe)
+      win.notes.set_archived(win.trial.id, true)
+      win.app.trigwin_reload!
+      win.app.trigwin_bar.should eq("Trial is archived, so this does not run")
     end
   end
 end
