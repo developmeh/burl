@@ -57,7 +57,11 @@ the file it took with symlinks followed, and refuses a device or a pipe.
 with it starts as before.
 
 If _PATH_ was written by a newer burl than this server, the server
-opens it read-only and refuses every write, and says so on stderr.
+opens it read-only and says so on stderr. A change to a note's text, and
+creating, renaming, moving, deleting or restoring a note, are kept in the
+notebook's write log: the answer says so, and the newer burl adds them the
+next time it opens the notebook. Other writes, such as a format change,
+archiving, an attachment or a remark, are refused.
 
 Before each request, the server checks whether the command it was
 launched through now runs a newer release of *burl-mcp*. If it does, the
