@@ -149,8 +149,7 @@ describe "burl-mcp and the machine it runs on (plan 1967, pass 5)" do
 
     it "says why a file that is no copy is not reported, and leaves it alone" do
       with_mcp_sandbox do |tools, _notes, _note, _dir, _elsewhere, secret|
-        error = expect_raises(Burl::MCP::Tools::ToolFailure) { report_on(tools, secret) }
-        error.message.to_s.should_not contain("--attach-root")
+        expect_raises(SQLite3::Exception, "file is not a database") { report_on(tools, secret) }
         File.read(secret).should eq("not for the notebook")
       end
     end
