@@ -401,7 +401,7 @@ class Burl::UI::App
   end
 end
 
-private GN_LINE = "To get research, press Show a code on studio-mac, " \
+private GN_LINE = "To get \"research\", press Show a code on \"studio-mac\", " \
                   "type that code here and press Pull."
 private GN_ORDINARY = "Starts a server other machines on this network can fetch " \
                       "a copy of this database from."
@@ -465,6 +465,35 @@ describe "the name offered for a notebook another computer names" do
      "field notes (2026)" => "field notes (2026)",
      "n" * 200            => "n" * 64}.each do |stated, offered|
       Burl::UI::App.bare_file_stem(stated).should eq(offered)
+    end
+  end
+end
+
+describe "the names in the code step's sentence" do
+  it "are the ones the list row shows, a quotation mark and all" do
+    gn_picking(%(the "old" plan on studio-mac)) do |w|
+      w.app.spec_actions["browse-confirm"].call
+      w.app.gn_intro.should eq("To get \"the \"old\" plan\", press Show a code on \"studio-mac\", " \
+                               "type that code here and press Pull.")
+    end
+  end
+
+  it "never hold a line break, since such a name is not listed" do
+    expect_raises(Burl::Discovery::Refused) do
+      Burl::Discovery::Advert.legible!("research\non studio-mac")
+    end
+  end
+
+  it "stand whole when very long, with the instruction after them" do
+    name = "n" * 49 # with " on studio-mac", the 63 bytes a name may have
+    gn_picking("#{name} on studio-mac") do |w|
+      w.app.spec_actions["browse-confirm"].call
+      line = w.app.gn_intro
+      line.should eq("To get \"#{name}\", press Show a code on \"studio-mac\", " \
+                     "type that code here and press Pull.")
+      lines = Burl::UI::App.serve_intro_wrap(line, 240, true) { |s| s.size * 12 }
+      lines.all? { |drawn| drawn.size * 12 <= 240 }.should be_true
+      lines.join.delete(' ').should eq(line.delete(' '))
     end
   end
 end

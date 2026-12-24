@@ -1,4 +1,4 @@
 # Plan 187, "Get notebook..." (REVIEW 2988): asks-code.
 mode Serve
 footer_file no file - in-memory
-serve_intro To get research, press Show a code on studio-mac, type that code here and press Pull.
+serve_intro To get "research", press Show a code on "studio-mac", type that code here and press Pull.
