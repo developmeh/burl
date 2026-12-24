@@ -69,7 +69,7 @@ module Burl
         # A todo.txt entry is due work even when its run is recorded: the
         # line still has to be ticked, which is a write.
         Recipe::Schedule.pending(notes, acceptance, log, now).size +
-          Recipe::TodoSchedule.expected(notes, acceptance, now.to_s("%F")).size
+          Recipe::TodoSchedule.entries(notes, acceptance, now.to_s("%F")).size
       end
 
       # The format was checked above, so `Database.open` finds nothing to

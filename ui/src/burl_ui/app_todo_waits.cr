@@ -81,18 +81,6 @@ module Burl
         run_pressed_due!
       end
 
-      # The notebook the footer has said it of, so it says it once.
-      @todo_unrecorded_said : String? = nil
-
-      # After a due-check, so only where the notebook can be written: the
-      # upgrade pass failed when it was opened, and the lines that were there
-      # wait until an opening makes it.
-      private def say_todo_lines_unrecorded! : Nil
-        return if @todo_unrecorded_said == @db.path || !todo_line_records.pass_due?
-        @todo_unrecorded_said = @db.path
-        say_status!(Footer::TODO_LINES_UNRECORDED)
-      end
-
       # --- what the person wrote --------------------------------------------
 
       # In `#write_body!`'s window, after the text: the lines of a todo.txt

@@ -649,6 +649,19 @@ entries it was written in.
   entry with the page count *measured* on a fresh `sqlite3` database
   built from schema.sql rather than inferred from the footer it is about
   to assert.
+- **A column can do the same, because one page of the stored schema is
+  nearly full.** burl strips the comments from `schema.sql` before it
+  stores it, and keeps everything else, the spaces that align the columns
+  included. The page that holds `guidance_acceptance`, `recipe_acceptance`,
+  `guidance_blocks` and `write_conflicts` had 13 bytes free at format 45,
+  so the two `signature` columns of format 46 made a new file one page
+  larger. The page was won back by taking the alignment out of those four
+  tables, and it has 18 bytes free now. Any addition near them grows the
+  file again. Measure before a render, on a scratch file:
+  `sed -E 's/[ \t]*--.*$//' backend/db/schema.sql | sqlite3 x.db`, then
+  `PRAGMA page_count` and `SELECT pageno, unused FROM dbstat WHERE
+  name='sqlite_schema'`, against the same for master. `database_spec.cr`
+  holds the difference to the commented schema, and fails first.
 - **Nix flakes only see git-tracked files.** `git add` before any
   `nix build`/`nix flake check` — including *after* `nix run
   .#update-render-golden`, which writes new goldens straight into the

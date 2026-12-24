@@ -59,7 +59,7 @@ module Burl
         @schedule_checked = stamp
         # An error in the check is a failed action's (`#dispatch_guarded`):
         # said in the footer and on stderr, and the window goes on.
-        dispatch_guarded("run due recipes", -> { check_due!(now); say_todo_lines_unrecorded!; nil })
+        dispatch_guarded("run due recipes", -> { check_due!(now); nil })
       end
 
       # The due-check at once, for a todo.txt line a person pressed run on

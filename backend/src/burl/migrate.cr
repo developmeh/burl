@@ -370,11 +370,14 @@ module Burl
     # older opens a v45 file read-only (ADR-0025). `guidance_acceptance.
     # at_counter` rides it, a column on this machine's own table. See
     # `#to_v45`.
-    CURRENT_VERSION = 45
-
-    # What the recipes do as a notebook opens (`Recipe::TodoLines.pass!`).
-    # Theirs to set, because the phone's engine is built without them.
-    class_property opening : Proc(DB::Connection, String, Nil)? = nil
+    #
+    # **46 is a signature on every accept** (plan 2542).
+    # `guidance_acceptance.signature` and `recipe_acceptance.signature`,
+    # NULL on every existing row. Both this computer's own, outside the
+    # hash, so no rehash. Columns older builds do not declare, so every
+    # burl at 45 or older opens a v46 file read-only (ADR-0025). The step
+    # signs nothing. See `#to_v46`.
+    CURRENT_VERSION = 46
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -910,6 +913,8 @@ module Burl
               migrated = true if step(span, "v44") { to_v44(conn) }
               # v45 (plan 2542): `guidance_writes.counter`, outside the hash.
               migrated = true if step(span, "v45") { to_v45(conn, device) }
+              # v46 (plan 2542): a signature on every accept. Outside the hash.
+              migrated = true if step(span, "v46") { to_v46(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -934,9 +939,6 @@ module Burl
               # run unconditionally on every open.
               migrated = true if settle_object_store!(span, conn, known_tags)
               conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
-              # No step of the ladder: it changes no format, and it has to
-              # come before anything else can write to the notebook.
-              opening.try(&.call(conn, device)) if version <= CURRENT_VERSION
               # Step 10 of SQLite's procedure, and it earns its place here
               # rather than being ceremony: foreign keys were off for the
               # whole rebuild, so nothing checked them, and this is the only
@@ -4696,6 +4698,22 @@ module Burl
       if table?(conn, "guidance_acceptance") && !column?(conn, "guidance_acceptance", "at_counter")
         conn.exec "ALTER TABLE guidance_acceptance ADD COLUMN at_counter INTEGER"
         settle_removals_v45!(conn, device)
+        changed = true
+      end
+      changed
+    end
+
+    # **v46: a signature on every accept.** An accept counts only when this
+    # computer's host key signed it (`AcceptSignature`), so each of the two
+    # acceptance tables gains a `signature`, and a row that was there keeps
+    # NULL: nobody at this computer has put the key to it. The step signs
+    # nothing and reads no key, in any program, because whoever handed a
+    # file over wrote its rows. Each table is probed on its own.
+    private def self.to_v46(conn : DB::Connection) : Bool
+      changed = false
+      {"guidance_acceptance", "recipe_acceptance"}.each do |table|
+        next if !table?(conn, table) || column?(conn, table, "signature")
+        conn.exec "ALTER TABLE #{table} ADD COLUMN signature BLOB CHECK (length(signature) = 64)"
         changed = true
       end
       changed

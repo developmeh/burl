@@ -34,13 +34,6 @@ module Burl
         due_lines(notes, acceptance, today).select { |entry| acceptance.lines.yours?(entry.id, entry.text) }
       end
 
-      # What `entries` will be once a program opens the notebook for writing:
-      # until the upgrade pass, every due line. For the readers that say what
-      # is due before anything is written (`recipes due`, the timer).
-      def self.expected(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
-        acceptance.lines.pass_due? ? due_lines(notes, acceptance, today) : entries(notes, acceptance, today)
-      end
-
       # The unticked todo.txt lines due on or before `today` (YYYY-MM-DD)
       # that link a recipe accepted on this machine. A line whose date does not
       # exist, or whose `rec:` leads to no date, is not due (`.dated?`).
@@ -167,7 +160,7 @@ module Burl
       # `2099-01-05  run   todo.txt  Tidy`, or "" when none.
       def self.render_due(notes : Notes, acceptance : Acceptance, log : Schedule::RunLog, today : String) : String
         String.build do |io|
-          expected(notes, acceptance, today).each do |e|
+          entries(notes, acceptance, today).each do |e|
             io << e.due << "T00:00  " << (log.recorded_on?(e.recipe.stable_id, e.due) ? "tick " : "run  ") << "  todo.txt  " << e.recipe.title << '\n'
           end
         end

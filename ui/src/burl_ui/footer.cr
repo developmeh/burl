@@ -480,10 +480,6 @@ module Burl
       FIX_UNDONE = "fix undone"
       FIX_REDONE = "fix redone"
 
-      # When the opening could not record which due todo.txt lines were there
-      # already (`Recipe::TodoLines.pass!`), so that they wait.
-      TODO_LINES_UNRECORDED = "Your due todo.txt lines wait for a press: burl could not record them, and tries again at the next open"
-
       # After a recipe's lint fix: how many marked lines it fixed, and the
       # key that takes it back (RECIPEFIX, frame fix-03-applied).
       def self.recipe_fixed(lines : Int32) : String

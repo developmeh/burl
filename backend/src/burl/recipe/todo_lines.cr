@@ -19,13 +19,10 @@ module Burl
     # The records are rows of `recipe_acceptance`, under `line:<line id>` in
     # place of a note's id. Like an accept, a row belongs to one computer, a
     # copied file carries it, and no merge brings one in. A table of its own
-    # would be a new notebook format, which every older burl opens read-only;
-    # these rows move to one when the format next changes for another reason.
+    # would move every render picture by the file size in the footer, so
+    # these rows move to one with a format step that moves them anyway.
     class TodoLines
       PREFIX = "line:"
-
-      # The key of the row that says the upgrade pass is done (`.pass!`).
-      PASSED = "todo-lines"
 
       # How a record was made. After a press the next `rec:` line has a
       # record only when it is not due yet, so one press starts one run.
@@ -67,8 +64,8 @@ module Burl
       # Whether line `id`, reading `text`, may start its recipe unasked.
       #
       # This is the one place that decides it. A line with no record waits,
-      # and so does every line while the upgrade pass has not run or could
-      # not (`.pass!`).
+      # so a line that was in the notebook before a burl on this computer
+      # wrote it waits too.
       def yours?(id : String?, text : String) : Bool
         row = id.try { |known| stored(known) } || return false
         !row.used && row.digest == parts(text).try(&.digest)
@@ -167,66 +164,6 @@ module Burl
         end
       end
 
-      # Whether the next opening that writes will make the upgrade pass. A
-      # reader that does not write counts due lines ahead of it
-      # (`TodoSchedule.expected`). The first read answers for a notebook that
-      # has had the pass.
-      def pass_due? : Bool
-        !TodoLines.passed?(@notes.session, @device_id) && TodoLines.accepted_any?(@notes.session, @device_id)
-      end
-
-      def self.passed?(db : Merkle::Session, device : String) : Bool
-        !db.query_one?("SELECT 1 FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?",
-          PASSED, device, as: Int64).nil?
-      end
-
-      def self.accepted_any?(db : Merkle::Session, device : String) : Bool
-        !db.query_one?("SELECT 1 FROM recipe_acceptance WHERE device = ? AND note_stable_id != ? " \
-                       "AND substr(note_stable_id, 1, ?) != ? LIMIT 1",
-          device, PASSED, PREFIX.size, PREFIX, as: Int64).nil?
-      end
-
-      # The upgrade (Paul, REVIEW 2894, choice B): the lines already in a
-      # notebook where this computer has accepted a recipe count as the
-      # person's. Called once per opening by `Migrate.run`, inside its
-      # transaction, so nothing can bring a line in before it. A notebook
-      # with no accept here gets no row at all: its first accept writes the
-      # one that says there is nothing to pass (`Acceptance#accept!`).
-      #
-      # A line that cannot be read is left without a record, and the pass is
-      # still done. Any other error leaves the pass for the next opening, does
-      # not stop this one, and until then the lines wait.
-      def self.pass!(conn : DB::Connection, device : String) : Nil
-        return if passed?(conn, device) || !accepted_any?(conn, device)
-        conn.exec "SAVEPOINT todo_lines"
-        begin
-          lines = new(Notes.new(conn, device), device)
-          dated(conn).each do |id, text|
-            asked = lines.parts(text) rescue nil
-            put!(conn, device, id, asked, Made::Upgrade) if asked
-          end
-          passed!(conn, device)
-        rescue
-          conn.exec "ROLLBACK TO todo_lines"
-        end
-        conn.exec "RELEASE todo_lines"
-      end
-
-      # The unticked lines with a `due:`, in every todo.txt note.
-      private def self.dated(conn : DB::Connection) : Array({String, String})
-        rows = conn.query_all(<<-SQL, as: {String, String})
-          SELECT b.stable_id, b.text FROM blocks b JOIN notes n ON n.id = b.note_id
-          WHERE n.format = 'todotxt' AND instr(b.text, 'due:') > 0
-          SQL
-        rows.reject { |_, text| text.starts_with?("x ") }
-      end
-
-      # Says the pass is done, in the caller's transaction.
-      def self.passed!(conn : DB::Connection, device : String) : Nil
-        conn.exec("INSERT OR IGNORE INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach) " \
-                  "VALUES (?, ?, x'', '{}')", PASSED, device)
-      end
-
       protected def self.put!(conn : DB::Connection, device : String, id : String, asked : Parts, made : Made) : Nil
         conn.exec(<<-SQL, PREFIX + id, device, asked.digest, kept(made, false))
           INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach)
@@ -245,6 +182,4 @@ module Burl
       end
     end
   end
-
-  Migrate.opening = ->Recipe::TodoLines.pass!(DB::Connection, String)
 end

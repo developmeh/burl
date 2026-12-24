@@ -1950,16 +1950,16 @@ CREATE TABLE edge_copies (
 -- the column adds is *when and how* theirs got here, which is most of
 -- what makes an unfamiliar line explicable rather than alarming.
 CREATE TABLE write_conflicts (
-    id              INTEGER PRIMARY KEY,
-    note_stable_id  TEXT NOT NULL,
+    id INTEGER PRIMARY KEY,
+    note_stable_id TEXT NOT NULL,
     block_stable_id TEXT NOT NULL,
-    base_text       TEXT,
-    theirs_text     TEXT NOT NULL,
-    origin          TEXT NOT NULL DEFAULT 'submitted'
+    base_text TEXT,
+    theirs_text TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'submitted'
                     CHECK (origin IN ('submitted', 'stored')),
-    resolved_at     TEXT,
-    resolution      TEXT,
-    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    resolved_at TEXT,
+    resolution TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
 -- The gutter asks "does this line carry a conflict" for every visible
@@ -2099,12 +2099,12 @@ CREATE TABLE file_settings (
 -- it already uses there, for the same reason: a line that moved between
 -- two rewritten notes would collide with its old row.
 CREATE TABLE guidance_blocks (
-    id         INTEGER PRIMARY KEY,
-    note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
-    ordinal    TEXT NOT NULL,
-    text       TEXT NOT NULL DEFAULT '',
+    id INTEGER PRIMARY KEY,
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    ordinal TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
     rich_spans TEXT,
-    stable_id  TEXT NOT NULL UNIQUE,
+    stable_id TEXT NOT NULL UNIQUE,
     UNIQUE (note_id, ordinal)
 ) STRICT;
 
@@ -2148,12 +2148,24 @@ CREATE TABLE guidance_blocks (
 -- `at_counter` (v45) is the note's highest `guidance_writes.counter` when
 -- the press was made, so a press has a place among the signed writes.
 -- NULL for a press from before v45, which is older than every signature.
+--
+-- `signature` (v46) is this computer's host key over what the row says
+-- (`AcceptSignature`). A row counts only when it verifies. NULL on a row
+-- from before v46, which counts for nothing. `recipe_acceptance` carries
+-- the same. The CHECK lets NULL through, as every CHECK does.
+--
+-- **The columns of this table, `recipe_acceptance`, `guidance_blocks` and
+-- `write_conflicts` are not aligned**, and that is on purpose. SQLite
+-- stores each statement's text with its spaces, these four share one
+-- page of a new file's schema, and aligned they pushed that file one
+-- page larger at v46 (`database_spec.cr` holds the size).
 CREATE TABLE guidance_acceptance (
     note_stable_id TEXT NOT NULL,
-    device         TEXT NOT NULL,
-    guidance_hash  BLOB NOT NULL,
-    accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    at_counter     INTEGER,
+    device TEXT NOT NULL,
+    guidance_hash BLOB NOT NULL,
+    accepted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    at_counter INTEGER,
+    signature BLOB CHECK (length(signature) = 64),
     PRIMARY KEY (note_stable_id, device)
 ) STRICT;
 
@@ -2168,12 +2180,13 @@ CREATE TABLE guidance_acceptance (
 -- 2026-10-15). No foreign key, for `guidance_acceptance`'s reason.
 CREATE TABLE recipe_acceptance (
     note_stable_id TEXT NOT NULL,
-    device         TEXT NOT NULL,
-    recipe_hash    BLOB NOT NULL,
-    accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    device TEXT NOT NULL,
+    recipe_hash BLOB NOT NULL,
+    accepted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     -- The verb notes the recipe reaches, at any depth, each stable id to
     -- the hash it was accepted at (JSON); NULL on a v34 row (v35).
-    reach          TEXT,
+    reach TEXT,
+    signature BLOB CHECK (length(signature) = 64),
     PRIMARY KEY (note_stable_id, device)
 ) STRICT;
 
@@ -2736,4 +2749,11 @@ CREATE TABLE write_log (
 -- **44 is the per-note attachment filename** (plan 280, #418-b):
 -- `note_files.filename`, rebuilt NOT NULL and filled from `files.name_hint`,
 -- the name every note object already hashed, so nothing rehashes.
-PRAGMA user_version = 45;
+--
+-- **45 is a counter on a guidance write** (plan 2542):
+-- `guidance_writes.counter` and `guidance_acceptance.at_counter`.
+--
+-- **46 is a signature on every accept** (plan 2542):
+-- `guidance_acceptance.signature` and `recipe_acceptance.signature`,
+-- NULL on every row that was there. Outside the hash, so nothing rehashes.
+PRAGMA user_version = 46;

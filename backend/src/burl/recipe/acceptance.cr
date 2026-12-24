@@ -193,8 +193,6 @@ module Burl
                             reach = excluded.reach,
                             accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             SQL
-          # A line that was here before the first accept has no record.
-          TodoLines.passed!(conn, @device_id)
         end
         wrote
       end
