@@ -1,6 +1,7 @@
 require "../../../recipe"
 require "../../../recipe/sent_host"
 require "../../../recipe/sent_base"
+require "digest/sha256"
 
 module Burl
   module MCP
@@ -64,7 +65,8 @@ module Burl
             outcome.run_id = @tools.recipe_keep(run, outcome.written)
           end
           report(span, run, outcome)
-          text = RecipeAnswer.new(@notes, @limits, run, outcome).text
+          answered = RecipeAnswer.new(@notes, @limits, run, outcome)
+          text = shown_already?(outcome, answered) ? answered.brief : answered.text
           raise Tools::ToolFailure.new(text) if outcome.status == "failed"
           text
         end
@@ -76,6 +78,19 @@ module Burl
         run = Run.new(@notes, planned, vocabulary, Time.local, host: host)
         run.conditions = Run.conditions(BurlRecipe::Parser.note(@text))
         run
+      end
+
+      # Keeps what a preview showed, and says whether this run did just that.
+      private def shown_already?(outcome : Outcome, answered : RecipeAnswer) : Bool
+        recipe = Digest::SHA256.hexdigest(@text)
+        case outcome.status
+        when "preview", "needs_base"
+          @tools.recipe_shown(recipe, answered.shown)
+        when "ran"
+          seen = @tools.recipe_seen(recipe)
+          return !outcome.written.empty? && !seen.nil? && seen == answered.shown
+        end
+        false
       end
 
       # Runs it: in one write window when a step writes, and with no lock

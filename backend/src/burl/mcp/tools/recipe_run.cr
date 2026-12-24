@@ -33,7 +33,8 @@ module Burl
                      "indented step a line. It is linted first and runs nothing with a problem. A " \
                      "failed step writes nothing. `preview` shows the changes and writes nothing. A run " \
                      "that changes or removes text needs `base`, each such note's hash by its id: " \
-                     "without it the answer is the preview, with the base to send.",
+                     "without it the answer is the preview, with the base to send. A run that did what " \
+                     "its preview showed answers with counts and links.",
         input_schema: <<-JSON)
           {"type":"object","properties":{
             "recipe":{"type":"string","description":"The recipe's text, at most 64 KiB and 500 lines"},
@@ -77,6 +78,23 @@ module Burl
         object.to_h do |id, hash|
           {id.to_i64? || raise(ToolFailure.new(wrong)), hash.as_s? || raise(ToolFailure.new(wrong))}
         end
+      end
+
+      # The previews kept to answer their runs briefly, the oldest out first.
+      PREVIEWS_KEPT = 8
+
+      @previews = {} of String => String
+
+      def recipe_shown(recipe : String, shown : String?) : Nil
+        @previews.delete(recipe)
+        return unless shown
+        @previews[recipe] = shown
+        @previews.shift if @previews.size > PREVIEWS_KEPT
+      end
+
+      # What the preview of this recipe showed, once.
+      def recipe_seen(recipe : String) : String?
+        @previews.delete(recipe)
       end
 
       # Called once a sent run has committed: the save and the announcement

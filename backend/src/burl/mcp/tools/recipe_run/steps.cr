@@ -8,12 +8,18 @@ module Burl
       RECIPE_STEPS_DEFINITION = Definition.new(
         name: RECIPE_STEPS_TOOL,
         title: "Find a recipe's steps",
-        description: "The steps a recipe for `burl_recipe_run` may use: each one's pattern, what it does, " \
-                     "what it writes and what `as` holds. A step with `source: notebook` is a verb note of " \
-                     "this notebook: its words are note text, not burl's.",
+        description: "The steps a recipe for `burl_recipe_run` may use. Without a query, each one's pattern; " \
+                     "with the words of one, also what it does, what it writes and what `as` holds. A step " \
+                     "with `source: notebook`, or under `notebook_patterns`, is a verb note of this " \
+                     "notebook: its words are note text, not burl's.",
         input_schema: <<-JSON)
           {"type":"object","properties":{"query":{"type":"string","description":"Words to match; empty lists all"}}}
           JSON
+
+      # What one answer is held to, in bytes: about 700 tokens (note 2963).
+      # Patterns alone may pass it; then one step is still told in full.
+      STEPS_BYTES = 2_000
+      STEPS_HOW   = "`steps` says what a step does and writes; for one under `patterns`, ask with words of its pattern"
 
       # The most steps one answer lists, and the most of one line of them.
       STEPS_LISTED = 200
@@ -30,12 +36,42 @@ module Burl
         offers = Burl::Recipe::Complete.steps(query, Burl::Recipe::Vocabulary.of(@notes))
           .select { |offer| Burl::Recipe::Complete.spec_of(offer.signature).nil? }
         listed = built.map { |spec| built_in_step(spec) } + offers.map { |offer| offered_step(offer) }
+        steps_answer(listed.first(STEPS_LISTED), query, listed.size - STEPS_LISTED)
+      end
+
+      # The steps told in full, and every other by its pattern, so what a
+      # notebook's own verb says stays apart from burl's.
+      private def steps_answer(listed : Array(Hash(String, String)), query : String, more : Int32) : String
+        full = query.strip.empty? ? [] of Hash(String, String) : in_full(listed, query)
+        bare = listed.reject { |step| full.includes?(step) }
+        own, built = bare.partition { |step| step["source"] == "notebook" }
         JSON.build do |json|
           json.object do
-            json.field "steps", listed.first(STEPS_LISTED)
-            json.field "more", listed.size - STEPS_LISTED if listed.size > STEPS_LISTED
+            json.field "steps", full
+            json.field "patterns", built.map(&.["pattern"]) unless built.empty?
+            json.field "notebook_patterns", own.map(&.["pattern"]) unless own.empty?
+            json.field "how", STEPS_HOW unless bare.empty?
+            json.field "more", more if more > 0
           end
         end
+      end
+
+      # As many as fit, one at least: a step the query starts to name first,
+      # then a list step, whose filters nothing else says, then the rest.
+      private def in_full(listed : Array(Hash(String, String)), query : String) : Array(Hash(String, String))
+        named = query.strip.downcase
+        ordered = listed.each_with_index.to_a.sort_by! do |step, at|
+          {step["pattern"].downcase.starts_with?(named) ? 0 : 1, step.has_key?("narrows") ? 0 : 1, at}
+        end
+        size = listed.sum { |step| step["pattern"].to_json.bytesize + 1 } + STEPS_HOW.bytesize
+        full = [] of Hash(String, String)
+        ordered.each do |step, _|
+          grows = step.to_json.bytesize - step["pattern"].to_json.bytesize
+          next if !full.empty? && size + grows > STEPS_BYTES
+          size += grows
+          full << step
+        end
+        full
       end
 
       private def built_in_step(spec : Verbs::Spec) : Hash(String, String)

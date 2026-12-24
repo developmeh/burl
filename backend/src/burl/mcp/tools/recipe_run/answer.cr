@@ -22,6 +22,40 @@ module Burl
         end
       end
 
+      # What the run wrote, or would, as one digest: each step's changes, and
+      # the hash each note had. A preview and the run that did what it showed
+      # make the same one. Nil for an archive, which is always told in full.
+      def shown : String?
+        leaves = @run.records.flat_map(&.leaves).reject(&.outcome.pending?)
+        return nil if leaves.any?(&.step.signature.name.== "note.archive")
+        Digest::SHA256.hexdigest(String.build do |io|
+          leaves.each do |leaf|
+            [leaf.step.line, leaf.outcome.to_s, leaf.dones.map(&.note)].to_json(io)
+            leaf.changes.each do |change|
+              added, removed = lines(change)
+              [change.note_id.to_s, change.field, @outcome.before[change.note_id]?].to_json(io)
+              [added, removed, [change.before, change.after].compact].to_json(io)
+            end
+          end
+        end)
+      end
+
+      # Counts and links, for a run its preview has already shown in full.
+      def brief : String
+        counts = Hash(String, Int32).new(0)
+        @run.records.flat_map(&.leaves).flat_map(&.changes).each { |change| counts[change.field] += 1 }
+        JSON.build do |json|
+          json.object do
+            json.field "status", "ran"
+            json.field "wrote", true
+            kept(json)
+            json.field "as_previewed", true
+            json.field "changes", counts
+            notes(json, linked: true)
+          end
+        end
+      end
+
       def text : String
         JSON.build do |json|
           json.object do
@@ -35,20 +69,22 @@ module Burl
                 end
               end
             end
-            if @outcome.status == "ran" && !@outcome.written.empty?
-              @outcome.run_id.try { |id| json.field "run", id }
-              json.field "undo", !@outcome.run_id.nil?
-              json.field "undo_why", "this run is too big to keep, so it cannot be taken back" unless @outcome.run_id
-            end
+            kept(json) if @outcome.status == "ran" && !@outcome.written.empty?
             json.field("steps") { steps(json, @run.records) }
             notes(json)
           end
         end
       end
 
+      private def kept(json : JSON::Builder) : Nil
+        @outcome.run_id.try { |id| json.field "run", id }
+        json.field "undo", !@outcome.run_id.nil?
+        json.field "undo_why", "this run is too big to keep, so it cannot be taken back" unless @outcome.run_id
+      end
+
       # After a run: the hash of each note written. Before one: the hashes
       # to send back, as they stood when this call began.
-      private def notes(json : JSON::Builder) : Nil
+      private def notes(json : JSON::Builder, linked : Bool = false) : Nil
         case @outcome.status
         when "ran"
           json.field "notes" do
@@ -58,6 +94,9 @@ module Burl
                 json.object do
                   json.field "id", id
                   json.field "hash", hash
+                  if linked
+                    @notes.find(id).try { |note| json.field "link", NoteLink.for(note.stable_id) }
+                  end
                 end
               end
             end
