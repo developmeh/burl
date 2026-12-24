@@ -4,6 +4,32 @@ private def read(source : String) : {Crystal::ASTNode, CodeqlCr::Branches::Resul
   CodeqlCr::Branches.read(CodeqlCr.parse(source, "branches.cr"), "branches.cr")
 end
 
+# How many nodes of each class a tree holds.
+private class BranchSpecTally < Crystal::Visitor
+  getter counts = Hash(String, Int32).new(0)
+
+  def visit(node : Crystal::ASTNode) : Bool
+    @counts[node.class.name] += 1
+    true
+  end
+end
+
+private def node_counts(root : Crystal::ASTNode) : Hash(String, Int32)
+  tally = BranchSpecTally.new
+  root.accept(tally)
+  tally.counts
+end
+
+LISTS_AFTER_A_BLOCK = <<-CR
+  {% if flag?(:unix) %}
+    width = 1
+  {% else %}
+    width = 2
+  {% end %}
+  total = (width; (width))
+  table = {"a" => [total, {b: total}]}
+  CR
+
 # Each branch read, as {branch, condition, the code's class or nil, its first line or nil}.
 private def branches(source : String) : Array({Int32, String, String?, Int32?})
   read(source)[1].read.map do |branch|
@@ -195,5 +221,15 @@ describe "CodeqlCr.extract" do
       "1 macro block(s) of 3 line(s) in 1 file(s) not read, " \
       "0 macro definition(s) of 0 line(s) not read, " \
       "1 macro block(s) of 5 line(s) read branch by branch")
+  end
+
+  it "leaves the written code as the parser gave it, node for node, but for the calls it reads as locals" do
+    parsed = node_counts(CodeqlCr.parse(LISTS_AFTER_A_BLOCK, "branches.cr"))
+    parsed["Crystal::Expressions"].should eq 3
+    root, result = read(LISTS_AFTER_A_BLOCK)
+    result.locals_from_calls.size.should eq 2
+    parsed["Crystal::Call"] -= 2
+    parsed["Crystal::Var"] += 2
+    node_counts(root).should eq parsed
   end
 end

@@ -154,6 +154,14 @@ module CodeqlCr
         end
       end
 
+      # The written code keeps its shape: the compiler's transformer would
+      # join a list of expressions into the list around it, and give a list
+      # of one as that one.
+      def transform(node : Crystal::Expressions) : Crystal::ASTNode
+        node.expressions.map! { |exp| exp.transform(self).as(Crystal::ASTNode) }
+        node
+      end
+
       def transform(node : Crystal::Def) : Crystal::ASTNode
         node
       end
