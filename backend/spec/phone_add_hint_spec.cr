@@ -80,4 +80,15 @@ describe "a phone's add from a computer a link's look found" do
       pinned?.should be_false
     end
   end
+
+  # The "not met before" mark is read from what is kept, with no connection.
+  it "knows a computer by the key kept for its address, and no other" do
+    with_found_home do |url, gate, _, key, _|
+      Burl::PhoneEngine.met?(url, key).should be_false
+      Burl::PhoneEngine.offer(url, gate.code, expect: key)
+      Burl::PhoneEngine.met?(url, key).should be_true
+      Burl::PhoneEngine.met?(url, OTHER_KEY).should be_false
+      Burl::PhoneEngine.met?("http://192.168.255.254:7373", key).should be_false
+    end
+  end
 end
