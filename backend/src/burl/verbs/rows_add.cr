@@ -58,14 +58,19 @@ module Burl
         done = nil.as(Done?)
         notes.atomically do
           task, to = read(notes, args)
-          lines = plan(notes, task, to, day(args), which(notes, to, args))
-          if lines.nil?
-            done = LineRuns.nothing(notes, to)
-          else
-            done = LineRuns.write(notes, to, [{to, LineRuns.of(notes, to), lines}])
-          end
+          row = added(notes, task, to, day(args), which(notes, to, args))
+          done = row ? add(notes, to, row[0], row[1]) : LineRuns.nothing(notes, to)
         end
         done.not_nil!
+      end
+
+      # On a list's pages the row goes in place, with no copy of the note.
+      private def add(notes : Notes, to : Int64, at : Int32, row : String) : Done
+        if pages = notes.pages
+          return pages.splice(to, [{to, at, 0, [row]}])
+        end
+        after = LineRuns.of(notes, to).insert(at, {nil.as(String?), row})
+        LineRuns.write(notes, to, [{to, LineRuns.of(notes, to), after}])
       end
 
       # The note as it was, under its lines' own ids.
@@ -103,11 +108,6 @@ module Burl
       # Which of the note's tables gets the row: its first (RL5).
       protected def which(notes : Notes, to : Int64, args : Args) : Int32
         0
-      end
-
-      private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : Array({String?, String})?
-        at, text = added(notes, task, to, day, which) || return nil
-        LineRuns.of(notes, to).insert(at, {nil.as(String?), text})
       end
 
       # Where the task's row goes and what it reads, or nil when the table has

@@ -102,17 +102,35 @@ module Burl
           places[text]?
         end
 
+        # Takes `count` lines from `at` out and puts `texts` there under new
+        # ids, in place: what a list does for each item, so it may not copy
+        # the note. The lines that went, and the ones that came.
+        def splice(at : Int32, count : Int32, texts : Array(String)) : {Array(Line), Array(Line)}
+          @lines = @read.dup if @lines.same?(@read)
+          went = @lines[at, count]
+          came = texts.map { |text| {Blocks.new_stable_id.as(String?), text} }
+          @lines[at, count] = came
+          changed(at, went, came)
+          {went, came}
+        end
+
         def table_end(which : Int32) : TableEnd?
           @ends[which]? || TableEnd.of(@lines, which).try { |found| @ends[which] = found }
         end
 
         def lines=(after : Array(Line)) : Array(Line)
           before, @lines = @lines, after
-          @places = nil
           most = Math.min(before.size, after.size)
           top = (0...most).find { |i| before[i] != after[i] } || most
           foot = (0...most - top).find { |i| before[-1 - i] != after[-1 - i] } || most - top
-          went, came = before[top...before.size - foot], after[top...after.size - foot]
+          changed(top, before[top...before.size - foot], after[top...after.size - foot])
+          after
+        end
+
+        # Keeps what was built from the lines true: at `top`, `went` gave way
+        # to `came`.
+        private def changed(top : Int32, went : Array(Line), came : Array(Line)) : Nil
+          @places = nil
           if tasks = @tasks
             went.each { |(_, line)| count(tasks, line, -1) }
             came.each { |(_, line)| count(tasks, line, 1) }
@@ -124,7 +142,6 @@ module Burl
           elsif !went.empty? || !came.empty?
             @ends.clear
           end
-          after
         end
 
         private def count(tasks : Hash(String, Int32), line : String, by : Int32) : Nil
@@ -192,6 +209,25 @@ module Burl
         page(id).table_end(which)
       end
 
+      # The first line of note `id` that reads `text`, looked for each time:
+      # for a run, which changes the lines between two asks.
+      def index(id : Int64, text : String) : Int32?
+        page(id).lines.index { |(_, line)| line == text }
+      end
+
+      # `#write` for a step that says which lines of which note give way:
+      # each edit is a note, where, how many go and what comes.
+      def splice(note : Int64, edits : Array({Int64, Int32, Int32, Array(String)})) : Done
+        gone = [] of {Int64, String, String}
+        came = [] of {Int64, String, String}
+        edits.each do |id, at, count, texts|
+          went, added = page(id).splice(at, count, texts)
+          went.each { |(own, text)| gone << {id, own, text} if own }
+          added.each { |(own, text)| came << {id, own.not_nil!, text} }
+        end
+        taken(note, gone, came)
+      end
+
       # Takes each note's lines as a step leaves them. A new line gets its id
       # here, and is written under it.
       #
@@ -212,6 +248,12 @@ module Burl
             {line.as(String?), text}
           end
         end
+        taken(note, gone, came)
+      end
+
+      # What a step leaves once its lines are taken: the moves are kept, and
+      # its empty undo waits for the landing.
+      private def taken(note : Int64, gone : Array({Int64, String, String}), came : Array({Int64, String, String})) : Done
         moved(gone, came)
         none = {} of String => JSON::Any
         undo = {"wrote" => JSON::Any.new(none), "data" => JSON::Any.new({"lines" => JSON::Any.new([] of JSON::Any)})}

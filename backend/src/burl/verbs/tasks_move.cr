@@ -60,14 +60,28 @@ module Burl
         done = nil.as(Done?)
         notes.atomically do
           task, from, to = read(notes, args)
-          plan = plan(notes, task, from, to)
-          if plan.nil?
-            done = LineRuns.nothing(notes, to)
-          else
-            done = LineRuns.write(notes, to, [{from, LineRuns.of(notes, from), plan[0]}, {to, LineRuns.of(notes, to), plan[1]}])
-          end
+          pages = notes.pages
+          done = pages ? run_paged(notes, pages, task, from, to) : run_whole(notes, task, from, to)
         end
         done.not_nil!
+      end
+
+      private def run_whole(notes : Notes, task : BurlRecipe::Task, from : Int64, to : Int64) : Done
+        plan = plan(notes, task, from, to) || return LineRuns.nothing(notes, to)
+        LineRuns.write(notes, to, [{from, LineRuns.of(notes, from), plan[0]}, {to, LineRuns.of(notes, to), plan[1]}])
+      end
+
+      # `#run_whole` on a list's pages: the same lines go and come, in place.
+      private def run_paged(notes : Notes, pages : Pages, task : BurlRecipe::Task, from : Int64, to : Int64) : Done
+        return LineRuns.nothing(notes, to) if from == to || pages.task?(to, task.text)
+        size = pages.size(from)
+        at = pages.index(from, task.line) || changed!(pages.head(from), task)
+        last = last_under(task, at, size) { |i| pages.text(from, i) }
+        moved = (at..last).map { |i| pages.text(from, i) }
+        left = moved.size == size ? [""] : [] of String
+        foot, gone = pages.size(to), 0
+        foot, gone = 0, foot if pages.blank?(to)
+        pages.splice(to, [{from, at, moved.size, left}, {to, foot, gone, moved}])
       end
 
       # Both notes as they were, under their lines' own ids.
