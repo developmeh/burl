@@ -112,3 +112,77 @@ describe "burl-backend recipes with a todo.txt line" do
     end
   end
 end
+
+# A recipe that would start by itself, by a schedule or a trigger, and is
+# not accepted on this machine never becomes due. `recipes due` names each
+# one, so "nothing is due" is said only when no recipe waits for an accept.
+private def recipes_waiting(*bodies : {String, String}, accept : String? = nil, &)
+  with_scratch_path do |path|
+    db = Burl::Database.create(path)
+    notes = Burl::Notes.new(db.db)
+    notes.create(nil, "Inbox")
+    made = bodies.map { |(title, body)| {title, notes.create(nil, title, body: body, format: "recipe")} }
+    made.each { |(title, note)| Burl::Recipe::Acceptance.new(db.db, notes).accept!(note.id) if title == accept }
+    db.save
+    db.close
+    yield path
+  end
+end
+
+private RECIPES_SCHEDULED = "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]"
+private RECIPES_TRIGGERED = "Recipe: r\n  Trigger: the notes under [[Inbox]] change\n  Archive [[Inbox]]"
+private RECIPES_BY_HAND   = "Recipe: r\n  Archive [[Inbox]]"
+private RECIPES_ASK       = " is not accepted on this machine. Open it in burl to accept it.\n"
+
+describe "burl-backend recipes due, for a recipe that is not accepted on this machine" do
+  it "names a recipe with a schedule and one with a trigger, and writes nothing" do
+    recipes_waiting({"Tidy", RECIPES_SCHEDULED}, {"Watch", RECIPES_TRIGGERED}) do |path|
+      before = File.read(path)
+      due = recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"])
+      {due.status, due.stdout}.should eq({0, "Tidy#{RECIPES_ASK}Watch#{RECIPES_ASK}"})
+      File.read(path).should eq(before)
+    end
+  end
+
+  it "does not name a recipe that only runs by hand, and then nothing is due" do
+    recipes_waiting({"Tidy", RECIPES_BY_HAND}) do |path|
+      recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.should eq("nothing is due\n")
+    end
+  end
+
+  it "names it under what is due, and no longer once it is accepted" do
+    recipes_waiting({"Tidy", RECIPES_SCHEDULED}, {"Sweep", RECIPES_SCHEDULED}, accept: "Tidy") do |path|
+      due = recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"])
+      due.stdout.should eq("2099-01-05T07:00  run   late     Tidy\nSweep#{RECIPES_ASK}")
+    end
+  end
+
+  it "does not name one in Archive" do
+    recipes_waiting({"Tidy", RECIPES_SCHEDULED}) do |path|
+      db = Burl::Database.open(path)
+      notes = Burl::Notes.new(db.db)
+      Burl::Archive.archive!(notes, notes.all.find!(&.title.==("Tidy")).id)
+      db.save
+      db.close
+      recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.should eq("nothing is due\n")
+    end
+  end
+
+  it "leaves run-due as it was: it runs nothing for it and says nothing is due" do
+    recipes_waiting({"Tidy", RECIPES_SCHEDULED}) do |path|
+      before = File.read(path)
+      recipes_cli(["recipes", "run-due", path, "--now=2099-01-05T09:12"]).stdout.should eq("nothing is due\n")
+      File.read(path).should eq(before)
+    end
+  end
+
+  it "prints a title with control and format characters as spaces, in burl's own sentence" do
+    recipes_waiting({"Tidy", RECIPES_SCHEDULED}) do |path|
+      db = Burl::Database.open(path)
+      db.db.exec "UPDATE notes SET title = ? WHERE title = 'Tidy'", "Ti\e[2Jdy\u202Eup"
+      db.save
+      db.close
+      recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.should eq("Ti [2Jdy up#{RECIPES_ASK}")
+    end
+  end
+end

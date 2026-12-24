@@ -213,14 +213,14 @@ describe "removing a note's guidance" do
       answer["text"]?.should be_nil
       blocked = answer["blocked"]
       {blocked["note_title"].as_s, blocked["kind"].as_s, blocked["guidance_hash"].raw}.should eq({"Work", "unaccepted", nil})
-      blocked["reason"].as_s.should eq(%(dana-mbp removed "Work"'s guidance. This machine has not accepted it.))
+      blocked["reason"].as_s.should eq(%(dana-mbp removed "Work"'s guidance. This machine has not accepted it. Ask the owner to accept it in burl.))
       grm_cascade(db, note).blocked.not_nil!.reason.should eq(blocked["reason"].as_s)
 
       # No key: a person reads the name the row holds, an agent does not.
       grm_signed(db, lenovo, note, ["Lanes never merge."])
       db.db.exec "DELETE FROM guidance_writes WHERE key_fingerprint = ?", dana.fingerprint
       grm_unsigned(db, note, GRM_NONE)
-      read.call["blocked"]["reason"].as_s.should eq(%(Someone removed "Work"'s guidance. This machine has not accepted it.))
+      read.call["blocked"]["reason"].as_s.should eq(%(Someone removed "Work"'s guidance. This machine has not accepted it. Ask the owner to accept it in burl.))
       grm_cascade(db, note).blocked.not_nil!.reason
         .should eq(%(burl-mcp on lenovo removed "Work"'s guidance. This machine has not accepted it.))
 
@@ -240,7 +240,7 @@ describe "removing a note's guidance" do
       begin
         wrote = JSON.parse(tools.call("burl_guidance_write", JSON.parse(%({"id":#{note.id},"lines":[]}))))
         wrote["accepted"].as_bool.should be_false
-        wrote["reason"].as_s.should eq(%(Someone removed "Work"'s guidance. This machine has not accepted it.))
+        wrote["reason"].as_s.should eq(%(Someone removed "Work"'s guidance. This machine has not accepted it. Ask the owner to accept it in burl.))
       ensure
         Burl::Attribution.process = saved
       end

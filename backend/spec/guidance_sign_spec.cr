@@ -297,7 +297,7 @@ describe "Burl::GuidanceWrites (plan 411, REVIEW 2187, GUIDE-SIGN)" do
         begin
           wrote = JSON.parse(tools.call("burl_guidance_write", JSON.parse(%({"id":#{note.id},"lines":["From burl-44."]}))))
           wrote["accepted"].as_bool.should be_false
-          wrote["reason"].as_s.should eq(%(this machine has not accepted "Work"'s guidance))
+          wrote["reason"].as_s.should eq(%(this machine has not accepted "Work"'s guidance. Ask the owner to accept it in burl.))
         ensure
           Burl::Attribution.process = saved
         end
@@ -319,9 +319,9 @@ describe "Burl::GuidanceWrites (plan 411, REVIEW 2187, GUIDE-SIGN)" do
       tools = Burl::MCP::Tools.new(Burl::Notes.new(db.db, writer: nil), db)
       gs_as(lenovo) do
         read = JSON.parse(tools.call("burl_guidance_read", JSON.parse(%({"id":#{signed.id}}))))
-        read["blocked"]["reason"].as_s.should eq(%(dana-mbp changed "Work"'s guidance. This machine has not accepted it.))
+        read["blocked"]["reason"].as_s.should eq(%(dana-mbp changed "Work"'s guidance. This machine has not accepted it. Ask the owner to accept it in burl.))
         read = JSON.parse(tools.call("burl_guidance_read", JSON.parse(%({"id":#{unsigned.id}}))))
-        read["blocked"]["reason"].as_s.should eq(%(this machine has not accepted "Work"'s guidance))
+        read["blocked"]["reason"].as_s.should eq(%(this machine has not accepted "Work"'s guidance. Ask the owner to accept it in burl.))
         gs_cascade(db, unsigned).blocked.not_nil!.reason
           .should eq(%(burl-mcp on lenovo changed "Work"'s guidance. This machine has not accepted it.))
       end
