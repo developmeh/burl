@@ -266,15 +266,9 @@ module Burl
       # default resolves the real one, from `/proc`.
       @announcer : Announcer
 
-      # Where a path given to `burl_merge_report` or
-      # `burl_database_create` may lie: the notebook's own directory plus
-      # any `--attach-root` (see `PathRoots`).
-      @path_roots : PathRoots
-
       def initialize(@notes : Notes, @db : Database, announcer : Announcer? = nil,
-                     attach_roots : Array(String) = [] of String, @recipes : Bool = false,
+                     @recipes : Bool = false,
                      @recipe_limits : RecipeLimits = RecipeLimits.new)
-        @path_roots = PathRoots.new(@db.path, attach_roots)
         @announcer = announcer || Announcer.new(@notes, @db)
         # Built here rather than injected, unlike `@notes`. There is
         # nothing to choose: `Attachments` is a stateless wrapper over
@@ -1759,8 +1753,8 @@ module Burl
                        "do. NOTHING IS WRITTEN and " \
                        "no tool here performs the drain; a person does " \
                        "that with \"Import from a copy...\" in burl. The path must " \
-                       "name a copy that shares history with this database, in this " \
-                       "notebook's folder or an --attach-root; any other .burl is " \
+                       "name a copy that shares history with this database, in any " \
+                       "folder; any other .burl is " \
                        "rejected.\n\n" \
                        "Reports changed notes (kind: created, deleted, moved, " \
                        "renamed, retitled, restyled, guidance, remark, archived, " \
@@ -1954,8 +1948,7 @@ module Burl
                        "still acts on that one, so later notes go there too. An assistant " \
                        "reaches the new file only once someone points an MCP client at it. " \
                        "The new database has no notes but is a complete, valid .burl. Its " \
-                       "folder must exist, and be in this notebook's " \
-                       "folder or an --attach-root. An existing file is never overwritten.",
+                       "folder must exist. An existing file is never overwritten.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

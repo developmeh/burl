@@ -33,16 +33,7 @@ Add `--as NAME` after the path to name the assistant. Its writes and remarks the
 
 The assistant can attach any file that your user account can read, from any folder. The file then travels with the notebook when you sync or send it, so look at the path before you allow the call. The answer names the file that was attached, with links followed. A device or a pipe cannot be attached.
 
-The assistant can create another notebook, or preview a merge from a copy, only inside the folder that holds your `.burl` file. A path anywhere else, including one reached through a symlink or a `..`, is refused with a message naming the allowed folders. To let it use more folders, add `--attach-root FOLDER` after the path, once per folder. In `.mcp.json`, write the full path, because `~` is not expanded:
-
-    {
-      "mcpServers": {
-        "burl": {
-          "command": "burl-mcp",
-          "args": ["/path/to/notes.burl", "--attach-root", "/home/you/archive"]
-        }
-      }
-    }
+The assistant can also create another notebook, or preview a merge from a copy, in any folder your user account can reach. A new notebook is never written over a file that is already there, so look at the path before you allow the call. A preview changes neither notebook.
 
 Restart the assistant's MCP server after you change its arguments.
 

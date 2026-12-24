@@ -152,11 +152,12 @@ module Burl
 
         limit = change_limit(args)
 
-        # Under the notebook's directory or an `--attach-root`, resolved
-        # first (plan 1967, F1). A file that does not exist reaches the
-        # engine's own refusal only when it lies under a root.
-        path = @path_roots.resolve_existing(path) ||
-               (@path_roots.within?(File.expand_path(path)) ? path : raise ToolFailure.new(@path_roots.refusal(path)))
+        # Any folder (Paul, 2026-12-24), links followed. Only a regular file
+        # is opened: a pipe or a device would never end.
+        path = PathRoots.resolve(path) || path
+        if (info = File.info?(path)) && !info.type.file?
+          raise ToolFailure.new("#{path} is not a regular file, so it cannot be compared")
+        end
 
         report =
           begin

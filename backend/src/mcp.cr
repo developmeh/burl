@@ -55,7 +55,7 @@ def usage
   Burl::TerminalText::ERROR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
   Burl::TerminalText::ERROR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
   Burl::TerminalText::ERROR.puts "--recipes adds burl_recipe_run, burl_recipe_steps and burl_recipe_undo."
-  Burl::TerminalText::ERROR.puts "--attach-root DIR lets burl_merge_report and burl_database_create use notebooks under DIR; repeatable. By default only the notebook's own folder. burl_attachment_add needs no DIR: it takes a file from any folder."
+  Burl::TerminalText::ERROR.puts "--attach-root DIR is taken and does nothing: burl_merge_report, burl_database_create and burl_attachment_add take a path in any folder."
   exit 1
 end
 
@@ -220,7 +220,7 @@ begin
   Burl::WriteLog.replay!(database.db)
   # Plan 285, A1b: notices a replacement while no tool is being called.
   Burl::MCP::ReplacementWatch.new(database).start
-  tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database, attach_roots: attach_roots,
+  tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database,
     recipes: recipes)
   # Plan 247, COMPACTMCP: compacts once this server has written and gone
   # quiet, holding the lock every request holds.

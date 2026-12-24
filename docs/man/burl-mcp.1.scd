@@ -47,24 +47,15 @@ client that asks in it, beside the older handshake, and serves one skill,
 _writing-burl-recipes_, which tells the assistant how to write a recipe.
 Its text is built into burl-mcp and holds nothing from the notebook.
 
-*--attach-root* _DIR_ lets *burl_merge_report* and *burl_database_create*
-reach _DIR_. Repeat it for more than one directory. *burl_merge_report*
-reads a notebook, and *burl_database_create* writes a new one, only when
-the file lies under the directory holding _PATH_ or under a _DIR_ given
-this way. A path is resolved first, so a symlink or a *..* in it cannot
-carry a file past a directory. A path outside them is refused with a
-message naming the allowed directories.
+*burl_merge_report*, *burl_database_create* and *burl_attachment_add* take a
+path in any directory the user running *burl-mcp* can reach. *burl_merge_report*
+reads only a regular file. *burl_database_create* never writes over a file that
+is there, and refuses the name of a database's side file (ending in *-wal*,
+*-shm* or *-journal*). *burl_attachment_add* names the file it took with
+symlinks followed, and refuses a device or a pipe.
 
-*burl_attachment_add* does not need this option. It attaches a file from
-any directory the user running *burl-mcp* can read, and its answer names
-the file with symlinks followed. It refuses a device or a pipe.
-
-For example, to let an assistant preview a merge from a copy in ~/archive:
-
-	burl-mcp /path/to/notes.burl --attach-root ~/archive
-
-An MCP client does not expand *~*; write the full path in its
-configuration.
+*--attach-root* _DIR_ is still accepted and does nothing, so a client configured
+with it starts as before.
 
 If _PATH_ was written by a newer burl than this server, the server
 opens it read-only and refuses every write, and says so on stderr.

@@ -115,16 +115,17 @@ module Burl
         # Creating directories is also a capability of its own, distinct
         # from the one that was asked for.
         directory = File.dirname(path)
-        #
-        # The roots rule comes first (plan 1967, L4): the directory is
-        # resolved, so `..` and a symlinked directory cannot carry the
-        # new file out, and the file is created at the resolved path.
         unless File.directory?(directory)
-          raise ToolFailure.new(@path_roots.refusal(path)) unless @path_roots.within?(File.expand_path(directory))
           raise ToolFailure.new("No directory at #{directory} on the machine running burl-mcp; " \
                                 "create it first, or pass a path inside a directory that exists")
         end
-        path = @path_roots.resolve_new(path) || raise ToolFailure.new(@path_roots.refusal(path))
+        # Any folder (Paul, 2026-12-24). Its links are followed, so the file
+        # named in the answer is the one made.
+        path = File.join(PathRoots.resolve(directory) || directory, File.basename(path))
+        if File.basename(path).downcase.ends_with?("-wal") || File.basename(path).downcase.ends_with?("-shm") ||
+           File.basename(path).downcase.ends_with?("-journal")
+          raise ToolFailure.new("#{File.basename(path)} is the name of a database's side file; end the name in .burl")
+        end
 
         # An error, not a soft "it was already there". `.create` refuses
         # to overwrite and this surfaces that refusal as a refusal: the
@@ -139,7 +140,9 @@ module Burl
         # tool's; `AlreadyExistsError` is caught below for the race
         # between the two, which is narrow but real with burl and an
         # assistant both running.
-        raise ToolFailure.new("#{path} already exists; burl-mcp will not overwrite it") if File.exists?(path)
+        # A link counts as there: one that leads nowhere would be written
+        # through.
+        raise ToolFailure.new("#{path} already exists; burl-mcp will not overwrite it") if File.info?(path, follow_symlinks: false)
 
         created =
           begin
