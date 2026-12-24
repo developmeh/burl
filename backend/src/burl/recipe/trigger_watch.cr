@@ -72,6 +72,20 @@ module Burl
         end
       end
 
+      # Reads again, in `found`, the changes a run has since written on, so
+      # that taking them takes its write too.
+      def self.refresh!(notes : Notes, entry : Seen::Entry, found : Hash(String, Seen::Child?),
+                        wrote : Array(Int64)) : Nil
+        return if wrote.empty? || found.empty?
+        watched = notes.resolve_stable_id(entry.parent) || return
+        here = under(notes, watched).to_h { |child| {child.id, child} }
+        wrote.each do |id|
+          child = here[id]?
+          stable_id = child.try(&.stable_id) || notes.find(id).try(&.stable_id) || next
+          found[stable_id] = child.try { |there| seen_of(notes, there) } if found.has_key?(stable_id)
+        end
+      end
+
       private def self.under(notes : Notes, watched : Int64) : Array(Under)
         notes.session.query_all(<<-SQL, watched, Note::VIEW_FORMAT, as: {Int64, String, String}).map { |row| Under.new(*row) }
           SELECT n.id, n.stable_id, hex(h.hash) FROM notes n JOIN note_hashes h ON h.note_id = n.id

@@ -11,18 +11,17 @@ module Burl
     # accepted here.
     module Trigger
       # The run log of triggered runs: its rows tell how many of a day's
-      # runs wrote.
+      # runs count toward the ceiling.
       class RunLog < Schedule::TableRunLog
-        # How many triggered runs of the recipe on `date` wrote.
-        def wrote_on(recipe_stable_id : String, date : String, device : String) : Int32
+        # How many triggered runs of the recipe on `date` wrote or failed. A
+        # run that failed counts, so one that always does cannot add rows
+        # without end.
+        def counted_on(recipe_stable_id : String, date : String, device : String) : Int32
           prefix = "#{Schedule::TRIGGERED}#{date}"
-          details = @db.query_all("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND device = ? " \
-                                  "AND substr(scheduled_for, 1, ?) = ?", recipe_stable_id, device, prefix.size, prefix, as: String)
-          details.count { |detail| written_of(detail) > 0 }
-        end
-
-        private def written_of(detail : String) : Int32
-          JSON.parse(detail)["written"]?.try(&.as_i?) || 0
+          rows = @db.query_all("SELECT outcome, detail FROM recipe_runs WHERE recipe_stable_id = ? AND device = ? " \
+                               "AND substr(scheduled_for, 1, ?) = ?", recipe_stable_id, device, prefix.size, prefix,
+            as: {String, String})
+          rows.count { |(outcome, detail)| outcome == "failed" || (JSON.parse(detail)["written"]?.try(&.as_i?) || 0) > 0 }
         end
       end
 
@@ -38,15 +37,15 @@ module Burl
       end
 
       # Called when a person accepts `recipe`: what is under its watched note
-      # now is seen, so no change made before starts a run, and a held recipe
-      # is let go on. Nothing is kept for a recipe with no `Trigger:` line.
+      # now is seen, so no change made before starts a run. Its floor and hold
+      # stay. Nothing is kept for a recipe with no `Trigger:` line.
       def self.accepted!(notes : Notes, seen : Seen, recipe : Note) : Nil
         current = notes.find(recipe.id) || return
         parent = watched_by(notes, current)
         seen.locked do
           entries = seen.read
           if parent
-            entries[current.stable_id] = look(notes, parent)
+            entries[current.stable_id] = anew(notes, parent, entries[current.stable_id]?)
           elsif !entries.delete(current.stable_id)
             next
           end
@@ -59,7 +58,10 @@ module Burl
       def self.due_count(notes : Notes, acceptance : Acceptance, log : RunLog, seen : Seen, now : Time,
                          device : String = DeviceId.current, floor : Int32 = FLOOR_SECONDS,
                          ceiling : Int32 = DAY_CEILING) : Int32
-        pending(notes, acceptance, seen.read).values.count { |due| may_start?(log, due, now, device, floor, ceiling) }
+        waiting, moved = pending(notes, acceptance, seen.read)
+        may = waiting.values.count { |due| may_start?(log, due, now, device, floor, ceiling) }
+        # A line that names another note has that note to take as seen.
+        moved ? may + 1 : may
       end
 
       # Runs each accepted recipe that has a change under its watched note
@@ -80,13 +82,17 @@ module Burl
         seen.locked do
           entries = seen.read
           before = entries.to_json
-          waiting = pending(notes, acceptance, entries)
+          waiting, _ = pending(notes, acceptance, entries)
           # A change not yet run for stays new, though a run writes its note.
           waiting.each_value { |due| due.entry.owed = due.found.keys }
           waiting.keys.each do |id|
             break if pass.try(&.suspended?)
             due = waiting[id]
-            next unless may_start?(log, due, now, device, floor, ceiling)
+            unless may_start?(log, due, now, device, floor, ceiling)
+              entries[id] = due.entry if due.entry.held_on
+              next
+            end
+            waiting.delete(id)
             apply!(due.entry, due.found)
             due.entry.owed = [] of String
             due.entry.last_run = now.to_unix
@@ -96,6 +102,12 @@ module Burl
             done << ran
             take_in(notes, log, entries, ran, now, device, ceiling)
             seen.write(entries)
+            # Nor does its write start another in this check: what one owed
+            # a run for is taken as it is now, with the write on it.
+            waiting.each do |other, due_too|
+              take!(notes, due_too.entry, ran.wrote, due_too.found.keys) unless entries.has_key?(other)
+              refresh!(notes, due_too.entry, due_too.found, ran.wrote)
+            end
           end
           seen.write(entries) unless entries.to_json == before
         rescue ex : File::Error
@@ -126,7 +138,7 @@ module Burl
         date = now.to_s("%F")
         entries.each do |id, entry|
           take!(notes, entry, ran.wrote, entry.owed)
-          entry.held_on ||= date if log.wrote_on(id, date, device) >= ceiling
+          entry.held_on ||= date if log.counted_on(id, date, device) >= ceiling
         end
       end
 
@@ -157,26 +169,43 @@ module Burl
       end
 
       # By recipe stable id, the accepted recipes with a change to run for.
-      # One with nothing seen, its file lost or its line naming another note,
-      # runs once.
+      # One with nothing seen, its file lost, runs once. One whose line has
+      # come to name another note takes what is there as seen, in `entries`,
+      # and the flag says there was such a one.
       private def self.pending(notes : Notes, acceptance : Acceptance,
-                               entries : Hash(String, Seen::Entry)) : Hash(String, Pending)
+                               entries : Hash(String, Seen::Entry)) : {Hash(String, Pending), Bool}
         waiting = {} of String => Pending
+        moved = false
         acceptance.accepted_ids.each do |id|
           recipe = notes.find(id) || next
           parent = watched_by(notes, recipe) || next
           next unless acceptance.accepted?(id)
           entry = entries[recipe.stable_id]?
-          if entry && entry.parent == parent.stable_id
-            found = changes(notes, entry)
-            next if found.empty?
-          else
+          if entry.nil?
             entry = look(notes, parent)
             found = {} of String => Seen::Child?
+          elsif entry.parent != parent.stable_id
+            entries[recipe.stable_id] = anew(notes, parent, entry)
+            moved = true
+            next
+          else
+            found = changes(notes, entry)
+            next if found.empty?
           end
           waiting[recipe.stable_id] = Pending.new(recipe, entry, found)
         end
-        waiting
+        {waiting, moved}
+      end
+
+      # What is under `parent` now, with the floor and the hold `was` had:
+      # they are the recipe's, whatever note its line names.
+      private def self.anew(notes : Notes, parent : Note, was : Seen::Entry?) : Seen::Entry
+        entry = look(notes, parent)
+        was.try do |old|
+          entry.last_run = old.last_run
+          entry.held_on = old.held_on
+        end
+        entry
       end
 
       # Whether the floor and the ceiling let it start. A recipe that reaches
@@ -189,7 +218,7 @@ module Burl
           return false if (now.to_unix - last).abs < floor
         end
         date = now.to_s("%F")
-        return true if log.wrote_on(due.recipe.stable_id, date, device) < ceiling
+        return true if log.counted_on(due.recipe.stable_id, date, device) < ceiling
         entry.held_on = date
         false
       end

@@ -34,8 +34,9 @@ module Burl
           property children = {} of String => Child
           # When its last triggered run started, in seconds, for the floor.
           property last_run : Int64? = nil
-          # The day it reached the ceiling. It starts no run until it is
-          # accepted again.
+          # The day it reached the ceiling. It starts no run until a person
+          # says go on. Deleting this file lifts the hold from the next day:
+          # the history still counts the day's runs.
           property held_on : String? = nil
           # Children with a change no run has started for yet: a run that
           # writes one of them does not take it as seen for this recipe.
