@@ -490,7 +490,8 @@ end
 # security-coordinator's read of 93fabd59: a detail that does not read is one
 # run, and stops nothing.
 describe "a run's detail that does not read" do
-  {"not json", "[1]", %({"changes": [1, ["a"]], "written": "x"})}.each do |detail|
+  {"not json", "[1]", %({"changes": [1, ["a"]], "written": "x"}),
+   %({"again": [9999999999], "changes": [[9999999999, "a"]]})}.each do |detail|
     it "stops no triggered recipe and draws as one run: #{detail}" do
       with_pace_rig do |rig|
         recipe, _, page = pace_counter(rig)
