@@ -2,23 +2,14 @@ require "./spec_helper"
 require "../src/burl/mcp"
 
 # Plan 1967, pass 5 (burl-mcp): what a tool call can reach on the machine
-# that runs the server. Red at master 106dea132; the review note under
-# plan 1967 carries the severity, the reasoning and the fix. The rule the
-# examples assert is the one the note proposes: a path handed to
-# `burl_merge_report` or `burl_database_create` is used only when its
-# resolved location lies under the notebook's own directory or under a root
-# the server was started with (`--attach-root`).
+# that runs the server.
 #
-# `burl_attachment_add` followed that rule until Paul reversed it for
-# attaching (2026-12-21): *"that writing from within the folder is dumb
-# lets reverse it"*. It takes a regular file from any folder, and its
-# answer names the file with links followed.
+# `burl_attachment_add` takes a regular file from any folder (Paul,
+# 2026-12-21), and its answer names the file with links followed.
 
 # A notebook in `dir`, a file outside it in `elsewhere`, and the tools over
-# the notebook. Both directories are removed afterwards. "ELSEWHERE" in
-# `attach_roots` stands for the outside directory, which does not exist yet
-# when the caller writes the list.
-private def with_mcp_sandbox(attach_roots = [] of String, &)
+# the notebook. Both directories are removed afterwards.
+private def with_mcp_sandbox(&)
   dir = File.tempname("burl-sec-mcp")
   elsewhere = File.tempname("burl-sec-elsewhere")
   Dir.mkdir(dir)
@@ -30,9 +21,8 @@ private def with_mcp_sandbox(attach_roots = [] of String, &)
     begin
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Carrier")
-      roots = attach_roots.map { |root| root == "ELSEWHERE" ? elsewhere : root }
-      tools = Burl::MCP::Tools.new(notes, db, attach_roots: roots)
-      yield tools, notes, note, dir, elsewhere, secret
+      tools = Burl::MCP::Tools.new(notes, db)
+      yield tools, notes, note, dir, elsewhere, secret, db
     ensure
       db.close
     end
@@ -40,6 +30,14 @@ private def with_mcp_sandbox(attach_roots = [] of String, &)
     FileUtils.rm_rf(dir)
     FileUtils.rm_rf(elsewhere)
   end
+end
+
+private def report_on(tools, path : String)
+  tools.call("burl_merge_report", JSON.parse(%({"path":#{path.to_json}})))
+end
+
+private def create_at(tools, path : String)
+  tools.call("burl_database_create", JSON.parse(%({"path":#{path.to_json}})))
 end
 
 private def attach(tools, note, path : String)
@@ -131,80 +129,81 @@ describe "burl-mcp and the machine it runs on (plan 1967, pass 5)" do
         expect_raises(Burl::MCP::Tools::ToolFailure, /No file at .*gone\.txt/) { attach(tools, note, link) }
       end
     end
-
-    it "still attaches from a directory the server was started with --attach-root" do
-      with_mcp_sandbox(["ELSEWHERE"]) do |tools, notes, note, _dir, _elsewhere, secret|
-        attach(tools, note, secret)
-        notes.attachments.list(note.id).size.should eq(1)
-      end
-    end
   end
 
-  describe "burl_merge_report (F1)" do
-    it "does not treat a sibling that shares a root's name as inside it" do
-      with_mcp_sandbox do |tools, _notes, _note, dir, _elsewhere, _secret|
-        sibling = dir + "-evil"
-        Dir.mkdir(sibling)
-        begin
-          copy = File.join(sibling, "x.burl")
-          File.write(copy, "x")
-          error = expect_raises(Burl::MCP::Tools::ToolFailure) do
-            tools.call("burl_merge_report", JSON.parse(%({"path":#{copy.to_json}})))
-          end
-          error.message.to_s.should contain("--attach-root")
-        ensure
-          FileUtils.rm_rf(sibling)
-        end
+  # Both tools take a file from any folder (Paul, 2026-12-24).
+  describe "burl_merge_report" do
+    it "reports a copy that lies outside the notebook's directory, and writes nothing beside it" do
+      with_mcp_sandbox do |tools, _notes, _note, _dir, elsewhere, _secret, db|
+        copy = File.join(elsewhere, "copy.burl")
+        db.publish_snapshot_to(copy)
+        before = Dir.children(elsewhere).sort!
+        bytes = File.read(copy)
+        report = JSON.parse(report_on(tools, copy))
+        report["path"].should eq(File.realpath(copy))
+        report["empty"].should eq(true)
+        Dir.children(elsewhere).sort!.should eq(before)
+        File.read(copy).should eq(bytes)
       end
     end
 
-    it "refuses a file outside the notebook's directory, before it is opened" do
+    it "says why a file that is no copy is not reported, and leaves it alone" do
       with_mcp_sandbox do |tools, _notes, _note, _dir, _elsewhere, secret|
-        error = expect_raises(Burl::MCP::Tools::ToolFailure) do
-          tools.call("burl_merge_report", JSON.parse(%({"path":#{secret.to_json}})))
+        error = expect_raises(Burl::MCP::Tools::ToolFailure) { report_on(tools, secret) }
+        error.message.to_s.should_not contain("--attach-root")
+        File.read(secret).should eq("not for the notebook")
+      end
+    end
+
+    # Reading either would never end.
+    it "refuses a pipe nobody writes to, and a device, without waiting" do
+      with_mcp_sandbox do |tools, _notes, _note, _dir, elsewhere, _secret|
+        pipe = File.join(elsewhere, "pipe.burl")
+        LibC.mkfifo(pipe, 0o600).should eq(0)
+        [pipe, "/dev/zero"].each do |path|
+          error = expect_raises(Burl::MCP::Tools::ToolFailure) { report_on(tools, path) }
+          error.message.to_s.should eq("#{File.realpath(path)} is not a regular file, so it cannot be compared")
         end
-        error.message.to_s.should contain("--attach-root")
       end
     end
   end
 
-  describe "burl_database_create (L4)" do
-    it "refuses to create a database outside the notebook's directory" do
+  describe "burl_database_create" do
+    it "creates a notebook in any folder" do
       with_mcp_sandbox do |tools, _notes, _note, _dir, elsewhere, _secret|
         target = File.join(elsewhere, "new.burl")
-        error = expect_raises(Burl::MCP::Tools::ToolFailure) do
-          tools.call("burl_database_create", JSON.parse(%({"path":#{target.to_json}})))
-        end
-        error.message.to_s.should contain("--attach-root")
-        File.exists?(target).should be_false
-      end
-    end
-
-    it "creates a database inside the notebook's directory" do
-      with_mcp_sandbox do |tools, _notes, _note, dir, _elsewhere, _secret|
-        target = File.join(dir, "new.burl")
-        tools.call("burl_database_create", JSON.parse(%({"path":#{target.to_json}})))
+        JSON.parse(create_at(tools, target))["path"].should eq(File.join(File.realpath(elsewhere), "new.burl"))
         File.exists?(target).should be_true
       end
     end
 
-    it "refuses a new file named through a symlinked directory that points outside" do
-      with_mcp_sandbox do |tools, _notes, _note, dir, elsewhere, _secret|
-        File.symlink(elsewhere, File.join(dir, "linkdir"))
-        expect_raises(Burl::MCP::Tools::ToolFailure) do
-          tools.call("burl_database_create", JSON.parse(%({"path":#{File.join(dir, "linkdir", "new.burl").to_json}})))
+    it "never writes over a file, a link or a folder that is there" do
+      with_mcp_sandbox do |tools, _notes, _note, dir, elsewhere, secret|
+        link = File.join(dir, "link.burl")
+        File.symlink(secret, link)
+        dangling = File.join(dir, "dangling.burl")
+        File.symlink(File.join(elsewhere, "gone.burl"), dangling)
+        folder = File.join(elsewhere, "folder.burl")
+        Dir.mkdir(folder)
+        [secret, link, dangling, folder].each do |path|
+          error = expect_raises(Burl::MCP::Tools::ToolFailure) { create_at(tools, path) }
+          error.message.to_s.should end_with("already exists; burl-mcp will not overwrite it")
         end
-        File.exists?(File.join(elsewhere, "new.burl")).should be_false
+        File.read(secret).should eq("not for the notebook")
+        File.exists?(File.join(elsewhere, "gone.burl")).should be_false
+        Dir.children(folder).should be_empty
       end
     end
 
-    it "refuses a new file that is a symlink to somewhere outside" do
-      with_mcp_sandbox do |tools, _notes, _note, dir, elsewhere, _secret|
-        File.symlink(File.join(elsewhere, "new.burl"), File.join(dir, "dangling.burl"))
-        expect_raises(Burl::MCP::Tools::ToolFailure) do
-          tools.call("burl_database_create", JSON.parse(%({"path":#{File.join(dir, "dangling.burl").to_json}})))
+    # A file under one of these names would be taken for another
+    # database's log.
+    it "refuses the name of a database's side file" do
+      with_mcp_sandbox do |tools, _notes, _note, _dir, elsewhere, _secret|
+        ["other.burl-wal", "other.burl-shm", "other.burl-journal", "OTHER.BURL-WAL"].each do |name|
+          error = expect_raises(Burl::MCP::Tools::ToolFailure) { create_at(tools, File.join(elsewhere, name)) }
+          error.message.to_s.should eq("#{name} is the name of a database's side file; end the name in .burl")
         end
-        File.exists?(File.join(elsewhere, "new.burl")).should be_false
+        Dir.children(elsewhere).should eq(["secret.txt"])
       end
     end
   end
