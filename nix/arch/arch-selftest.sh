@@ -1033,6 +1033,23 @@ echo "$work/shape/env.nix" >"$work/shape/env.list"
 expect 2 "env shebang: a written shebang is a row, in a string or mid-line; a comment and the store's bash are not" -- \
   shape_env_shebangs "$work/shape/env.list" "$work/out"
 
+# The dropped open modes: an address on one line, one carried on by a
+# backslash, and an immutable one are rows. A comment, a `file:` address,
+# the list of modes note_locator.cr tries and an address with neither are not.
+cat >"$work/shape/open.cr" <<'EOF'
+DB.open("sqlite3://#{path}?mode=ro") do |db|
+raw = DB.open("sqlite3://#{encoded}" \
+              "?max_pool_size=1&mode=ro")
+uri = URI.parse("sqlite3://#{encoded}?immutable=1")
+# `DB.open("sqlite3://#{path}?mode=ro")` opens read-write.
+LibSQLite3.open_v2("file:#{encoded}?immutable=1", out @db, flags, nil)
+moved ? ["immutable=1"] : ["mode=ro", "immutable=1"]
+DB.open("sqlite3://#{encoded}?max_pool_size=1") do |db|
+EOF
+echo "$work/shape/open.cr" >"$work/shape/open.list"
+expect 3 "dropped open modes: mode=ro and immutable=1 in a sqlite3 address are rows, carried lines too; a comment and a file: address are not" -- \
+  shape_dropped_open_modes "$work/shape/open.list" "$work/out"
+
 # Counting by comment marker. Both fixtures have 4 code lines and 2
 # comment lines, so a limit of 4 passes them and a limit of 3 fails them.
 # The TypeScript one has a `#private` field, which is code there: counted

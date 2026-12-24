@@ -138,4 +138,14 @@ arch_population "Nix files" "$work/nixfiles"
 shape_env_shebangs "$work/nixfiles" "$work/envshebangs"
 arch_rule "no nix file writes a usr-bin-env shebang into a script" "$work/envshebangs"
 
+# A `DB.open` address that asks for a read-only open does not get one (see
+# `shape_dropped_open_modes`). Specs open their own scratch files so, and
+# are not asked.
+echo "rule: no DB.open address asks for a mode the driver drops"
+grep -E '^(backend|ui)/src/' "$work/files" >"$work/openfiles"
+while IFS= read -r f; do grep -Hn 'sqlite3://' "$f"; done <"$work/openfiles" >"$work/addresses"
+arch_population "sqlite3 addresses in backend/src and ui/src" "$work/addresses"
+shape_dropped_open_modes "$work/openfiles" "$work/openmodes"
+arch_rule "no DB.open address asks for a mode the driver drops" "$work/openmodes"
+
 exit "$arch_rc"

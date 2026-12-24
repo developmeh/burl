@@ -203,3 +203,31 @@ shape_env_shebangs() {
       }' "$f"
   done <"$list" | sort -u >"$out"
 }
+
+# `<file>: <line>` for each `sqlite3:` address, or `DB.open`, in the listed
+# Crystal files that carries `mode=ro` or `immutable=1`. crystal-sqlite3
+# drops both: it opens read-write, makes a file that is not there, and folds
+# the -wal in when it is the last to close. `Database.read_beside` and
+# `Database.read_alone` read without any of that.
+#
+# A statement carried on by a trailing backslash is read as one. A comment
+# line is not asked, and neither is a `file:` address, which goes to
+# SQLite's own open and is honored there. Which way it fails: an address
+# put together from pieces in separate statements reads as nothing (toward
+# green).
+shape_dropped_open_modes() {
+  local list="$1" out="$2" f
+  while IFS= read -r f; do
+    awk -v F="$f" '
+      /^[[:space:]]*#/ { next }
+      {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        sub(/[[:space:]]+$/, "", line)
+        held = held (held == "" ? "" : " ") line
+        if (line ~ /\\$/) next
+        if (held ~ /sqlite3:|DB\.open/ && held ~ /mode=ro|immutable=1/) print F ": " held
+        held = ""
+      }' "$f"
+  done <"$list" | sort -u >"$out"
+}
