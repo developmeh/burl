@@ -1,0 +1,227 @@
+require "./spec_helper"
+require "./support/app_helpers"
+
+# A `Trigger:` recipe starts in the window two seconds after the change that
+# calls for it (plan 430, slice TRIGGER). Every `trigwin_` helper is this
+# file's own.
+class Burl::UI::App
+  @trigwin_now : Time? = nil
+
+  def schedule_now : Time
+    @trigwin_now || previous_def
+  end
+
+  def trigwin_setup!(now : Time) : Nil
+    @window_w = 1280
+    @window_h = 800
+    @trigwin_now = now
+    self.lists_shown_first = true
+    apply_pane_row!(@splitter.position)
+  end
+
+  # The triggered check's part of a frame, `seconds` after the last one.
+  def trigwin_frame!(seconds : Float64 = 3.0) : Nil
+    @elapsed += seconds
+    @frame += 1
+    @trigwin_now = @trigwin_now.try(&.+(seconds.seconds))
+    drain_queue!
+    run_due_recipes!
+    run_triggered_recipes!
+  end
+
+  # Frames, a minute apart at most, until nothing is left to work out or to run.
+  def trigwin_finish! : Nil
+    20.times do
+      recipe_frame_drawn!
+      recipe_frame_shown!(false)
+      recipe_start_shown_list!
+      recipe_turn!(1.second) unless @recipe_kept.working.empty?
+      trigwin_frame!
+    end
+  end
+
+  def trigwin_working? : Bool
+    !@recipe_kept.working.empty?
+  end
+
+  def trigwin_status : String?
+    @link_status
+  end
+
+  def trigwin_leave! : Nil
+    recipe_abandon_work!
+  end
+
+  def trigwin_accept!(id : Int64) : Nil
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_accept_confirm!
+  end
+
+  def trigwin_edit!(id : Int64) : Nil
+    @tree.select_item(id)
+    reload_body_from_tree!
+    @mode = Mode::EditBody
+  end
+
+  def trigwin_stop_editing! : Nil
+    @mode = Mode::Tree
+  end
+end
+
+private TRIGWIN_NOW  = Time.utc(2099, 1, 5, 7, 1)
+private TRIGWIN_LINE = "Recipe: %s\n  Trigger: the notes under [[Trial]] change\n"
+
+private record TrigWin, app : Burl::UI::App, db : Burl::Database, notes : Burl::Notes, trial : Int64 do
+  def note(title : String, body : String = "", under : Int64? = nil, format : String = "markdown") : Int64
+    notes.create(under, title, body: body, format: format).id
+  end
+
+  def recipe(title : String, steps : String) : Burl::Note
+    notes.create(nil, title, body: (TRIGWIN_LINE % title) + steps, format: "recipe")
+  end
+
+  # Appends a line to `into` on every run.
+  def counter(into : Int64) : Burl::Note
+    recipe("Count", "  Add text \"- {today}\" to the end of [[Log]]")
+  end
+
+  def accept(recipe : Burl::Note) : Nil
+    app.trigwin_accept!(recipe.id)
+  end
+
+  def lines(id : Int64) : Int32
+    notes.find(id).not_nil!.body.lines.count(&.presence)
+  end
+
+  def outcomes(recipe : Burl::Note) : Array(String)
+    Burl::Recipe::Schedule::TableRunLog.new(db.db).list(recipe.stable_id).map(&.outcome)
+  end
+end
+
+private def trigger_window(&)
+  previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
+    db = Burl::Database.create(File.join(dir, "n.burl"))
+    notes = Burl::Notes.new(db.db)
+    trial = notes.create(nil, "Trial").id
+    db.save
+    app = Burl::UI::App.new(notes, db)
+    begin
+      app.trigwin_setup!(TRIGWIN_NOW)
+      yield TrigWin.new(app, db, notes, trial)
+    ensure
+      app.trigwin_leave!
+      app.close_database!
+    end
+  ensure
+    previous[0] ? (ENV["BURL_UI_SETTINGS"] = previous[0].not_nil!) : ENV.delete("BURL_UI_SETTINGS")
+    previous[1] ? (ENV[Burl::UI::Recovered::DIR_ENV] = previous[1].not_nil!) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
+  end
+end
+
+describe "a triggered recipe in the window" do
+  it "runs two seconds after a change, and not before" do
+    trigger_window do |win|
+      log = win.note("Log")
+      recipe = win.counter(log)
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_frame!(0.5)
+      win.app.trigwin_frame!(1.0)
+      win.lines(log).should eq(0)
+      win.app.trigwin_frame!(1.5)
+      win.lines(log).should eq(1)
+      win.app.trigwin_status.should eq("Ran Count")
+      win.app.trigwin_finish!
+      win.lines(log).should eq(1)
+    end
+  end
+
+  # Accept is where what is already there counts as seen.
+  it "starts nothing for what was there when it was accepted" do
+    trigger_window do |win|
+      log = win.note("Log")
+      recipe = win.counter(log)
+      win.note("Before", under: win.trial)
+      win.accept(recipe)
+      win.app.trigwin_finish!
+      win.lines(log).should eq(0)
+    end
+  end
+
+  it "waits while a note is being typed in" do
+    trigger_window do |win|
+      log = win.note("Log")
+      recipe = win.counter(log)
+      win.accept(recipe)
+      page = win.note("Page", under: win.trial)
+      win.app.trigwin_edit!(page)
+      win.app.trigwin_finish!
+      win.lines(log).should eq(0)
+      win.app.trigwin_stop_editing!
+      win.app.trigwin_finish!
+      win.lines(log).should eq(1)
+    end
+  end
+
+  it "says nothing of a run that had nothing to change" do
+    trigger_window do |win|
+      recipe = win.recipe("Tidy", "  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]")
+      win.note("Inbox", format: "todotxt")
+      win.note("Today", format: "todotxt")
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_finish!
+      win.app.trigwin_status.to_s.should_not contain("Ran")
+      win.outcomes(recipe).should be_empty
+    end
+  end
+
+  # A list is worked out off the window, and what that run writes is as seen
+  # as what a run finished at once writes: here its own, under Trial.
+  it "takes what a run worked off the window wrote as seen" do
+    trigger_window do |win|
+      recipe = win.recipe("Tidy", "  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]")
+      win.note("Inbox", "One +home\nTwo +home", format: "todotxt")
+      today = win.note("Today", under: win.trial, format: "todotxt")
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_frame!
+      win.app.trigwin_frame!
+      win.app.trigwin_working?.should be_true
+      win.app.trigwin_finish!
+      win.lines(today).should eq(2)
+      win.outcomes(recipe).should eq(["ran"])
+    end
+  end
+
+  # Handed back before it wrote, its change still waits: the run is due again.
+  it "runs again when the window left before it wrote" do
+    trigger_window do |win|
+      recipe = win.recipe("Tidy", "  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]")
+      win.note("Inbox", "One +home", format: "todotxt")
+      today = win.note("Today", format: "todotxt")
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_frame!
+      win.app.trigwin_frame!
+      win.app.trigwin_working?.should be_true
+      win.app.trigwin_leave!
+      win.lines(today).should eq(0)
+      win.app.trigwin_finish!
+      win.lines(today).should eq(1)
+    end
+  end
+
+  # Condition a of security-coordinator's page: the window and the timer alone
+  # start one.
+  it "is started by one file of the window" do
+    callers = Dir.glob(File.join(__DIR__, "..", "src", "**", "*.cr")).select do |file|
+      File.read(file).includes?("Trigger.run_due!(")
+    end
+    callers.map { |file| File.basename(file) }.should eq(["app_recipe_trigger.cr"])
+  end
+end
