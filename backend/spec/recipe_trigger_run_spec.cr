@@ -606,3 +606,109 @@ describe "a recipe a Trigger: line starts" do
     end
   end
 end
+
+# security-coordinator's asks on 03c349b1.
+private class NoReasonLog < Burl::Recipe::Trigger::RunLog
+  def because!(recipe_stable_id : String, scheduled_for : String, device : String,
+               because : Burl::Recipe::Trigger::Seen::Because) : Nil
+    raise DB::Error.new("database is locked")
+  end
+end
+
+private def edit_seen(rig : TriggerRig, &) : Nil
+  entries = rig.seen.read
+  entries.each_value { |entry| yield entry }
+  rig.seen.write(entries)
+end
+
+describe "whose write a triggered run's row vouches for" do
+  # A whole pull renames another file over this one. The other computer may
+  # have this one's name, and it adds no imports row.
+  it "does not say here once the notebook file was replaced, and says it cannot tell" do
+    with_trigger_rig do |rig|
+      recipe = rig.counter("Count", rig.note("Log"))
+      rig.accept(recipe)
+      edit_seen(rig) { |entry| entry.file = "0:0" }
+      rig.by("me", Burl::Attribution.host) { rig.note("Page", "hi", under: rig.trial) }
+      rig.check(0).should eq ["Count"]
+      writer = rig.because(recipe).first["writer"]
+      {writer["here"].as_bool, writer["unsure"].as_bool}.should eq({false, true})
+    end
+  end
+
+  it "tells one file from another renamed over it" do
+    path = File.tempname("trigger-file")
+    begin
+      File.write(path, "one")
+      was = Burl::Recipe::Trigger.file_id(path)
+      was.should_not be_nil
+      File.write("#{path}.new", "one")
+      File.rename("#{path}.new", path)
+      Burl::Recipe::Trigger.file_id(path).should_not eq was
+    ensure
+      File.delete?(path)
+    end
+  end
+
+  it "is not unsure of a write another computer's name is on" do
+    with_trigger_rig do |rig|
+      recipe = rig.counter("Count", rig.note("Log"))
+      rig.accept(recipe)
+      rig.by("an agent", "elsewhere") { rig.note("Page", "hi", under: rig.trial) }
+      rig.check(0).should eq ["Count"]
+      rig.because(recipe).first["writer"]["unsure"].as_bool.should be_false
+    end
+  end
+end
+
+describe "a triggered run whose row cannot take its reason" do
+  it "keeps what was seen all the same, so its own write starts nothing" do
+    with_trigger_rig do |rig|
+      into = rig.note("Under", under: rig.trial)
+      rig.accept(rig.counter("Count", into))
+      rig.note("Page", under: rig.trial)
+      log = NoReasonLog.new(rig.db)
+      Burl::Recipe::Trigger.run_due!(rig.notes, rig.acceptance, log, rig.seen, trigger_at(0), "device-a",
+        floor: 1, ceiling: 500).size.should eq 1
+      rig.check(100).should be_empty
+      rig.ran(into).should eq 1
+    end
+  end
+end
+
+describe "a triggered recipe whose watched note is put away" do
+  it "starts nothing while the note is archived, and loses no change" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      rig.accept(rig.counter("Count", into))
+      rig.note("Page", under: rig.trial)
+      rig.notes.set_archived(rig.trial.id, true)
+      rig.check(0).should be_empty
+      rig.notes.set_archived(rig.trial.id, false)
+      rig.check(100).should eq ["Count"]
+    end
+  end
+
+  it "starts nothing while the note is in Deleted, and loses no change" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      rig.accept(rig.counter("Count", into))
+      rig.note("Page", under: rig.trial)
+      Burl::Deleted.trash!(rig.notes, rig.trial.id)
+      rig.check(0).should be_empty
+      Burl::Deleted.restore!(rig.notes, rig.trial.id)
+      rig.check(100).should eq ["Count"]
+    end
+  end
+
+  it "keeps a hold though the recipe is accepted again while the note is archived" do
+    with_trigger_rig do |rig|
+      recipe = rig.counter("Count", rig.note("Log"))
+      rig.accept(recipe)
+      edit_seen(rig) { |entry| entry.held_on = "2099-01-05" }
+      rig.notes.set_archived(rig.trial.id, true)
+      rig.accept(recipe)
+      rig.seen.read[recipe.stable_id].held_on.should eq "2099-01-05"
+    end
+  end
+end
