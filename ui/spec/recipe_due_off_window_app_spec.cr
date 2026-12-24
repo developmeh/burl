@@ -279,6 +279,22 @@ describe "a run that falls due over a list" do
       win.app.dueoff_ask!("Quit").should be_false
     end
   end
+
+  # Predicted: stop ends a run that is being finished as it ends a stopped
+  # list, and the leave then goes at the next frame, the rest not moved.
+  it "is stopped while burl finishes it, and burl then closes" do
+    dueoff_window(first: DUEOFF_WRITE, tasks: 2000) do |win|
+      win.app.dueoff_frame!
+      win.app.dueoff_ask!("Quit").should be_true
+      win.app.dueoff_bar(win.due)[1].should eq([{"stop", "recipe-stop"}])
+      win.app.dueoff_stop!(win.due)
+      win.app.dueoff_bar(win.due)[2].should start_with("stopped by you")
+      win.app.dueoff_shown!
+      win.app.dueoff_went?.should be_true
+      win.moved.should eq(0)
+      win.records.should eq(["failed"])
+    end
+  end
 end
 
 # How many of this process's handles are on the notebook at `path` or on the
