@@ -48,7 +48,9 @@ module Burl
           next if computers.size >= MAX
           computers[computer.base_url] ||= computer
         end
-        Found.new(true, computers.values)
+        # Met ones first, each kind in the order heard.
+        met, unmet = computers.values.partition(&.met)
+        Found.new(true, met + unmet)
       rescue Socket::Error
         Found.new(false, [] of Computer)
       ensure
