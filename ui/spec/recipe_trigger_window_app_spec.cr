@@ -209,23 +209,6 @@ private def trigger_window(&)
 end
 
 describe "a triggered recipe in the window" do
-  it "runs two seconds after a change, and not before" do
-    trigger_window do |win|
-      log = win.note("Log")
-      recipe = win.counter(log)
-      win.accept(recipe)
-      win.note("Page", under: win.trial)
-      win.app.trigwin_frame!(0.5)
-      win.app.trigwin_frame!(1.0)
-      win.lines(log).should eq(0)
-      win.app.trigwin_frame!(1.5)
-      win.lines(log).should eq(1)
-      win.app.trigwin_status.should eq("Ran Count")
-      win.app.trigwin_finish!
-      win.lines(log).should eq(1)
-    end
-  end
-
   it "runs a recipe after its own wait, not after one for the whole window" do
     trigger_window do |win|
       log = win.note("Log")

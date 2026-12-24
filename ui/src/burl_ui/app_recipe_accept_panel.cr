@@ -176,11 +176,24 @@ module Burl
         shown[0] == lines[0] ? shown[1] : nil
       end
 
+      # That it runs by itself, and in what numbers; a raised limit reads as
+      # a change does.
+      private def recipe_accept_trigger_lines(lines, parent : Burl::Note) : Nil
+        lines << {0, Burl::Recipe::Trigger::Words.accept(parent.title), :ink}
+        note = BurlRecipe::Parser.note(recipe_subject_text)
+        limits = BurlRecipe::Trigger.limits_of(note) || return
+        Burl::Recipe::Trigger::Words.pace(limits.wait || BurlRecipe::Trigger::DEFAULT_WAIT,
+          limits.spacing || Burl::Recipe::Trigger::FLOOR_SECONDS.seconds,
+          limits.per_day || Burl::Recipe::Trigger::DAY_CEILING).each_with_index do |line, i|
+          lines << {0, line, i.zero? ? :ink : :changed}
+        end
+      end
+
       private def recipe_accept_lines_now : Array({Int32, String, Symbol})
         lines = [] of {Int32, String, Symbol}
         lines << {0, "Accepting lets this machine run what is shown here, as it reads now. " \
                      "Each verb note it reaches is part of it.", :hint}
-        recipe_trigger_parent.try { |parent| lines << {0, Burl::Recipe::Trigger::Words.accept(parent.title), :ink} }
+        recipe_trigger_parent.try { |parent| recipe_accept_trigger_lines(lines, parent) }
         lines << {0, "THIS RECIPE", :hint}
         title = @body_note_id.try { |id| @notes.find(id).try(&.title) } || ""
         lines << {0, "#{title}   #{@body_editor.line_count} lines, shown above", :ink}

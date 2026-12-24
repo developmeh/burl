@@ -189,6 +189,8 @@ module BurlRecipe
         @problems.concat(Schedule.check(tokens, meta.line))
       when "Trigger"
         trigger(block, meta, tokens)
+      when "Wait", "Limit"
+        pace(block, meta, tokens)
       when "Skip if", "Only if"
         condition(block, meta.key, tokens, meta.line)
       end
@@ -206,6 +208,25 @@ module BurlRecipe
         return add(meta.line, link.start, link.stop, "A trigger names one note, so its link takes no date word.")
       end
       condition_note(link, meta.line)
+    end
+
+    # A `Wait:` or `Limit:` line: in a recipe with a `Trigger:` line, in one
+    # of its forms, and one of its kind.
+    private def pace(block : Block, meta : Meta, tokens : Array(Token)) : Nil
+      span = {tokens[0].start, tokens[-1].stop}
+      metas = block.lines.compact_map(&.as?(Meta))
+      unless metas.any? { |m| m.key == "Trigger" }
+        return add(meta.line, span[0], span[1], "#{meta.key}: is for a recipe with a Trigger: line.")
+      end
+      earlier = metas.take_while { |m| m.line != meta.line }
+      if meta.key == "Wait"
+        return add(meta.line, span[0], span[1], Trigger::WAIT_FORM) unless Trigger.wait_of(meta.value)
+        add(meta.line, span[0], span[1], Trigger::ONE_WAIT) if earlier.any? { |m| m.key == "Wait" }
+      else
+        said = Trigger.limit_of(meta.value) || return add(meta.line, span[0], span[1], Trigger::LIMIT_FORM)
+        twice = earlier.any? { |m| m.key == "Limit" && Trigger.limit_of(m.value).class == said.class }
+        add(meta.line, span[0], span[1], Trigger::ONE_LIMIT) if twice
+      end
     end
 
     private def condition(block : Block, key : String, tokens : Array(Token), line : Int32) : Nil

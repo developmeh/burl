@@ -14,7 +14,7 @@ module BurlRecipe
     end
 
     # The meta lines a `Recipe:` takes. A verb's are `Doc:` and its slots.
-    RECIPE_META = %w[Doc Schedule Trigger]
+    RECIPE_META = %w[Doc Schedule Trigger Wait Limit]
     CONDITIONS  = ["Skip if", "Only if"]
 
     # The line at `i`, and whether it ends in `:` and so takes the table
@@ -136,12 +136,12 @@ module BurlRecipe
     end
 
     # Under a verb, `Doc:` and one `<slot>: <meaning>` line per slot. A
-    # `Schedule:` or `Trigger:` there is not a slot.
+    # `Schedule:`, `Trigger:`, `Wait:` or `Limit:` there is not a slot.
     private def self.verb_meta(stripped : String, at : Int32, n : Int32, in_meta : Bool) : Meta?
       return keyed("Doc", stripped, at, n, 4) if stripped.starts_with?("Doc:")
       return nil unless in_meta
       m = stripped.match(/\A([A-Za-z_][A-Za-z0-9_]*):\s/) || return nil
-      return nil if m[1] == "Schedule" || m[1] == "Trigger"
+      return nil if %w[Schedule Trigger Wait Limit].includes?(m[1])
       keyed(m[1], stripped, at, n, m[1].size + 1)
     end
 

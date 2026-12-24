@@ -49,6 +49,12 @@ module Burl
           include JSON::Serializable
         end
 
+        # One change a run waits on: the note as it was, and when it was
+        # made.
+        record Met, was : String, at_ms : Int64 do
+          include JSON::Serializable
+        end
+
         # What is kept for one recipe.
         class Entry
           include JSON::Serializable
@@ -56,8 +62,15 @@ module Burl
           property parent : String
           # By stable id.
           property children = {} of String => Child
-          # When its last triggered run started, in seconds, for the floor.
-          property last_run : Int64? = nil
+          # When its last triggered run started, in milliseconds, for the
+          # spacing.
+          property last_run_ms : Int64? = nil
+          # The changes no run has started for, by the note's stable id, and
+          # when the first of them was made: what a wait is counted from.
+          property met = {} of String => Met
+          property since_ms : Int64? = nil
+          # When a change that waits may start a run.
+          property ready_ms : Int64? = nil
           # The day it reached the ceiling. It starts no run until a person
           # says go on. Deleting this file lifts the hold from the next day:
           # the history still counts the day's runs.

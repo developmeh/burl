@@ -38,6 +38,49 @@ module Burl
           "It will also run by itself when a note under #{cut(parent)} changes."
         end
 
+        # How long it waits and how often it may run, in the numbers in force.
+        # A recipe that raises a limit says them once, in a second sentence.
+        def self.pace(wait : Time::Span, spacing : Time::Span, per_day : Int32) : Array(String)
+          waits = wait.zero? ? "It does not wait after a change" : "It waits #{duration(wait)} after the last change"
+          unless spacing < FLOOR_SECONDS.seconds || per_day > DAY_CEILING
+            return ["#{waits}, and runs at most #{once(spacing)}, #{times(per_day)}."]
+          end
+          count = unreached?(spacing, per_day) ? "any number of times a day" : times(per_day)
+          ["#{waits}.",
+           "This recipe raises its limits: it may start every #{duration(spacing).lchop("1 ")}, #{count}. " \
+           "burl's usual is #{once(FLOOR_SECONDS.seconds)}, #{times(DAY_CEILING)}."]
+        end
+
+        # Whether the spacing alone keeps a day under `per_day` runs.
+        private def self.unreached?(spacing : Time::Span, per_day : Int32) : Bool
+          per_day == BurlRecipe::Trigger::ANY_NUMBER ||
+            per_day.to_i64 * spacing.total_milliseconds >= 1.day.total_milliseconds
+        end
+
+        private def self.once(spacing : Time::Span) : String
+          return "once a second" if spacing == 1.second
+          "once every #{duration(spacing).lchop("1 ")}"
+        end
+
+        private def self.times(per_day : Int32) : String
+          return "any number of times a day" if per_day == BurlRecipe::Trigger::ANY_NUMBER
+          per_day == 1 ? "once a day" : "#{per_day} times a day"
+        end
+
+        private def self.duration(span : Time::Span) : String
+          ms = span.total_milliseconds.to_i64
+          return "#{ms} ms" if ms % 1000 != 0
+          seconds = ms // 1000
+          count, unit = if seconds % 3600 == 0
+                          {seconds // 3600, "hour"}
+                        elsif seconds % 60 == 0 && seconds >= 120
+                          {seconds // 60, "minute"}
+                        else
+                          {seconds, "second"}
+                        end
+          "#{count} #{unit}#{"s" unless count == 1}"
+        end
+
         # One changed note under a history row. `title` is nil for a note
         # that is gone for good. `own` when the row is this computer's: only
         # then does "written here" mean here.

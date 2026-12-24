@@ -44,8 +44,12 @@ module Burl
         getter recipe : Note
         getter entry : Seen::Entry
         getter found : Hash(String, Seen::Child?)
+        getter limits : BurlRecipe::Trigger::Limits
+        # When its wait is over, in milliseconds; 0 with no change to wait on.
+        property ready_ms = 0_i64
 
-        def initialize(@recipe : Note, @entry : Seen::Entry, @found : Hash(String, Seen::Child?))
+        def initialize(@recipe : Note, @entry : Seen::Entry, @found : Hash(String, Seen::Child?),
+                       @limits : BurlRecipe::Trigger::Limits)
         end
       end
 
@@ -111,10 +115,50 @@ module Burl
       def self.due_count(notes : Notes, acceptance : Acceptance, log : RunLog, seen : Seen, now : Time,
                          device : String = DeviceId.current, floor : Int32 = FLOOR_SECONDS,
                          ceiling : Int32 = DAY_CEILING) : Int32
-        waiting, moved = pending(notes, acceptance, seen.read)
-        may = waiting.values.count { |due| may_start?(log, due, now, device, floor, ceiling) }
+        waiting, keeps = pending(notes, acceptance, seen.read)
+        may = waiting.values.count do |due|
+          unmet = met!(notes, due, now)
+          may_start?(log, due, now, device, floor, ceiling) || unmet
+        end
         # A line that names another note has that note to take as seen.
-        moved ? may + 1 : may
+        keeps ? may + 1 : may
+      end
+
+      # When the window is next to look, in milliseconds: the soonest a
+      # change that waits may start a run.
+      def self.next_ms(seen : Seen) : Int64?
+        seen.read.values.compact_map { |entry| entry.ready_ms unless entry.held_on }.min?
+      end
+
+      # Keeps in the entry when each change of `due` was made, as the note
+      # says, or when it was first seen for one with no time or a time still
+      # to come, and sets when the wait is over. True when a change was not
+      # yet kept.
+      private def self.met!(notes : Notes, due : Pending, now : Time) : Bool
+        entry = due.entry
+        return false if due.found.empty?
+        now_ms = now.to_unix_ms
+        new = false
+        entry.met.select!(due.found.keys)
+        due.found.each do |id, child|
+          was = child ? "#{child.body} #{child.place}" : "gone"
+          next if entry.met[id]?.try(&.was) == was
+          new = true
+          made = child && notes.resolve_stable_id(id).try { |note| notes.find(note) }.try { |note| time_of(note) }
+          entry.met[id] = Seen::Met.new(was, made && made <= now_ms ? made : now_ms)
+        end
+        times = entry.met.values.map(&.at_ms)
+        since = entry.since_ms ||= times.min
+        wait = due.limits.wait || BurlRecipe::Trigger::DEFAULT_WAIT
+        cap = {BurlRecipe::Trigger::WAIT_CAP, wait}.max
+        due.ready_ms = {times.max + wait.total_milliseconds.to_i64, since + cap.total_milliseconds.to_i64}.min
+        new
+      end
+
+      private def self.time_of(note : Note) : Int64?
+        Time.parse_rfc3339(note.updated_at).to_unix_ms
+      rescue Time::Format::Error
+        nil
       end
 
       # Runs each accepted recipe that has a change under its watched note
@@ -125,12 +169,15 @@ module Burl
       # be written nothing starts, so no change can start a run again and
       # again.
       #
+      # With `one`, as the window asks, at most one run starts.
+      #
       # With a `pass`, a window's, the runs go through it: one it has to work
       # a list out for stays its started run, and `.settle` is told of it
       # when it ends. Without one each run is brought to its end here.
       def self.run_due!(notes : Notes, acceptance : Acceptance, log : RunLog, seen : Seen, now : Time,
                         device : String = DeviceId.current, floor : Int32 = FLOOR_SECONDS,
-                        ceiling : Int32 = DAY_CEILING, pass : Schedule::Pass? = nil) : Array(Schedule::Done)
+                        ceiling : Int32 = DAY_CEILING, pass : Schedule::Pass? = nil,
+                        one : Bool = false) : Array(Schedule::Done)
         done = [] of Schedule::Done
         # Nothing watched and nothing kept: leave the state folder alone.
         return done if !File.exists?(seen.path) && watches_none?(notes, acceptance)
@@ -138,6 +185,8 @@ module Burl
           entries = seen.read
           before = entries.to_json
           waiting, _ = pending(notes, acceptance, entries)
+          # One that no longer waits has no time for the window to wake at.
+          entries.each { |id, entry| entry.ready_ms = nil unless waiting.has_key?(id) }
           # A change not yet run for stays new, though a run writes its note.
           # One that was put back is owed nothing.
           entries.each_value { |entry| entry.owed = [] of String }
@@ -145,8 +194,10 @@ module Burl
           waiting.keys.each do |id|
             break if pass.try(&.suspended?)
             due = waiting[id]
-            unless may_start?(log, due, now, device, floor, ceiling)
-              entries[id] = due.entry if due.entry.held_on
+            met!(notes, due, now)
+            if (one && !done.empty?) || !may_start?(log, due, now, device, floor, ceiling)
+              due.entry.ready_ms = next_start_ms(due, floor)
+              entries[id] = due.entry if due.entry.held_on || entries.has_key?(id)
               next
             end
             waiting.delete(id)
@@ -156,7 +207,9 @@ module Burl
             apply!(due.entry, due.found)
             due.entry.again = false
             due.entry.owed = [] of String
-            due.entry.last_run = now.to_unix
+            due.entry.last_run_ms = now.to_unix_ms
+            due.entry.met.clear
+            due.entry.since_ms = due.entry.ready_ms = nil
             entries[id] = due.entry
             seen.write(entries)
             ran = start(notes, acceptance, log, due.recipe, now, device, pass) || next
@@ -203,7 +256,10 @@ module Burl
             say_why(log, id, ran.scheduled_for, device, why)
             entry.because = nil
           end
-          entry.held_on ||= date if log.counted_on(id, date, device, entry.counted_from) >= ceiling
+          own = notes.resolve_stable_id(id).try { |note| notes.find(note) }
+          limits = own.try { |recipe| BurlRecipe::Trigger.limits_of(BurlRecipe::Parser.note(recipe.body)) }
+          most = limits.try(&.per_day) || ceiling
+          entry.held_on ||= date if log.counted_on(id, date, device, entry.counted_from) >= most
         end
       end
 
@@ -260,6 +316,8 @@ module Burl
         acceptance.accepted_ids.each do |id|
           recipe = notes.find(id) || next
           parent = watched_by(notes, recipe) || next
+          # A wrong `Wait:` or `Limit:` line starts nothing.
+          limits = BurlRecipe::Trigger.limits_of(BurlRecipe::Parser.note(recipe.body)) || next
           # A watched note in Archive or Deleted starts nothing, and what was
           # seen under it waits for it to come back.
           next if parent.read_only?
@@ -274,9 +332,14 @@ module Burl
             next
           else
             found = changes(notes, entry)
-            next if found.empty? && !entry.again?
+            if found.empty?
+              # A change put back is waited for no more.
+              entry.met.clear
+              entry.since_ms = entry.ready_ms = nil
+              next unless entry.again?
+            end
           end
-          waiting[recipe.stable_id] = Pending.new(recipe, entry, found)
+          waiting[recipe.stable_id] = Pending.new(recipe, entry, found, limits)
         end
         {waiting, moved}
       end
@@ -286,24 +349,34 @@ module Burl
       private def self.anew(notes : Notes, parent : Note, was : Seen::Entry?) : Seen::Entry
         entry = look(notes, parent)
         was.try do |old|
-          entry.last_run = old.last_run
+          entry.last_run_ms = old.last_run_ms
           entry.held_on = old.held_on
           entry.counted_from = old.counted_from
         end
         entry
       end
 
-      # Whether the floor and the ceiling let it start. A recipe that reaches
-      # the ceiling is held from then, whatever the day.
+      # The soonest `due` could start: its wait over, and its spacing since
+      # the last run.
+      private def self.next_start_ms(due : Pending, floor : Int32) : Int64
+        spacing = due.limits.spacing || floor.seconds
+        spaced = due.entry.last_run_ms.try { |last| last + spacing.total_milliseconds.to_i64 }
+        {due.ready_ms, spaced || 0_i64}.max
+      end
+
+      # Whether its wait, spacing and daily count let it start: the recipe's
+      # own where it says them, else `floor` seconds and `ceiling`. A recipe
+      # that reaches the count is held from then, whatever the day.
       private def self.may_start?(log : RunLog, due : Pending, now : Time, device : String,
                                   floor : Int32, ceiling : Int32) : Bool
         entry = due.entry
-        return false if entry.held_on
-        if last = entry.last_run
-          return false if (now.to_unix - last).abs < floor
+        return false if entry.held_on || now.to_unix_ms < due.ready_ms
+        if last = entry.last_run_ms
+          spacing = due.limits.spacing || floor.seconds
+          return false if (now.to_unix_ms - last).abs < spacing.total_milliseconds
         end
         date = now.to_s("%F")
-        return true if log.counted_on(due.recipe.stable_id, date, device, entry.counted_from) < ceiling
+        return true if log.counted_on(due.recipe.stable_id, date, device, entry.counted_from) < (due.limits.per_day || ceiling)
         entry.held_on = date
         false
       end
