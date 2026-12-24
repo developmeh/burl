@@ -2703,9 +2703,10 @@ module Burl
       IMPORT_LINK_REFUSED = "Import link rejected: it points at this machine"
       IMPORT_LINK_UNUSED  = "import link not used; nothing was fetched"
 
-      # #520, Paul's approved frame (2026-09-25): a `burl://note/` link that
-      # no running burl and no recent notebook holds opens an empty window,
-      # and this is what its footer says. Same slot, same reason.
+      # #520: a `burl://note/` link that no running burl and no recent
+      # notebook holds opens an empty window, which says so in its middle
+      # (`#draw_link_search`, Paul's drawings of 2026-12-23). This is what the
+      # log says.
       NOTE_LINK_UNHELD = "no recent notebook holds this note"
 
       # The link being placed, from arrival until it is handed to
@@ -2725,18 +2726,19 @@ module Burl
 
       getter link_notice : String?
 
-      # A `burl://note/` link nothing held (#520): the empty window's footer
-      # says so, until a notebook is opened.
+      # A `burl://note/` link nothing held (#520): the empty window says so,
+      # and looks for its notebook, until a notebook is opened.
       def arrive_unheld_note_link!(url : String) : Nil
         @open_log.puts "burl: #{url.inspect}"
         @open_log.puts "  #{NOTE_LINK_UNHELD}"
-        @link_notice = NOTE_LINK_UNHELD
+        @link_notice = nil
+        begin_link_search!(url)
       end
 
       # Whether this is the empty window a link nothing held opened, which
       # takes the next such link too.
       def takes_unheld_links? : Bool
-        @db.in_memory? && @link_notice == NOTE_LINK_UNHELD
+        @db.in_memory? && !@link_search.nil?
       end
 
       # "host:port" of the link being placed, or nil.

@@ -189,6 +189,7 @@ module Burl
       end
 
       private def draw_empty_body : Nil
+        return draw_link_search if @link_search && @db.in_memory?
         x, _, w, _ = empty_state_bounds
         hints = EMPTY_BODY_HINTS.join(" " * 4)
         h = EMPTY_TITLE_SIZE + EMPTY_LINE_GAP + EMPTY_TEXT_SIZE +

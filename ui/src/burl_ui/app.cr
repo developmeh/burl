@@ -5795,6 +5795,7 @@ module Burl
       private def notice_replaced_on_disk! : Nil
         poll_replaced_on_disk!
         poll_away!
+        poll_link_search!
         # A rename or guidance edit whose keep failed stays open
         # (`#keep_open_for_retry?`, plan 285, NEWERQUITLOSS-R1).
         return if keep_open_for_retry?

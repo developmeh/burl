@@ -39,10 +39,11 @@ describe "a later link that nothing holds" do
     end
   end
 
-  it "is said in the footer of the window that takes it" do
+  it "is taken up by the window that takes it, with nothing in its footer" do
     ul_app do |app, _|
       app.follow_handoff_link!(UL_LINK + Burl::UI::NoteRef::UNHELD_SUFFIX).should be_true
-      app.link_notice.should eq(Burl::UI::App::NOTE_LINK_UNHELD)
+      app.link_search.try(&.url).should eq(UL_LINK)
+      app.link_notice.should be_nil
     end
   end
 end

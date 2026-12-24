@@ -114,7 +114,7 @@ module Burl
       # as one question, for `#handle_click`'s branch count: the row is at the
       # top, they are at the bottom, so neither can hide the other.
       private def pane_chrome_clicked!(px : Int32, py : Int32) : Bool
-        path_row_click(px, py) || footer_or_run_clicked!(px, py)
+        path_row_click(px, py) || click_link_search?(px, py) || footer_or_run_clicked!(px, py)
       end
     end
   end
