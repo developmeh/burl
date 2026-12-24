@@ -512,6 +512,10 @@ describe "Burl::RecipeTimer::Notice, burl-ui's footer on open (T2)" do
       "While burl was closed: ran Daily journal at 00:00 and Tidy the inbox failed at 07:00.")
     five = (1..5).map { |i| {"R#{i}", "07:00", i == 3} }
     notice.closed_runs_text(five).should eq("While burl was closed: ran 5 recipes, 1 failed. See each recipe's history.")
+    # A group says how often, and when it last ran (note 2997).
+    notice.closed_runs_text([{"Count", "10:05", false}], [14]).should eq("While burl was closed: ran Count 14 times, last at 10:05.")
+    notice.closed_runs_text([{"Tidy", "00:00", false}, {"Count", "10:05", true}], [1, 3]).should eq(
+      "While burl was closed: ran Tidy at 00:00 and Count failed 3 times, last at 10:05.")
     notice.opened_not_run_text("newer").should eq("Recipes didn't run while burl was closed: this notebook is a newer format. Update burl.")
     notice.busy_then_ran_text("07:00", ["Tidy the inbox"]).should eq(
       "At 07:00 this notebook was busy, so Tidy the inbox ran when you opened burl.")
