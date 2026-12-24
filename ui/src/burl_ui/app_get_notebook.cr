@@ -45,13 +45,13 @@ module Burl
       # A fetch that lands after another notebook was opened keeps its file
       # and leaves that window as it is.
       private def got_notebook_elsewhere!(path : String) : Nil
-        @pull_stage = "ask"
+        pull_asks_again!
         say_status!("Got #{File.basename(path)}.")
       end
 
       private def open_got_notebook!(path : String, link : String) : Nil
         @get_into = nil
-        @pull_stage = "ask"
+        pull_asks_again!
         open_database!(path)
         follow_burl_link!(link)
       rescue ex

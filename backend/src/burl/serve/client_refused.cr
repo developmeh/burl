@@ -42,6 +42,12 @@ module Burl
       # says so only after the signature verified, with `Host::REFUSAL_HEADER`.
       class Stopped < Refused; end
 
+      # The computer serves another notebook than the eight characters asked
+      # for (`.authenticate`'s `notebook_hint`).
+      class OtherNotebook < Unverified; end
+
+      OTHER_NOTEBOOK = "That computer's notebook is not the one the link names. Nothing was kept."
+
       # The most of a host's answer this client holds in memory when the
       # answer is a JSON document or a sentence (L3, security pass 1). A
       # `/host`, `/roots` or refusal body is tens of bytes; a megabyte is

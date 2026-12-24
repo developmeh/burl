@@ -374,6 +374,12 @@ module Burl
         Burl::Serve::Client.new_key_line(identity.name || Burl::Serve::KnownHosts.host_of(url) || url)
       end
 
+      # The panel back at its first step, for the get a link started
+      # (`app_get_notebook.cr`).
+      private def pull_asks_again! : Nil
+        @pull_stage = "ask"
+      end
+
       # Clears Pull's answer and its refusal. Send's check calls it, so only
       # one of Fetch and Send now is ever live (`app_send.cr`).
       def retire_pull_check! : Nil

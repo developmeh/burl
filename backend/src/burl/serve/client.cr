@@ -84,12 +84,6 @@ module Burl
 
       class OtherHost < Unverified; end # the key offered is not the one expected
 
-      # The computer serves another notebook than the eight characters asked
-      # for (`.authenticate`'s `notebook_hint`).
-      class OtherNotebook < Unverified; end
-
-      OTHER_NOTEBOOK = "That computer's notebook is not the one the link names. Nothing was kept."
-
       # Nothing answered at all: no server at that address, the machine
       # is off the network, or the connection timed out. Its own class
       # so a caller can tell "the host said no" (`Refused`) from "there
