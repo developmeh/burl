@@ -17,7 +17,9 @@ module Burl
           JSON
 
       # What one answer is held to, in bytes: about 700 tokens (note 2963).
-      # Patterns alone may pass it; then one step is still told in full.
+      # Patterns alone may pass it; then one step is still told in full. A
+      # step added to make a list comes on top: counted within, it pushed out
+      # the step the query names.
       STEPS_BYTES = 2_000
       # The answer's own keys and brackets, counted with them.
       STEPS_KEYS = 100
@@ -39,7 +41,7 @@ module Burl
         offers = Burl::Recipe::Complete.steps(query, vocabulary)
           .select { |offer| Burl::Recipe::Complete.spec_of(offer.signature).nil? }
         listed = built.map { |spec| built_in_step(spec) } + offers.map { |offer| offered_step(offer) }
-        beside = query.strip.empty? ? [] of String : beside(listed, vocabulary)
+        beside = query.strip.empty? ? {} of String => Bool : beside(listed, vocabulary)
         steps_answer(listed.first(STEPS_LISTED), query, listed.size - STEPS_LISTED, beside)
       end
 
@@ -56,33 +58,36 @@ module Burl
 
       # A step is no use to an agent that cannot make what it takes, and the
       # words that find it do not find that step. Adds each to `listed`, and
-      # returns the patterns to tell in full.
+      # returns the patterns to tell in full: true for one added here.
       private def beside(listed : Array(Hash(String, String)),
-                         vocabulary : Burl::Recipe::Vocabulary) : Array(String)
+                         vocabulary : Burl::Recipe::Vocabulary) : Hash(String, Bool)
+        told = {} of String => Bool
         taken = listed.map(&.["pattern"])
         wanted = MAKERS.compact_map do |kind, maker|
           {maker, MAKER_DOES} if taken.any?(&.matches?(/\{\w+: #{kind}\}/))
         end
         wanted << {DECLARE, DECLARE_DOES} if taken.any?(&.ends_with?("from {r: row}"))
-        wanted.compact_map do |pattern, does|
+        wanted.each do |pattern, does|
           if step = listed.find(&.["pattern"].== pattern)
             step["does"] = does if pattern == DECLARE
           else
             offer = Burl::Recipe::Complete.steps(pattern.split(" {").first, vocabulary)
               .find(&.signature.pattern.== pattern) || next
+            told[pattern] = true
             step = offered_step(offer)
             step["does"] = does
             step.delete("writes")
             listed << step
           end
-          pattern
+          told[pattern] = false unless told.has_key?(pattern)
         end
+        told
       end
 
       # The steps told in full, and every other by its pattern, so what a
       # notebook's own verb says stays apart from burl's.
       private def steps_answer(listed : Array(Hash(String, String)), query : String, more : Int32,
-                               beside : Array(String)) : String
+                               beside : Hash(String, Bool)) : String
         full = query.strip.empty? ? [] of Hash(String, String) : in_full(listed, query, beside)
         bare = listed.reject { |step| full.includes?(step) }
         own, built = bare.partition { |step| step["source"] == "notebook" }
@@ -105,14 +110,15 @@ module Burl
       # a step the query starts to name first, then a list step, whose filters
       # nothing else says, then the rest.
       private def in_full(listed : Array(Hash(String, String)), query : String,
-                          beside : Array(String)) : Array(Hash(String, String))
+                          beside : Hash(String, Bool)) : Array(Hash(String, String))
         named = query.strip.downcase
-        full, rest = listed.partition { |step| beside.includes?(step["pattern"]) }
+        full, rest = listed.partition { |step| beside.has_key?(step["pattern"]) }
         ordered = rest.each_with_index.to_a.sort_by! do |step, at|
           {step["pattern"].downcase.starts_with?(named) ? 0 : 1, step.has_key?("narrows") ? 0 : 1, at}
         end
         size = listed.sum { |step| step["pattern"].to_json.bytesize + 1 } + STEPS_HOW.bytesize + STEPS_KEYS
-        size += full.sum { |step| step.to_json.bytesize - step["pattern"].to_json.bytesize }
+        size += full.reject { |step| beside[step["pattern"]] }
+          .sum { |step| step.to_json.bytesize - step["pattern"].to_json.bytesize }
         others = 0
         ordered.each do |step, _|
           grows = step.to_json.bytesize - step["pattern"].to_json.bytesize
