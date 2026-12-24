@@ -438,6 +438,23 @@ describe "a recipe a Trigger: line starts" do
     end
   end
 
+  # The run that reaches the ceiling holds the recipe itself: a check the
+  # same day is not needed for it to stay held the next.
+  it "is held the next day by the run that reached the ceiling, with no check between" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      recipe = rig.counter("Count", into)
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      rig.check(0, floor: 1, ceiling: 1).should eq ["Count"]
+      rig.note("Second", under: rig.trial)
+      rig.check(86_400, floor: 1, ceiling: 1).should be_empty
+      rig.seen.read[recipe.stable_id].held_on.should eq "2099-01-05"
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe, trigger_at(86_410))
+      rig.check(86_420, floor: 1, ceiling: 1).should eq ["Count"]
+    end
+  end
+
   # A person's "go on", as REVIEW 2982 recommends it: the changes that waited
   # run, and the day's count starts again.
   it "runs what waited and counts afresh when a person says go on" do
