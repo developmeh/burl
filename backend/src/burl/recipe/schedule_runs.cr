@@ -288,7 +288,7 @@ module Burl
 
       private def self.again_of(detail : JSON::Any) : Array(Int32)
         list = detail["again"]?.try(&.as_a?) || return [] of Int32
-        list.first(Trigger::GROUP_CHANGES).compact_map(&.as_i?)
+        list.first(Trigger::GROUP_CHANGES).compact_map { |said| Trigger::Seen::Group.line(said) }
       end
 
       # What a triggered run was started for, when its detail says.
@@ -302,7 +302,12 @@ module Burl
       # A record's changes, as its detail lists them; none when it lists none.
       private def self.changes_of(detail : JSON::Any) : Array({Int32, String})
         list = detail["changes"]?.try(&.as_a?) || return [] of {Int32, String}
-        list.compact_map { |c| a = c.as_a?; a && {a[0].as_i, a[1].as_s} }
+        list.compact_map do |change|
+          pair = change.as_a?
+          next unless pair && pair.size == 2
+          line, made = Trigger::Seen::Group.line(pair[0]), pair[1].as_s?
+          {line, made} if line && made
+        end
       end
 
       # Where a run by hand is shown: against its day's occurrence on the

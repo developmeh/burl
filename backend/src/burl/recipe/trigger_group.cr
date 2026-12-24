@@ -64,6 +64,13 @@ module Burl
             said["because"]?.try { |because| add_recent(because) }
           end
 
+          # A recipe line's number as a row says it, or nil. `as_i?` would raise
+          # for one past 32 bits.
+          def self.line(said : JSON::Any) : Int32?
+            number = said.as_i64?
+            number.to_i if number && 0 <= number <= 999_999_999
+          end
+
           # A detail as an object; an empty one for anything else.
           def self.read(detail : String) : Hash(String, JSON::Any)
             JSON.parse(detail).as_h? || {} of String => JSON::Any
@@ -80,7 +87,7 @@ module Burl
             list.each do |change|
               pair = change.as_a?
               next unless pair && pair.size == 2
-              line, made = pair[0].as_i?, pair[1].as_s?
+              line, made = Seen::Group.line(pair[0]), pair[1].as_s?
               next unless line && made
               if @changes.includes?({line, made})
                 @again << line unless @again.includes?(line) || @again.size >= GROUP_CHANGES
