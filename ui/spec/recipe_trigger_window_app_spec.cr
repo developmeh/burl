@@ -122,6 +122,13 @@ class Burl::UI::App
     recipe_history_lines
   end
 
+  def trigwin_heading(id : Int64) : String
+    reload_from_disk!
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_history_heading
+  end
+
   def trigwin_stop_editing! : Nil
     @mode = Mode::Tree
   end
@@ -372,6 +379,14 @@ describe "the words of a triggered recipe in the window" do
       win.note("Page", under: win.trial)
       win.app.trigwin_finish!
       win.app.trigwin_history(recipe.id).should contain(%("Page" added, writer not recorded))
+    end
+  end
+
+  # The heading of the history is the line that makes it run.
+  it "heads the history with the Trigger line" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.app.trigwin_heading(recipe.id).should start_with("Trigger: the notes under [[")
     end
   end
 end
