@@ -27,7 +27,7 @@ module BurlRecipe
       find_problems(sig, slots, line)
       table_text(sig, slots, line)
       taking_problems(sig, slots, line)
-      skip.try { |word| no_skip(line, word) } unless sig.skippable?
+      skip.try { |word| no_skip(line, sig, word) } unless sig.skippable?
       @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names, !skip.nil? && sig.skippable?)
       @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
@@ -39,12 +39,15 @@ module BurlRecipe
 
     NO_SKIP = %(This step takes no "or skip". It goes on a step that names a place in a note.)
 
+    NO_SKIP_LIST = %(Delete of a list takes no "or skip": an empty list already deletes nothing.)
+
     # `or skip` on a step that could not skip anything, with the fix that
     # takes it off.
-    private def no_skip(line : Int32, skip : Token) : Nil
+    private def no_skip(line : Int32, sig : Signature, skip : Token) : Nil
       written = raw(line)
       fixed = written[0...skip.start].rstrip + written[skip.stop..]
-      @problems << Problem.new(line, skip.start, skip.stop, NO_SKIP, fix: Edit.new(line, [fixed]))
+      list = sig.label == "Delete" && sig.slots.any? { |slot| slot.name == "t" }
+      @problems << Problem.new(line, skip.start, skip.stop, list ? NO_SKIP_LIST : NO_SKIP, fix: Edit.new(line, [fixed]))
     end
 
     # What a name holds: its binding, or a field's (`task.due`), whose kind

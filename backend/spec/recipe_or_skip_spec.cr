@@ -161,6 +161,11 @@ describe "or skip" do
     found.should eq [{"This step takes no \"or skip\". It goes on a step that names a place in a note.", false}]
   end
 
+  it "says why on a delete of a found list" do
+    found = marks(%(  Find line like "old" in [[Plan]] as was\n  Delete was or skip)).reject(&.[1])
+    found.should eq [{"Delete of a list takes no \"or skip\": an empty list already deletes nothing.", false}]
+  end
+
   # Predicted: burl's own verb for rows from tasks passes it to its steps.
   it "passes it to the steps of burl's own list verbs" do
     ran = on_plan(%(  Tasks of [[Plan]] as all\n  Add rows to table named "Hits" in [[Plan]] from all or skip),
