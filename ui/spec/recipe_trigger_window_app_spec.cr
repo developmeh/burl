@@ -249,6 +249,10 @@ describe "a triggered recipe in the window" do
       Burl::Database.create(other).close
       win.app.trigwin_open!(other)
       win.app.trigwin_finish!
+      # Nothing reached for the notebook after it was closed: that opens a
+      # connection nobody closes.
+      held = Dir.glob("/proc/self/fd/*").compact_map { |fd| File.readlink?(fd) }
+      held.count(&.starts_with?(first)).should eq(0)
       Burl::Recipe::Trigger::Seen.new(first).read[recipe.stable_id].again?.should be_true
       File.exists?(Burl::Recipe::Trigger::Seen.new(other).path).should be_false
       win.app.trigwin_open!(first)
