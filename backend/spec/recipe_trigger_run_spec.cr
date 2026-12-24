@@ -472,4 +472,20 @@ describe "a recipe a Trigger: line starts" do
       rig.check(200).should be_empty
     end
   end
+
+  # A triggered run's occurrence reads as the time it is in the footer's
+  # words and in the history, and sorts among the others by it.
+  it "is told and listed by the time of its run" do
+    done = Burl::Recipe::Schedule::Done.new("Count", "trigger:2099-01-05T07:03:12", "ran", 1, nil)
+    Burl::RecipeTimer::Notice.due_check_text([done]).should eq "Ran Count (07:03)"
+
+    log = Burl::Recipe::Schedule::MemoryRunLog.new
+    log.record!(Burl::Recipe::Schedule::RunRecord.new("r", "2099-01-06T07:00", "a", "ran",
+      "2099-01-06T07:00", %({"written":1})), "h")
+    log.record!(Burl::Recipe::Schedule::RunRecord.new("r", "trigger:2099-01-05T07:03:12", "a", "ran",
+      "2099-01-05T07:03", %({"written":1})), "h")
+    rows = Burl::Recipe::Schedule.history(log, "r", "a")
+    rows.map(&.occurrence).should eq ["Tue 2099-01-06 07:00", "Mon 2099-01-05 07:03"]
+    rows.map(&.day).should eq ["Tue 6 Jan", "Mon 5 Jan"]
+  end
 end
