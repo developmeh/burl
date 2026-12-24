@@ -619,3 +619,18 @@ describe "the wait in a zone that is not UTC" do
     end
   end
 end
+
+# The line under a triggered recipe's history (burl-coordinator, note 2997):
+# a failed run does not stop it, the next change runs it again.
+describe "the line under a failed triggered run" do
+  it "says the next change runs it again, once, of the newest, unless it is held or stopped" do
+    with_pace_rig do |rig|
+      recipe = rig.recipe("Count", rig.note("Log"))
+      rig.arrive(recipe, "trigger:2099-01-05T09:00:00.000", "failed", %({"reason": "line 5: gone", "written": 0}))
+      rig.arrive(recipe, "trigger:2099-01-05T10:00:00.000", "failed", %({"reason": "line 3: gone", "written": 0}))
+      rows = pace_history(rig, recipe)
+      Burl::Recipe::Schedule.history_notes(rows).should eq ["Last failed at line 3; nothing was written. The next change runs it again."]
+      Burl::Recipe::Schedule.history_notes(rows, held: true).should eq ["Last failed at line 3; nothing was written."]
+    end
+  end
+end
