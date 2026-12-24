@@ -53,12 +53,14 @@ class Burl::UI::App
   end
 
   def trigwin_accept!(id : Int64) : Nil
+    reload_from_disk!
     @tree.select_item(id)
     reload_body_from_tree!
     recipe_accept_confirm!
   end
 
   def trigwin_edit!(id : Int64) : Nil
+    reload_from_disk!
     @tree.select_item(id)
     reload_body_from_tree!
     @mode = Mode::EditBody
@@ -88,6 +90,7 @@ private record TrigWin, app : Burl::UI::App, db : Burl::Database, notes : Burl::
 
   def accept(recipe : Burl::Note) : Nil
     app.trigwin_accept!(recipe.id)
+    Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_true
   end
 
   def lines(id : Int64) : Int32

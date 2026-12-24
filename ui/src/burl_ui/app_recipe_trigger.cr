@@ -45,7 +45,7 @@ module Burl
 
       private def trigger_held? : Bool
         read_only? || held_elsewhere? || damaged? || queue_waiting? || editing_body? || @body_autosaver.dirty? ||
-          recipe_working? || !@due_pass.started.nil?
+          !@recipe_kept.working.empty? || !@recipe_kept.starting.nil? || !@due_pass.started.nil?
       end
 
       private def run_triggered!(seen : Burl::Recipe::Trigger::Seen, now : Time) : Nil
