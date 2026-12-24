@@ -485,13 +485,24 @@ Here `Inbox` is a note directly under `Lists`, so a task typed into it is filed 
 
 **Who can set it off.** Anyone who can write under the named note, a paired phone and an assistant included.
 
-**When it runs.** In burl, two seconds after the last change, so a burst of edits starts one run. burl waits while you type in a note. While burl is closed, the timer under [Run recipes while burl is closed](#run-recipes-while-burl-is-closed) starts it when it next looks. Neither the `recipes run-due` command nor an assistant starts one.
+**When it runs.** In burl, 200 ms after the last change, or as long as the recipe's `Wait:` line says, so a burst of edits starts one run; changes that keep coming do not put it off longer than 5 minutes, or the wait itself if that is longer. One run starts at a time. burl waits while you type in a note. While burl is closed, the timer under [Run recipes while burl is closed](#run-recipes-while-burl-is-closed) starts it when it next looks, so a `Wait:` or a limit shorter than the time between two looks means nothing there. Neither the `recipes run-due` command nor an assistant starts one.
 
-**Its limits.** One recipe runs no more than once in 60 seconds; changes made in between are kept for the next run. A recipe that has written or failed 500 times in one day is held: the RUN bar says `held: ran 500 times today`, and it stays held, the next day too, until you press **go on**. The waiting changes then run and the count starts again. Conditions such as `Skip if` apply to these runs too.
+**Its limits.** One recipe runs at most once every 10 seconds; changes made in between are kept for the next run. A recipe that has written or failed 500 times in one day is held: the RUN bar says `held: ran 500 times today`, and it stays held, the next day too, until you press **go on**. The waiting changes then run and the count starts again. Conditions such as `Skip if` apply to these runs too.
+
+A recipe can say its own numbers, under its `Trigger:` line, and as high as you like:
+
+    Recipe: File the inbox
+      Trigger: the notes under [[Lists]] change
+      Wait: 15 seconds
+      Limit: once every 1 second
+      Limit: any number of runs a day
+      Move open tasks of "home" from [[Inbox]] to [[Home]]
+
+`Wait:` takes a number of `ms`, seconds, minutes or hours, up to 1 hour. A `Limit:` line says `once every` and a time, or a number of `runs a day`. The numbers are part of what you accept: **read and accept** says them, and changing a line asks you to accept again.
 
 **What you see.** The RUN bar says `runs when notes under Lists change`. A run that wrote something says `Ran File the inbox` in the footer. A run with nothing to change writes nothing, says nothing and leaves no record. Click the RUN bar's words for the history: under each run, the notes that started it and whose write each was, where burl knows. It keeps no writer for a rename, a move or a removal. It says `written here` only when this computer made the write, nothing has synced in since the run before, and the notebook file was not replaced, as a whole pull replaces it. Otherwise it says which computer the write came from, and `on a computer named studio-mac` when it cannot tell whether that one is this one.
 
-**Two computers.** Each computer you have accepted the recipe on runs it for itself. Two recipes that write under each other's notes, on two computers, run until they are held.
+**Two computers.** Each computer you have accepted the recipe on runs it for itself. Two recipes that write under each other's notes, on two computers, run until they are held, or without end if their own lines allow any number of runs.
 
 ## Skip a run when there is nothing to do
 
