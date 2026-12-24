@@ -193,3 +193,37 @@ describe "an error a window has no sentence for (plan 2985)" do
     end
   end
 end
+
+# The download's own copy of a body into `sink`, which a UI spec cannot
+# otherwise reach: `Pull`'s `fetch` empties its partial first, and `/dev/full`
+# cannot be emptied, so the button itself cannot be driven into a full disk.
+module Burl::Serve::Client
+  def self.ew_copy_body(source : IO, sink : IO)
+    stream_body(source, sink)
+  end
+end
+
+class Burl::UI::App
+  # What Pull's fetch says for an error its rescue has no branch of its own
+  # for, and what it logs.
+  def ew_pull_failed(url : String, ex : Exception, log : IO) : String
+    @refusal_log = log
+    error_line(url, ex, "Pull")
+  end
+end
+
+describe "a download that cannot be written, as Pull says it (plan 2985)" do
+  it "says the disk is full, and logs which write failed" do
+    error = File.open("/dev/full", "w") do |full|
+      full.sync = true
+      ew_raised { Burl::Serve::Client.ew_copy_body(IO::Memory.new("x" * 100_000), full) }
+    end
+    error.should be_a(Burl::Serve::Client::NotWritten)
+    with_test_db do |db|
+      log = IO::Memory.new
+      app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+      app.ew_pull_failed(EW_URL, error, log).should eq("The disk is full.")
+      log.to_s.should contain("Burl::Serve::Client::NotWritten: could not write /dev/full")
+    end
+  end
+end
