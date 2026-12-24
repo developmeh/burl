@@ -29,6 +29,8 @@ fun main() {
     check("the bell counts every open question", BellModel.count(asked) == 3)
     check("no pill when nothing is open", BellModel.badge(0) == null)
     check("the pill caps at 99+", BellModel.badge(120) == "99+" && BellModel.badge(8) == "8")
+    check("the pill cuts after 99", BellModel.badge(99) == "99" && BellModel.badge(100) == "99+")
+    check("a screen reader hears the whole number", BellModel.heading(120) == "120 open questions")
     check("the sheet's heading counts questions", BellModel.heading(3) == "3 open questions" && BellModel.heading(1) == "1 open question")
     check("the sheet's subline counts notes and says to pull up", BellModel.subline(asked) == "In 2 notes. Pull up for all of them.")
     check("a card's path line starts with home's id", BellModel.pathLine(asked[0]) == "1564 · Plans › Backlog")

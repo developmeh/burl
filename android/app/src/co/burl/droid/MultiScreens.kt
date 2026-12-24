@@ -18,7 +18,19 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
     // preferences, its pairing and the answers waiting in its copy.
     class Card(val book: Notebooks.Notebook, val pairing: Notebooks.Pairing, val synced: String, val pending: Int,
                val open: Boolean, val remarks: Int = 0, val sync: SyncQueue.Card = SyncQueue.Card.Idle,
-               val canceled: Boolean = false, val failed: Boolean = false)
+               val canceled: Boolean = false, val failed: Boolean = false, val questions: Int = 0)
+
+    // DROID-BADGE: each card's badge by notebook id, to paint a count that
+    // arrives without drawing the list again.
+    private val badges = HashMap<String, TextView>()
+
+    fun paintOpen(id: String, open: Int) {
+        val pill = badges[id] ?: return
+        val words = BellModel.badge(open)
+        pill.visibility = if (words == null) View.GONE else View.VISIBLE
+        pill.text = words ?: ""
+        pill.contentDescription = BellModel.heading(open)
+    }
 
     // M8 (frame p8): Sync all above the cards, and each card's Sync, Stop or
     // Cancel. `running` is handed the running card's words, so the sync's
@@ -43,6 +55,7 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
                 marginStart = s.dp(16); marginEnd = s.dp(16)
             })
         }
+        badges.clear()
         for (c in cards) body.addView(card(c, onOpen, onPair, onCode, onChange, onRemove, syncs), s.lp(top = 12))
         // M5 (Paul, REVIEW 1908 item 3): This phone, moved here from the
         // drawer's foot, under the notebooks.
@@ -79,7 +92,24 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
             setOnClickListener { onOpen(c.book.id) }
         }
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        words.addView(s.text(c.book.label, 16f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        // The badge sits after the name, in the bell's pill. It takes no
+        // press of its own, so the row's press goes through. The name is
+        // the one that shrinks.
+        val name = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        name.addView(s.text(c.book.label, 16f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val pill = s.text("", 11f, Palette.WARN, bold = true, gravity = Gravity.CENTER).apply {
+            background = s.rounded(Palette.WARN_BG, 8f)
+            setPadding(s.dp(5), 0, s.dp(5), 0)
+            minWidth = s.dp(18)
+        }
+        name.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(17))
+            .apply { marginStart = s.dp(8) })
+        badges[c.book.id] = pill
+        paintOpen(c.book.id, c.questions)
+        // The row wraps its content, so the name's weight only takes from it
+        // when the two do not fit, and never pushes the badge to the far side.
+        words.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         words.addView(s.text(Notebooks.cardWhere(c.book), 12f, Palette.MUTED).apply {
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
         }, s.lp(top = 2, side = 0))

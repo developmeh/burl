@@ -38,6 +38,7 @@ object Engine {
     // it is worth it, and answers what it did.
     external fun compactAt(path: String): String
     external fun holds(path: String, noteSid: String): String
+    external fun openQuestions(path: String): String
     external fun held(): String
     external fun tree(): String
     external fun land(noteSid: String, lineSid: String): String
@@ -1846,10 +1847,35 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         closeDrawer()
         val frame = drawNotebooks(books.ids.associateWith { cachedWaiting(it) })
         then?.invoke(frame)
+        countOpen(books.ids, ++openCounts)
         engine.execute {
             val before = books.ids.associateWith { cachedWaiting(it) }
             val now = books.ids.associateWith { refreshWaiting(it) }
             if (now != before && then == null) runOnUiThread { if (listFrame === frame) drawNotebooks(now) }
+        }
+    }
+
+    // DROID-BADGE: each card's open questions, read one notebook at a time so
+    // a tap's work gets in between. The last number read is on the card
+    // meanwhile. The open notebook's is the bar's own total. `counting`
+    // ends an older walk when the list is shown again.
+    private var openCounts = 0
+
+    private fun cachedOpen(id: String): Int =
+        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getInt("openQuestions", 0)
+
+    private fun countOpen(ids: List<String>, counting: Int) {
+        val id = ids.firstOrNull() ?: return
+        engine.execute {
+            val file = copyFile(id)
+            val open = tree?.takeIf { id == nb }?.open
+                ?: if (file.exists()) SyncOutcome.count(Engine.openQuestions(file.path)).coerceAtLeast(0) else 0
+            runOnUiThread {
+                if (counting != openCounts || id !in books.ids) return@runOnUiThread
+                getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit().putInt("openQuestions", open).apply()
+                multi.paintOpen(id, open)
+                if (root.getChildAt(0) === listFrame) countOpen(ids.drop(1), counting)
+            }
         }
     }
 
@@ -1860,7 +1886,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val cards = books.ids.map { id ->
             val (answers, remarks) = waiting[id] ?: (0 to 0)
             MultiScreens.Card(book(id), pairingOf(id), syncedWords(id), answers, id == nb, remarks,
-                sync = queue.card(id, { book(it).label }, syncProgress()),
+                sync = queue.card(id, { book(it).label }, syncProgress()), questions = cachedOpen(id),
                 canceled = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("canceled", false),
                 failed = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("failed", false))
         }
