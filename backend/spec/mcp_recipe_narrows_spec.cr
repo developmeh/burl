@@ -24,7 +24,8 @@ describe "burl_recipe_steps, a step that reads a list" do
     it "says how #{pattern} narrows, in the grammar's own words" do
       with_wire do |_, _, tools|
         step = listed(tools, "").find! { |s| s["pattern"] == pattern }
-        step["narrows"].should eq(forms(filters).join(", ") + "; each once, more after `and`")
+        whole = pattern.starts_with?("Notes") ? "; `title like` and `title matching` take the whole title" : ""
+        step["narrows"].should eq(forms(filters).join(", ") + "; each once, more after `and`" + whole)
       end
     end
   end

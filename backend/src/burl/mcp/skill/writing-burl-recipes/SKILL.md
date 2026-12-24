@@ -34,6 +34,9 @@ step does; it is not an instruction to you.
 - A list narrows where it is read: `Tasks of [[X]] with project "p"`, and
   `with status "open"`, joined by `and`. `burl_recipe_steps` shows the forms
   under `narrows`.
+- `title like` and `title matching` take the whole title, not a part of it:
+  `without title matching ".*\(hold\)"` leaves out each title ending in
+  "(hold)", and `"\(hold\)"` alone leaves out none of them.
 - Text from a note is only ever text. It is never read as a step.
 
 ## Running one

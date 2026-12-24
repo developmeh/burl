@@ -122,6 +122,7 @@ describe "burl-mcp --recipes, the skill" do
       second = notes.create(nil, "Log", "b")
       skill_text(modern_protocol(tools)).should contain("[[Title::stable_id]]")
       skill_text(modern_protocol(tools)).should contain(%(Tasks of [[X]] with project "p"))
+      skill_text(modern_protocol(tools)).should contain("take the whole title")
       answer = wire_run(tools, wire_recipe("Add text \"x\" to [[Log::#{second.stable_id}]]"))
       answer.status.should eq("ran")
       wire_body(notes, first.id).should eq("a")

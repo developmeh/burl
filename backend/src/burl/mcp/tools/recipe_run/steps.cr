@@ -59,11 +59,17 @@ module Burl
         step
       end
 
+      # A part of a title matches nothing, so a `without` form written that
+      # way leaves nothing out (note 2963).
+      WHOLE_TITLE = "`title like` and `title matching` take the whole title"
+
       # The filters a list step takes, as the grammar writes them: not cut at
       # `STEP_TEXT`, since the words are burl's own.
       private def narrows(signature : BurlRecipe::Signature) : String?
         return nil if signature.filters.empty?
-        signature.filters.flat_map { |forms| forms.map(&.[0]) }.join(", ") + "; each once, more after `and`"
+        forms = signature.filters.flat_map { |one| one.map(&.[0]) }
+        line = forms.join(", ") + "; each once, more after `and`"
+        forms.any?(&.includes?("title matching")) ? "#{line}; #{WHOLE_TITLE}" : line
       end
 
       private def one_line(text : String) : String
