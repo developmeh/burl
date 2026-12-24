@@ -1,3 +1,4 @@
+require "./spec_helper"
 require "./support/app_helpers"
 
 # The empty window a link nothing held opened looks for the computer that

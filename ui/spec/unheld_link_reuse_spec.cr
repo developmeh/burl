@@ -1,3 +1,4 @@
+require "./spec_helper"
 require "./support/app_helpers"
 
 # A `burl://note/` link that no window and no recent notebook holds opens one
