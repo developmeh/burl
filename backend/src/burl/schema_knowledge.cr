@@ -99,6 +99,7 @@ module Burl
     # its saves can be kept (ADR-0070 section 6, plan 2320 WLOG-8).
     @@log_writable = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
+    @@reference_triggers : Hash(String, String)? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
     @@reference_foreign_keys : Hash(String, Set(String))? = nil
 
@@ -515,6 +516,38 @@ module Burl
     # before the copy is opened (plan 1967, REVIEW 1990 D3).
     def self.declares?(type : String, name : String) : Bool
       reference[0].includes?({type, name})
+    end
+
+    # Whether `sql` is the text this build's `schema.sql` declares for the
+    # trigger `name`, `--` comments aside: SQLite keeps the text as written,
+    # and a file made before the comments were stripped carries them.
+    def self.declares_trigger?(name : String, sql : String) : Bool
+      uncommented(sql) == reference_triggers[name]?
+    end
+
+    private def self.uncommented(sql : String) : String
+      sql.lines.map(&.sub(/[ \t]*--.*$/, "").rstrip).reject(&.empty?).join("\n")
+    end
+
+    private def self.reference_triggers : Hash(String, String)
+      if cached = @@reference_triggers
+        return cached
+      end
+      result = {} of String => String
+      db = DB.open("sqlite3::memory:")
+      begin
+        db.using_connection do |conn|
+          handle = conn.as(SQLite3::Connection).to_unsafe
+          err = Pointer(UInt8).null
+          code = LibSQLite3.exec(handle, Database::STORED_SCHEMA_SQL, nil, nil, pointerof(err))
+          raise SQLite3::Exception.new(handle) unless code.zero?
+          conn.query_all("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger'", as: {String, String})
+            .each { |name, sql| result[name] = uncommented(sql) }
+        end
+      ensure
+        db.close
+      end
+      @@reference_triggers = result
     end
 
     # `(type, name)` for every schema object `conn` holds, excluding

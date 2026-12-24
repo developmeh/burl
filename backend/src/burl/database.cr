@@ -3920,6 +3920,18 @@ module Burl
       end
     end
 
+    # The notebook file at `path` read by itself, no log beside it looked at:
+    # what a rename of that one file carries.
+    def self.read_alone(path : String, & : DB::Database -> T) : T forall T
+      db = pool_on_existing(path, "initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1",
+        read_only: true, immutable: true)
+      begin
+        yield db
+      ensure
+        db.close
+      end
+    end
+
     # `DB.open("sqlite3://<path>?<params>")`, except that each connection
     # is opened without `CREATE` (F4 on BUG note 666). crystal-db opens a
     # pool's every new connection by path, and crystal-sqlite3 opens with
