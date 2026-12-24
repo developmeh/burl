@@ -76,6 +76,16 @@ module Burl
             marked(TableRunLog.claim_detail(written)), recipe_stable_id, scheduled_for, device)
         end
 
+        # Gives an occurrence back: takes this log's own claim away, so it is
+        # due again. A finished record stays.
+        def release!(recipe_stable_id : String, scheduled_for : String, device : String) : Nil
+          detail = @db.query_one?("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+            recipe_stable_id, scheduled_for, device, as: String)
+          return unless detail && own_claim?(detail)
+          @db.exec("DELETE FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+            recipe_stable_id, scheduled_for, device)
+        end
+
         # How many steps the claim on an occurrence says wrote, or 0.
         def landed(recipe_stable_id : String, scheduled_for : String, device : String) : Int32
           detail = @db.query_one?("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
@@ -138,7 +148,7 @@ module Burl
       # What the due-check did with one pending occurrence.
       # `held` is set when the recipe no longer may run (`DueRead#held`).
       record Done, title : String, scheduled_for : String, outcome : String, written : Int32, reason : String?,
-        held : Bool = false
+        held : Bool = false, wrote : Array(Int64) = [] of Int64
 
       # Runs what is due at wall-clock `now` and records it: the body of
       # burl-ui's tick and of `recipes run-due`. A late occurrence of a
@@ -151,6 +161,8 @@ module Burl
                        device : String = DeviceId.current, pass : Pass = Pass.new) : Array(Done)
         done = [] of Done
         pending(notes, acceptance, log, now).each do |p|
+          # A list is being worked out: what else is due waits for it.
+          break if pass.suspended?
           ran = run_occurrence(notes, acceptance, log, p.note, p.due.scheduled_for, stamp(now), device,
             p.due.action.skip?, p.due.late, pass)
           done << ran if ran

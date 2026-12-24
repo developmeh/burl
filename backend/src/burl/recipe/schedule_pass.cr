@@ -12,9 +12,15 @@ module Burl
       class Pass
         property started : Started? = nil
         getter done = [] of Done
+        # Set by a window that can work a list out off its frame (note 2897
+        # unit 10): such a run stops before the list, `#suspended?`, until the
+        # window has landed it (`#land!`).
+        property? off_window = false
+        getter? suspended = false
 
         # Finishes the run `started` holds, if there is one.
         def resume!(notes : Notes, acceptance : Acceptance, log : TableRunLog) : Nil
+          return if @suspended
           run = @started || return
           run.look_again!(notes, acceptance)
           finish!(notes, log, run)
@@ -22,12 +28,48 @@ module Burl
 
         # Runs `run` to its end and records it. Until that is done, or a
         # refusal leaves here, it is the pass's started run.
-        def finish!(notes : Notes, log : TableRunLog, run : Started) : Done
+        # Nil when the run stops before a list the window has to work out.
+        def finish!(notes : Notes, log : TableRunLog, run : Started) : Done?
           @started = run
-          finished = run.finish!(notes, log)
+          unless finished = run.finish!(notes, log, @off_window)
+            @suspended = true
+            return nil
+          end
           @started = nil
           @done << finished
           finished
+        end
+
+        # Writes what the window worked out for the suspended run, which the
+        # next `#resume!` takes on from.
+        def land!(notes : Notes, log : TableRunLog, held : Verbs::Held) : Nil
+          @started.try(&.land!(notes, log, held))
+          @suspended = false
+        end
+
+        # Whether the run has written to the file, by the claim's count.
+        def wrote_file?(log : TableRunLog) : Bool
+          @started.try(&.wrote_file?(log)) || false
+        end
+
+        # A person stopped the suspended run: the next `#resume!` records it.
+        def stop!(log : TableRunLog) : Nil
+          @started.try(&.stop_by_person!(log))
+          @suspended = false
+        end
+
+        # The suspended run, which wrote nothing, is given back: it is due
+        # again.
+        def release!(log : TableRunLog) : Nil
+          @started.try(&.release!(log))
+          @started = nil
+          @suspended = false
+        end
+
+        # Ends the suspended run for `why`: the next `#resume!` records it.
+        def give_up!(why : String) : Nil
+          @started.try(&.give_up!(why))
+          @suspended = false
         end
 
         # The todo.txt line of an occurrence could not be updated: told in
@@ -45,6 +87,17 @@ module Burl
 
       # An occurrence this machine has claimed, and its run.
       class Started
+        getter run : Run
+
+        def note_id : Int64
+          @note.id
+        end
+
+        # The recipe's text the run was planned from.
+        def body : String
+          @note.body
+        end
+
         @note : Note
         @hash : String
         # Why the recipe may not go on, when nothing had been written.
@@ -53,6 +106,8 @@ module Burl
         # (`Schedule.notebook_fault?`). No step runs after it, though the
         # lock refuses its record and the run is finished again.
         @stopped_by : String? = nil
+        # Why a person's stop before any write ends it, skipped.
+        @skipped_why : String? = nil
 
         # `read` is the one reading of the recipe that was compared with what
         # was accepted, and `run` was planned from it.
@@ -85,11 +140,45 @@ module Burl
         # Runs the steps left, none when the run has ended, and records the
         # occurrence. An error that is this run's own is its end, and is
         # recorded; one that is the notebook's, the lock's included, is raised.
-        def finish!(notes : Notes, log : TableRunLog) : Done
-          if why = @held
+        # A list's lines, and the claim's count of steps written, in one write.
+        def land!(notes : Notes, log : TableRunLog, held : Verbs::Held) : Nil
+          notes.written_by(Attribution.recipe(@note.title)) do
+            notes.atomically do |conn|
+              held.land(notes)
+              log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written)
+            end
+          end
+        end
+
+        def wrote_file?(log : TableRunLog) : Bool
+          log.landed(@note.stable_id, @scheduled, @device) > 0
+        end
+
+        def release!(log : TableRunLog) : Nil
+          log.release!(@note.stable_id, @scheduled, @device)
+        end
+
+        # A person's stop: final for this occurrence either way.
+        def stop_by_person!(log : TableRunLog) : Nil
+          @run.stop!
+          if wrote_file?(log)
+            @stopped_by = "stopped part way"
+          else
+            @skipped_why = "stopped before it wrote anything"
+          end
+        end
+
+        # The run ends here for `why`, keeping what it has written.
+        def give_up!(why : String) : Nil
+          @run.stop!
+          @stopped_by = why
+        end
+
+        def finish!(notes : Notes, log : TableRunLog, off_window : Bool = false) : Done?
+          if why = @held || @skipped_why
             return record!(log, "skipped", 0, why, {reason: why}.to_json)
           end
-          @stopped_by ? record_stopped!(log) : run_and_record!(notes, log)
+          @stopped_by ? record_stopped!(log) : run_and_record!(notes, log, off_window)
         rescue ex
           raise ex if Schedule.notebook_fault?(ex) || @stopped_by
           @stopped_by = Schedule.stopped_by(ex)
@@ -103,12 +192,17 @@ module Burl
           record!(log, "failed", written, @stopped_by, {reason: @stopped_by, written: written}.to_json)
         end
 
-        private def run_and_record!(notes : Notes, log : TableRunLog) : Done
+        private def run_and_record!(notes : Notes, log : TableRunLog, off_window : Bool) : Done?
           @run.landing = ->(conn : DB::Connection) do
             log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
           end
           # In the recipe's own name, a run that goes on after a lock too.
-          notes.written_by(Attribution.recipe(@note.title)) { @run.run! }
+          waits = notes.written_by(Attribution.recipe(@note.title)) do
+            next run_to_list! if off_window
+            @run.run!
+            false
+          end
+          return nil if waits
           if by = @run.skipped_by
             return record!(log, "skipped", 0, by.verdict.past, {reason: by.verdict.past}.to_json)
           end
@@ -119,9 +213,22 @@ module Burl
           record!(log, reason ? "failed" : "ran", written, reason, Schedule.detail(@run, written, reason, notes))
         end
 
+        # Runs on the window up to a list it can work out off it. True when it
+        # stands before one.
+        private def run_to_list! : Bool
+          @run.plans_lists_late = true
+          return false unless @run.gate!
+          until @run.finished?
+            return true if @run.off_window?(@note.id, @note.body)
+            break unless @run.step!
+          end
+          false
+        end
+
         private def record!(log : TableRunLog, outcome : String, written : Int32, reason : String?, detail : String) : Done
           log.record!(RunRecord.new(@note.stable_id, @scheduled, @device, outcome, @ran_at, detail), @hash)
-          Done.new(@note.title, @scheduled, outcome, written, reason, held: !@held.nil?)
+          wrote = @run.records.flat_map(&.leaves).flat_map(&.dones).flat_map(&.wrote.keys).uniq!
+          Done.new(@note.title, @scheduled, outcome, written, reason, held: !@held.nil?, wrote: wrote)
         end
       end
     end

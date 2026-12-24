@@ -410,6 +410,8 @@ module Burl
       end
 
       def recipe_stop! : Nil
+        # A due run has no panel run of its own to stop.
+        return recipe_work_stop! if recipe_due_working?
         state = recipe_run_state || return
         run = state.run || return
         recipe_work_stop!

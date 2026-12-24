@@ -21,6 +21,8 @@ module Burl
         # A long list's line, said before its write holds the window.
         property pause_line : String? = nil
         # Worked out, waiting for that line to be drawn and shown.
+        # A run that fell due, which `@due_pass` holds and no panel shows.
+        property? due = false
         property? writing = false
         property? drawn = false
         property? shown = false
@@ -128,6 +130,60 @@ module Burl
         recipe_subject_id.try { |id| @recipe_kept.working.has_key?(id) } || false
       end
 
+      # A leave held while the footer says a due run is being finished.
+      private class Finishing
+        getter line : String
+        getter go : Proc(Nil)
+        property? drawn = false
+        property? shown = false
+
+        def initialize(@line, @go)
+        end
+      end
+
+      @recipe_finishing : Finishing? = nil
+      # Set while the held leave is carried out, so it is not held again.
+      @recipe_finish_said = false
+
+      # What one item of a list is expected to take, and the finish worth a
+      # line: predicted from the timing of 2026-12-23, not yet measured.
+      FINISH_AN_ITEM = 0.35.milliseconds
+      FINISH_SAID    = 500.milliseconds
+
+      # True when the leave waits for a frame that says what is finished
+      # first. `go` is carried out once that frame has been shown.
+      private def hold_to_finish?(verb : String, &go : -> Nil) : Bool
+        return true if @recipe_finishing
+        return false if @recipe_finish_said
+        line = recipe_finish_line(verb) || return false
+        @recipe_finishing = Finishing.new(line, go)
+        async_changed!
+        true
+      end
+
+      private def recipe_finish_line(verb : String) : String?
+        work = @recipe_kept.working.each_value.find(&.due?) || return nil
+        return nil unless @due_pass.wrote_file?(Burl::Recipe::Schedule::TableRunLog.new(@db.db))
+        state_run = @due_pass.started.try(&.run) || return nil
+        _, count = recipe_list_count(state_run, work.record) || return nil
+        return nil if FINISH_AN_ITEM * (count - work.working.done) <= FINISH_SAID
+        title = @notes.find(work.note).try(&.title) || return nil
+        "Finishing \"#{title}\", then #{verb == "Quit" ? "burl closes" : "the notebook opens"}"
+      end
+
+      # Once a frame: a held leave whose line has been shown goes on.
+      private def recipe_finish_shown! : Nil
+        finishing = @recipe_finishing || return
+        return unless finishing.shown?
+        @recipe_finishing = nil
+        @recipe_finish_said = true
+        dispatch_guarded("leave", -> { finishing.go.call })
+      end
+
+      private def recipe_due_working? : Bool
+        recipe_subject_id.try { |id| @recipe_kept.working[id]?.try(&.due?) } || false
+      end
+
       # Once a frame: each list gets its share, and one that ended lands.
       private def recipe_turn_frame! : Nil
         return if @recipe_kept.working.empty?
@@ -174,7 +230,52 @@ module Burl
         @recipe_kept.working.each_value.find(&.writing?).try(&.pause_line)
       end
 
+      # The list of the run `@due_pass` stands before, off the window.
+      private def recipe_work_due! : Nil
+        started = @due_pass.started || return
+        run = started.run
+        record = run.frames.last.next_record || return
+        total = run.list_size
+        reader = Burl::Database.open_reader(@db.path, read_only: true)
+        @write_queue.try(&.hold!)
+        working = Burl::Recipe::Working.new(run, Burl::Notes.new(reader.db), started.note_id, started.body)
+        work = RecipeWork.new(started.note_id, RecipeRunState.new, record, total, working, reader, false)
+        work.due = true
+        @recipe_kept.working[started.note_id] = work
+        async_changed!
+      end
+
+      # Lands a due run's list, or ends the run with why it could not; the
+      # next due-check records it either way. A lock another process holds
+      # leaves it worked out, and the next turn tries again.
+      private def recipe_due_ended!(work : RecipeWork) : Nil
+        log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
+        held = work.working.held
+        # Let go of this list before it lands, as a run by hand's is: the hold
+        # would refuse its own write.
+        @recipe_kept.working.delete(work.note)
+        @write_queue.try(&.release!)
+        begin
+          if held && work.working.error.nil?
+            flush_body! if @body_autosaver.dirty?
+            recipe_land_waiting!
+            @due_pass.land!(@notes, log, held)
+          else
+            @due_pass.give_up!(work.working.error.try(&.message) || "stopped part way")
+          end
+        rescue ex
+          if Burl::WriteQueue.lock?(ex)
+            @write_queue.try(&.hold!)
+            return @recipe_kept.working[work.note] = work
+          end
+          @due_pass.give_up!(ex.message || ex.class.name)
+        end
+        work.reader.close
+        recipe_due_recheck!
+      end
+
       private def recipe_work_ended!(work : RecipeWork) : Nil
+        return recipe_due_ended!(work) if work.due?
         recipe_work_drop!(work)
         state = work.state
         run = state.run || return
@@ -263,14 +364,40 @@ module Burl
         work = recipe_subject_id.try { |id| @recipe_kept.working[id]? } || return
         work.working.stop!
         recipe_work_drop!(work)
+        return unless work.due?
+        @due_pass.stop!(Burl::Recipe::Schedule::TableRunLog.new(@db.db))
+        recipe_due_recheck!
       end
 
-      # Closing, or another notebook: every list ends and writes nothing.
+      # Closing, or another notebook: every list of a run by hand ends and
+      # writes nothing. A due run nobody saw start is not left half done: one
+      # that has written is finished first, and one that has not is given back.
       private def recipe_abandon_work! : Nil
+        @recipe_finish_said = false
         @recipe_kept.working.values.each do |work|
+          next recipe_leave_due!(work) if work.due?
           work.working.stop!
           recipe_work_drop!(work)
         end
+      end
+
+      private def recipe_leave_due!(work : RecipeWork) : Nil
+        log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
+        unless @due_pass.wrote_file?(log)
+          work.working.stop!
+          recipe_work_drop!(work)
+          return dispatch_guarded("run due recipes", -> { @due_pass.release!(log); nil })
+        end
+        until work.working.turn(1.second)
+        end
+        recipe_due_ended!(work)
+        # Still there when another process holds the notebook.
+        if @recipe_kept.working.has_key?(work.note)
+          @due_pass.give_up!("another process held the notebook")
+          recipe_work_drop!(work)
+        end
+        @due_pass.off_window = false
+        dispatch_guarded("run due recipes", -> { record_given_up!; nil })
       end
     end
   end

@@ -50,6 +50,9 @@ module Burl
       private def run_due_recipes! : Nil
         return if read_only? || held_elsewhere? || damaged? || editing_body? || @body_autosaver.dirty?
         return if queue_waiting? || elapsed < @due_retry_at
+        # A list being worked out, a person's or a due one, is waited for: its
+        # writes are queued meanwhile, and a due run would be refused.
+        return unless @recipe_kept.working.empty? && @recipe_kept.starting.nil?
         now = schedule_now
         stamp = Burl::Recipe::Schedule.stamp(now)
         return if stamp == @schedule_checked && @due_pass.started.nil?
@@ -71,6 +74,7 @@ module Burl
       # due-2), and the pane is read again even when nothing ran, since the
       # line may be ticked for a run made before.
       private def check_due!(now : Time, by_hand : Bool = false) : Nil
+        @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
         refusing("run due recipes") do
           done = run_due_unqueued(now).try(&.reject(&.held)) || next
           next if done.empty? && !by_hand
@@ -79,6 +83,17 @@ module Burl
           message = recipe_timer_ran_message(done) || Burl::RecipeTimer::Notice.due_check_text(done, timed: !by_hand)
           done.any?(&.outcome.==("failed")) ? say_refusal!(message) : say_status!(message)
         end
+        recipe_work_due! if @due_pass.suspended?
+      end
+
+      # A due run that ended is recorded by looking again, this frame's next.
+      private def recipe_due_recheck! : Nil
+        @schedule_checked = nil
+      end
+
+      private def record_given_up! : Nil
+        log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
+        @due_pass.resume!(@notes, Burl::Recipe::Acceptance.new(@db.db, @notes), log)
       end
 
       # What ran, or nil when the lock is held: then this minute is looked at

@@ -58,6 +58,7 @@ module Burl
 
       # True when the box is up in place of `go`, which its button runs.
       private def ask_before_leaving?(verb : String, what : String, &go : -> Nil) : Bool
+        return true if hold_to_finish?(verb, &go)
         return false if @leaving_answered
         title, lost = left_half_done || return false
         # A kill while the box is up keeps what was typed.

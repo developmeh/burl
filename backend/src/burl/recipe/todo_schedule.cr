@@ -225,10 +225,13 @@ module Burl
         held = Set(Int64).new
         acceptance.lines.settle!
         entries(notes, acceptance, today).each do |entry|
+          break if pass.suspended?
           next if held.includes?(entry.recipe.id) || !unchanged?(notes, entry)
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)
             ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
               Schedule.stamp(now), device, false, pass: pass, record_held: false)
+            # Its line is ticked once it has run and been recorded.
+            break if pass.suspended?
             if ran.try(&.held)
               held << entry.recipe.id
               next
