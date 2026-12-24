@@ -100,6 +100,7 @@ module Burl
     @@log_writable = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
     @@reference_texts : Hash({String, String}, String)? = nil
+    @@reference_special : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
     @@reference_foreign_keys : Hash(String, Set(String))? = nil
 
@@ -538,8 +539,72 @@ module Burl
       reference_texts.each_key.all? { |(type, name)| type != "trigger" || names.includes?(name) }
     end
 
+    # `sql` without its `--` comments, each run of white space one space.
+    # What stands in quotes or in a block comment is kept as written: SQLite
+    # reads no comment inside a string, so neither may this.
     def self.plain(sql : String) : String
-      sql.lines.map(&.sub(/[ \t]*--.*$/, "")).join(" ").split.join(" ")
+      out = String::Builder.new
+      reader = Char::Reader.new(sql)
+      closing = nil.as(Char?)
+      block = false
+      space = false
+      while reader.has_next?
+        char = reader.current_char
+        following = reader.peek_next_char
+        reader.next_char
+        if end_quote = closing
+          out << char
+          closing = nil if char == end_quote
+        elsif block
+          out << char
+          if char == '*' && following == '/'
+            out << reader.current_char
+            reader.next_char
+            block = false
+          end
+        elsif char == '-' && following == '-'
+          while reader.has_next? && reader.current_char != '\n'
+            reader.next_char
+          end
+          space = true
+        elsif SQL_SPACE.includes?(char)
+          space = true
+        else
+          out << ' ' if space && !out.empty?
+          space = false
+          out << char
+          case char
+          when '\'', '"', '`' then closing = char
+          when '['            then closing = ']'
+          when '/'            then block = following == '*'
+          end
+          if block
+            out << reader.current_char
+            reader.next_char
+          end
+        end
+      end
+      out.to_s
+    end
+
+    # What SQLite takes for white space.
+    SQL_SPACE = {' ', '\t', '\n', '\f', '\r'}
+
+    # Each table of `conn` that is not an ordinary one, by name.
+    def self.special_tables(conn : DB::Connection) : Set({String, String})
+      conn.query_all("SELECT name, type FROM pragma_table_list WHERE schema = 'main' AND type IN ('virtual', 'shadow')",
+        as: {String, String}).to_set
+    end
+
+    # Whether every virtual and shadow table of `conn` is one `schema.sql`
+    # makes so.
+    def self.declared_kinds?(conn : DB::Connection) : Bool
+      special_tables(conn).subset_of?(reference_special)
+    end
+
+    private def self.reference_special : Set({String, String})
+      reference_texts
+      @@reference_special.not_nil!
     end
 
     private def self.reference_texts : Hash({String, String}, String)
@@ -556,6 +621,7 @@ module Burl
           raise SQLite3::Exception.new(handle) unless code.zero?
           conn.query_all("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('table', 'trigger') AND sql IS NOT NULL",
             as: {String, String, String}).each { |type, name, sql| result[{type, name}] = plain(sql) }
+          @@reference_special = special_tables(conn)
         end
       ensure
         db.close
