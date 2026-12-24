@@ -275,6 +275,8 @@ end
 # once the app exists; or one no recent notebook holds, said in its footer.
 note_link_to_follow = nil.as(String?)
 unheld_note_link = nil.as(String?)
+# Or one that names a notebook here which does not have the note yet.
+missing_note_link = nil.as(String?)
 
 if argument
   case request = Burl::UI::BurlUrl.parse(argument)
@@ -347,6 +349,19 @@ if argument
     elsif found
       path = found
       note_link_to_follow = argument
+    elsif delivery.busy.empty? && (hint = request.target.notebook_hint) &&
+          (home = Burl::UI::NoteLocator.find_notebook(Burl::UI::Settings.load.existing_recent_paths,
+            hint, Burl::Serve::SyncRecord.new))
+      # No notebook holds the note, and the link names one: the window that
+      # has it open, or else that file in a new window.
+      taken = begin
+        Burl::Instance.deliver_note("note #{argument}#{Burl::UI::NoteRef::HOME_SUFFIX}").taken
+      rescue Burl::Instance::Error
+        false
+      end
+      exit 0 if taken
+      path = home
+      missing_note_link = argument
     elsif !delivery.busy.empty?
       # No recent notebook holds it, but a running burl did not answer and
       # may be holding it in a notebook the recents do not list. "No
@@ -626,6 +641,7 @@ cold_import_link.try { |link| app.arrive_cold_import_link!(link) }
 # Followed before the first frame, as a scripted `follow-link` is.
 note_link_to_follow.try { |link| app.follow_burl_link!(link) }
 unheld_note_link.try { |link| app.arrive_unheld_note_link!(link) }
+missing_note_link.try { |link| app.arrive_missing_note_link!(link) }
 
 # The other end of the handoff above (#520). Bound after the database is
 # open, because until then this process is not yet the holder and a
@@ -649,7 +665,9 @@ unheld_note_link.try { |link| app.arrive_unheld_note_link!(link) }
 # #520: a `note <url>` request is taken only by a burl whose notebook
 # holds that note, and declined otherwise so the sender tries the next
 # burl (`NoteRef.handoff_accepts?`). Every other verb is taken as before.
-note_vet = ->(line : String) { Burl::UI::NoteRef.handoff_accepts?(line, app.db.db) }
+note_vet = ->(line : String) do
+  Burl::UI::NoteRef.handoff_accepts?(line, app.db.db, app.synced_notebook_ids)
+end
 # `Handoff` rather than one listener bound here for good (#520): the file
 # changes under File > Open, File > New, Save as and the cold-start
 # picker, and the socket has to change with it -- see `Handoff` for what

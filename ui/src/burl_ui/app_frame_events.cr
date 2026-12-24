@@ -65,7 +65,9 @@ module Burl
       def follow_handoff_link!(url : String) : Bool
         @frame_trace.time(:update) do
           before = @body_note_id
-          followed = follow_burl_link!(url)
+          link = url.rchop(NoteRef::HOME_SUFFIX)
+          followed = follow_burl_link!(link)
+          arrive_missing_note_link!(link) if !followed && link != url
           after = @body_note_id
           @frame_handoff_note = after if followed && after && after != before
           # Plan 1509 IDLECPU: the link came from another process, not a

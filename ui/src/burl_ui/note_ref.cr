@@ -1,3 +1,4 @@
+require "burl-backend/burl/identity_link"
 require "burl-backend/burl"
 require "./link_picker"
 
@@ -296,7 +297,10 @@ module Burl
         note_stable_id : String?,
         note_id : Int64?,
         line_stable_id : String?,
-        line_number : Int32? do
+        line_number : Int32?,
+        # The first 8 of the notebook's id, from the longer form; a hint
+        # for when no notebook holds the note.
+        notebook_hint : String? = nil do
         # Whether this address says anything about a line at all.
         # `burl://note/<id>` is a whole, valid link -- the note-level
         # form has to stay legal on its own, because it is what #481's
@@ -306,7 +310,9 @@ module Burl
         end
       end
 
-      HEX32       = /\A[0-9a-f]{32}\z/
+      HEX32 = /\A[0-9a-f]{32}\z/
+      # A note's 32, then its notebook's first 8.
+      HEX40       = /\A[0-9a-f]{40}\z/
       DIGITS      = /\A[0-9]+\z/
       LINE_NUMBER = /\AL([0-9]+)\z/
 
@@ -332,6 +338,11 @@ module Burl
         # whole module is trying to avoid.
         return nil if note_part.includes?('/')
 
+        notebook_hint = nil.as(String?)
+        if note_part.matches?(HEX40)
+          notebook_hint = note_part[32..]
+          note_part = note_part[0, 32]
+        end
         note_stable_id = note_part.matches?(HEX32) ? note_part : nil
         note_id = if note_stable_id.nil? && note_part.matches?(DIGITS)
                     note_part.to_i64?
@@ -362,7 +373,8 @@ module Burl
         end
 
         Target.new(note_stable_id: note_stable_id, note_id: note_id,
-          line_stable_id: line_stable_id, line_number: line_number)
+          line_stable_id: line_stable_id, line_number: line_number,
+          notebook_hint: notebook_hint)
       end
 
       # Which line of a note this address names, 0-based, given that
@@ -417,6 +429,19 @@ module Burl
         end
       end
 
+      HOME_SUFFIX = " home"
+
+      # Whether `url` names the notebook in `db`, by its own id or one it
+      # syncs with.
+      def self.home_of?(url : String, db : DB::Database, synced : Array(String)) : Bool
+        return false unless hint = parse(url).try(&.notebook_hint)
+        ids = synced
+        if own = Burl::Identity::Link.notebook_of(db)
+          ids = [own] + synced
+        end
+        ids.any?(&.starts_with?(hint))
+      end
+
       # The handoff vet (#520): should a running burl with `db` open take
       # this request line? Every verb but `note` is taken, as before the
       # vet existed. A `note` link is taken only when it parses and, for
@@ -425,10 +450,17 @@ module Burl
       # burl opened last. The integer form names no notebook, so any burl
       # takes it and the most recent is asked first.
       #
+      #
+      # `note <url> home` is the second pass, for a note nothing holds: the
+      # window with the notebook the link names takes it, and says the note
+      # is not there yet. `synced` is the ids this notebook syncs with.
+      #
       # Raylib-free so it has a spec; `ui.cr` hands it to the listener.
-      def self.handoff_accepts?(line : String, db : DB::Database) : Bool
+      def self.handoff_accepts?(line : String, db : DB::Database,
+                                synced : Array(String) = [] of String) : Bool
         verb, _, url = line.partition(' ')
         return true unless verb == "note"
+        return home_of?(url.rchop(HOME_SUFFIX), db, synced) if url.ends_with?(HOME_SUFFIX)
         return false unless target = parse(url)
         return true unless target.note_stable_id
         !note_id_in(target, db).nil?

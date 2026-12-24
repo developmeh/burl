@@ -2067,6 +2067,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 id != nb && Engine.holds(copyFile(id).path, link.note).removePrefix("ok:") == "true"
             }
             if (other != null) { openLinkIn(other, link); return }
+            // No notebook holds it, and the link names one on this phone:
+            // that one says the note is not here, with its Sync.
+            val home = link.notebook?.let { hint -> books.ids.filter { it.startsWith(hint) }.singleOrNull() }
+            if (home != null && home != nb) { openLinkIn(home, link); return }
             runOnUiThread { showMissing(link) }
             return
         }

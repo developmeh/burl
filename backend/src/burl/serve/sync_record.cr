@@ -58,9 +58,13 @@ module Burl
         getter ended : Ended = Ended::Never
         getter cause : String?
         getter theirs : String?
+        # The id that computer gives this notebook. Copies made before
+        # notebooks had ids carry different ones.
+        getter their_notebook : String?
 
         def initialize(@notebook, @computer, @name, @url, @used_at,
-                       @ended = Ended::Never, @cause = nil, @theirs = nil)
+                       @ended = Ended::Never, @cause = nil, @theirs = nil,
+                       @their_notebook = nil)
         end
       end
 
@@ -94,15 +98,18 @@ module Burl
       # the last sync ended stays as it was.
       def used!(notebook : String, computer : String, name : String, url : String, at : Time = Time.utc) : Nil
         change!(notebook, computer) do |key, was|
-          Entry.new(key, computer, name, url, at, was.try(&.ended) || Ended::Never, was.try(&.cause), was.try(&.theirs))
+          Entry.new(key, computer, name, url, at, was.try(&.ended) || Ended::Never, was.try(&.cause), was.try(&.theirs),
+            was.try(&.their_notebook))
         end
       end
 
       # A sync with `was`'s computer ended. `theirs` nil keeps the tree
-      # recorded before.
-      def ended!(was : Entry, ended : Ended, cause : String? = nil, theirs : String? = nil, at : Time = Time.utc) : Nil
+      # recorded before, and `their_notebook` nil the id.
+      def ended!(was : Entry, ended : Ended, cause : String? = nil, theirs : String? = nil, at : Time = Time.utc,
+                 their_notebook : String? = nil) : Nil
         change!(was.notebook, was.computer) do |key, held|
-          Entry.new(key, was.computer, was.name, was.url, at, ended, cause, theirs || (held || was).theirs)
+          Entry.new(key, was.computer, was.name, was.url, at, ended, cause, theirs || (held || was).theirs,
+            their_notebook || (held || was).their_notebook)
         end
       end
 

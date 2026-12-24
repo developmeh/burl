@@ -4,7 +4,7 @@ package co.burl.droid
 // `burl://note/<note sid>#<line sid>`, as agents write them and the
 // desktop opens them. Pure, so the JVM test runs it. The phone resolves the
 // ids in its own copy (REVIEW 1512 item 7), so nothing here names a host.
-data class BurlLink(val note: String, val line: String?) {
+data class BurlLink(val note: String, val line: String?, val notebook: String? = null) {
     // The address as the frame shows it in "Opened from a link".
     val address: String get() = "burl://note/$note" + (line?.let { "#$it" } ?: "")
 
@@ -22,11 +22,17 @@ data class BurlLink(val note: String, val line: String?) {
             t = t.trimEnd('.', ',', ';', ')').removePrefix("<").removeSuffix(">")
             if (!t.startsWith("burl://note/", ignoreCase = true)) return null
             val rest = t.substring("burl://note/".length)
-            val note = rest.substringBefore('#').trimEnd('/').lowercase()
+            var note = rest.substringBefore('#').trimEnd('/').lowercase()
             val line = if (rest.contains('#')) rest.substringAfter('#').lowercase() else null
             if (!SID.matches(note)) return null
             if (line != null && !SID.matches(line)) return null
-            return BurlLink(note, line)
+            // 40: the note's 32, then the first 8 of its notebook's id.
+            var notebook: String? = null
+            if (note.length == 40) {
+                notebook = note.substring(32)
+                note = note.substring(0, 32)
+            }
+            return BurlLink(note, line, notebook)
         }
 
         // The first burl link anywhere in `text` (a clipboard holding a

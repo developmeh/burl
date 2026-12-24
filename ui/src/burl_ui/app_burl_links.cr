@@ -92,6 +92,29 @@ module Burl
         follow_to_line!(note_id, line, line_gone: target.line? && line.nil?)
       end
 
+      MISSING_NOTE = "This copy does not have the linked note yet."
+      MISSING_SYNC = " Sync may bring it."
+
+      # The link this window is waiting on a sync for, and the notebook it
+      # was asked of.
+      @awaited_link : {String, Burl::Database}? = nil
+
+      # A link that names this notebook, to a note it does not have: the
+      # footer says so, and a sync that brings the note goes to it.
+      def arrive_missing_note_link!(url : String) : Nil
+        @open_log.puts "burl: #{url.inspect}"
+        @open_log.puts "  #{MISSING_NOTE}"
+        @awaited_link = {url, @db}
+        say_status!(sync_label ? MISSING_NOTE + MISSING_SYNC : MISSING_NOTE)
+      end
+
+      private def follow_awaited_link! : Nil
+        return unless awaited = @awaited_link
+        url, db = awaited
+        return unless db.same?(@db)
+        @awaited_link = nil if follow_burl_link!(url)
+      end
+
       # The footer's word for an address whose line is gone (`line_gone`
       # below). Neutral, because a link and a bell row both say it.
       LINE_GONE = "That line is no longer in this note."

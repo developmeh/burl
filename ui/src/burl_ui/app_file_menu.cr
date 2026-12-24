@@ -1127,6 +1127,10 @@ module Burl
       #      another file.
       private def receive_note_link!(url : String, target : NoteRef::Target) : Nil
         return if follow_burl_link!(url)
+        if NoteRef.home_of?(url, @db.db, synced_notebook_ids)
+          arrive_missing_note_link!(url)
+          return
+        end
         # A notebook is open, on disk or away from its path: step 3. While
         # away `@db_file_size` is nil, which read as step 2's "no notebook"
         # and switched this window, a switch the away state refuses (plan
@@ -1149,6 +1153,16 @@ module Burl
             return
           end
           follow_burl_link!(url)
+        elsif (hint = target.notebook_hint) &&
+              (home = NoteLocator.find_notebook(@settings.existing_recent_paths, hint, sync_record))
+          begin
+            open_database!(home)
+          rescue ex
+            @open_log.puts "burl: #{url.inspect}: #{ex.class}: #{ex.message}"
+            say_status!(open_failure_text(home, ex))
+            return
+          end
+          arrive_missing_note_link!(url)
         else
           arrive_unheld_note_link!(url)
         end

@@ -1,6 +1,7 @@
 require "uri"
 require "sqlite3"
 require "burl-backend/burl"
+require "burl-backend/burl/serve/sync_record"
 
 module Burl
   module UI
@@ -55,6 +56,53 @@ module Burl
       # meant.
       def self.find(paths : Enumerable(String), stable_id : String) : String?
         paths.find { |path| holds?(path, stable_id) }
+      end
+
+      # The notebook a link's `hint` names, among `paths`: by its own id or
+      # an id it syncs with. Nil when none does, and when two different
+      # notebooks do.
+      def self.find_notebook(paths : Enumerable(String), hint : String,
+                             record : Burl::Serve::SyncRecord) : String?
+        found = nil.as(String?)
+        own = nil.as(String?)
+        paths.each do |path|
+          next unless id = notebook_id(path)
+          synced = record.computers(path).compact_map(&.their_notebook)
+          next unless id.starts_with?(hint) || synced.any?(&.starts_with?(hint))
+          return nil if own && own != id
+          own = id
+          found ||= path
+        end
+        found
+      end
+
+      private def self.notebook_id(path : String) : String?
+        return nil if Burl::Database.held_by_this_process?(path)
+        return nil unless Burl::Database.database_file?(path)
+        read_modes(path).each do |mode|
+          id = first_text(path, mode, "SELECT id FROM notebook_identity")
+          return id if id
+        end
+        nil
+      end
+
+      private def self.first_text(path : String, mode : String, sql : String) : String?
+        uri = "file:#{URI.encode_path(File.expand_path(path))}?#{mode}"
+        flags = ::SQLite3::Flag::READONLY | ::SQLite3::Flag::URI
+        ok = LibSQLite3::Code::OKAY.value
+        Burl::ManifestGuard.check!(File.basename(path))
+        return nil unless LibSQLite3.open_v2(uri, out db, flags, nil) == ok
+        begin
+          return nil unless LibSQLite3.prepare_v2(db, sql, sql.bytesize, out stmt, nil) == ok
+          begin
+            return nil unless LibSQLite3.step(stmt) == LibSQLite3::Code::ROW.value
+            String.new(LibSQLite3.column_text(stmt, 0))
+          ensure
+            LibSQLite3.finalize(stmt)
+          end
+        ensure
+          LibSQLite3.close_v2(db)
+        end
       end
 
       # Does the notebook at `path` hold a note with this `stable_id`?

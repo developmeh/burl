@@ -63,6 +63,8 @@ module Burl
         property copy : String? = nil
         # Their tree, as this half was asked. Taken in once `landed`.
         property theirs : String? = nil
+        # The id they give the notebook, as this half heard it.
+        property their_notebook : String? = nil
         property? landed = false
         property came_in = 0
         # How much the send changed there; nil when they do not say.
@@ -91,6 +93,11 @@ module Burl
 
       def sync_record : Burl::Serve::SyncRecord
         Burl::Serve::SyncRecord.new
+      end
+
+      # The ids the computers this notebook syncs with give it.
+      def synced_notebook_ids : Array(String)
+        sync_record.computers(@db.path).compact_map(&.their_notebook)
       end
 
       def sync_running? : Bool
@@ -197,6 +204,7 @@ module Burl
         answer = Burl::Serve::Client.roots(url, code, identity)
         Burl::Import.shared_base(run.db, answer.roots.map(&.hash))
         run.theirs = answer.live
+        run.their_notebook = identity.notebook
         return if {run.computer.theirs, run.db.merkle.root_hash}.includes?(answer.live) # rule:syncnothingnew
         destination = pull_destination_for(url)
         Dir.mkdir_p(File.dirname(destination))
@@ -375,7 +383,8 @@ module Burl
         @sync_queued = false
         ended = sync_ended(run, cause)
         # A tree with clashes waiting is taken in too: they are kept here.
-        sync_record.ended!(run.computer, ended, cause, run.landed? ? run.theirs : nil)
+        sync_record.ended!(run.computer, ended, cause, run.landed? ? run.theirs : nil,
+          their_notebook: run.their_notebook)
         forget_sync_target!
         async_changed!
         trace_sync(run, ended)
@@ -387,6 +396,7 @@ module Burl
         else
           say_refusal!(Footer.sync_unfinished(ended))
         end
+        follow_awaited_link! if run.landed?
       end
 
       private def sync_ended(run : SyncRun, cause : String?) : Burl::Serve::SyncRecord::Ended
