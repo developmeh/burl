@@ -427,4 +427,34 @@ describe "a recipe a Trigger: line starts" do
       rig.ran(into).should eq 2
     end
   end
+
+  # security-coordinator: a change put back is owed nothing any more.
+  it "takes a later write of a note as seen once the change on it was put back" do
+    with_trigger_rig do |rig|
+      page = rig.note("Page", under: rig.trial)
+      elsewhere = rig.note("Elsewhere")
+      into = rig.note("Log")
+      rig.accept(rig.counter("Reader", into))
+      rig.note("First", under: rig.trial)
+      rig.check(0).should eq ["Reader"]
+      rig.notes.set_body(page.id, "by a person")
+      rig.check(10).should be_empty
+      rig.notes.set_body(page.id, "")
+      rig.check(20).should be_empty
+      rig.accept(rig.counter("Writer", page, elsewhere))
+      rig.note("Under elsewhere", under: elsewhere)
+      rig.check(100).should eq ["Writer"]
+      rig.check(200).should be_empty
+    end
+  end
+
+  # A window with no triggered recipe leaves nothing in the state folder.
+  it "keeps no file when no accepted recipe has a Trigger: line" do
+    with_trigger_rig do |rig|
+      plain = rig.notes.create(nil, "Plain", body: "Recipe: Plain\n  Archive [[Trial]]", format: "recipe")
+      rig.accept(plain)
+      rig.check(0).should be_empty
+      Dir.children(File.dirname(rig.seen.path)).should be_empty
+    end
+  end
 end
