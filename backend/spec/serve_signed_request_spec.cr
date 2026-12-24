@@ -252,12 +252,14 @@ end
 
 # The bytes another device would push: a snapshot of `home` with one more
 # note of its own.
-private def sreq_upload(home : Burl::Database) : Bytes
+private def sreq_upload(home : Burl::Database, under : String? = nil) : Bytes
   with_scratch_path do |theirs_path|
     home.publish_snapshot_to(theirs_path)
     theirs = Burl::Database.open(theirs_path)
     begin
-      Burl::Notes.new(theirs.db).create(title: "Sent back", body: "from the phone", parent_id: nil)
+      notes = Burl::Notes.new(theirs.db)
+      parent = under.try { |stable_id| notes.resolve_stable_id(stable_id) }
+      notes.create(title: "Sent back", body: "from the phone", parent_id: parent)
       theirs.save
     ensure
       theirs.close
@@ -370,6 +372,43 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       response = OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(401)
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("unlinked")
+    end
+  end
+
+  # Plan 430 TRIGGER, condition d of security-coordinator's page: a stopped
+  # machine's changes never arrive, so they start no triggered recipe.
+  it "starts no triggered recipe for a stopped machine's push, and starts it once that machine is let in" do
+    with_signed_home do |s|
+      notes = Burl::Notes.new(s.db.db)
+      trial = notes.create(nil, "Trial", "")
+      notes.create(nil, "Log", "")
+      recipe = notes.create(nil, "Count", body: "Recipe: Count\n  Trigger: the notes under [[Trial]] change\n" \
+                                                "  Add text \"ran\" to [[Log]]", format: "recipe")
+      s.db.save
+      acceptance = Burl::Recipe::Acceptance.new(s.db.db, notes, "device-a")
+      acceptance.accept!(recipe.id)
+      state = File.tempname("burl-trigger-push")
+      seen = Burl::Recipe::Trigger::Seen.new("/pushed.burl", state)
+      Burl::Recipe::Trigger.accepted!(notes, seen, recipe)
+      check = -> do
+        Burl::Recipe::Trigger.run_due!(notes, acceptance, Burl::Recipe::Trigger::RunLog.new(s.db.db), seen, Time.utc,
+          "device-a").map(&.title)
+      end
+      upload = sreq_upload(s.db, under: trial.stable_id)
+      push = -> do
+        headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: upload)
+        OnChannel.post("#{s.host.base_url}/receive", headers: headers, body: upload).status_code
+      end
+      begin
+        s.stopped << s.phone.fingerprint
+        push.call.should eq(403)
+        check.call.should be_empty
+        s.stopped.clear
+        push.call.should eq(200)
+        check.call.should eq(["Count"])
+      ensure
+        FileUtils.rm_rf(state)
+      end
     end
   end
 
