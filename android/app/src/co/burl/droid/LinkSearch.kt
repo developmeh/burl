@@ -72,8 +72,8 @@ object LinkWords {
         else -> "$computers computers on this network say they serve its notebook:"
     }
 
-    fun notMet(machine: String): String = "$machine: not met before"
-    fun onlyItsCode(machine: String): String = "Type only the code $machine itself is showing."
+    fun notMet(machine: String): String = "\"$machine\": not met before"
+    fun onlyItsCode(machine: String): String = "Type only the code \"$machine\" itself is showing."
     fun notIn(part: String): String = "The linked note is not in $part."
     fun tookElsewhere(part: String, machine: String, holder: String): String =
         "It is not in $part, the part you took from $machine. It is in $holder."

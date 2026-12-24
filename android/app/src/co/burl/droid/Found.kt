@@ -23,6 +23,9 @@ object Found {
     private val KEY = Regex("v2:[0-9A-Za-z+/=:_-]{1,100}")
     // The most rows one look lists.
     const val LINK_ROWS = 8
+    // The most answers a look holds on to, so a flood of them costs a bounded
+    // number of resolves and reads.
+    const val LOOK_KEPT = 32
 
     private val PATH = Regex(Patterns.ROUTER_PATH)
 

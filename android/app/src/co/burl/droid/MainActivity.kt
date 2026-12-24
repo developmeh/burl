@@ -1857,6 +1857,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // A tap on a row: "Add a notebook" for that computer, with the kept
     // pairing for its address when there is one, else its code.
     private fun takeRow(link: BurlLink, row: Found.Row, met: Boolean) {
+        // With no key to require, the code would go to whoever answers.
+        if (row.key == null) return
         stopBrowse()
         beginAdd()
         linkAdd = LinkAdd(link, row, met)

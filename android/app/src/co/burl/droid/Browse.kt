@@ -37,7 +37,9 @@ class Browse(private val a: Activity, private val subtype: String? = null,
         override fun onDiscoveryStopped(type: String) { Log.i(TAG, "browse: stopped") }
         override fun onStartDiscoveryFailed(type: String, code: Int) { Log.w(TAG, "browse: start failed $code") }
         override fun onStopDiscoveryFailed(type: String, code: Int) { Log.w(TAG, "browse: stop failed $code") }
-        override fun onServiceFound(info: NsdServiceInfo) = a.runOnUiThread { waiting.addLast(info); next() }
+        override fun onServiceFound(info: NsdServiceInfo) = a.runOnUiThread {
+            if (subtype == null || rows.size + waiting.size < Found.LOOK_KEPT) { waiting.addLast(info); next() }
+        }
         override fun onServiceLost(info: NsdServiceInfo) = a.runOnUiThread {
             if (rows.remove(info.serviceName) != null) onRows(LinkedHashMap(rows))
         }
@@ -94,7 +96,11 @@ class Browse(private val a: Activity, private val subtype: String? = null,
                 val row = host?.takeIf { subtype == null || Found.near(it, subnets()) }
                     ?.let { Found.row(info.serviceName, it, info.port, txt) }
                 Log.i(TAG, "browse: ${info.serviceName} at $host:${info.port} -> $row")
-                if (row != null && running) { rows[info.serviceName] = row; onRows(LinkedHashMap(rows)) }
+                // A look takes only an answer that states a key.
+                if (row != null && running && (subtype == null || row.key != null)) {
+                    rows[info.serviceName] = row
+                    onRows(LinkedHashMap(rows))
+                }
                 next()
             }
         })
