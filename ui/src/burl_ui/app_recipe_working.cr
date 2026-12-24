@@ -18,6 +18,12 @@ module Burl
         getter? goes_on : Bool
         # A script's hook (`recipe-run-part`): it gets no more turns.
         property? held = false
+        # A long list's line, said before its write holds the window.
+        property pause_line : String? = nil
+        # Worked out, waiting for that line to be drawn and shown.
+        property? writing = false
+        property? drawn = false
+        property? shown = false
         # The panel's two columns as they read at the start, drawn until the
         # list ends: nothing of it is written till then.
         property steps = [] of {String, Symbol}
@@ -131,10 +137,41 @@ module Burl
 
       private def recipe_turn!(share : Time::Span) : Nil
         @recipe_kept.working.values.each do |work|
-          recipe_work_ended!(work) if !work.held? && work.working.turn(share)
+          next if work.held?
+          if work.writing?
+            recipe_work_ended!(work) if work.shown?
+          elsif work.working.turn(share)
+            recipe_work_over!(work)
+          end
         end
         # The count moved, and the next frame has a share to give.
         async_changed!
+      end
+
+      # How many writes a list holds before they are worth a line.
+      LONG_WRITE = 1000
+
+      # What the footer says before the list of `record` is written; nil for a
+      # short one, whose write nobody sees. It gives no number: what is held is
+      # lines and steps, which are not the items the list was given.
+      private def recipe_pause_line(record : Burl::Recipe::Run::Record) : String?
+        return nil if record.leaves.count(&.outcome.written?) < LONG_WRITE
+        word = recipe_unrolled(record).try { |node| recipe_list_word(node) } || "item"
+        "Writing the #{word}s. The window pauses until they are written."
+      end
+
+      # A list worked out: it lands now, or once its line has been shown. One
+      # that failed or was stopped writes nothing, so has none.
+      private def recipe_work_over!(work : RecipeWork) : Nil
+        if work.working.error.nil? && work.working.held && (work.pause_line = recipe_pause_line(work.record))
+          work.writing = true
+        else
+          recipe_work_ended!(work)
+        end
+      end
+
+      private def recipe_writing_text : String?
+        @recipe_kept.working.each_value.find(&.writing?).try(&.pause_line)
       end
 
       private def recipe_work_ended!(work : RecipeWork) : Nil

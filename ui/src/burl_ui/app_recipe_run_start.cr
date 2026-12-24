@@ -85,11 +85,15 @@ module Burl
       # The end of a draw, before the window is swapped.
       private def recipe_frame_drawn! : Nil
         @recipe_kept.starting.try(&.drawn=(true))
+        @recipe_kept.working.each_value { |work| work.drawn = true if work.writing? }
       end
 
       # After the swap. A minimized window draws nothing, so nobody waits for
       # its frame.
       private def recipe_frame_shown!(minimized : Bool) : Nil
+        @recipe_kept.working.each_value do |work|
+          work.shown = true if work.writing? && (work.drawn? || minimized)
+        end
         start = @recipe_kept.starting || return
         start.shown = true if start.drawn? || minimized
       end
