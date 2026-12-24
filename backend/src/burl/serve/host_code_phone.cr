@@ -22,14 +22,19 @@ module Burl
         @asked_code_at[key]?
       end
 
-      # "NAME asked for WHAT at HH:MM" about the phone that asked last, while
-      # the code it asked for shows; nil otherwise. NAME is the one this
-      # notebook holds for the key.
+      # "NAME asked for WHAT at HH:MM" about the phone that started the
+      # showing, or, when home started it, the phone that asked last; nil when
+      # no code shows, and when that phone is stopped or no longer linked.
+      # NAME is the one this notebook holds for the key.
       def phone_asked_sentence(what : String) : String?
         asked = @phone_asked || return nil
         return nil unless @gate.showing?
-        name = Identity.root_name(@database.db, asked.key) || asked.key
-        "#{name} asked for #{what} at #{asked.at.to_local.to_s("%H:%M")}"
+        key = @gate.phone_starter || asked.key
+        at = @asked_code_at[key]? || return nil
+        home = @home_root.call || return nil
+        return nil unless may_ask?(home, key)
+        name = Identity.root_name(@database.db, key) || key
+        "#{name} asked for #{what} at #{at.to_local.to_s("%H:%M")}"
       end
 
       # Ends what a stopped or ended key's phone was given (`Gate#end_phone`).
@@ -39,9 +44,12 @@ module Burl
         return if keys.empty?
         home = @home_root.call || return
         keys.each do |key|
-          next if !@stopped.call(key) && Identity::Link.linked?(@database.db, home.fingerprint, key)
-          @gate.end_phone(key)
+          @gate.end_phone(key) unless may_ask?(home, key)
         end
+      end
+
+      private def may_ask?(home : Identity::Root, key : String) : Bool
+        !@stopped.call(key) && Identity::Link.linked?(@database.db, home.fingerprint, key)
       end
 
       private def serve_phone_code(context : HTTP::Server::Context) : Nil
