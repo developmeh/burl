@@ -86,6 +86,13 @@ class Burl::UI::App
     reload_from_disk!
   end
 
+  def trigwin_confirm!(id : Int64) : Nil
+    reload_from_disk!
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_accept_confirm!
+  end
+
   def trigwin_open_accept!(id : Int64) : Nil
     reload_from_disk!
     @tree.select_item(id)
@@ -351,6 +358,16 @@ describe "the words of a triggered recipe in the window" do
       win.app.trigwin_open_accept!(recipe.id)
       win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.accept("Trial"))
       Burl::Recipe::Acceptance.new(win.db.db, win.notes).accepted?(recipe.id).should be_false
+    end
+  end
+
+  it "accepts nothing on a confirm with no panel open" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.app.trigwin_confirm!(recipe.id)
+      Burl::Recipe::Acceptance.new(win.db.db, win.notes).accepted?(recipe.id).should be_false
+      win.app.trigwin_status.to_s.should start_with("Open read and accept first")
+      win.accept(recipe)
     end
   end
 
