@@ -123,6 +123,88 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
     end
   end
 
+  # Home is told whom to stop, and stopping them ends what it says they
+  # asked for.
+  it "names the phone that started the showing, also after another joins it" do
+    with_pair_rig do |rig|
+      tablet = phone_code_tablet(rig)
+      phone_code_pair!(rig, "a")
+      phone_code_pair_next!(rig, "a", tablet)
+      phone_code_digits(phone_code_at(rig, "a"))
+      phone_code_digits(phone_code_at(rig, "a", tablet))
+      line = phone_code_line(rig, "a")
+      line.should contain("pixel asked for it")
+      line.should_not contain("tablet asked for it")
+    end
+  end
+
+  it "names no phone that home has stopped" do
+    with_pair_rig do |rig|
+      phone_code_pair!(rig, "a")
+      rig.hosts.show_code("a")
+      phone_code_digits(phone_code_at(rig, "a"))
+      phone_code_line(rig, "a").should contain("pixel asked for it") # the control
+      rig.cli("stop", "a", rig.phone.fingerprint)[0].should eq(0)
+      phone_code_showing?(rig, "a").should be_true # home's showing goes on
+      phone_code_line(rig, "a").should_not contain("pixel asked for it")
+    end
+  end
+
+  it "leaves a showing home took over going when the phone that started it is stopped, and frees the count" do
+    with_pair_rig do |rig|
+      tablet = phone_code_tablet(rig)
+      phone_code_pair!(rig, "a")
+      phone_code_pair_next!(rig, "a", tablet)
+      9.times do
+        phone_code_digits(phone_code_at(rig, "a"))
+        rig.hosts.hide_code("a")
+      end
+      phone_code_digits(phone_code_at(rig, "a")) # the tenth, still showing
+      rig.hosts.show_code("a")
+      rig.cli("stop", "a", rig.phone.fingerprint)[0].should eq(0)
+      phone_code_showing?(rig, "a").should be_true
+      rig.hosts.hide_code("a")
+      phone_code_digits(phone_code_at(rig, "a", tablet)) # "limit" would be no digits
+    end
+  end
+
+  it "ends a pairing under way when the phone that started the showing is stopped, for good" do
+    with_pair_rig do |rig|
+      phone_code_pair!(rig, "a")
+      # The next code: the one that paired the phone holds no second request.
+      spent = rig.code("a")
+      until rig.code("a") != spent
+        sleep 250.milliseconds
+      end
+      rig.hosts.hide_code("a")
+      asker = phone_code_tablet(rig)
+      url = rig.url("a")
+      digits = phone_code_digits(phone_code_at(rig, "a"))
+      checked = spec_checked(Burl::Serve::Client.pair_home(url, digits, met: OnChannel.met(url)))
+      ask = -> { Burl::Serve::Client.pair_request(url, rig.agent.store.signer(asker), checked, rig.hosts.host_key.pair.public_key) }
+      rig.cli("stop", "a", rig.phone.fingerprint)[0].should eq(0)
+      expect_raises(Burl::Serve::Client::Refused) { ask.call }
+      rig.hosts.show_code("a")
+      expect_raises(Burl::Serve::Client::Refused) { ask.call }
+    end
+  end
+
+  {"pause", "detach"}.each do |verb|
+    it "answers no code and starts none for a notebook after #{verb}" do
+      with_pair_rig do |rig|
+        phone_code_pair!(rig, "a")
+        phone_code_digits(phone_code_at(rig, "a"))
+        url = rig.url("a")
+        rig.cli(verb, "a")[0].should eq(0)
+        {OnChannel.get("#{url}/code"), OnChannel.post("#{url}/code")}.each do |response|
+          response.status_code.should_not eq(200)
+          response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq(Burl::Serve::Host::REFUSED_NOT_SERVED)
+          response.body.should_not match(/\d{6}/)
+        end
+      end
+    end
+  end
+
   it "does not end a pairing when Show a code is pressed again at home (CODEAGAIN)" do
     with_pair_rig do |rig|
       ask = phone_code_half_paired(rig, "a")
