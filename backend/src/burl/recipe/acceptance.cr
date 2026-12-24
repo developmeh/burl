@@ -217,7 +217,7 @@ module Burl
       # text and the accept land together, or neither.
       #
       # It vouches only when the note held nothing but white space, or what
-      # was accepted, and holds exactly `typed` afterwards: a save that merged
+      # was accepted, and reads as `typed` afterwards: a save that merged
       # another writer's lines vouches for nothing. Every verb note it reaches
       # has to be accepted or typed here already. The time of the first accept
       # stays, since a schedule counts from it.
@@ -230,7 +230,8 @@ module Burl
         yield
         return unless may
         note = @notes.find(note_id) || return
-        return unless note.body == typed
+        # A stored link can carry its note's id, which the hash reads as the same text.
+        return unless hash_of(note.body) == hash_of(typed)
         return unless record_typed(note)
         held.each do |held_id, _|
           next if held_id == note_id
