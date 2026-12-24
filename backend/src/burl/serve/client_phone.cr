@@ -93,6 +93,14 @@ module Burl
           File.delete?(temp)
           raise Corrupt.new("the fork from #{base_url} did not match its digest; nothing was kept")
         end
+        if route == Host::FORK_ROUTE
+          begin
+            refuse_outside_ids_at!(temp) # rule:forkids
+          rescue ex : Corrupt
+            File.delete?(temp)
+            raise ex
+          end
+        end
         copy_id = response.headers[Host::COPY_HEADER]? || raise Error.new("#{base_url} sent a fork with no copy id")
         File.rename(temp, destination)
         Dir.delete(pull_dir) rescue nil

@@ -1,3 +1,5 @@
+require "./outside_ids"
+
 # Note and line rows as code outside `Notes` and `Blocks` reaches them
 # (plan 2184 RECORDS-9, ADR-0069 R1): a fork's copy of home's notes, a
 # drain's pass, a checkout and the sync. Raw reads and writes, as those
@@ -161,6 +163,31 @@ module Burl
                  "FROM #{Sql.quote_identifier(schema)}.notes n LEFT JOIN #{Sql.quote_identifier(schema)}.notes p ON p.id = n.parent_id") do |rs|
         rs.each { yield rs.read(String?), rs.read(String), rs.read(String), rs.read(String?) }
       end
+    end
+
+    # The title of a note in this file that has, or whose line, guidance or
+    # remark has, an id of another shape than burl makes (`OutsideIds`), or
+    # nil. Asked in SQL as `OutsideIds.valid?` asks a string: `length` stops at
+    # a NUL and the blob's does not, so both are asked. A table an older
+    # format lacks holds none.
+    def self.outside_id_title(conn : DB::Connection) : String?
+      odd = ->(column : String) do
+        "(typeof(#{column}) <> 'text' OR length(#{column}) <> #{OutsideIds::LENGTH} OR " \
+        "length(CAST(#{column} AS BLOB)) <> #{OutsideIds::LENGTH} OR #{column} GLOB '*[^0-9a-f]*')"
+      end
+      line = "JOIN notes n ON n.id = b.note_id WHERE #{odd.call("b.stable_id")}"
+      {
+        "notes"           => "notes n WHERE #{odd.call("n.stable_id")}",
+        "blocks"          => "blocks b #{line}",
+        "guidance_blocks" => "guidance_blocks b #{line}",
+        "annotations"     => "annotations a LEFT JOIN notes n ON n.stable_id = a.note_stable_id WHERE " +
+          %w[a.stable_id a.note_stable_id a.line_stable_id].map { |c| odd.call(c) }.join(" OR "),
+      }.each do |table, rest|
+        next unless conn.query_one?("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", table, as: Int64)
+        title = conn.query_one?("SELECT CAST(ifnull(n.title, '') AS TEXT) FROM #{rest} LIMIT 1", as: String)
+        return title if title
+      end
+      nil
     end
 
     # Every note's stable id and its parent's.

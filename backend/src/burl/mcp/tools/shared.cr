@@ -1000,7 +1000,7 @@ module Burl
           # relationships — which is why `#write_note` emits the real one
           # and this line is a floor, not a design.
           sort_key: arg_s?(row, "sort_key") || @notes.sort_key_between(nil, nil),
-          stable_id: arg_s?(row, "stable_id") || Notes.new_stable_id,
+          stable_id: arg_id?(row, "stable_id") || Notes.new_stable_id,
           title: arg_s(row, "title"),
           body: arg_s?(row, "body") || "",
           icon: arg_s?(row, "icon"),
@@ -1010,6 +1010,14 @@ module Burl
           extension: arg_s?(row, "extension"),
           rich_spans: arg_s?(row, "rich_spans"),
         )
+      end
+
+      # An id a payload brings back, or nil when it has none: 32 lowercase
+      # hex characters, as every id from outside is (`OutsideIds`).
+      private def arg_id?(args : JSON::Any, key : String) : String?
+        id = arg_s?(args, key) || return nil
+        return id if OutsideIds.valid?(id) # rule:restoreids
+        raise ToolFailure.new("#{key} must be 32 lowercase hex characters, as burl gave it. Nothing was restored.")
       end
 
       private def arg_s(args : JSON::Any, key : String) : String

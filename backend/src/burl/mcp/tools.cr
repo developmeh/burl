@@ -1,5 +1,6 @@
 require "json"
 require "../notes"
+require "../outside_ids"
 require "../links_graph"
 require "../markdown_headings"
 require "../line_grep"

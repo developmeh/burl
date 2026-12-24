@@ -742,7 +742,7 @@ module Burl
           end
         end
         io << "<main class=\"burl-main\">\n"
-        io << "<article class=\"burl-note\" data-note-id=\"" << note.stable_id
+        io << "<article class=\"burl-note\" data-note-id=\"" << HTML.escape(note.stable_id)
         io << "\" data-format=\"" << HTML.escape(note.format) << "\">\n"
         # A body that opens with its own `# heading` is the page's heading;
         # the title above it would say the same thing twice (note 2064,

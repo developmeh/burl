@@ -243,6 +243,7 @@ module Burl
             raise Error.new("attachment #{hash} arrived as #{got}") unless got == hash
             found
           end
+          Import.refuse_outside_ids!(conn) # rule:pullids
           match_attachments!(conn, live, bytes)
           copy_rows!(conn, live)
           place_shortcuts!(conn, tree.shortcuts)

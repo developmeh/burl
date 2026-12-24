@@ -137,6 +137,7 @@ module Burl
         theirs.db.using_connection do |tconn|
           claims = file_claims(conn, tconn, unstamped)
           refuse_bad_ordinals!(tconn, "main") # rule:fileordinals
+          refuse_outside_ids!(tconn)          # rule:fileids
 
           # `WriteTransaction.open`'s refusals, asked by hand before the
           # first write on home's connection (plan 285, UNKNOWNSCHEMA):
@@ -166,6 +167,14 @@ module Burl
           source_rows(tconn, claims, "main", conn)
         end
       end
+    end
+
+    # Raises `OutsideId` when the file open on `conn` holds an id of another
+    # shape than burl makes (`OutsideIds`). Asked of the rows: a file whose rows
+    # are not what its tree records is refused before anything is adopted
+    # (`RECORD_MISMATCH`), so the live tree's ids are these.
+    def self.refuse_outside_ids!(conn : DB::Connection) : Nil
+      Notes.outside_id_title(conn).try { |title| raise OutsideId.new(OutsideIds.sentence(title)) }
     end
 
     # What theirs claims, read off the copy's connection, `tconn`, against

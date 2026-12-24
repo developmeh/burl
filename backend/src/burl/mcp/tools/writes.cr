@@ -764,7 +764,7 @@ module Burl
             ordinal: arg_s(entry, "ordinal"),
             text: arg_s?(entry, "text") || "",
             rich_spans: arg_s?(entry, "rich_spans"),
-            stable_id: arg_s?(entry, "stable_id") || Blocks.new_stable_id,
+            stable_id: arg_id?(entry, "stable_id") || Blocks.new_stable_id,
           )
         end
 

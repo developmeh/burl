@@ -19,6 +19,7 @@ require "./table_cells"
 require "./sort_key"
 require "./device_id"
 require "./notes"
+require "./outside_ids"
 require "./migrate"
 # #563, ADR-0044 §1: `burl.import.report` and `burl.import.apply`.
 # **Counts only** -- see `.note_report` and `.note_result` at the bottom
@@ -262,6 +263,11 @@ module Burl
     # A precondition refused before anything was written. The message
     # names the gate; nothing about the database changed.
     class Refused < Error
+    end
+
+    # A refusal because a note arrived with an id burl did not make
+    # (`OutsideIds`). Its message is the whole sentence the owner reads.
+    class OutsideId < Refused
     end
 
     # What a published copy's drain says when home no longer keeps the

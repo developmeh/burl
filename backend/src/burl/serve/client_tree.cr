@@ -101,6 +101,8 @@ module Burl
             return DiffPull.new(size, got.bytes, plan.want.size, got.tree.objects.size, missed)
           rescue ex : MissedBlob
             missed << ex.content_hash
+          rescue ex : Import::OutsideId
+            raise Corrupt.new(ex.message.to_s)
           end
         end
         DiffPull.new(nil, 0_i64, 0, 0, missed)

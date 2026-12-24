@@ -229,6 +229,7 @@ module Burl
       retained = begin
         Checkout.revert!(db, pin, DeviceId.current) do |conn|
           match_attachments!(conn, live, ->(hash : String) { bytes[hash] })
+          Import.refuse_outside_ids!(conn) # rule:switchids
           copy_rows!(conn, live)
           # Only here, the phone's diff pull: `SyncTree.rebuild!` shares
           # `#copy_rows!` and must keep its snapshot's queue.

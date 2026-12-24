@@ -1,4 +1,5 @@
 require "../device_id"
+require "../import"
 require "../migrate"
 require "../schema_knowledge"
 
@@ -48,6 +49,7 @@ module Burl
           upgrade!(db) if notebook
           db.using_connection do |conn|
             tables = judge!(conn, whole: notebook)
+            refuse_outside_ids!(conn) if notebook # rule:fetchids
             next if held(conn, tables, device).zero?
             conn.transaction do
               tables.each { |table| conn.exec("DELETE FROM #{table} WHERE device = ?", device) }
@@ -81,6 +83,21 @@ module Burl
           raise NotCleared.new(UNKNOWN_SCHEMA) unless declared
         end
         notebook
+      end
+
+      # `Import.refuse_outside_ids!`, in the client's own error.
+      private def self.refuse_outside_ids!(conn : DB::Connection) : Nil
+        Import.refuse_outside_ids!(conn)
+      rescue ex : Import::OutsideId
+        raise NotCleared.new(ex.message.to_s)
+      end
+
+      # The same, of a fork that arrived at `path`, read and not written. A
+      # file that is no database is left for the caller's open to say so.
+      private def self.refuse_outside_ids_at!(path : String) : Nil
+        start = File.open(path) { |io| io.read_string({io.size, SQLITE_HEADER.bytesize}.min) }
+        return unless start.to_slice == SQLITE_HEADER.to_slice
+        Database.read_alone(path) { |file| file.using_connection { |conn| refuse_outside_ids!(conn) } }
       end
 
       private def self.newer?(conn : DB::Connection) : Bool

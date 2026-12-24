@@ -150,6 +150,10 @@ module Burl
             text: a.text, retired_at: retired[a.stable_id]?, removed: a.removed,
             removed_seq: a.removed_seq, removed_at: a.removed_at)
         end
+        ids = [sid] + blocks[sid].map(&.stable_id) + guidance[sid].map(&.stable_id) +
+              annotations[sid].flat_map { |a| [a.stable_id, a.line_stable_id] }
+        note.parent_stable_id.try { |parent| ids << parent }
+        raise OutsideId.new(OutsideIds.sentence(note.title)) unless ids.all? { |id| OutsideIds.valid?(id) } # rule:upids
         queue.concat(note.children)
       end
       # The whole live tree's note keys, as a file's are (REVIEW 1990 D4):
