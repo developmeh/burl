@@ -59,6 +59,27 @@ private class PaceRig
     recipe
   end
 
+  # The rows of a recipe's runs, oldest key first.
+  def rows(recipe : Burl::Note) : Array({String, String, JSON::Any})
+    @db.query_all("SELECT scheduled_for, outcome, detail FROM recipe_runs WHERE recipe_stable_id = ? ORDER BY scheduled_for",
+      recipe.stable_id, as: {String, String, String}).map { |(key, outcome, detail)| {key, outcome, JSON.parse(detail)} }
+  end
+
+  # How many runs each row stands for.
+  def counts(recipe : Burl::Note) : Array(Int32)
+    rows(recipe).map { |(_, _, detail)| detail["count"]?.try(&.as_i) || 1 }
+  end
+
+  # The groups not yet written, by how many runs each holds.
+  def open(recipe : Burl::Note) : Array(Int32)
+    Burl::Recipe::Trigger.open_groups(@seen, recipe.stable_id).map(&.count)
+  end
+
+  def due(seconds : Number) : Int32
+    Burl::Recipe::Trigger.due_count(@notes, Burl::Recipe::Acceptance.new(@db, @notes, "device-a"),
+      Burl::Recipe::Trigger::RunLog.new(@db), @seen, pace_at(seconds.to_f), "device-a", floor: 1)
+  end
+
   # A check as the window makes one, with no wait of the caller's own.
   def check(seconds : Number, floor : Int32 = 1, ceiling : Int32 = 500) : Array(String)
     acceptance = Burl::Recipe::Acceptance.new(@db, @notes, "device-a")
@@ -294,6 +315,105 @@ describe "the limits a triggered recipe says" do
       rig.note("Page", under: rig.trial)
       rig.check(0).should be_empty
       rig.check(1).should eq ["Right"]
+    end
+  end
+end
+
+# Runs in quick succession share one row (note 2997, "Grouped runs").
+private def pace_counter(rig : PaceRig, *lines : String) : {Burl::Note, Burl::Note, Burl::Note}
+  log = rig.note("Log")
+  recipe = rig.recipe("Count", log, "Wait: 0 ms", *lines)
+  {recipe, log, rig.note("Page", under: rig.trial)}
+end
+
+private def pace_runs(rig : PaceRig, page : Burl::Note, times, ceiling : Int32 = 500) : Array(String)
+  times.to_a.flat_map do |at|
+    rig.write(page, "change at #{at}", at: at)
+    rig.check(at, ceiling: ceiling)
+  end
+end
+
+describe "the history of runs in quick succession" do
+  it "keeps a single run as one row, as before" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0])
+      rig.counts(recipe).should eq [1]
+      rig.rows(recipe).first[2]["count"]?.should be_nil
+      rig.open(recipe).should be_empty
+    end
+  end
+
+  it "groups the runs within a minute of each other, and writes the group after a quiet minute" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0, 10, 20])
+      rig.counts(recipe).should eq [1]
+      rig.open(recipe).should eq [2]
+      rig.check(79).should be_empty
+      rig.open(recipe).should eq [2]
+      rig.due(81).should eq 1
+      rig.check(81)
+      rig.counts(recipe).should eq [1, 2]
+      rig.open(recipe).should be_empty
+      group = rig.rows(recipe).last[2]
+      group["written"].as_i.should eq 2
+      group["first"].as_s.should end_with("10:00:10.000")
+      group["last"].as_s.should end_with("10:00:20.000")
+      group["recent"].as_a.size.should eq 2
+      rig.due(82).should eq 0
+    end
+  end
+
+  it "writes a group five minutes after it began, however the runs keep coming" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, (0..40).map(&.*(10)))
+      rig.counts(recipe).should eq [1, 30]
+      rig.open(recipe).should eq [10]
+    end
+  end
+
+  it "writes the first failure at once, and closes the runs before it" do
+    with_pace_rig do |rig|
+      recipe, log, page = pace_counter(rig)
+      pace_runs(rig, page, [0, 10, 20])
+      rig.remove(log)
+      pace_runs(rig, page, [30])
+      rig.rows(recipe).map { |(_, outcome, _)| outcome }.should eq ["ran", "ran", "failed"]
+      rig.open(recipe).should be_empty
+      pace_runs(rig, page, [40, 50])
+      rig.counts(recipe).should eq [1, 2, 1]
+      rig.open(recipe).should eq [2]
+    end
+  end
+
+  it "writes a group a closed program left, once" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0, 10])
+      rig.restart
+      rig.check(200)
+      rig.check(300)
+      rig.counts(recipe).should eq [1, 1]
+    end
+  end
+
+  it "takes two runs within one second" do
+    with_pace_rig do |rig|
+      recipe, log, page = pace_counter(rig, "Limit: once every 1 ms")
+      pace_runs(rig, page, [0.1, 0.2]).should eq ["Count", "Count"]
+      rig.notes.find(log.id).not_nil!.body.lines.size.should eq 2
+      rig.rows(recipe).first[0].should end_with("10:00:00.100")
+    end
+  end
+
+  it "counts a day in the seen file, whatever rows say" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0, 10, 20], ceiling: 3).size.should eq 3
+      pace_runs(rig, page, [30], ceiling: 3).should be_empty
+      rig.counts(recipe).should eq [1]
     end
   end
 end
