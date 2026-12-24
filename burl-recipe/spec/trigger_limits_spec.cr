@@ -26,8 +26,7 @@ end
 
 private LIMITS_WAIT  = "A wait says how long, as in \"Wait: 15 seconds\": no longer than 1 hour."
 private LIMITS_LIMIT = "A limit is \"Limit: once every 10 seconds\" or \"Limit: 100 runs a day\": " \
-                       "at least #{BurlRecipe::Trigger::LEAST_SPACING_SECONDS} second apart, " \
-                       "at most #{BurlRecipe::Trigger::MOST_RUNS_A_DAY} runs a day."
+                       "a whole number above 0, of at most 9 digits."
 
 describe "the Wait: and Limit: lines of a recipe" do
   it "say nothing when they are left out" do
@@ -47,28 +46,37 @@ describe "the Wait: and Limit: lines of a recipe" do
   it "read a spacing and a count a day, one line of each" do
     lines = {LIMITS_TRIGGER, "  Limit: once every 10 seconds", "  Limit: 1000 runs a day"}
     said = limits_of(*lines).not_nil!
-    {said.spacing, said.per_day}.should eq({10, 1000})
+    {said.spacing, said.per_day}.should eq({10.seconds, 1000})
     limits_marks(*lines).should be_empty
-    limits_of(LIMITS_TRIGGER, "  Limit: once every 2 minutes").try(&.spacing).should eq 120
+    limits_of(LIMITS_TRIGGER, "  Limit: once every 2 minutes").try(&.spacing).should eq 2.minutes
   end
 
-  it "take each bound itself" do
-    least, most = BurlRecipe::Trigger::LEAST_SPACING_SECONDS, BurlRecipe::Trigger::MOST_RUNS_A_DAY
-    said = limits_of(LIMITS_TRIGGER, "  Limit: once every #{least} second", "  Limit: #{most} runs a day").not_nil!
-    {said.spacing, said.per_day}.should eq({least, most})
+  # Paul, REVIEW 2998: a recipe may raise its own as far as it likes.
+  it "take any limit above 0, down to a millisecond and up to 9 digits" do
+    said = limits_of(LIMITS_TRIGGER, "  Limit: once every 1 ms", "  Limit: 999999999 runs a day").not_nil!
+    {said.spacing, said.per_day}.should eq({1.millisecond, 999_999_999})
+    limits_of(LIMITS_TRIGGER, "  Limit: once every 48 hours").try(&.spacing).should eq 48.hours
+  end
+
+  it "read any number of runs a day in words" do
+    lines = {LIMITS_TRIGGER, "  Limit: any number of runs a day"}
+    limits_of(*lines).try(&.per_day).should eq BurlRecipe::Trigger::ANY_NUMBER
+    limits_marks(*lines).should be_empty
   end
 
   # burl never changes a number quietly: a wrong line is marked, and the
   # recipe says nothing it could run by.
-  it "are marked, and read as nothing, past a bound or in other words" do
-    over = BurlRecipe::Trigger::MOST_RUNS_A_DAY + 1
+  it "are marked, and read as nothing, in other words or other numbers" do
+    hundred = "9" * 100
     {"Wait: 61 minutes", "Wait: 2 hours", "Wait: -1 seconds", "Wait: 1.5 seconds", "Wait: soon",
-     "Wait: 15", "Wait:"}.each do |line|
+     "Wait: 15", "Wait:",
+     "Wait: 007 seconds", "Wait: +5 seconds", "Wait: #{hundred} ms"}.each do |line|
       limits_marks(LIMITS_TRIGGER, "  #{line}").should eq [{3, LIMITS_WAIT}]
       limits_of(LIMITS_TRIGGER, "  #{line}").should be_nil
     end
-    {"Limit: once every 0 seconds", "Limit: once every 500 ms", "Limit: 0 runs a day",
-     "Limit: #{over} runs a day", "Limit: 10", "Limit: off", "Limit:"}.each do |line|
+    {"Limit: once every 0 seconds", "Limit: once every -1 seconds", "Limit: 0 runs a day",
+     "Limit: 1000000000 runs a day", "Limit: #{hundred} runs a day", "Limit: 05 runs a day",
+     "Limit: 10", "Limit: off", "Limit:"}.each do |line|
       limits_marks(LIMITS_TRIGGER, "  #{line}").should eq [{3, LIMITS_LIMIT}]
       limits_of(LIMITS_TRIGGER, "  #{line}").should be_nil
     end

@@ -25,10 +25,10 @@ ensure
 end
 
 describe "the limits of a triggered recipe" do
-  it "are 60 seconds between two runs and 500 writing runs a day when nothing says else" do
+  it "are 10 seconds between two runs and 500 writing runs a day when nothing says else" do
     built, said, err = build_limits
     {built, err}.should eq({true, ""})
-    said.lines.map(&.strip).should contain "floor 60 ceiling 500"
+    said.lines.map(&.strip).should contain "floor 10 ceiling 500"
   end
 
   it "are what the build sets" do

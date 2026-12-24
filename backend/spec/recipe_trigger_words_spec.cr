@@ -49,13 +49,32 @@ describe Burl::Recipe::Trigger::Words do
   # Note 2997: the numbers in force, written or default.
   it "says at the accept how long it waits and how often it may run" do
     {
-      {15.seconds, 10, 1000, "It waits 15 seconds after the last change, and runs at most once every 10 seconds, 1000 times a day."},
-      {200.milliseconds, 60, 500, "It waits 200 ms after the last change, and runs at most once every 60 seconds, 500 times a day."},
-      {2.minutes, 3600, 20, "It waits 2 minutes after the last change, and runs at most once every hour, 20 times a day."},
-      {1.second, 1, 1, "It waits 1 second after the last change, and runs at most once a second, once a day."},
-      {Time::Span.zero, 120, 5000, "It does not wait after a change, and runs at most once every 2 minutes, 5000 times a day."},
+      {15.seconds, 10.seconds, 500, "It waits 15 seconds after the last change, and runs at most once every 10 seconds, 500 times a day."},
+      {200.milliseconds, 60.seconds, 20, "It waits 200 ms after the last change, and runs at most once every 60 seconds, 20 times a day."},
+      {2.minutes, 1.hour, 20, "It waits 2 minutes after the last change, and runs at most once every hour, 20 times a day."},
+      {1.second, 10.seconds, 1, "It waits 1 second after the last change, and runs at most once every 10 seconds, once a day."},
+      {Time::Span.zero, 2.minutes, 500, "It does not wait after a change, and runs at most once every 2 minutes, 500 times a day."},
     }.each do |(wait, spacing, per_day, said)|
-      Burl::Recipe::Trigger::Words.pace(wait, spacing, per_day).should eq said
+      Burl::Recipe::Trigger::Words.pace(wait, spacing, per_day).should eq [said]
+    end
+  end
+
+  # burl-coordinator, 2026-12-24: a raised limit says the numbers once.
+  it "says a raised limit once, in a sentence of its own after the wait" do
+    usual = "burl's usual is once every 10 seconds, 500 times a day."
+    any = BurlRecipe::Trigger::ANY_NUMBER
+    {
+      {1.second, any, "it may start every second, any number of times a day."},
+      {10.seconds, 1000, "it may start every 10 seconds, 1000 times a day."},
+      {2.seconds, 500, "it may start every 2 seconds, 500 times a day."},
+      {1.minute, any, "it may start every 60 seconds, any number of times a day."},
+      # A count the spacing never reaches is no daily limit.
+      {10.seconds, 8640, "it may start every 10 seconds, any number of times a day."},
+    }.each do |(spacing, per_day, may)|
+      Burl::Recipe::Trigger::Words.pace(200.milliseconds, spacing, per_day).should eq [
+        "It waits 200 ms after the last change.",
+        "This recipe raises its limits: #{may} #{usual}",
+      ]
     end
   end
 end

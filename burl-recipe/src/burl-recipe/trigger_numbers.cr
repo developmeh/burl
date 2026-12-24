@@ -1,14 +1,14 @@
 module BurlRecipe
   # The numbers of the `Wait:` and `Limit:` lines of a triggered recipe
-  # (plan 430, slice TRIGGERLIMITS, note 2997). The two bounds and the wait's
-  # are proposed: Paul has not ruled them. What a recipe gets when it says
-  # nothing of its limits is `Burl::Recipe::Trigger`'s, set at build time.
+  # (plan 430, slice TRIGGERLIMITS, note 2997). A recipe's limits have no
+  # upper bound (Paul, REVIEW 2998). What one gets when it says nothing of
+  # them is `Burl::Recipe::Trigger`'s, set at build time.
   module Trigger
-    # No recipe asks for less than this between two runs.
-    LEAST_SPACING_SECONDS = 1
+    # A number in either line: at most 9 digits, no sign, no leading zero.
+    NUMBER = /\A(0|[1-9][0-9]{0,8})\z/
 
-    # No recipe asks for more runs than this in one day.
-    MOST_RUNS_A_DAY = 5000
+    # What `Limit: any number of runs a day` says, above any number written.
+    ANY_NUMBER = Int32::MAX
 
     # How long after the last change a recipe that says nothing runs.
     DEFAULT_WAIT = 200.milliseconds

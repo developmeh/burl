@@ -247,6 +247,44 @@ describe "the limits a triggered recipe says" do
     end
   end
 
+  # Paul, REVIEW 2998: as far as it likes.
+  it "may run it every millisecond, any number of times a day" do
+    with_pace_rig do |rig|
+      rig.recipe("Loud", rig.note("One"), "Wait: 0 ms", "Limit: once every 1 ms", "Limit: any number of runs a day")
+      page = rig.note("Page", under: rig.trial)
+      said = (0..2).map do |i|
+        rig.write(page, "change #{i}", at: i * 0.01)
+        rig.check(i * 0.01, floor: 60, ceiling: 1)
+      end
+      said.should eq [["Loud"], ["Loud"], ["Loud"]]
+    end
+  end
+
+  # security-coordinator, note 2997: the numbers are part of what is accepted.
+  it "ask for a new accept when one is changed" do
+    with_pace_rig do |rig|
+      recipe = rig.recipe("Count", rig.note("Log"), "Wait: 0 ms", "Limit: 20 runs a day")
+      rig.notes.set_body(recipe.id, recipe.body.sub("20 runs", "any number of runs"))
+      rig.note("Page", under: rig.trial)
+      rig.check(0).should be_empty
+    end
+  end
+
+  it "start each of two that set each other off once in a check" do
+    with_pace_rig do |rig|
+      first, second = rig.note("First"), rig.note("Second")
+      a = rig.note("A", under: first)
+      b = rig.note("B", under: second)
+      fast = {"Wait: 0 ms", "Limit: once every 1 ms", "Limit: any number of runs a day"}
+      rig.recipe("Ping", b, *fast, parent: first)
+      rig.recipe("Pong", a, *fast, parent: second)
+      rig.write(a, "go")
+      rig.check(0).should eq ["Ping"]
+      rig.check(1).should eq ["Pong"]
+      rig.check(2).should eq ["Ping"]
+    end
+  end
+
   # To stop a recipe a person takes its Trigger: line out; a line that reads
   # wrong stops it too, rather than run it by numbers it did not say.
   it "start nothing while a line of them is wrong" do
