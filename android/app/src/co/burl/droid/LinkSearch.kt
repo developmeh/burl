@@ -33,12 +33,50 @@ object LinkSearch {
     }
 }
 
+// Which part of a notebook to carry for a link's note (REVIEW 3020): home's
+// list says each note's parent.
+object LinkPart {
+    // The note just above the linked one, or the linked note itself when
+    // that one is a top-level note; null when home does not list the note.
+    fun chosen(parents: Map<String, String?>, note: String): String? {
+        if (note !in parents) return null
+        val above = parents[note] ?: return note
+        return if (parents[above] == null) note else above
+    }
+
+    // Whether carrying `part` carries `note`.
+    fun holds(parents: Map<String, String?>, part: String, note: String): Boolean =
+        generateSequence(note) { parents[it] }.take(parents.size + 1).any { it == part }
+}
+
 // The words of android-link-missing.svg once every notebook is searched
 // (plan 1507, LINKALL; drawn in REVIEW under 1507). True for an id no note
 // has, a note in no notebook here, and a note newer than the last sync, so
 // it claims none of them: it says only where it looked and what a sync can do.
 object LinkWords {
     const val MISSING_TITLE = "This note is not on this phone"
+    // The look on the network (REVIEW 3020).
+    const val LOOKING = "Looking on the network for its notebook..."
+    const val TAP = "Tap it to add that notebook to this phone. Nothing is connected to until you do."
+    const val PICK = "Pick one to get it from."
+    const val NONE = "No computer found on this network serves its notebook."
+    const val ELSEWHERE_NETWORK = "Look again does not list a computer on another part of your network. " +
+        "Add a notebook still shows it."
+    const val OUTSIDE = "Its notebook is not on this phone. burl can ask the computers on this network which one serves it."
+    const val NOT_MET = "not met before"
+    const val HOLDS = "holds the linked note"
+
+    fun found(computers: Int): String = when (computers) {
+        1 -> "A computer on this network says it serves its notebook:"
+        2 -> "Two computers on this network say they serve its notebook:"
+        else -> "$computers computers on this network say they serve its notebook:"
+    }
+
+    fun notMet(machine: String): String = "$machine: not met before"
+    fun onlyItsCode(machine: String): String = "Type only the code $machine itself is showing."
+    fun notIn(part: String): String = "The linked note is not in $part."
+    fun tookElsewhere(part: String, machine: String, holder: String): String =
+        "It is not in $part, the part you took from $machine. It is in $holder."
 
     fun missingLine(notebooks: Int): String {
         val looked = if (notebooks == 1) "The notebook on this phone does not hold it."
