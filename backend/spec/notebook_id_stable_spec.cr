@@ -19,7 +19,8 @@ end
 
 # A notebook on disk with a note in it, and a directory beside it.
 private def with_nid_notebook(&)
-  with_test_dir do |dir|
+  with_scratch_path("") do |dir|
+    Dir.mkdir(dir)
     path = File.join(dir, "home.burl")
     db = Burl::Database.create(path)
     begin
