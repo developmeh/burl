@@ -71,7 +71,8 @@ describe "a row's reason read from the history" do
       long = "x" * 5000
       writer = Burl::Recipe::Trigger::Seen::Writer.new(long, long, long, false, long)
       change = Burl::Recipe::Trigger::Seen::Change.new(long, long, writer)
-      detail = {because: Burl::Recipe::Trigger::Seen::Because.new([change] * 50, Int32::MAX)}.to_json
+      # A row of a triggered run is kept only when it wrote.
+      detail = {written: 1, because: Burl::Recipe::Trigger::Seen::Because.new([change] * 50, Int32::MAX)}.to_json
       at = "trigger:2099-01-05T10:00:00"
       log.claim!("r", at, "device-a", "2099-01-05T10:00", "ab" * 32)
       log.record!(Burl::Recipe::Schedule::RunRecord.new("r", at, "device-a", "ran",
