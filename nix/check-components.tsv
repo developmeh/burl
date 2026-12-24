@@ -72,6 +72,7 @@ muta-cr-sites-landed	mutation
 muta-cr-gate-mutants	mutation
 muta-cr-runner-mutants	mutation
 burl-coverage	coverage
+burl-coverage-selftest	coverage
 burl-dist-linux	dist
 burl-dist-linux-programs	dist
 burl-dist-gate-control	dist

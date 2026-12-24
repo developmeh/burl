@@ -159,7 +159,8 @@ How much of the code the spec suites run.
 
 | Check | Guards | A failure means |
 |---|---|---|
-| `burl-coverage` | The spec suites it runs (todotxt, backend, raylib-widgets, pglite-embed) each stay above a percentage floor and a covered-line floor under `kcov`. Linux only. | `below floor`: tests were deleted, or code was added with none. A failing spec also turns it red, so read that suite's own check first. |
+| `burl-coverage` | The spec suites it runs (todotxt, backend, raylib-widgets, pglite-embed) each stay above a percentage floor and a covered-line floor under `kcov`. Linux only. | `below floor`: tests were deleted, or code was added with none. A failing spec, or a suite that prints no summary line, also turns it red, so read that suite's own check first. |
+| `burl-coverage-selftest` | `burl-coverage` turns red for a failing or erroring example and for a suite that prints no summary line, when a child outlives the suite and kcov exits with the child's status. Linux only. | A line `FAIL <case>`: a suite that did not pass would leave `burl-coverage` green, or a passing one red. |
 
 ## dist
 

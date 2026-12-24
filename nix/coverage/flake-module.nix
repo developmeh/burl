@@ -194,6 +194,30 @@
       # four suites still build and run on darwin; only their coverage
       # goes unmeasured there.
       checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        # run-suite.sh turns a suite that did not pass red, shown on a
+        # suite of one example that leaves a child running (selftest.sh).
+        burl-coverage-selftest = pkgs.runCommand "burl-coverage-selftest"
+          { nativeBuildInputs = [ pkgs.crystal pkgs.kcov ]; }
+          ''
+            export HOME=$TMPDIR
+            cat > tiny_spec.cr <<'CR'
+            require "spec"
+
+            describe "the tiny suite" do
+              it "leaves a child running, then does what SUITE_CASE says" do
+                Process.new("sleep", ["2"])
+                case ENV["SUITE_CASE"]
+                when "fails"  then 1.should eq 2
+                when "errors" then raise "an error"
+                when "silent" then LibC._exit(0)
+                end
+              end
+            end
+            CR
+            crystal build --link-flags=-no-pie tiny_spec.cr -o tiny
+            bash ${./selftest.sh} ${./run-suite.sh} "$PWD/tiny"
+            touch $out
+          '';
         burl-coverage = pkgs.stdenv.mkDerivation ({
           name = "burl-coverage";
           # Each suite's source is unpacked by `measure`, one at a time, at
@@ -241,12 +265,11 @@
                 echo "but would run from $PWD; see nix/spec-binary.nix."
                 exit 1
               fi
-              # kcov's exit status is the traced program's, so a
-              # failing example fails this check too. That is right,
-              # and it does mean a red line here can mean either
-              # thing -- read the per-suite spec check first.
-              kcov --include-path="$PWD/src" \
-                "$TMPDIR/cov/$name" "$bin/bin/spec-binary" --no-color
+              # A failing example fails this check too, and it does
+              # mean a red line here can mean either thing -- read the
+              # per-suite spec check first. run-suite.sh says how.
+              bash ${./run-suite.sh} "$name" "$TMPDIR/cov/$name" \
+                "$PWD/src" "$bin/bin/spec-binary"
 
               local json="$TMPDIR/cov/$name/spec-binary/coverage.json"
               # Read off a file, never off a pipe: a `producer | grep
