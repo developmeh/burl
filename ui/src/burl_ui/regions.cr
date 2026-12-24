@@ -504,6 +504,8 @@ module Burl
         panel.bell.turn_on
         panel.bell.tab
         panel.bell.clear_all
+        panel.bell.not_now
+        panel.bell.show_put_off
         panel.bell.undo
         panel.composition
         panel.composition.border

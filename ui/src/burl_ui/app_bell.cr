@@ -61,6 +61,10 @@ module Burl
         RemarkRow
         # Clear all on the count line, and the strip's Undo (S4, 369-R3/R4).
         ClearAll
+        # On the To accept tab: a row's Not now, its payload the row's
+        # place among the rows drawn, and the foot's Show them.
+        NotNow
+        ShowPutOff
         Undo
       end
 
@@ -307,6 +311,7 @@ module Burl
       # each row 44 more; empty is U5's 118, and BT4b's 124 for 'Turn it on'.
       private def bell_popup_h(bell : Burl::Bell::Summary) : Int32
         rows = bell_row_ids(bell).size
+        return to_accept_popup_h if @bell_tab.to_accept? && to_accept_put_off > 0
         return (bell_untracked_changes?(bell) ? 124 : 118) if rows.zero?
         return to_accept_popup_h if @bell_tab.to_accept?
         144 + (rows - 1) * BELL_ROW_PITCH
@@ -419,7 +424,7 @@ module Burl
         rule = Raylib::Color.new(r: 0xD0, g: 0xD0, b: 0xD0, a: 255)
         # The tabs, where the title was (REVIEW 1165 item 1).
         draw_bell_tabs(bell)
-        if bell_row_ids(bell).empty?
+        if bell_row_ids(bell).empty? && !(@bell_tab.to_accept? && to_accept_put_off > 0)
           draw_bell_empty(bell, x, y)
         else
           line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked, to_accept_count)
@@ -450,6 +455,8 @@ module Burl
           name = case kind
                  in .row?, .remark_row? then "panel.bell.row"
                  in .clear_all?         then "panel.bell.clear_all"
+                 in .not_now?           then "panel.bell.not_now"
+                 in .show_put_off?      then "panel.bell.show_put_off"
                  in .undo?              then "panel.bell.undo"
                  in .open_updates?      then "panel.bell.open_updates"
                  in .turn_on?           then "panel.bell.turn_on"
@@ -586,8 +593,10 @@ module Burl
           bell = @bell || return
           place = bell_clear_place(bell) || return
           clear_all!(place, place.bell_remarks? ? bell.remarks : bell.changed)
-        in .undo? then undo_clear_all!
-        in .tab?  then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
+        in .undo?         then undo_clear_all!
+        in .not_now?      then note_id.try { |i| to_accept_not_now!(i.to_i) }
+        in .show_put_off? then to_accept_show_put_off!
+        in .tab?          then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
           # The view's filter follows the tab (REVIEW 1165 item 4), with
           # tracking on only: off, the view opens on the strip, filter off
           # (Paul, 2026-11-06: "The strip, filter off").

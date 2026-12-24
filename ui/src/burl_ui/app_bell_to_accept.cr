@@ -3,8 +3,8 @@ require "./to_accept_face"
 
 module Burl
   module UI
-    # The bell's To accept tab (REVIEW 3022, frame ta-01): what waits for
-    # an accept on this computer, listed under three headings.
+    # The bell's To accept tab (REVIEW 3022, frames ta-01 and ta-02): what
+    # waits for an accept on this computer, listed under three headings.
     #
     # - Nothing here accepts. A row opens its note, and the accept is the
     #   note's own, with its text on screen.
@@ -15,33 +15,90 @@ module Burl
     # - The list is read when the popup asks for it and kept until the
     #   notebook is refreshed or the popup opens again, never per frame
     #   and never while the popup is closed.
+    # - Not now, at a row's right end, puts the row off on this computer
+    #   until what it asks for changes (`Burl::ToAccept::NotNow`). It
+    #   writes burl's state folder, never the notebook, and is no accept.
+    #   Its place is apart from the row's own, so a press on the row never
+    #   puts it off. Show them, in the foot, lists the rows put off until
+    #   the popup opens again.
     class App
-      @to_accept : Burl::ToAccept::List? = nil
+      # The whole list, and what of it is shown.
+      @to_accept : {Burl::ToAccept::List, Burl::ToAccept::Visible}? = nil
+      # Show them was pressed in this opening of the popup.
+      @to_accept_all = false
+      # The last Not now could not be written, said in the foot.
+      @to_accept_failed = false
 
       def to_accept_list : Burl::ToAccept::List
-        @to_accept ||= read_to_accept
+        full, seen = to_accept_state
+        @to_accept_all ? full : seen.list
       end
 
       def to_accept_count : Int32
         to_accept_list.count
       end
 
+      # How many rows are put off and not shown.
+      def to_accept_put_off : Int32
+        @to_accept_all ? 0 : to_accept_state[1].hidden.size
+      end
+
+      private def to_accept_state : {Burl::ToAccept::List, Burl::ToAccept::Visible}
+        @to_accept ||= read_to_accept
+      end
+
       private def forget_to_accept! : Nil
         @to_accept = nil
       end
 
-      # A read that is refused lists nothing, as the bell's counts keep
-      # their last answer: the list is a way to find notes, not a gate.
-      private def read_to_accept : Burl::ToAccept::List
+      private def to_accept_opened! : Nil
+        forget_to_accept!
+        @to_accept_all = false
+        @to_accept_failed = false
+      end
+
+      private def to_accept_store : Burl::ToAccept::NotNow
+        Burl::ToAccept::NotNow.new
+      end
+
+      # Whatever goes wrong while reading lists nothing and says so once
+      # in the log: the list is a way to find notes, not a gate, and it is
+      # read from the popup's draw.
+      private def read_to_accept : {Burl::ToAccept::List, Burl::ToAccept::Visible}
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
-        Burl::ToAccept.read(@notes, @unaccepted_notes, acceptance, schedule_today)
-      rescue SQLite3::Exception
+        guidance = Burl::Guidance.new(@db.db)
+        full = Burl::ToAccept.read(@notes, @unaccepted_notes, acceptance, schedule_today)
+        seen = Burl::ToAccept.visible(full, to_accept_store, @db.notebook_id) do |row|
+          Burl::ToAccept.key(row, @notes, guidance, acceptance)
+        end
+        {full, seen}
+      rescue ex
+        STDERR.puts "burl: what waits for an accept could not be listed: #{ex.class}"
         none = [] of Burl::ToAccept::Row
-        Burl::ToAccept::List.new(none, none, none)
+        empty = Burl::ToAccept::List.new(none, none, none)
+        {empty, Burl::ToAccept::Visible.new(empty, none, [] of Burl::ToAccept::NotNow::Entry)}
       end
 
       private def to_accept_items : Array(ToAcceptFace::Item)
         ToAcceptFace.items(to_accept_list)
+      end
+
+      # Not now on the row drawn at `index`: the row is put off under the
+      # name it has now, and entries whose rows changed since go with the
+      # same write. The list is read again for the next draw.
+      def to_accept_not_now!(index : Int32) : Nil
+        row = ToAcceptFace.rows(to_accept_list)[index]? || return
+        acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
+        key = Burl::ToAccept.key(row, @notes, Burl::Guidance.new(@db.db), acceptance) || return
+        entry = Burl::ToAccept::NotNow::Entry.new(@db.notebook_id, row.stable_id, row.kind, key)
+        @to_accept_failed = !to_accept_store.put!(entry, drop: to_accept_state[1].stale)
+        forget_to_accept!
+      rescue SQLite3::Exception
+        @to_accept_failed = true
+      end
+
+      def to_accept_show_put_off! : Nil
+        @to_accept_all = true
       end
 
       # Under the count line and its rule, as the other tabs' rows are.
@@ -50,7 +107,8 @@ module Burl
       TO_ACCEPT_FOOT = 40
 
       private def to_accept_popup_h : Int32
-        TO_ACCEPT_TOP + ToAcceptFace.height(to_accept_items) + TO_ACCEPT_HINT + TO_ACCEPT_FOOT
+        put_off = to_accept_put_off > 0 ? ToAcceptFace::PUT_OFF_H : 0
+        TO_ACCEPT_TOP + ToAcceptFace.height(to_accept_items) + TO_ACCEPT_HINT + put_off + TO_ACCEPT_FOOT
       end
 
       # Each item with the top of its band, the draw's and the press's one
@@ -64,15 +122,31 @@ module Burl
         end
       end
 
-      # A row's band opens its note; a heading and the count of what is
-      # not drawn are not targets.
+      # A row's band opens its note and its right end is Not now, the two
+      # apart by a gap that is neither; a heading and the count of what is
+      # not drawn are not targets. Show them is in the foot while rows are
+      # put off.
       private def to_accept_targets(x : Int32, y : Int32, w : Int32) : Array({BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?})
-        to_accept_places(y).compact_map do |(item, top)|
-          item.open.try { |id| {BellTarget::Row, {x + 5, top, w - 10, ToAcceptFace::ROW_H}, id.as(Int64?)} }
+        targets = [] of {BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?}
+        index = 0
+        bottom = y + TO_ACCEPT_TOP
+        to_accept_places(y).each do |(item, top)|
+          bottom = top + item.height
+          id = item.open || next
+          button_x = x + w - 10 - ToAcceptFace::NOT_NOW_W
+          targets << {BellTarget::Row, {x + 5, top, button_x - 8 - (x + 5), ToAcceptFace::ROW_H}, id.as(Int64?)}
+          targets << {BellTarget::NotNow, {button_x, top + 1, ToAcceptFace::NOT_NOW_W, ToAcceptFace::ROW_H - 2}, index.to_i64.as(Int64?)}
+          index += 1
         end
+        if to_accept_put_off > 0
+          targets << {BellTarget::ShowPutOff,
+                      {x + w - 10 - ToAcceptFace::SHOW_W, bottom + TO_ACCEPT_HINT, ToAcceptFace::SHOW_W, ToAcceptFace::PUT_OFF_H}, nil.as(Int64?)}
+        end
+        targets
       end
 
       private def draw_bell_to_accept(x : Int32, y : Int32, w : Int32) : Nil
+        px, py = @body_pointer_pinned || {Raylib.get_mouse_x, Raylib.get_mouse_y}
         bottom = y + TO_ACCEPT_TOP
         to_accept_places(y).each do |(item, top)|
           bottom = top + item.height
@@ -82,14 +156,34 @@ module Burl
           in .more?
             bell_text(item.text, x + 20, top + 14, BELL_FONT, Chrome.hint)
           in .row?
-            word_w = item.word.empty? ? 0 : measure_text(item.word, BELL_FONT) + 12
-            room = w - 30 - word_w
-            bell_text(Footer.truncate(item.text, room) { |s| measure_text(s, 13) }, x + 20, top + 14, 13, Palette.link)
-            bell_text(item.word, x + w - 10 - (word_w - 12), top + 14, BELL_FONT, Chrome.hint) unless item.word.empty?
+            under = px >= x + 5 && px < x + w - 5 && py >= top && py < top + ToAcceptFace::ROW_H
+            draw_to_accept_row(item, x, top, w, under)
           end
         end
-        hint = Footer.truncate(ToAcceptFace::HINT, w - 20) { |s| measure_text(s, BELL_FONT) }
-        bell_text(hint, x + 10, bottom + 16, BELL_FONT, Chrome.hint)
+        hint = @to_accept_failed ? ToAcceptFace::FAILED : ToAcceptFace::HINT
+        hint = Footer.truncate(hint, w - 20) { |s| measure_text(s, BELL_FONT) }
+        bell_text(hint, x + 10, bottom + 16, BELL_FONT, @to_accept_failed ? Chrome.error : Chrome.hint)
+        put_off = to_accept_put_off
+        return if put_off.zero?
+        bell_text(ToAcceptFace.put_off(put_off), x + 10, bottom + TO_ACCEPT_HINT + 13, BELL_FONT, Chrome.hint)
+        show_w = measure_text(ToAcceptFace::SHOW, BELL_FONT)
+        bell_text(ToAcceptFace::SHOW, x + w - 10 - show_w, bottom + TO_ACCEPT_HINT + 13, BELL_FONT, Palette.link)
+      end
+
+      # A row: its title, and at its right end burl's word, or Not now
+      # while the pointer is on the row.
+      private def draw_to_accept_row(item : ToAcceptFace::Item, x : Int32, top : Int32, w : Int32, under : Bool) : Nil
+        button_x = x + w - 10 - ToAcceptFace::NOT_NOW_W
+        Raylib.draw_rectangle(x + 5, top, w - 10, ToAcceptFace::ROW_H, cleared_band) if under
+        room = button_x - 8 - (x + 20)
+        bell_text(Footer.truncate(item.text, room) { |s| measure_text(s, 13) }, x + 20, top + 14, 13, Palette.link)
+        if under
+          draw_thin_outline(button_x, top + 1, ToAcceptFace::NOT_NOW_W, ToAcceptFace::ROW_H - 2, Palette.link)
+          label_w = measure_text(ToAcceptFace::NOT_NOW, BELL_FONT)
+          bell_text(ToAcceptFace::NOT_NOW, button_x + (ToAcceptFace::NOT_NOW_W - label_w) // 2, top + 13, BELL_FONT, Palette.link)
+        elsif !item.word.empty?
+          bell_text(item.word, x + w - 10 - measure_text(item.word, BELL_FONT), top + 14, BELL_FONT, Chrome.hint)
+        end
       end
     end
   end

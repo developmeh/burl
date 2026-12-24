@@ -39,7 +39,7 @@ module Burl
       # The tab the popup opens on when nothing asks for one: the
       # `open-bell` action, for a script or a key.
       def reset_bell_tab! : Nil
-        forget_to_accept!
+        to_accept_opened!
         @bell_tab = @bell.try(&.tracking) == false ? BellFace::Tab::Questions : BellFace::Tab::Changes
       end
 

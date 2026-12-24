@@ -16,6 +16,15 @@ module Burl
       LINES    = "DATED TODO LINES"
       EMPTY    = "Nothing waits for your accept on this computer."
       HINT     = "A row opens its note. You accept there, with the text on screen."
+      NOT_NOW  = "Not now"
+      SHOW     = "Show them"
+      FAILED   = "Not put off: burl could not write its state folder."
+
+      # The width kept for Not now at a row's right end, and for Show them
+      # in the foot: fixed, so the press and the draw agree without a font.
+      NOT_NOW_W = 62
+      SHOW_W    = 70
+      PUT_OFF_H = 18
 
       HEADING_H = 24
       ROW_H     = 19
@@ -44,7 +53,18 @@ module Burl
       end
 
       def self.line(waiting : Int32) : String
+        return EMPTY if waiting.zero?
         waiting == 1 ? "1 waits for your accept on this computer" : "#{waiting} wait for your accept on this computer"
+      end
+
+      # The foot, while rows are put off: when one comes back.
+      def self.put_off(count : Int32) : String
+        count == 1 ? "1 put off until its text changes." : "#{count} put off until their text changes."
+      end
+
+      # The rows the tab draws, in the order it draws them.
+      def self.rows(list : Burl::ToAccept::List, cap : Int32 = ROWS) : Array(Burl::ToAccept::Row)
+        (list.guidance + list.recipes + list.lines).first(cap)
       end
 
       def self.more(count : Int32) : String
