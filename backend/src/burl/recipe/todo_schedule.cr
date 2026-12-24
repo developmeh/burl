@@ -39,6 +39,7 @@ module Burl
       # exist, or whose `rec:` leads to no date, is not due (`.dated?`).
       def self.due_lines(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
         found = [] of Entry
+        known = {} of Int64 => Bool
         notes.all.each do |note|
           next if note.format != "todotxt" || note.read_only?
           ids = nil.as(Array(Blocks::Block)?)
@@ -46,7 +47,7 @@ module Burl
             next if text.starts_with?("x ")
             due = text.match(DUE).try(&.[1]) || next
             next if due > today || !dated?(text, due, today)
-            recipe = recipe_in(notes, acceptance, text) || next
+            recipe = recipe_in(notes, acceptance, text, known) || next
             ids ||= notes.blocks.of(note.id)
             block = ids[i]?
             found << Entry.new(note, i, text, recipe, due, block.try { |b| b.stable_id if b.text == text })
@@ -82,11 +83,18 @@ module Burl
 
       # The first accepted recipe `text` links, or nil. One in Archive or
       # Deleted runs nothing (`Schedule.pending`).
-      def self.recipe_in(notes : Notes, acceptance : Acceptance, text : String) : Note?
+      #
+      # `known` keeps each recipe's answer for one pass over many lines:
+      # whether a recipe is accepted is the same for every line of a pass,
+      # and asking costs a signature check and a read of what it reaches.
+      def self.recipe_in(notes : Notes, acceptance : Acceptance, text : String,
+                         known : Hash(Int64, Bool)? = nil) : Note?
         WikiLinks.extract(text).each do |ref|
           id = notes.resolve_ref(ref) || next
           note = notes.find(id) || next
-          return note if note.format == FORMAT && !note.read_only? && acceptance.accepted?(id)
+          next if note.format != FORMAT || note.read_only?
+          accepted = known ? known.put_if_absent(id) { acceptance.accepted?(id) } : acceptance.accepted?(id)
+          return note if accepted
         end
         nil
       end
