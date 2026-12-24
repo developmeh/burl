@@ -2574,7 +2574,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             }
         }
         chip.postDelayed(tick, 20_000)
-        val bell = views.bell(tree?.rows?.sumOf { it.open } ?: 0) { openBell() }
+        val bell = views.bell(tree?.open ?: 0) { openBell() }
         bellBox = bell
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(views.topBar(prefs.getString("label", null) ?: "burl", bell, chip, onMenu = { pillTap(search = false) }))
@@ -2606,10 +2606,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // The question mark's count (every open question in the copy) and the
-    // answers strip (the note showing), from the tree's rows.
+    // answers strip (the note showing), from the tree.
     private fun paintCounts() {
         val model = tree
-        bellBox?.let { views.paintBell(it, model?.rows?.sumOf { r -> r.open } ?: 0) }
+        bellBox?.let { views.paintBell(it, model?.open ?: 0) }
         paintAnswerStrip(model?.byPage(pageUrl))
     }
 

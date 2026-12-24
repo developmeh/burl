@@ -422,25 +422,32 @@ fun jni_held = "Java_co_burl_droid_Engine_held"(env : LibJNI::JNIEnv, this : Voi
   end
 end
 
-# Engine.tree(): the drawer's rows, parents before children, as JSON:
-# [{"id", "sid", "parent", "title", "open", "page", "home"}], `open` being the
+# Engine.tree(): every open question in the copy, for the bar's pill, and the
+# drawer's rows, parents before children, as JSON: {"open", "rows": [{"id",
+# "sid", "parent", "title", "open", "page", "home"}]}, a row's `open` being the
 # note's own open questions and `page` its published page, relative to the
 # publish directory (plan 1507, DROID-SCREENS: android-tree).
 fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Void*) : Void*
   BurlJni.answer(env) do
+    rows, open = BurlJni.engine.tree_with_total
     JSON.build do |json|
-      json.array do
-        BurlJni.engine.tree.each do |row|
-          json.object do
-            json.field "id", row.id
-            json.field "sid", row.stable_id
-            json.field "parent", row.parent_id
-            json.field "title", row.title
-            json.field "open", row.open
-            json.field "page", row.page
-            json.field "home", row.home_id
-            json.field "updated", row.updated_at
-            json.field "conflicts", row.conflicts
+      json.object do
+        json.field "open", open
+        json.field "rows" do
+          json.array do
+            rows.each do |row|
+              json.object do
+                json.field "id", row.id
+                json.field "sid", row.stable_id
+                json.field "parent", row.parent_id
+                json.field "title", row.title
+                json.field "open", row.open
+                json.field "page", row.page
+                json.field "home", row.home_id
+                json.field "updated", row.updated_at
+                json.field "conflicts", row.conflicts
+              end
+            end
           end
         end
       end

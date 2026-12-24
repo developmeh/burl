@@ -49,6 +49,13 @@ module Burl
     # root here. The open counts are the bell's (`Bell#open_questions`),
     # so the drawer and the desktop's bell count one question the same way.
     def tree : Array(TreeRow)
+      tree_with_total[0]
+    end
+
+    # `#tree`'s rows and every open question in the copy, from one scan.
+    # The total is the bar's pill. It is not the rows' sum: a live note
+    # under a flagged one has no row, and the bell counts it.
+    def tree_with_total : {Array(TreeRow), Int32}
       notes = Notes.new(@db.db)
       every = notes.all
       ids = every.map(&.id).to_set
@@ -73,7 +80,7 @@ module Burl
         nil
       end
       walk.call(nil)
-      rows
+      {rows, open.values.sum}
     end
 
     # Whether the copy at `path` holds the note `note_sid` (plan 1507,
@@ -157,7 +164,7 @@ module Burl
 
     # Every open question in the copy, for the bar's pill.
     def open_total : Int32
-      tree.sum(&.open)
+      tree_with_total[1]
     end
 
     # One option as the answer sheet draws it (REVIEW 1588 §4 B): its text

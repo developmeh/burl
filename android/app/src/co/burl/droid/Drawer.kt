@@ -15,7 +15,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.json.JSONArray
+import org.json.JSONObject
 
 // Plan 1507, SLICE DROID-SCREENS: the tree in a drawer, android-tree.svg.
 // A 330 dp panel over the page with the page dimmed beside it; a header
@@ -272,14 +272,15 @@ class Drawer(private val a: Activity, private val s: Screens) {
         // Engine.tree's JSON (org.json is Android's, so this stays out of
         // the JVM-tested TreeModel).
         fun parse(json: String): TreeModel {
-            val arr = JSONArray(json)
+            val tree = JSONObject(json)
+            val arr = tree.getJSONArray("rows")
             return TreeModel((0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 TreeModel.Row(o.getLong("id"), o.getString("sid"), if (o.isNull("parent")) null else o.getLong("parent"),
                     o.getString("title"), o.getInt("open"), o.optString("page", ""),
                     if (o.isNull("home")) null else o.optLong("home"), o.optString("updated", ""),
                     o.optInt("conflicts", 0))
-            })
+            }, open = tree.getInt("open"))
         }
     }
 }

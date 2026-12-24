@@ -9,7 +9,10 @@ package co.burl.droid
 // questions, and a collapsed parent also shows the total hidden under it
 // (Paul, 2026-11-19, on note 1564: "Own count, plus totals when
 // collapsed"). One badge per row, own and hidden added together.
-class TreeModel(val rows: List<Row>) {
+class TreeModel(val rows: List<Row>,
+                // Every open question in the copy, a note with no row included:
+                // the bar's pill.
+                val open: Int = 0) {
     // `page` is the note's published page, relative to the publish
     // directory; `home` its id at home (Engine.tree reads the fork's
     // home_ids), null for a note the fork made itself. `updated` is when the
