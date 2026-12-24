@@ -82,6 +82,10 @@ private class PaceRig
     Burl::Recipe::Trigger.active?(@seen, recipe.stable_id, pace_at(seconds.to_f))
   end
 
+  def unarchive(note : Burl::Note) : Nil
+    @db.exec("UPDATE notes SET archived = 0 WHERE id = ?", note.id)
+  end
+
   def log : Burl::Recipe::Trigger::RunLog
     Burl::Recipe::Trigger::RunLog.new(@db)
   end
@@ -533,5 +537,36 @@ describe "stop on a recipe that runs by itself" do
       rig.active?(recipe, 30).should be_true
       rig.active?(recipe, 90).should be_false
     end
+  end
+end
+
+# Paul, REVIEW 3028: held after 100 failures in a row, until go on.
+describe "a recipe that keeps failing" do
+  it "is held after 100 failures in a row, however high its limits, until go on" do
+    with_pace_rig do |rig|
+      recipe, log, page = pace_counter(rig, "Limit: any number of runs a day")
+      Burl::Archive.archive!(rig.notes, log.id)
+      pace_runs(rig, page, (0...100).map(&.*(2))).size.should eq 100
+      pace_runs(rig, page, [200]).should be_empty
+      Burl::Recipe::Trigger.failures(rig.seen, recipe.stable_id).should eq 100
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe)
+      rig.check(300).should eq ["Count"]
+      Burl::Recipe::Trigger.failures(rig.seen, recipe.stable_id).should eq 1
+    end
+  end
+
+  it "counts only failures in a row" do
+    with_pace_rig do |rig|
+      recipe, log, page = pace_counter(rig)
+      Burl::Archive.archive!(rig.notes, log.id)
+      pace_runs(rig, page, [0, 2, 4])
+      rig.unarchive(log)
+      pace_runs(rig, page, [6]).should eq ["Count"]
+      Burl::Recipe::Trigger.failures(rig.seen, recipe.stable_id).should eq 0
+    end
+  end
+
+  it "says why it is held" do
+    Burl::Recipe::Trigger::Words.failing(100).should eq "held: failed 100 times in a row"
   end
 end
