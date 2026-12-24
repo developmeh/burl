@@ -132,7 +132,7 @@ module Burl
       # A note parameter: its id, after checking the note exists.
       def note(notes : Notes, key : String) : Int64
         id = int(key)
-        notes.find(id) || raise Refused.new("No note with id #{id}")
+        notes.head(id) || raise Refused.new("No note with id #{id}")
         id
       end
 

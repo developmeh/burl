@@ -73,12 +73,15 @@ module Burl
         LineRuns.undo(notes, undo)
       end
 
+      # Once for each task of a list in a plan, so the change is the one new
+      # line, with no copy of the note (note 2897 unit 5).
       def preview(notes : Notes, args : Args) : Preview
         task, to = read(notes, args)
-        lines = plan(notes, task, to, day(args), which(notes, to, args))
-        title = notes.find(to).not_nil!.title
-        return Preview.new([] of Change, [] of String, ["#{task.text}: already in #{title}"]) unless lines
-        Preview.new([LineRuns.change(to, LineRuns.of(notes, to), lines)], [] of String)
+        row = added(notes, task, to, day(args), which(notes, to, args))
+        title = notes.head(to).not_nil!.title
+        return Preview.new([] of Change, [] of String, ["#{task.text}: already in #{title}"]) unless row
+        run = LineRuns::LineRun.new(row[0], [] of String, [row[1]])
+        Preview.new([Change.new(to, "body", nil, nil, runs: [run])], [] of String)
       end
 
       private def day(args : Args) : String
@@ -89,7 +92,7 @@ module Burl
         item = args.raw["t"]? || args.raw["_item"]? || raise Refused.new("Add rows takes its tasks from a recipe step")
         task = BurlRecipe::Task.from_json_any(item) || raise Refused.new("Add rows was given something that is not a task")
         to = args.note(notes, "n")
-        note = notes.find(to).not_nil!
+        note = notes.head(to).not_nil!
         raise Refused.new("#{note.title} is #{note.read_only_word}, so it is read-only") if note.read_only?
         raise Refused.new("#{note.title} has no table") unless note.format == "markdown"
         {task, to}
@@ -103,13 +106,20 @@ module Burl
       end
 
       private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : Array({String?, String})?
-        table = LineRuns.table_end(notes, to, which) || raise NotThere.new("#{notes.find(to).try(&.title)} has no table")
+        at, text = added(notes, task, to, day, which) || return nil
+        LineRuns.of(notes, to).insert(at, {nil.as(String?), text})
+      end
+
+      # Where the task's row goes and what it reads, or nil when the table has
+      # the task.
+      private def added(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : {Int32, String}?
+        table = LineRuns.table_end(notes, to, which) || raise NotThere.new("#{notes.head(to).try(&.title)} has no table")
         return nil if table.holds?(task.text)
         cells = table.header.map_with_index do |name, i|
           next task.text if i.zero?
           name.compare("date", case_insensitive: true) == 0 ? day : ""
         end
-        LineRuns.of(notes, to).insert(table.last + 1, {nil.as(String?), table.row(cells)})
+        {table.last + 1, table.row(cells)}
       rescue ex : BurlMd::Error
         raise Refused.new(ex.message || "the row could not be written")
       end

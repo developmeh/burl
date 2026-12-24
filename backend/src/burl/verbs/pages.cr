@@ -79,6 +79,8 @@ module Burl
         # and kept as lines come and go.
         @tasks : Hash(String, Int32)? = nil
         @ends = {} of Int32 => TableEnd
+        # The first line that reads each text, built when first asked.
+        @places : Hash(String, Int32)? = nil
 
         def initialize(@id : Int64, @read : Array(Line))
           @lines = @read
@@ -92,12 +94,21 @@ module Burl
           (tasks[text]? || 0) > 0
         end
 
+        def place(text : String) : Int32?
+          places = @places ||= {} of String => Int32
+          if places.empty?
+            @lines.each_with_index { |(_, line), i| places[line] ||= i }
+          end
+          places[text]?
+        end
+
         def table_end(which : Int32) : TableEnd?
           @ends[which]? || TableEnd.of(@lines, which).try { |found| @ends[which] = found }
         end
 
         def lines=(after : Array(Line)) : Array(Line)
           before, @lines = @lines, after
+          @places = nil
           most = Math.min(before.size, after.size)
           top = (0...most).find { |i| before[i] != after[i] } || most
           foot = (0...most - top).find { |i| before[-1 - i] != after[-1 - i] } || most - top
@@ -128,8 +139,38 @@ module Burl
       # The lines the steps took from one note to another.
       # By the id each moved line has now.
       @moves = {} of String => Held::Move
+      # Each note's row, kept while nothing is written (`@still`).
+      @heads = {} of Int64 => Note
 
-      def initialize(@notes : Notes)
+      # `still`: nothing is written while these pages are open, as in a plan or
+      # a list worked out off the window.
+      def initialize(@notes : Notes, @still : Bool = false)
+      end
+
+      # Note `id`'s row, for its title, format and whether it may be written:
+      # its body is the file's, not the list's. A row carries the whole body,
+      # so where nothing is written it is loaded once and not once an item.
+      def head(id : Int64) : Note?
+        return @notes.find(id) unless @still
+        @heads[id]? || @notes.find(id).try { |note| @heads[id] = note }
+      end
+
+      def size(id : Int64) : Int32
+        page(id).lines.size
+      end
+
+      def text(id : Int64, at : Int32) : String
+        page(id).lines[at][1]
+      end
+
+      # Whether no line of note `id` holds anything.
+      def blank?(id : Int64) : Bool
+        page(id).lines.all? { |(_, line)| line.empty? }
+      end
+
+      # The first line of note `id` that reads `text`.
+      def place(id : Int64, text : String) : Int32?
+        page(id).place(text)
       end
 
       # Note `id`'s lines as the list has them now, the caller's to change.
@@ -226,6 +267,12 @@ module Burl
     # The pages of the list call that is running, or nil.
     getter pages : Verbs::Pages? = nil
 
+    # `#find` for a verb's step, which wants no body: `Verbs::Pages#head`.
+    def head(id : Int64) : Note?
+      pages = @pages
+      pages ? pages.head(id) : find(id)
+    end
+
     # Runs the block with every note's lines kept in memory, and writes the
     # changed notes once at its end. When it raises nothing is written. **It
     # is called inside a write window**, which keeps every other writer out
@@ -240,7 +287,7 @@ module Burl
           on_connection(conn) do
             @blocks.on_connection(conn) do
               @merkle.on_connection(conn) do
-                pages = @pages = Verbs::Pages.new(self)
+                pages = @pages = Verbs::Pages.new(self, still: true)
                 yield
                 pages.held
               end
@@ -253,8 +300,8 @@ module Burl
       end
     end
 
-    def paging(&) : Nil
-      pages = @pages = Verbs::Pages.new(self)
+    def paging(still : Bool = false, &) : Nil
+      pages = @pages = Verbs::Pages.new(self, still)
       yield
       pages.land
     ensure

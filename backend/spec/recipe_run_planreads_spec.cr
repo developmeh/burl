@@ -123,6 +123,8 @@ describe "a preview from a plan's pages says what it said without them" do
     "everything, a task and its lines" => PlanreadCase.new("A +home\n  one", "Walk", "A +home"),
     "a task already there"             => PlanreadCase.new("A +home", "A +home", "A +home"),
     "a line no longer there"           => PlanreadCase.new("B", "Walk", "A +home"),
+    "a task under one blank line"      => PlanreadCase.new("\nA +home", "Walk", "A +home"),
+    "a task over one blank line"       => PlanreadCase.new("A +home\n", "Walk", "A +home"),
   }.each do |name, each_case|
     it "for a move of #{name}" do
       alone, paged = planread_both(each_case, "tasks.move_one", "todotxt")

@@ -75,16 +75,48 @@ module Burl
         LineRuns.undo(notes, undo)
       end
 
+      # A plan asks this once for each task of a list, so inside its pages
+      # nothing here may load or copy either note whole (note 2897 unit 5).
       def preview(notes : Notes, args : Args) : Preview
         task, from, to = read(notes, args)
-        plan = plan(notes, task, from, to)
-        target = notes.find(to).not_nil!.title
-        return Preview.new([] of Change, [] of String, ["#{task.text}: already in #{target}"]) unless plan
-        changes = [
-          LineRuns.change(from, LineRuns.of(notes, from), plan[0]),
-          LineRuns.change(to, LineRuns.of(notes, to), plan[1]),
-        ]
+        pages = notes.pages
+        changes = pages ? paged(pages, task, from, to) : whole(notes, task, from, to)
+        unless changes
+          return Preview.new([] of Change, [] of String, ["#{task.text}: already in #{notes.head(to).not_nil!.title}"])
+        end
         Preview.new(changes, ["the moved lines' new line ids in note #{to}"])
+      end
+
+      # Both bodies as the move would leave them, from both notes' lines; nil
+      # when the task is already in the target.
+      private def whole(notes : Notes, task : BurlRecipe::Task, from : Int64, to : Int64) : Array(Change)?
+        plan = plan(notes, task, from, to) || return nil
+        [LineRuns.change(from, LineRuns.of(notes, from), plan[0]),
+         LineRuns.change(to, LineRuns.of(notes, to), plan[1])]
+      end
+
+      # `#whole`, with the same answer, from a plan's pages, where no preview
+      # changes a line: the task's run leaves `from` and comes at the foot of
+      # `to`. As `LineRuns.change` says it, a note left as one blank line
+      # shows none, so all it had went; so do a target's blank lines, which
+      # the move writes over.
+      private def paged(pages : Pages, task : BurlRecipe::Task, from : Int64, to : Int64) : Array(Change)?
+        return nil if from == to || pages.task?(to, task.text)
+        size = pages.size(from)
+        at = pages.place(from, task.line) || changed!(pages.head(from), task)
+        last = last_under(task, at, size) { |i| pages.text(from, i) }
+        moved = (at..last).map { |i| pages.text(from, i) }
+        went = moved
+        if size - moved.size == 1 && pages.text(from, at == 0 ? size - 1 : 0).empty?
+          at, went = 0, (0...size).map { |i| pages.text(from, i) }
+        end
+        foot, gone = pages.size(to), [] of String
+        if pages.blank?(to)
+          gone = Array.new(foot, "") if foot > 1
+          foot = 0
+        end
+        [Change.new(from, "body", nil, nil, runs: [LineRuns::LineRun.new(at, went, [] of String)]),
+         Change.new(to, "body", nil, nil, runs: [LineRuns::LineRun.new(foot, gone, moved)])]
       end
 
       private def read(notes : Notes, args : Args) : {BurlRecipe::Task, Int64, Int64}
@@ -93,7 +125,7 @@ module Burl
         to = args.note(notes, "n")
         from = task.note
         {from, to}.each do |id|
-          note = notes.find(id) || raise Refused.new("No note with id #{id}")
+          note = notes.head(id) || raise Refused.new("No note with id #{id}")
           raise Refused.new("#{note.title} is #{note.read_only_word}, so it is read-only") if note.read_only?
           raise Refused.new("#{note.title} is not a todo.txt note") unless note.format == Tasks::FORMAT
         end
@@ -107,21 +139,30 @@ module Burl
         target = LineRuns.of(notes, to)
         rows = LineRuns.of(notes, from)
         at = rows.index { |(_, text)| text == task.line }
-        unless at
-          raise Refused.new("#{task.text} changed in #{notes.find(from).try(&.title)} while the run was going")
-        end
-        last = at
-        indent = task.line.size - task.line.lstrip.size
-        (at + 1...rows.size).each do |i|
-          text = rows[i][1]
-          break if text.strip.empty? || text.size - text.lstrip.size <= indent
-          last = i
-        end
+        changed!(notes.head(from), task) unless at
+        last = last_under(task, at, rows.size) { |i| rows[i][1] }
         moved = (at..last).map { |i| {nil.as(String?), rows[i][1]} }
         from_rows = rows.each_with_index.reject { |_, i| (at..last).includes?(i) }.map(&.[0]).to_a
         from_rows = [{nil.as(String?), ""}] if from_rows.empty?
         target = [] of {String?, String} if target.all? { |(_, text)| text.empty? }
         {from_rows, target + moved}
+      end
+
+      private def changed!(from : Note?, task : BurlRecipe::Task) : NoReturn
+        raise Refused.new("#{task.text} changed in #{from.try(&.title)} while the run was going")
+      end
+
+      # The last line under the task at `at` of `size` lines, which the block
+      # reads: every line indented further, up to a blank one.
+      private def last_under(task : BurlRecipe::Task, at : Int32, size : Int32, & : Int32 -> String) : Int32
+        last = at
+        indent = task.line.size - task.line.lstrip.size
+        (at + 1...size).each do |i|
+          text = yield i
+          break if text.strip.empty? || text.size - text.lstrip.size <= indent
+          last = i
+        end
+        last
       end
     end
   end
