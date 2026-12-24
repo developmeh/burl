@@ -218,6 +218,10 @@ module Burl
       # this lists it as an extra row in the history.
       HAND = "hand:"
 
+      # The prefix of a triggered run's occurrence, before the second it
+      # started: no due-check reads it as an occurrence, as `HAND`.
+      TRIGGERED = "trigger:"
+
       # Records a finished run by hand of `note` when it has a `Schedule:`
       # line, so its history can tell two runs in a day apart (REVIEW 2195,
       # A). True when a row was written.
@@ -271,7 +275,7 @@ module Burl
       private def self.make_ready(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note, scheduled : String,
                                   ran_at : String, device : String, skip : Bool, late : Bool, pass : Pass,
                                   record_held : Bool) : Started | Done | Nil
-        day = parse_now(scheduled) || raise ArgumentError.new("#{scheduled} is not a time")
+        day = parse_now(scheduled.lchop(TRIGGERED)[0, 16]) || raise ArgumentError.new("#{scheduled} is not a time")
         read = DueRead.new(notes, acceptance, due)
         note, hash, vocabulary = read.note, read.hash, read.vocabulary
         if why = read.held

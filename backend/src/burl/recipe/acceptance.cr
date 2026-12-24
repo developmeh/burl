@@ -123,6 +123,13 @@ module Burl
         end
       end
 
+      # The notes this computer holds an accept for, whether or not their
+      # text is still the accepted one (`#accepted?`).
+      def accepted_ids : Array(Int64)
+        @db.query_all("SELECT n.id FROM recipe_acceptance a JOIN notes n ON n.stable_id = a.note_stable_id " \
+                      "WHERE a.device = ? ORDER BY n.id", @device_id, as: Int64)
+      end
+
       # When this machine accepted the recipe, as the wall-clock fields of
       # its local time (the form `Schedule` takes a clock in), or nil when
       # it never did. An occurrence from before this is not due.
