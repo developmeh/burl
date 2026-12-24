@@ -9172,12 +9172,12 @@ link-picker-more	settings,identity-machines,identity-link-open,identity-link-scr
 # link-dialog's real roots and halves (lenovo linked with pauls-mbp).
 pair-client-waiting	file-menu,serve,disc:lan,disc-hover:none,pair-pin-waiting	4	1280x800
 # Plan 2583 PF9 (REVIEW 2558 item 4, B). pair-client-check: Pair asks for
-# nixos's third word before anything is sent (f3-desk-asker-check-typed-word).
+# nixos's third word before its request is sent (f3-desk-asker-check-typed-word).
 # pair-client-stopped: the word was not nixos's; pair-client-used: another
 # machine asked with the code first (f3-desk-asker-words-differ).
 pair-client-check	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check	4	1280x800
 # pair-client-check-typed: the same check with nixos's third word typed, so
-# the field draws its text and Continue is live; nothing is sent yet.
+# the field draws its text and Continue is live; no request is sent yet.
 pair-client-check-typed	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check,type:warrior	4	1280x800
 pair-client-stopped	file-menu,serve,disc:lan,disc-hover:none,pair-pin-stopped	4	1280x800
 pair-client-used	file-menu,serve,disc:lan,disc-hover:none,pair-pin-used	4	1280x800

@@ -26,6 +26,10 @@ class Burl::UI::App
     @pair_message
   end
 
+  def pairapp_older!(computer : String, url : String) : Nil
+    pair_stop_older!(computer, url)
+  end
+
   def pairapp_stop : {String, String?}?
     @pair_stop
   end
@@ -311,7 +315,7 @@ describe "Pair asks for one of home's words first (PF9)" do
         words = Burl::Identity::Words.list(checking.fingerprint).not_nil!
         # Another of home's own words: right home, wrong position.
         app.pair_check!(words[(checking.position + 1) % words.size])
-        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.",
+        app.pairapp_stop.should eq({"Pairing stopped. Only the code was sent.",
                                     "The words at this address are not nixos's. Check the address on nixos's screen, then type its code again."})
         app.pairapp_code.should eq("")
         app.pair_checking.should be_nil
@@ -779,7 +783,7 @@ describe "Pair keeps home's host key once a word of home's matches (REVIEW 2611 
         checking = app.pair_checking.not_nil!
         words = Burl::Identity::Words.list(checking.fingerprint).not_nil!
         app.pair_check!(words[(checking.position + 1) % words.size])
-        app.pairapp_stop.not_nil![0].should eq("Pairing stopped. Nothing was sent.")
+        app.pairapp_stop.not_nil![0].should eq("Pairing stopped. Only the code was sent.")
         host.pair_requests.should be_empty
         pairapp_pin.should be_nil
       end
@@ -993,7 +997,7 @@ describe "Pair at a computer whose key is not signed (plan 2622, CH6)" do
       with_pair_home(home, signed: false) do |host, gate, _home_db|
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!
-        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.",
+        app.pairapp_stop.should eq({"Pairing stopped. Only the code was sent.",
                                     "nixos has not signed its key. Sign its key on nixos, then pair again."})
         app.pairapp_error.should be_nil
         app.pairapp_code.should eq("")
@@ -1027,6 +1031,15 @@ describe "Pair, Pull and Send at a computer that has not updated (plan 2622, HK6
         pairapp_pin.should be_nil
         Burl::Identity::Link.state(db.db, me.fingerprint, nixos.fingerprint).should eq(Burl::Identity::Link::State::None)
       end
+    end
+  end
+
+  it "says the code went out when it is behind a web server, and only then" do
+    with_pairapp do |app, _, _, _|
+      app.pairapp_older!("nixos", "https://notes.example.com")
+      app.pairapp_stop.should eq({"Pairing stopped. Only the code was sent.", "Update burl on nixos, then pair again."})
+      app.pairapp_older!("nixos", "http://192.0.2.14:7373")
+      app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.", "Update burl on nixos, then pair again."})
     end
   end
 

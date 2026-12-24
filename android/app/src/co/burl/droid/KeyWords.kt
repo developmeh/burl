@@ -178,7 +178,7 @@ object KeyWords {
     // `position` is 1 to 5, as the engine sends it.
     fun checkLabel(position: Int): String = "Type its ${ORDINALS.getOrElse(position - 1) { "number $position" }} word"
 
-    const val PAIR_CHECK_NOTE = "Nothing is sent until the word matches."
+    const val PAIR_CHECK_NOTE = "Only the code is sent before the word matches."
     const val ADD_CHECK_NOTE = "Nothing is pulled and no pairing is asked for until the word matches."
 
     // What Engine.pairSend's answer means. "ok:sent": the word matched and
@@ -241,7 +241,7 @@ object KeyWords {
     // A word that did not match: the code screen again, with this above
     // the code boxes. `add` is an add's check, where nothing was pulled.
     fun checkStopped(home: String, add: Boolean): String =
-        (if (add) "Add stopped. Nothing was pulled." else "Pairing stopped. Nothing was sent.") +
+        (if (add) "Add stopped. Nothing was pulled." else "Pairing stopped. Only the code was sent.") +
             " The words at this address are not $home’s. Check the address on $home’s screen, then type its code again."
 
     // "SHA256:ZW56…gVgE" or "v2:Q8rT1mZk…nB2E", as the frames shorten a

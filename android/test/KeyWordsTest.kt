@@ -148,10 +148,10 @@ fun main() {
     check("check, the word asked for", KeyWords.checkLabel(3), "Type its third word")
     check("check, first and fifth", listOf(KeyWords.checkLabel(1), KeyWords.checkLabel(5)),
         listOf("Type its first word", "Type its fifth word"))
-    check("check, Pair's note", KeyWords.PAIR_CHECK_NOTE, "Nothing is sent until the word matches.")
+    check("check, Pair's note", KeyWords.PAIR_CHECK_NOTE, "Only the code is sent before the word matches.")
     check("check, a wrong word stops Pair",
         KeyWords.checkStopped("media-nuc", add = false),
-        "Pairing stopped. Nothing was sent. The words at this address are not media-nuc’s. " +
+        "Pairing stopped. Only the code was sent. The words at this address are not media-nuc’s. " +
             "Check the address on media-nuc’s screen, then type its code again.")
     check("pairAsk's answer, all four fields",
         KeyWords.asked("media-nuc\texpose . machine . warrior . list . water\t3\t$homeFp"),

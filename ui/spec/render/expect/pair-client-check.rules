@@ -1,6 +1,6 @@
 # Plan 2583 PF9, f3-desk-asker-check-typed-word (REVIEW 2558 item 4, B):
-# after Pair, the asker asks for nixos's third word before anything is
-# sent. The word field has the keyboard, so neither the address nor the
+# after Pair, the asker asks for nixos's third word before its
+# request is sent. The word field has the keyboard, so neither the address nor the
 # code draws a caret; Continue waits for a word; Pair reads Cancel; the
 # list of found burls is not drawn.
 mode Serve

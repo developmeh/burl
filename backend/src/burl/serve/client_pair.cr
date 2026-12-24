@@ -208,7 +208,7 @@ module Burl
 
       # What a person reads when home's statement does not name the host key
       # that answered (plan 2622, HK2). `<home>` is home's name.
-      STATEMENT_REFUSED = "Pairing stopped. Nothing was sent. The machine at this address is not one <home> signed for."
+      STATEMENT_REFUSED = "Pairing stopped. Only the code was sent. The machine at this address is not one <home> signed for."
 
       # The statement did not name the host key that answered.
       class StatementRefused < Error; end

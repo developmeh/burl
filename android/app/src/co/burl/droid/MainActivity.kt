@@ -2453,8 +2453,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // k3's Pair: meet home, check one of its words (PF10, f3), then send the
-    // request and show k4 while home has not answered. Nothing is sent
-    // before the word matches.
+    // request and show k4 while home has not answered. The
+    // request is not sent before the word matches; the code is.
     private fun pairAsk(addr: String, code: String, from: PairFrom, key: PhoneKey, name: String, myWords: String) {
         busy("Asking home to pair…")
         engine.execute {

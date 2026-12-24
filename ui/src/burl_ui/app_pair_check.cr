@@ -4,8 +4,9 @@ require "./footer"
 
 module Burl
   module UI
-    # Pair asks for one of home's words before anything is sent (plan 2583
-    # PF9; REVIEW 2558 item 4, B: "type one of home's five words, read off
+    # Pair asks for one of home's words before its request is sent; the code
+    # has gone by then, to `/host` and `/pair` (plan 2583, PF9; REVIEW 2558
+    # item 4, B: "type one of home's five words, read off
     # home's screen; burl picks which"). Frames f3-desk-asker-check-typed-word
     # and f3-desk-asker-words-differ. Kept beside `app_pair.cr`, which meets
     # home (`#pair_start!`) and sends once the word matches (`#pair_check!`),
@@ -14,9 +15,11 @@ module Burl
     # Every ivar here is written only here; `app_pair.cr` reaches them
     # through the methods below.
     class App
-      PAIR_WORD_W     = 200
-      PAIR_STOPPED    = "Pairing stopped. Nothing was sent."
-      PAIR_CHECK_NOTE = "Nothing is sent until the word matches."
+      PAIR_WORD_W  = 200
+      PAIR_STOPPED = "Pairing stopped. Only the code was sent."
+      # A stop before the code went out.
+      PAIR_UNSENT     = "Pairing stopped. Nothing was sent."
+      PAIR_CHECK_NOTE = "Only the code is sent before the word matches."
       # The pair poll's answer when home accepted and its statement did not
       # check (`#spawn_pair_poll`), which no home sends.
       PAIR_NOT_KEPT = "not-kept"
@@ -174,15 +177,17 @@ module Burl
       end
 
       # The computer at this address offers no new key: it has not updated,
-      # and nothing was pinned, asked or sent (plan 2622, HK6a, frame F2).
-      # The code is cleared, as for a word that did not match.
-      private def pair_stop_older!(computer : String) : Nil
-        @pair_stop = {PAIR_STOPPED, Burl::Serve::Client::OlderHome.new(computer, Burl::Serve::Client::PAIR_NEEDS_UPDATE).message || ""}
+      # and nothing was pinned or asked (plan 2622, HK6a, frame F2). It was
+      # sent nothing, except at an `https://` address, where only the answer
+      # to the code shows it. The code is cleared, as for a word that did
+      # not match.
+      private def pair_stop_older!(computer : String, url : String) : Nil
+        @pair_stop = {Burl::Serve::Client.https?(url) ? PAIR_STOPPED : PAIR_UNSENT, Burl::Serve::Client::OlderHome.new(computer, Burl::Serve::Client::PAIR_NEEDS_UPDATE).message || ""}
         @pull_code_field.set("")
       end
 
       # The home at this address has not signed its key: its word was not
-      # asked for, and nothing was pinned, signed or sent (plan 2622, CH6).
+      # asked for, and nothing was pinned or signed (plan 2622, CH6).
       private def pair_stop_unsigned!(ex : Burl::Serve::Client::HomeNotSigned) : Nil
         @pair_stop = {PAIR_STOPPED, ex.message || ""}
         @pull_code_field.set("")
@@ -194,7 +199,7 @@ module Burl
       end
 
       # f3-desk-asker-check-typed-word: who answered, which of its words to
-      # type, the field and Continue, and that nothing is sent before the
+      # type, the field and Continue, and that no request is sent before the
       # word matches. Continue is gray until a word is typed. Answers the
       # row under it.
       private def draw_pair_check(home : Burl::Serve::Client::PairHome, left : Int32, row : Int32,

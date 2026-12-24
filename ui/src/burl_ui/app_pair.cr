@@ -92,7 +92,7 @@ module Burl
         when "used"
           pair_stop_code_used!(nixos.name)
         when "older"
-          pair_stop_older!(nixos.name)
+          pair_stop_older!(nixos.name, "")
         when "refused:not-showing", "refused:none"
           @pair_error = pair_pinned_refusal(state == "refused:none")
         when "request"
@@ -181,7 +181,7 @@ module Burl
           @pair_me = me
         rescue ex : Burl::Serve::Client::OlderHome
           pair_end_check!
-          pair_stop_older!(ex.computer)
+          pair_stop_older!(ex.computer, url)
         rescue ex : Burl::Serve::Client::HomeNotSigned
           pair_end_check!
           pair_stop_unsigned!(ex)
