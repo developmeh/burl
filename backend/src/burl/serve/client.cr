@@ -119,7 +119,18 @@ module Burl
       # so a caller can tell "the host said no" (`Refused`) from "there
       # was no host to ask". For the second, the person's next step is
       # to carry the file, not to fix a code (REVIEW note 1317, item 4).
-      class Unreachable < Error; end
+      class Unreachable < Error
+        # How long the host was given, when it was a wait that ran out.
+        getter waited : Time::Span?
+
+        def initialize(message : String, @waited : Time::Span? = nil)
+          super(message)
+        end
+      end
+
+      # No connection within `CONNECT_TIMEOUT`, told apart from a host that
+      # connected and went silent.
+      class ConnectTimeout < IO::TimeoutError; end
 
       # The connection closed before the whole file reached the host,
       # and no answer came. The host cannot have merged what it never

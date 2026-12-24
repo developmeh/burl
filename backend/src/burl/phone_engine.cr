@@ -554,8 +554,9 @@ module Burl
     # phone_sync_spec, 2026-11-19).
     def self.reach(base_url : String, &)
       yield
-    rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
-      raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(base_url))
+    rescue ex : Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
+      waited = Serve::Client.idle_timeout if ex.is_a?(IO::TimeoutError) && !ex.is_a?(Serve::Client::ConnectTimeout)
+      raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(base_url), waited)
     end
 
     private def reach(base_url : String, &)

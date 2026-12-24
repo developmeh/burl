@@ -33,9 +33,9 @@ object CodeSheet {
     private fun computer(address: String) = Notebooks.shown(address).substringBefore('/')
 
     // What the engine says: home's answer, or why there is none.
-    data class Told(val answer: Answer? = null, val no: No = No.OTHER, val said: String = "")
+    data class Told(val answer: Answer? = null, val no: No = No.OTHER, val said: String = "", val waited: Int = 0)
 
-    fun sheet(n: Notebook, told: Told): Sheet = told.answer?.let { shown(n, it) } ?: failed(n, told.no, told.said)
+    fun sheet(n: Notebook, told: Told): Sheet = told.answer?.let { shown(n, it) } ?: failed(n, told.no, told.said, told.waited)
 
     // Seconds home is asked again while a code shows, so a Hide there is seen.
     private const val LOOK_AGAIN = 10
@@ -99,9 +99,10 @@ object CodeSheet {
         return sheet(n, listOf(Box("No code showing", listOfNotNull(why))), again)
     }
 
-    fun failed(n: Notebook, why: No, said: String): Sheet {
+    // `waited` is the seconds the engine gave home before it gave up.
+    fun failed(n: Notebook, why: No, said: String, waited: Int): Sheet {
         val (title, line) = when (why) {
-            No.NO_ANSWER -> "No answer from ${n.home}" to "It did not answer at ${computer(n.address)} in 10 seconds."
+            No.NO_ANSWER -> "No answer from ${n.home}" to "It did not answer at ${computer(n.address)} in $waited seconds."
             No.NOT_SIGNED -> "${n.home} has not signed its key" to "Sign its key on ${n.home}, then try again."
             No.TOO_OLD -> "${n.home} runs an older burl" to "Update burl on ${n.home}, then try again."
             No.STOPPED -> "${n.home} stopped this phone" to "Press Start beside this phone on ${n.home}, then ask again."

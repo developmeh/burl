@@ -9,7 +9,8 @@ module Burl
     # Asks the home the notebook in `dir` is paired with for its code, as
     # JSON. With `show`, home shows one when none does; without, it only
     # reads. An answer has home's fields; no answer is `{"no":, "said":}`,
-    # where "no" is one of the names `CodeSheet.No` has.
+    # where "no" is one of the names `CodeSheet.No` has. "no_answer" also
+    # has "waited", the seconds home was given.
     def self.code_json(dir : String, store : String, show : Bool, signer : Identity::Signs) : String
       paired = paired(dir, store) || return code_none("unpaired", "")
       code_asked(paired.address, credential(dir, store, signer, paired.address), show)
@@ -31,7 +32,8 @@ module Burl
     rescue ex : Serve::Client::Refused
       code_none(code_refusal(ex), ex.detail || ex.message || "")
     rescue ex : Serve::Client::Unreachable
-      code_none("no_answer", ex.message || "")
+      waited = ex.waited || Serve::Client::CONNECT_TIMEOUT
+      {no: "no_answer", said: ex.message || "", waited: waited.total_seconds.to_i}.to_json
     rescue ex : Serve::Client::HomeNotSigned
       code_none("not_signed", ex.message || "")
     rescue ex : Serve::Client::HomeNeedsUpdate | Serve::Client::OlderHome

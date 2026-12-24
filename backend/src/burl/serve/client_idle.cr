@@ -33,8 +33,9 @@ module Burl
       # answers: the same refusal as one that never picked up.
       def self.silent_is_unreachable(base_url : String, &)
         yield
-      rescue IO::TimeoutError
-        raise Unreachable.new(unreachable_sentence(base_url))
+      rescue ex : IO::TimeoutError
+        waited = ex.is_a?(ConnectTimeout) ? CONNECT_TIMEOUT : idle_timeout
+        raise Unreachable.new(unreachable_sentence(base_url), waited)
       end
 
       def self.interrupted_sentence(base_url : String) : String

@@ -285,7 +285,11 @@ module Burl
 
       private def self.tcp_to(uri : URI, silence : Time::Span) : TCPSocket
         host = uri.hostname || raise Error.new("#{uri} names no host")
-        tcp = TCPSocket.new(host, port_of(uri), connect_timeout: CONNECT_TIMEOUT)
+        tcp = begin
+          TCPSocket.new(host, port_of(uri), connect_timeout: CONNECT_TIMEOUT)
+        rescue ex : IO::TimeoutError
+          raise ConnectTimeout.new(ex.message)
+        end
         tcp.read_timeout = silence
         tcp.write_timeout = silence
         # The handshake's end and the request are two small writes: without

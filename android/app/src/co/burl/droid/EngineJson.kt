@@ -46,7 +46,8 @@ object EngineJson {
         if (said.startsWith("stopped:")) return CodeSheet.Told(no = CodeSheet.No.STOPPED)
         if (!said.startsWith("ok:")) return CodeSheet.Told(said = said.substringAfter(':'))
         val o = JSONObject(said.removePrefix("ok:"))
-        if (o.has("no")) return CodeSheet.Told(no = CodeSheet.No.valueOf(o.getString("no").uppercase()), said = o.getString("said"))
+        if (o.has("no")) return CodeSheet.Told(no = CodeSheet.No.valueOf(o.getString("no").uppercase()), said = o.getString("said"),
+            waited = o.optInt("waited"))
         fun seconds(field: String) = if (o.isNull(field)) null else o.getInt(field)
         return CodeSheet.Told(CodeSheet.Answer(
             if (o.isNull("code")) null else o.getString("code"), seconds("changes_in"), seconds("shows_for"),
