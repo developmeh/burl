@@ -108,7 +108,7 @@ module Burl
       # words to check is pinned here and stops the pair, as before; any
       # other is pinned by `#pair_pin_host!`.
       private def pair_meet_home!(url : String, code : String) : Burl::Serve::Client::PairHome
-        identity, _ = Burl::Serve::Client.authenticate(url, code, pin: false)
+        identity, _ = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, pin: false)
         Burl::Serve::Client.require_offered_key!(url, identity)
         @pair_host_fingerprint = identity.fingerprint
         @pair_host_public_key = identity.public_key

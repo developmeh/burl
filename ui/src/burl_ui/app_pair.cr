@@ -187,7 +187,8 @@ module Burl
           pair_stop_unsigned!(ex)
         rescue ex
           pair_end_check!
-          @pair_error = pair_failure_text(url, ex)
+          other = disc_other_host_text("Nothing was sent.") if ex.is_a?(Burl::Serve::Client::OtherHost)
+          @pair_error = other || pair_failure_text(url, ex)
         end
       end
 
