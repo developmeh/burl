@@ -13,6 +13,9 @@
 # Re-recorded for format v45 (plan 2542, on f6823f0b with lane-sec-v45), twice, identical: guidance_writes rows
 # gained counter and guidance_acceptance rows at_counter, which moves the ids' labels. With those two columns left
 # out, every by-verbs example held to the record before it (120 examples, 0 failures).
+# Re-recorded for format v46 (plan 2542, on d91e6ccd, lane-signedaccepts), twice, identical: a guidance_acceptance
+# row gained signature, written <signed> or <null> (DrainCanon::HOST_SIGNED), which moves the ids' labels in every
+# key that holds a press. No key without a press moved, and no other baseline file.
 fork	answer.matches-home	1 35727316e66a2e0b
 fork	fork.attribution_writes	2 f35cb5061e51e080
 fork	fork.blocks	4 5877f3d35c583095
@@ -39,27 +42,27 @@ drain	answer.conflicts	1 6ad986b6a3183131
 drain	answer.kept	1 d2a03f121907b131
 drain	answer.links	1 eb092999222a0189
 drain	answer.revocations	1 ad35028a432165e2
-drain	home.attribution_writes	4 5d01db5acf30fb05
-drain	home.blocks	6 8a002fc4900c0036
+drain	home.attribution_writes	4 425770a18f59b63a
+drain	home.blocks	6 9410a7811f77a40d
 drain	home.cross_signatures	4 4ec6d4cb8c85d331
-drain	home.edge_copies	4 c8c52f8a845be527
-drain	home.guidance_acceptance	1 54932f83d22639b1
-drain	home.guidance_blocks	1 fdfa13f273e6356d
-drain	home.guidance_writes	1 baba911c30715d93
+drain	home.edge_copies	4 18972271ac3c5297
+drain	home.guidance_acceptance	1 daed2f7ef4fdf9e2
+drain	home.guidance_blocks	1 53c0c832061d563b
+drain	home.guidance_writes	1 72d21b9adb1a0550
 drain	home.identity_keys	4 a1ec1d0ab4027560
-drain	home.imports	1 8c74bb1de3744518
+drain	home.imports	1 32da24c9a437abc2
 drain	home.key_revocations	1 686716fc14e3d3b4
-drain	home.line_attributions	7 60da2db5639a6668
-drain	home.merge_conflicts	1 08dea6ddf93256fb
-drain	home.merkle_roots	12 cfd355fe9e31e3bd
-drain	home.note_hashes	3 887c396ce17d28dd
-drain	home.note_log	3 f18e26afb25f85a0
+drain	home.line_attributions	7 d4f821dcaf5343e8
+drain	home.merge_conflicts	1 94c790e09eb28a34
+drain	home.merkle_roots	12 0d74ec173cc775ba
+drain	home.note_hashes	3 6976672a9def9626
+drain	home.note_log	3 5fc6351937664164
 drain	home.notebook_identity	1 dd11f44fda3467f4
-drain	home.notes	3 4cd3bebd223f79a5
-drain	home.object_edges	28 2631007eb56672fd
-drain	home.objects	27 dbe26e9ab73c0519
-drain	home.published_copies	1 3a57f9d533fa2908
-drain	home.senders	1 6bc297531d1b2ef4
+drain	home.notes	3 ea04c5c4b472af8e
+drain	home.object_edges	28 5fc70afeaefc02ef
+drain	home.objects	27 67161e7a48f88241
+drain	home.published_copies	1 68d37d0ff169a2a9
+drain	home.senders	1 ebe40a55e0f04c0f
 drain	home.trust_records	1 b0717b12c8d534fb
 phone	answer.last-write	1 6a25a8cb95b13058
 phone	answer.pending-baseline	1 4a9ed0f962afd649

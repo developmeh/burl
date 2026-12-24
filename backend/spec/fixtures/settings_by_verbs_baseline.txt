@@ -16,6 +16,9 @@
 # Re-recorded for format v45 (plan 2542, on f6823f0b with lane-sec-v45), twice, identical: guidance_writes rows
 # gained counter and guidance_acceptance rows at_counter, which moves the ids' labels. With those two columns left
 # out, every by-verbs example held to the record before it (120 examples, 0 failures).
+# Re-recorded for format v46 (plan 2542, on d91e6ccd, lane-signedaccepts), twice, identical: a guidance_acceptance
+# row gained signature, written <signed> or <null> (DrainCanon::HOST_SIGNED), which moves the ids' labels in every
+# key that holds a press. No key without a press moved, and no other baseline file.
 revert	home.blocks	2 90111f6840929079
 revert	home.file_settings	2 d6eab547131caa1d
 revert	home.merkle_roots	11 fc8e821207fb3a0f
@@ -52,25 +55,25 @@ fork	fork.objects	8 e486e54bd03c7ba6
 fork	fork.published_copies	1 83187bb7198ff8f6
 fork	fork.shaders	1 124f59fb430bdb30
 fork-drain	home.bindings	2 3faa95b810f21a85
-fork-drain	home.blocks	2 f335d97ce5cbdb9e
-fork-drain	home.file_settings	2 d8f933dde5a481f1
-fork-drain	home.guidance_acceptance	1 98d94b99c90fe492
-fork-drain	home.guidance_blocks	1 54240046363bec21
-fork-drain	home.imports	1 a9fa510c2a87c867
-fork-drain	home.merkle_roots	9 f9a01b1cad7f3ae8
-fork-drain	home.note_hashes	2 cb3d0e2504d92c76
-fork-drain	home.note_log	2 4eab356f46738ef0
+fork-drain	home.blocks	2 236f0547ccaa27f7
+fork-drain	home.file_settings	2 39132ad2c9f05c3f
+fork-drain	home.guidance_acceptance	1 ead174c7d8e9daf7
+fork-drain	home.guidance_blocks	1 d3a056053fcdabd2
+fork-drain	home.imports	1 e093012287e6832d
+fork-drain	home.merkle_roots	9 6663b75047071052
+fork-drain	home.note_hashes	2 49dde8854a72a32b
+fork-drain	home.note_log	2 f2912cb0bb9ca61f
 fork-drain	home.notebook_identity	1 dd11f44fda3467f4
-fork-drain	home.notes	2 bc954523dd5fa7a0
+fork-drain	home.notes	2 e7adb60ebe29f038
 fork-drain	home.notes_fts	2 51dd113bc7c887bf
 fork-drain	home.notes_fts_config	1 3d2d7e71c1568337
 fork-drain	home.notes_fts_data	7 3bfdeac3b0d4b4b0
 fork-drain	home.notes_fts_docsize	2 ae46bd3c68275c60
 fork-drain	home.notes_fts_idx	5 883f374585818aa6
-fork-drain	home.object_edges	30 638ba4dcd6874dac
-fork-drain	home.objects	26 bfb24055305651cb
-fork-drain	home.published_copies	1 1cd28a2e1bc8ce26
-fork-drain	home.senders	1 4c67f99b383ded97
+fork-drain	home.object_edges	30 655040c591bc6906
+fork-drain	home.objects	26 b9a1786a8cfb00a0
+fork-drain	home.published_copies	1 060e8d890e415a8c
+fork-drain	home.senders	1 3c0292dd95a71f91
 fork-drain	home.shaders	1 8393d9dc15075131
 rollback	answer.body	1 f9c4b3112b7c4fc8
 rollback	answer.guidance_enabled	1 2d577ef991de53f5

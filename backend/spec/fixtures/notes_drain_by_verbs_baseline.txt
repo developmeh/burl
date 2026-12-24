@@ -19,32 +19,35 @@
 # Re-recorded for OLDBASE (plan 2622), twice, identical: home notes the tree it took (met:code:took) and marks
 # the consumed pin "from code", which moves the ids' labels in every table of objects-drain; no other row changed.
 # With these left out, every table held to the record before it.
-file-drain	answer.report	1 77656e6fa6cbc0be
+# Re-recorded for format v46 (plan 2542, on d91e6ccd, lane-signedaccepts), twice, identical: a guidance_acceptance
+# row gained signature, written <signed> or <null> (DrainCanon::HOST_SIGNED), which moves the ids' labels in every
+# key that holds a press. No key without a press moved, and no other baseline file.
+file-drain	answer.report	1 a67781beb3a9f430
 file-drain	answer.titles	1 af6d85c75dc362b1
-file-drain	home.blocks	10 592b6fd8890a92fd
-file-drain	home.edge_copies	10 2661a4547c3bedb1
-file-drain	home.guidance_acceptance	1 0aa4225b9eae0cb5
-file-drain	home.guidance_blocks	2 a0d11c0473bc3313
-file-drain	home.imports	1 92e38af55c239c52
-file-drain	home.merkle_roots	13 1107c9240b8c3e7d
-file-drain	home.note_hashes	6 ef4c61c6c9d495bf
-file-drain	home.note_log	8 056e234c227db48d
+file-drain	home.blocks	10 dfcd1c521135681c
+file-drain	home.edge_copies	10 e3abbfd7fc749b51
+file-drain	home.guidance_acceptance	1 4aa97bdb52c12398
+file-drain	home.guidance_blocks	2 fd27a9210e4a9fb5
+file-drain	home.imports	1 c38367783142bc59
+file-drain	home.merkle_roots	13 4297ecbee29b0a8d
+file-drain	home.note_hashes	6 adab9f81a220a618
+file-drain	home.note_log	8 88ce17a2ed3fefb3
 file-drain	home.notebook_identity	1 dd11f44fda3467f4
-file-drain	home.notes	6 37d1b5e0651862d0
-file-drain	home.object_edges	74 e482849e9f380b1d
-file-drain	home.objects	52 ac272bc3120a02b2
-file-drain	home.published_copies	1 003ee103aa49a114
-file-drain	home.senders	1 2c89019680a691c5
+file-drain	home.notes	6 727bb2f89d46fb72
+file-drain	home.object_edges	74 cfc1627c9ce22907
+file-drain	home.objects	52 d8d64e4cdb54cc05
+file-drain	home.published_copies	1 46d35ccc080d89fc
+file-drain	home.senders	1 5749c4cdb20996d9
 objects-drain	answer.titles	1 af6d85c75dc362b1
-objects-drain	home.blocks	10 c72d64aa764bfd56
-objects-drain	home.edge_copies	2 ba8856da913d5663
-objects-drain	home.guidance_acceptance	1 2fb85fe8f6db4f3f
-objects-drain	home.guidance_blocks	2 8094d7f5e0cdbd60
-objects-drain	home.imports	1 fd0aaa65d6560136
-objects-drain	home.merkle_roots	13 93cfa9c80bc832ab
-objects-drain	home.note_hashes	6 7f7b0a3d7a40d5ec
-objects-drain	home.note_log	7 3375e4f1c880b454
+objects-drain	home.blocks	10 228c64e6b0e035c2
+objects-drain	home.edge_copies	2 0cc136bbcce342e2
+objects-drain	home.guidance_acceptance	1 fa3df3a2d89c392b
+objects-drain	home.guidance_blocks	2 a1d4d239b0e8db92
+objects-drain	home.imports	1 2c4a7f4aae2cb8f5
+objects-drain	home.merkle_roots	13 fbc35c6ac4a43856
+objects-drain	home.note_hashes	6 de1a077e1533cbc7
+objects-drain	home.note_log	7 3280bd0dbeccc2d6
 objects-drain	home.notebook_identity	1 dd11f44fda3467f4
-objects-drain	home.notes	6 6a106ea8b328ee95
-objects-drain	home.object_edges	64 783315717ce1c867
-objects-drain	home.objects	44 589924462e5b2d92
+objects-drain	home.notes	6 b7e4eba9d56357c0
+objects-drain	home.object_edges	64 eaa8ccba1493a7d1
+objects-drain	home.objects	44 332fa7caf45b9c76
