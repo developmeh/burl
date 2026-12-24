@@ -2404,6 +2404,43 @@ module Burl
       Merkle.parse_guidance(hash, text, edges_of(hash))
     end
 
+    # A guidance object as this file holds it: its lines, read once, and
+    # the hash those bodies have.
+    record GuidanceRead, hash : String, blocks : Array(BlockObject)
+
+    # `guidance` as read: the hash is the digest of its own body over the
+    # digest of each line's body, which is how `Blob.of` named them when
+    # they were written, and the lines are parsed from those same bodies.
+    # The hash is `guidance.hash` for every object this build stored. A
+    # file is only rows, so a body can differ from the one its key names;
+    # a reader that acts on a guidance hash (a press, a signature) asks
+    # here, and so acts on the text it hands out. One read of the bodies
+    # serves both, a statement for every `BATCH_ROWS` lines, since the
+    # guidance box asks for the selected note every frame.
+    def guidance_as_read(guidance : GuidanceObject) : GuidanceRead
+      text = object(guidance.hash) || raise Error.new("no object #{guidance.hash}")
+      bodies = {} of String => String
+      guidance.blocks.uniq.each_slice(BATCH_ROWS) do |chunk|
+        args = chunk.map { |hash| Merkle.bin(hash).as(DB::Any) }
+        @db.query("SELECT hash, body FROM objects WHERE hash IN (" + Array.new(chunk.size, "?").join(", ") + ")",
+          args: args) do |rs|
+          rs.each do
+            key = Merkle.hex(rs.read(Bytes))
+            body = rs.read(String)
+            bodies[key] ||= body
+          end
+        end
+      end
+      digests = [] of String
+      blocks = [] of BlockObject
+      guidance.blocks.each do |hash|
+        body = bodies[hash]? || raise Error.new("no object #{hash}")
+        digests << Merkle.digest(body)
+        blocks << Merkle.parse_block(hash, body)
+      end
+      GuidanceRead.new(Merkle.digest(Merkle.preimage(text, digests)), blocks)
+    end
+
     def annotations_object(hash : String) : AnnotationsObject
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_annotations(hash, text, edges_of(hash))
@@ -2851,6 +2888,7 @@ module Burl
       if guidance
         store_leaves(guidance[1])
         store(guidance[0])
+        keep_true!(guidance[0], guidance[1])
       end
       guidance_hash = guidance.try(&.[0].hash)
       # ADR-0052, the same discipline again: leaves, then the object.
@@ -3676,6 +3714,40 @@ module Burl
       return false unless depth && depth < EdgeLists::MAX_DEPTH
       EdgeLists.store_delta!(@db, Merkle.bin(blob.hash), blob.children.map { |c| Merkle.bin(c) },
         key, EdgeLists.resolve(@db, key))
+    end
+
+    # Brings what the store holds under a guidance object's hash, and under
+    # each of its lines', back to `object` and `leaves`.
+    #
+    # `#store` and `#store_leaves` leave a row that is already there as it
+    # is. That is right for a row this build wrote, and wrong for a row
+    # that holds another body under the same key: the text just saved
+    # would never be read under its own hash (`#guidance_as_read`), so
+    # it could not be accepted in this file again. For guidance only,
+    # because that is the text a hash is accepted for; a note's own lines
+    # are read from their rows.
+    #
+    # One statement a line that changes nothing when the body is right,
+    # and one read of the object's list. A list that is not `object`'s, or
+    # does not resolve, is written again in full, as guidance always is
+    # (`#store`, rule 6).
+    private def keep_true!(object : Blob, leaves : Array(Blob)) : Nil
+      (leaves + [object]).each do |blob|
+        @db.exec(
+          "UPDATE objects SET kind = ?, size = ?, body = ? WHERE hash = ? AND (body <> ? OR size <> ? OR kind <> ?)",
+          blob.kind, blob.text.bytesize, blob.text, Merkle.bin(blob.hash),
+          blob.text, blob.text.bytesize, blob.kind)
+      end
+      key = Merkle.bin(object.hash)
+      held = begin
+        EdgeLists.resolve(@db, key).map(&.hexstring)
+      rescue Error
+        nil
+      end
+      return if held == object.children
+      @db.exec("DELETE FROM edge_copies WHERE parent_hash = ?", key)
+      @db.exec("DELETE FROM object_edges WHERE parent_hash = ?", key)
+      store_edges(object)
     end
 
     private def store_edges(blob : Blob) : Nil

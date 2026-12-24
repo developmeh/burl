@@ -76,6 +76,7 @@ module Burl
     def initialize(@db : Merkle::Session, @device_id : String = DeviceId.current,
                    merkle : Merkle? = nil, @writer : Attribution::Writer? = Attribution.process)
       @merkle = merkle || Merkle.new(@db)
+      @read = {} of String => Array(String)
     end
 
     # One note's guidance, in order. Empty for a note carrying none,
@@ -713,7 +714,22 @@ module Burl
     # answer them -- measured in the same spec, with raw SQL as the
     # producer.
     private def accepted_text(object : Merkle::GuidanceObject) : String
-      object.blocks.compact_map { |hash| @merkle.block_object(hash).text }.join("\n")
+      lines_as_read(object).join("\n")
+    end
+
+    # The lines of `object`, which `#object_for` answered: the ones its
+    # hash was computed from (`#as_read` kept them), so the text given is
+    # the text the hash names whatever the file holds a moment later. An
+    # object this instance did not keep is read again, and its lines are
+    # given only if they still are that text. Raises `Merkle::Error` for a
+    # line whose object is gone, as reading it by key did.
+    private def lines_as_read(object : Merkle::GuidanceObject) : Array(String)
+      if kept = @read[object.hash]?
+        return kept
+      end
+      read = @merkle.guidance_as_read(object)
+      raise Merkle::Error.new("guidance #{object.hash} is not the text stored for it") unless read.hash == object.hash
+      read.blocks.map(&.text)
     end
 
     # **This is the line #563 killed burl through, and the guard below
@@ -780,8 +796,38 @@ module Burl
         Guidance.warn_unreadable_once(hash, reason)
         return nil
       end
-      @merkle.note_guidance(hash)
+      as_read(@merkle.note_guidance(hash))
     end
+
+    # `object` under the hash of the text this file holds for it
+    # (`Merkle#guidance_as_read`), which is its own hash unless a stored
+    # body is not the one its key names. Every caller compares this hash
+    # with a press or a signature, records it for a press, or reads the
+    # lines it names, so each of them acts on the text that is read: a
+    # text nobody accepted waits for a press like any other, and a press
+    # on it accepts the text the box showed.
+    #
+    # The lines are kept under that hash for `#lines_as_read`. A hash
+    # names one text, so what is kept is never out of date; `KEPT_READS`
+    # only bounds how much one instance holds.
+    #
+    # A line whose object is gone, or does not parse, leaves the object as
+    # it was: reading its text raises where it did before, and no text is
+    # handed out.
+    private def as_read(object : Merkle::GuidanceObject?) : Merkle::GuidanceObject?
+      return nil unless object
+      read = @merkle.guidance_as_read(object)
+      @read.clear if @read.size >= KEPT_READS
+      @read[read.hash] = read.blocks.map(&.text)
+      read.hash == object.hash ? object : object.copy_with(hash: read.hash)
+    rescue Merkle::Error
+      object
+    end
+
+    # How many texts one instance keeps for `#lines_as_read`: more than a
+    # cascade is deep in any notebook measured, and small enough that an
+    # instance held for a whole session stays small.
+    KEPT_READS = 64
 
     # `#accept!`'s answer when `#object_for` found nothing: a note whose
     # live object does not parse raises `Merkle::UnreadableNote`, naming
@@ -932,16 +978,19 @@ module Burl
     # these before it asks (`CLI.guidance_accept`).
     def stored_lines(note_id : Int64) : Array(String)?
       object = object_for(note_id) || return nil
-      object.blocks.compact_map { |hash| @merkle.block_object(hash).text }
+      lines_as_read(object)
     rescue Merkle::Error
       nil
     end
 
     # The lines of the guidance object `hash`, or nil when this file does
-    # not hold it or it is not a guidance object.
+    # not hold it, it is not a guidance object, or the bodies stored for
+    # it are not the text `hash` names. The caller has `hash` from a press
+    # or a signature, so only that text will do.
     private def lines_of(hash : String) : Array(String)?
       return nil unless @merkle.object_tag(hash) == Merkle::GUIDANCE_TAG
-      @merkle.guidance_object(hash).blocks.compact_map { |block| @merkle.block_object(block).text }
+      read = @merkle.guidance_as_read(@merkle.guidance_object(hash))
+      read.blocks.map(&.text) if read.hash == hash
     rescue Merkle::Error
       nil
     end

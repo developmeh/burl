@@ -216,13 +216,14 @@ module Burl
     end
 
     # The guidance object `hash` names, as a version, or nil for no hash,
-    # no lines, or an object that is gone or does not parse.
+    # no lines, an object that is gone or does not parse, or one whose
+    # stored bodies are not the text `hash` names: a version is listed
+    # with whether its hash is accepted, so its lines must be that text.
     private def self.version(store : Merkle, hash : String?) : Version?
       return nil unless hash
-      lines = store.guidance_object(hash).blocks.map do |block|
-        object = store.block_object(block)
-        {object.stable_id, object.text}
-      end
+      read = store.guidance_as_read(store.guidance_object(hash))
+      return nil unless read.hash == hash
+      lines = read.blocks.map { |block| {block.stable_id, block.text} }
       Version.new(hash, lines) unless lines.empty?
     rescue Merkle::Error
       nil
