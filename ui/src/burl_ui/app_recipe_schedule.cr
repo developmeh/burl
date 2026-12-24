@@ -148,7 +148,7 @@ module Burl
       def recipe_schedule! : Nil
         @body_note_id || return
         return unless recipe_run_bar?
-        return say_status!("This recipe has no schedule.") unless recipe_schedule_status
+        return say_status!("This recipe has no schedule.") unless recipe_auto_status
         state = recipe_state!
         return say_status!("A run is paused: continue or stop it first.") if recipe_paused?(state)
         state.panel = state.panel.schedule? ? RecipePanel::None : RecipePanel::Schedule
@@ -158,7 +158,7 @@ module Burl
       # was the click.
       def recipe_schedule_status_clicked!(px : Int32, py : Int32, top : Int32) : Bool
         _, _, right = recipe_run_bar_parts
-        return false if right.empty? || right != recipe_schedule_status
+        return false if right.empty? || right != recipe_auto_status
         return false unless py >= top && py < top + RUN_BAR_H
         left = @body_pane_x + @body_pane_width - RUN_PAD - measure_text(right, MENU_FONT_SIZE)
         return false unless px >= left
@@ -176,7 +176,9 @@ module Burl
       private def draw_recipe_history(top : Int32) : Nil
         x = @body_pane_x + RUN_PAD
         rows = recipe_history_rows
-        schedule = @body_editor.text.split('\n').compact_map { |l| Burl::Recipe::Schedule.line_text?(l) }.first? || ""
+        lines = @body_editor.text.split('\n')
+        schedule = lines.compact_map { |l| Burl::Recipe::Schedule.line_text?(l) }.first? ||
+                   lines.map(&.strip).find(&.starts_with?("#{BurlRecipe::Trigger::WORD}:")) || ""
         caption = "Occurrences on this notebook, newest first. Times are each machine's own; nothing is ordered by them."
         drawn = [schedule, caption] of String
         y = top
@@ -199,6 +201,11 @@ module Burl
           end
           drawn << row.join(" | ")
           y += RUN_DOC_ROW
+          recipe_because_lines(rows[i]).each do |line|
+            draw_text(line, x + 20, y, MENU_FONT_SIZE, link_picker_detail_color)
+            drawn << line
+            y += RUN_DOC_ROW
+          end
         end
         notes = Burl::Recipe::Schedule.history_notes(rows)
         drawn.concat(notes)

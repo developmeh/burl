@@ -69,6 +69,15 @@ module Burl
         end
       end
 
+      # The day a recipe was held on and the runs counted on it, or nil when
+      # it is not held.
+      def self.held(seen : Seen, log : RunLog, recipe_stable_id : String,
+                    device : String = DeviceId.current) : {String, Int32}?
+        entry = seen.read[recipe_stable_id]? || return nil
+        day = entry.held_on || return nil
+        {day, log.counted_on(recipe_stable_id, day, device, entry.counted_from)}
+      end
+
       # What a person's "go on" does to a held recipe. What it means is the
       # person's to rule (REVIEW 2982) and is decided here alone: the hold
       # ends, the day's count starts again, and the changes that waited run at
@@ -230,7 +239,7 @@ module Burl
       private Log = ::Log.for("burl.recipes.trigger")
 
       # The note `recipe`'s `Trigger:` line names, when it has one.
-      private def self.watched_by(notes : Notes, recipe : Note) : Note?
+      def self.watched_by(notes : Notes, recipe : Note) : Note?
         return nil if recipe.format != FORMAT || recipe.read_only?
         ref = BurlRecipe::Trigger.ref_of(BurlRecipe::Parser.note(recipe.body)) || return nil
         notes.resolve_ref(ref).try { |id| notes.find(id) }

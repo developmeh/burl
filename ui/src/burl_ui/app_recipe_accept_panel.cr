@@ -180,6 +180,7 @@ module Burl
         lines = [] of {Int32, String, Symbol}
         lines << {0, "Accepting lets this machine run what is shown here, as it reads now. " \
                      "Each verb note it reaches is part of it.", :hint}
+        recipe_trigger_parent.try { |parent| lines << {0, Burl::Recipe::Trigger::Words.accept(parent.title), :ink} }
         lines << {0, "THIS RECIPE", :hint}
         title = @body_note_id.try { |id| @notes.find(id).try(&.title) } || ""
         lines << {0, "#{title}   #{@body_editor.line_count} lines, shown above", :ink}

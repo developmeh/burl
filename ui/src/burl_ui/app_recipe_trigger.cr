@@ -43,6 +43,55 @@ module Burl
         run_triggered!(seen, now)
       end
 
+      # The note the open recipe's `Trigger:` line names, as the editor
+      # reads.
+      private def recipe_trigger_parent : Burl::Note?
+        ref = BurlRecipe::Trigger.ref_of(BurlRecipe::Parser.note(recipe_subject_text)) || return nil
+        @notes.resolve_ref(ref).try { |id| @notes.find(id) }
+      end
+
+      # Why the open recipe is held, as the bar says it, or nil.
+      private def recipe_held_words : String?
+        return nil unless recipe_trigger_parent
+        note = @body_note_id.try { |id| @notes.find(id) } || return nil
+        log = Burl::Recipe::Trigger::RunLog.new(@db.db)
+        day, ran = Burl::Recipe::Trigger.held(trigger_seen, log, note.stable_id) || return nil
+        redraw_at_midnight
+        Burl::Recipe::Trigger::Words.held(day, ran, schedule_now.to_s("%F"))
+      end
+
+      # What the bar says of a recipe that runs by itself: that it is held,
+      # else its schedule, else what it runs on. Nil for one that does
+      # neither.
+      private def recipe_auto_status : String?
+        recipe_held_words || recipe_schedule_status ||
+          recipe_trigger_parent.try { |parent| Burl::Recipe::Trigger::Words.runs(parent.title) }
+      end
+
+      # A person's "go on" on a held recipe: what waited runs next.
+      def recipe_go_on! : Nil
+        note = @body_note_id.try { |id| @notes.find(id) } || return
+        refusing("go on") { Burl::Recipe::Trigger.go_on!(trigger_seen, note, schedule_now) }
+        @trigger_looked = nil
+        async_changed!
+      end
+
+      # The lines under a history row: what its run was started for.
+      private def recipe_because_lines(row : Burl::Recipe::Schedule::HistoryRow) : Array(String)
+        because = row.because || return [] of String
+        own = row.device == Burl::DeviceId.current
+        lines = because.changes.map do |change|
+          title = @notes.resolve_stable_id(change.note).try { |id| @notes.find(id).try(&.title) }
+          Burl::Recipe::Trigger::Words.change_line(title, change, own)
+        end
+        lines << Burl::Recipe::Trigger::Words.more(because.more) if because.more > 0
+        lines
+      end
+
+      def recipe_history_lines : Array(String)
+        recipe_history_rows.flat_map { |row| recipe_because_lines(row) }
+      end
+
       private def trigger_held? : Bool
         read_only? || held_elsewhere? || damaged? || queue_waiting? || editing_body? || @body_autosaver.dirty? ||
           !@recipe_kept.working.empty? || !@recipe_kept.starting.nil? || !@due_pass.started.nil?

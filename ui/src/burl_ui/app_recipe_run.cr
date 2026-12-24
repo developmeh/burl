@@ -459,7 +459,7 @@ module Burl
         id = @body_note_id || return
         return unless recipe_run_bar?
         flush_body! if @body_autosaver.dirty?
-        if Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
+        if Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty? && !recipe_trigger_parent
           return recipe_accept_confirm!
         end
         recipe_accept_open!
@@ -502,8 +502,10 @@ module Burl
         end
         flush_body! if @body_autosaver.dirty?
         shown = nil
-        unless Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
-          return say_status!("Open read and accept first: it shows the verb notes this accepts.") unless recipe_run_state.try(&.panel.accept?)
+        reaches = !Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
+        if reaches || recipe_trigger_parent
+          shows = reaches ? "it shows the verb notes this accepts" : "it says when this recipe runs by itself"
+          return say_status!("Open read and accept first: #{shows}.") unless recipe_run_state.try(&.panel.accept?)
           shown = recipe_run_state.try(&.accept_shown)
           return say_status!("Read to the end to accept: scroll the panel down.") unless recipe_accept_end_seen? && shown
         end

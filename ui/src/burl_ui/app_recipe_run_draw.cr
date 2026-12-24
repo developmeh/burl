@@ -258,6 +258,7 @@ module Burl
                   "real run  .  #{recipe_written_lines(run)}"}
         end
         buttons = [{"preview", "recipe-preview"}, {"step through", "recipe-step"}, {"run", "recipe-run"}]
+        buttons << {"go on", "recipe-go-on"} if recipe_held_words
         count = recipe_example_count
         buttons << {"examples (#{count})", "recipe-examples"} if count > 0
         # "fix N" (RECIPEFIX, frame fix-02-offered): the marked lines a fix
@@ -363,7 +364,7 @@ module Burl
         return "" unless recipe_acceptance_counts?
         gated = Burl::Recipe::Acceptance.gates_runs?
         if recipe_accepted?
-          return recipe_schedule_status || (gated ? "accepted on this machine" : "")
+          return recipe_auto_status || (gated ? "accepted on this machine" : "")
         end
         return SCHEDULE_UNACCEPTED unless gated
         recipe_changed_verb ? RUN_VERB_CHANGED : "not accepted"

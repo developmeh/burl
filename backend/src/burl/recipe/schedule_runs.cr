@@ -161,7 +161,8 @@ module Burl
       record HistoryRow, occurrence : String, outcome : String, who : String, note : String,
         day : String = "", key : String = "", written : Int32 = 0, reason : String? = nil, failed : Bool = false,
         skipped : Bool = false, device : String = "", ran : String = "",
-        changes : Array({Int32, String}) = [] of {Int32, String}, by_hand : Bool = false
+        changes : Array({Int32, String}) = [] of {Int32, String}, by_hand : Bool = false,
+        because : Trigger::Seen::Because? = nil
 
       # The panel's rows for one recipe, newest occurrence first, one per
       # record: a second machine's run of one occurrence is a row of its own
@@ -204,8 +205,17 @@ module Burl
           HistoryRow.new(shown ? shown.to_s("%a %Y-%m-%d %H:%M") : r.scheduled_for, outcome, who, note,
             day: at ? at.to_s("%a %-d %b") : r.scheduled_for, key: r.scheduled_for, written: written,
             reason: detail["reason"]?.try(&.as_s?), failed: r.outcome == "failed", skipped: r.outcome == "skipped",
-            device: r.device, ran: r.ran_at, changes: changes_of(detail), by_hand: hand)
+            device: r.device, ran: r.ran_at, changes: changes_of(detail), by_hand: hand,
+            because: because_of(detail))
         end
+      end
+
+      # What a triggered run was started for, when its detail says.
+      private def self.because_of(detail : JSON::Any) : Trigger::Seen::Because?
+        said = detail["because"]? || return nil
+        Trigger::Seen::Because.from_json(said.to_json)
+      rescue JSON::ParseException
+        nil
       end
 
       # A record's changes, as its detail lists them; none when it lists none.
