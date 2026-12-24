@@ -24,6 +24,8 @@
           ./shard.yml
           ../docs/adr/0064-a-recipe-note-is-a-module-of-steps-over-named-data-sets.md
           ../docs/guide/recipes.md
+          # Its two numbers, which `spec/guide_trigger_spec.cr` reads.
+          ../backend/src/burl/recipe/trigger_limits.cr
         ];
       };
       burlMdSrc = lib.fileset.toSource {

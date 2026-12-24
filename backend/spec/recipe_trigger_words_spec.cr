@@ -47,11 +47,3 @@ describe Burl::Recipe::Trigger::Words do
     Burl::Recipe::Trigger::Words.accept("Trial").should eq said
   end
 end
-
-describe "the guide on a recipe that runs when notes change" do
-  it "says the floor and the ceiling burl is built with" do
-    guide = File.read(File.join(__DIR__, "..", "..", "docs", "guide", "recipes.md"))
-    guide.should contain "no more than once in #{Burl::Recipe::Trigger::FLOOR_SECONDS} seconds"
-    guide.should contain "#{Burl::Recipe::Trigger::DAY_CEILING} times in one day"
-  end
-end
