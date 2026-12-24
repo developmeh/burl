@@ -1,6 +1,5 @@
 require "base64"
 require "json"
-require "sqlite3"
 require "../identity"
 require "../identity_link"
 require "../identity_words"
@@ -106,7 +105,7 @@ module Burl
         return usage.call unless args.size == 2
         name, key = args
         notebook = Settings.new.find(name) || raise Refused.new("no notebook is attached as #{name.inspect}")
-        id = notebook_id(notebook.path) || raise Refused.new(
+        id = Revoke.notebook_id(notebook.path) || raise Refused.new(
           "#{name} has no notebook id, so a Stop cannot be kept for it: open it once with this version of burl")
         list = Serve::Stopped.new
         begin
@@ -126,17 +125,6 @@ module Burl
         end
         stdout.puts "stopping the router service; the notebooks stay attached"
         0
-      end
-
-      # The id a notebook has for links (ADR-0059), read without opening
-      # it the way the router does, which migrates it. nil for a file with
-      # none, or one this cannot read.
-      def self.notebook_id(path : String) : String?
-        DB.open("sqlite3://#{path}?mode=ro") do |db|
-          db.query_one?("SELECT id FROM notebook_identity", as: String)
-        end
-      rescue DB::Error | SQLite3::Exception
-        nil
       end
 
       private def self.say(stdout : IO, text : String) : Int32

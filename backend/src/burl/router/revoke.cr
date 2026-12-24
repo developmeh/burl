@@ -1,5 +1,6 @@
 require "base64"
 require "sqlite3"
+require "../database"
 require "../identity"
 require "../identity_link"
 require "./settings"
@@ -40,14 +41,14 @@ module Burl
         control.call("revoke-key", {"name" => name, "key" => key, "signature" => Base64.strict_encode(signature)})["notebook"].as_s
       end
 
-      # The id a notebook has for links (ADR-0059), read without opening it the way the router does, which
-      # migrates it. nil for a file with none, or one this cannot read. `PairingCLI.notebook_id` reads the
-      # same row; the window does not load that file.
+      # The id a notebook has for links (ADR-0059), read beside whoever holds it (`Database.read_beside`):
+      # nothing is migrated, folded in, made or removed. nil for a file with none, one that is gone, or one
+      # this cannot read. `PairingCLI` asks this too; it is here because the window does not load that file.
       def self.notebook_id(path : String) : String?
-        DB.open("sqlite3://#{path}?mode=ro") do |db|
+        Database.read_beside(path) do |db| # rule:idbeside
           db.query_one?("SELECT id FROM notebook_identity", as: String)
         end
-      rescue DB::Error | SQLite3::Exception
+      rescue Database::NotFoundError | File::Error | DB::Error | SQLite3::Exception
         nil
       end
     end

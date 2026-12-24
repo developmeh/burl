@@ -122,7 +122,7 @@ describe "router revoke-key (F4b)" do
   it "refuses a signature that is not home's, and writes nothing" do
     with_pair_rig do |rig|
       rig.cli("accept", rig.ask("a").id)[0].should eq(0)
-      notebook = Burl::Router::PairingCLI.notebook_id(rig.paths["a"]).not_nil!
+      notebook = Burl::Router::Revoke.notebook_id(rig.paths["a"]).not_nil!
       # The phone signs for home: a valid signature by the wrong key.
       forged = rig.agent.store.signer(rig.phone).sign(Burl::Identity::Link.revocation_statement(notebook, rig.home.fingerprint, rig.phone.fingerprint))
       expect_raises(Burl::Router::Refused, /not #{Regex.escape(rig.home.fingerprint)}'s signature/) do
