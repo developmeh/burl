@@ -9,9 +9,9 @@ require "./support/recipe_wire"
 private SUPPLIERS = "## Suppliers\n\n| Who | Due |\n| --- | --- |"
 
 private FLAG_NOW = "Verb: Flag {t: tasks} now\n  Doc: Marks each.\n  t: the tasks\n" \
-                    "  Decompose t as task and others\n  Set priority of task to \"S\"\n" \
-                    "  Flag others now\n\n" \
-                    "Verb: Flag {t: no tasks} now\n  Doc: Nothing is left.\n  t: the tasks"
+                   "  Decompose t as task and others\n  Set priority of task to \"S\"\n" \
+                   "  Flag others now\n\n" \
+                   "Verb: Flag {t: no tasks} now\n  Doc: Nothing is left.\n  t: the tasks"
 
 # Nothing runs out of time here: the sizes are the subject.
 private def unhurried : Burl::MCP::RecipeLimits
@@ -101,7 +101,7 @@ describe "the answer of a step that goes through a list" do
       shown["steps"].as_a[1]["verb_note"].should eq("Flag now")
       under = shown["steps"].as_a[1]["steps"].as_a
       under.count { |step| step["verb_note"]?.try(&.as_s) == "Flag now" }.should eq(0)
-      under.count { |step| step["verb_note"]?.try(&.as_s) == "Set priority" }.should eq(60)
+      under.count(&.["changes"]?).should eq(60)
     end
   end
 end
