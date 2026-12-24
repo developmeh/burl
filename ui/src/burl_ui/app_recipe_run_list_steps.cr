@@ -63,8 +63,8 @@ module Burl
       # count, that it writes all of its items or none, and what step and
       # step into would do. Nil for any other call.
       private def recipe_next_list_lines(run : Burl::Recipe::Run, call : Burl::Recipe::Run::Record) : Array({String, Symbol})?
-        node = recipe_unrolled(call) || return nil
-        word = recipe_list_word(node)
+        counted = recipe_list_count(run, call) || return nil
+        word, given_count = counted
         values = call.step.slots.map do |slot, token|
           value = run.frames.last.bindings[token.text]?
           count = value.as?(BurlRecipe::SetValue).try { |set| " (#{set.noun})" } || ""
@@ -75,10 +75,23 @@ module Burl
         clauses = call.step.signature.burl_own? ? "burl's clauses" : "its list clause"
         lines = [recipe_next_heading,
                  {"line #{call.step.line} calls #{call.step.verb_title}#{given}.", :ink},
-                 {"It writes all #{recipe_list_noun(node.passes.size, word)} or none.", :hint}]
+                 {"It writes all #{recipe_list_noun(given_count, word)} or none.", :hint}]
         return lines unless recipe_offers_step?
         lines << {"step runs it and pauses after it.", :hint}
         lines << {"step into shows #{clauses} and each #{word} first, read-only, then runs it the same way.", :hint}
+      end
+
+      # A list call's item word and count: from its plan, or, where the run has
+      # not planned it yet, from the list it is given.
+      private def recipe_list_count(run : Burl::Recipe::Run, call : Burl::Recipe::Run::Record) : {String, Int32}?
+        if node = recipe_unrolled(call)
+          return {recipe_list_word(node), node.passes.size}
+        end
+        list = call.step.list
+        return nil unless list && call.node.nil?
+        _, token = call.step.slots.find { |(slot, _)| slot.name == list.slot } || return nil
+        set = run.frames.last.bindings[token.text]?.as?(BurlRecipe::SetValue) || return nil
+        {set.count.zero? ? "item" : set.item_word, set.count}
       end
 
       # --- step into: read-only (frame rl8-10) ------------------------------

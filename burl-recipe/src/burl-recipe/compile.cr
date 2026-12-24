@@ -438,11 +438,24 @@ module BurlRecipe
       end
     end
 
+    # Set for a run that goes straight through: its start plans no further
+    # than its first list call. That call is planned when the run enters it
+    # (`#compile_entered`), which may be off the window, and each step after it
+    # reads and writes as it runs: a read planned ahead of the list would not
+    # see what the list left (note 2897 unit 6).
+    property? plans_lists_late = false
+
     # Compiles the recipe when the run starts, against the notebook as it
     # is then (edge 2 of the form A ruling): the run follows this plan, not
     # the one a preview drew.
     private def compile_start! : Nil
-      attach(@records, compile)
+      late = plans_lists_late? ? @records.index { |record| list_call?(record) } : nil
+      planned = late ? @records[0...late] : @records
+      attach(planned, compile_plan(planned.map(&.step)))
+      # The rest still list a call's steps as written.
+      @records.skip(planned.size).each do |record|
+        record.children = record.step.inner.map { |inner| Record.new(inner) } if record.call?
+      end
     end
 
     # A call's records, compiled when the run reaches a call its start

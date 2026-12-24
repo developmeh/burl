@@ -260,7 +260,7 @@ module Burl
           elsif record.same?(upcoming)
             lines << {"#{pad}>  #{head}", :next}
             if record.call? && !record.step.signature.burl_own?
-              clauses = recipe_unrolled(record) && recipe_clause_count(record.step)
+              clauses = (recipe_unrolled(record) || record.step.list) && recipe_clause_count(record.step)
               shape = clauses ? "#{clauses} clauses" : recipe_steps_word(record.children.size)
               lines << {"#{pad}      #{recipe_call_kind(record.step)}, #{shape}", :hint}
             end

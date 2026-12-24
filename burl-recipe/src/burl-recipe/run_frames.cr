@@ -72,6 +72,7 @@ module BurlRecipe
       # shown, not entered.
       if list_call?(record) || Stdlib.own_step?(record.step.verb_note)
         return step! if @looking.same?(record)
+        plan_looked_at(record)
         @looking = record
         settle!
         return true
@@ -80,6 +81,14 @@ module BurlRecipe
       enter(record)
       settle!
       true
+    end
+
+    # The panel shows a list call's items from its plan, which a run that
+    # was going straight through has not made. One that cannot be made says
+    # why when the step runs.
+    private def plan_looked_at(record : Record) : Nil
+      compile_entered(record)
+    rescue Refused | PathMissing
     end
 
     # Runs the rest of the verb note being stepped through and pauses

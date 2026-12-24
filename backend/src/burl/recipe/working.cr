@@ -16,6 +16,9 @@ module Burl
       getter? finished : Bool = false
       @stopped = false
       @deadline : Time::Instant = Time.instant
+      # A turn with no time to it writes one item: planning the list does not
+      # hand the thread back on such a turn, or it would take the place of one.
+      @one_item = false
 
       # `reader`, `recipe` and `body` are `Run#hold_step!`'s.
       def initialize(@run : Run, @reader : Notes, @recipe : Int64, @body : String)
@@ -28,6 +31,7 @@ module Burl
       # the list has ended.
       def turn(budget : Time::Span) : Bool
         return true if @finished
+        @one_item = budget.zero?
         @go.send(Time.instant + budget)
         @back.receive
         @finished
@@ -49,11 +53,20 @@ module Burl
           end
           !@stopped
         end
+        # The list is planned in here too, an item at a time.
+        @run.each_item = -> do
+          if !@stopped && !@one_item && Time.instant >= @deadline
+            @back.send(nil)
+            @deadline = @go.receive
+          end
+          raise BurlRecipe::Run::ListStopped.new if @stopped
+        end
         @held = @run.hold_step!(@reader, @recipe, @body)
       rescue ex
         @error = ex
       ensure
         @run.between = nil
+        @run.each_item = nil
         @finished = true
         @back.send(nil)
       end

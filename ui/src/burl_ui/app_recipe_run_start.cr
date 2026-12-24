@@ -37,6 +37,9 @@ module Burl
         unless lists_shown_first? && @recipe_queued.nil?
           return recipe_steps!(state, run) { goes_on ? run.run! : run.step! }
         end
+        # Only the gate's plan is left short, and only here: step through shows
+        # each list's items before it runs one.
+        run.plans_lists_late = goes_on
         waits = false
         recipe_steps!(state, run) do
           next unless run.gate!
