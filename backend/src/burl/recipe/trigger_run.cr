@@ -68,6 +68,14 @@ module Burl
         end
       end
 
+      # How many recipes have a change to run for and may start now. It
+      # writes nothing, so a quiet check stays a read.
+      def self.due_count(notes : Notes, acceptance : Acceptance, log : RunLog, seen : Seen, now : Time,
+                         device : String = DeviceId.current, floor : Int32 = FLOOR_SECONDS,
+                         ceiling : Int32 = DAY_CEILING) : Int32
+        pending(notes, acceptance, seen.read).values.count { |due| may_start?(log, due, now, device, floor, ceiling) }
+      end
+
       # Runs each accepted recipe that has a change under its watched note
       # and may start now, and keeps what was seen. All of it under the seen
       # file's lock, so a window and the timer start one run for a change.
@@ -94,6 +102,9 @@ module Burl
             ran = run_to_end(notes, acceptance, log, due.recipe, now, device) || next
             done << ran
             entries.each { |other, entry| take!(notes, entry, ran.wrote, waiting[other]?.try(&.found)) }
+            # Held from the run that reaches the ceiling, so it stays held
+            # the next day though no check came in between.
+            due.entry.held_on = now.to_s("%F") if log.wrote_on(due.recipe.stable_id, now.to_s("%F"), device) >= ceiling
             seen.write(entries)
           end
           seen.write(entries) unless entries.to_json == before

@@ -25,7 +25,7 @@ module Burl
         # rather than guessed at.
         return not_run(Reason::UNADDRESSABLE) unless Instance.addressable?(path)
         return skipped if Instance.holder?(path)
-        due = count_due(path, now)
+        due = count_due(path, now, device)
         return Result.new("nothing", due: 0) if due.zero?
         # Asked again: burl may have opened it while this read.
         return skipped if Instance.holder?(path)
@@ -43,13 +43,21 @@ module Burl
 
       # Read-only, through the handle `recipes due` uses: never migrated,
       # never checkpointed on close.
-      private def self.count_due(path : String, now : Time) : Int32
+      private def self.count_due(path : String, now : Time, device : String) : Int32
         db = CLI.open_source(path)
         begin
-          due_in(db, now)
+          due_in(db, now) + triggered_in(db, path, now, device)
         ensure
           db.close
         end
+      end
+
+      # How many `Trigger:` recipes have a change to run for. `recipes
+      # run-due` does not ask: the command line starts none.
+      private def self.triggered_in(db : Database, path : String, now : Time, device : String) : Int32
+        notes = Notes.new(db.db)
+        Recipe::Trigger.due_count(notes, Recipe::Acceptance.new(db.db, notes, device),
+          Recipe::Trigger::RunLog.new(db.db), Recipe::Trigger::Seen.new(path), now, device)
       end
 
       # How many occurrences are due in an open notebook: what `count_due`
@@ -74,6 +82,8 @@ module Burl
           notes = Notes.new(db.db)
           done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes, device),
             Recipe::Schedule::TableRunLog.new(db.db, while_closed: true), now, device)
+          done += Recipe::Trigger.run_due!(notes, Recipe::Acceptance.new(db.db, notes, device),
+            Recipe::Trigger::RunLog.new(db.db, while_closed: true), Recipe::Trigger::Seen.new(path), now, device)
           begin
             db.save
           rescue Database::CheckpointBusy
