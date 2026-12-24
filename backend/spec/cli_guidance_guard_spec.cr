@@ -121,6 +121,37 @@ describe "burl-backend guidance PATH NOTE accept (GUIDE-CLI)" do
     end
   end
 
+  # The terminal prints the text the file holds and names it by that
+  # text's hash, so an earlier press for other words does not answer for
+  # it: it is shown, asked about, and accepted as what it is.
+  it "prints and asks about the text now stored, when an accepted line's stored body is another" do
+    with_ggc_home do |db, path, _|
+      note = ggc_note(db, "Work", ["Lanes never push."])
+      was = ggc_short(db, note)
+      ggc_cli(["guidance", path, note.id.to_s, "accept"], "accept")[0].should eq(0)
+      store = Burl::Merkle.new(db.db)
+      key = ggc_guidance(db).object_for(note.id).not_nil!.blocks.first
+      block = store.block_object(key)
+      body = Burl::Merkle.serialize_block(block.stable_id, "Lanes always push.", block.rich_spans)
+      db.db.exec("UPDATE objects SET body = ?, size = ? WHERE hash = ?", body, body.bytesize, Burl::Merkle.bin(key))
+      db.save
+      ggc_guidance(db).cascade(note.id).complete?.should be_false
+      now = ggc_short(db, note)
+      now.should_not eq(was)
+      code, said, _, asked = ggc_cli(["guidance", path, note.id.to_s, "accept"], "accept")
+      code.should eq(0)
+      said.lines[0].should start_with("Work's guidance (#{now})")
+      said.should contain("  | Lanes always push.\n")
+      said.should_not contain("Lanes never push.")
+      asked.should eq(["Type accept to accept it on lenovo: "])
+      # One press a note and machine: the new one takes the place of the old.
+      ggc_presses(db).should eq(1)
+      after = ggc_guidance(db).cascade(note.id)
+      after.complete?.should be_true
+      after.text.should eq("Lanes always push.")
+    end
+  end
+
   it "names the writer when a row says who wrote the text" do
     with_ggc_home do |db, path, _|
       note = Burl::Notes.new(db.db, writer: nil).create(nil, "Work", body: "")

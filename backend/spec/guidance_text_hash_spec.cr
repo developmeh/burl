@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "../src/burl/mcp"
 
 # Guidance is read by the text it was accepted for. A press or a signature
 # names a hash; every reader that hands out or shows a guidance text
@@ -231,6 +232,77 @@ describe "Burl::Guidance, read by the text it was accepted for" do
       cascade.segments.size.should eq(10)
       cascade.segments.first.text.should eq("Rule of level 1.\nIts second line.")
       cascade.segments.last.text.should eq("Rule of level 10.\nIts second line.")
+    end
+  end
+end
+
+describe "Burl::Guidance#stored_hash_unchecked" do
+  it "answers the name stored for a note's guidance, whatever the bodies under it are" do
+    with_gt do |db, guidance, note|
+      stored = guidance.stored_hash_unchecked(note.id).not_nil!
+      stored.should eq(guidance.object_for(note.id).not_nil!.hash)
+      gt_rewrite_stored!(db, note, "Lanes never push.", "Lanes always push.")
+      guidance.stored_hash_unchecked(note.id).should eq(stored)
+      guidance.object_for(note.id).not_nil!.hash.should_not eq(stored)
+    end
+  end
+
+  it "is nil for a note with no guidance" do
+    with_gt do |db, guidance, _|
+      plain = Burl::Notes.new(db.db).create(nil, "Plain", body: "p")
+      guidance.stored_hash_unchecked(plain.id).should be_nil
+    end
+  end
+
+  # It gives a hash and no object, so no text can be read through it, and
+  # nothing in the backend acts on it: the window's tree marks are its one
+  # caller (ui/spec/guidance_marks_text_spec.cr holds that side).
+  it "is named in guidance.cr alone, where it is defined" do
+    src = File.expand_path("../src", __DIR__)
+    files = Dir.glob(File.join(src, "**", "*.cr"))
+    files.size.should be > 50
+    named = files.select { |file| File.read(file).includes?("stored_hash_unchecked") }
+    named.map { |file| file.lchop(src + "/") }.should eq(["burl/guidance.cr"])
+    File.read(named.first).scan(/def stored_hash_unchecked\(note_id : Int64\) : String\?/).size.should eq(1)
+  end
+end
+
+describe "Burl::Guidance#text_for" do
+  it "gives the hash and the lines from one read, and the reading made of them" do
+    with_gt do |_db, guidance, note|
+      text = guidance.text_for(note.id).not_nil!
+      text.hash.should eq(guidance.object_for(note.id).not_nil!.hash)
+      text.lines.should eq(["Lanes never push.", "Ask first."])
+      guidance.reading(note.id, text.lines).should eq(guidance.reading(note.id))
+    end
+  end
+
+  it "gives the text the file holds, under that text's hash" do
+    with_gt do |db, guidance, note|
+      guidance.accept!(note.id)
+      gt_rewrite_stored!(db, note, "Lanes never push.", "Lanes always push.")
+      text = guidance.text_for(note.id).not_nil!
+      text.lines.should eq(["Lanes always push.", "Ask first."])
+      guidance.accepted?(note.stable_id, text.hash).should be_false
+    end
+  end
+end
+
+describe "burl_guidance_read, by the text it was accepted for" do
+  it "hands an accepted text to an assistant, and not a stored body that is another" do
+    with_gt do |db, guidance, note|
+      guidance.accept!(note.id)
+      tools = Burl::MCP::Tools.new(Burl::Notes.new(db.db, writer: nil), db)
+      read = -> { JSON.parse(tools.call("burl_guidance_read", JSON.parse(%({"id":#{note.id}})))) }
+      answer = read.call
+      answer["complete"].as_bool.should be_true
+      answer["text"].as_s.should eq("Lanes never push.\nAsk first.")
+      gt_rewrite_stored!(db, note, "Lanes never push.", "Lanes always push.")
+      answer = read.call
+      answer["complete"].as_bool.should be_false
+      answer["text"]?.should be_nil
+      answer.to_json.should_not contain("always push")
+      answer["blocked"]["kind"].as_s.should eq("unaccepted")
     end
   end
 end
