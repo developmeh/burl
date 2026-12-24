@@ -14,7 +14,10 @@ private record FaHome, db : Burl::Database, rules : Burl::Note, tidy : Burl::Not
 private DUE = Time.utc(2099, 1, 5, 9, 12)
 
 private UNKNOWN = "the fetched notebook holds a view or trigger burl did not write, so it was not kept."
-private UNLIKE  = "the fetched notebook's acceptance tables are not as burl makes them, so it was not kept."
+private UNLIKE  = "the fetched notebook's tables are not as burl makes them, so it was not kept."
+private NEWER   = "the fetched notebook was made by a newer burl, so it was not kept. Upgrade burl on this computer."
+private DAMAGED = "the fetched notebook failed its integrity check, so it was not kept."
+private OLDER   = "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
 
 private def fa_count(db : Burl::Database, table : String, device : String) : Int64
   db.db.query_one("SELECT count(*) FROM #{table} WHERE device = ?", device, as: Int64)
@@ -185,7 +188,7 @@ end
 
 # The served notebook as a file that has just arrived, changed by `hostile`
 # with a plain connection.
-private def fa_arrived(*hostile : String, &)
+private def fa_arrived(hostile = [] of String, &)
   fa_home do |home|
     with_scratch_path do |path|
       home.db.publish_snapshot_to(path)
@@ -198,7 +201,7 @@ private def fa_arrived(*hostile : String, &)
 end
 
 private def fa_refused(sentence : String, *hostile : String) : Nil
-  fa_arrived(*hostile) do |path|
+  fa_arrived(hostile.to_a) do |path|
     expect_raises(Burl::Serve::Client::NotCleared, sentence) { Burl::Serve::Client.unaccept!(path) }
   end
 end
@@ -239,7 +242,7 @@ describe "a fetched notebook's schema" do
   # The control, and a file in WAL mode: the rows are gone from the file
   # itself, which is all a rename carries.
   it "leaves this computer's rows out of the file itself, a WAL one too" do
-    fa_arrived("PRAGMA journal_mode = WAL") do |path|
+    fa_arrived(["PRAGMA journal_mode = WAL"]) do |path|
       Burl::Serve::Client.unaccept!(path)
       File.exists?("#{path}-wal").should be_false
       File.exists?("#{path}-shm").should be_false
@@ -257,6 +260,83 @@ describe "a fetched notebook's schema" do
       end
       Burl::Serve::Client.unaccept!(path)
       fa_held_alone(path).should eq(0)
+    end
+  end
+end
+
+# A schema row retyped, so that its type says one thing and its SQL another.
+private def fa_retyped(create : String, name : String, as_type : String) : Array(String)
+  [create, "PRAGMA writable_schema = ON",
+   "UPDATE sqlite_schema SET type = '#{as_type}' WHERE name = '#{name}'"]
+end
+
+describe "a fetched notebook before it is kept" do
+  it "holds no trigger or view in a row that calls itself something else" do
+    %w[table index].each do |as_type|
+      [fa_retyped("CREATE TRIGGER later AFTER UPDATE ON notes BEGIN SELECT 1; END", "later", as_type),
+       fa_retyped("CREATE VIEW extra AS SELECT 1", "extra", as_type)].each do |hostile|
+        fa_arrived(hostile) do |path|
+          expect_raises(Burl::Serve::Client::NotCleared) { Burl::Serve::Client.unaccept!(path) }
+        end
+      end
+    end
+  end
+
+  it "may not add a rule to an acceptance table" do
+    fa_refused(UNLIKE, "DROP TABLE guidance_acceptance",
+      "CREATE TABLE guidance_acceptance (note_stable_id TEXT NOT NULL, device TEXT NOT NULL, " \
+      "guidance_hash BLOB NOT NULL, accepted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), " \
+      "at_counter INTEGER, PRIMARY KEY (note_stable_id, device) ON CONFLICT IGNORE) STRICT")
+  end
+
+  it "may not compute a column of any table" do
+    fa_refused(UNLIKE, "ALTER TABLE notes ADD COLUMN extra TEXT GENERATED ALWAYS AS (title) VIRTUAL")
+  end
+
+  it "may not be of a newer format" do
+    fa_refused(NEWER, "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}")
+  end
+
+  it "may not fail SQLite's integrity check" do
+    fa_refused(DAMAGED, "PRAGMA ignore_check_constraints = ON",
+      "UPDATE notes SET format = 'no such format'")
+  end
+
+  it "is upgraded where it lies when it is of an older format, and then cleared" do
+    fa_arrived([OLDER]) do |path|
+      Burl::Serve::Client.unaccept!(path)
+      Burl::Migrate.stamped_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+      fa_held_alone(path).should eq(0)
+      Dir.glob("#{path}*").should eq([path])
+    end
+  end
+
+  # A trigger under a declared name, in an older file, would run during the
+  # upgrade and after it.
+  it "is refused when an older file's declared trigger has another body" do
+    fa_refused(UNKNOWN, OLDER, "DROP TRIGGER notes_set_updated_at",
+      "CREATE TRIGGER notes_set_updated_at AFTER UPDATE ON notes BEGIN SELECT 1; END")
+  end
+
+  # The stamp says current and the schema is not.
+  it "is refused when it says this format and lacks a part of it" do
+    fa_refused(UNKNOWN, "DROP TRIGGER notes_set_updated_at")
+    fa_refused(UNLIKE, "DROP TABLE recipe_acceptance")
+  end
+
+  it "leaves nothing of a refused fetch on disk" do
+    fa_home do |home|
+      home.db.db.exec("CREATE TRIGGER later AFTER UPDATE ON notes BEGIN SELECT 1; END")
+      home.db.save
+      config = ENV["XDG_CONFIG_HOME"]? || File.join(ENV["HOME"], ".config")
+      fa_served(home.db) do |url, code, path|
+        Burl::Serve::Client.identify(url, code) # the host's key is met first
+        before = Dir.glob("#{config}/**/*").sort!
+        expect_raises(Burl::Serve::Client::NotCleared) { Burl::Serve::Client.fetch(url, code, path) }
+        Dir.glob("#{File.dirname(path)}/**/*", match: File::MatchOptions::DotFiles)
+          .reject { |name| File.directory?(name) }.should be_empty
+        Dir.glob("#{config}/**/*").sort!.should eq(before)
+      end
     end
   end
 end
