@@ -10133,3 +10133,10 @@ find-nothing	wait:1,wait:1,frame:2	4	1280x800
 # A paused run is asked about before it is left (REVIEW 2952).
 leave-paused-quit	recipe-step,quit	4	1280x800
 leave-paused-open	recipe-step,new-empty-database	4	1280x800
+# A link that names this notebook, to a note it does not have yet: the
+# footer says so, and the Sync that may bring it is in it (marks the three
+# frames of note 2962, part 1). The last pins a sync that ran: the link's
+# note is in the fixture, so the window goes to it.
+note-link-missing	expand-all,sync-pin:ready,missing-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4	4	1280x800
+note-link-missing-unpaired	expand-all,missing-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4	4	1280x800
+note-link-missing-synced	expand-all,sync-pin:ready,missing-note-link:burl://note/0de00000000000000000000000000006a1b2c3d4,sync-pin:done	4	1280x800

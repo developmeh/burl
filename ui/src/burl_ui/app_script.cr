@@ -385,6 +385,8 @@ module Burl
           arrive_cold_import_link!(step["cold-import-link:".size..])
         elsif step.starts_with?("unheld-note-link:")
           arrive_unheld_note_link!(step["unheld-note-link:".size..])
+        elsif step.starts_with?("missing-note-link:")
+          arrive_missing_note_link!(step["missing-note-link:".size..])
         else
           return run_other_notebook_step?(step)
         end

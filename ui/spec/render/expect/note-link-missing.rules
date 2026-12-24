@@ -1,0 +1,5 @@
+# A link into this notebook for a note it does not have yet, with a paired
+# computer: the footer says so and names Sync.
+mode Tree
+region_count footer.sync 1
+footer_file This copy does not have the linked note yet. Sync may bring it.

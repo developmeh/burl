@@ -1,0 +1,5 @@
+# A sync ended after such a link: the footer says what came in, and the
+# window is at the note.
+mode Tree
+region_count footer.sync 1
+footer_file Synced with Studio Mac at 14:32: 7 changes came in, 3 sent

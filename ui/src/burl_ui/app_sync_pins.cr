@@ -22,8 +22,10 @@ module Burl
         case state
         when "ready"   then nil
         when "running" then pin_running_sync!(entry)
-        when "done"    then say_status!(Footer.sync_done(entry.name, sync_time, 7, 3))
-        when "waits"   then say_status!(Footer.sync_waits(entry.name, 7, 2))
+        when "done"
+          say_status!(Footer.sync_done(entry.name, sync_time, 7, 3))
+          follow_awaited_link!
+        when "waits" then say_status!(Footer.sync_waits(entry.name, 7, 2))
         when "failed", "half"
           say_refusal!(Footer.sync_unfinished(ended))
         else raise "no sync state #{state.inspect}"

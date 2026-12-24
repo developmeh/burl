@@ -1,0 +1,4 @@
+# The same with no paired computer: no Sync, and none named.
+mode Tree
+region_count footer.sync 0
+footer_file This copy does not have the linked note yet.
