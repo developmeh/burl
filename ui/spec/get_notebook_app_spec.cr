@@ -19,6 +19,10 @@ class Burl::UI::App
     @pull_error
   end
 
+  def gn_merge_preview? : Bool
+    @mode.merge_preview?
+  end
+
   def gn_note_id : Int64?
     @body_note_id
   end
@@ -151,6 +155,60 @@ describe "getting a linked notebook" do
       w.app.gn_error.should_not be_nil
       File.read(dest).should eq("mine")
       File.exists?(part).should be_false
+    end
+  end
+
+  # Predicted: the panel opened afresh, Pull is the ordinary one, which an
+  # empty window cannot make.
+  it "is an ordinary pull again once the panel is opened afresh" do
+    gn_world do |w|
+      dest = File.join(w.folder, "research.burl")
+      w.app.get_notebook_into!(w.url, dest).should be_nil
+      w.app.spec_actions["escape"].call
+      w.app.spec_actions["serve"].call
+      w.app.gn_code!(w.code)
+      w.app.spec_actions["pull-check"].call
+      w.app.gn_finish!
+      w.app.gn_error.to_s.should contain("no shared root")
+      gn_files(w.folder).should eq([] of String)
+    end
+  end
+
+  it "is an ordinary pull again once a notebook is opened" do
+    gn_world do |w|
+      dest = File.join(w.folder, "research.burl")
+      w.app.get_notebook_into!(w.url, dest).should be_nil
+      with_test_dir do |dir|
+        other = File.join(dir, "other.burl")
+        w.app.db.publish_snapshot_to(other)
+        w.app.open_database!(other)
+        w.app.gn_code!(w.code)
+        w.app.spec_actions["pull-check"].call
+        w.app.gn_finish!
+        w.app.gn_error.to_s.should contain("no shared root")
+        gn_files(w.folder).should eq([] of String)
+      end
+    end
+  end
+
+  # The file was asked for, so it is kept; another notebook's window is not
+  # the place to show it.
+  it "keeps the file and shows no preview when a notebook is opened mid-fetch" do
+    gn_world do |w|
+      dest = File.join(w.folder, "research.burl")
+      w.app.get_notebook_into!(w.url, dest).should be_nil
+      w.app.gn_code!(w.code)
+      with_test_dir do |dir|
+        other = File.join(dir, "other.burl")
+        w.app.db.publish_snapshot_to(other)
+        w.app.spec_actions["pull-check"].call
+        w.app.open_database!(other)
+        w.app.gn_finish!
+        w.app.db.path.should eq(other)
+        w.app.gn_merge_preview?.should be_false
+        File.exists?(dest).should be_true
+        w.app.spec_status.should eq("Got research.burl.")
+      end
     end
   end
 end
