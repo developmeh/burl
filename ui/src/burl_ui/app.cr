@@ -3399,30 +3399,39 @@ module Burl
         # device and a row naming an older hash all leave the alert on.
         #
         # The selected note and the notes above it are asked by the text
-        # the file holds (`Guidance#text_for`), each read once here and
-        # handed to the list from above and the box below as `texts`, so
-        # the three come from one read and cannot disagree on one screen.
+        # the file holds, each once here: the selected note for its hash
+        # and lines (`Guidance#text_for`), a note above for its hash alone
+        # (`Guidance#hash_for`, which parses no line). Both are handed to
+        # the list from above and the box below as `seen`, so the three
+        # come from one read and cannot disagree on one screen.
         # Every other note is asked by its stored name, which reads no
         # line of it: this runs after every write, and reading them all
         # is what a person would feel while typing.
         unaccepted = Set(Int64).new(guided)
-        texts = GuidanceTexts.new
+        hashes = Hash(Int64, String?).new
+        own = nil.as(Tuple(Int64, Burl::Guidance::Text?)?)
         if selected = key.note_id
-          (@notes.ancestors(selected).map(&.id) << selected).each do |note_id|
-            texts[note_id] = guidance.text_for(note_id) if guided.includes?(note_id) && !texts.has_key?(note_id)
+          if guided.includes?(selected)
+            text = guidance.text_for(selected)
+            own = {selected, text}
+            hashes[selected] = text.try(&.hash)
+          end
+          @notes.ancestors(selected).each do |note|
+            hashes[note.id] = guidance.hash_for(note.id) if guided.includes?(note.id) && !hashes.has_key?(note.id)
           end
         end
+        seen = GuidanceSeen.new(hashes, own)
         guided.each do |note_id|
-          hash = texts.has_key?(note_id) ? texts[note_id].try(&.hash) : guidance.stored_hash_unchecked(note_id)
+          hash = hashes.has_key?(note_id) ? hashes[note_id] : guidance.stored_hash_unchecked(note_id)
           next unless hash
           sid = @notes.find(note_id).try(&.stable_id)
           next unless sid
           unaccepted.delete(note_id) if guidance.accepted?(sid, hash)
         end
         @unaccepted_notes = unaccepted
-        @guidance_ancestors = compute_guidance_ancestors(texts)
+        @guidance_ancestors = compute_guidance_ancestors(seen)
         @guidance_from_home = compute_guidance_from_home
-        refresh_guidance_view!(texts)
+        refresh_guidance_view!(seen)
         @guidance_marks_key = key
       end
 
@@ -3465,20 +3474,18 @@ module Burl
         @guidance_view = build_guidance_view
       end
 
-      private def refresh_guidance_view!(texts : GuidanceTexts = GuidanceTexts.new) : Nil
-        @guidance_view = build_guidance_view(texts)
+      private def refresh_guidance_view!(seen : GuidanceSeen? = nil) : Nil
+        @guidance_view = build_guidance_view(seen)
       end
 
-      # The stored guidance texts one rebuild has read, by note: a value
+      # What one rebuild has read of the stored guidance on screen: the
+      # hash of the text the file holds for the selected note and each
+      # note above it, and the selected note's text. A value
       # `#refresh_guidance_marks!` makes and hands down, gone when it
       # returns. A note it does not hold is read where it is asked for.
-      alias GuidanceTexts = Hash(Int64, Burl::Guidance::Text?)
+      record GuidanceSeen, hashes : Hash(Int64, String?), own : Tuple(Int64, Burl::Guidance::Text?)?
 
-      private def guidance_text(guidance : Burl::Guidance, texts : GuidanceTexts, id : Int64) : Burl::Guidance::Text?
-        texts.has_key?(id) ? texts[id] : guidance.text_for(id)
-      end
-
-      private def build_guidance_view(texts : GuidanceTexts = GuidanceTexts.new) : GuidanceView?
+      private def build_guidance_view(seen : GuidanceSeen? = nil) : GuidanceView?
         # `@body_note_id` first, for `#guidance_ancestors`' reason: the
         # empty state has a tree selection before the database has a
         # schema, and every line below this one is a query.
@@ -3488,7 +3495,8 @@ module Burl
         guidance = Burl::Guidance.new(@db.db)
         own = guidance.of(id).map(&.text)
         removed = own.empty? ? guidance.removed(id) : nil
-        text = guidance_text(guidance, texts, id)
+        read = seen.try(&.own)
+        text = read && read[0] == id ? read[1] : guidance.text_for(id)
         sid = @notes.find(id).try(&.stable_id)
         accepted = if (hash = text.try(&.hash)) && sid
                      guidance.accepted?(sid, hash)
@@ -3570,7 +3578,7 @@ module Burl
         @guidance_ancestors
       end
 
-      private def compute_guidance_ancestors(texts : GuidanceTexts = GuidanceTexts.new) : Array(Tuple(Int64, String, Bool))
+      private def compute_guidance_ancestors(seen : GuidanceSeen? = nil) : Array(Tuple(Int64, String, Bool))
         # `@body_note_id` as well as the selection, for
         # `#guidance_context_titles`' reason: the empty state has a
         # selection before it has a schema.
@@ -3587,7 +3595,8 @@ module Burl
             found << {note.id, note.title, false} if guidance.removal_waiting?(note.stable_id)
             next
           end
-          accepted = if hash = guidance_text(guidance, texts, note.id).try(&.hash)
+          hashes = seen.try(&.hashes)
+          accepted = if hash = (hashes && hashes.has_key?(note.id) ? hashes[note.id] : guidance.hash_for(note.id))
                        guidance.accepted?(note.stable_id, hash)
                      else
                        false

@@ -1051,6 +1051,29 @@ module Burl
       hash.try { |h| h.hexbytes }
     end
 
+    # `hashes` as their 32 bytes each, end to end in one buffer: what
+    # `.bin` gives one at a time, for a caller that binds hundreds of them
+    # (`#guidance_intact?`), where a buffer apiece was the larger part of
+    # the work (1.5 us a hash of 3.5, measured 2026-12-24). Lower-case hex
+    # only, which is what every hash in the process is.
+    def self.raw_keys(hashes : Array(String)) : Bytes
+      raw = Bytes.new(hashes.size * 32)
+      hashes.each_with_index do |hash, at|
+        hex = hash.to_slice
+        raise Error.new("not a hash: #{hash}") unless hex.size == 64
+        32.times { |i| raw[at * 32 + i] = (nibble(hex[2 * i]) << 4) | nibble(hex[2 * i + 1]) }
+      end
+      raw
+    end
+
+    private def self.nibble(char : UInt8) : UInt8
+      case char
+      when 48_u8..57_u8  then char - 48_u8
+      when 97_u8..102_u8 then char - 87_u8
+      else                    raise Error.new("not a hex digit: #{char.chr}")
+      end
+    end
+
     def self.hex(bytes : Bytes) : String
       bytes.hexstring
     end
@@ -2440,6 +2463,51 @@ module Burl
         blocks << Merkle.parse_block(hash, body)
       end
       GuidanceRead.new(Merkle.digest(Merkle.preimage(text, digests)), blocks)
+    end
+
+    # Whether `guidance`'s stored bodies are the text its hash names: the
+    # same verdict as `guidance_as_read(guidance).hash == guidance.hash`,
+    # for a caller that needs the verdict and no line. The object's own
+    # body and line list must digest to its hash, and every line's body
+    # to that line's key. When both hold, the hash as read is the digest
+    # of the same bytes, so it is the object's hash.
+    #
+    # It is the cheap form on purpose: the window asks it for each note
+    # above the selected one after every write. The bodies are digested
+    # as the bytes SQLite holds, with one digest object and no string or
+    # parsed line made for any of them. A line with no row is false, not
+    # an error: the caller then takes the full read, which says what is
+    # wrong the way it always did.
+    #
+    # The rule a later edit must keep: every way this read can differ
+    # from the full one answers false. A missing row, a row that does not
+    # digest to its key, a key that is not 64 hex digits (`.raw_keys`
+    # raises, and `Guidance#hash_for` takes that as false) all do.
+    def guidance_intact?(guidance : GuidanceObject) : Bool
+      text = object(guidance.hash) || raise Error.new("no object #{guidance.hash}")
+      return false unless Merkle.digest(Merkle.preimage(text, guidance.blocks)) == guidance.hash
+      keys = guidance.blocks.uniq
+      digest = Digest::SHA256.new
+      sum = Bytes.new(32)
+      found = 0
+      raw = Merkle.raw_keys(keys)
+      0.step(to: keys.size - 1, by: BATCH_ROWS) do |start|
+        count = Math.min(BATCH_ROWS, keys.size - start)
+        args = Array(DB::Any).new(count) { |i| raw[(start + i) * 32, 32].as(DB::Any) }
+        sql = "SELECT hash, CAST(body AS BLOB) FROM objects WHERE hash IN (" + Array.new(count, "?").join(", ") + ")"
+        @db.query(sql, args: args) do |rs|
+          rs.each do
+            key = rs.read(Bytes)
+            body = rs.read(Bytes)
+            digest.reset
+            digest.update(body)
+            digest.final(sum)
+            return false unless sum == key
+            found += 1
+          end
+        end
+      end
+      found == keys.size
     end
 
     def annotations_object(hash : String) : AnnotationsObject

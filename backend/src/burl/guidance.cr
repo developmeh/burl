@@ -807,6 +807,21 @@ module Burl
       as_read(stored_object(note_id))
     end
 
+    # The hash of the text this file holds for a note's guidance, as
+    # `#object_for` gives it, for a caller that reads no line: nil where
+    # `#object_for` is nil. An honest text is settled by
+    # `Merkle#guidance_intact?`, which parses nothing; any other takes the
+    # full read, so the answer is the one `#object_for` would give.
+    def hash_for(note_id : Int64) : String?
+      object = stored_object(note_id) || return nil
+      intact = begin
+        @merkle.guidance_intact?(object)
+      rescue Merkle::Error
+        false
+      end
+      intact ? object.hash : as_read(object).try(&.hash)
+    end
+
     # The name stored for a note's guidance, with no look at the bodies
     # under it; nil where `#object_for` is nil. **Not for deciding
     # anything.** A press or a signature counts for a text, and this does
