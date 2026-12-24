@@ -54,9 +54,11 @@ and `PREDICTIONS.md` what was expected of each.
 
 - **Templates.** Only `.cr` files are extracted, so nothing in an `.ecr`
   file is seen.
-- **HTML built by appending.** `UnescapedHtml` reads a string with a value
-  interpolated into it. HTML put together with `<<` or `String.build` is
-  not reported.
+- **HTML built by appending** is read in part. `UnescapedHtml` lists a value
+  appended with `<<` to a string that an HTML tag is also appended to in the
+  same method. HTML joined with `+` or `join`, and a method that appends
+  values and no tag, are not seen. It is a table of places to read, not an
+  alert.
 - **Code written by macros,** unless it is loaded first with the tool in
   `expanded/`. The security queries do not read it either way.
 - **Types.** A call is matched by its name. Nothing resolves which method

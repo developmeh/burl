@@ -143,3 +143,11 @@ url-fixed-text-call	lib/LocalFlow.qll	  kind = "url" and isFixedTextWithoutNumbe
 url-fixed-text-number	lib/SecuritySyntax.qll	  not pastesNumber(n)	  any()	url/numeric_host and url/helper_number flawed	-
 url-number-argument	lib/SecuritySyntax.qll	    not (isOwnCall(n) and m = n.getAChild()) and	    any() and	url/helper_number fixed	-
 branch-alternatives	lib/LocalFlow.qll	    not inAlternativeBranches(w, read)	    any()	MacroBranches fixture: passed_over_from_the_other_branch would be a row	-
+html-chain	src/security/UnescapedHtml.ql	    result = bufferOf(c.getObj())	    none()	UnescapedHtml fixture: appended and built	-
+html-ivar	src/security/UnescapedHtml.ql	  result = n.(Ast::InstanceVar).getName()	  none()	UnescapedHtml fixture: part	-
+html-branch	src/security/UnescapedHtml.ql	  result = branchOf(bodyValue([e.(Ast::If).getThen(), e.(Ast::If).getElse()]))	  none()	UnescapedHtml fixture: branches	-
+html-any-buffer	src/security/UnescapedHtml.ql	    exists(Ast::AstNode html | appended(scope, name, html) and looksLikeHtml(html))	    any()	UnescapedHtml fixture: not_a_page and add would be rows	-
+html-one-scope	src/security/UnescapedHtml.ql	    scope = scopeOf(buffer) and	    not exists(scope.getParent()) and	UnescapedHtml fixture: elsewhere and add would be rows	-
+html-appended-paste	src/security/UnescapedHtml.ql	    e = pastedAt(value, _)	    none()	UnescapedHtml fixture: pasted_into_a_buffer	-
+html-literal	src/security/UnescapedHtml.ql	    not e instanceof Ast::StringLiteral and	    any() and	UnescapedHtml fixture: appended_escaped literals would be rows	-
+html-fixed	src/security/UnescapedHtml.ql	    not isFixedValue(e)	    any()	UnescapedHtml fixture: built and appended_escaped	-
