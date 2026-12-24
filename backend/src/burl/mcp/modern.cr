@@ -52,7 +52,7 @@ module Burl
       private def restore_listens(ids : Array(JSON::Any)) : Nil
         return if ids.empty?
         @negotiated_version = MODERN
-        ids.each { |id| @listening[id] = true }
+        ids.select { |id| keepable?(id) }.first(LISTENERS).each { |id| @listening[id] = true }
       end
 
       # The request's `_meta` when it names a revision, which is what makes
