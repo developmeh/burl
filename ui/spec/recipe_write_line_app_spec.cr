@@ -1,7 +1,7 @@
 require "./spec_helper"
 require "./support/app_helpers"
 
-# A list of 1000 items or more says the window will pause, on one drawn frame
+# A list that writes 1000 times or more says the window will pause, on one drawn frame
 # before it is written (note 2897 unit 7). Every `wline_` helper is this
 # file's own.
 class Burl::UI::App
@@ -40,17 +40,19 @@ class Burl::UI::App
   end
 end
 
-private def wline_app(tasks : Int32, &)
+# `tasks` in Inbox for the list, the first `there` of them in Today already.
+private def wline_app(tasks : Int32, there = 0, &)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
     inbox = String.build { |io| tasks.times { |i| io << (i.zero? ? "" : "\n") << "Task " << i << " +home" } }
     notes.create(nil, "Inbox", inbox, format: "todotxt")
-    today = notes.create(nil, "Today", "Walk +health", format: "todotxt").id
+    held = (0...there).map { |i| "\nTask #{i} +home" }.join
+    today = notes.create(nil, "Today", "Walk +health#{held}", format: "todotxt").id
     recipe = notes.create(nil, "R", "Recipe: R\n  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]",
       format: "recipe").id
     db.save
     app = Burl::UI::App.new(notes, db)
-    written = -> { notes.find(today).not_nil!.body.lines.size - 1 }
+    written = -> { notes.find(today).not_nil!.body.lines.size - 1 - there }
     begin
       yield app, recipe, written
     ensure
@@ -59,7 +61,8 @@ private def wline_app(tasks : Int32, &)
   end
 end
 
-private WLINE = "Writing 1000 tasks. The window pauses until they are written."
+# No number: the writes held are lines and steps, not the items given.
+private WLINE = "Writing the tasks. The window pauses until they are written."
 
 describe "the line before a long write" do
   # Predicted: the list is worked out, the line shows, and nothing lands
@@ -89,9 +92,21 @@ describe "the line before a long write" do
     end
   end
 
-  # Predicted: 999 tasks land with no line.
-  it "is not said under 1000 items" do
-    wline_app(999) do |app, recipe, written|
+  # Predicted: 1002 given with 2 there already is 1000 writes, so the line.
+  it "is said for 1000 writes of a longer list" do
+    wline_app(1002, there: 2) do |app, recipe, written|
+      app.wline_start!(recipe)
+      app.wline_work_out!
+      app.wline_footer.should eq(WLINE)
+      app.wline_frame!
+      app.wline_turn!
+      written.call.should eq(1000)
+    end
+  end
+
+  # Predicted: 1000 given with 1 there already is 999 writes, and no line.
+  it "is not said under 1000 writes" do
+    wline_app(1000, there: 1) do |app, recipe, written|
       app.wline_start!(recipe)
       app.wline_work_out!
       written.call.should eq(999)
