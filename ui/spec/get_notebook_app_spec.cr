@@ -53,6 +53,9 @@ private def gn_world(hint : String? = nil, &)
   begin
     with_test_db do |home|
       note = Burl::Notes.new(home.db).create(nil, "Linked", body: "the linked note")
+      guidance = Burl::Guidance.new(home.db)
+      guidance.set(note.id, ["Ask first."])
+      guidance.accept!(note.id)
       home.save
       gate = Burl::Serve::Gate.new
       host = Burl::Serve::Host.new(home, gate, log: nil)
@@ -104,6 +107,10 @@ describe "getting a linked notebook" do
       w.app.db.path.should eq(dest)
       w.app.db.in_memory?.should be_false
       w.app.gn_note_id.should eq(w.note_id)
+      # Accepted where it came from, and waiting for a press here.
+      guidance = Burl::Guidance.new(w.app.db.db)
+      guidance.stored_lines(w.note_id).should eq(["Ask first."])
+      guidance.cascade(w.note_id).complete?.should be_false
       gn_files(w.folder).reject(&.starts_with?("research.burl")).should eq([] of String)
     end
   end
