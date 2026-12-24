@@ -10,8 +10,8 @@ private HINT = "0a1b2c3d"
 private FP   = "SHA256:#{"a" * 43}"
 
 private def look_advert(instance : String, port : Int32, fp : String = FP, id : String = "#{HINT}#{"0" * 24}") : Burl::Discovery::Advert
-  Burl::Discovery::Advert.serving(instance: instance, fingerprint: fp, port: port.to_u16,
-    address: "192.0.2.14", notebook_id: id)
+  Burl::Discovery::Advert.new(instance, "studio-mac.local", port.to_u16, ["192.0.2.14"], fingerprint: fp,
+    hint: id[0, 8])
 end
 
 private def with_look(recent = [] of Burl::Discovery::Lister::Recent, own : String? = nil, &)
