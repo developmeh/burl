@@ -175,7 +175,7 @@ describe "an import reads what the copy's record holds (plan 2542)" do
   it "stops a copy with a line its record does not hold" do
     irr_stopped(<<-SQL)
       INSERT INTO blocks (note_id, ordinal, text, stable_id)
-      SELECT note_id, ordinal || 'z', 'added', 'irr0000000000000000000000000001' FROM blocks WHERE text = 'three'
+      SELECT note_id, ordinal || 'z', 'added', '000000000000000000000000000a1e01' FROM blocks WHERE text = 'three'
       SQL
   end
 
