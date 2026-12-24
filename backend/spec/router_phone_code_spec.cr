@@ -133,7 +133,8 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
       rig.hosts.hide_code("a") # pairing left home's own showing on
       phone_code_digits(phone_code_at(rig, "a"))
       phone_code_digits(phone_code_at(rig, "a", tablet))
-      line = phone_code_line(rig, "a")
+      # Read, not shown: `code a` is a press of Show, which takes the showing over.
+      line = rig.hosts.code_state("a").asked.to_s
       line.should contain("pixel asked for it")
       line.should_not contain("tablet asked for it")
     end
