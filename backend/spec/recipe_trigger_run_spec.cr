@@ -457,4 +457,19 @@ describe "a recipe a Trigger: line starts" do
       Dir.children(File.dirname(rig.seen.path)).should be_empty
     end
   end
+
+  # A run handed back before it wrote anything is due again, floor kept.
+  it "runs again when its run was handed back, though nothing changed since" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      recipe = rig.counter("Count", into)
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      rig.check(0).should eq ["Count"]
+      Burl::Recipe::Trigger.again!(rig.seen, recipe.stable_id)
+      rig.check(10).should be_empty
+      rig.check(70).should eq ["Count"]
+      rig.check(200).should be_empty
+    end
+  end
 end
