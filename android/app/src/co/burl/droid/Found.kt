@@ -45,6 +45,12 @@ object Found {
             Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() || it == '\uFFFD'
         }
 
+    // How long after the tap a link that waits for its notebook is still opened:
+    // a start of the app days later opens nothing by itself.
+    const val PENDING_MILLIS = 15 * 60_000L
+
+    fun pendingLives(tappedAt: Long, now: Long): Boolean = now - tappedAt in 0..PENDING_MILLIS
+
     private val HINT = Regex("[0-9a-f]{8}")
 
     // The DNS-SD subtype that asks who serves the notebook whose id begins
