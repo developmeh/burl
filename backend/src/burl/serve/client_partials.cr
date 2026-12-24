@@ -70,6 +70,8 @@ module Burl
       # the lock.
       private def self.open_partial(path : String) : File
         file = File.open(path, "a+", perm: PARTIAL_MODE)
+        # A write that fails leaves nothing buffered for `close` to fail on.
+        file.sync = true
         begin
           file.flock_exclusive(blocking: false)
         rescue IO::Error

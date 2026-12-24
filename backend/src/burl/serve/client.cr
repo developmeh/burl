@@ -942,7 +942,7 @@ module Burl
         begin
           while (read = source.read(buffer)) > 0
             slice = buffer[0, read]
-            sink.write(slice)
+            keep(sink, slice)
             digest.try(&.update(slice))
             streamed += read
             if hook = progress
@@ -992,6 +992,7 @@ require "./client_connection"
 require "./client_keepalive"
 require "./client_tree"
 require "./client_partials"
+require "./client_disk"
 require "./client_up"
 require "./host_key_trace"
 require "./client_proof"
