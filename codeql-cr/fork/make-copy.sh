@@ -8,6 +8,11 @@
 # top. An earlier copy must have nothing uncommitted and end in a commit this
 # script made, so that nothing done there by hand is written over.
 #
+# The commit is by the burl commit's author, who must be the one LICENSE
+# names. Its message is burl's sha and, in a later copy, the co-author lines
+# of the people whose patches under codeql-cr came in since the last one. No
+# hook or template of the machine touches it.
+#
 # check.sh runs on the copy first, and when it refuses anything, DEST is left
 # as it was. This script adds no remote and pushes nothing.
 set -euo pipefail
@@ -18,6 +23,17 @@ dest=$1
 repo=$(git -C "$here" rev-parse --show-toplevel)
 sha=$(git -C "$repo" rev-parse --verify "${2:-HEAD}^{commit}")
 command -v jq >/dev/null || { echo "make-copy.sh: jq is needed" >&2; exit 2; }
+
+# Author and committer of the copy's commit: never this machine's settings.
+name=$(git -C "$repo" log -1 --format=%an "$sha")
+email=$(git -C "$repo" log -1 --format=%ae "$sha")
+owner=$(git -C "$repo" show "$sha:LICENSE" | sed -n 's/^Copyright (c) [0-9]* //p')
+[ "$name" = "$owner" ] || {
+  echo "make-copy.sh: $sha is by $name, and LICENSE names $owner; nothing written" >&2
+  exit 2
+}
+export GIT_AUTHOR_NAME=$name GIT_AUTHOR_EMAIL=$email
+export GIT_COMMITTER_NAME=$name GIT_COMMITTER_EMAIL=$email
 refuse() {
   echo "make-copy.sh: $dest $1" >&2
   exit 2
@@ -30,6 +46,22 @@ if [ -e "$dest" ] && { [ ! -d "$dest" ] || [ -n "$(ls -A "$dest")" ]; }; then
     || refuse 'does not end in a commit this script made'
   [ -z "$(git -C "$dest" status --porcelain)" ] || refuse 'has uncommitted work'
   earlier=yes
+fi
+
+# Who is credited: the people on co-author lines of the burl commits under
+# codeql-cr since the last copy. A first copy credits nobody.
+credited=
+if [ -n "$earlier" ]; then
+  last=$(git -C "$dest" log -1 --format=%s)
+  last=${last#"$said"}
+  git -C "$repo" cat-file -e "$last^{commit}" 2>/dev/null \
+    || refuse "was copied from $last, which this repository does not have"
+  credited=$(git -C "$repo" log --format='%(trailers:key=Co-Authored-By,only,unfold)' \
+      "$last..$sha" -- codeql-cr \
+    | { grep -i '^co-authored-by:' || true; } \
+    | { grep -viE 'claude|anthropic' || true; } \
+    | { grep -viF -e ": $owner <" -e "<$email>" || true; } \
+    | sort -u)
 fi
 
 # What is copied, under codeql-cr/. A new file or folder stays out until it
@@ -61,6 +93,7 @@ jq --slurpfile c "$work/from/codeql-cr/fork/crystal-lock.json" '.nodes.nixpkgs a
   "$work/from/flake.lock" >"$copy/flake.lock"
 
 echo "$said$sha" >"$work/message"
+[ -z "$credited" ] || printf '\n%s\n' "$credited" >>"$work/message"
 bash "$here/check.sh" "$copy" "$work/message" || {
   echo "make-copy.sh: refused; nothing written to $dest" >&2
   exit 1
@@ -88,6 +121,11 @@ if [ -n "$earlier" ]; then
   fi
 fi
 
+if [ -n "$credited" ]; then
+  echo "make-copy.sh: credited in this copy's commit:"
+  sed 's/^/  /' <<<"$credited"
+fi
+
 mkdir -p "$dest"
 if [ -n "$earlier" ]; then
   # Out with what the last copy had; files git ignores there are not its own.
@@ -102,5 +140,7 @@ if [ -n "$earlier" ] && git -C "$dest" diff --cached --quiet; then
   echo "make-copy.sh: $dest already holds what burl $sha has; no commit added"
   exit 0
 fi
-git -C "$dest" commit -q -F "$work/message"
+# commit-tree, not commit: it runs no hook and reads no template.
+commit=$(git -C "$dest" commit-tree "$(git -C "$dest" write-tree)" ${earlier:+-p HEAD} -F "$work/message")
+git -C "$dest" update-ref HEAD "$commit"
 echo "make-copy.sh: $(git -C "$dest" ls-files | wc -l) files in $dest, commit $(git -C "$dest" rev-parse --short HEAD), from burl $sha"

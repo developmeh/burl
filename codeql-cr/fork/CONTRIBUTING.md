@@ -8,7 +8,8 @@ they match.
 This repository is a copy, and nothing is merged here. Open an issue or a
 pull request as usual. A change that is taken is applied as a patch to
 [burl](https://github.com/developmeh/burl), where the source lives, and
-arrives here with the next copy. Your pull request is then closed, not
+arrives here with the next copy. You are credited as a co-author of the
+commit that brings your change here. Your pull request is then closed, not
 merged.
 
 ## Wanted: names for real Crystal libraries

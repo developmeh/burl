@@ -12,7 +12,7 @@ on, and **found 5**. The other 24 were missed. A 30th flaw could not be
 written in Crystal.
 
 The 29 are not real Crystal code. Each is a published flaw of a Ruby or
-Python project, rewritten in Crystal by someone who did not know the
+Python project, rewritten in Crystal without sight of the
 queries. They show whether a query sees that shape of flaw, and no more.
 
 | Kind of flaw | Tried | Found |

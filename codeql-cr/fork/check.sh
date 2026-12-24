@@ -30,6 +30,10 @@ refuse() {
   done
 }
 
+# A person whose patch is in the copy is credited in the commit message, and
+# that line holds their name and address.
+credit='^commit message [0-9]+:Co-Authored-By: '
+
 # hits RULE PATTERN [grep flags]: the pattern in any file, name or message.
 hits() {
   local rule=$1 pattern=$2
@@ -37,7 +41,8 @@ hits() {
   refuse "$rule" < <(
     grep -rnE "$@" --exclude-dir=.git -e "$pattern" . | sed 's|^\./||' || true
     grep -nE "$@" -e "$pattern" "$text/names" | sed 's|^|file name |' || true
-    grep -nE "$@" -e "$pattern" "$text/message" | sed 's|^|commit message |' || true
+    grep -nE "$@" -e "$pattern" "$text/message" | sed 's|^|commit message |' \
+      | { if [ "$rule" = email ]; then grep -viE "$credit"; else cat; fi; } || true
   )
 }
 
@@ -51,13 +56,16 @@ hits finding '\b(unpatched|zero[- ]day|0day|embargo(ed)?|proof of concept|still 
 hits cache '\bcachix\b|ninjapanzer-builds' -i
 # What stays in burl, and anything that points there.
 hits left-out 'burl-names|\bresolved/'
+# Nothing says a tool wrote any of it. A person's co-author line may stand.
+hits attribution 'co-authored-by:.*(claude|anthropic)|claude-session:|generated with' -i
 
 # A person. The copyright line of the license is the one place a name stays.
 refuse person < <(
   { grep -rnwiE --exclude-dir=.git 'paul|scarrone|ninjapanzer|paulscoder' . | sed 's|^\./||' \
       | grep -vE '^LICENSE:[0-9]+:Copyright \(c\) [0-9]{4} Paul Scarrone$' || true
     grep -nwiE 'paul|scarrone|ninjapanzer|paulscoder' "$text/names" | sed 's|^|file name |' || true
-    grep -nwiE 'paul|scarrone|ninjapanzer|paulscoder' "$text/message" | sed 's|^|commit message |' || true
+    grep -nwiE 'paul|scarrone|ninjapanzer|paulscoder' "$text/message" | sed 's|^|commit message |' \
+      | grep -viE "$credit" || true
   }
 )
 
