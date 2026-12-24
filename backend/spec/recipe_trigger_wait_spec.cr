@@ -76,6 +76,12 @@ private class PaceRig
     Burl::Recipe::Trigger.open_groups(@seen, recipe.stable_id).map(&.count)
   end
 
+  getter seen
+
+  def active?(recipe : Burl::Note, seconds : Number) : Bool
+    Burl::Recipe::Trigger.active?(@seen, recipe.stable_id, pace_at(seconds.to_f))
+  end
+
   def log : Burl::Recipe::Trigger::RunLog
     Burl::Recipe::Trigger::RunLog.new(@db)
   end
@@ -489,6 +495,43 @@ describe "a run's detail that does not read" do
         pace_runs(rig, page, [20]).should eq ["Count"]
         pace_history(rig, recipe).map(&.count).max.should be >= 1
       end
+    end
+  end
+end
+
+# Stop between runs (note 2997): it holds until go on.
+describe "stop on a recipe that runs by itself" do
+  it "starts nothing for the changes that follow, until go on" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0])
+      Burl::Recipe::Trigger.stop!(rig.seen, recipe).should be_true
+      pace_runs(rig, page, [10, 20]).should be_empty
+      rig.due(100).should eq 0
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe)
+      rig.check(101).should eq ["Count"]
+    end
+  end
+
+  it "is not lifted by a new accept, and go on does not restart the day's count" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0])
+      Burl::Recipe::Trigger.stop!(rig.seen, recipe)
+      Burl::Recipe::Trigger.accepted!(rig.notes, rig.seen, recipe)
+      pace_runs(rig, page, [10]).should be_empty
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe)
+      rig.seen.read[recipe.stable_id].today.should eq 1
+    end
+  end
+
+  it "is offered while changes wait or it ran within the last minute" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      rig.active?(recipe, 0).should be_false
+      pace_runs(rig, page, [0])
+      rig.active?(recipe, 30).should be_true
+      rig.active?(recipe, 90).should be_false
     end
   end
 end

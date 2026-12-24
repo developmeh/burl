@@ -119,6 +119,10 @@ class Burl::UI::App
     trigger_seen.write(entries)
   end
 
+  def trigwin_stop! : Nil
+    @actions["recipe-stop"].call
+  end
+
   def trigwin_go_on! : Nil
     @actions["recipe-go-on"].call
   end
@@ -418,6 +422,27 @@ describe "the words of a triggered recipe in the window" do
       win.app.trigwin_finish!
       win.lines(log).should eq(1)
       win.app.trigwin_buttons.should_not contain("go on")
+    end
+  end
+
+  it "offers stop while it runs by itself, and go on once stopped" do
+    trigger_window do |win|
+      log = win.note("Log")
+      recipe = win.counter(log)
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_finish!
+      win.app.trigwin_show!(recipe.id)
+      win.app.trigwin_buttons.should contain("stop")
+      win.app.trigwin_stop!
+      win.app.trigwin_bar.to_s.should eq("stopped by you")
+      win.app.trigwin_buttons.should_not contain("stop")
+      win.note("Second", under: win.trial)
+      win.app.trigwin_finish!
+      win.lines(log).should eq(1)
+      win.app.trigwin_go_on!
+      win.app.trigwin_finish!
+      win.lines(log).should eq(2)
     end
   end
 
