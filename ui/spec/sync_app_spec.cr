@@ -576,8 +576,10 @@ describe "Pair from a row that shows a new key (plan 411, SERVELAST)" do
     syn_pair do |pair|
       syn_other_host do |url, own, asked|
         Burl::Serve::KnownHosts.check!(url, own)
-        said = pair.app.syn_pair_from_row!(url, pair.host.host_key.pair.fingerprint, "123456")
-        said.should eq("#{url} is not Studio Mac. Nothing was sent.")
+        named = pair.host.host_key.pair.fingerprint
+        said = pair.app.syn_pair_from_row!(url, named, "123456")
+        changed = Burl::Serve::KnownHostKeys.changed("127.0.0.2", own, named, Burl::Serve::KnownHosts.path)
+        said.should eq("#{changed.class}: #{changed.message}")
         asked.should be_empty
       end
     end

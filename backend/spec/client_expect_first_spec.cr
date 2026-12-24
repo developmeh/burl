@@ -92,10 +92,11 @@ describe "Burl::Serve::Client.authenticate with a named new key" do
       kept = Burl::Serve::HostKeyPair.generate.fingerprint
       named = Burl::Serve::HostKeyPair.generate.fingerprint
       Burl::Serve::KnownHosts.check!(url, kept, known)
-      said = expect_raises(Burl::Serve::Client::OtherHost) do
+      said = expect_raises(Burl::Serve::KnownHosts::Mismatch) do
         Burl::Serve::Client.authenticate(url, "123456", named, known, keys: keys)
       end
-      said.message.should eq("the host key kept for 127.0.0.1 is #{kept} and you named #{named}. Nothing was sent")
+      # The sentence for a changed key, which says how to go on.
+      said.message.should eq(Burl::Serve::KnownHostKeys.changed("127.0.0.1", kept, named, known).message)
     end
   end
 end
