@@ -1,0 +1,8 @@
+# The same card 5 minutes after it was opened: no code, a button that shows one again.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage show
+identity person_card ""
+region_count panel.identity.pair_code 0
+region_count panel.identity.pair_no_code 1

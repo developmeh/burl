@@ -488,3 +488,45 @@ describe "Adding a person by code: what the asker's proof is good for" do
     end
   end
 end
+
+# The code ends 5 minutes after it is shown, as every other code does.
+describe "Adding a person by code: how long the code works" do
+  it "shows no code and takes none once 5 minutes have gone, and shows one again when asked" do
+    lenovo = SecPPKey.new("lenovo")
+    now = Time.utc(2026, 12, 23, 9, 0, 0)
+    secpp_serve(lenovo, showing: false) do |host, _gate, _db|
+      host.person_gate_for = -> { Burl::Serve::Gate.new(on_demand: true, clock: -> { now }) }
+      host.person_pairing = true
+      secpp_get(host, "/pair?kind=person", secpp_shown(host)).status_code.should eq(200)
+      old = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => host.person_code.not_nil!}
+
+      now += Burl::Serve::Gate::SHOW_FOR - 1.second
+      host.person_code.should_not be_nil
+
+      now += 1.second
+      host.person_code.should be_nil
+      host.person_seconds_remaining.should be_nil
+      host.person_pairing?.should be_true
+      secpp_get(host, "/pair?kind=person", old).status_code.should eq(409)
+
+      host.show_person_code!
+      secpp_get(host, "/pair?kind=person", secpp_shown(host)).status_code.should eq(200)
+    end
+  end
+
+  it "takes a code that was never typed in time for nothing, not as a guess" do
+    lenovo = SecPPKey.new("lenovo")
+    now = Time.utc(2026, 12, 23, 9, 0, 0)
+    made = [] of Burl::Serve::Gate
+    secpp_serve(lenovo, showing: false) do |host, _gate, _db|
+      host.person_gate_for = -> { Burl::Serve::Gate.new(on_demand: true, clock: -> { now }).tap { |g| made << g } }
+      host.person_pairing = true
+      now += Burl::Serve::Gate::SHOW_FOR
+      wrong = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => "000000"}
+      (Burl::Serve::Gate::MAX_ATTEMPTS + 1).times do
+        secpp_get(host, "/pair?kind=person", wrong).status_code.should eq(409)
+      end
+      made.first.failures.should eq(0)
+    end
+  end
+end
