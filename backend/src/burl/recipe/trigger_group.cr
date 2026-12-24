@@ -56,7 +56,7 @@ module Burl
             @count += 1
             @failed += 1 if outcome == "failed"
             said = RunDetail.read(detail)
-            @written += RunDetail.number(said["written"]?) || 0
+            @written = {@written.to_i64 + (RunDetail.number(said["written"]?) || 0), 999_999_999_i64}.min.to_i
             @reason = said["reason"]?.try(&.as_s?) || @reason
             @while_closed = true if said["while_closed"]?.try(&.as_bool?)
             said["changes"]?.try(&.as_a?).try { |list| add_changes(list) }

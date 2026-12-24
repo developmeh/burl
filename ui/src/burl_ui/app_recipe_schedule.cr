@@ -16,12 +16,14 @@ module Burl
       # The wall-clock now, as the fields `Schedule` takes a clock in,
       # pinned under the harness as every dated label is (`BURL_UI_TODAY`,
       # `BURL_UI_CLOCK`).
+      # To the nanosecond: a triggered recipe waits milliseconds.
       def schedule_now : Time
         local = Time.local
         day = TODAY_OVERRIDE.try { |d| Time.parse(d, "%F", Time::Location::UTC) }
         clock = CLOCK_OVERRIDE.try { |c| Time.parse(c, "%H:%M", Time::Location::UTC) }
         Time.utc(day.try(&.year) || local.year, day.try(&.month) || local.month, day.try(&.day) || local.day,
-          clock.try(&.hour) || local.hour, clock.try(&.minute) || local.minute)
+          clock.try(&.hour) || local.hour, clock.try(&.minute) || local.minute,
+          clock ? 0 : local.second, nanosecond: clock ? 0 : local.nanosecond)
       end
 
       # The due-check's work, kept between frames: a run the write lock

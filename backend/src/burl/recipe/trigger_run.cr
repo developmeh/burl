@@ -210,8 +210,11 @@ module Burl
         new
       end
 
+      # On the clock a check is given: this computer's wall time, counted as
+      # if it were UTC. A note keeps its time in UTC.
       private def self.time_of(note : Note) : Int64?
-        Time.parse_rfc3339(note.updated_at).to_unix_ms
+        made = Time.parse_rfc3339(note.updated_at)
+        made.to_unix_ms + made.to_local.offset * 1000_i64
       rescue Time::Format::Error
         nil
       end

@@ -1348,7 +1348,8 @@ module Burl
               Recipe::Schedule.parse_now(text) || raise BadArgument.new("--now is written YYYY-MM-DDTHH:MM, without a zone")
             else
               local = Time.local
-              Time.utc(local.year, local.month, local.day, local.hour, local.minute)
+              Time.utc(local.year, local.month, local.day, local.hour, local.minute,
+                local.second, nanosecond: local.nanosecond)
             end
       return recipes_timer(positional[1..], now, flags["only-for"]?, stdout, stderr) if positional[0]? == "timer"
       return usage(stderr) unless positional.size == 2 && {"due", "run-due"}.includes?(positional[0])
