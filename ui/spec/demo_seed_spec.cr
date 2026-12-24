@@ -49,4 +49,33 @@ describe "the demo seed" do
     end
     sizes[0].should eq(sizes[1])
   end
+
+  it "accepts the guidance on its second note with this computer's key" do
+    with_test_db do |db|
+      seed_demo(db)
+      guidance = Burl::Guidance.new(db.db)
+      guidance.cascade(2_i64).complete?.should be_true
+      guidance.cascade(5_i64).complete?.should be_false
+    end
+  end
+
+  # A config folder that cannot be written must not stop the window from
+  # opening on a new notebook.
+  it "seeds the notebook without that accept when no host key can be read or made" do
+    kept = Burl::AcceptSignature.keys
+    blocker = File.tempname("burl-demo-spec", ".file")
+    File.write(blocker, "")
+    begin
+      Burl::AcceptSignature.keys = Burl::AcceptSignature::FileKeys.new(File.join(blocker, "serve_host_key_ed25519"))
+      with_test_db do |db|
+        seed_demo(db)
+        Burl::Notes.new(db.db).all.size.should eq(6)
+        Burl::Guidance.new(db.db).cascade(2_i64).complete?.should be_false
+        db.db.scalar("SELECT count(*) FROM guidance_acceptance").as(Int64).should eq(0)
+      end
+    ensure
+      Burl::AcceptSignature.keys = kept
+      File.delete(blocker)
+    end
+  end
 end
