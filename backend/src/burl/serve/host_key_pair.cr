@@ -21,6 +21,7 @@ module Burl
     class HostKeyPair
       SEED_BYTES       = 32
       PUBLIC_KEY_BYTES = 32
+      SIGNATURE_BYTES  = 64
 
       # Hashed with the public key to make the v2 fingerprint, so it can
       # never equal `HostKey`'s fingerprint of the same 32 bytes.
@@ -144,11 +145,51 @@ module Burl
         raise HostKey::Error.new("cannot read the host key at #{path}: #{ex.message}")
       end
 
+      # The pair at `path`, or nil when there is no file there. Makes
+      # nothing, so a program that only checks a signature writes no key.
+      # Raises `HostKey::Error` for a file it will not use.
+      #
+      # The last pair read is kept with the file's text, since working a
+      # public key out of a seed costs as much as a verification. Each call
+      # still reads the file, so a replaced key is seen at once.
+      def self.existing(path : String = self.path) : HostKeyPair?
+        return nil unless File.exists?(path)
+        text = text_at(path)
+        @@existing_lock.synchronize do
+          kept = @@existing
+          next kept[2] if kept && kept[0] == path && kept[1] == text
+          pair = parse(path, text)
+          @@existing = {path, text, pair}
+          pair
+        end
+      rescue ex : File::Error | IO::Error | OpenSSL::Error
+        raise HostKey::Error.new("cannot read the host key at #{path}: #{ex.message}")
+      end
+
+      @@existing : {String, String, HostKeyPair}?
+      @@existing_lock = Mutex.new
+
+      # Signs `statement` as every signature of this key is made
+      # (`Identity.signed_data`), for `Identity.verify?` with the public
+      # half. The statement's first string is its own tag.
+      def sign(statement : Bytes) : Bytes
+        OpenSSL::PKey::Ed25519.from_raw_private_key(@seed).sign(Identity.signed_data(statement))
+      end
+
       private def self.read(path : String) : HostKeyPair
+        parse(path, text_at(path))
+      end
+
+      # The file's text, read only when nobody else can read the file.
+      private def self.text_at(path : String) : String
         mode = KeyMode.of(path)
         raise HostKey::Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)
+        File.read(path)
+      end
+
+      private def self.parse(path : String, text : String) : HostKeyPair
         seed = begin
-          Base64.decode(File.read(path).strip)
+          Base64.decode(text.strip)
         rescue Base64::Error
           raise HostKey::Error.new("the host key #{path} is not a #{SEED_BYTES}-byte Ed25519 seed")
         end
