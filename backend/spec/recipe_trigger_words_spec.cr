@@ -6,7 +6,7 @@ require "./spec_helper"
 
 private def tw_change(kind : String, client : String? = nil, host : String = "studio-mac",
                       here : Bool = false, from : String? = nil) : Burl::Recipe::Trigger::Seen::Change
-  writer = client && Burl::Recipe::Trigger::Seen::Writer.new(client, "someone", host, here, from)
+  writer = client ? Burl::Recipe::Trigger::Seen::Writer.new(client, "someone", host, here, from) : nil
   Burl::Recipe::Trigger::Seen::Change.new("n", kind, writer)
 end
 
