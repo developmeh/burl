@@ -2,12 +2,13 @@ package co.burl.droid
 
 import android.app.Activity
 import android.content.Context
-import android.net.ConnectivityManager
 import android.net.nsd.DiscoveryRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.util.Log
+import java.net.NetworkInterface
+import java.net.SocketException
 
 // Plan 1507, SLICE DROID-MULTI, m3r-add-found (plan 1629 D3, Paul:
 // "added mdns"): browses _burl._tcp on the network the phone is on while
@@ -99,11 +100,17 @@ class Browse(private val a: Activity, private val subtype: String? = null,
         })
     }
 
-    // The addresses and prefix lengths of the network the phone is on.
-    private fun subnets(): List<Pair<ByteArray, Int>> {
-        val net = a.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val links = net.activeNetwork?.let { net.getLinkProperties(it) } ?: return emptyList()
-        return links.linkAddresses.map { it.address.address to it.prefixLength }
+    // The addresses and prefix lengths of every network the phone is on. Read
+    // from the interfaces and not from the default network, which is the
+    // mobile one on a Wi-Fi with no internet, and which a hotspot is not. A
+    // tunnel (point-to-point) is not a network the question went to.
+    private fun subnets(): List<Pair<ByteArray, Int>> = try {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
+            .flatMap { face -> face.interfaceAddresses.map { it.address.address to it.networkPrefixLength.toInt() } }
+    } catch (e: SocketException) {
+        Log.w(TAG, "browse: cannot read this phone's networks: $e")
+        emptyList()
     }
 
     companion object { const val TAG = "burl-browse" }
