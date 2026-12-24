@@ -1,6 +1,6 @@
 /**
  * Macros: where they are in the code as written, and what the compiler
- * expanded them to (plan 2459, slice 9).
+ * expanded them to.
  *
  * The two halves of this file know different things, and a query should
  * say which half it reads.

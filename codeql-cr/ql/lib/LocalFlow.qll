@@ -1,5 +1,5 @@
 /**
- * Where a value goes (plan 2459, slice 6), read from the syntax tree: from
+ * Where a value goes, read from the syntax tree: from
  * the right of an assignment to the later reads of that local, from a
  * pasted value to its string, from a receiver or an argument to what the
  * call gives back, and between the methods of one class or module.

@@ -4,7 +4,7 @@
 # `stopped` or `passed_over` may be. `missed` and `false_positive` hold
 # what the query is known to get wrong.
 
-# The planted path of plan 2459, slice 6: from ARGV to a shell through four
+# The planted path: from ARGV to a shell through four
 # assignments.
 def found_shell
   host = ARGV[0]

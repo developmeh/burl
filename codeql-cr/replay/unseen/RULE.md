@@ -44,7 +44,7 @@ The order is what gets done first if the unit is cut short. Every other OWASP 20
 - The two sides are written in Crystal by a fresh agent that is given the advisory and the original fix, and that does not read `codeql-cr` or any note about the queries.
 - It keeps the original's shape: where the value enters, the calls it goes through, how many files, and what the fix changes. Where Crystal has no such thing, it says so.
 - A program that takes requests is written with Kemal or `HTTP::Server`, whichever the original is closer to.
-- Both sides must type-check, on the desk. Only type and syntax errors are corrected after that.
+- Both sides must type-check. Only type and syntax errors are corrected after that.
 
 ## Predictions and counting
 
@@ -55,7 +55,7 @@ The order is what gets done first if the unit is cut short. Every other OWASP 20
 - **Cannot see:** the code does not extract, the flaw lies in something the extractor does not read (a macro, a template, another language), or no query claims its kind. These rows are counted.
 - **Every chosen pair is in the table.** No percentage is given for a category with fewer than five usable pairs.
 
-## Added before the first pair was looked at (security-coordinator, 2026-12-23)
+## Added before the first pair was looked at (2026-12-23)
 
 - **The porter names the flaw's line.** The agent that writes the Crystal marks, in its own hand-over, the file and line of the flaw and what the fix changes. The prediction takes that line.
 - **What a port measures,** to stand at the head of the table: whether a query sees that shape of flaw, written in Crystal by somebody who did not know the query. It is not the project's code. Rows from source 1, real Crystal code, are shown apart from rows from source 2 and never added together with them.

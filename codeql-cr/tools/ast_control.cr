@@ -1,7 +1,7 @@
 # ast_control FILE_LIST TRAP_DIR: every node of every listed file is in
 # the extractor's TRAP with one location row, and per class the nodes are
-# as many as a second, separate walker counts, at the same places
-# (plan 2459, slice 3).
+# as many as a second, separate walker counts, at the same places.
+#
 #
 # FILE_LIST holds one path per line, and TRAP_DIR is where the extractor
 # was told to write: the TRAP of PATH is TRAP_DIR/PATH.trap.

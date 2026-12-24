@@ -1,6 +1,6 @@
 /**
- * Classes over crystal.dbscheme: files, locations and top-level defs
- * (slice 2), and calls with their arguments and interpolations (demo).
+ * Classes over crystal.dbscheme: files, locations and top-level defs,
+ * and calls with their arguments and interpolations.
  * The syntax tree is in Ast.qll, and comes with this file: after
  * `import Crystal`, `Ast::Def` is a method and `Ast::Call` a call node.
  */

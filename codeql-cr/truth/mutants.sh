@@ -15,7 +15,7 @@
 # miss: it gets a case, or a written reason in its row's `guards`.
 #
 # One CodeQL job at a time; a run of the whole list takes about a minute
-# and a half a row on the laptop. Exit 0 when every mutant run was red,
+# and a half a row on a laptop. Exit 0 when every mutant run was red,
 # 1 when any stayed green or did not run, 2 for a setup problem.
 set -euo pipefail
 

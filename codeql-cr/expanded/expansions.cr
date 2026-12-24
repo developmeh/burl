@@ -1,5 +1,5 @@
-# expansions [--target TRIPLE] [-D FLAG]... ENTRY.cr ROOT (plan 2459, slice
-# 9): type-checks the program ENTRY.cr with the compiler's own semantic pass
+# expansions [--target TRIPLE] [-D FLAG]... ENTRY.cr ROOT:
+# type-checks the program ENTRY.cr with the compiler's own semantic pass
 # and prints every macro expansion the pass made for code written in a file
 # under ROOT: where it happened, which macro it was, and the exact text the
 # compiler generated.

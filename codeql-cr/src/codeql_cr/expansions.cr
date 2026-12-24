@@ -2,8 +2,8 @@ require "json"
 require "./ast_walker"
 
 module CodeqlCr
-  # Writes the code the compiler expanded macros to, as TRAP (plan 2459,
-  # slice 9). The extractor expands nothing itself: it reads the lines
+  # Writes the code the compiler expanded macros to, as TRAP.
+  # The extractor expands nothing itself: it reads the lines
   # codeql-cr/expanded/expansions.cr printed after type-checking a program,
   # parses each expansion's text with the same parser it reads files with,
   # and writes the tree to the AST tables. Each node also gets a row in

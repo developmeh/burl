@@ -18,7 +18,7 @@
 # request-forgery-alert, and a tls or hash row has only a syntax query.
 # A row whose source kind
 # is pending:<topic> or none accepts either taint query until the kind is
-# ruled; then cases.tsv says remote or local, and only that one counts.
+# settled; then cases.tsv says remote or local, and only that one counts.
 #
 # Exit 1 when any of these holds, each listed by row:
 #   - a must row is not reported;

@@ -60,7 +60,7 @@ extensible predicate sqlIdentifierQuote(string name);
  * unless its one argument is a single path component: not empty, no `/`
  * and not `.` or `..` (UncheckedPathJoin). The rule trusts the method to
  * raise and does not read it; only a name ending in `!` is taken. No
- * default (plan 2542, R3).
+ * default.
  */
 extensible predicate pathComponentCheck(string type, string method);
 

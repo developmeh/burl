@@ -1,7 +1,7 @@
 require "compiler/crystal/syntax"
 
 module CodeqlCr
-  # Reads the branches of `{% if %}` blocks as code (plan 2818).
+  # Reads the branches of `{% if %}` blocks as code.
   #
   # The parser keeps a branch as text, because which branch is compiled is
   # decided later, by flags and constants this extractor does not know.

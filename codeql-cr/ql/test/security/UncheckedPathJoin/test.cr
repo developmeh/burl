@@ -44,7 +44,7 @@ def missed(root : String, name : String, other : String)
 end
 
 def missed_again(root : String, name : String)
-  # Joined by Array#join, and with `/` on a Path: read since fix step 3a, and never used, so table rows and no alert.
+  # Joined by Array#join, and with `/` on a Path: read, and never used, so table rows and no alert.
   [root, name].join("/")
   Path[root] / name
 end

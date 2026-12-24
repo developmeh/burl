@@ -1,7 +1,7 @@
 /**
  * Where the security queries of ql/src/security look: the calls that
  * start a program, run a statement or name a path, and the argument of
- * each that matters (plan 2459, slices 4 and 6). The syntax queries and
+ * each that matters. The syntax queries and
  * the taint query read the same places from here.
  *
  * Syntax only, as SecuritySyntax.qll is: a call is matched by its name and
@@ -254,7 +254,7 @@ predicate isPassedOver(Ast::AstNode v) {
   isOneComponentPiece(v)
 }
 
-// A name that cannot hold "/", pasted before fixed text (plan 2542, R4).
+// A name that cannot hold "/", pasted before fixed text.
 /**
  * Holds if `c` is `x.gsub(/[^C]/, R)` or `x.gsub(/[^C]+/, R)` where the
  * class `C` names only letters, digits, `_`, `-` and `.` (one by one or as
@@ -333,7 +333,7 @@ private predicate isOneComponentPiece(Ast::AstNode v) {
   )
 }
 
-// A join after a listed check that raises (plan 2542, R3).
+// A join after a listed check that raises.
 /**
  * Holds if `c` calls, with one argument and no block, a method that
  * `pathComponentCheck` lists on the type `c` is called on, and whose name
@@ -445,7 +445,7 @@ predicate isHexDigestLocal(Ast::Var v) {
   )
 }
 
-// Names that cannot climb out of their directory (plan 2542, N7).
+// Names that cannot climb out of their directory.
 /**
  * Holds if `c` calls, with no receiver or on `self`, a method of the same
  * file every def of which in the database gives back only a hex digest
@@ -552,7 +552,7 @@ predicate isSafeNameGsubLocal(Ast::Var v) {
  * Holds if `list` is `Dir.children(d)`, then any number of times sorted
  * (`sort` or `sort!` with no argument and no block) or filtered (`select`,
  * `select!`, `reject` or `reject!` with a block and no argument): each
- * keeps only names the directory gave (plan 2542, R2).
+ * keeps only names the directory gave.
  */
 private predicate isDirectoryNameList(Ast::Call list) {
   isCallOn(list, "Dir", "children")
@@ -600,7 +600,7 @@ predicate isDirectoryEntryName(Ast::Var v) {
   )
 }
 
-// A join checked to stay under its root (plan 2542, N8).
+// A join checked to stay under its root.
 /** Gets the name of `e` when it is a local or an instance variable (`@root`). */
 private string variableName(Ast::AstNode e) {
   result = e.(Ast::Var).getName() or result = e.(Ast::InstanceVar).getName()
@@ -914,7 +914,7 @@ private predicate isQuotingCall(Ast::AstNode n) { sqlIdentifierQuote(n.(Ast::Cal
 
 /**
  * Holds if `v` reads a local, not a parameter, that its method assigns at
- * least once and only ever a quoting call (plan 2542, N5): never with an
+ * least once and only ever a quoting call: never with an
  * operator assignment, a multiple assignment or `<<`, and with no block
  * parameter of its name.
  */

@@ -1,6 +1,6 @@
 # What the compiler expands macros to
 
-A tool for plan 2459, slice 9. It is for someone who wants a codeql-cr
+A tool for someone who wants a codeql-cr
 database to hold the code that macros write, beside the code as written.
 It asks the compiler, because only the compiler knows: a macro's body is
 text until a program is type-checked, and what the text becomes depends on

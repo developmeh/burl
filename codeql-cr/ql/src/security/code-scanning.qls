@@ -1,5 +1,5 @@
 # The alert queries CI runs, as @kind problem, for `codeql database
-# analyze` and a SARIF upload to GitHub code scanning (plan 2459 slice 8).
+# analyze` and a SARIF upload to GitHub code scanning.
 # A query is listed here only when it is clean on both: no false alert on
 # burl's own code, and no row of codeql-cr/truth/cases.tsv known-false in
 # its family. None is yet, so the list is empty and CI uploads a SARIF with

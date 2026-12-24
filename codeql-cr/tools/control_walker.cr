@@ -1,7 +1,7 @@
 require "compiler/crystal/syntax"
 require "./trap_reader"
 
-# The control for the AST tables (plan 2459, slice 3): a second walk of
+# The control for the AST tables: a second walk of
 # each file, which shares nothing with the extractor's but the parser,
 # and a comparison of what it sees with the TRAP the extractor wrote.
 #

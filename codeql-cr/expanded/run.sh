@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds expansions.cr and runs it (plan 2459, slice 9). README.md beside
+# Builds expansions.cr and runs it. README.md beside
 # this file says what the tool records and what it cannot see.
 #
 #   just codeql-expanded                        # build, then the control

@@ -1,6 +1,6 @@
 /**
- * What the three security queries of ql/src/security share (plan 2459,
- * slice 4). Everything here reads the syntax tree and nothing else: a call
+ * What the three security queries of ql/src/security share.
+ * Everything here reads the syntax tree and nothing else: a call
  * is matched by its name and by how its receiver is written, and nothing
  * knows what type a value has or which def a call reaches.
  */
@@ -93,7 +93,7 @@ string scopeName(Ast::AstNode n) {
   not exists(enclosingDef(n)) and result = "(no def)"
 }
 
-// Scopes (plan 2818, the scope unit). Inside a method the method holds
+// Scopes. Inside a method the method holds
 // its locals, blocks and all. Outside any method a block holds its own:
 // a local first written in a block is that block's, as in Crystal, and
 // two blocks that each write `id` first have two locals.
@@ -145,7 +145,7 @@ Ast::AstNode scopeAround(Ast::AstNode n) {
   )
 }
 
-// Text the source fixes (plan 2542, follow-up A).
+// Text the source fixes.
 /** Gets the last name of the constant or type `p`: `C` for `A::B::C`. */
 string lastName(Ast::Path p) { result = p.getNames(max(int i | exists(p.getNames(i)))) }
 
@@ -158,7 +158,7 @@ Ast::AstNode bodyValue(Ast::AstNode body) {
   not body instanceof Ast::Expressions and result = body
 }
 
-// Numbers (plan 2542, N4).
+// Numbers.
 /** Holds if `name` is a method that gives back a number or a Bool, whatever it is called on. */
 bindingset[name]
 predicate givesNumberOrBool(string name) {
@@ -319,7 +319,7 @@ private predicate isFixedTextLocal(Ast::Var v) {
   )
 }
 
-// Methods every value of which is fixed text (plan 2542, N2).
+// Methods every value of which is fixed text.
 /** Gets the `i`th (from 0) def named `name` in the database, in file and line order. */
 private Ast::Def defNamed(string name, int i) {
   result =
@@ -394,7 +394,7 @@ private predicate isFixedTextCall(Ast::Call c) {
   defsFixedFrom(c.getName(), 0)
 }
 
-// A block over a fixed list (plan 2542, M).
+// A block over a fixed list.
 /** Gets element `i` of the array or tuple literal `l`. */
 private Ast::AstNode listElement(Ast::AstNode l, int i) {
   result = l.(Ast::ArrayLiteral).getElements(i) or result = l.(Ast::TupleLiteral).getElements(i)
@@ -468,7 +468,7 @@ private predicate isBlockOverFixedList(Ast::Call c) {
   not exists(c.getBlock().getArgs(1))
 }
 
-// A block over a literal hash of fixed text (plan 2542, R1).
+// A block over a literal hash of fixed text.
 /** Holds if every key and value of the hash literal `h` from the `i`th entry on is fixed text. */
 private predicate hashEntriesFixedFrom(Ast::HashLiteral h, int i) {
   i = count(int j | exists(h.getEntriesKey(j)))
@@ -531,7 +531,7 @@ private predicate isFixedListElement(Ast::Var v, Ast::Call c) {
   )
 }
 
-// A string method on fixed text (plan 2542, S).
+// A string method on fixed text.
 /** Holds if `name` is a String method whose result is built only from its receiver and its arguments. */
 private predicate isTextOnlyStringMethod(string name) {
   name =
@@ -570,7 +570,7 @@ private predicate isFixedStringMethodCall(Ast::Call c) {
   stringArgsFixedFrom(c, 0)
 }
 
-// A private parameter every call fills with fixed text (plan 2542, N3).
+// A private parameter every call fills with fixed text.
 /** Holds if `d` is written `private def`. */
 private predicate isPrivateDef(Ast::Def d) {
   exists(Ast::VisibilityModifier m | m.getExp() = d and m.getModifier().regexpMatch("(?i)private"))
@@ -670,7 +670,7 @@ private predicate isFixedTextParameter(Ast::Var v) {
   )
 }
 
-// A fixed fragment repeated (plan 2542, N1).
+// A fixed fragment repeated.
 /**
  * Holds if `n` is a list of copies of one piece of fixed text:
  * `Array.new(count, F)`, with no block, or `xs.map { F }`, whose block
@@ -1106,7 +1106,7 @@ predicate isEdgeTestOfFixedText(Ast::Call test) {
   )
 }
 
-// Code read from the branches of `{% if %}` blocks (plan 2818). The
+// Code read from the branches of `{% if %}` blocks. The
 // extractor reads every branch, and which one is compiled is not known,
 // so two branches of one block are alternatives.
 /** Holds if `n` is in the code of a branch whose root is `root`. */

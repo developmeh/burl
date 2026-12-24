@@ -26,7 +26,7 @@ not changed. This set checks that the answers are right.
   - `class`: sql, shell, path, url, tls or hash. The taint query of a url row
     is `RequestForgery`. A tls or hash row has only a syntax query,
     `TlsValidationOff` or `WeakSecretHash`;
-  - `source_kind`: remote, local, none, or pending until a kind is ruled;
+  - `source_kind`: remote, local, none, or pending until a kind is settled;
   - what each family of queries must do there: the syntax query of the
     class, the taint query of the source kind, and the engine's query of the
     class. The values are `must`, `must-not`, `known-miss` (a flaw the family

@@ -1,5 +1,5 @@
 # codeql-cr-extractor: reads Crystal source with the compiler's own parser
-# and writes TRAP for the CodeQL CLI to load (plan 2459).
+# and writes TRAP for the CodeQL CLI to load.
 #
 #   codeql-cr-extractor extract --file-list LIST \
 #     --source-archive-dir DIR --output-dir TRAPDIR

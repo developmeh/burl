@@ -1,5 +1,5 @@
 # The full AST: one table per `Crystal::ASTNode` subclass, read off the
-# compiler's own classes when the extractor is compiled (plan 2459, slice 3).
+# compiler's own classes when the extractor is compiled.
 #
 # `Ast.classes` describes what is stored, and `Ast.store` writes one node.
 # Both expand `each_stored_field` over a class's instance variables, so the
