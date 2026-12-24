@@ -7,10 +7,12 @@ require "./spec_helper"
 private LIMITS_SOURCE = File.expand_path("../src/burl/recipe/trigger_limits", __DIR__)
 
 private def build_limits(floor : String? = nil, ceiling : String? = nil) : {Bool, String, String}
-  # Crystal requires no absolute path, only one from the file's own folder.
+  # Crystal requires no absolute path, and reads a path from the file's own
+  # folder only when it starts with a dot. Where the temporary folder holds
+  # the source (burl-coverage) the relative path starts with a folder name.
   file = File.tempname("trigger-limits", ".cr")
   File.write(file, <<-CR)
-    require #{Path[LIMITS_SOURCE].relative_to(File.dirname(file)).to_s.inspect}
+    require #{"./#{Path[LIMITS_SOURCE].relative_to(File.dirname(file))}".inspect}
     {% puts "floor \#{Burl::Recipe::Trigger::FLOOR_SECONDS} ceiling \#{Burl::Recipe::Trigger::DAY_CEILING}" %}
     CR
   said, err = IO::Memory.new, IO::Memory.new
