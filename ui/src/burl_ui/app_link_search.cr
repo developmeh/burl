@@ -126,9 +126,13 @@ module Burl
         @link_pull_hint.try { |at, hint| hint if at == url }
       end
 
+      private def link_search_hit(px : Int32, py : Int32)
+        return nil unless @link_search && empty_tree?
+        @link_search_hits.find { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }
+      end
+
       def click_link_search?(px : Int32, py : Int32) : Bool
-        return false unless @link_search && empty_tree?
-        hit = @link_search_hits.find { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }
+        hit = link_search_hit(px, py)
         return false unless hit
         if url = hit[4]
           ask_where_to_get!(url)

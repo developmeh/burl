@@ -7186,7 +7186,7 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: !footer_target_at(mx, my).nil? || path_row_hit?(mx, my),
+          on_footer_target: !footer_target_at(mx, my).nil? || path_row_hit?(mx, my) || !link_search_hit(mx, my).nil?,
           updates_shown: updates_shown?)
       end
 
