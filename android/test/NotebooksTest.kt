@@ -90,6 +90,29 @@ fun main() {
     check("the eight of a link are the subtype asked for", Found.subtype("6a1b2c3d"), "_6a1b2c3d")
     for (bad in listOf(null, "", "6a1b2c3", "6A1B2C3D", "6a1b2c3d4", "6a1b2c3g", "6a1b._su"))
         check("nothing is asked for <$bad>", Found.subtype(bad), null)
+    // LINKHOME part 6: what a link's look lists.
+    val stated = "v2:" + "ab".repeat(16)
+    fun advert(host: String, key: String?) = Found.row("notes on desk", host, 7373,
+        if (key == null) mapOf("v" to "1") else mapOf("v" to "1", "fp2" to key))!!
+    check("a row keeps the key its answer states", advert("192.168.1.5", stated).key, stated)
+    check("an old key is not one to dial by", advert("192.168.1.5", "ab:cd").key, null)
+    check("a key with a space is not one", advert("192.168.1.5", "$stated x").key, null)
+
+    fun at(text: String) = java.net.InetAddress.getByName(text).address
+    val subnets = listOf(at("192.168.1.20") to 24, at("fe80::1") to 64, at("203.0.113.9") to 24)
+    for (near in listOf("192.168.1.5", "fe80::2%wlan0"))
+        check("$near is on the phone's network", Found.near(near, subnets), true)
+    for (far in listOf("192.168.2.5", "10.0.0.1", "127.0.0.1", "203.0.113.5", "8.8.8.8", "::1", "desk.local", ""))
+        check("<$far> is not dialed", Found.near(far, subnets), false)
+
+    fun numbered(n: Int) = advert("192.168.1.$n", stated)
+    check("a link's look lists no answer that states no key",
+        Found.linkRows(listOf(advert("192.168.1.5", null))) { false }, emptyList<Found.Row>())
+    check("one row for an address and key",
+        Found.linkRows(listOf(numbered(5), numbered(5).copy(title = "other"))) { false }.size, 1)
+    check("eight rows at most, those met before first",
+        Found.linkRows((1..12).map(::numbered)) { it.address.startsWith("192.168.1.11:") }.map { it.address }.let { it.size to it.first() },
+        8 to "192.168.1.11:7373")
     check("a name with a bidirectional override is not listed",
         Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes on \u202Exinu")), null)
     check("a name with a zero-width space is not listed",
