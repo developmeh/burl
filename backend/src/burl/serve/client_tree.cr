@@ -67,7 +67,8 @@ module Burl
       # Rebuilds home at `destination` from what `db` lacks (`.sync_tree`
       # and `SyncExchange.rebuild!`). Nil when home has no such route, or
       # does not say it serves the notebook `db` is: the rebuilt file starts
-      # as `db`, so it carries `db`'s notebook id.
+      # as `db`, so it carries `db`'s notebook id. The id home serves is as
+      # home states it; a rebuilt copy cannot be checked against anything else.
       #
       # An attachment home's tree names and then fails to send was changed
       # or deleted at home between the plan and the download, so the pull
