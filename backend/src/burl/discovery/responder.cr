@@ -217,13 +217,14 @@ module Burl
         return if packet.response?
 
         # The subtype is matched as written: eight lower-case characters,
-        # and only this notebook's own.
+        # and only this notebook's own. One packet may ask for both names,
+        # and a phone's does, the plain one first; both are answered.
         subtype = @advert.hint.try { |hint| Discovery.hint_name(hint) }
-        wanted = packet.questions.find do |question|
+        wanted = packet.questions.select do |question|
           (question.name == subtype || Name.equal?(question.name, Discovery.service_name)) &&
             (question.type == Message::TYPE_PTR || question.type == Message::TYPE_ANY)
         end
-        return unless wanted
+        return if wanted.empty?
 
         # Only the local link is answered, by unicast or to the group:
         # `OnLink` says why, and what counts.
@@ -237,15 +238,17 @@ module Burl
         # the interface the answer leaves by.
         interface = @interfaces.find(&.includes?(from.address))
         advert = interface ? @advert.at(interface.address) : @advert
-        reply = Message.encode(wanted.name == subtype ? Message.response(*advert.hint_records(TTL)) : response_packet(advert, TTL))
+        own = wanted.any? { |question| question.name == subtype }
+        plain = wanted.any? { |question| question.name != subtype }
+        reply = Message.encode(response_packet(advert, TTL, plain: plain, own: own))
         out_of(interface) if interface
-        if wanted.unicast
+        if wanted.all?(&.unicast)
           # §5.4's QU bit. Answering the asker directly rather than the
           # group is what lets a browser use an ephemeral port, and it is
           # strictly less noise on the segment.
           socket.send(reply, to: from)
         else
-          socket.send(reply, to: Socket::IPAddress.new(GROUP_V4, PORT))
+          transmit(socket, reply)
         end
         @answers += 1
         log("answered #{from} about #{Discovery.service_name}")
@@ -258,8 +261,12 @@ module Burl
         log("could not answer #{from}: #{ex.message}")
       end
 
-      private def response_packet(advert : Advert, ttl : UInt32) : Message::Packet
-        answers, additionals = advert.records(ttl)
+      # The answer to the plain question, to the subtype's, or one reply to
+      # both: the second answer is one more PTR, over the same records.
+      private def response_packet(advert : Advert, ttl : UInt32, *, plain : Bool = true,
+                                  own : Bool = false) : Message::Packet
+        answers, additionals = plain ? advert.records(ttl) : advert.hint_records(ttl)
+        answers += advert.hint_records(ttl)[0] if plain && own
         Message.response(answers, additionals)
       end
 
