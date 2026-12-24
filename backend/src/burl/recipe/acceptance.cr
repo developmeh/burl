@@ -211,6 +211,60 @@ module Burl
         wrote
       end
 
+      # Runs the block, the window's save of what a person typed into note
+      # `note_id`, which now reads `typed`, and accepts it as read and accept
+      # would (note 2979). Only for that save, inside its write window, so the
+      # text and the accept land together, or neither.
+      #
+      # It vouches only when the note held nothing but white space, or what
+      # was accepted, and holds exactly `typed` afterwards: a save that merged
+      # another writer's lines vouches for nothing. Every verb note it reaches
+      # has to be accepted or typed here already. The time of the first accept
+      # stays, since a schedule counts from it.
+      def vouching(note_id : Int64, typed : String, &) : Nil
+        before = @notes.find(note_id)
+        stood = !before.nil? && accepted?(note_id)
+        may = !before.nil? && before.format == FORMAT && (stood || before.body.blank?)
+        # The recipes accepted here as they stand that reach this note.
+        held = stood && before ? holding(Set{before.stable_id}) : [] of {Int64, Set(String)}
+        yield
+        return unless may
+        note = @notes.find(note_id) || return
+        return unless note.body == typed
+        return unless record_typed(note)
+        held.each do |held_id, _|
+          next if held_id == note_id
+          @notes.find(held_id).try { |recipe| record_typed(recipe) }
+        end
+      end
+
+      # Writes the row for `note` as it stands, when every verb note it
+      # reaches is one this computer accepted as it now is.
+      private def record_typed(note : Note) : Bool
+        hash, reach = fingerprint(note.body)
+        row = stored(note)
+        before = row.try(&.[1])
+        covered = reach.all? do |stable, verb_hash|
+          before.try(&.[stable]?) == verb_hash || own_hash(stable) == verb_hash
+        end
+        return false unless covered
+        @db.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(hash), reach.to_json)
+          INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(note_stable_id, device)
+            DO UPDATE SET recipe_hash = excluded.recipe_hash, reach = excluded.reach
+          SQL
+        # A line that was here before the first accept has no record.
+        WriteTransaction.open(@db) { |conn| TodoLines.passed!(conn, @device_id) } unless row
+        true
+      end
+
+      # The hash this computer accepted for the note itself.
+      private def own_hash(stable_id : String) : String?
+        @db.query_one?("SELECT recipe_hash FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?",
+          stable_id, @device_id, as: Bytes).try { |raw| Merkle.hex(raw) }
+      end
+
       # Runs the block, burl's own rewrite of the notes `changing`, and keeps the
       # accept of each recipe that it reaches, whether the step is the recipe's
       # or a verb's it calls (slice 3, note 2892). Only for the code that makes
