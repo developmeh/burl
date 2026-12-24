@@ -132,7 +132,7 @@ module Burl
         x, y = (@window_w - w) // 2, (@window_h - h) // 2
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, file_browser_border_color)
-        record_thin_outline("panel.leave.question", x, y, w, h)
+        record_thin_outline("panel.leave", x, y, w, h)
         draw_text(Footer.truncate(title, inner) { |s| measure_text(s, MENU_FONT_SIZE, Fonts::Face::Bold) },
           x + LEAVE_PAD, y + 14, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold)
         lines.each_with_index { |line, row| draw_text(line, x + LEAVE_PAD, y + 46 + row * 18, MENU_FONT_SIZE, Chrome.ink) }

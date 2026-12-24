@@ -382,6 +382,7 @@ module Burl
         panel.file_browser.name_field.caret
         panel.shader_offer
         panel.guidance_offer
+        panel.leave
         panel.settings
         panel.settings.border
         panel.settings.changes_row
