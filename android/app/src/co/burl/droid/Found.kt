@@ -39,14 +39,24 @@ object Found {
     // (Advert::MAX_NAME_BYTES).
     const val MAX_NAME_BYTES = 63
 
-    // Whether a name can be shown: bounded, and with no control or format
-    // character (a line break, a bidirectional override, a zero-width
-    // space) and no byte that was not UTF-8. The desk's list holds a name
-    // to the same (Advert.legible!).
+    // Whether a stated name is one honest software sends: bounded, with no
+    // control character and no byte that was not UTF-8. The desk's list holds
+    // a name to the same (Advert.legible!).
     fun legible(value: String): Boolean =
         value.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES && value.none {
-            Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() || it == '\uFFFD'
+            Character.isISOControl(it) || it == '\uFFFD'
         }
+
+    private val UNSHOWN = Regex(Patterns.UNSHOWN)
+
+    private fun clean(name: String): String = UNSHOWN.replace(name) { m ->
+        m.groups[1]?.value ?: if (m.value == "\u2028" || m.value == "\u2029") " " else ""
+    }.trim()
+
+    // The name a row shows: the stated one, else the service's own, without
+    // what cannot be seen (Advert.shown_name).
+    fun shownName(stated: String, service: String): String =
+        clean(stated).ifEmpty { clean(service.filterNot(Character::isISOControl)) }.ifEmpty { "(no name)" }
 
     // How long after the tap a link that waits for its notebook is still opened:
     // a start of the app days later opens nothing by itself.
@@ -68,8 +78,9 @@ object Found {
         if (version != null && version != "1") return null
         val path = txt[KEY_PATH]
         if (path != null && !PATH.matches(path)) return null
-        val shown = txt[KEY_NAME]?.ifEmpty { null } ?: name
-        if (!legible(shown)) return null
+        val stated = txt[KEY_NAME]?.ifEmpty { null } ?: name
+        if (!legible(stated)) return null
+        val shown = shownName(stated, name)
         val at = shown.lastIndexOf(" on ")
         val title = if (at > 0) shown.substring(0, at) else shown
         val machine = if (at > 0) shown.substring(at + 4) else ""

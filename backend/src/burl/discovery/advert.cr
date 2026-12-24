@@ -152,7 +152,7 @@ module Burl
                      @pairing : Bool = false,
                      @new_fingerprint : String? = nil,
                      @hint : String? = nil)
-        @display_name = self.class.legible!(display_name || @instance)
+        @display_name = self.class.shown_name(self.class.legible!(display_name || @instance), @instance)
         raise Refused.new("an advert has no port") if @port.zero?
         if path = @path
           raise Refused.new("#{path.inspect} is not a path a notebook answers under, such as /n/recipes/") unless path.matches?(PATH)
@@ -207,10 +207,10 @@ module Burl
         suffix = Listing.suffix(fingerprint)
         raise Refused.new("#{fingerprint.inspect} is not a SHA256 fingerprint") unless suffix && fingerprint.matches?(FINGERPRINT)
         machine = Machine.name(hostname) || raise Refused.new("#{hostname.inspect} has no first label to advertise")
-        label = "#{notebook} on #{machine}"
+        label = clean("#{notebook} on #{machine}")
         tail = " (#{suffix})"
         new(
-          instance: fit(label, Name::MAX_LABEL - tail.bytesize) + tail,
+          instance: clean(fit(label, Name::MAX_LABEL - tail.bytesize)) + tail,
           host: "#{machine}.#{DOMAIN}",
           port: port,
           addresses: [address],
@@ -356,9 +356,32 @@ module Burl
         out
       end
 
+      # What a name cannot show: format characters but the two joiners, the
+      # line and paragraph separators, and U+FFFD. The three subdivision
+      # flags keep their tag characters. Found.kt has the same rule.
+      UNSHOWN = /(\x{1F3F4}\x{E0067}\x{E0062}(?:\x{E0065}\x{E006E}\x{E0067}|\x{E0073}\x{E0063}\x{E0074}|\x{E0077}\x{E006C}\x{E0073})\x{E007F})|[\x{2028}\x{2029}\x{FFFD}]|(?![\x{200C}\x{200D}])\p{Cf}/
+
+      def self.clean(name : String) : String
+        name.scrub.gsub(UNSHOWN) do |found, match|
+          next found if match[1]?
+          found.in?("\u2028", "\u2029") ? " " : ""
+        end.strip
+      end
+
+      # The name a row shows: the stated one, else the service's own.
+      def self.shown_name(stated : String, service : String = "") : String
+        clean(stated).presence || clean(service.scrub.delete { |c| refused?(c) }).presence || "(no name)"
+      end
+
+      # A real control character, or what stands for a lost byte. Not
+      # `Char#control?`, which also takes in every format character.
+      private def self.refused?(char : Char) : Bool
+        char.ord < 0x20 || 0x7F <= char.ord <= 0x9F || char == '\uFFFD'
+      end
+
       # A value that is going to be printed. Bytes off a multicast group
       # are not a string until something says so, and this is that
-      # something: valid UTF-8, no control characters, bounded.
+      # something: valid UTF-8 with nothing lost, no control characters, bounded.
       #
       # A refusal rather than a sanitisation, because there is no honest
       # reading of `name=\e[2J` -- the sender either meant to clear
@@ -368,8 +391,8 @@ module Burl
         raise Refused.new("a TXT value is not valid UTF-8") unless value.valid_encoding?
         raise Refused.new("a TXT value is #{value.bytesize} bytes, past #{MAX_NAME_BYTES}") if value.bytesize > MAX_NAME_BYTES
         value.each_char do |char|
-          if char.control?
-            raise Refused.new("a TXT value carries a control character (U+#{char.ord.to_s(16).rjust(4, '0').upcase})")
+          if refused?(char)
+            raise Refused.new("a TXT value carries a control character or a lost byte (U+#{char.ord.to_s(16).rjust(4, '0').upcase})")
           end
         end
         value

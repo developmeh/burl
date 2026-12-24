@@ -43,7 +43,7 @@ module Burl
       private def remembered_row(known : Known, *, moved_from : String? = nil,
                                  last_answered : Time? = nil, asking : Bool = false) : Listing::Row
         computer = known.computer
-        Listing::Row.new(computer.name, known.host, known.host, known.port, Listing::Sources::None,
+        Listing::Row.new(Advert.shown_name(computer.name, known.host), known.host, known.host, known.port, Listing::Sources::None,
           last_answered: last_answered, path: known.path, moved_from: moved_from,
           new_fingerprint: computer.fingerprint, synced_at: computer.synced_at, asking: asking,
           url: moved_from ? nil : computer.url)
@@ -54,7 +54,7 @@ module Burl
       private def dress(key : String, row : Listing::Row) : Listing::Row
         known = @known[key]? || return row
         url = row.moved_from.nil? && row.port == known.port ? known.computer.url : nil
-        copy(row, name: known.computer.name, synced_at: known.computer.synced_at, url: url)
+        copy(row, name: Advert.shown_name(known.computer.name, known.host), synced_at: known.computer.synced_at, url: url)
       end
 
       # The key of the row an answer belongs to: a remembered computer's,

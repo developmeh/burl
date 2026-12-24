@@ -660,7 +660,7 @@ module Burl
 
       private def recent_row(recent : Recent, moved_from : String?) : Listing::Row
         Listing::Row.new(
-          name: recent.name,
+          name: Advert.shown_name(recent.name, recent.host),
           host: recent.host,
           address: recent.host,
           port: recent.port,

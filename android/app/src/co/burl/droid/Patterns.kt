@@ -42,11 +42,17 @@ object Patterns {
     const val LINK_EIGHT = "[0-9a-f]{8}"
     const val NUMERIC_HOST = "[0-9.]+|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*"
 
+    // Found: what a stated name cannot show (advert.cr's UNSHOWN). Group 1 is
+    // one of the three subdivision flags, which keeps its tag characters.
+    const val UNSHOWN = "(\\x{1F3F4}\\x{E0067}\\x{E0062}(?:\\x{E0065}\\x{E006E}\\x{E0067}|" +
+        "\\x{E0073}\\x{E0063}\\x{E0074}|\\x{E0077}\\x{E006C}\\x{E0073})\\x{E007F})|" +
+        "[\\x{2028}\\x{2029}\\x{FFFD}]|(?![\\x{200C}\\x{200D}])\\p{Cf}"
+
     // SyncOutcome: the clause an engine's sentence has for a sync that sent
     // nothing, as the end of a sentence or as one of its own.
     const val NOT_SENT = ":? nothing was sent( or fetched)?(?=\\.)|(?<=\\.) Nothing was sent( or fetched)?\\."
 
     val ALL = listOf(SID, BURL_LINK, HEADING, QUOTE, LIST_ITEM, QUESTION_MARKER, WIKILINK, MD_LINK,
         EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL, NOTEBOOK_ID, ROUTER_PATH, STATED_KEY, LINK_EIGHT,
-        NUMERIC_HOST, NOT_SENT)
+        NUMERIC_HOST, UNSHOWN, NOT_SENT)
 }
