@@ -28,7 +28,8 @@ private class VouchRig
   # The window's save of what was typed; `lands` is what the file then has.
   def typed(note : Burl::Note, text : String, lands : String = text) : Nil
     @notes.atomically do
-      @acceptance.vouching(note.id, text) { @notes.set_body(note.id, lands) }
+      writing = Burl::Recipe::Acceptance.new(@notes.session, @notes, "device-a")
+      writing.vouching(note.id, text) { @notes.set_body(note.id, lands) }
     end
   end
 
