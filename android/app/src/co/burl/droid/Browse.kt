@@ -2,6 +2,7 @@ package co.burl.droid
 
 import android.app.Activity
 import android.content.Context
+import android.net.nsd.DiscoveryRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -17,7 +18,10 @@ import android.util.Log
 // NsdManager resolves one service at a time, so adverts wait in a queue
 // and are resolved in turn. `onRows` runs on the UI thread with every row
 // found so far, keyed by the advert's instance name.
-class Browse(private val a: Activity, private val onRows: (Map<String, Found.Row>) -> Unit) {
+// With a `subtype` (Found.subtype) only the computers that answer to it are
+// listed: plan 187, LINKHOME part 6.
+class Browse(private val a: Activity, private val subtype: String? = null,
+             private val onRows: (Map<String, Found.Row>) -> Unit) {
     private val nsd = a.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val lock = (a.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
         .createMulticastLock("burl-browse").apply { setReferenceCounted(false) }
@@ -37,11 +41,27 @@ class Browse(private val a: Activity, private val onRows: (Map<String, Found.Row
         }
     }
 
-    fun start() {
-        if (running) return
+    // False when the browse could not be asked for. A browse by subtype needs
+    // a DiscoveryRequest, which this phone's Android may not have: the caller
+    // then shows what it shows with no browse.
+    fun start(): Boolean {
+        if (running) return true
         running = true
         lock.acquire()
-        nsd.discoverServices(Found.SERVICE, NsdManager.PROTOCOL_DNS_SD, discovery)
+        if (subtype == null) {
+            nsd.discoverServices(Found.SERVICE, NsdManager.PROTOCOL_DNS_SD, discovery)
+            return true
+        }
+        return try {
+            val asked = DiscoveryRequest.Builder(Found.SERVICE).setSubtype(subtype).build()
+            nsd.discoverServices(asked, a.mainExecutor, discovery)
+            true
+        } catch (e: Throwable) { // a missing method is an Error, not an Exception
+            Log.w(TAG, "browse: no lookup by subtype here: $e")
+            running = false
+            lock.release()
+            false
+        }
     }
 
     fun stop() {

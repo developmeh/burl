@@ -38,6 +38,13 @@ object Found {
             Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() || it == '\uFFFD'
         }
 
+    private val HINT = Regex("[0-9a-f]{8}")
+
+    // The DNS-SD subtype that asks who serves the notebook whose id begins
+    // with `hint`, the eight characters a burl link names; null, and nothing
+    // is asked, for anything else.
+    fun subtype(hint: String?): String? = hint?.takeIf { HINT.matches(it) }?.let { "_$it" }
+
     // Null for an advert the phone cannot use: another version, a path
     // that is not a router's /n/<name>/, or a name that cannot be shown.
     fun row(name: String, host: String, port: Int, txt: Map<String, String>): Row? {
