@@ -40,16 +40,20 @@ book="$dir/linklook.burl"
 
 say "0. Making a scratch notebook: a note 'Linklook' with a note 'Plans' under it, and a note under that"
 call() { printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"burl_note_create","arguments":%s}}\n' "$1" "$2"; }
+id_of() { sqlite3 "file:$book?mode=ro" "select id from notes where title='$1'"; }
 if [ "$DRY" = 1 ]; then
+  run "$BIN/burl-backend" create "$book"
   run "$BIN/burl-mcp" "$book" "(three burl_note_create calls)"
   link="burl://note/<32 of the note><8 of the notebook>"
 else
-  {
-    printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"try","version":"0"}}}'
-    call 1 '{"title":"Linklook"}'
-    call 2 '{"title":"Plans","parent_id":1}'
-    call 3 '{"title":"The linked note","parent_id":2,"body":"You followed the link."}'
-  } | "$BIN/burl-mcp" "$book" > "$dir/mcp.out"
+  "$BIN/burl-backend" create "$book" > /dev/null
+  make() { # arguments of one burl_note_create
+    { printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"try","version":"0"}}}'
+      call 1 "$1"; } | "$BIN/burl-mcp" "$book" >> "$dir/mcp.out"
+  }
+  make '{"title":"Linklook"}'
+  make "{\"title\":\"Plans\",\"parent_id\":$(id_of Linklook)}"
+  make "{\"title\":\"The linked note\",\"parent_id\":$(id_of Plans),\"body\":\"You followed the link.\"}"
   note=$(sqlite3 "file:$book?mode=ro" "select stable_id from notes where title='The linked note'")
   notebook=$(sqlite3 "file:$book?mode=ro" "select id from notebook_identity")
   [ -n "$note" ] && [ -n "$notebook" ] || { echo "the scratch notebook was not made; see $dir/mcp.out" >&2; exit 1; }
@@ -57,7 +61,7 @@ else
 fi
 printf '   the link: %s\n' "$link"
 
-say "1. Serving it (in the background; the code is asked for in step 3)"
+say "1. Serving it (in the background; the code is asked for in step 4)"
 if [ "$DRY" = 1 ]; then
   run "$BIN/burl-backend" serve "$book" --bind 0.0.0.0 --port "$PORT" --forks
 else
@@ -96,4 +100,4 @@ say "6. Pull"
 see "the note 'You followed the link.' under 'Opened from a link'"
 wait_for
 
-say "Done. On the phone: Notebooks, remove Linklook. Here: Ctrl-C has stopped the serve; $dir can be deleted."
+say "Done, and the serve stops now. On the phone: Notebooks, remove Linklook. Here: $dir can be deleted."
