@@ -88,7 +88,20 @@ module Burl
 
       # The lines under a history row: what its run was started for.
       private def recipe_because_lines(row : Burl::Recipe::Schedule::HistoryRow) : Array(String)
-        because = row.because || return [] of String
+        return recipe_group_lines(row) if row.count > 1
+        row.because.try { |because| recipe_change_lines(row, because) } || [] of String
+      end
+
+      # Under a group: what started its newest runs, then how many runs more.
+      private def recipe_group_lines(row : Burl::Recipe::Schedule::HistoryRow) : Array(String)
+        lines = row.recent.reverse.flat_map { |because| recipe_change_lines(row, because) }
+        more = row.count - row.recent.size
+        lines << Burl::Recipe::Trigger::Words.more(more) if more > 0 && !row.recent.empty?
+        lines
+      end
+
+      private def recipe_change_lines(row : Burl::Recipe::Schedule::HistoryRow,
+                                      because : Burl::Recipe::Trigger::Seen::Because) : Array(String)
         own = row.device == Burl::DeviceId.current
         lines = because.changes.map do |change|
           title = @notes.resolve_stable_id(change.note).try { |id| @notes.find(id).try(&.title) }

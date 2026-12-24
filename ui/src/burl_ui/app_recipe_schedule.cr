@@ -170,7 +170,8 @@ module Burl
       def recipe_history_rows : Array(Burl::Recipe::Schedule::HistoryRow)
         id = @body_note_id || return [] of Burl::Recipe::Schedule::HistoryRow
         note = @notes.find(id) || return [] of Burl::Recipe::Schedule::HistoryRow
-        Burl::Recipe::Schedule.history(shown_run_log, note.stable_id, Burl::DeviceId.current)
+        open = Burl::Recipe::Trigger.open_records(trigger_seen, note.stable_id, Burl::DeviceId.current)
+        Burl::Recipe::Schedule.history(shown_run_log, note.stable_id, Burl::DeviceId.current, open)
       end
 
       # The line that makes the open recipe run by itself: its `Schedule:`

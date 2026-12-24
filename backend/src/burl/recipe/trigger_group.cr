@@ -32,7 +32,8 @@ module Burl
           property written = 0
           property reason : String? = nil
           property changes = [] of {Int32, String}
-          property? twice = false
+          # The recipe lines that made a change an earlier run of it made.
+          property again = [] of Int32
           property? while_closed = false
           property recent = [] of Because
 
@@ -64,7 +65,10 @@ module Burl
             list.each do |change|
               pair = change.as_a
               fingerprint = {pair[0].as_i, pair[1].as_s}
-              next @twice = true if @changes.includes?(fingerprint)
+              if @changes.includes?(fingerprint)
+                @again << fingerprint[0] unless @again.includes?(fingerprint[0]) || @again.size >= GROUP_CHANGES
+                next
+              end
               @changes << fingerprint if @changes.size < GROUP_CHANGES
             end
           end
@@ -80,7 +84,7 @@ module Burl
                 json.field "first", first_key.lchop(Schedule::TRIGGERED)
                 json.field "last", last_key.lchop(Schedule::TRIGGERED)
                 json.field "changes", changes
-                json.field "twice", true if twice?
+                json.field "again", again unless again.empty?
                 json.field "while_closed", true if while_closed?
                 json.field "recent", recent
                 json.field "because", recent.last unless recent.empty?
@@ -94,6 +98,14 @@ module Burl
       # has them.
       def self.open_groups(seen : Seen, recipe_stable_id : String) : Array(Seen::Group)
         seen.read[recipe_stable_id]?.try(&.groups.values) || [] of Seen::Group
+      end
+
+      # The same groups as the history lists them.
+      def self.open_records(seen : Seen, recipe_stable_id : String, device : String) : Array(Schedule::RunRecord)
+        groups = seen.read[recipe_stable_id]?.try(&.groups) || return [] of Schedule::RunRecord
+        groups.map do |kind, group|
+          Schedule::RunRecord.new(recipe_stable_id, group.first_key, device, kind, group.ran_at, group.detail)
+        end
       end
 
       # Counts a finished run toward its day, and puts it in its group when

@@ -196,18 +196,28 @@ module Burl
         day : String = "", key : String = "", written : Int32 = 0, reason : String? = nil, failed : Bool = false,
         skipped : Bool = false, device : String = "", ran : String = "",
         changes : Array({Int32, String}) = [] of {Int32, String}, by_hand : Bool = false,
-        because : Trigger::Seen::Because? = nil
+        because : Trigger::Seen::Because? = nil, count : Int32 = 1,
+        recent : Array(Trigger::Seen::Because) = [] of Trigger::Seen::Because,
+        again : Array(Int32) = [] of Int32
+
+      # The most of a reason the panel draws.
+      REASON_SHOWN = 200
 
       # The panel's rows for one recipe, newest occurrence first, one per
       # record: a second machine's run of one occurrence is a row of its own
       # beside the first (item 2). `detail` is the record's JSON:
       # `{"written": N}` for what a run wrote, `{"reason": "..."}` for why it
       # skipped or failed.
-      def self.history(log : RunLog, recipe_stable_id : String, device : String) : Array(HistoryRow)
+      #
+      # `open` is this computer's groups not yet written. A row's detail may be
+      # another file's text: its numbers are read with a bound, its words cleaned
+      # and cut.
+      def self.history(log : RunLog, recipe_stable_id : String, device : String,
+                       open : Array(RunRecord) = [] of RunRecord) : Array(HistoryRow)
         # Newest occurrence first; within one, this machine's row first, then
         # the others by device, so the order is the same on every machine.
         # A run by hand sorts by the time it ran, beside its day's occurrence.
-        records = log.list(recipe_stable_id)
+        records = log.list(recipe_stable_id) + open
         ordered = records.sort do |a, b|
           by_day = when_of(b) <=> when_of(a)
           next by_day unless by_day.zero?
@@ -221,7 +231,9 @@ module Burl
           clock = r.ran_at.size >= 16 ? r.ran_at[11, 5] : "?"
           late = !hand && at && ran && ran - at >= LATE_AFTER
           detail = (JSON.parse(r.detail) rescue JSON.parse("{}"))
-          written = detail["written"]?.try(&.as_i?) || 0
+          written = number(detail, "written", 0)
+          count = {number(detail, "count", 1), 1}.max
+          reason = detail["reason"]?.try(&.as_s?).try { |text| shown(text) }
           outcome = case r.outcome
                     when "skipped" then "skipped"
                     when "failed"  then "failed"
@@ -233,15 +245,50 @@ module Burl
                  when "failed"  then written.zero? ? "nothing written" : "#{written} #{written == 1 ? "change" : "changes"} kept"
                  else                written.zero? ? "already done" : "wrote #{written} #{written == 1 ? "change" : "changes"}"
                  end
+          if count > 1
+            outcome = "#{r.outcome == "failed" ? "failed" : "ran"} #{count} times"
+            wrote = written.zero? ? "nothing written" : "wrote #{written} #{written == 1 ? "change" : "changes"}"
+            note = "#{clock_of(detail, "first")} to #{clock_of(detail, "last")}, #{wrote}"
+          end
           who = r.device == device ? "this machine" : "another (#{r.device[0, 4]})"
           # Frame rt-history-closed-runs: a run the timer made, on any machine.
           who += ", burl closed" if detail[TableRunLog::WHILE_CLOSED]?.try(&.as_bool?)
           HistoryRow.new(shown ? shown.to_s("%a %Y-%m-%d %H:%M") : r.scheduled_for, outcome, who, note,
             day: at ? at.to_s("%a %-d %b") : r.scheduled_for, key: r.scheduled_for, written: written,
-            reason: detail["reason"]?.try(&.as_s?), failed: r.outcome == "failed", skipped: r.outcome == "skipped",
+            reason: reason, failed: r.outcome == "failed", skipped: r.outcome == "skipped",
             device: r.device, ran: r.ran_at, changes: changes_of(detail), by_hand: hand,
-            because: because_of(detail))
+            because: because_of(detail), count: count, recent: recent_of(detail), again: again_of(detail))
         end
+      end
+
+      private def self.number(detail : JSON::Any, key : String, otherwise : Int32) : Int32
+        said = detail[key]?.try(&.as_i64?)
+        said && 0 <= said <= 999_999_999 ? said.to_i : otherwise
+      end
+
+      private def self.shown(text : String) : String
+        clean = text.gsub(/\p{C}/, "")
+        clean.size > REASON_SHOWN ? "#{clean[0, REASON_SHOWN]}..." : clean
+      end
+
+      # The time of day a group's "first" or "last" says, or "?".
+      private def self.clock_of(detail : JSON::Any, key : String) : String
+        said = detail[key]?.try(&.as_s?)
+        said && said.size >= 16 && parse_now(said[0, 16]) ? said[11, 5] : "?"
+      end
+
+      private def self.recent_of(detail : JSON::Any) : Array(Trigger::Seen::Because)
+        list = detail["recent"]?.try(&.as_a?) || return [] of Trigger::Seen::Because
+        list.first(Trigger::GROUP_RECENT).compact_map do |said|
+          Trigger.bounded(Trigger::Seen::Because.from_json(said.to_json))
+        rescue JSON::ParseException
+          nil
+        end
+      end
+
+      private def self.again_of(detail : JSON::Any) : Array(Int32)
+        list = detail["again"]?.try(&.as_a?) || return [] of Int32
+        list.first(Trigger::GROUP_CHANGES).compact_map(&.as_i?)
       end
 
       # What a triggered run was started for, when its detail says.
@@ -281,8 +328,9 @@ module Burl
         rows.reject { |r| r.ran.size < 10 }.group_by { |r| {r.device, r.ran[0, 10]} }.each_value do |same|
           runs = same.sort_by(&.ran)
           seen = Set(String).new
-          lines = [] of Int32
-          day = ""
+          # What a group's own runs made twice, said by its row.
+          lines = runs.flat_map(&.again)
+          day = runs.find { |r| !r.again.empty? }.try(&.day) || ""
           runs.each do |r|
             again = r.changes.select { |(_, fp)| seen.includes?(fp) }
             unless again.empty?
