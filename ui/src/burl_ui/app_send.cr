@@ -319,7 +319,8 @@ module Burl
       end
 
       def send_refusal_text(url : String, ex : Burl::Serve::Client::Refused) : String
-        said = "Send rejected by #{send_host_port(url)}: #{ex.detail || ex.message}."
+        # One period, also after a host's sentence that ends in its own.
+        said = "Send rejected by #{send_host_port(url)}: #{(ex.detail || ex.message).to_s.chomp('.')}."
         case ex.status
         when 403
           "#{said} Nothing was sent. On that machine, stop Serve, tick \"#{SERVE_RECEIVE_LABEL}\", " \

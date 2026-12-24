@@ -102,7 +102,7 @@ module Burl
           rescue ex : MissedBlob
             missed << ex.content_hash
           rescue ex : Import::OutsideId
-            raise Corrupt.new(ex.message.to_s)
+            raise NotCleared.new(ex.message.to_s) # rule:pullsaid
           end
         end
         DiffPull.new(nil, 0_i64, 0, 0, missed)
