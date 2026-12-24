@@ -147,7 +147,13 @@ module Burl
       @recipe_finish_said = false
 
       # What one item of a list is expected to take, and the finish worth a
-      # line: predicted from the timing of 2026-12-23, not yet measured.
+      # line. Measured at 7d910c2b, 2026-12-24, on a desk with another build
+      # beside it, so these are rough until re-timed alone (closing over a
+      # due run less closing with nothing running, three each; note 2897):
+      # 0.22 ms an item at 2,000 and 0.66 at 10,000, so not one figure. 0.35
+      # says the line from about 1,430 items, a finish of some 0.3 s; 500 ms of
+      # finishing comes near 2,200. It errs toward saying it (burl-coordinator,
+      # 2026-12-24).
       FINISH_AN_ITEM = 0.35.milliseconds
       FINISH_SAID    = 500.milliseconds
 
