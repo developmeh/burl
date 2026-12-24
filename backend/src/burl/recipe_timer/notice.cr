@@ -107,7 +107,7 @@ module Burl
       #     While burl was closed: ran Tidy the inbox at 07:00.
       #     While burl was closed: ran Daily journal at 00:00 and Tidy the inbox at 07:00.
       #     While burl was closed: ran 5 recipes. See each recipe's history.
-      def self.closed_runs_text(runs : Array({String, String, Bool})) : String?
+      def self.closed_runs_text(runs : Array({String, String, Bool}), counts : Array(Int32) = [] of Int32) : String?
         return nil if runs.empty?
         if runs.size > 2
           failed = runs.count(&.[2])
@@ -117,10 +117,12 @@ module Burl
         # "ran" once, before the first run that ran: "ran A at 00:00 and B at
         # 07:00", as the frame words it.
         verb = "ran "
-        said = runs.map do |(title, at, failed)|
-          next "#{title} failed at #{at}" if failed
+        said = runs.map_with_index do |(title, at, failed), i|
+          count = counts[i]? || 1
+          when_said = count > 1 ? " #{count} times, last at #{at}" : " at #{at}"
+          next "#{title} failed#{when_said}" if failed
           prefix, verb = verb, ""
-          "#{prefix}#{title} at #{at}"
+          "#{prefix}#{title}#{when_said}"
         end
         "While burl was closed: #{said.join(" and ")}."
       end

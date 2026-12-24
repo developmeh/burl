@@ -248,11 +248,26 @@ module Burl
            WHERE device = ? AND ran_at > ? AND outcome IN ('ran', 'failed')
            ORDER BY ran_at, scheduled_for
           SQL
+        counts = [] of Int32
         runs = rows.select { |r| Burl::Recipe::Schedule.while_closed?(r[3]) }.map do |r|
           title = @notes.resolve_stable_id(r[0]).try { |id| @notes.find(id).try(&.title) } || "a recipe"
-          {title, r[1][11, 5]? || "?", r[2] == "failed"}
+          count, at = recipe_timer_run_of(r[1], r[3])
+          counts << count
+          {title, at, r[2] == "failed"}
         end
-        Burl::RecipeTimer::Notice.closed_runs_text(runs)
+        Burl::RecipeTimer::Notice.closed_runs_text(runs, counts)
+      end
+
+      # How many runs a row stands for, and when the last of them ran: a
+      # group's are read with a bound, since a row can arrive from another file.
+      private def recipe_timer_run_of(scheduled_for : String, detail : String) : {Int32, String}
+        said = Burl::Recipe::Trigger::Seen::Group.read(detail)
+        count = said["count"]?.try(&.as_i64?)
+        last = said["last"]?.try(&.as_s?).try { |stamp| stamp[11, 5]? }
+        if count && 1 < count <= 999_999_999 && last && last.matches?(/\A\d\d:\d\d\z/)
+          return {count.to_i, last}
+        end
+        {1, scheduled_for.lchop(Burl::Recipe::Schedule::TRIGGERED)[11, 5]? || "?"}
       end
 
       # What `#run_due_recipes!` says when burl ran something the timer
