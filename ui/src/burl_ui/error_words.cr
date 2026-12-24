@@ -22,6 +22,8 @@ module Burl
       def self.said(ex : Exception, url : String, doing : String, file : String) : String
         return DISK_FULL if disk_full?(ex)
         case ex
+        # Before the database's own: burl's write errors are kinds of it.
+        when Burl::WriteRefused then ex.message.to_s
         when SQLite3::Exception then notebook(ex, doing, file)
         when File::Error        then unwritable(ex) || UNEXPECTED % doing
         when Socket::ConnectError, Socket::Addrinfo::Error, IO::TimeoutError, Burl::Serve::Client::Unreachable
@@ -35,7 +37,7 @@ module Burl
         when OpenSSL::Error                                then certificate(ex, url) || UNEXPECTED % doing
         when IO::Error                                     then lost(doing)
         when Burl::Serve::Client::Error, Burl::Import::Refused, Burl::Serve::KnownHosts::Mismatch,
-             Burl::WriteRefused, Burl::SnapshotChild::Refused, Burl::Serve::HostKey::Error
+             Burl::SnapshotChild::Refused, Burl::Serve::HostKey::Error
           ex.message.to_s
         else UNEXPECTED % doing
         end

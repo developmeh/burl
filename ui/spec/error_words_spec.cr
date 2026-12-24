@@ -23,11 +23,22 @@ private def ew_said(ex : Exception, doing : String = "Pull", url : String = EW_U
   Words.said(ex, url, doing, "/home/sam/notes.burl")
 end
 
-private def ew_sqlite(setup : String, statement : String, uri : String = "") : Exception
+# A notebook with no room left. The statement is run again once there is
+# room, or closing it would raise the same error again.
+private def ew_full : Exception
   path = File.tempname("burl-ew", ".db")
+  insert = "INSERT INTO t VALUES (zeroblob(100000))"
   begin
-    DB.open("sqlite3://#{path}") { |db| setup.split(';') { |sql| db.exec(sql) } }
-    DB.open("sqlite3://#{path}#{uri}") { |db| ew_raised { db.exec(statement) } }
+    DB.open("sqlite3://#{path}") do |db|
+      db.using_connection do |conn|
+        conn.exec("CREATE TABLE t (b BLOB)")
+        conn.exec("PRAGMA max_page_count = 2")
+        full = ew_raised { conn.exec(insert) }
+        conn.exec("PRAGMA max_page_count = 100000")
+        conn.exec(insert)
+        full
+      end
+    end
   ensure
     File.delete?(path)
   end
@@ -47,8 +58,7 @@ describe "an error a window has no sentence for (plan 2985)" do
     end
     ew_said(disk).should eq("The disk is full.")
 
-    full = ew_sqlite("CREATE TABLE t (b BLOB)", "PRAGMA max_page_count = 2; INSERT INTO t VALUES (zeroblob(100000))")
-    ew_said(full).should eq("The disk is full.")
+    ew_said(ew_full).should eq("The disk is full.")
   end
 
   it "says another program is writing, and that a file cannot be written" do
@@ -58,9 +68,15 @@ describe "an error a window has no sentence for (plan 2985)" do
         one.exec("CREATE TABLE t (a)")
         one.using_connection do |held|
           held.exec("BEGIN IMMEDIATE")
-          busy = DB.open("sqlite3://#{path}?busy_timeout=0") { |two| ew_raised { two.exec("INSERT INTO t VALUES (1)") } }
-          ew_said(busy).should eq("Another program is writing to this file, so nothing was written. Try again.")
-          held.exec("ROLLBACK")
+          DB.open("sqlite3://#{path}?busy_timeout=0") do |two|
+            two.using_connection do |waiting|
+              insert = "INSERT INTO t VALUES (1)"
+              busy = ew_raised { waiting.exec(insert) }
+              ew_said(busy).should eq("Another program is writing to this file, so nothing was written. Try again.")
+              held.exec("ROLLBACK")
+              waiting.exec(insert) # or closing it raises the same error again
+            end
+          end
         end
       end
     ensure
