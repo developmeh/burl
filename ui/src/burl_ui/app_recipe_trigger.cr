@@ -78,9 +78,8 @@ module Burl
       private def say_triggered!(done : Array(Burl::Recipe::Schedule::Done)) : Nil
         said = done.reject { |ran| triggered_silent?(ran) }
         return if said.empty?
-        reload_after_recipe!(said.flat_map(&.wrote))
+        reload_from_disk!
         message = Burl::RecipeTimer::Notice.due_check_text(said, timed: false)
-        dirty!
         said.any?(&.outcome.==("failed")) ? say_refusal!(message) : say_status!(message)
       end
 
