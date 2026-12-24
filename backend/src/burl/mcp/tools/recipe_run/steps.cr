@@ -55,7 +55,15 @@ module Burl
         writes ||= "what its steps write" if signature.burl_own?
         writes.try { |text| step["writes"] = one_line(text) }
         signature.result.try { |kind| step["holds"] = kind.to_s.downcase }
+        narrows(signature).try { |line| step["narrows"] = line }
         step
+      end
+
+      # The filters a list step takes, as the grammar writes them: not cut at
+      # `STEP_TEXT`, since the words are burl's own.
+      private def narrows(signature : BurlRecipe::Signature) : String?
+        return nil if signature.filters.empty?
+        signature.filters.flat_map { |forms| forms.map(&.[0]) }.join(", ") + "; each once, more after `and`"
       end
 
       private def one_line(text : String) : String
