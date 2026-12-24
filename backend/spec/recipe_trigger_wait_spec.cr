@@ -321,7 +321,7 @@ describe "the limits a triggered recipe says" do
 end
 
 # Runs in quick succession share one row (note 2997, "Grouped runs").
-private def pace_counter(rig : PaceRig, *lines : String) : {Burl::Note, Burl::Note, Burl::Note}
+private def pace_counter(rig : PaceRig, *lines) : {Burl::Note, Burl::Note, Burl::Note}
   log = rig.note("Log")
   recipe = rig.recipe("Count", log, "Wait: 0 ms", *lines)
   {recipe, log, rig.note("Page", under: rig.trial)}
