@@ -81,4 +81,21 @@ describe "Burl::Serve::Client.authenticate with a named new key" do
       server.close
     end
   end
+
+  # Nothing listens at the address, so any connection would raise another
+  # error than the one expected.
+  it "stops before it connects where the key kept for the address is not the named one" do
+    closed = TCPServer.new("127.0.0.1", 0)
+    url = "http://127.0.0.1:#{closed.local_address.port}"
+    closed.close
+    with_expect_folder do |known, keys|
+      kept = Burl::Serve::HostKeyPair.generate.fingerprint
+      named = Burl::Serve::HostKeyPair.generate.fingerprint
+      Burl::Serve::KnownHosts.check!(url, kept, known)
+      said = expect_raises(Burl::Serve::Client::OtherHost) do
+        Burl::Serve::Client.authenticate(url, "123456", named, known, keys: keys)
+      end
+      said.message.should eq("the host key kept for 127.0.0.1 is #{kept} and you named #{named}. Nothing was sent")
+    end
+  end
 end

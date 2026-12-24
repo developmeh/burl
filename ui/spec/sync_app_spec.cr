@@ -572,6 +572,17 @@ describe "Pair from a row that shows a new key (plan 411, SERVELAST)" do
     end
   end
 
+  it "sends no code where the key kept for the address is not the row's" do
+    syn_pair do |pair|
+      syn_other_host do |url, own, asked|
+        Burl::Serve::KnownHosts.check!(url, own)
+        said = pair.app.syn_pair_from_row!(url, pair.host.host_key.pair.fingerprint, "123456")
+        said.should eq("#{url} is not Studio Mac. Nothing was sent.")
+        asked.should be_empty
+      end
+    end
+  end
+
   it "control: asks the host that does prove it" do
     syn_pair do |pair|
       syn_other_host do |url, own, asked|
