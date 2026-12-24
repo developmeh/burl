@@ -24,6 +24,10 @@ module Burl
 
       # Triggered runs of one recipe that wrote, in one day, on this computer.
       limit DAY_CEILING, BURL_TRIGGER_DAY_CEILING, 500
+
+      # Runs of one recipe that failed with none between that did not, after
+      # which it is held, whatever its `Limit:` lines (Paul, REVIEW 3028).
+      limit FAILURES_HELD, BURL_TRIGGER_FAILURES_HELD, 100
     end
   end
 end

@@ -81,6 +81,8 @@ module Burl
           # from the history, whose rows can arrive from another file.
           property day : String? = nil
           property today = 0
+          # Runs that failed since the last one that did not.
+          property failures = 0
           # The open groups of its history, and when the last run of each
           # kind ended, by "ran" and "failed".
           property groups = {} of String => Group
@@ -108,6 +110,15 @@ module Burl
           # How many runs count toward `date`.
           def counted(date : String) : Int32
             day == date ? today : 0
+          end
+
+          # A run that did not fail ends the row of failures; a skipped one is
+          # no run.
+          def count_failures(outcome : String) : Nil
+            case outcome
+            when "failed" then @failures += 1
+            when "ran"    then @failures = 0
+            end
           end
 
           def count_run(date : String) : Nil

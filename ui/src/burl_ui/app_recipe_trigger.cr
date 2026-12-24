@@ -62,6 +62,8 @@ module Burl
         note = @body_note_id.try { |id| @notes.find(id) } || return nil
         return Burl::Recipe::Trigger::Words::STOPPED if Burl::Recipe::Trigger.stopped?(trigger_seen, note.stable_id)
         day, ran = Burl::Recipe::Trigger.held(trigger_seen, note.stable_id) || return nil
+        failed = Burl::Recipe::Trigger.failures(trigger_seen, note.stable_id)
+        return Burl::Recipe::Trigger::Words.failing(failed) if failed >= Burl::Recipe::Trigger::FAILURES_HELD
         redraw_at_midnight
         Burl::Recipe::Trigger::Words.held(day, ran, schedule_now.to_s("%F"))
       end

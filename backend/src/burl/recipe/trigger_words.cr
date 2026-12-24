@@ -29,6 +29,10 @@ module Burl
           "held: ran #{ran} times #{day}"
         end
 
+        def self.failing(times : Int32) : String
+          "held: failed #{times} times in a row"
+        end
+
         # On the right of the RUN bar when the watched note is put away;
         # `word` as `Note#read_only_word` has it.
         def self.put_away(parent : String, word : String) : String

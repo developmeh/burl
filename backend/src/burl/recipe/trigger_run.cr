@@ -108,6 +108,7 @@ module Burl
           # A stop alone does not start the day's count again.
           entry.today = 0 if entry.held_on
           entry.held_on = nil
+          entry.failures = 0
           entry.stopped = false
           seen.write(entries)
         end
@@ -125,6 +126,11 @@ module Burl
           done = true
         end
         done
+      end
+
+      # How many runs of a recipe have failed in a row.
+      def self.failures(seen : Seen, recipe_stable_id : String) : Int32
+        seen.read[recipe_stable_id]?.try(&.failures) || 0
       end
 
       def self.stopped?(seen : Seen, recipe_stable_id : String) : Bool
@@ -315,7 +321,8 @@ module Burl
         own = notes.resolve_stable_id(ran.recipe).try { |note| notes.find(note) }
         limits = own.try { |recipe| BurlRecipe::Trigger.limits_of(BurlRecipe::Parser.note(recipe.body)) }
         date = now.to_s("%F")
-        entry.held_on ||= date if entry.counted(date) >= (limits.try(&.per_day) || ceiling)
+        entry.count_failures(ran.outcome)
+        entry.held_on ||= date if entry.counted(date) >= (limits.try(&.per_day) || ceiling) || entry.failures >= FAILURES_HELD
         counted
       end
 
@@ -408,7 +415,7 @@ module Burl
           entry.last_run_ms = old.last_run_ms
           entry.held_on = old.held_on
           entry.stopped = old.stopped?
-          entry.day, entry.today = old.day, old.today
+          entry.day, entry.today, entry.failures = old.day, old.today, old.failures
           entry.groups, entry.ended = old.groups, old.ended
         end
         entry
