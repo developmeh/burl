@@ -538,7 +538,7 @@ module Burl
       reference_texts.each_key.all? { |(type, name)| type != "trigger" || names.includes?(name) }
     end
 
-    private def self.plain(sql : String) : String
+    def self.plain(sql : String) : String
       sql.lines.map(&.sub(/[ \t]*--.*$/, "")).join(" ").split.join(" ")
     end
 

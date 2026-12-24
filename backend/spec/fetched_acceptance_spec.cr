@@ -377,3 +377,27 @@ describe "a fetched notebook before it is kept" do
     end
   end
 end
+
+private DECLARED = "CREATE TRIGGER t AFTER UPDATE ON notes BEGIN SELECT 'a b'; END"
+
+describe "how a fetched file's schema is read" do
+  it "finds a computed column however the table's text is written" do
+    fa_refused(UNLIKE, "DROP TABLE sync_peers",
+      "CREATE\tTABLE sync_peers (peer TEXT, scope TEXT, sync_id TEXT, synced_at TEXT AS (peer))")
+  end
+
+  it "holds no virtual table where burl makes an ordinary one" do
+    fa_refused(UNLIKE, "DROP TABLE sync_peers",
+      "CREATE VIRTUAL TABLE sync_peers USING fts5(peer, scope, sync_id, synced_at)")
+  end
+
+  # Two dashes inside a string are no comment, and white space there is kept.
+  it "compares a quoted token as written" do
+    other = "CREATE TRIGGER t AFTER UPDATE ON notes BEGIN SELECT 'a --' ; DELETE FROM notes; SELECT 'x\nb'; END"
+    Burl::SchemaKnowledge.plain(other).should_not eq(Burl::SchemaKnowledge.plain(DECLARED))
+    Burl::SchemaKnowledge.plain("SELECT 'a  b'").should_not eq(Burl::SchemaKnowledge.plain(DECLARED[/SELECT 'a b'/]))
+    ["\"a -- b\"", "`a -- b`", "[a -- b]", "'it''s -- so'", "/* ' -- */"].each do |token|
+      Burl::SchemaKnowledge.plain("x #{token}  y -- z\nw").should eq("x #{token} y w")
+    end
+  end
+end
