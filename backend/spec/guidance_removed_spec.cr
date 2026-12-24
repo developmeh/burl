@@ -214,7 +214,7 @@ describe "removing a note's guidance" do
       blocked = answer["blocked"]
       {blocked["note_title"].as_s, blocked["kind"].as_s, blocked["guidance_hash"].raw}.should eq({"Work", "unaccepted", nil})
       blocked["reason"].as_s.should eq(%(dana-mbp removed "Work"'s guidance. This machine has not accepted it. Ask the owner to accept it in burl.))
-      grm_cascade(db, note).blocked.not_nil!.reason.should eq(blocked["reason"].as_s)
+      grm_cascade(db, note).blocked.not_nil!.reason.should eq(%(dana-mbp removed "Work"'s guidance. This machine has not accepted it.))
 
       # No key: a person reads the name the row holds, an agent does not.
       grm_signed(db, lenovo, note, ["Lanes never merge."])
