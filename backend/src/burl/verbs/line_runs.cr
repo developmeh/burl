@@ -1,4 +1,5 @@
 require "burl-recipe"
+require "../json_whole"
 require "../blocks"
 
 module Burl
@@ -108,7 +109,7 @@ module Burl
       # From the last run to the first, so the place of each still holds.
       private def self.back(lines : Array(Line), runs : Array(JSON::Any)) : Array(Line)
         runs.reverse_each do |run|
-          at = run["line"].as_i
+          at = JsonWhole.of(run["line"]) || raise Refused.new("the undo names no line")
           went = run["went"].as_a.map { |line| {line[0].as_s?, line[1].as_s} }
           lines[at, run["came"].as_a.size] = went
         end

@@ -1,4 +1,5 @@
 require "json"
+require "../json_whole"
 require "socket"
 require "../paths"
 require "../peer_uid"
@@ -192,8 +193,8 @@ module Burl
           reply = JSON.parse(line)
           raise Refused.new(reply["error"]?.try(&.as_s?) || "no answer") unless reply["ok"]?.try(&.as_bool?)
           result = reply["result"]
-          Answer.new(result["notebook"].as_s, result["code"]?.try(&.as_s), result["seconds_left"]?.try(&.as_i),
-            result["showing_left"]?.try(&.as_i), result["asked"]?.try(&.as_s))
+          Answer.new(result["notebook"].as_s, result["code"]?.try(&.as_s), JsonWhole.of(result["seconds_left"]?),
+            JsonWhole.of(result["showing_left"]?), result["asked"]?.try(&.as_s))
         rescue ex : IO::Error | JSON::ParseException | KeyError | TypeCastError
           raise Down.new("#{path} did not answer: #{ex.message}")
         ensure

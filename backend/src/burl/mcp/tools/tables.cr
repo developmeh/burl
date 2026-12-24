@@ -16,6 +16,7 @@
 # row is in. `burl_table_add_row` names a table by its index among the
 # note's tables, as `burl_table_read` reports it.
 require "burl-md"
+require "../../json_whole"
 require "../../table_rows"
 
 module Burl
@@ -143,7 +144,7 @@ module Burl
       # `column` as a header name or a 0-based index.
       private def table_column(args : JSON::Any) : String | Int32
         value = args["column"]? || raise ToolFailure.new("burl_table_set_cell needs column, a header name or a 0-based index.")
-        value.as_s? || value.as_i?.try(&.to_i) ||
+        value.as_s? || JsonWhole.of(value) ||
           raise ToolFailure.new("column must be a header name or a 0-based index, not #{value.to_json}.")
       end
 

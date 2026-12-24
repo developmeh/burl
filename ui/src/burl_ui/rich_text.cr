@@ -1,4 +1,5 @@
 require "json"
+require "burl-backend/burl/rich_spans"
 
 module Burl
   module UI
@@ -277,12 +278,17 @@ module Burl
       # the two empties apart.
       def self.read(json : String) : Reading
         return Reading.new([] of Span, false) if json.blank?
-        Reading.new(normalize(Array(Span).from_json(json)), false)
+        spans = Array(Span).from_json(json)
+        unless spans.all? { |s| Burl::RichSpans::OFFSETS.includes?(s.from) && Burl::RichSpans::OFFSETS.includes?(s.to) } # rule:offsets
+          return Reading.new([] of Span, true)
+        end
+        Reading.new(normalize(spans), false)
       rescue JSON::Error
         # `JSON::Error` covers both halves: `JSON::ParseException` for
         # text that is not JSON at all, and `JSON::SerializableError` for
         # JSON of the wrong shape -- a span missing the required `from`
-        # or `to`, which have no defaults.
+        # or `to`, which have no defaults, or with a number there that 32
+        # bits do not hold.
         Reading.new([] of Span, true)
       end
 
@@ -401,20 +407,26 @@ module Burl
           from = if s.from < edit_start
                    s.from
                  elsif s.from >= edit_end
-                   s.from + delta
+                   slid(s.from, delta)
                  else
                    edit_start + inserted_len
                  end
           to = if s.to <= edit_start
                  s.to
                elsif s.to >= edit_end
-                 s.to + delta
+                 slid(s.to, delta)
                else
                  edit_start
                end
           result << s.at(from, to) if to > from
         end
         result
+      end
+
+      # `offset` moved by `delta`, and no further than the last offset a
+      # span can name.
+      private def self.slid(offset : Int32, delta : Int32) : Int32
+        (offset.to_i64 + delta).clamp(Burl::RichSpans::OFFSETS).to_i
       end
 
       # The **display projection** of `spans` for a body that is drawn

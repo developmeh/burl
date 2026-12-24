@@ -314,21 +314,21 @@ module Burl
           requests = (spec["requests"]?.try(&.as_a) || [] of JSON::Any).map do |each|
             fingerprint = each["fingerprint"].as_s
             WaitingRequest.new(each["id"].as_s, fingerprint, each["name"].as_s, each["address"]?.try(&.as_s?) || "",
-              Burl::Identity::Words.for(fingerprint) || fingerprint, each["seconds_left"]?.try(&.as_i?) || 0)
+              Burl::Identity::Words.for(fingerprint) || fingerprint, Burl::JsonWhole.of(each["seconds_left"]?) || 0)
           end
           keys = (spec["keys"]?.try(&.as_a) || [] of JSON::Any).map do |each|
             PairedKey.new(each["fingerprint"].as_s, each["name"].as_s, each["stopped"]?.try(&.as_bool?) || false,
               each["last_synced"]?.try(&.as_i64?), each["asked_code"]?.try(&.as_i64?))
           end
           page = new(entry.name, entry.address, entry.path, entry.state, spec["code"]?.try(&.as_s?) || "",
-            spec["code_left"]?.try(&.as_i?) || 0, requests, keys, spec["error"]?.try(&.as_s?))
-          page.code_from_fixture(spec["showing_left"]?.try(&.as_i?), spec["home"]?.try(&.as_s?),
+            Burl::JsonWhole.of(spec["code_left"]?) || 0, requests, keys, spec["error"]?.try(&.as_s?))
+          page.code_from_fixture(Burl::JsonWhole.of(spec["showing_left"]?), spec["home"]?.try(&.as_s?),
             spec["code_ended"]?.try(&.as_bool?) || false)
           page.asked_from_fixture(spec["asked"]?.try(&.as_s?))
           page.browsers_from_fixture(spec)
           spec["held"]?.try { |held| page.held_from_fixture(held) }
           spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint, spec["signer"]?.try(&.as_s?) || "this machine") }
-          spec["receive"]?.try(&.as_bool?).try { |on| page.receiving_from_fixture(on, spec["waiting_changes"]?.try(&.as_i?) || 0, spec["forks_held"]?.try(&.as_i?) || 0) }
+          spec["receive"]?.try(&.as_bool?).try { |on| page.receiving_from_fixture(on, Burl::JsonWhole.of(spec["waiting_changes"]?) || 0, Burl::JsonWhole.of(spec["forks_held"]?) || 0) }
           spec["remove_error"]?.try(&.as_s?).try { |message| page.removing.try(&.fail!(message)) }
           page.sign_key.pin!(spec["sign"]?.try(&.as_s?), spec["sign_refused"]?.try(&.as_s?))
           page
@@ -338,7 +338,7 @@ module Burl
         def held_from_fixture(spec : JSON::Any) : Nil
           forks = Array(Burl::Router::HeldFork).from_json((spec["forks"]? || JSON.parse("[]")).to_json)
           held = HeldForksPage.new(@name, forks.map { |fork| HeldCard.of(fork) })
-          spec["confirm"]?.try(&.as_i?).try { |index| held.ask(index) }
+          Burl::JsonWhole.of(spec["confirm"]?).try { |index| held.ask(index) }
           @held = held
         end
 

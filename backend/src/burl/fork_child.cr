@@ -1,4 +1,5 @@
 require "json"
+require "./json_whole"
 require "./fork"
 require "./trace"
 
@@ -51,7 +52,7 @@ module Burl
         begin
           json = JSON.parse(output.to_s.lines.last? || "")
           Result.new(json["fork"].as_s, json["copy_id"].as_s, json["root"].as_s,
-            json["notes"].as_i, json["bytes"].as_i64, json["guidance"]?.try(&.as_s) || "not said")
+            JsonWhole.of(json["notes"]) || raise(TypeCastError.new("notes is not a count")), json["bytes"].as_i64, json["guidance"]?.try(&.as_s) || "not said")
         rescue ex : JSON::ParseException | KeyError | TypeCastError
           raise Unavailable.new("#{exe} fork answered something else: #{output.to_s[0, 200].inspect}")
         end

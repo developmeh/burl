@@ -170,7 +170,7 @@ module Burl
               opened = @form.not_nil!
               opened.choose!(File.expand_path(open["directory"]?.try(&.as_s?) || ".", File.dirname(path)))
               opened.browser_label = open["label"]?.try(&.as_s?)
-              open["selected"]?.try(&.as_i?).try { |index| opened.browser.not_nil!.select_index(index) }
+              Burl::JsonWhole.of(open["selected"]?).try { |index| opened.browser.not_nil!.select_index(index) }
             end
           end
           selected = JSON.parse(json)["selected"]?.try(&.as_s?)
@@ -187,7 +187,7 @@ module Burl
           @panels = Panels.new(@form, dialog, selected, @start, nil, JSON.parse(json)["lan_error"]?.try(&.as_s?), pairs)
           # "scroll": pixels from the top of the notebook list, or "end".
           if scroll = JSON.parse(json)["scroll"]?
-            @panels.scroll_list_to(scroll.as_s? == "end" ? Int32::MAX : (scroll.as_i? || raise "fixture scroll is neither a number nor \"end\": #{scroll.inspect}"))
+            @panels.scroll_list_to(scroll.as_s? == "end" ? Int32::MAX : (Burl::JsonWhole.of(scroll) || raise "fixture scroll is neither a number nor \"end\": #{scroll.inspect}"))
           end
         end
 

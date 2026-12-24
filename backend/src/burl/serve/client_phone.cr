@@ -1,5 +1,6 @@
 require "http/client"
 require "json"
+require "../json_whole"
 require "digest/sha256"
 require "random/secure"
 require "uri"
@@ -159,7 +160,7 @@ module Burl
         verify_proof!(base_url, response, identity.key, nonce, identity.public_key, at(base_url, Host::TITLES_ROUTE))
         JSON.parse(response.body)["notes"].as_a.map do |row|
           Title.new(id: row["id"].as_s, parent: row["parent"].as_s?,
-            title: row["title"].as_s, count: row["count"].as_i)
+            title: row["title"].as_s, count: JsonWhole.of(row["count"]) || 0)
         end
       end
 

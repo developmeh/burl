@@ -98,7 +98,7 @@ module Burl
         def from_fixture!(spec : JSON::Any, now : Time = Time.utc) : Nil
           @requests = (spec["browser_requests"]?.try(&.as_a) || [] of JSON::Any).map do |each|
             BrowserRequest.new(each["id"].as_s, each["address"]?.try(&.as_s?) || "", each["words"].as_s,
-              each["seconds_left"]?.try(&.as_i?) || 0)
+              Burl::JsonWhole.of(each["seconds_left"]?) || 0)
           end
           @signed = (spec["browsers"]?.try(&.as_a) || [] of JSON::Any).map do |each|
             seen = each["seen_ago"]?.try(&.as_i64?)

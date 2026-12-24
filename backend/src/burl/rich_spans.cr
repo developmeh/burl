@@ -1,4 +1,5 @@
 require "json"
+require "./json_whole"
 
 module Burl
   # Keeps `notes.rich_spans` in step when the backend inserts characters
@@ -83,6 +84,10 @@ module Burl
   # signature: an insertion cannot empty a run, so `#shift` returns
   # exactly the spans it was given, one for one.
   module RichSpans
+    # The offsets this moves. A span with one outside is left as it is, as is
+    # one that an edit would move outside.
+    OFFSETS = JsonWhole::COUNT
+
     # The styling keys burl-ui's spans carry (`RichText::Span`). A false
     # or absent one styles nothing.
     STYLE_KEYS = %w[bold italic color]
@@ -216,7 +221,7 @@ module Burl
       # `RichText.shift` by a spec.
       return shift(json, [{at, inserted}]) if removed.zero?
       map_spans(json) do |from, to|
-        replace(from, to, at, removed, inserted)
+        replace(from, to, at.to_i64, removed, inserted)
       end
     end
 
@@ -293,7 +298,7 @@ module Burl
           start, text = found
           offset = starts[first]
           moved = within(from - offset, to - offset, before[first][1], text)
-          moved.try { |(f, t)| {start + f, start + t} }
+          moved.try { |(f, t)| {f + start, t + start} }
         else
           f = point_through(from, true, starts, before, placed, ends)
           t = point_through(to, false, starts, before, placed, ends)
@@ -304,47 +309,47 @@ module Burl
 
     # The index of the line `offset` falls on: the last line starting at
     # or before it.
-    private def self.line_of(starts : Array(Int32), offset : Int32) : Int32
+    private def self.line_of(starts : Array(Int32), offset : Int64) : Int32
       ((starts.bsearch_index { |s| s > offset } || starts.size) - 1).clamp(0, starts.size - 1)
     end
 
     # A span's ends within one line, the line's text changed from `old`
     # to `now` by one edit (or not at all).
-    private def self.within(from : Int32, to : Int32, old : String, now : String) : {Int32, Int32}?
+    private def self.within(from : Int64, to : Int64, old : String, now : String) : {Int64, Int64}?
       return {from, to} if old == now
       at, removed, inserted = diff(old, now)
-      replace(from, to, at, removed, inserted)
+      replace(from, to, at.to_i64, removed, inserted)
     end
 
     # One end of a span whose ends lie on different lines, mapped through
     # its own line. `is_from` decides which side of text inserted at that
     # point it lands on: after it for a start, before it for an end.
-    private def self.point_through(offset : Int32, is_from : Bool, starts : Array(Int32),
+    private def self.point_through(offset : Int64, is_from : Bool, starts : Array(Int32),
                                    before : Array({String, String}), placed : Hash(String, {Int32, String}),
-                                   ends : Int32) : Int32
+                                   ends : Int32) : Int64
       line = line_of(starts, offset)
       (line...before.size).each do |i|
         found = placed[before[i][0]]? || next
         start, text = found
-        return start if i > line
+        return start.to_i64 if i > line
         col = offset - starts[line]
         old = before[line][1]
-        return start + col if old == text
+        return col + start if old == text
         at, removed, inserted = diff(old, text)
-        return start + col if col < at
-        return start + col + inserted - removed if col >= at + removed
+        return col + start if col < at
+        return col + start + inserted - removed if col >= at + removed
         # Inside what the other writer replaced: a start after their text,
         # an end before it, so their text is not styled (`#replace`'s rule).
-        return start + (is_from ? at + inserted : at)
+        return start.to_i64 + (is_from ? at + inserted : at)
       end
-      ends
+      ends.to_i64
     end
 
     # One run's endpoints across a replaced region, or nil for a run the
     # replacement swallowed. See "The replacement rule" above; this is
     # `RichText.shift`'s table with the names it uses there.
-    private def self.replace(from : Int32, to : Int32, at : Int32,
-                             removed_len : Int32, inserted_len : Int32) : {Int32, Int32}?
+    private def self.replace(from : Int64, to : Int64, at : Int64,
+                             removed_len : Int32, inserted_len : Int32) : {Int64, Int64}?
       stop = at + removed_len
       slide = inserted_len - removed_len
       moved_from =
@@ -375,7 +380,8 @@ module Burl
     # every one of those comes back **unchanged** rather than raising or
     # being overwritten. A block returning nil drops that one run, which
     # is `#remap`'s deletion case and something `#shift` never asks for.
-    private def self.map_spans(json : String, & : Int32, Int32 -> {Int32, Int32}?) : String
+    # The sums are in 64 bits, so no edit's size makes one raise.
+    private def self.map_spans(json : String, & : Int64, Int64 -> {Int64, Int64}?) : String
       parsed = begin
         JSON.parse(json)
       rescue JSON::ParseException
@@ -391,21 +397,25 @@ module Burl
           moved << element
           next
         end
-        from = object["from"]?.try(&.as_i?)
-        to = object["to"]?.try(&.as_i?)
+        from = JsonWhole.of(object["from"]?, OFFSETS)
+        to = JsonWhole.of(object["to"]?, OFFSETS)
         unless from && to
           moved << element
           next
         end
-        mapped = yield from, to
+        mapped = yield from.to_i64, to.to_i64
         next unless mapped
+        unless mapped.all? { |offset| OFFSETS.includes?(offset) } # rule:spanreach
+          moved << element
+          next
+        end
         # `#dup` rather than mutating what `JSON.parse` handed back, and
         # a Hash because Crystal's preserves insertion order -- the
         # rewritten column comes out with its keys in the order they went
         # in, which keeps a diff of a `.burl`'s SQL export readable.
         shifted = object.dup
-        shifted["from"] = JSON::Any.new(mapped[0].to_i64)
-        shifted["to"] = JSON::Any.new(mapped[1].to_i64)
+        shifted["from"] = JSON::Any.new(mapped[0])
+        shifted["to"] = JSON::Any.new(mapped[1])
         moved << JSON::Any.new(shifted)
       end
       moved.to_json
@@ -414,9 +424,9 @@ module Burl
     # How far `offset` moves. `at_boundary` is whether an insertion
     # sitting exactly on `offset` pushes it along -- true for a run's
     # `from`, false for its `to`. See the boundary rule above.
-    private def self.delta(offset : Int32, insertions : Array({Int32, Int32}),
-                           at_boundary : Bool) : Int32
-      insertions.sum do |(at, size)|
+    private def self.delta(offset : Int64, insertions : Array({Int32, Int32}),
+                           at_boundary : Bool) : Int64
+      insertions.sum(0_i64) do |(at, size)|
         moves = at_boundary ? at <= offset : at < offset
         moves ? size : 0
       end

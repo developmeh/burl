@@ -1041,7 +1041,9 @@ module Burl
       end
 
       private def arg_i32?(args : JSON::Any, key : String) : Int32?
-        arg_i64?(args, key).try(&.to_i32)
+        given = arg_i64?(args, key) || return nil
+        JsonWhole.of(args[key], Int32::MIN..Int32::MAX) ||
+          raise ToolFailure.new("#{key} must be between #{Int32::MIN} and #{Int32::MAX}, not #{given}.")
       end
 
       # `false` is a value here, not an absence, and that is the whole

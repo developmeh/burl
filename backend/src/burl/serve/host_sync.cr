@@ -1,3 +1,4 @@
+require "../json_whole"
 require "../sync_tree"
 
 module Burl
@@ -56,7 +57,7 @@ module Burl
           parsed = JSON.parse(body)
           # `format`, the notebook format the desk writes, said since 1.84;
           # none, or not a number, is a desk before it (`Migrate.peer_format`).
-          {parsed["want"].as_a.map(&.as_s), parsed["held"].as_a.map(&.as_s), parsed["format"]?.try(&.as_i?)}
+          {parsed["want"].as_a.map(&.as_s), parsed["held"].as_a.map(&.as_s), JsonWhole.of(parsed["format"]?)}
         rescue JSON::ParseException | KeyError | TypeCastError
           return refuse(context, 400, "POST #{SYNC_TREE_ROUTE} takes {\"want\": [root names], \"held\": [root hashes]}")
         end

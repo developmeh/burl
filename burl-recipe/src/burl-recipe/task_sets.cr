@@ -37,7 +37,7 @@ module BurlRecipe
       line = value["line"]?.try(&.as_s?) || return nil
       id = value["id"]?.try(&.as_s?)
       if todo = value["todo"]?.try(&.as_s?)
-        return TaskSets.checkbox(note, line, todo, value["depth"]?.try(&.as_i?) || 0, id)
+        return TaskSets.checkbox(note, line, todo, (value["depth"]?.try(&.as_i64?) || 0_i64).clamp(0, 1000).to_i, id)
       end
       TaskSets.task(note, line, id) || Task.new(text, note, line, id: id)
     end

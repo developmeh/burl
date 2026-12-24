@@ -1,5 +1,6 @@
 require "http/client"
 require "json"
+require "../json_whole"
 require "../sync_up"
 
 module Burl
@@ -97,9 +98,9 @@ module Burl
                 nothing_to_do: parsed["nothing_to_do"].as_bool,
                 detail: parsed["detail"]?.try(&.as_s?),
                 import_id: parsed["import_id"]?.try(&.as_s?),
-                conflict_count: parsed["conflict_count"]?.try(&.as_i) || 0,
-                reorders_declined: parsed["reorders_declined"]?.try(&.as_i) || 0,
-                changes: parsed["changes"]?.try(&.as_i?),
+                conflict_count: JsonWhole.of(parsed["conflict_count"]?) || 0,
+                reorders_declined: JsonWhole.of(parsed["reorders_declined"]?) || 0,
+                changes: JsonWhole.of(parsed["changes"]?),
                 merged_root: parsed["merged_root"]?.try(&.as_s?))
             end
           end

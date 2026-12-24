@@ -1,5 +1,6 @@
 require "http/client"
 require "json"
+require "../json_whole"
 require "uri"
 
 module Burl
@@ -42,7 +43,7 @@ module Burl
 
       private def self.parsed_code(body : String) : CodeShown
         answer = JSON.parse(body)
-        CodeShown.new(answer["code"].as_s?, answer["changes_in"].as_i?, answer["shows_for"].as_i?,
+        CodeShown.new(answer["code"].as_s?, JsonWhole.of(answer["changes_in"]), JsonWhole.of(answer["shows_for"]),
           answer["browser_waits"].as_bool, answer["pairing"].as_bool, answer["ended"].as_s?)
       end
     end

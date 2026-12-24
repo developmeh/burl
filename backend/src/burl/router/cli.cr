@@ -162,7 +162,7 @@ module Burl
         when "status"
           if reply = via_service("status", {} of String => String)
             stdout.puts "saved: #{reply["lan_saved"].as_bool ? "on" : "off"}"
-            stdout.puts "running service: #{reply["bind"].as_s}:#{reply["port"].as_i}#{reply["all_interfaces"].as_bool ? " (every interface)" : " (this machine only)"}"
+            stdout.puts "running service: #{reply["bind"].as_s}:#{reply["port"].as_i64}#{reply["all_interfaces"].as_bool ? " (every interface)" : " (this machine only)"}"
             lan_effect(stdout, reply)
           else
             stdout.puts "saved: #{Settings.new.lan? ? "on" : "off"}"
@@ -180,7 +180,7 @@ module Burl
         reply ||= via_service("status", {} of String => String)
         return unless reply
         return if reply["lan_saved"].as_bool == reply["all_interfaces"].as_bool
-        stdout.puts "the running service is bound to #{reply["bind"].as_s}:#{reply["port"].as_i}; " \
+        stdout.puts "the running service is bound to #{reply["bind"].as_s}:#{reply["port"].as_i64}; " \
                     "the saved choice takes effect when the router service restarts"
       end
 
