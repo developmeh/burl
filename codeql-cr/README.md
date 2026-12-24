@@ -472,6 +472,19 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
   entry to a method of another object the flow stops, as above:
   `missed_open_queue` in `LocalTaint/test.cr` is that case. Handlers that
   fill such a queue inside a macro block are not read at all.
+- **The condition in a report is the branch's own.** A report in a branch
+  of a `{% if %}` block ends with the condition that branch is compiled
+  on, as written. Under an `elsif` that is the `elsif`'s condition alone:
+  the conditions before it, which must not hold, are not shown, and neither
+  are those of blocks around the block. Read it as one thing that must be
+  true for the code to be compiled, not as all of them.
+- **A method both branches define is every one of them to a call.** Calls
+  are matched by name, so a call to a method that each branch of a block
+  defines is read against both defs, whichever the compiler would keep:
+  what only one of them gives back is seen at the call, and the call is
+  fixed text only when both give fixed text
+  (`found_through_the_second_def` and `passed_over_fixed_in_both_defs` in
+  `ql/test/security/MacroBranches/test.cr`).
 - **A program start inside `{% if %}` is not in the first tables.** This is
   the macro limit above, met in practice: `backend/src` starts a program in
   10 places and the table of calls holds 9, because the tenth is inside

@@ -43,3 +43,43 @@ def found_after_the_block
   {% end %}
   system("ping -c 1 #{host}")
 end
+
+# An `unless` block's code is compiled when its condition does not hold,
+# and the report says so.
+def found_in_an_unless
+  host = ARGV[0]
+  {% unless flag?(:win32) %}
+    system("xdg-open #{host}")
+  {% end %}
+end
+
+# The two branches define the same method. A call is read against both,
+# so what only the second gives back is seen at the call.
+{% if flag?(:darwin) %}
+  def branch_tool
+    "open"
+  end
+{% else %}
+  def branch_tool
+    ARGV[1]
+  end
+{% end %}
+
+def found_through_the_second_def
+  system("#{branch_tool} page")
+end
+
+# Both branches give back fixed text, so the call is fixed text.
+{% if flag?(:darwin) %}
+  def branch_word
+    "open"
+  end
+{% else %}
+  def branch_word
+    "xdg-open"
+  end
+{% end %}
+
+def passed_over_fixed_in_both_defs(db)
+  db.exec("SELECT #{branch_word}")
+end
