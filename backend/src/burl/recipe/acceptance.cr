@@ -169,8 +169,13 @@ module Burl
       def accept!(note_id : Int64, shown : {String, Hash(String, String)}? = nil) : Bool
         wrote = false
         WriteTransaction.open(@db) do |conn|
-          note = @notes.find(note_id) || next
-          now = fingerprint(note.body)
+          # The reads go through the transaction's own connection: a notebook
+          # that was never saved has no other (note 2945).
+          found = @notes.on_connection(conn) do
+            note = @notes.find(note_id) || next
+            {note, fingerprint(note.body)}
+          end
+          note, now = found || next
           next if shown && shown != now
           wrote = true
           conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(now[0]), now[1].to_json)
