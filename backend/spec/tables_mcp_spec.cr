@@ -222,6 +222,20 @@ describe "burl_table_set_cell" do
     end
   end
 
+  it "says what it takes for a number that does not fit, and writes nothing" do
+    with_table_tools do |tools, notes|
+      note = notes.create(nil, "Tracker", body: TABLE_MD)
+      row = read_tables(tools, note.id)["tables"][0]["rows"][0]["stable_id"].as_s
+      expect_raises(Burl::MCP::Tools::ToolFailure, "column must be a header name or a 0-based index, not 9999999999.") do
+        tools.call("burl_table_set_cell", JSON.parse(%({"note_id":#{note.id},"row":"#{row}","column":9999999999,"text":"x","force":true})))
+      end
+      expect_raises(Burl::MCP::Tools::ToolFailure, "limit must be between -2147483648 and 2147483647, not 9999999999.") do
+        tools.call("burl_search", JSON.parse(%({"query":"open","limit":9999999999})))
+      end
+      body_of(notes, note.id).should eq(TABLE_MD)
+    end
+  end
+
   it "refuses a column the table does not have, naming the columns it does" do
     with_table_tools do |tools, notes|
       note = notes.create(nil, "Releases", body: TABLE_MD)

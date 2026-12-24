@@ -25,6 +25,12 @@ private def offsets(spans : Array(Span))
 end
 
 describe Burl::UI::RichText do
+  it ".shift keeps a run that ends at the last offset there, however much is typed before it" do
+    last = 1_000_000_000
+    offsets(Burl::UI::RichText.shift([span(5, last, bold: true)], 0, 0, 3)).should eq([{8, last}])
+    offsets(Burl::UI::RichText.shift([span(5, last, bold: true)], 0, 0, Int32::MAX)).should be_empty
+  end
+
   describe ".shift -- insert" do
     # "abcdefghij" with [3, 6) styled; inserts are two characters ("XX")
     # unless a case needs otherwise.
@@ -601,6 +607,14 @@ describe Burl::UI::RichText do
 
       Burl::UI::RichText.parse(%([{"from": "x", "to": 2}])).should be_empty
       Burl::UI::RichText.read(%([{"from": "x", "to": 2}])).unreadable.should be_true
+    end
+
+    it "reports an offset that names no character as unreadable" do
+      {9_999_999_999, 2_147_483_647, 1_000_000_001}.each do |offset|
+        Burl::UI::RichText.read(%([{"from":0,"to":2,"bold":true},{"from":1,"to":#{offset},"bold":true}])).unreadable.should be_true
+      end
+      Burl::UI::RichText.read(%([{"from":-5,"to":2,"bold":true}])).unreadable.should be_true
+      Burl::UI::RichText.read(%([{"from":0,"to":1000000000,"bold":true}])).unreadable.should be_false
     end
 
     it "tells an empty column from an unreadable one" do

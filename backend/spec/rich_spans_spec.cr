@@ -252,3 +252,54 @@ describe "Burl::RichSpans.through_lines, AC 3 inside a run (#276)" do
     ranges(mapped, body_of(after)).should eq(["Bold, theirs, words"])
   end
 end
+
+# An offset below 0 or above `RichSpans::OFFSETS` names no character. Its
+# span is one this cannot read: it stays as it is, and the others move.
+describe "Burl::RichSpans, offsets that name no character" do
+  far = {9_999_999_999, 2_147_483_647, 1_000_000_001, -5}
+
+  it "moves the spans it can read and leaves the others as they are, in an insertion, an edit and a merge" do
+    far.each do |offset|
+      kept = %({"from":1,"to":#{offset},"italic":true})
+      kept = %({"from":#{offset},"to":3,"italic":true}) if offset < 0
+      json = %([{"from":2,"to":4,"bold":true},#{kept}])
+      moved = %([{"from":5,"to":7,"bold":true},#{kept}])
+      Burl::RichSpans.shift(json, [{0, 3}]).should eq(moved)
+      Burl::RichSpans.remap(json, "abcdef", "XXXabcdef").should eq(moved)
+      Burl::RichSpans.remap(json, "abcdef", "abcdeX").should eq(json)
+      Burl::RichSpans.through_lines(json, [{"a", "abcdef"}], [{"n", "XX"}, {"a", "abcdef"}]).should eq(moved)
+    end
+  end
+
+  it "leaves a span as it is when an edit would move it past the last offset, however much was inserted" do
+    json = %([{"from":3,"to":1000000000,"bold":true}])
+    Burl::RichSpans.shift(json, [{0, 1}]).should eq(json)
+    Burl::RichSpans.shift(json, [{0, Int32::MAX}, {1, Int32::MAX}]).should eq(json)
+    Burl::RichSpans.remap(json, "abcdef", "Xabcdef").should eq(json)
+    Burl::RichSpans.remap(json, "abcdef", "XXXXXdef").should eq(json)
+    Burl::RichSpans.through_lines(json, [{"a", "ab"}, {"b", "cdef"}], [{"n", "X"}, {"a", "ab"}, {"b", "cdef"}]).should eq(json)
+  end
+
+  it "keeps an append, a rewrite of the body and the rename of a linked note going" do
+    far.each do |offset|
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        linked = notes.create(nil, "Linked")
+        note = notes.create(nil, "Rich")
+        notes.set_format(note.id, "richtext")
+        notes.set_body(note.id, "abcdef see [[Linked]]")
+        json = %([{"from":0,"to":3,"bold":true},{"from":0,"to":#{offset},"italic":true}])
+        notes.set_rich_spans(note.id, json)
+
+        notes.append_body(note.id, "more")
+        notes.set_body(note.id, "XX" + notes.find(note.id).not_nil!.body)
+        notes.rename(linked.id, "Linked and longer")
+
+        after = notes.find(note.id).not_nil!
+        after.body.should start_with("XXabcdef see [[Linked::")
+        after.body.should end_with("more")
+        after.rich_spans.should eq(%([{"from":2,"to":5,"bold":true},{"from":0,"to":#{offset},"italic":true}]))
+      end
+    end
+  end
+end
