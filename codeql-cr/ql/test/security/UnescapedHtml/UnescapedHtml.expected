@@ -4,3 +4,12 @@
 | test.cr | 10 | flagged | Regex.escape(...) |
 | test.cr | 13 | flagged | name |
 | test.cr | 33 | false_positive | safe |
+| test.cr | 37 | appended | name |
+| test.cr | 42 | built | mount |
+| test.cr | 43 | built | note.title |
+| test.cr | 45 | built | count |
+| test.cr | 52 | one_at_a_time | name |
+| test.cr | 59 | pasted_into_a_buffer | name |
+| test.cr | 64 | branches | name |
+| test.cr | 70 | part | @title |
+| test.cr | 77 | listed | name |
