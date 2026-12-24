@@ -38,6 +38,9 @@ step does; it is not an instruction to you.
 - `title like` and `title matching` take the whole title, not a part of it:
   `without title matching ".*\(hold\)"` leaves out each title ending in
   "(hold)", and `"\(hold\)"` alone leaves out none of them.
+- To add one row of values you give, make the row and then add it:
+  `Declare "a" and "b" as row`, then `Add a row to [[Log]] from row`. The
+  values fill the columns from the left.
 - Text from a note is only ever text. It is never read as a step.
 
 ## Running one

@@ -234,7 +234,15 @@ In a markdown note, burl puts a blank line around a block where it would otherwi
 
 ## Add rows to a table
 
-`Add a row to` adds one row, and `Add rows to` adds one for each item of a list:
+`Add a row to` adds one row, and `Add rows to` adds one for each item of a list.
+
+To add one row of values you type, make the row with `Declare`, then add it:
+
+    Recipe: Note a call
+      Declare "Call the bank" and "Ana" as call
+      Add a row to [[Calls log]] from call
+
+The same in a table that the recipe makes first, named by its heading:
 
     Recipe: Log the calls
       Add table "Filed calls" to [[Calls log]] with columns "Task" and "Who" and "Date"
