@@ -31,7 +31,8 @@ class Burl::UI::App
 
   # Frames, a minute apart at most, until nothing is left to work out or to run.
   def trigwin_finish! : Nil
-    20.times do
+    # Long enough to pass the floor of a minute and then work a list off.
+    40.times do
       recipe_frame_drawn!
       recipe_frame_shown!(false)
       recipe_start_shown_list!
@@ -85,7 +86,7 @@ private record TrigWin, app : Burl::UI::App, db : Burl::Database, notes : Burl::
 
   # Appends a line to `into` on every run.
   def counter(into : Int64) : Burl::Note
-    recipe("Count", "  Add text \"- {today}\" to the end of [[Log]]")
+    recipe("Count", "  Add text \"ran\" to [[Log]]")
   end
 
   def accept(recipe : Burl::Note) : Nil
@@ -104,7 +105,10 @@ end
 
 private def trigger_window(&)
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
+  state_home = ENV["XDG_STATE_HOME"]?
   with_test_dir do |dir|
+    # What is seen under watched notes goes with the example.
+    ENV["XDG_STATE_HOME"] = File.join(dir, "state")
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
     db = Burl::Database.create(File.join(dir, "n.burl"))
@@ -122,6 +126,7 @@ private def trigger_window(&)
   ensure
     previous[0] ? (ENV["BURL_UI_SETTINGS"] = previous[0].not_nil!) : ENV.delete("BURL_UI_SETTINGS")
     previous[1] ? (ENV[Burl::UI::Recovered::DIR_ENV] = previous[1].not_nil!) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
+    state_home ? (ENV["XDG_STATE_HOME"] = state_home) : ENV.delete("XDG_STATE_HOME")
   end
 end
 
