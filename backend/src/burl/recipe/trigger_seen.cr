@@ -38,6 +38,8 @@ module Burl
           # says go on. Deleting this file lifts the hold from the next day:
           # the history still counts the day's runs.
           property held_on : String? = nil
+          # The run after which a person's go on counts the day afresh.
+          property counted_from : String? = nil
           # Children with a change no run has started for yet: a run that
           # writes one of them does not take it as seen for this recipe.
           property owed = [] of String

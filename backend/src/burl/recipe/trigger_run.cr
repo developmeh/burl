@@ -16,10 +16,11 @@ module Burl
         # How many triggered runs of the recipe on `date` wrote or failed. A
         # run that failed counts, so one that always does cannot add rows
         # without end.
-        def counted_on(recipe_stable_id : String, date : String, device : String) : Int32
+        # With `after`, an occurrence, only the runs since it.
+        def counted_on(recipe_stable_id : String, date : String, device : String, after : String? = nil) : Int32
           prefix = "#{Schedule::TRIGGERED}#{date}"
           rows = @db.query_all("SELECT outcome, detail FROM recipe_runs WHERE recipe_stable_id = ? AND device = ? " \
-                               "AND substr(scheduled_for, 1, ?) = ?", recipe_stable_id, device, prefix.size, prefix,
+                               "AND substr(scheduled_for, 1, ?) = ? AND scheduled_for > ?", recipe_stable_id, device, prefix.size, prefix, after || "",
             as: {String, String})
           rows.count { |(outcome, detail)| outcome == "failed" || (JSON.parse(detail)["written"]?.try(&.as_i?) || 0) > 0 }
         end
@@ -49,6 +50,20 @@ module Burl
           elsif !entries.delete(current.stable_id)
             next
           end
+          seen.write(entries)
+        end
+      end
+
+      # What a person's "go on" does to a held recipe. What it means is the
+      # person's to rule (REVIEW 2982) and is decided here alone: the hold
+      # ends, the day's count starts again, and the changes that waited run at
+      # the next check.
+      def self.go_on!(seen : Seen, recipe : Note, now : Time) : Nil
+        seen.locked do
+          entries = seen.read
+          entry = entries[recipe.stable_id]? || next
+          entry.held_on = nil
+          entry.counted_from = "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}"
           seen.write(entries)
         end
       end
@@ -138,7 +153,7 @@ module Burl
         date = now.to_s("%F")
         entries.each do |id, entry|
           take!(notes, entry, ran.wrote, entry.owed)
-          entry.held_on ||= date if log.counted_on(id, date, device) >= ceiling
+          entry.held_on ||= date if log.counted_on(id, date, device, entry.counted_from) >= ceiling
         end
       end
 
@@ -204,6 +219,7 @@ module Burl
         was.try do |old|
           entry.last_run = old.last_run
           entry.held_on = old.held_on
+          entry.counted_from = old.counted_from
         end
         entry
       end
@@ -218,7 +234,7 @@ module Burl
           return false if (now.to_unix - last).abs < floor
         end
         date = now.to_s("%F")
-        return true if log.counted_on(due.recipe.stable_id, date, device) < ceiling
+        return true if log.counted_on(due.recipe.stable_id, date, device, entry.counted_from) < ceiling
         entry.held_on = date
         false
       end
