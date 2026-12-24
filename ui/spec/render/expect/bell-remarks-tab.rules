@@ -4,7 +4,7 @@
 mode Bell
 bell_popup true
 bell_remarks 3
-region_count panel.bell.tab 3
+region_count panel.bell.tab 4
 bell_tab remarks
 bell_rows Welcome: third line remarked | Welcome: mine at the desk
 region_count panel.bell.row 2
