@@ -40,6 +40,15 @@ class Burl::UI::App
     press_bell_target!(kind, payload)
   end
 
+  # Not now on the first row drawn, as its target carries it.
+  def bta_not_now! : Nil
+    press_bell_target!(BellTarget::NotNow, bta_not_now_of_first)
+  end
+
+  def bta_not_now_of_first : Int64?
+    bta_targets.find { |(kind, _)| kind.not_now? }.try(&.[1])
+  end
+
   def bta_marks! : Nil
     refresh_guidance_marks!
   end
@@ -95,7 +104,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
     bta_app do |app, notes, db, tidy|
       app.bta_open_tab!
       app.bta_targets.should eq([{Burl::UI::App::BellTarget::Row, tidy.id.as(Int64?)},
-                                 {Burl::UI::App::BellTarget::NotNow, 0_i64.as(Int64?)}])
+                                 {Burl::UI::App::BellTarget::NotNow, (tidy.id * 4 + Burl::ToAccept::Kind::Recipe.value).as(Int64?)}])
       app.bta_press_row!(tidy.id)
       app.mode.bell?.should be_false
       app.bta_note_id.should eq(tidy.id)
@@ -145,7 +154,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
     bta_app do |app, notes, db, tidy|
       app.bta_open_tab!
       before = db.db.scalar("SELECT total_changes()").as(Int64)
-      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_not_now!
       app.mode.bell?.should be_true
       {app.to_accept_count, app.to_accept_put_off}.should eq({0, 1})
       app.bta_rows.should be_empty
@@ -162,7 +171,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
   it "keeps the row off when the popup opens again, and shows it again when its text changes" do
     bta_app do |app, notes, _db, tidy|
       app.bta_open_tab!
-      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_not_now!
       app.close_bell!
       app.bta_open_tab!
       {app.to_accept_count, app.to_accept_put_off}.should eq({0, 1})
@@ -175,7 +184,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
   it "lists the rows put off with Show them, until the popup opens again" do
     bta_app do |app, _notes, _db, _tidy|
       app.bta_open_tab!
-      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_not_now!
       app.bta_press!(Burl::UI::App::BellTarget::ShowPutOff)
       {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
       app.bta_rows.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
@@ -188,7 +197,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
   it "still opens the note from the row's own band after Show them" do
     bta_app do |app, _notes, _db, tidy|
       app.bta_open_tab!
-      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_not_now!
       app.bta_press!(Burl::UI::App::BellTarget::ShowPutOff)
       app.bta_press_row!(tidy.id)
       app.bta_note_id.should eq(tidy.id)
@@ -202,7 +211,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
       File.write(blocked, "a file where a folder is wanted")
       ENV["XDG_STATE_HOME"] = blocked
       app.bta_open_tab!
-      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 0_i64)
+      app.bta_not_now!
       app.bta_failed?.should be_true
       {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
     end
@@ -211,7 +220,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
   it "does nothing for a Not now whose row is not there" do
     bta_app do |app, _notes, _db, _tidy|
       app.bta_open_tab!
-      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 5_i64)
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, 999_999_i64)
       {app.to_accept_count, app.to_accept_put_off}.should eq({1, 0})
     end
   end
@@ -242,6 +251,21 @@ describe "REVIEW 3022: the bell's To accept tab" do
       db.save
       app.bta_marks!
       app.to_accept_count.should eq(2)
+    end
+  end
+
+  it "puts off the row that was drawn under Not now, also when another row arrives ahead of it before the press" do
+    bta_app do |app, notes, db, _tidy|
+      app.bta_open_tab!
+      drawn = app.bta_not_now_of_first
+      inbox = notes.all.find! { |note| note.title == "Inbox" }
+      Burl::Guidance.new(db.db, writer: nil).set(inbox.id, ["Write plainly."])
+      db.save
+      app.bta_marks!
+      app.bta_rows.should eq(["GUIDANCE", "Inbox|", "RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
+      app.bta_press!(Burl::UI::App::BellTarget::NotNow, drawn)
+      app.bta_rows.should eq(["GUIDANCE", "Inbox|"])
+      app.to_accept_put_off.should eq(1)
     end
   end
 end
