@@ -457,6 +457,15 @@ module Burl
       end
     end
 
+    # Whether a process is listening on the socket at `path`.
+    def self.accepting?(path : String) : Bool
+      return false unless File.exists?(path)
+      UNIXSocket.new(path).close
+      true
+    rescue Socket::ConnectError | IO::Error
+      false
+    end
+
     # Listen for requests aimed at `db_path`, or `nil` when another burl
     # already holds it.
     #
@@ -597,32 +606,71 @@ module Burl
       @followed : String? = nil
       @followed_held = true
       @started = false
+      # Set while another burl answers where this one would listen.
+      @waiting = false
+      @ask_again = Time.instant
+
+      # How often a waiting handoff looks for that burl to have gone.
+      ASK_AGAIN_EVERY = 1.second
 
       def initialize(@vet : Proc(String, Bool)? = nil)
       end
 
       def follow(db_path : String?, held : Bool = true) : Nil
-        return if @started && db_path == @followed && held == @followed_held
+        if @started && db_path == @followed && held == @followed_held
+          take_over if @waiting
+          return
+        end
         @started = true
         @followed = db_path
         @followed_held = held
         @listener.try(&.close)
         @listener = nil
+        listen_to_followed
+      end
+
+      private def listen_to_followed : Nil
         @identity = nil
+        @waiting = false
+        db_path = @followed
         unless db_path && File.exists?(db_path)
           @listener = Instance.listen_without_file(@vet)
+          wait_unless_bound
           return
         end
-        return unless held
-        # `nil` when another burl already holds the new file: two windows
-        # on one file is what File > Open did before the handoff existed,
-        # and this one keeps its window rather than answering for a file
-        # somebody else answers for.
+        return unless @followed_held
+        # `nil` when another burl already holds the file: two windows on one
+        # file is what File > Open did before the handoff existed, and this
+        # one keeps its window rather than answering for a file somebody
+        # else answers for, until that burl stops.
         @listener = Instance.listen(db_path, @vet)
+        wait_unless_bound if Instance.addressable?(db_path)
         @identity = Instance.identity(db_path) if @listener
       rescue File::Error
         # The file went between the check and `identity`. Nothing bound.
         @identity = nil
+      end
+
+      private def wait_unless_bound : Nil
+        @waiting = @listener.nil?
+        @ask_again = Time.instant + ASK_AGAIN_EVERY
+      end
+
+      # A connect and nothing sent: a busy burl must not hold this window's
+      # frame up waiting for an answer.
+      private def take_over : Nil
+        return if Time.instant < @ask_again
+        @ask_again = Time.instant + ASK_AGAIN_EVERY
+        db_path = @followed
+        paths = if db_path && File.exists?(db_path)
+                  Instance.socket_paths_for(db_path)
+                else
+                  Instance.socket_dirs.map { |dir| File.join(dir, NO_FILE_SOCKET) }
+                end
+        return if paths.any? { |path| Instance.accepting?(path) }
+        listen_to_followed
+      rescue File::Error
+        # The file went: the next change of path binds afresh.
       end
 
       # Requests since the last call, from whichever socket is bound now.
@@ -648,8 +696,12 @@ module Burl
       getter path : String
       getter paths : Array(String)
 
+      # The file made at each path, so that closing deletes no other.
+      @made : Array(File::Info?)
+
       def initialize(@servers : Array({UNIXServer, String}), @vet : Proc(String, Bool)? = nil)
         @paths = @servers.map(&.[1])
+        @made = @paths.map { |path| File.info?(path, follow_symlinks: false) }
         @path = @paths.first
         @queue = [] of String
         @mutex = Mutex.new
@@ -671,10 +723,16 @@ module Burl
       end
 
       def close : Nil
-        @servers.each do |(server, at)|
-          server.close rescue nil
-          File.delete(at) rescue nil
+        @servers.each_with_index do |(server, at), index|
+          ours = own_file?(at, @made[index])
+          server.close(delete: false) rescue nil
+          File.delete(at) rescue nil if ours
         end
+      end
+
+      private def own_file?(path : String, made : File::Info?) : Bool
+        now = File.info?(path, follow_symlinks: false)
+        !now.nil? && !made.nil? && now.same_file?(made)
       end
 
       private def accept_loop(server : UNIXServer) : Nil
