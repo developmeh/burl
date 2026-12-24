@@ -1360,7 +1360,13 @@ module Burl
           log = Recipe::Schedule::TableRunLog.new(db.db)
           whens = Recipe::Schedule.pending(notes, acceptance, log, now)
           todos = Recipe::TodoSchedule.render_due(notes, acceptance, log, now.to_s("%F"))
-          stdout.print(whens.empty? && todos.empty? ? "nothing is due\n" : (whens.empty? ? "" : Recipe::Schedule.render_pending(whens)) + todos)
+          # A recipe that would start by itself and is not accepted here is
+          # named, in burl's own sentence around its cleaned title.
+          waits = Recipe::Schedule.unaccepted(notes, acceptance).join do |note|
+            "#{guidance_clean(note.title)} is not accepted on this machine. Open it in burl to accept it.\n"
+          end
+          listed = (whens.empty? ? "" : Recipe::Schedule.render_pending(whens)) + todos + waits
+          stdout.print(listed.empty? ? "nothing is due\n" : listed)
         end
       else
         if File.file?(path) && (stamped = Migrate.stamped_version(path)) && stamped > Migrate::CURRENT_VERSION

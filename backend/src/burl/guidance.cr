@@ -444,10 +444,17 @@ module Burl
         sentence(writer.try(&.name))
       end
 
-      # The same sentence for an agent's tool answer. It names the writer
+      # What an assistant is told to do about a text nobody here accepted:
+      # it cannot accept, and the sentence holds no text of the notebook.
+      ASK_THE_OWNER = "Ask the owner to accept it in burl."
+
+      # The same sentence for an agent's tool answer, which ends by saying
+      # what to do when an accept is what is missing. It names the writer
       # only when a signature that verifies does (Paul, 2026-12-13).
       def reason_for_agent : String
-        sentence(writer.try { |w| w.name if w.signed })
+        said = sentence(writer.try { |w| w.name if w.signed })
+        return said unless kind.unaccepted?
+        "#{said}#{"." unless said.ends_with?(%q(.))} #{ASK_THE_OWNER}"
       end
 
       private def sentence(name : String?) : String

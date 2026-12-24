@@ -61,6 +61,19 @@ module Burl
         end
         found
       end
+
+      # The recipes that would start by themselves, by a `Schedule:` or a
+      # `Trigger:` line, and are not accepted on this machine, so never do:
+      # what `recipes due` names beside what is due. One that only runs by
+      # hand asks when it is run and is not here, nor is one in Archive or
+      # Deleted. Nothing is read of an accept but whether it counts.
+      def self.unaccepted(notes : Notes, acceptance : Acceptance) : Array(Note)
+        notes.all.select do |note|
+          next false if note.format != FORMAT || note.read_only? || acceptance.accepted?(note.id)
+          parsed = BurlRecipe::Parser.note(note.body)
+          !BurlRecipe::Schedule.rule_of(parsed).nil? || !BurlRecipe::Trigger.ref_of(parsed).nil?
+        end
+      end
     end
   end
 end

@@ -461,7 +461,7 @@ Hold the pointer on a line a scheduled run wrote and burl says who wrote it: `re
 
 ## Run recipes while burl is closed
 
-burl-ui runs a schedule only while it is open. To run a notebook's schedules while burl is closed, put the notebook on this computer's timer list. A timer then looks every five minutes and runs what is due, as burl-ui does, and only the recipes you have accepted on this computer. When you next open the notebook, the footer says what ran while burl was closed.
+burl-ui runs a schedule only while it is open. To run a notebook's schedules while burl is closed, put the notebook on this computer's timer list. A timer then looks every five minutes and runs what is due, as burl-ui does, and only the recipes you have accepted on this computer. When you next open the notebook, the footer says what ran while burl was closed. The timer says nothing about a recipe you have not accepted on this computer; `burl-backend recipes due PATH` names each recipe with a schedule or a trigger that waits for your accept.
 
 - **In burl.** In Settings, the row under the guidance row says *Run recipes when closed*. Press *Turn on* to add the open notebook to the list, and *Turn off* to take it off.
 - **From a terminal.** `burl-backend recipes timer on PATH` and `burl-backend recipes timer off PATH` do the same. `burl-backend recipes timer status` lists the notebooks, when the timer last looked at each, and the timer itself.
