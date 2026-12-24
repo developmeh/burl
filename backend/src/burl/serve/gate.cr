@@ -57,6 +57,10 @@ module Burl
       # cookie when this gate stops honoring it.
       SESSION_IDLE = 8.hours
 
+      # The showing of a sign-in made as its code stopped showing: none, so
+      # it is never honored.
+      NO_SHOWING = -1
+
       getter secret : Bytes
       getter max_attempts : Int32
       getter session_idle : Time::Span
@@ -91,6 +95,9 @@ module Burl
         @session_passing = Set(String).new
         # A live session's nonce => the address it was made from.
         @session_from = {} of String => String
+        # A live session's nonce => the showing it ends with, for one that
+        # does (`#mint_session`).
+        @session_showing = {} of String => Int32
         # A code a browser signed in with => the step it was typed in.
         @used = {} of String => Int64
         # `HTTP::Server` runs each connection in its own fiber, and in any
@@ -191,18 +198,28 @@ module Burl
       # `from` is the address it was made from, and it is honored only for a
       # request from there (`#valid_session?`), so a copy of the cookie read
       # off the network does nothing at another address.
-      def mint_session(passing : Bool = false, from : String = "") : String
+      #
+      # A sign-in ends when the code it was made with stops showing (Paul,
+      # 2026-12-24): hidden, or its 5 minutes over. Showing the code
+      # again while it shows is the same showing, so the sign-in goes on.
+      # `outlasts` is for a router's, which reads nothing until somebody
+      # allows it, and then has only the idle limit. A gate that is not on
+      # demand never stops showing.
+      def mint_session(passing : Bool = false, from : String = "", outlasts : Bool = false) : String
         nonce = Random::Secure.hex(16)
         now = @clock.call
+        showing = outlasts ? nil : showing_now || NO_SHOWING
         @mutex.synchronize do
           @session_seen.reject! { |_, seen| now - seen > @session_idle }
           @session_passing.select! { |held| @session_seen.has_key?(held) }
           @session_from.select! { |held, _| @session_seen.has_key?(held) }
           @session_made.select! { |held, _| @session_seen.has_key?(held) }
+          @session_showing.select! { |held, _| @session_seen.has_key?(held) }
           @session_made[nonce] = now
           @session_seen[nonce] = now
           @session_from[nonce] = from
           @session_passing << nonce if passing
+          @session_showing[nonce] = showing if showing
         end
         "#{nonce}.#{session_mac(nonce)}"
       end
@@ -218,10 +235,10 @@ module Burl
 
       # Whether `token` (a cookie's raw value, or nil for no cookie) was
       # minted by this gate's own `#mint_session`, not altered in transit,
-      # used from the address it was made from, and seen within
-      # `@session_idle`. A yes counts as a visit and starts the idle span
-      # over. A token past the limit is forgotten, so setting the clock back
-      # cannot revive it. From another address the answer is no and nothing
+      # used from the address it was made from, made in the showing that is on
+      # now where it ends with one, and seen within `@session_idle`. A yes
+      # counts as a visit and starts the idle span over. A token past either
+      # limit is forgotten, so setting the clock back cannot revive it. From another address the answer is no and nothing
       # changes: the browser it was made for stays signed in.
       #
       # Deliberately not routed through `#admit`: a session check costs
@@ -234,11 +251,15 @@ module Burl
         return false if sep.empty? || nonce.empty? || mac.empty?
         return false unless Crypto::Subtle.constant_time_compare(mac, session_mac(nonce))
         now = @clock.call
+        # Asked here and not under the lock, which it takes itself. A showing
+        # whose time is up ends when somebody asks, so this is what ends it.
+        showing = showing_now
         @mutex.synchronize do
           seen = @session_seen[nonce]?
           return false unless seen
           return false unless @session_from[nonce]? == from # rule:sessionaddress
-          if now - seen > @session_idle
+          held = @session_showing[nonce]?
+          if now - seen > @session_idle || (held && held != showing) # rule:sessionshowing
             @session_seen.delete(nonce)
             return false
           end

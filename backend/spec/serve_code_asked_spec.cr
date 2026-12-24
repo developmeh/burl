@@ -125,7 +125,7 @@ describe "Serve takes a code only while somebody at home shows one" do
     end
   end
 
-  it "signs a browser in without Allow while a code shows, and leaves it signed in after" do
+  it "signs a browser in without Allow while a code shows, and signs it out when the code is hidden" do
     clock = AskedClock.new
     gate = asked_gate(clock)
     with_asked_host(gate) do |host|
@@ -134,8 +134,9 @@ describe "Serve takes a code only while somebody at home shows one" do
       response = sign_in(host, gate.code)
       response.status_code.should eq(303)
       cookie = HTTP::Headers{"Cookie" => response.headers["Set-Cookie"].split(';').first}
-      gate.hide!
       OnChannel.get("#{host.base_url}/roots", headers: cookie).status_code.should eq(200)
+      gate.hide!
+      OnChannel.get("#{host.base_url}/roots", headers: cookie).status_code.should eq(401)
     end
   end
 end

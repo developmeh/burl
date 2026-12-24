@@ -12,7 +12,7 @@ module Burl
     # waits for someone at the router to allow it, and reads nothing
     # before then. Once allowed it is listed, and Sign out ends it at
     # once. burl-ui's own Serve has none of this; a code signs in there
-    # at once, as before.
+    # at once, and the sign-in ends when the code stops showing.
     #
     # Keyed by the session cookie's nonce, which the gate's MAC already
     # proves; this keeps only what the router decides about it. In memory,

@@ -416,6 +416,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	again starts the 5 minutes over. A request that carries a code, or
 	asks to pair, while none shows starts none.
 
+	A browser signed in with a code is signed out when the code stops
+	showing. Starting the 5 minutes over before then keeps it signed in.
+
 	The code changes every 30 seconds, and *serve* prints each new one
 	while it shows, only when its output is a terminal. Anywhere else, such
 	as a systemd journal, it prints one line instead, "codes are not

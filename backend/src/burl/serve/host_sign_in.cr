@@ -6,8 +6,9 @@ module Burl
       @sign_ins : SignIns? = nil
 
       # A router notebook's sign-ins (plan 2583, PF4): only a host whose gate
-      # is on demand has them. Nil on burl-ui's own Serve, where a code signs
-      # in at once.
+      # is on demand has them. Nil on burl-ui's own Serve and on `burl-backend
+      # serve`, where a code signs in at once and the sign-in ends when the
+      # code stops showing (`Gate#mint_session`).
       def sign_ins : SignIns?
         return nil unless @router && @gate.on_demand?
         @sign_ins ||= SignIns.new(@gate.clock, @gate.session_idle)
@@ -63,7 +64,7 @@ module Burl
       # `POST /session` with a right code on a router: the cookie is minted
       # as anywhere, and its sign-in waits for Allow.
       private def serve_sign_in_wait(context : HTTP::Server::Context, list : SignIns) : Nil
-        token = @gate.mint_session(passing: @person_pairing, from: peer_of(context))
+        token = @gate.mint_session(passing: @person_pairing, from: peer_of(context), outlasts: true)
         address = context.request.remote_address.try(&.to_s) || ""
         entry = list.wait!(token.partition('.')[0], address) || return serve_session_refusal(context, 429, SIGN_IN_FULL)
         context.response.cookies << session_cookie(token)

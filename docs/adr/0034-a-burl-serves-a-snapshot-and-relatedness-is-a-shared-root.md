@@ -1031,6 +1031,13 @@ still ends every sign-in. This makes `Gate` hold state for sessions,
 which the paragraphs above and the import-link amendment describe as
 stateless: one time per sign-in, dropped once it goes idle.
 
+**Amended 2026-12-24 (Paul): on burl-ui's own Serve and on `burl-backend
+serve`, a sign-in ends when the code stops showing.** Hide ends it, and
+so do the code's 5 minutes; showing the code again before then keeps it.
+The 8 hours are a router's, where somebody allows each sign-in first.
+`Gate` keeps the number of the showing beside the time, and a host that
+says nothing gets the shorter life (`Gate#mint_session`).
+
 **What this does not do.** It does not add a second authentication
 scheme — a cookie is exactly as strong as the code that minted it, never
 stronger, and `Gate#valid_session?` proves nothing `Gate#admit` did not
