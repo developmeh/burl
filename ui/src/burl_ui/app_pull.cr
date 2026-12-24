@@ -438,6 +438,7 @@ module Burl
       # A refusal whose sentence is written for a person, shown as it is.
       private def pull_says_itself?(ex : Exception) : Bool
         ex.is_a?(Burl::Import::Refused) || ex.is_a?(Burl::Serve::Client::HomeNeedsUpdate) ||
+          ex.is_a?(Burl::Serve::Client::NotCleared) ||
           ex.is_a?(Burl::Serve::Client::OlderHome) || ex.is_a?(Burl::Serve::Client::HomeNotSigned) ||
           ex.is_a?(Burl::Serve::KnownHosts::Mismatch)
       end
@@ -536,7 +537,7 @@ module Burl
             # says the notebook was replaced on disk and where to reopen it.
             @pull_failed = refusal_line(url, ex, RefusalWords::PULL)
           rescue ex
-            @pull_failed = ex.is_a?(Burl::Serve::KnownHosts::Mismatch) ? ex.message : "#{ex.class}: #{ex.message}"
+            @pull_failed = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
           ensure
             # Last, so a frame that sees this can trust everything above
             # it -- including a `@pull_failed` set on the way through.
