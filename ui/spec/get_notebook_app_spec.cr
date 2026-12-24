@@ -262,7 +262,7 @@ class Burl::UI::App
   end
 
   # A row of the empty window as the last frame drew it.
-  def gn_drawn!(x : Int32, y : Int32, w : Int32, h : Int32, url : String) : Nil
+  def gn_drawn!(x : Int32, y : Int32, w : Int32, h : Int32, url : String?) : Nil
     @link_search_hits << {x, y, w, h, url}
   end
 
@@ -292,14 +292,20 @@ end
 
 describe "the press on Get notebook" do
   # No note is open in the empty window, so a press outside the tree would
-  # otherwise go to the tree, which takes no press out there.
-  it "takes a real press on the button, which lies outside the tree" do
+  # otherwise go to the tree, which takes no press out there. Everything the
+  # window offers is in the one list its drawing fills: a computer's row, the
+  # button under one computer, and the button under none.
+  it "takes a real press on each thing the empty window offers" do
     gn_world do |w|
       w.app.spec_actions["escape"].call
       w.app.gn_found!(w.url, "research on studio-mac")
-      w.app.gn_drawn!(650, 425, 140, 26, w.url)
-      w.app.gn_press_route(720, 437).should eq(Burl::UI::PressRoute::TreePress::ClickFooter)
-      w.app.gn_press_route(720, 600).should eq(Burl::UI::PressRoute::TreePress::TreeMouse)
+      {"a row" => {510, 352, 420, 58, w.url}, "Get notebook" => {650, 425, 140, 26, w.url},
+       "look again" => {650, 500, 140, 26, nil.as(String?)}}.each do |what, (x, y, width, height, url)|
+        route = -> { w.app.gn_press_route(x + width // 2, y + height // 2) }
+        {what, route.call}.should eq({what, Burl::UI::PressRoute::TreePress::TreeMouse})
+        w.app.gn_drawn!(x, y, width, height, url)
+        {what, route.call}.should eq({what, Burl::UI::PressRoute::TreePress::ClickFooter})
+      end
     end
   end
 

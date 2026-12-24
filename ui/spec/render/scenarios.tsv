@@ -10165,6 +10165,8 @@ note-link-look-none	new-empty-database,unheld-note-link:burl://note/0de000000000
 # after Save the Serve panel waits for the code.
 # The notebook opening at the linked note is held by
 # get_notebook_app_spec.cr against a host on 127.0.0.1: a render hosts none.
+# A press on a computer's row, with two on offer.
+note-link-get-picked	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:two,frame:1,click:720:445	4	1280x800
 note-link-get-picker	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437	4	1280x800
 note-link-get-cancelled	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,escape	4	1280x800
 note-link-get-name-taken	new-empty-database,make-other:research.burl,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one,frame:1,click:720:437,type:research	4	1280x800
