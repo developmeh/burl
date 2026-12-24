@@ -3397,18 +3397,32 @@ module Burl
         # deliberately: a note drops out of it only when a matching
         # acceptance row is found, so a missing row, a row for another
         # device and a row naming an older hash all leave the alert on.
+        #
+        # The selected note and the notes above it are asked by the text
+        # the file holds (`Guidance#text_for`), each read once here and
+        # handed to the list from above and the box below as `texts`, so
+        # the three come from one read and cannot disagree on one screen.
+        # Every other note is asked by its stored name, which reads no
+        # line of it: this runs after every write, and reading them all
+        # is what a person would feel while typing.
         unaccepted = Set(Int64).new(guided)
+        texts = GuidanceTexts.new
+        if selected = key.note_id
+          (@notes.ancestors(selected).map(&.id) << selected).each do |note_id|
+            texts[note_id] = guidance.text_for(note_id) if guided.includes?(note_id) && !texts.has_key?(note_id)
+          end
+        end
         guided.each do |note_id|
-          object = guidance.object_for(note_id)
-          next unless object
+          hash = texts.has_key?(note_id) ? texts[note_id].try(&.hash) : guidance.stored_hash_unchecked(note_id)
+          next unless hash
           sid = @notes.find(note_id).try(&.stable_id)
           next unless sid
-          unaccepted.delete(note_id) if guidance.accepted?(sid, object.hash)
+          unaccepted.delete(note_id) if guidance.accepted?(sid, hash)
         end
         @unaccepted_notes = unaccepted
-        @guidance_ancestors = compute_guidance_ancestors
+        @guidance_ancestors = compute_guidance_ancestors(texts)
         @guidance_from_home = compute_guidance_from_home
-        refresh_guidance_view!
+        refresh_guidance_view!(texts)
         @guidance_marks_key = key
       end
 
@@ -3451,11 +3465,20 @@ module Burl
         @guidance_view = build_guidance_view
       end
 
-      private def refresh_guidance_view! : Nil
-        @guidance_view = build_guidance_view
+      private def refresh_guidance_view!(texts : GuidanceTexts = GuidanceTexts.new) : Nil
+        @guidance_view = build_guidance_view(texts)
       end
 
-      private def build_guidance_view : GuidanceView?
+      # The stored guidance texts one rebuild has read, by note: a value
+      # `#refresh_guidance_marks!` makes and hands down, gone when it
+      # returns. A note it does not hold is read where it is asked for.
+      alias GuidanceTexts = Hash(Int64, Burl::Guidance::Text?)
+
+      private def guidance_text(guidance : Burl::Guidance, texts : GuidanceTexts, id : Int64) : Burl::Guidance::Text?
+        texts.has_key?(id) ? texts[id] : guidance.text_for(id)
+      end
+
+      private def build_guidance_view(texts : GuidanceTexts = GuidanceTexts.new) : GuidanceView?
         # `@body_note_id` first, for `#guidance_ancestors`' reason: the
         # empty state has a tree selection before the database has a
         # schema, and every line below this one is a query.
@@ -3465,9 +3488,9 @@ module Burl
         guidance = Burl::Guidance.new(@db.db)
         own = guidance.of(id).map(&.text)
         removed = own.empty? ? guidance.removed(id) : nil
-        object = guidance.object_for(id)
+        text = guidance_text(guidance, texts, id)
         sid = @notes.find(id).try(&.stable_id)
-        accepted = if (hash = object.try(&.hash)) && sid
+        accepted = if (hash = text.try(&.hash)) && sid
                      guidance.accepted?(sid, hash)
                    else
                      # No object means nothing to have accepted. Rows
@@ -3477,8 +3500,8 @@ module Burl
                      # accepted, so the strip stays up and says so.
                      false
                    end
-        reading = guidance.reading(id)
-        GuidanceView.new(note_id: id, own_hash: object.try(&.hash),
+        reading = guidance.reading(id, text.try(&.lines))
+        GuidanceView.new(note_id: id, own_hash: text.try(&.hash),
           own_accepted: accepted, enabled: guidance.guidance_enabled?,
           shown: reading.lines, standing: reading.standing,
           own_lines: !own.empty?, removed: removed)
@@ -3547,7 +3570,7 @@ module Burl
         @guidance_ancestors
       end
 
-      private def compute_guidance_ancestors : Array(Tuple(Int64, String, Bool))
+      private def compute_guidance_ancestors(texts : GuidanceTexts = GuidanceTexts.new) : Array(Tuple(Int64, String, Bool))
         # `@body_note_id` as well as the selection, for
         # `#guidance_context_titles`' reason: the empty state has a
         # selection before it has a schema.
@@ -3564,8 +3587,7 @@ module Burl
             found << {note.id, note.title, false} if guidance.removal_waiting?(note.stable_id)
             next
           end
-          object = guidance.object_for(note.id)
-          accepted = if hash = object.try(&.hash)
+          accepted = if hash = guidance_text(guidance, texts, note.id).try(&.hash)
                        guidance.accepted?(note.stable_id, hash)
                      else
                        false

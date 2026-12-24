@@ -755,7 +755,7 @@ module Burl
     # argues that at length: catching `Merkle::Error` here would also
     # swallow a missing object and a truncated body, which ADR-0016
     # rule 4 wants loud. This asks the one question it is entitled to.
-    def object_for(note_id : Int64) : Merkle::GuidanceObject?
+    private def stored_object(note_id : Int64) : Merkle::GuidanceObject?
       hash = @merkle.hash_of(note_id)
       return nil unless hash
       # **Only an OLDER tag is tolerated here, and the split is the
@@ -796,7 +796,33 @@ module Burl
         Guidance.warn_unreadable_once(hash, reason)
         return nil
       end
-      as_read(@merkle.note_guidance(hash))
+      @merkle.note_guidance(hash)
+    end
+
+    # A note's guidance object, or nil when it has none this build can
+    # read (`#stored_object` says which notes those are, and why none of
+    # them raises). The object comes under the hash of the text this file
+    # holds for it, which `#as_read` argues.
+    def object_for(note_id : Int64) : Merkle::GuidanceObject?
+      as_read(stored_object(note_id))
+    end
+
+    # The name stored for a note's guidance, with no look at the bodies
+    # under it; nil where `#object_for` is nil. **Not for deciding
+    # anything.** A press or a signature counts for a text, and this does
+    # not say what the text is, so it answers with a hash alone and no
+    # object a caller could read lines from.
+    #
+    # It exists for the window's tree, which marks every note that
+    # carries guidance each time the file or the selection changes.
+    # Reading every body of every such note there cost 28 ms more a
+    # refresh on twelve notes of 300 lines (measured 2026-12-24), felt
+    # while typing, so the tree takes `#object_for` for the selected
+    # note and the notes above it and this for the rest. A mark there can
+    # then lag the text; the box cannot. Two specs keep any other caller
+    # out (guidance_text_hash_spec.cr, ui's guidance_marks_text_spec.cr).
+    def stored_hash_unchecked(note_id : Int64) : String?
+      stored_object(note_id).try(&.hash)
     end
 
     # `object` under the hash of the text this file holds for it
@@ -961,8 +987,12 @@ module Burl
     # The reading for `note_id`. The one place that compares a note's
     # lines with its stored text; the guidance box draws `lines`.
     def reading(note_id : Int64) : Reading
+      reading(note_id, stored_lines(note_id))
+    end
+
+    # The same, for stored lines the caller already read (`#text_for`).
+    def reading(note_id : Int64, stored : Array(String)?) : Reading
       rows = of(note_id).map(&.text)
-      stored = stored_lines(note_id)
       if stored.nil? || stored.empty?
         Reading.new(rows, rows.empty? ? Standing::None : Standing::NotInForce)
       elsif stored == rows
@@ -970,6 +1000,26 @@ module Burl
       else
         Reading.new(stored, Standing::LinesDiffer)
       end
+    end
+
+    # A note's stored guidance from one read of it: the hash of the text
+    # this file holds (`#object_for`) and the lines that hash names, nil
+    # where `#stored_lines` is nil.
+    record Text, hash : String, lines : Array(String)?
+
+    # `note_id`'s stored guidance, read once, or nil when it has none this
+    # build can read. For a caller that needs both the hash and the
+    # lines, or the same answer in several places: the window marks a
+    # note, draws its box and lists it from above out of one of these, so
+    # the three agree and the text is read one time.
+    def text_for(note_id : Int64) : Text?
+      object = object_for(note_id) || return nil
+      lines = begin
+        lines_as_read(object)
+      rescue Merkle::Error
+        nil
+      end
+      Text.new(object.hash, lines)
     end
 
     # The lines of the note's stored guidance text: what `#accept!`
