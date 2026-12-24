@@ -381,9 +381,13 @@ end
 private DECLARED = "CREATE TRIGGER t AFTER UPDATE ON notes BEGIN SELECT 'a b'; END"
 
 describe "how a fetched file's schema is read" do
+  # SQLite writes "CREATE TABLE " itself, so another spelling has to be put in
+  # the row.
   it "finds a computed column however the table's text is written" do
     fa_refused(UNLIKE, "DROP TABLE sync_peers",
-      "CREATE\tTABLE sync_peers (peer TEXT, scope TEXT, sync_id TEXT, synced_at TEXT AS (peer))")
+      "CREATE TABLE sync_peers (peer TEXT, scope TEXT, sync_id TEXT, synced_at TEXT AS (peer))",
+      "PRAGMA writable_schema = ON",
+      "UPDATE sqlite_schema SET sql = 'CREATE' || char(9) || substr(sql, 8) WHERE name = 'sync_peers'")
   end
 
   it "holds no virtual table where burl makes an ordinary one" do
