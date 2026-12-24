@@ -10154,6 +10154,7 @@ recipe-trigger-bar	recipe-accept,recipe-accept-confirm	4	1280x800
 recipe-trigger-accept	recipe-accept	4	1280x800
 recipe-trigger-held	recipe-accept,recipe-accept-confirm,down,create-child,rename-commit,up,up,up,up,up	400	1280x800
 recipe-trigger-history	recipe-accept,recipe-accept-confirm,recipe-schedule	4	1280x800
+recipe-trigger-group	recipe-accept,recipe-accept-confirm,recipe-schedule	4	1280x800
 note-link-look-looking	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4	4	1280x800
 note-link-look-found	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:one	4	1280x800
 note-link-look-notmet	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4,link-found:notmet	4	1280x800

@@ -1,0 +1,17 @@
+# TRIGGERLIMITS (note 2997): runs in quick succession are one row with a
+# count, a span and what they wrote; under it what started its newest three
+# runs, and how many more. A group of failures the same way.
+mode Tree
+selected 0
+row 0 title Table of contents
+recipe_run_panel schedule
+recipe_run_bar  | close |
+recipe_run_line Trigger: the notes under [[Trial]] change
+recipe_run_line Sun 2026-08-23 14:00 | failed 3 times | this machine | 14:00 to 14:02, nothing written
+recipe_run_line "Roof" text changed, writer not recorded
+recipe_run_line and 2 more
+recipe_run_line Sun 2026-08-23 13:40 | ran 14 times | this machine | 13:40 to 13:45, wrote 14 changes
+recipe_run_line "Garden" text changed, written here
+recipe_run_line "Roof" added, writer not recorded
+recipe_run_line "Meeting with the builders about the drai..." text changed, from studio-mac
+recipe_run_line and 11 more
