@@ -36,6 +36,19 @@ class Burl::UI::App
     @person_code_field.set(code)
   end
 
+  # P3 with the one row the network lists picked: a burl showing a code at
+  # `url`, whose row shows `key`.
+  def ppapp_pick!(url : String, key : String?, code : String) : Nil
+    at = URI.parse(url)
+    row = Burl::Discovery::Listing::Row.new("nixos", "nixos", at.host.not_nil!, at.port.not_nil!.to_u16,
+      Burl::Discovery::Listing::Sources::Lan, nil, pairing: true, new_fingerprint: key)
+    trust_pair_type!
+    use_discovery_source!(Burl::Discovery::FakeListing.new(Burl::Discovery::Listing::Snapshot.new(
+      Burl::Discovery::Listing::State::Listed, [row], taken_at: Time.utc)))
+    person_pick_row!(0)
+    @person_code_field.set(code)
+  end
+
   def ppapp_error : String?
     @person_error
   end
@@ -171,6 +184,60 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
         ppapp_records(home_db).should eq([{lenovo.fingerprint, dana.fingerprint, "trusted"}])
         ppapp_halves(db).should eq(0)
         ppapp_halves(home_db).should eq(0)
+      end
+    end
+  end
+
+  # As Pull and Send do with a listed row.
+  it "stops when the computer at the picked row's address proves another key than the row's, asking it nothing" do
+    with_ppapp do |app, agent, store, _db|
+      dana = ppapp_key(agent, "dana-mbp")
+      lenovo = ppapp_key(agent, "lenovo")
+      store.update! { |c| c.global = dana }
+      with_showing(lenovo) do |host, _gate, _|
+        app.ppapp_pick!(host.base_url, Burl::Serve::HostKeyPair.generate.fingerprint, host.person_code.not_nil!)
+        app.person_pair!
+        app.ppapp_error.should eq("#{host.base_url} is not nixos. Nothing was sent.")
+        app.person_stage.type?.should be_true
+        host.person_requests.should be_empty
+
+        # The same address typed is the listed row's too.
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
+        app.person_pair!
+        app.ppapp_error.should eq("#{host.base_url} is not nixos. Nothing was sent.")
+        host.person_requests.should be_empty
+      end
+    end
+  end
+
+  it "goes on when it proves the row's key, and when the row shows none" do
+    with_ppapp do |app, agent, store, _db|
+      dana = ppapp_key(agent, "dana-mbp")
+      lenovo = ppapp_key(agent, "lenovo")
+      store.update! { |c| c.global = dana }
+      with_showing(lenovo) do |host, _gate, _|
+        {host.host_key.pair.fingerprint, nil}.each do |key|
+          app.ppapp_pick!(host.base_url, key, host.person_code.not_nil!)
+          app.person_pair!
+          app.ppapp_error.should be_nil
+          app.person_stage.typer?.should be_true
+        end
+      end
+    end
+  end
+
+  it "says so when another key is kept for the address than the one that answers" do
+    with_ppapp do |app, agent, store, _db|
+      dana = ppapp_key(agent, "dana-mbp")
+      lenovo = ppapp_key(agent, "lenovo")
+      store.update! { |c| c.global = dana }
+      with_showing(lenovo) do |host, _gate, _|
+        Burl::Serve::KnownHosts.pin!("127.0.0.1", Burl::Serve::HostKeyPair.generate.fingerprint)
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
+        app.person_pair!
+        app.ppapp_error.not_nil!.should contain("127.0.0.1")
+        app.person_stage.type?.should be_true
+        host.person_requests.should be_empty
       end
     end
   end
