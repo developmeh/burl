@@ -443,9 +443,9 @@ describe "a group in the history panel" do
   it "says how often, from when to when, and what it wrote, before and after it is written" do
     with_pace_rig do |rig|
       recipe, _, page = pace_counter(rig)
-      pace_runs(rig, page, [0, 60, 90, 150])
+      pace_runs(rig, page, [0, 50, 100])
       open = pace_history(rig, recipe).first
-      {open.outcome, open.note, open.count}.should eq({"ran 2 times", "10:01 to 10:02, wrote 2 changes", 2})
+      {open.outcome, open.note, open.count}.should eq({"ran 2 times", "10:00 to 10:01, wrote 2 changes", 2})
       rig.check(300)
       pace_history(rig, recipe).first.should eq open
     end
