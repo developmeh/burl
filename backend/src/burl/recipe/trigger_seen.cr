@@ -28,7 +28,10 @@ module Burl
           end
         end
 
-        record Writer, client : String, author : String, host : String, here : Bool, from : String? do
+        # `unsure` when the write names this computer and `here` cannot be
+        # vouched for.
+        record Writer, client : String, author : String, host : String, here : Bool, from : String?,
+          unsure : Bool = false do
           include JSON::Serializable
 
           @[JSON::Field(emit_null: true)]
@@ -70,6 +73,9 @@ module Burl
           # were seen, so a later write can be told from an earlier one.
           property mark : Int64 = 0
           property syncs : Int64 = 0
+          # Which file the notebook was then (`Trigger.file_id`): a pull
+          # renames another over it, and the two above mean nothing in that.
+          property file : String? = nil
           # What the run under way was started for, and its occurrence, until
           # its row is finished and takes it.
           property because : Because? = nil

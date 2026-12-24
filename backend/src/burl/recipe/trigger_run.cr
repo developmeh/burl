@@ -59,6 +59,8 @@ module Burl
         seen.locked do
           entries = seen.read
           if parent
+            # Put away, it is not read: what was kept stays.
+            next if parent.read_only?
             entries[current.stable_id] = anew(notes, parent, entries[current.stable_id]?)
           elsif !entries.delete(current.stable_id)
             next
@@ -188,11 +190,20 @@ module Burl
         entries.each do |id, entry|
           take!(notes, entry, ran.wrote, entry.owed)
           if (why = entry.because) && entry.because_for == ran.scheduled_for
-            log.because!(id, ran.scheduled_for, device, why)
+            say_why(log, id, ran.scheduled_for, device, why)
             entry.because = nil
           end
           entry.held_on ||= date if log.counted_on(id, date, device, entry.counted_from) >= ceiling
         end
+      end
+
+      # A row that cannot take its reason goes without one: what is seen is
+      # kept all the same, or the run's own writes would start another.
+      private def self.say_why(log : RunLog, recipe_stable_id : String, scheduled_for : String,
+                               device : String, why : Seen::Because) : Nil
+        log.because!(recipe_stable_id, scheduled_for, device, why)
+      rescue ex
+        Log.warn(exception: ex) { "a triggered run's reason was not written" }
       end
 
       # One run: through `pass`, taking it from the pass's finished ones, or
@@ -239,6 +250,9 @@ module Burl
         acceptance.accepted_ids.each do |id|
           recipe = notes.find(id) || next
           parent = watched_by(notes, recipe) || next
+          # A watched note in Archive or Deleted starts nothing, and what was
+          # seen under it waits for it to come back.
+          next if parent.read_only?
           next unless acceptance.accepted?(id)
           entry = entries[recipe.stable_id]?
           if entry.nil?

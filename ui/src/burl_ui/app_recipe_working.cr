@@ -430,11 +430,11 @@ module Burl
 
       # Gives back the due run, which wrote nothing. A triggered one is told,
       # as its change already counts as seen.
-      private def release_due!(log : Burl::Recipe::Schedule::TableRunLog) : Nil
+      private def release_due!(log : Burl::Recipe::Schedule::TableRunLog, seen : Burl::Recipe::Trigger::Seen) : Nil
         key = @due_pass.started.try(&.waiting_key)
         @due_pass.release!(log)
         return unless key && key[1].starts_with?(Burl::Recipe::Schedule::TRIGGERED)
-        Burl::Recipe::Trigger.again!(trigger_seen, key[0])
+        Burl::Recipe::Trigger.again!(seen, key[0])
       end
 
       private def recipe_leave_due!(work : RecipeWork) : Nil
@@ -442,7 +442,10 @@ module Burl
         unless @due_pass.wrote_file?(log)
           work.working.stop!
           recipe_work_drop!(work)
-          return dispatch_guarded("run due recipes", -> { release_due!(log); nil })
+          # Both of the notebook the run started in: this runs later, when
+          # the window may be on another.
+          seen = trigger_seen
+          return dispatch_guarded("run due recipes", -> { release_due!(log, seen); nil })
         end
         until work.working.turn(1.second)
         end

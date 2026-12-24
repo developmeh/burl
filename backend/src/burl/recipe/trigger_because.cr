@@ -18,6 +18,21 @@ module Burl
       def self.mark!(notes : Notes, entry : Seen::Entry) : Nil
         entry.mark = Attribution.last_write(notes.session)
         entry.syncs = syncs(notes)
+        entry.file = notebook_id(notes)
+      end
+
+      # The file at `path` as the system tells it from another put in its
+      # place, or nil when there is none.
+      def self.file_id(path : String) : String?
+        return nil unless LibC.stat(path.check_no_null_byte, out stat) == 0
+        "#{stat.st_dev}:#{stat.st_ino}"
+      end
+
+      private def self.notebook_id(notes : Notes) : String?
+        notes.session.query_all("PRAGMA database_list", as: {Int64, String, String?})
+          .find { |(_, name, _)| name == "main" }
+          .try { |(_, _, file)| file.presence }
+          .try { |file| file_id(file) }
       end
 
       # What `found`, as `.changes` read it, says about `entry`'s notes, read
@@ -45,27 +60,46 @@ module Burl
       # The writer of the line of the note that arrived last since `entry`'s
       # mark, or nil when no line has one.
       #
-      # `here` is said only when the write names this computer and nothing was
-      # imported since the recipe last looked; anything else is recorded as
-      # claimed. A real local write after an import then reads as claimed,
-      # which costs a little truth and never vouches wrongly
+      # `here` is said only when the write names this computer, the notebook
+      # is the same file as when the recipe last looked, nothing was imported
+      # since, and a signed write is signed by this computer. A name alone
+      # proves nothing: two computers can have one. Anything else under this
+      # name is recorded as unsure. A real local write after an import then
+      # reads as unsure, which costs a little truth and never vouches wrongly
       # (security-coordinator, 2026-12-24). Do not loosen it: a row that
       # arrived says what the other computer said about itself.
       private def self.writer_of(notes : Notes, stable_id : String, entry : Seen::Entry) : Seen::Writer?
         note_id = notes.resolve_stable_id(stable_id) || return nil
         lines = notes.session.query_all("SELECT stable_id, text, rich_spans FROM blocks WHERE note_id = ?", note_id,
           as: {String, String, String?}).to_h { |(line, text, spans)| {line, Attribution.content_hash(line, text, spans)} }
-        rows = notes.session.query_all(<<-SQL, entry.mark, as: {String, Bytes, String, String, String, String})
-          SELECT l.line_stable_id, l.content_hash, w.write_id, w.client, w.author, w.host
+        rows = notes.session.query_all(<<-SQL, entry.mark, as: {String, Bytes, String, String, String, String, String?})
+          SELECT l.line_stable_id, l.content_hash, w.write_id, w.client, w.author, w.host, w.key_fingerprint
           FROM line_attributions l JOIN attribution_writes w USING (write_id)
           WHERE w.rowid > ? ORDER BY l.rowid DESC
           SQL
         row = rows.find { |candidate| lines[candidate[0]]? == candidate[1] } || return nil
-        _, _, write_id, client, author, host = row
+        _, _, write_id, client, author, host, signer = row
         from = client == "import" ? Drains.origin_of(notes.session, write_id) : nil
         copy = from.try { |(copy_id, theirs_root)| (copy_id || theirs_root.try(&.hexstring)).try(&.[0, 8]) }
-        here = client != "import" && host == Attribution.host && syncs(notes) == entry.syncs
-        Seen::Writer.new(client, author, host, here, copy)
+        named = client != "import" && host == Attribution.host
+        here = named && same_file?(notes, entry) && syncs(notes) == entry.syncs && signed_here?(notes, signer)
+        Seen::Writer.new(client, author, host, here, copy, named && !here)
+      end
+
+      private def self.same_file?(notes : Notes, entry : Seen::Entry) : Bool
+        was = entry.file
+        !was.nil? && was == notebook_id(notes)
+      end
+
+      # True of an unsigned write, which says nothing either way. A signed
+      # one has to be signed by the key this computer signs this file with.
+      private def self.signed_here?(notes : Notes, signer : String?) : Bool
+        return true unless signer
+        store = Attribution.identity || return false
+        path = notes.session.query_all("PRAGMA database_list", as: {Int64, String, String?})
+          .find { |(_, name, _)| name == "main" }
+          .try { |(_, _, file)| file.presence }
+        store.for_file(path).try(&.fingerprint) == signer
       end
     end
   end
