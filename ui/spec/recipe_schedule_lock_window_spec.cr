@@ -332,7 +332,7 @@ describe "a recipe that falls due while the write lock is held (plan 2623, 5b R7
       win.shown.should eq(before)
       win.free
       2.times { win.app.rdue_frame! }
-      win.shown[1].should eq(["ran 07:01, 2 changes"])
+      win.shown[1].should eq(["ran 07:01, wrote 2 changes"])
     end
   end
 

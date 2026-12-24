@@ -7,6 +7,6 @@ row 0 title Tidy the inbox
 recipe_run_panel schedule
 recipe_run_bar  | close |
 recipe_run_line Fri 2026-08-21 07:00 | skipped | this machine | Inbox had 0 open tasks, not 1
-recipe_run_line Thu 2026-08-20 07:00 | ran late 09:12 | this machine | 1 change
+recipe_run_line Thu 2026-08-20 07:00 | ran late 09:12 | this machine | wrote 1 change
 recipe_run_line Wed 2026-08-19 07:00 | skipped | this machine | skip if missed
 recipe_run_line Fri 21 Aug: skipped at 07:00 because Inbox had 0 open tasks, not 1. Not run again that day.

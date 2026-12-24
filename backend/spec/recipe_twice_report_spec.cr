@@ -49,8 +49,8 @@ describe "a scheduled recipe run twice in one day" do
       tr_by_hand(notes, recipe, acceptance, log, Time.utc(2099, 1, 5, 9, 30))
       rows = Burl::Recipe::Schedule.history(log, recipe.stable_id, "device-a")
       rows.map { |r| {r.occurrence, r.outcome, r.who, r.note} }.should eq([
-        {"Mon 2099-01-05 07:00", "by hand 09:30", "this machine", "2 changes"},
-        {"Mon 2099-01-05 07:00", "ran 07:01", "this machine", "2 changes"},
+        {"Mon 2099-01-05 07:00", "by hand 09:30", "this machine", "wrote 2 changes"},
+        {"Mon 2099-01-05 07:00", "ran 07:01", "this machine", "wrote 2 changes"},
       ])
       Burl::Recipe::Schedule.history_notes(rows).should eq([TR_REPORT])
     end

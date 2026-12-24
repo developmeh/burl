@@ -7,7 +7,7 @@ row 0 title Table of contents
 recipe_run_panel schedule
 recipe_run_bar  | close |
 recipe_run_line Trigger: the notes under [[Trial]] change
-recipe_run_line Sun 2026-08-23 13:40 | ran 13:40 | this machine | 1 change
+recipe_run_line Sun 2026-08-23 13:40 | ran 13:40 | this machine | wrote 1 change
 recipe_run_line "Roof" renamed or moved, writer not recorded
 recipe_run_line "Garden" text changed, written here
 recipe_run_line "Meeting with the builders about the drai..." added, from studio-mac

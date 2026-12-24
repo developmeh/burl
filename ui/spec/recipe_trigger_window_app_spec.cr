@@ -129,6 +129,15 @@ class Burl::UI::App
     recipe_history_lines
   end
 
+  # The bar's first word and each row's last, with the history opened.
+  def trigwin_history_words(id : Int64) : {String, Array(String)}
+    reload_from_disk!
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_schedule!
+    {recipe_bar_word, recipe_history_rows.map(&.note)}
+  end
+
   def trigwin_heading(id : Int64) : String
     reload_from_disk!
     @tree.select_item(id)
@@ -401,6 +410,16 @@ describe "the words of a triggered recipe in the window" do
       win.note("Page", under: win.trial)
       win.app.trigwin_finish!
       win.app.trigwin_history(recipe.id).should contain(%("Page" added, writer not recorded))
+    end
+  end
+
+  it "calls the history RUNS and says what each run wrote" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_finish!
+      win.app.trigwin_history_words(recipe.id).should eq({"RUNS", ["wrote 1 change"]})
     end
   end
 
