@@ -36,10 +36,17 @@ object Patterns {
     const val NOTEBOOK_ID = "^nb[0-9]{1,6}$"
     const val ROUTER_PATH = "^/n/[a-z0-9-]{1,63}/$"
 
+    // Found, a look for a link's notebook: the key an answer states, the
+    // eight of a link, and an address written as numbers.
+    const val STATED_KEY = "v2:[0-9A-Za-z+/=:_-]{1,100}"
+    const val LINK_EIGHT = "[0-9a-f]{8}"
+    const val NUMERIC_HOST = "[0-9.]+|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*"
+
     // SyncOutcome: the clause an engine's sentence has for a sync that sent
     // nothing, as the end of a sentence or as one of its own.
     const val NOT_SENT = ":? nothing was sent( or fetched)?(?=\\.)|(?<=\\.) Nothing was sent( or fetched)?\\."
 
     val ALL = listOf(SID, BURL_LINK, HEADING, QUOTE, LIST_ITEM, QUESTION_MARKER, WIKILINK, MD_LINK,
-        EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL, NOTEBOOK_ID, ROUTER_PATH, NOT_SENT)
+        EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL, NOTEBOOK_ID, ROUTER_PATH, STATED_KEY, LINK_EIGHT,
+        NUMERIC_HOST, NOT_SENT)
 }

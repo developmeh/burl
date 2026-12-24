@@ -20,7 +20,7 @@ object Found {
     // The fingerprint of the key the computer says it serves with. An add from
     // a link's look requires it of the connection before a code is sent.
     const val KEY_NEW_FINGERPRINT = "fp2"
-    private val KEY = Regex("v2:[0-9A-Za-z+/=:_-]{1,100}")
+    private val KEY = Regex(Patterns.STATED_KEY)
     // The most rows one look lists.
     const val LINK_ROWS = 8
     // The most answers a look holds on to, so a flood of them costs a bounded
@@ -54,7 +54,7 @@ object Found {
 
     fun pendingLives(tappedAt: Long, now: Long): Boolean = now - tappedAt in 0..PENDING_MILLIS
 
-    private val HINT = Regex("[0-9a-f]{8}")
+    private val HINT = Regex(Patterns.LINK_EIGHT)
 
     // The DNS-SD subtype that asks who serves the notebook whose id begins
     // with `hint`, the eight characters a burl link names; null, and nothing
@@ -91,7 +91,7 @@ object Found {
         return private(at) && subnets.any { (net, bits) -> net.size == at.size && sameStart(net, at, bits) }
     }
 
-    private val NUMERIC = Regex("[0-9.]+|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*")
+    private val NUMERIC = Regex(Patterns.NUMERIC_HOST)
 
     private fun private(a: ByteArray): Boolean {
         val first = a[0].toInt() and 0xff
