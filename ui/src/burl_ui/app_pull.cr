@@ -516,7 +516,7 @@ module Burl
         @pull_rebuilding = false
         @pull_stage = "fetching"
         hint = link_pull_hint_for(url)
-        opens = get_destination_for(url) ? @link_search.try(&.url) : nil
+        opens = get_link_for(url)
         @get_opens = opens
 
         Dir.mkdir_p(File.dirname(destination))
@@ -872,7 +872,7 @@ module Burl
         return false unless destination = @pull_destination
         if link = @get_opens
           @get_opens = nil
-          open_got_notebook!(destination, link)
+          @db.in_memory? ? open_got_notebook!(destination, link) : got_notebook_elsewhere!(destination)
           return true
         end
         # Straight into #434a's preview panel, which knows nothing about

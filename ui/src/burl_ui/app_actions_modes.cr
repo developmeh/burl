@@ -376,6 +376,7 @@ module Burl
           # the panel does not stop the server" (`Mode::Serve`'s own
           # comment) has to mean from this side too.
           "serve" => -> {
+            forget_get!         # before the press that asks for one
             remember_note_view! # N3: the view the Serve panel covers
             @mode = Mode::Serve
             @serve_error = nil
