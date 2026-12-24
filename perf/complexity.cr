@@ -131,6 +131,13 @@ CEILING_MS = (ENV["BURL_PERF_COMPLEXITY_CEILING_MS"]? || "5000").to_f
 CEILING_AT    = ENV["BURL_PERF_COMPLEXITY_CEILING_AT"]?.try(&.to_i)
 PROBE_STRETCH = (ENV["BURL_PERF_COMPLEXITY_PROBE_STRETCH"]? || "1").to_f
 
+# TIMES_MS, as "<100 KB>,<400 KB>,<800 KB>", is what every call of that
+# size is read as having taken. The operation still runs and is still
+# checked; only the clock's reading is dropped. The selftest's arms give
+# their times this way, so a busy builder cannot change which stop fires.
+TIMES_MS = ENV["BURL_PERF_COMPLEXITY_TIMES_MS"]?.presence.try(&.split(',').map(&.to_f))
+abort "BURL_PERF_COMPLEXITY_TIMES_MS takes three times" unless TIMES_MS.nil? || TIMES_MS.try(&.size) == 3
+
 usage = "usage: burl-perf-complexity N"
 
 # **Each run in a fresh process.** In one process the times drift up run
@@ -171,6 +178,12 @@ def under_ceiling(name : String, bytes : Int32, ms : Float64) : Float64
           "#{bytes // 1000} KB, ceiling #{CEILING_MS} ms"
   end
   ms
+end
+
+def timed(op : Proc(String, Float64), source : String, bytes : Int32) : Float64
+  measured = op.call(source)
+  return measured unless given = TIMES_MS
+  given[{SMALL, PROBE, LARGE}.index!(bytes)]
 end
 
 def exponent(small_ms : Float64, small : Int32, large_ms : Float64, large : Int32) : Float64
@@ -244,7 +257,7 @@ runs.each do |run|
     small = make.call(SMALL)
     # Once untimed, so the first try is not the one that pays for page
     # faults; under the ceiling all the same, as a regression's first call.
-    under_ceiling(name, SMALL, op.call(small))
+    under_ceiling(name, SMALL, timed(op, small, SMALL))
 
     # The probe: 100 KB (best of two) against 400 KB. Its 400 KB call is
     # judged by the exponent before the ceiling, so a regression is named
@@ -264,9 +277,9 @@ runs.each do |run|
     highest = -Float64::INFINITY # no floor: a negative partial is printed as read
     2.times do |try|
       GC.collect
-      base = Math.min(under_ceiling(name, SMALL, op.call(small)), under_ceiling(name, SMALL, op.call(small)))
+      base = Math.min(under_ceiling(name, SMALL, timed(op, small, SMALL)), under_ceiling(name, SMALL, timed(op, small, SMALL)))
       GC.collect
-      probe_ms = op.call(probe)
+      probe_ms = timed(op, probe, PROBE)
       probe_ms *= PROBE_STRETCH if try == 0
       partial = exponent(base, SMALL, probe_ms, PROBE)
       highest = Math.max(highest, partial)
@@ -285,9 +298,9 @@ runs.each do |run|
     best_large = Float64::INFINITY
     REPS.times do
       GC.collect
-      best_small = Math.min(best_small, under_ceiling(name, SMALL, op.call(small)))
+      best_small = Math.min(best_small, under_ceiling(name, SMALL, timed(op, small, SMALL)))
       GC.collect
-      best_large = Math.min(best_large, under_ceiling(name, LARGE, op.call(large)))
+      best_large = Math.min(best_large, under_ceiling(name, LARGE, timed(op, large, LARGE)))
     end
     printf "complexity.%s.100k\t%d\t%.3f\n", name, run, best_small
     printf "complexity.%s.800k\t%d\t%.3f\n", name, run, best_large
