@@ -65,6 +65,18 @@ describe "burl_recipe_steps" do
     end
   end
 
+  # An agent asking for "table" made no row of its own values: nothing it
+  # was shown said that `Declare` does (note 2963, finding 4).
+  {"table", "row", "add a row"}.each do |query|
+    it "tells how to make a row of given values when asked for #{query.inspect}" do
+      with_wire do |_, _, tools|
+        declare = steps(tools, query).find! { |s| s["pattern"] == "Declare {v: text}" }
+        declare["does"].as_s.should contain("Add a row")
+        patterns(tools, query).count("Declare {v: text}").should eq(1)
+      end
+    end
+  end
+
   it "names each match once, in full or by its pattern" do
     with_wire do |_, _, tools|
       found = patterns(tools, "move")
