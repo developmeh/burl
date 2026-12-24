@@ -117,7 +117,8 @@ module Burl
           port: port.to_u16,
           address: address,
           path: @mount.empty? ? nil : "#{@mount}/",
-          new_fingerprint: @host_key.pair.fingerprint).with_pairing(@person_pairing)
+          new_fingerprint: @host_key.pair.fingerprint,
+          notebook_id: Identity::Link.notebook_of(@database.db)).with_pairing(@person_pairing)
       rescue ex : Discovery::Refused
         log("not advertising: #{ex.message}")
         nil

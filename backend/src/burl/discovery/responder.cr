@@ -216,8 +216,11 @@ module Burl
         packet = Message.decode(bytes)
         return if packet.response?
 
+        # The subtype is matched as written: eight lower-case characters,
+        # and only this notebook's own.
+        subtype = @advert.hint.try { |hint| Discovery.hint_name(hint) }
         wanted = packet.questions.find do |question|
-          Name.equal?(question.name, Discovery.service_name) &&
+          (question.name == subtype || Name.equal?(question.name, Discovery.service_name)) &&
             (question.type == Message::TYPE_PTR || question.type == Message::TYPE_ANY)
         end
         return unless wanted
@@ -233,7 +236,8 @@ module Burl
         # The asker's own network decides the address answered with and
         # the interface the answer leaves by.
         interface = @interfaces.find(&.includes?(from.address))
-        reply = Message.encode(response_packet(interface ? @advert.at(interface.address) : @advert, TTL))
+        advert = interface ? @advert.at(interface.address) : @advert
+        reply = Message.encode(wanted.name == subtype ? Message.response(*advert.hint_records(TTL)) : response_packet(advert, TTL))
         out_of(interface) if interface
         if wanted.unicast
           # §5.4's QU bit. Answering the asker directly rather than the

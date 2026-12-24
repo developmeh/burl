@@ -65,6 +65,7 @@ module Burl
         @socket = socket
         @asked = nil.as(Bytes?)
         @heard_self = false
+        @hint = nil.as(String?)
       end
 
       # Binds and joins. Raises `Socket::Error` when this stack has no
@@ -146,11 +147,16 @@ module Burl
 
       # Sends one question to the group. Returns false, sending nothing,
       # when there is no route.
-      def ask : Bool
+      #
+      # With `hint`, asks only for the computers that serve a notebook whose
+      # id begins so, and `#receive` then reads only their answers.
+      def ask(hint : String? = nil) : Bool
+        raise ArgumentError.new("#{hint.inspect} is not eight characters of a notebook id") if hint && !Discovery.hint?(hint)
+        @hint = hint
         socket = @socket
         return false unless socket
         @heard_self = false
-        bytes = Message.encode(Message.query([Message.question(Discovery.service_name, Message::TYPE_PTR)]))
+        bytes = Message.encode(Message.query([Message.question(hint ? Discovery.hint_name(hint) : Discovery.service_name, Message::TYPE_PTR)]))
         @asked = bytes
         rejoin(socket) if Browser.multicast?(@group) && !@joined.empty?
         return ask_routed(socket, bytes) if @joined.empty?
@@ -214,7 +220,7 @@ module Burl
           return nil
         end
         begin
-          advert = Advert.from_packet?(Message.decode(bytes))
+          advert = Advert.from_packet?(Message.decode(bytes), @hint)
           advert ? Heard.new(advert, from) : nil
         rescue ex : Refused
           # Counted and dropped: a browser anybody on the segment could

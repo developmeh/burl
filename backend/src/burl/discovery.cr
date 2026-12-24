@@ -137,5 +137,18 @@ module Burl
     def self.service_name : String
       "#{SERVICE_TYPE}.#{DOMAIN}"
     end
+
+    # Eight characters of a notebook's id, as a link carries them.
+    HINT = /\A[0-9a-f]{8}\z/
+
+    def self.hint?(text : String) : Bool
+      HINT.matches?(text)
+    end
+
+    # The DNS-SD subtype a computer is asked under for one notebook. It is
+    # answered and never announced (ADR-0034 §8).
+    def self.hint_name(hint : String) : String
+      "_#{hint}._sub.#{service_name}"
+    end
   end
 end

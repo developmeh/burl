@@ -136,6 +136,10 @@ module Burl
       getter? pairing : Bool
       # The PTR record's TTL. Zero only in a goodbye (RFC 6762 §10.1).
       getter ttl : UInt32
+      # The first eight of the served notebook's id, answered for when asked
+      # (`#hint_records`). It is in no record `#records` makes, so no
+      # announcement, goodbye or plain answer carries it.
+      getter hint : String?
 
       def initialize(@instance : String, @host : String, @port : UInt16,
                      @addresses : Array(String) = [] of String,
@@ -144,7 +148,8 @@ module Burl
                      @path : String? = nil,
                      @ttl : UInt32 = Responder::TTL,
                      @pairing : Bool = false,
-                     @new_fingerprint : String? = nil)
+                     @new_fingerprint : String? = nil,
+                     @hint : String? = nil)
         @display_name = self.class.legible!(display_name || @instance)
         raise Refused.new("an advert has no port") if @port.zero?
         if path = @path
@@ -179,12 +184,12 @@ module Burl
       # each interface, which names that interface's own address (RFC 6762
       # §15).
       def at(address : String) : Advert
-        Advert.new(@instance, @host, @port, [address], @display_name, @fingerprint, @path, @ttl, @pairing, @new_fingerprint)
+        Advert.new(@instance, @host, @port, [address], @display_name, @fingerprint, @path, @ttl, @pairing, @new_fingerprint, @hint)
       end
 
       # The same advert, showing a code to add a person or not.
       def with_pairing(on : Bool) : Advert
-        Advert.new(@instance, @host, @port, @addresses, @display_name, @fingerprint, @path, @ttl, on, @new_fingerprint)
+        Advert.new(@instance, @host, @port, @addresses, @display_name, @fingerprint, @path, @ttl, on, @new_fingerprint, @hint)
       end
 
       # What a served notebook publishes. The instance is
@@ -196,7 +201,7 @@ module Burl
       # because the list draws it from the fingerprint (frame 04).
       def self.serving(notebook : String, hostname : String, fingerprint : String,
                        port : UInt16, address : String, path : String? = nil,
-                       new_fingerprint : String? = nil) : Advert
+                       new_fingerprint : String? = nil, notebook_id : String? = nil) : Advert
         suffix = Listing.suffix(fingerprint)
         raise Refused.new("#{fingerprint.inspect} is not a SHA256 fingerprint") unless suffix && fingerprint.matches?(FINGERPRINT)
         machine = Machine.name(hostname) || raise Refused.new("#{hostname.inspect} has no first label to advertise")
@@ -211,6 +216,7 @@ module Burl
           fingerprint: fingerprint,
           path: path,
           new_fingerprint: new_fingerprint,
+          hint: notebook_id.try { |id| id[0, 8] if id.matches?(/\A[0-9a-f]{8}/) },
         )
       end
 
@@ -231,14 +237,20 @@ module Burl
       # The records a responder answers a `_burl._tcp` query with, in the
       # order RFC 6763 §12 puts them: the PTR is the answer, and SRV/TXT
       # /A are the additionals that save the browser three more queries.
-      def records(ttl : UInt32 = Responder::TTL) : {Array(Message::Record_), Array(Message::Record_)}
-        answers = [Message.ptr(Discovery.service_name, service_instance, ttl)]
+      def records(ttl : UInt32 = Responder::TTL, name : String = Discovery.service_name) : {Array(Message::Record_), Array(Message::Record_)}
+        answers = [Message.ptr(name, service_instance, ttl)]
         additionals = [
           Message.srv(service_instance, @host, @port, ttl),
           Message.txt(service_instance, txt_strings, ttl),
         ]
         @addresses.each { |address| additionals << Message.a(@host, address, ttl) }
         {answers, additionals}
+      end
+
+      # The answer to a question under this advert's own subtype: the same
+      # records, their PTR under that name. Only for an advert with a `hint`.
+      def hint_records(ttl : UInt32 = Responder::TTL) : {Array(Message::Record_), Array(Message::Record_)}
+        records(ttl, Discovery.hint_name(hint.not_nil!))
       end
 
       def txt_strings : Array(Bytes)
@@ -264,11 +276,13 @@ module Burl
       # not about `_burl._tcp` -- two different answers, because the
       # first is a thing to count and the second is every other packet on
       # the group.
-      def self.from_packet?(packet : Message::Packet) : Advert?
+      # With `hint`, only an answer under that subtype is read.
+      def self.from_packet?(packet : Message::Packet, hint : String? = nil) : Advert?
         return nil unless packet.response?
+        asked = hint ? Discovery.hint_name(hint) : Discovery.service_name
 
         ptr = packet.records.find do |rr|
-          rr.type == Message::TYPE_PTR && Name.equal?(rr.name, Discovery.service_name)
+          rr.type == Message::TYPE_PTR && Name.equal?(rr.name, asked)
         end
         return nil unless ptr
 
