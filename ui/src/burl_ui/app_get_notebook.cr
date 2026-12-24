@@ -15,7 +15,7 @@ module Burl
       @get_opens : String? = nil
       # What "Get notebook..." was last pressed on: the address, the name the
       # picker offers and the computer named there.
-      @get_asked : {String, String, String}? = nil
+      @get_asked : {String, String, String, String}? = nil
       # Whether the computer asked wants a code: not where it is paired with
       # this one.
       @get_needs_code : Bool = true
@@ -41,7 +41,7 @@ module Burl
         return unless computer = @link_search.try(&.found).try(&.computers.find { |c| c.base_url == url })
         name, on, host = computer.name.rpartition(" on ")
         name, host = host, computer.address if on.empty?
-        @get_asked = {url, App.bare_file_stem(name), host}
+        @get_asked = {url, App.bare_file_stem(name), host, name}
         last = @settings.existing_recent_paths.first?
         open_file_browser!(BrowsePurpose::GetNotebook, start_dir: last.try { |path| File.dirname(path) })
       end
@@ -87,13 +87,25 @@ module Burl
         "burl cannot write in this folder. Choose another one."
       end
 
+      # The code step names a notebook and a computer in their own words,
+      # and what to do comes after them: none of it may be cut.
+      SERVE_CODE_MAX_LINES = 8
+
+      # The first sentence in lines; at the code step a name with no spaces
+      # is broken inside, as in the list row.
+      def self.serve_intro_wrap(text : String, width : Int32, code_step : Bool,
+                                &measure : String -> Int32) : Array(String)
+        lines = code_step ? SERVE_CODE_MAX_LINES : SERVE_INTRO_MAX_LINES
+        Footer.wrap(text, width, lines, break_words: code_step) { |s| measure.call(s) }
+      end
+
       # What the Serve panel says in place of its usual first sentence while
       # a code is all that "Get notebook..." still needs.
       private def get_code_line : String?
         return unless @get_needs_code && get_destination_for(pull_address)
         return unless asked = @get_asked
-        _, notebook, computer = asked
-        "To get #{notebook}, press Show a code on #{computer}, type that code here and press Pull."
+        _, _, computer, notebook = asked
+        "To get \"#{notebook}\", press Show a code on \"#{computer}\", type that code here and press Pull."
       end
 
       # Whether Enter presses Pull: in the code field, while getting.

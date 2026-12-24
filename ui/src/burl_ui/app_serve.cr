@@ -354,9 +354,9 @@ module Burl
 
       def serve_intro_lines : Array(String)
         _, _, w, _ = serve_panel_bounds
-        Footer.wrap(serve_intro, w - 2 * SERVE_PANEL_PAD, SERVE_INTRO_MAX_LINES) { |s|
+        App.serve_intro_wrap(serve_intro, w - 2 * SERVE_PANEL_PAD, !get_code_line.nil?) do |s|
           measure_text(s, MENU_FONT_SIZE)
-        }
+        end
       end
 
       # Every pixel this panel is responsible for, on the help panel's
