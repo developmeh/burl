@@ -177,7 +177,7 @@ module Burl
         finishing = @recipe_finishing || return
         return unless finishing.shown?
         # The test hook's held list holds the line on screen with it.
-        return if @recipe_kept.working.each_value.any?(&.held)
+        return if @recipe_kept.working.each_value.any?(&.held?)
         @recipe_finishing = nil
         @recipe_finish_said = true
         dispatch_guarded("leave", -> { finishing.go.call })
