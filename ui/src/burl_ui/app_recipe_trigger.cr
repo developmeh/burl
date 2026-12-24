@@ -64,8 +64,13 @@ module Burl
       # else its schedule, else what it runs on. Nil for one that does
       # neither.
       private def recipe_auto_status : String?
-        recipe_held_words || recipe_schedule_status ||
-          recipe_trigger_parent.try { |parent| Burl::Recipe::Trigger::Words.runs(parent.title) }
+        recipe_held_words || recipe_schedule_status || recipe_runs_words
+      end
+
+      private def recipe_runs_words : String?
+        parent = recipe_trigger_parent || return nil
+        return Burl::Recipe::Trigger::Words.put_away(parent.title, parent.read_only_word) if parent.read_only?
+        Burl::Recipe::Trigger::Words.runs(parent.title)
       end
 
       # A person's "go on" on a held recipe: what waited runs next.

@@ -28,6 +28,12 @@ module Burl
           "held: ran #{ran} times #{day}"
         end
 
+        # On the right of the RUN bar when the watched note is put away;
+        # `word` as `Note#read_only_word` has it.
+        def self.put_away(parent : String, word : String) : String
+          "#{cut(parent)} is #{word}, so this does not run"
+        end
+
         # The sentence more in read and accept.
         def self.accept(parent : String) : String
           "It will also run by itself when anyone who can write under #{cut(parent)} changes a note there, " \
@@ -55,11 +61,12 @@ module Burl
         private def self.who(writer : Seen::Writer?, own : Bool) : String
           return "writer not recorded" unless writer
           return "written here" if writer.here && own
-          case writer.client
-          when "import" then writer.from ? "from synced copy #{writer.from}" : "from a synced copy"
-          when "mcp"    then "from an assistant on #{cut(writer.host)}"
-          else               "from #{cut(writer.host)}"
-          end
+          from = case writer.client
+                 when "import" then writer.from ? "from synced copy #{writer.from}" : "from a synced copy"
+                 when "mcp"    then "from an assistant on #{cut(writer.host)}"
+                 else               "from #{cut(writer.host)}"
+                 end
+          writer.unsure ? "#{from}, not known if that is this computer" : from
         end
       end
     end
