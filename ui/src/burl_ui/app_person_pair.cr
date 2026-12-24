@@ -290,6 +290,12 @@ module Burl
         {row.base_url, row.host}
       end
 
+      # The listed row Pair goes to at `url`: the one picked, or the one at
+      # the address typed.
+      private def person_target_row(url : String) : Burl::Discovery::Listing::Row?
+        person_picked || person_rows.find { |row| row.base_url == url }
+      end
+
       # The warning last worked out for the typed address: it reads files,
       # so once per change rather than once per frame.
       @person_server_warned : {String, String?}? = nil
@@ -310,7 +316,8 @@ module Burl
       # P3's Pair: the other burl's root for the code, this side's
       # refusals (this machine, a linked key, an ended key), then the
       # request, signed to prove this machine holds its key. A locked key
-      # is refused before anything is sent. Then P4.
+      # is refused before anything is sent. Then P4. With a listed row, the
+      # code goes only to a computer that proves the row's key, as Pull's does.
       def person_pair! : Nil
         @person_error = nil
         home = link_home || return (@person_error = PAIR_NEEDS_IDENTITY)
@@ -318,7 +325,8 @@ module Burl
         url = target[0]
         code = @person_code_field.text.strip.delete(' ')
         return (@person_error = PERSON_NO_CODE) if code.empty?
-        other = Burl::Serve::Client.person_home(url, code)
+        row = person_target_row(url)
+        other = Burl::Serve::Client.person_home(url, code, expect: row.try { |listed| disc_row_key(listed) }) # rule:personrow
         return (@person_error = PERSON_THIS % other.name) if other.fingerprint == home.fingerprint
         Burl::Identity::Trust.check!(@db.db, home, other.fingerprint, "trusted", other.public_key)
         ticket = Burl::Serve::Client.person_request(url, code, identity_store.signer(home), other)
@@ -332,7 +340,9 @@ module Burl
           else
             trust_sentence(ex.detail || ex.message.to_s)
           end
-      rescue ex : Burl::Serve::Client::Error
+      rescue ex : Burl::Serve::Client::OtherHost
+        @person_error = row ? DISC_OTHER_HOST % {url, row.name, "Nothing was sent."} : ex.message
+      rescue ex : Burl::Serve::Client::Error | Burl::Serve::KnownHosts::Mismatch
         @person_error = ex.message
       rescue ex : Burl::Identity::SignRefused
         @person_error = sign_refusal_line(ex) || ex.message

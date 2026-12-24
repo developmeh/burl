@@ -52,10 +52,15 @@ describe "the connections burl makes to a host" do
   end
 
   # A code may go to a computer that was never identified, because a person
-  # typed it for a first meeting. Adding a person is one, by `GET /pair`.
-  # `.identify` is the other, and says so in its own body.
+  # typed it for a first meeting: adding a person, by `GET /pair`, and
+  # `.identify`. Both ask `.first_expected` for the key, and nothing else does.
   it "name the computer that was identified, except where a code meets one for the first time" do
-    unnamed_callers(File.join(__DIR__, "..", "src", "burl")).should eq(["serve/client_person_pair.cr: expected_at"])
+    burl = File.join(__DIR__, "..", "src", "burl")
+    unnamed_callers(burl).should be_empty
+    first = Dir.glob(File.join(burl, "**", "*.cr")).select do |path|
+      File.read_lines(path).any? { |line| line.matches?(/\A(?!\s*#).*(?<!def self\.)\bfirst_expected\(/) }
+    end
+    first.map(&.lchop("#{burl}/")).sort!.should eq(["serve/client.cr", "serve/client_person_pair.cr"])
   end
 
   it "name the host and port in the request, as an address with brackets does" do

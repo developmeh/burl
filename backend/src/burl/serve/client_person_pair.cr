@@ -20,10 +20,13 @@ module Burl
       # The other burl's root, for today's code (`GET /pair?kind=person`),
       # with its notebook and the number it gave for one request. A burl
       # that is not showing a code to add a person refuses with
-      # `Host::REFUSED_NOT_SHOWING`. This is a first meeting by code: with no
-      # key kept for the address, whoever answers there gets it.
-      def self.person_home(base_url : String, code : String) : PairHome
-        read_pair_home(base_url, code, "#{Host::PAIR_ROUTE}?kind=person", expected_at(base_url, code, proved: nil))
+      # `Host::REFUSED_NOT_SHOWING`. This is a first meeting by code: it goes
+      # to the key kept for the address, or to `expect`, the new key a listed
+      # row shows, and with neither to whoever answers there. `OtherHost` when
+      # what answers has another key than `expect`, and it was sent nothing.
+      def self.person_home(base_url : String, code : String, *, expect : String? = nil) : PairHome
+        read_pair_home(base_url, code, "#{Host::PAIR_ROUTE}?kind=person",
+          first_expected(base_url, code, KnownHosts.path, KnownHostKeys.path, expect))
       rescue ex : OlderHome
         raise OlderHome.new(ex.computer, PAIR_NEEDS_UPDATE)
       end

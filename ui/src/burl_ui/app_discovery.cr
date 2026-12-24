@@ -307,7 +307,12 @@ module Burl
       def disc_pull_fingerprint : String?
         return nil unless source = @disc_source
         url = pull_address
-        shown = source.snapshot.rows.find { |r| r.base_url == url }.try(&.shown_fingerprint)
+        source.snapshot.rows.find { |r| r.base_url == url }.try { |row| disc_row_key(row) }
+      end
+
+      # The new key `row` shows, or nil when it shows none or an old one.
+      def disc_row_key(row : Burl::Discovery::Listing::Row) : String?
+        shown = row.shown_fingerprint
         shown if shown.try(&.starts_with?(Burl::Serve::HostKeyPair::FINGERPRINT_PREFIX)) # rule:rownewkey
       end
 

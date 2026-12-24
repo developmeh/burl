@@ -194,6 +194,18 @@ describe "a computer that answers under another key than the one kept (plan 2622
     end
   end
 
+  # The new key a listed row shows, where none is kept for the address.
+  it "is sent nothing at all by Add a person when a listed row shows another key" do
+    ChannelRig.config do
+      ByteKeeper.open(pair: Burl::Serve::HostKeyPair.generate) do |url, keeper|
+        listed = Burl::Serve::HostKeyPair.generate.fingerprint
+        expect_raises(CcsClient::OtherHost) { CcsClient.person_home(url, CCS_CODE, expect: listed) }
+        keeper.kept.size.should eq(1)
+        keeper.kept.sum(&.size).should eq(0)
+      end
+    end
+  end
+
   # A paired asker may meet a new key its home's root signed for, and that
   # signature comes in the answer, so it does ask.
   it "is sent by a paired asker its root's fingerprint and a signature, and no name, code or text" do
