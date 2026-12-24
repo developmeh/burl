@@ -1,0 +1,6 @@
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Table of contents', '0000000000000000000000000000b500', 'recipe', 'Recipe: Table of contents' || char(10) || '  Trigger: the notes under [[Trial]] change' || char(10) || '  Make markdown note "Index" under [[Lists]]')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'Trial', '0000000000000000000000000000b501')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A2', 'Lists', '0000000000000000000000000000b502')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000b501'), 'B0', 'Meeting with the builders about the drainage', '0000000000000000000000000000b503')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000b501'), 'B1', 'Roof', '0000000000000000000000000000b504')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000b501'), 'B2', 'Garden', '0000000000000000000000000000b505')

@@ -1,0 +1,7 @@
+# TRIGGER: an accepted recipe with a Trigger: line says on the RUN bar what
+# it runs on (REVIEW 2982).
+mode Tree
+selected 0
+row 0 title Table of contents
+recipe_run_panel none
+recipe_run_bar  | preview, step through, run | runs when notes under Trial change

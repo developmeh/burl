@@ -1,0 +1,8 @@
+# TRIGGER: read and accept says it will also run by itself, in Paul's words
+# (REVIEW 2982, item 3).
+mode Tree
+selected 0
+row 0 title Table of contents
+recipe_run_panel accept
+recipe_run_bar read and accept | accept, close | this recipe
+recipe_run_line It will also run by itself when a note under Trial changes.

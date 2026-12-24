@@ -10150,3 +10150,7 @@ note-link-missing-unpaired	expand-all,missing-note-link:burl://note/0de000000000
 note-link-missing-synced	expand-all,sync-pin:ready,missing-note-link:burl://note/0de00000000000000000000000000006a1b2c3d4,sync-pin:done	4	1280x800
 # ORSKIP (note 2943): a preview with a step that is skipped.
 orskip-preview	recipe-preview	4	1280x800
+recipe-trigger-bar	recipe-accept,recipe-accept-confirm	4	1280x800
+recipe-trigger-accept	recipe-accept	4	1280x800
+recipe-trigger-held	recipe-accept,recipe-accept-confirm,down,create-child,rename-commit,up,up,up,up,up	400	1280x800
+recipe-trigger-history	recipe-accept,recipe-accept-confirm,recipe-schedule	4	1280x800
