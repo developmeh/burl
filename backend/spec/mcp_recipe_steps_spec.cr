@@ -124,7 +124,10 @@ describe "burl_recipe_steps" do
       found.should_not be_empty
       found.each do |step|
         step["does"].as_s.should_not be_empty
-        step["writes"].as_s.should_not be_empty unless step["does"].as_s.includes?("as found")
+        # One added to make another's input writes nothing and says so by
+        # saying nothing.
+        next if step["does"].as_s.includes?("as found") || step["pattern"] == "Declare {v: text}"
+        step["writes"].as_s.should_not be_empty
       end
     end
   end
