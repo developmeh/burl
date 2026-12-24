@@ -74,6 +74,27 @@ module Burl
           !BurlRecipe::Schedule.rule_of(parsed).nil? || !BurlRecipe::Trigger.ref_of(parsed).nil?
         end
       end
+
+      # How many of them `recipes due` names, and how much of a title.
+      UNACCEPTED_LINES     = 20
+      UNACCEPTED_TITLE_MAX = 80
+
+      # One line for each, in burl's own sentence around the title, then
+      # how many more there are. A title is text from the file: it is cut,
+      # then its control, format and line or paragraph separator characters
+      # become spaces, so it cannot move the cursor or draw over a line.
+      def self.render_unaccepted(list : Array(Note)) : String
+        String.build do |io|
+          list.first(UNACCEPTED_LINES).each do |note|
+            title = note.title.scrub
+            title = title[0, UNACCEPTED_TITLE_MAX - 3] + "..." if title.size > UNACCEPTED_TITLE_MAX
+            io << title.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
+            io << " is not accepted on this machine. Open it in burl to accept it.\n"
+          end
+          more = list.size - UNACCEPTED_LINES
+          io << "and " << more << " more are not accepted on this machine.\n" if more > 0
+        end
+      end
     end
   end
 end

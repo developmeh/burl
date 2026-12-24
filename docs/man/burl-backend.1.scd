@@ -225,7 +225,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	record. Only the latest occurrence is ever due, so a notebook left
 	closed for a week lists one. After them it names each recipe with a
 	*Schedule:* or *Trigger:* line that is not accepted on this machine
-	and so never starts by itself. It writes nothing and refuses a notebook
+	and so never starts by itself, twenty at most and then how many more.
+	It writes nothing and refuses a notebook
 	older than this burl's format in one line, without upgrading it.
 	*--now* pins the clock, written without a zone; the default is this
 	machine's local time.

@@ -1361,10 +1361,8 @@ module Burl
           whens = Recipe::Schedule.pending(notes, acceptance, log, now)
           todos = Recipe::TodoSchedule.render_due(notes, acceptance, log, now.to_s("%F"))
           # A recipe that would start by itself and is not accepted here is
-          # named, in burl's own sentence around its cleaned title.
-          waits = Recipe::Schedule.unaccepted(notes, acceptance).join do |note|
-            "#{guidance_clean(note.title)} is not accepted on this machine. Open it in burl to accept it.\n"
-          end
+          # named after them.
+          waits = Recipe::Schedule.render_unaccepted(Recipe::Schedule.unaccepted(notes, acceptance))
           listed = (whens.empty? ? "" : Recipe::Schedule.render_pending(whens)) + todos + waits
           stdout.print(listed.empty? ? "nothing is due\n" : listed)
         end

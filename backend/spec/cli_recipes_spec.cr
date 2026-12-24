@@ -187,9 +187,12 @@ describe "burl-backend recipes due, for a recipe that is not accepted on this ma
   end
 
   it "names twenty and counts the rest" do
-    many = (1..23).map { |i| {"Tidy #{i.to_s.rjust(2, '0')}", RECIPES_SCHEDULED} }
-    recipes_waiting(many[0], many[1], *{many[2], many[3], many[4], many[5], many[6], many[7], many[8], many[9], many[10], many[11],
-                                        many[12], many[13], many[14], many[15], many[16], many[17], many[18], many[19], many[20], many[21], many[22]}) do |path|
+    recipes_waiting({"Tidy 01", RECIPES_SCHEDULED}) do |path|
+      db = Burl::Database.open(path)
+      notes = Burl::Notes.new(db.db)
+      (2..23).each { |i| notes.create(nil, "Tidy #{i.to_s.rjust(2, '0')}", body: RECIPES_SCHEDULED, format: "recipe") }
+      db.save
+      db.close
       lines = recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.lines
       lines.size.should eq(21)
       lines.first(20).should eq((1..20).map { |i| "Tidy #{i.to_s.rjust(2, '0')}#{RECIPES_ASK.chomp}" })
