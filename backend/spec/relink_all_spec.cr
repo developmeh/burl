@@ -144,7 +144,8 @@ describe "Notes#relink_all!" do
       whole.count(&.includes?("Calls filed::")).should eq 2
       whole.count(&.includes?("\"Own calls::")).should eq 1
       whole.count(&.includes?(%(heading named "Spend::))).should eq 1
-      whole.count(&.starts_with?("accept ")).should eq 2
+      # The two recipes' rows, and the mark `accept!` leaves for dated lines.
+      whole.count(&.starts_with?("accept ")).should eq 3
       whole.count { |line| line.starts_with?("accept ") && !before.includes?(line) }.should eq 2
     ensure
       Dir.glob("#{path}*").each { |file| File.delete(file) }
