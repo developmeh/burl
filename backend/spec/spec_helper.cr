@@ -36,6 +36,7 @@ Spec.around_each do |example|
   process = Burl::Attribution.process
   identity = Burl::Attribution.identity
   device_signer = Burl::Attribution.device_signer
+  accept_keys = Burl::AcceptSignature.keys
   begin
     example.run
   ensure
@@ -44,7 +45,29 @@ Spec.around_each do |example|
     Burl::Attribution.process = process
     Burl::Attribution.identity = identity
     Burl::Attribution.device_signer = device_signer
+    Burl::AcceptSignature.keys = accept_keys
   end
+end
+
+# The host key an accept is signed with (`Burl::AcceptSignature`) is the
+# suite's own, in a folder of its own, so no example reads or makes one in
+# the config folder of whoever runs the suite. An example that needs a
+# computer with another key, or with none, sets its own and the hook above
+# puts this one back.
+SPEC_ACCEPT_KEYS = Burl::AcceptSignature::FileKeys.new(
+  File.join(File.tempname("bk").tap { |dir| Dir.mkdir_p(dir) }, "serve_host_key_ed25519"))
+Burl::AcceptSignature.keys = SPEC_ACCEPT_KEYS
+
+# A press of this computer's for `note_stable_id`, written as
+# `Guidance#accept!` writes one, for an example that needs a press naming
+# a hash or a counter no accept would give it.
+def spec_press!(db : Burl::Database, note_stable_id : String, hash : Bytes, at_counter : Int64? = nil,
+                device : String = Burl::DeviceId.current) : Nil
+  notebook = db.db.query_one("SELECT id FROM notebook_identity", as: String)
+  at = Burl::AcceptSignature.now
+  signature = Burl::AcceptSignature.sign(Burl::Guidance.press_claim(notebook, note_stable_id, hash, at_counter, device, at))
+  db.db.exec("INSERT OR REPLACE INTO guidance_acceptance (note_stable_id, device, guidance_hash, accepted_at, at_counter, signature) " \
+             "VALUES (?, ?, ?, ?, ?, ?)", note_stable_id, device, hash, at, at_counter, signature)
 end
 
 # Every spec gets its own throwaway `.burl` file rather than an in-memory

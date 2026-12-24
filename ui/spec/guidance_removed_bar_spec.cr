@@ -67,8 +67,13 @@ private def with_grb_removed(accepted : Bool = true, lost : Bool = false, author
         end
         if lost
           # The press names a text this file does not hold.
-          db.db.exec("UPDATE guidance_acceptance SET guidance_hash = ? WHERE note_stable_id = ?",
-            Bytes.new(32, 0xaa_u8), guided.stable_id)
+          # Signed as a press is, or it would be no press at all.
+          notebook = db.db.query_one("SELECT id FROM notebook_identity", as: String)
+          lost_hash, at = Bytes.new(32, 0xaa_u8), Burl::AcceptSignature.now
+          counter = db.db.query_one("SELECT at_counter FROM guidance_acceptance WHERE note_stable_id = ?", guided.stable_id, as: Int64?)
+          claim = Burl::Guidance.press_claim(notebook, guided.stable_id, lost_hash, counter, Burl::DeviceId.current, at)
+          db.db.exec("UPDATE guidance_acceptance SET guidance_hash = ?, accepted_at = ?, signature = ? WHERE note_stable_id = ?",
+            lost_hash, at, Burl::AcceptSignature.sign(claim), guided.stable_id)
         end
         db.save
         app = Burl::UI::App.new(notes, db)

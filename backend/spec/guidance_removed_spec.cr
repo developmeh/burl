@@ -346,3 +346,43 @@ describe "a drain that brings a removal of guidance" do
     end
   end
 end
+
+describe "a removal's accept this computer did not sign" do
+  # A row that says this computer accepted the removal, with no signature
+  # of its host key, is no press: the removal still waits.
+  it "leaves the removal waiting, where this computer's own press would take it" do
+    with_grm_home do |db, lenovo, note|
+      grm_signed(db, lenovo, note, ["Lanes never push."])
+      grm_unsigned(db, note, GRM_NONE)
+      grm_guidance(db).removals_waiting.should eq([note.id])
+      removed = Burl::Merkle.bin(Burl::GuidanceWrites::REMOVED)
+      db.db.exec "INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, at_counter) VALUES (?, ?, ?, 99)",
+        note.stable_id, Burl::DeviceId.current, removed
+      grm_guidance(db).removals_waiting.should eq([note.id])
+      grm_cascade(db, note).complete?.should be_false
+      # The control: the same row, signed by this computer.
+      spec_press!(db, note.stable_id, removed, 99_i64)
+      grm_guidance(db).removals_waiting.should be_empty
+      grm_cascade(db, note).complete?.should be_true
+    end
+  end
+end
+
+describe "the accept of a removal" do
+  it "is signed as any press is, and is no press once its signature is gone" do
+    with_grm_home do |db, _lenovo, note|
+      grm_unsigned(db, note, ["Lanes never push."])
+      grm_guidance(db).accept!(note.id)
+      grm_unsigned(db, note, GRM_NONE)
+      grm_guidance(db).removals_waiting.should eq([note.id])
+      grm_guidance(db).accept_removal!(note.id).should be_true
+      hash, signature = db.db.query_one("SELECT guidance_hash, signature FROM guidance_acceptance WHERE note_stable_id = ?",
+        note.stable_id, as: {Bytes, Bytes?})
+      hash.should eq(Burl::Merkle.bin(Burl::GuidanceWrites::REMOVED))
+      signature.not_nil!.size.should eq(64)
+      grm_guidance(db).press(note.stable_id).not_nil!.hash.should eq(Burl::GuidanceWrites::REMOVED)
+      db.db.exec "UPDATE guidance_acceptance SET signature = NULL"
+      grm_guidance(db).press(note.stable_id).should be_nil
+    end
+  end
+end

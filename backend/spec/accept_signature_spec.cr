@@ -18,7 +18,6 @@ private def acs_others : Array(Burl::AcceptSignature::Claim)
   [
     ACS_CLAIM.copy_with(kind: Burl::AcceptSignature::Kind::Recipe),
     ACS_CLAIM.copy_with(kind: Burl::AcceptSignature::Kind::Line),
-    ACS_CLAIM.copy_with(kind: Burl::AcceptSignature::Kind::Lines),
     ACS_CLAIM.copy_with(notebook: "fedcba9876543210fedcba9876543210"),
     ACS_CLAIM.copy_with(subject: "01a2a73c8b4078d28fbfb0c9d531e6c6"),
     ACS_CLAIM.copy_with(hash: Burl::Merkle.bin(Burl::Merkle.digest("Lanes always push."))),

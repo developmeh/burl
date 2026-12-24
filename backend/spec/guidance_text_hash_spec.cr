@@ -201,8 +201,7 @@ describe "Burl::Guidance, read by the text it was accepted for" do
       guidance.set(leaf.id, ["Leaf rule."])
       [top, leaf].each do |note|
         key = store.note_guidance(store.hash_of(note.id).not_nil!).not_nil!.hash
-        db.db.exec("INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash) VALUES (?, ?, ?)",
-          note.stable_id, Burl::DeviceId.current, Burl::Merkle.bin(key))
+        spec_press!(db, note.stable_id, Burl::Merkle.bin(key))
       end
       inherited = guidance.cascade(middle.id)
       inherited.complete?.should be_true

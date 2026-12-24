@@ -229,11 +229,10 @@ describe "the latest signed write of a note's guidance" do
       glatest_row(db, lenovo, note, hash, 0_i64,
         Burl::GuidanceWrites.statement(note.stable_id, Burl::Merkle.bin(hash), "lenovo", "ui", "lenovo", lenovo.fingerprint))
       other = OpenSSL::Digest.new("SHA256").update("a text pressed long ago").final
-      db.db.exec "INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash) VALUES (?, ?, ?)",
-        note.stable_id, Burl::DeviceId.current, other
+      spec_press!(db, note.stable_id, other)
       glatest_complete?(db, note).should be_true
       # The same press made at v45 is later than that row.
-      db.db.exec "UPDATE guidance_acceptance SET at_counter = 0"
+      spec_press!(db, note.stable_id, other, 0_i64)
       glatest_complete?(db, note).should be_false
     end
   end
@@ -386,8 +385,7 @@ describe "the guidance last in force" do
       glatest_unsigned_write(db, note, ["Lanes push."])
       glatest_settled(db, note).text.should eq("Lanes never push.") # the control: the signature alone
       other = OpenSSL::Digest.new("SHA256").update("a text pressed long ago").final
-      db.db.exec "INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash) VALUES (?, ?, ?)",
-        note.stable_id, Burl::DeviceId.current, other
+      spec_press!(db, note.stable_id, other)
       glatest_settled(db, note).carried.withheld?.should be_true
     end
   end
@@ -432,6 +430,24 @@ describe "the guidance last in force" do
       Burl::FileSettings.new(db.db, db.merkle).set!("guidance_enable", "false")
       glatest_settled(db, note).should eq(Burl::Guidance::Settled.new("Lanes never push.", Burl::Guidance::Carried::Current, false))
       glatest_settled(db, note).words.should eq("off")
+    end
+  end
+end
+
+describe "a press this computer did not sign, beside a signed text" do
+  # A row for this computer with a high counter and no signature of its
+  # host key is no press: the text a trusted key signed stays in force.
+  it "leaves the signed text in force, where this computer's own press would end it" do
+    with_glatest_home do |db, lenovo, note|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_complete?(db, note).should be_true
+      other = OpenSSL::Digest.new("SHA256").update("a text nobody here pressed").final
+      db.db.exec "INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, at_counter) VALUES (?, ?, ?, 99)",
+        note.stable_id, Burl::DeviceId.current, other
+      glatest_complete?(db, note).should be_true
+      # The control: the same press, made by this computer.
+      spec_press!(db, note.stable_id, other, 99_i64)
+      glatest_complete?(db, note).should be_false
     end
   end
 end

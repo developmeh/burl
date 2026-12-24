@@ -27,6 +27,26 @@ require "file_utils"
 require "burl-backend/burl"
 require "./support/suite_dirs"
 
+# The host key an accept is signed with (`Burl::AcceptSignature`), held in
+# memory for the whole suite. The window signs a press with this computer's
+# key file, which a spec must neither read from whoever runs the suite nor
+# leave in the suite's own config folder (`LeakGuard`).
+class SpecAcceptKeys < Burl::AcceptSignature::Keys
+  def initialize
+    @pair = Burl::Serve::HostKeyPair.generate
+  end
+
+  def signing : Burl::Serve::HostKeyPair
+    @pair
+  end
+
+  def checking : Burl::Serve::HostKeyPair?
+    @pair
+  end
+end
+
+Burl::AcceptSignature.keys = SpecAcceptKeys.new
+
 # `EditController` mutates real data through `Burl::Notes`, so its specs
 # need an actual `.burl` file (same reasoning as backend/spec/spec_helper.cr's
 # own `with_test_db`).
