@@ -87,17 +87,24 @@ module Burl
         ToAcceptFace.items(to_accept_list)
       end
 
-      # Not now on the row drawn at `index`: the row is put off under the
+      # What a Not now target carries: its row, as the note and the kind.
+      private def to_accept_press_of(row : Burl::ToAccept::Row) : Int64
+        row.note * 4 + row.kind.value
+      end
+
+      # Not now on the row a target carried: the row is put off under the
       # name it has now, and entries whose rows changed since go with the
-      # same write. The list is read again for the next draw.
-      def to_accept_not_now!(index : Int32) : Nil
-        row = ToAcceptFace.rows(to_accept_list)[index]? || return
+      # same write. The list is read again for the next draw. A row that is
+      # no longer listed is not put off, and neither is another in its
+      # place; whatever goes wrong puts nothing off and says so.
+      def to_accept_not_now!(carried : Int64) : Nil
+        row = ToAcceptFace.rows(to_accept_list).find { |one| to_accept_press_of(one) == carried } || return
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
         key = Burl::ToAccept.key(row, @notes, Burl::Guidance.new(@db.db), acceptance) || return
         entry = Burl::ToAccept::NotNow::Entry.new(@db.notebook_id, row.stable_id, row.kind, key)
         @to_accept_failed = !to_accept_store.put!(entry, drop: to_accept_state[1].stale)
         forget_to_accept!
-      rescue SQLite3::Exception
+      rescue
         @to_accept_failed = true
       end
 
@@ -132,6 +139,7 @@ module Burl
       # put off.
       private def to_accept_targets(x : Int32, y : Int32, w : Int32) : Array({BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?})
         targets = [] of {BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?}
+        rows = ToAcceptFace.rows(to_accept_list)
         index = 0
         bottom = y + TO_ACCEPT_TOP
         to_accept_places(y).each do |(item, top)|
@@ -139,7 +147,8 @@ module Burl
           id = item.open || next
           button_x = x + w - 10 - ToAcceptFace::NOT_NOW_W
           targets << {BellTarget::Row, {x + 5, top, button_x - 8 - (x + 5), ToAcceptFace::ROW_H}, id.as(Int64?)}
-          targets << {BellTarget::NotNow, {button_x, top + 1, ToAcceptFace::NOT_NOW_W, ToAcceptFace::ROW_H - 2}, index.to_i64.as(Int64?)}
+          carried = rows[index]?.try { |row| to_accept_press_of(row) }
+          targets << {BellTarget::NotNow, {button_x, top + 1, ToAcceptFace::NOT_NOW_W, ToAcceptFace::ROW_H - 2}, carried}
           index += 1
         end
         if to_accept_put_off > 0

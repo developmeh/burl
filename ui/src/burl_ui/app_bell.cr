@@ -62,7 +62,7 @@ module Burl
         # Clear all on the count line, and the strip's Undo (S4, 369-R3/R4).
         ClearAll
         # On the To accept tab: a row's Not now, its payload the row's
-        # place among the rows drawn, and the foot's Show them.
+        # note and kind, and the foot's Show them.
         NotNow
         ShowPutOff
         Undo
@@ -594,7 +594,7 @@ module Burl
           place = bell_clear_place(bell) || return
           clear_all!(place, place.bell_remarks? ? bell.remarks : bell.changed)
         in .undo?         then undo_clear_all!
-        in .not_now?      then note_id.try { |i| to_accept_not_now!(i.to_i) }
+        in .not_now?      then note_id.try { |carried| to_accept_not_now!(carried) }
         in .show_put_off? then to_accept_show_put_off!
         in .tab?          then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
           # The view's filter follows the tab (REVIEW 1165 item 4), with
