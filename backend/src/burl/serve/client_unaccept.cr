@@ -1,4 +1,5 @@
 require "../device_id"
+require "../migrate"
 require "../schema_knowledge"
 
 module Burl
@@ -12,30 +13,37 @@ module Burl
 
       NOT_CLEARED = "burl could not remove what this notebook says is already accepted on this computer, " \
                     "so it was not kept."
+      DAMAGED        = "the fetched notebook failed its integrity check, so it was not kept."
+      NEWER_NOTEBOOK = "the fetched notebook was made by a newer burl, so it was not kept. " \
+                       "Upgrade burl on this computer."
       UNKNOWN_SCHEMA = "the fetched notebook holds a view or trigger burl did not write, so it was not kept."
-      UNLIKE_TABLES  = "the fetched notebook's acceptance tables are not as burl makes them, so it was not kept."
+      UNLIKE_TABLES  = "the fetched notebook's tables are not as burl makes them, so it was not kept."
 
       # How every SQLite file, and so every notebook, begins.
       SQLITE_HEADER = "SQLite format 3\u0000"
 
-      # A fetched notebook starts with nothing accepted here: this computer's
-      # rows leave the acceptance tables of the file at `path`, and no other
-      # row changes. The file's views, triggers and those tables are judged
-      # first. Raises `NotCleared` when the file is refused or the rows cannot
-      # all be removed from the file itself. A file that holds none of the
-      # rows is not written, and one that is no database is left for the
-      # caller to say so.
+      # How far an upgrade may grow a fetched file, in pages: four times what
+      # arrived and 64 MiB of 4 KiB pages over.
+      UPGRADE_FACTOR =      4
+      UPGRADE_SPARE  = 16_384
+
+      # Makes the file at `path`, just arrived from another computer, fit to
+      # keep. It is checked whole, upgraded where it lies when its format is
+      # older than this build's, checked again, and left with none of this
+      # computer's acceptances. No other row changes but the upgrade's.
+      # Raises `NotCleared` when any of that fails, and the caller deletes the
+      # file. A file that is no database is left for the caller to say so.
       def self.unaccept!(path : String, device : String = DeviceId.current) : Nil
         start = File.open(path) { |io| io.read_string({io.size, SQLITE_HEADER.bytesize}.min) }
         return unless start.to_slice == SQLITE_HEADER.to_slice
         beside = {"#{path}-wal", "#{path}-shm", "#{path}-journal"}
         # Left by an earlier try, and no part of what was fetched now.
         beside.each { |name| File.delete?(name) }
-        encoded = URI.encode_path(File.expand_path(path))
-        DB.open("sqlite3://#{encoded}?initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1") do |db|
+        Database.on_arrived(path) do |db|
+          notebook = db.using_connection { |conn| admit!(conn) }
+          upgrade!(db) if notebook
           db.using_connection do |conn|
-            conn.exec "PRAGMA trusted_schema = OFF"
-            tables = judge!(conn)
+            tables = judge!(conn, whole: notebook)
             next if held(conn, tables, device).zero?
             conn.transaction do
               tables.each { |table| conn.exec("DELETE FROM #{table} WHERE device = ?", device) }
@@ -46,11 +54,50 @@ module Burl
         raise NotCleared.new(NOT_CLEARED) if beside.any? { |name| File.exists?(name) }
         Database.read_alone(path) do |file|
           file.using_connection do |conn|
-            raise NotCleared.new(NOT_CLEARED) unless held(conn, judge!(conn), device).zero?
+            raise NotCleared.new(NOT_CLEARED) unless held(conn, acceptance_tables(conn), device).zero?
           end
         end
-      rescue ex : SQLite3::Exception | DB::Error
+      rescue ex : NotCleared
+        raise ex
+      rescue ex
+        # Whatever stopped it, the file has not been shown fit to keep.
         raise NotCleared.new("#{NOT_CLEARED} (#{ex.message})")
+      end
+
+      # What is asked of the file before anything in it may run: SQLite's
+      # integrity check, no view, no trigger name this build never declared,
+      # and no format newer than its own. True for a notebook; a database that
+      # is none may hold no trigger at all.
+      private def self.admit!(conn : DB::Connection) : Bool
+        raise NotCleared.new(DAMAGED) unless conn.query_all("PRAGMA quick_check", as: String) == ["ok"]
+        notebook = !conn.query_one?("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'notes'",
+          as: Int64).nil?
+        conn.query_all("SELECT type, name FROM sqlite_schema WHERE type IN ('view', 'trigger')",
+          as: {String, String}).each do |type, name|
+          declared = notebook && type == "trigger" && SchemaKnowledge.declares?(type, name)
+          raise NotCleared.new(UNKNOWN_SCHEMA) unless declared
+        end
+        version = conn.query_one("PRAGMA user_version", as: Int64)
+        raise NotCleared.new(NEWER_NOTEBOOK) if version > Migrate::CURRENT_VERSION
+        notebook
+      end
+
+      # This build's migration and nothing else an open does: no backup, key
+      # or record is made of a file that has no name yet.
+      private def self.upgrade!(db : DB::Database) : Nil
+        older = db.using_connection do |conn|
+          next false unless conn.query_one("PRAGMA user_version", as: Int64) < Migrate::CURRENT_VERSION
+          pages = conn.query_one("PRAGMA page_count", as: Int64)
+          conn.exec "PRAGMA max_page_count = #{pages * UPGRADE_FACTOR + UPGRADE_SPARE}"
+          true
+        end
+        Migrate.run(db) if older
+      end
+
+      private def self.acceptance_tables(conn : DB::Connection) : Array(String)
+        ACCEPTANCE_TABLES.to_a.select do |table|
+          conn.query_one?("SELECT 1 FROM sqlite_schema WHERE name = ? COLLATE NOCASE", table, as: Int64)
+        end
       end
 
       private def self.held(conn : DB::Connection, tables : Array(String), device : String) : Int64
@@ -59,28 +106,32 @@ module Burl
         end
       end
 
-      # Refuses a view, a trigger this build does not declare, and an
-      # acceptance table that is not a plain table with a stored `device`.
-      # Returns the acceptance tables the file has. A file of an older format
-      # is held to its triggers' names; its bodies are that format's.
-      private def self.judge!(conn : DB::Connection) : Array(String)
-        current = conn.query_one("PRAGMA user_version", as: Int64) == Migrate::CURRENT_VERSION
+      # The schema at this build's format: no view, every trigger this
+      # build's by name and text, the acceptance tables as burl writes them,
+      # and no generated or hidden column in any table. A `whole` notebook
+      # lacks none of those triggers and tables. Returns the acceptance tables.
+      private def self.judge!(conn : DB::Connection, whole : Bool) : Array(String)
+        triggers = Set(String).new
         conn.query_all("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger')",
           as: {String, String, String?}).each do |type, name, sql|
-          declared = type == "trigger" && SchemaKnowledge.declares?(type, name) &&
-                     (!current || SchemaKnowledge.declares_trigger?(name, sql.to_s))
+          declared = type == "trigger" && SchemaKnowledge.declares_as?(type, name, sql.to_s)
           raise NotCleared.new(UNKNOWN_SCHEMA) unless declared
+          triggers << name
         end
-        ACCEPTANCE_TABLES.to_a.select do |table|
-          found = conn.query_one?("SELECT type, sql FROM sqlite_schema WHERE name = ? COLLATE NOCASE",
+        raise NotCleared.new(UNKNOWN_SCHEMA) if whole && !SchemaKnowledge.all_triggers?(triggers)
+        tables = acceptance_tables(conn)
+        raise NotCleared.new(UNLIKE_TABLES) if whole && tables.size < ACCEPTANCE_TABLES.size
+        tables.each do |table|
+          type, sql = conn.query_one("SELECT type, sql FROM sqlite_schema WHERE name = ? COLLATE NOCASE",
             table, as: {String, String?})
-          next false unless found
-          type, sql = found
-          hidden = conn.query_one?("SELECT hidden FROM pragma_table_xinfo(?) WHERE name = 'device' COLLATE NOCASE",
-            table, as: Int64)
-          raise NotCleared.new(UNLIKE_TABLES) unless type == "table" && sql.to_s.starts_with?("CREATE TABLE") && hidden == 0
-          true
+          raise NotCleared.new(UNLIKE_TABLES) unless type == "table" && SchemaKnowledge.declares_as?(type, table, sql.to_s)
         end
+        computed = conn.query_one(<<-SQL, as: Int64)
+          SELECT count(*) FROM sqlite_schema s, pragma_table_xinfo(s.name) c
+           WHERE s.type = 'table' AND s.sql LIKE 'CREATE TABLE%' AND c.hidden <> 0
+          SQL
+        raise NotCleared.new(UNLIKE_TABLES) unless computed.zero?
+        tables
       end
     end
   end

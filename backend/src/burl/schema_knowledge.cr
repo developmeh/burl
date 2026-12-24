@@ -99,7 +99,7 @@ module Burl
     # its saves can be kept (ADR-0070 section 6, plan 2320 WLOG-8).
     @@log_writable = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
-    @@reference_triggers : Hash(String, String)? = nil
+    @@reference_texts : Hash({String, String}, String)? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
     @@reference_foreign_keys : Hash(String, Set(String))? = nil
 
@@ -519,21 +519,28 @@ module Burl
     end
 
     # Whether `sql` is the text this build's `schema.sql` declares for the
-    # trigger `name`, `--` comments aside: SQLite keeps the text as written,
-    # and a file made before the comments were stripped carries them.
-    def self.declares_trigger?(name : String, sql : String) : Bool
-      uncommented(sql) == reference_triggers[name]?
+    # trigger or table `name`, `--` comments and the run of white space
+    # aside: SQLite keeps the text as written, so a file made before the
+    # comments were stripped carries them, and a column added by a
+    # migration sits on another line.
+    def self.declares_as?(type : String, name : String, sql : String) : Bool
+      plain(sql) == reference_texts[{type, name}]?
     end
 
-    private def self.uncommented(sql : String) : String
-      sql.lines.map(&.sub(/[ \t]*--.*$/, "").rstrip).reject(&.empty?).join("\n")
+    # Whether `names` holds every trigger `schema.sql` declares.
+    def self.all_triggers?(names : Set(String)) : Bool
+      reference_texts.each_key.all? { |(type, name)| type != "trigger" || names.includes?(name) }
     end
 
-    private def self.reference_triggers : Hash(String, String)
-      if cached = @@reference_triggers
+    private def self.plain(sql : String) : String
+      sql.lines.map(&.sub(/[ \t]*--.*$/, "")).join(" ").split.join(" ")
+    end
+
+    private def self.reference_texts : Hash({String, String}, String)
+      if cached = @@reference_texts
         return cached
       end
-      result = {} of String => String
+      result = {} of {String, String} => String
       db = DB.open("sqlite3::memory:")
       begin
         db.using_connection do |conn|
@@ -541,13 +548,13 @@ module Burl
           err = Pointer(UInt8).null
           code = LibSQLite3.exec(handle, Database::STORED_SCHEMA_SQL, nil, nil, pointerof(err))
           raise SQLite3::Exception.new(handle) unless code.zero?
-          conn.query_all("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger'", as: {String, String})
-            .each { |name, sql| result[name] = uncommented(sql) }
+          conn.query_all("SELECT type, name, sql FROM sqlite_schema WHERE type IN ('table', 'trigger') AND sql IS NOT NULL",
+            as: {String, String, String}).each { |type, name, sql| result[{type, name}] = plain(sql) }
         end
       ensure
         db.close
       end
-      @@reference_triggers = result
+      @@reference_texts = result
     end
 
     # `(type, name)` for every schema object `conn` holds, excluding

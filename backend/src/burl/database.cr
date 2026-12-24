@@ -3920,6 +3920,36 @@ module Burl
       end
     end
 
+    # The file another computer sent, opened for checking and nothing more:
+    # no migration, no WAL switch, nothing recorded. Its own schema may call
+    # nothing and may not be rewritten, no extension loads and nothing is
+    # attached, each asked of the connection before it is used.
+    def self.on_arrived(path : String, & : DB::Database -> T) : T forall T
+      db = pool_on_existing(path, "initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1", defensive: true)
+      begin
+        db.using_connection { |conn| assert_arrived_guards!(conn) }
+        yield db
+      ensure
+        db.close
+      end
+    end
+
+    private def self.assert_arrived_guards!(conn : DB::Connection) : Nil
+      handle = conn.as(SQLite3::Connection).to_unsafe
+      # -1 asks a db_config switch how it stands and leaves it so.
+      defensive = 0
+      LibSQLite3.db_config(handle, SchemaTrust::SQLITE_DBCONFIG_DEFENSIVE, -1, pointerof(defensive))
+      loading = 0
+      LibSQLite3.db_config(handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, -1, pointerof(loading))
+      held = defensive == 1 && loading == 0 &&
+             conn.query_one("PRAGMA trusted_schema", as: Int64) == 0 &&
+             conn.query_one("PRAGMA writable_schema", as: Int64) == 0 &&
+             conn.query_all("SELECT name FROM pragma_database_list", as: String) == ["main"]
+      raise "the connection for an arrived file is not guarded" unless held
+    end
+
+    SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION = 1005
+
     # The notebook file at `path` read by itself, no log beside it looked at:
     # what a rename of that one file carries.
     def self.read_alone(path : String, & : DB::Database -> T) : T forall T
