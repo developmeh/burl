@@ -132,14 +132,14 @@ module Burl
             table, as: {String, String?})
           raise NotCleared.new(UNLIKE_TABLES) unless type == "table" && SchemaKnowledge.declares_as?(type, table, sql.to_s)
         end
-        # What this build does not declare it cannot speak for: the merge's
-        # own test.
-        raise NotCleared.new(NEWER_NOTEBOOK) if whole && !SchemaKnowledge.undeclared(conn).empty?
         computed = conn.query_one(<<-SQL, as: Int64)
           SELECT count(*) FROM sqlite_schema s, pragma_table_xinfo(s.name) c
            WHERE s.type = 'table' AND s.sql LIKE 'CREATE TABLE%' AND c.hidden <> 0
           SQL
         raise NotCleared.new(UNLIKE_TABLES) unless computed.zero?
+        # What this build does not declare it cannot speak for: the merge's
+        # own test.
+        raise NotCleared.new(NEWER_NOTEBOOK) if whole && !SchemaKnowledge.undeclared(conn).empty?
         tables
       end
     end
