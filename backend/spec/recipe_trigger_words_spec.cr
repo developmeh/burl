@@ -42,8 +42,8 @@ describe Burl::Recipe::Trigger::Words do
   end
 
   it "says at the accept who can set a recipe off" do
-    Burl::Recipe::Trigger::Words.accept("Trial").should eq \
-      "It will also run by itself when anyone who can write under Trial changes a note there, " \
-      "a paired phone and an assistant included."
+    said = "It will also run by itself when anyone who can write under Trial changes a note there, " \
+           "a paired phone and an assistant included."
+    Burl::Recipe::Trigger::Words.accept("Trial").should eq said
   end
 end
