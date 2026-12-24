@@ -78,8 +78,8 @@ module Burl
             # Put away, it is not read: what was kept stays.
             next if parent.read_only?
             entries[current.stable_id] = anew(notes, parent, entries[current.stable_id]?)
-          elsif entries[current.stable_id]?.try(&.groups.empty?) != true
-            # Its open groups are still to be written.
+          elsif entries[current.stable_id]?.try { |was| was.groups.empty? && !was.stopped? } != true
+            # Its open groups are still to be written, or its stop kept.
             next
           else
             entries.delete(current.stable_id)
@@ -104,11 +104,41 @@ module Burl
         seen.locked do
           entries = seen.read
           entry = entries[recipe.stable_id]? || next
-          next unless entry.held_on
+          next unless entry.held_on || entry.stopped?
+          # A stop alone does not start the day's count again.
+          entry.today = 0 if entry.held_on
           entry.held_on = nil
-          entry.today = 0
+          entry.stopped = false
           seen.write(entries)
         end
+      end
+
+      # A person's stop: no run of `recipe` starts by itself until go on.
+      # False when another program holds the file, and nothing changed.
+      def self.stop!(seen : Seen, recipe : Note) : Bool
+        done = false
+        seen.locked do
+          entries = seen.read
+          entry = entries[recipe.stable_id]? || next
+          entry.stopped = true
+          seen.write(entries)
+          done = true
+        end
+        done
+      end
+
+      def self.stopped?(seen : Seen, recipe_stable_id : String) : Bool
+        seen.read[recipe_stable_id]?.try(&.stopped?) || false
+      end
+
+      # Whether it is running by itself: a change waits, or it ran within the
+      # last minute. Stop is offered then.
+      def self.active?(seen : Seen, recipe_stable_id : String, now : Time) : Bool
+        entry = seen.read[recipe_stable_id]? || return false
+        return false if entry.stopped? || entry.held_on
+        return true unless entry.met.empty?
+        last = entry.last_run_ms || return false
+        now.to_unix_ms - last < GROUP_QUIET.total_milliseconds
       end
 
       # For a run handed back with nothing written: the change it was started
@@ -145,7 +175,7 @@ module Burl
       # change that waits may start a run.
       def self.next_ms(seen : Seen) : Int64?
         entries = seen.read.values
-        starts = entries.compact_map { |entry| entry.ready_ms unless entry.held_on }
+        starts = entries.compact_map { |entry| entry.ready_ms unless entry.held_on || entry.stopped? }
         (starts + entries.flat_map(&.groups.values.map(&.closes_ms))).min?
       end
 
@@ -377,6 +407,7 @@ module Burl
         was.try do |old|
           entry.last_run_ms = old.last_run_ms
           entry.held_on = old.held_on
+          entry.stopped = old.stopped?
           entry.day, entry.today = old.day, old.today
           entry.groups, entry.ended = old.groups, old.ended
         end
@@ -396,7 +427,7 @@ module Burl
       # that reaches the count is held from then, whatever the day.
       private def self.may_start?(due : Pending, now : Time, floor : Int32, ceiling : Int32) : Bool
         entry = due.entry
-        return false if entry.held_on || now.to_unix_ms < due.ready_ms
+        return false if entry.held_on || entry.stopped? || now.to_unix_ms < due.ready_ms
         if last = entry.last_run_ms
           spacing = due.limits.spacing || floor.seconds
           return false if (now.to_unix_ms - last).abs < spacing.total_milliseconds

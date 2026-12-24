@@ -60,6 +60,7 @@ module Burl
       private def recipe_held_words : String?
         return nil unless recipe_trigger_parent
         note = @body_note_id.try { |id| @notes.find(id) } || return nil
+        return Burl::Recipe::Trigger::Words::STOPPED if Burl::Recipe::Trigger.stopped?(trigger_seen, note.stable_id)
         day, ran = Burl::Recipe::Trigger.held(trigger_seen, note.stable_id) || return nil
         redraw_at_midnight
         Burl::Recipe::Trigger::Words.held(day, ran, schedule_now.to_s("%F"))
@@ -78,7 +79,24 @@ module Burl
         Burl::Recipe::Trigger::Words.runs(parent.title)
       end
 
-      # A person's "go on" on a held recipe: what waited runs next.
+      # Whether the bar offers stop to a recipe that is running by itself.
+      private def recipe_trigger_active? : Bool
+        return false unless recipe_trigger_parent
+        note = @body_note_id.try { |id| @notes.find(id) } || return false
+        Burl::Recipe::Trigger.active?(trigger_seen, note.stable_id, schedule_now)
+      end
+
+      # Stop on a recipe with a `Trigger:` line also holds it until go on.
+      def recipe_trigger_stop! : Nil
+        return unless recipe_trigger_parent
+        note = @body_note_id.try { |id| @notes.find(id) } || return
+        refusing("stop") do
+          say_status!("The recipe is busy; press stop again.") unless Burl::Recipe::Trigger.stop!(trigger_seen, note)
+        end
+        async_changed!
+      end
+
+      # A person's "go on" on a held or stopped recipe: what waited runs next.
       def recipe_trigger_go_on! : Nil
         note = @body_note_id.try { |id| @notes.find(id) } || return
         refusing("go on") { Burl::Recipe::Trigger.go_on!(trigger_seen, note) }

@@ -75,6 +75,8 @@ module Burl
           # The day it reached the ceiling. It starts no run until a person
           # says go on. Deleting this file lifts the hold.
           property held_on : String? = nil
+          # A person pressed stop. Only go on lifts it.
+          property? stopped = false
           # The runs that wrote or failed on `day`. Kept here and never read
           # from the history, whose rows can arrive from another file.
           property day : String? = nil

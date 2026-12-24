@@ -259,6 +259,7 @@ module Burl
         end
         buttons = [{"preview", "recipe-preview"}, {"step through", "recipe-step"}, {"run", "recipe-run"}]
         buttons << {"go on", "recipe-go-on"} if recipe_held_words
+        buttons << {"stop", "recipe-stop"} if recipe_trigger_active?
         count = recipe_example_count
         buttons << {"examples (#{count})", "recipe-examples"} if count > 0
         # "fix N" (RECIPEFIX, frame fix-02-offered): the marked lines a fix

@@ -15,6 +15,8 @@ module Burl
           clean.size > CUT ? "#{clean[0, CUT]}..." : clean
         end
 
+        STOPPED = "stopped by you"
+
         # On the right of the RUN bar.
         def self.runs(parent : String) : String
           "runs when notes under #{cut(parent)} change"

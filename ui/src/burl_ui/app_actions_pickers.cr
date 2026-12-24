@@ -91,14 +91,17 @@ module Burl
           "recipe-verb-pick-up"      => -> { recipe_verb_pick_move!(-1) },
           "recipe-run"               => -> { recipe_run! },
           "recipe-continue"          => -> { recipe_continue! },
-          "recipe-stop"              => -> { recipe_stop! },
-          "recipe-close"             => -> { recipe_close! },
-          "recipe-undo-run"          => -> { recipe_undo_run! },
-          "recipe-fix"               => -> { recipe_fix_all! },
-          "recipe-accept"            => -> { recipe_accept! },
-          "recipe-accept-confirm"    => -> { recipe_accept_confirm! },
-          "recipe-go-on"             => -> { recipe_trigger_go_on! },
-          "recipe-schedule"          => -> { recipe_schedule! },
+          "recipe-stop"              => -> do
+            recipe_stop!
+            recipe_trigger_stop!
+          end,
+          "recipe-close"          => -> { recipe_close! },
+          "recipe-undo-run"       => -> { recipe_undo_run! },
+          "recipe-fix"            => -> { recipe_fix_all! },
+          "recipe-accept"         => -> { recipe_accept! },
+          "recipe-accept-confirm" => -> { recipe_accept_confirm! },
+          "recipe-go-on"          => -> { recipe_trigger_go_on! },
+          "recipe-schedule"       => -> { recipe_schedule! },
           # A recipe's examples (plan 430 RL7, app_recipe_examples.cr).
           "recipe-examples"     => -> { recipe_examples! },
           "recipe-example-down" => -> { recipe_example_select!(1) },
