@@ -3962,6 +3962,36 @@ module Burl
       end
     end
 
+    # The notebook at `path` read as it stands, while another program may
+    # hold it open: what that program committed and has not folded into the
+    # file is read too. The file and its `-wal` keep every byte, no file is
+    # made or removed, and `path` is taken as it is written, so a `+` or a
+    # `%20` in a name is that name.
+    #
+    # With a `-wal` and a `-shm` there, the read goes through both, on a
+    # read-only handle that does not checkpoint; at most the `-shm`, which
+    # is an index of the `-wal`, is written again. Otherwise the file is
+    # read alone (`.read_alone`). A `-wal` with no `-shm` is therefore not
+    # read, since reading it would make a `-shm`: the block then sees the
+    # notebook without the commits a stopped program left there.
+    #
+    # Raises `NotFoundError` when nothing is at `path`, and `DB::Error` or
+    # `SQLite3::Exception` for a file that is no notebook or is damaged.
+    def self.read_beside(path : String, & : DB::Database -> T) : T forall T
+      raise NotFoundError.new(path) unless File.exists?(path)
+      # SQLite keeps the two files beside the file a link leads to.
+      real = File.realpath(path)
+      unless File.exists?("#{real}-wal") && File.exists?("#{real}-shm") # rule:besidelog
+        return read_alone(real) { |db| yield db }
+      end
+      reader = open_reader(real, read_only: true, checkpoint_on_close: false)
+      begin
+        yield reader.db
+      ensure
+        reader.close
+      end
+    end
+
     # `DB.open("sqlite3://<path>?<params>")`, except that each connection
     # is opened without `CREATE` (F4 on BUG note 666). crystal-db opens a
     # pool's every new connection by path, and crystal-sqlite3 opens with
