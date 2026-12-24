@@ -40,6 +40,20 @@ object EngineJson {
         c.getString("text"), c.getBoolean("checked"), c.getBoolean("field"),
         if (c.isNull("label")) null else c.getString("label"))
 
+    // Engine.code (PHONECODE): the bridge's prefix, then home's answer or why
+    // there is none.
+    fun code(said: String): CodeSheet.Told {
+        if (said.startsWith("stopped:")) return CodeSheet.Told(no = CodeSheet.No.STOPPED)
+        if (!said.startsWith("ok:")) return CodeSheet.Told(said = said.substringAfter(':'))
+        val o = JSONObject(said.removePrefix("ok:"))
+        if (o.has("no")) return CodeSheet.Told(no = CodeSheet.No.valueOf(o.getString("no").uppercase()), said = o.getString("said"))
+        fun seconds(field: String) = if (o.isNull(field)) null else o.getInt(field)
+        return CodeSheet.Told(CodeSheet.Answer(
+            if (o.isNull("code")) null else o.getString("code"), seconds("changes_in"), seconds("shows_for"),
+            o.getBoolean("browser_waits"), o.getBoolean("pairing"),
+            if (o.isNull("ended")) null else o.getString("ended")))
+    }
+
     // Engine.conflicts (plan 2052 PHONEQUEUE P4): the note's lines owed an
     // answer, in note order.
     fun conflicts(json: String): List<ConflictModel.Line> {

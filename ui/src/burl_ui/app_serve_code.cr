@@ -58,6 +58,10 @@ module Burl
           serve_code_button(left + text_w - SERVE_HIDE_W, row, SERVE_HIDE_W, "Hide", "serve-hide-code")
         end
         row += SERVE_LINE_H + SERVE_PANEL_PAD // 2
+        if asked = host.phone_asked_sentence("this code")
+          @serve_asked_drawn = asked
+          row = draw_serve_note(left, row, text_w, asked, Palette.muted)
+        end
 
         lines = [SERVE_READ_ALOUD, SERVE_CHANGES]
         gate.showing_seconds_left.try { |seconds| lines << serve_shows_line(seconds) }

@@ -47,8 +47,11 @@ module Burl
       getter showing_left : Int32?
       @[JSON::Field(emit_null: true)]
       getter home : String?
+      # Which phone asked for the code that shows, and when, as one sentence.
+      getter asked : String?
 
-      def initialize(@showing : Bool, @code : String?, @seconds_left : Int32?, @showing_left : Int32?, @home : String?)
+      def initialize(@showing : Bool, @code : String?, @seconds_left : Int32?, @showing_left : Int32?, @home : String?,
+                     @asked : String? = nil)
       end
     end
 
@@ -116,8 +119,10 @@ module Burl
       getter stopped : Bool
       @[JSON::Field(emit_null: true)]
       getter last_synced : Int64?
+      # When its phone last asked for a code, if this service has seen it ask.
+      getter asked_code : Int64?
 
-      def initialize(@fingerprint : String, @name : String, @stopped : Bool, @last_synced : Int64? = nil)
+      def initialize(@fingerprint : String, @name : String, @stopped : Bool, @last_synced : Int64? = nil, @asked_code : Int64? = nil)
       end
     end
 

@@ -17,7 +17,7 @@ module Burl
       SHOW_FOR = 5.minutes
 
       # How a showing ended, how long it ran, and how many requests its
-      # code admitted. `ended_by` is "hidden", "expired" or "shown_again".
+      # code admitted. `ended_by` is "hidden", "expired", "shown_again" or "stopped".
       record ShowEnded, ended_by : String, shown_seconds : Int32, admitted : Int32
 
       getter? on_demand : Bool
@@ -35,15 +35,17 @@ module Burl
       # (`#showing_now`).
       getter showings : Int32 = 0
 
-      # Starts the code showing for `show_for`, from now.
+      # Starts the code showing for `show_for`, from now. While one shows,
+      # it is the same showing with a new end, so a pairing under way goes on,
+      # and it is home's. Home showing one also frees the phones' count.
       def show! : Nil
         now = @clock.call
         ended = @mutex.synchronize do
+          on = !lapse_due?(now) && !@showing_since.nil?
           previous = lapse(now) || end_showing(now, "shown_again")
-          @showings += 1
-          @showing_since = now
-          @showing_until = now + @show_for
-          @showing_admitted = 0
+          start_showing(now)
+          @showings -= 1 if on
+          @phone_starts.clear
           previous
         end
         report(ended)
@@ -95,6 +97,20 @@ module Burl
         Verdict::NotShowing
       end
 
+      # Called under the lock. A new showing, started by home until a caller
+      # says otherwise.
+      private def start_showing(now : Time) : Nil
+        @showings += 1
+        @showing_since = now
+        @showing_until = now + @show_for
+        @showing_admitted = 0
+        @starter = nil
+      end
+
+      private def lapse_due?(now : Time) : Bool
+        @showing_until.try { |ends| now >= ends } || false
+      end
+
       # Ends a showing whose span has run out, as of when it ran out.
       # Called under the lock.
       private def lapse(now : Time) : ShowEnded?
@@ -109,6 +125,8 @@ module Burl
         ended = ShowEnded.new(by, (at - since).total_seconds.to_i, @showing_admitted)
         @showing_since = nil
         @showing_until = nil
+        @starter = nil
+        @ended_why = by == "stopped" ? "hidden" : by unless by == "shown_again"
         @last_ended = at
         ended
       end

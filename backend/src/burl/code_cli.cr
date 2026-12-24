@@ -30,6 +30,7 @@ module Burl
         answer = Serve::CodeSocket.ask(path)
         silent = true unless answer.code
         lines << serve_line(answer)
+        answer.asked.try { |sentence| lines << sentence }
       rescue Serve::CodeSocket::Down
       rescue ex : Serve::CodeSocket::Refused
         refusals << CodeWords.refused(ex.message.to_s)
@@ -63,7 +64,9 @@ module Burl
       refusals = [] of String
       Serve::CodeSocket.all.each do |path|
         next unless Serve::CodeSocket.ask(path).notebook == notebook
-        stdout.puts serve_line(Serve::CodeSocket.ask(path, "show"))
+        answer = Serve::CodeSocket.ask(path, "show")
+        stdout.puts serve_line(answer)
+        answer.asked.try { |sentence| stdout.puts sentence }
         shown += 1
       rescue Serve::CodeSocket::Down
       rescue ex : Serve::CodeSocket::Refused
@@ -84,6 +87,7 @@ module Burl
       names.each do |notebook|
         state = Router::CodeState.from_json(client.call("code-state", {"name" => notebook}).to_json)
         lines << line_for(notebook, state, column)
+        state.asked.try { |sentence| lines << sentence }
       end
       lines << CodeWords.show_hint(Serve::Gate::SHOW_FOR.total_minutes.to_i)
     rescue Router::Control::Down | Router::Control::Slow
@@ -97,6 +101,7 @@ module Burl
       column = column_for(serving(client) | [name])
       state = Router::CodeState.from_json(client.call(hide ? "hide-code" : "show-code", {"name" => name}).to_json)
       stdout.puts line_for(name, state, column)
+      state.asked.try { |sentence| stdout.puts sentence }
       if state.showing && (words = state.home.try { |home| Identity::Words.for(home) })
         stdout.puts CodeWords.words_line(words)
       end

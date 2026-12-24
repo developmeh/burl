@@ -356,6 +356,10 @@ module Burl
         unless Identity.verify?(asker.public_key, Identity::Link.statement(notebook, asker.fingerprint, home.fingerprint), request.half)
           raise ArgumentError.new("that request asked to pair with another root than this one; ask it to pair again")
         end
+        if Identity::Link.revoked?(@database.db, asker.fingerprint)
+          name = Identity.root_name(@database.db, asker.fingerprint) || asker.name
+          raise ArgumentError.new("#{name}'s key was ended here, so it cannot pair again. Set up a new key on it.")
+        end
         half = yield Identity::Link.statement(notebook, home.fingerprint, asker.fingerprint)
         WriteTransaction.open(@database.db) do |conn|
           Identity.record_root!(conn, asker)

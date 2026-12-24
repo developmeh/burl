@@ -1834,6 +1834,7 @@ module Burl
         address = host.bind(bind, port)
         # What `burl-backend code` asks about the code (N4 part D).
         code_socket = Serve::CodeSocket.new(gate, File.realpath(positional[0]), address.port, log: stderr).start
+        code_socket.asked = -> { host.phone_asked_sentence("it") }
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
         # What a fetch hands over beyond the notes (#420, #433), the

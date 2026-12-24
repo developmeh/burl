@@ -176,8 +176,9 @@ module Burl
         getter name : String
         getter stopped : Bool
         getter last_synced : Int64?
+        getter asked_code : Int64?
 
-        def initialize(@fingerprint : String, @name : String, @stopped : Bool, @last_synced : Int64? = nil)
+        def initialize(@fingerprint : String, @name : String, @stopped : Bool, @last_synced : Int64? = nil, @asked_code : Int64? = nil)
         end
 
         # What the row says under the name (frame router-4s): "linked . last synced 14:22 today", or only "linked"
@@ -190,6 +191,11 @@ module Burl
             at = Time.unix(seen).in(zone)
             today = now.in(zone)
             parts << (at.date == today.date ? "last synced #{at.to_s("%H:%M")} today" : "last synced #{at.to_s("%b %-d %H:%M")}")
+          end
+          @asked_code.try do |asked|
+            at = Time.unix(asked).in(zone)
+            day = at.date == now.in(zone).date ? "#{at.to_s("%H:%M")} today" : at.to_s("%b %-d %H:%M")
+            parts << "asked for a code at #{day}"
           end
           parts.join(" . ")
         end
@@ -229,6 +235,8 @@ module Burl
         # whether the last showing ran out rather than being hidden. Only Show a code starts one: a reading never does.
         getter showing_left : Int32 = 0
         getter home : String? = nil
+        # Which phone asked for the code that shows, as the service says it.
+        getter asked : String? = nil
         @showing : Bool = false
         @ran_out : Bool = false
         @code_read_at : Time::Instant = Time.instant
@@ -310,12 +318,13 @@ module Burl
           end
           keys = (spec["keys"]?.try(&.as_a) || [] of JSON::Any).map do |each|
             PairedKey.new(each["fingerprint"].as_s, each["name"].as_s, each["stopped"]?.try(&.as_bool?) || false,
-              each["last_synced"]?.try(&.as_i64?))
+              each["last_synced"]?.try(&.as_i64?), each["asked_code"]?.try(&.as_i64?))
           end
           page = new(entry.name, entry.address, entry.path, entry.state, spec["code"]?.try(&.as_s?) || "",
             spec["code_left"]?.try(&.as_i?) || 0, requests, keys, spec["error"]?.try(&.as_s?))
           page.code_from_fixture(spec["showing_left"]?.try(&.as_i?), spec["home"]?.try(&.as_s?),
             spec["code_ended"]?.try(&.as_bool?) || false)
+          page.asked_from_fixture(spec["asked"]?.try(&.as_s?))
           page.browsers_from_fixture(spec)
           spec["held"]?.try { |held| page.held_from_fixture(held) }
           spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint, spec["signer"]?.try(&.as_s?) || "this machine") }
@@ -344,6 +353,10 @@ module Burl
           end
           @ran_out = ran_out && !@showing
           @home = home
+        end
+
+        def asked_from_fixture(asked : String?) : Nil
+          @asked = @showing ? asked : nil
         end
 
         def showing? : Bool
@@ -409,6 +422,7 @@ module Burl
           @code_left = state.seconds_left || 0
           @showing_left = state.showing_left || 0
           @home = state.home
+          @asked = state.asked
         end
 
         # What a scenario states about Receiving (plan 1702): the tick, the waiting changes and the forks held.
@@ -440,7 +454,7 @@ module Burl
                 request.seconds_left)
             end
           @keys = Array(Burl::Router::LinkRow).from_json(client.call("links", arg).to_json).map do |link|
-            PairedKey.new(link.fingerprint, link.name, link.stopped, link.last_synced)
+            PairedKey.new(link.fingerprint, link.name, link.stopped, link.last_synced, link.asked_code)
           end
           receiving = Burl::Router::Receiving.from_json(client.call("receiving", arg).to_json)
           @receive = receiving.receive
@@ -559,7 +573,7 @@ module Burl
         private def set_stopped(fingerprint : String, stopped : Bool, command : String,
                                 client : Burl::Router::Control::Client) : Bool
           client.call(command, {"name" => @name, "key" => fingerprint})
-          @keys = @keys.map { |key| key.fingerprint == fingerprint ? PairedKey.new(key.fingerprint, key.name, stopped, key.last_synced) : key }
+          @keys = @keys.map { |key| key.fingerprint == fingerprint ? PairedKey.new(key.fingerprint, key.name, stopped, key.last_synced, key.asked_code) : key }
           @error = nil
           true
         rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow

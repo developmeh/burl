@@ -76,6 +76,14 @@ module Burl
         @showing_until = nil.as(Time?)
         @showing_admitted = 0
         @last_ended = nil.as(Time?)
+        @ended_why = nil.as(String?)
+        # The key whose phone started the showing, the digits each phone was
+        # handed, and when phones started showings (`gate_phone.cr`).
+        @starter = nil.as(String?)
+        @handed = {} of String => Array(Handed)
+        @phone_starts = [] of Time
+        # A live session's nonce => when it was made.
+        @session_made = {} of String => Time
         @failures = Hash(Int64, Int32).new(0)
         # A live session's nonce => when it was last seen.
         @session_seen = {} of String => Time
@@ -190,6 +198,8 @@ module Burl
           @session_seen.reject! { |_, seen| now - seen > @session_idle }
           @session_passing.select! { |held| @session_seen.has_key?(held) }
           @session_from.select! { |held, _| @session_seen.has_key?(held) }
+          @session_made.select! { |held, _| @session_seen.has_key?(held) }
+          @session_made[nonce] = now
           @session_seen[nonce] = now
           @session_from[nonce] = from
           @session_passing << nonce if passing
@@ -261,3 +271,4 @@ module Burl
 end
 
 require "./gate_show"
+require "./gate_phone"

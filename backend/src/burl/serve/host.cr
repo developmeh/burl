@@ -163,7 +163,7 @@ module Burl
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
                 Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE, FRESH_ROUTE, SYNC_ROUTE, SYNC_ACK_ROUTE,
-                SYNC_TREE_ROUTE, SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE, SIGNED_NONCE_ROUTE, PAIR_ROUTE, "/pair/:id"]
+                SYNC_TREE_ROUTE, SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE, SIGNED_NONCE_ROUTE, PAIR_ROUTE, "/pair/:id", "/code"]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -202,7 +202,7 @@ module Burl
       # and false of the dispatch at the same time, which a `.size` a
       # spec reads cannot be.
       NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE, PAIR_ROUTE, "/pair/:id", SYNC_ROUTE, SYNC_ACK_ROUTE, SYNC_TREE_ROUTE,
-                        SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE]
+                        SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE, "/code"]
 
       # What a by-hash request's path starts with. Split out because
       # `/file/<hash>` is matched by prefix where the whole-path routes
@@ -512,6 +512,10 @@ module Burl
         # is for a caller the gate has admitted (security pass 1, N1).
         path = served_route(context) || return
         return if turned_away_in_clear?(context, path)
+        end_stopped_phones
+        if path == CODE_ROUTE && (request.method == "GET" || request.method == "POST")
+          return serve_phone_code(context)
+        end
 
         # `NON_GET_ROUTES`, dispatched before the method gate below
         # refuses everything else that is not `GET` -- see that array's
@@ -1206,6 +1210,7 @@ require "./host_call"
 require "./host_clear"
 require "./host_code_asked"
 require "./host_code_show"
+require "./host_code_phone"
 require "./host_reads"
 require "./host_sign_in"
 require "./host_snapshot"

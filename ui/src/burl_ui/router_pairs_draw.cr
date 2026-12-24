@@ -106,8 +106,10 @@ module Burl
           if words = page.words
             text(faces.regular, PairsPage::WORDS_LABEL, MARGIN, y + 2, 13, Palette.muted)
             text(faces.bold, words, MARGIN + 150, y + 2, 13, Palette.text)
-            y += WORDS_H
           end
+          # Which phone asked for the code that shows (PHONECODE; frame home-1-router-page), beside the words.
+          page.asked.try { |asked| text(faces.regular, asked, MARGIN + ASKED_X, y + 2, 13, Palette.text) }
+          y += WORDS_H if words || page.asked
           y = requests(page, y, bottom - (KEY_H + 56), w, faces, hits)
           # Room under the keys for one row of "Browsers signed in" when any browser is (plan 2583, PF5).
           browsers_h = page.browsers.empty? ? 0 : 28 + KEY_H + 12
@@ -180,6 +182,7 @@ module Burl
         CODE_BOX_W = 360
         CODE_BOX_H =  64
         WORDS_H    =  30
+        ASKED_X    = 452
 
         private def self.code_box(page : PairsPage, faces : Faces, hits : PairsHits, y : Int32) : Nil
           outline(MARGIN, y, CODE_BOX_W, CODE_BOX_H, Chrome.border_quiet)

@@ -31,7 +31,7 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
     // home's address" (REVIEW 1744, c1) above
     // "Remove from this phone" (m6). The frame is returned so m6's sheet
     // can rise over it.
-    fun notebooks(cards: List<Card>, back: () -> Unit, onOpen: (String) -> Unit, onPair: (String) -> Unit, onChange: (String) -> Unit,
+    fun notebooks(cards: List<Card>, back: () -> Unit, onOpen: (String) -> Unit, onPair: (String) -> Unit, onCode: (String) -> Unit, onChange: (String) -> Unit,
                   onRemove: (String) -> Unit, onAdd: () -> Unit, phone: PhoneRow? = null, syncs: Syncs? = null): FrameLayout {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, s.dp(12), 0, s.dp(16)) }
         // p8: Sync all, full width, above the cards.
@@ -43,7 +43,7 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
                 marginStart = s.dp(16); marginEnd = s.dp(16)
             })
         }
-        for (c in cards) body.addView(card(c, onOpen, onPair, onChange, onRemove, syncs), s.lp(top = 12))
+        for (c in cards) body.addView(card(c, onOpen, onPair, onCode, onChange, onRemove, syncs), s.lp(top = 12))
         // M5 (Paul, REVIEW 1908 item 3): This phone, moved here from the
         // drawer's foot, under the notebooks.
         if (phone != null) {
@@ -69,7 +69,7 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
         return frame
     }
 
-    private fun card(c: Card, onOpen: (String) -> Unit, onPair: (String) -> Unit, onChange: (String) -> Unit,
+    private fun card(c: Card, onOpen: (String) -> Unit, onPair: (String) -> Unit, onCode: (String) -> Unit, onChange: (String) -> Unit,
                      onRemove: (String) -> Unit, syncs: Syncs? = null): View {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -124,10 +124,11 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
         more.setOnClickListener {
             val menu = PopupMenu(a, more)
             if (c.pairing == Notebooks.Pairing.NOT_PAIRED) menu.menu.add(0, 1, 0, "Pair with this home")
-            menu.menu.add(0, 3, 1, Notebooks.CHANGE_ROW)
-            menu.menu.add(0, 2, 2, "Remove from this phone")
+            if (c.pairing != Notebooks.Pairing.NOT_PAIRED) menu.menu.add(0, 4, 1, CodeSheet.ROW)
+            menu.menu.add(0, 3, 2, Notebooks.CHANGE_ROW)
+            menu.menu.add(0, 2, 3, "Remove from this phone")
             menu.setOnMenuItemClickListener { item ->
-                when (item.itemId) { 1 -> onPair(c.book.id); 2 -> onRemove(c.book.id); 3 -> onChange(c.book.id) }
+                when (item.itemId) { 1 -> onPair(c.book.id); 2 -> onRemove(c.book.id); 3 -> onChange(c.book.id); 4 -> onCode(c.book.id) }
                 true
             }
             menu.show()

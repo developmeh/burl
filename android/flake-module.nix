@@ -302,6 +302,10 @@
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Notebooks.kt app/src/co/burl/droid/Found.kt \
             app/src/co/burl/droid/Patterns.kt test/NotebooksTest.kt -d notebooks-test.jar
           java -cp notebooks-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar NotebooksTestKt
+          # PHONECODE: what the Show a code sheet says.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/CodeSheet.kt app/src/co/burl/droid/Notebooks.kt \
+            app/src/co/burl/droid/Found.kt app/src/co/burl/droid/Patterns.kt test/CodeSheetTest.kt -d codesheet-test.jar
+          java -cp codesheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar CodeSheetTestKt
           # The fixes from the S24's first run (DROID-SCREENS, note 1564):
           # one engine thread per process (D8), and a sheet whose content
           # scrolls to the screen's foot (D4).

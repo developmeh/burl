@@ -78,6 +78,9 @@ object Engine {
     // REVIEW 1744: one signed GET /host to a new address for the notebook in `dir`: "ok:same" (the
     // pairing kept, its address replaced), "ok:other" (nothing saved), or an error.
     external fun changeAddress(newUrl: String, store: String, dir: String, key: PhoneKey, raw: ByteArray, name: String): String
+    // PHONECODE: home's code for the notebook in `dir`, as JSON (EngineJson.code). `ask` "show" has home
+    // show one when none does; "read" starts none.
+    external fun code(store: String, dir: String, ask: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pullKept(baseUrl: String, note: String, path: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String,
                           progress: PullProgress?): String
     external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
@@ -1865,6 +1868,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val frame = multi.notebooks(cards, back = { showNotebook() },
             onOpen = { id -> switchTo(id) },
             onPair = { id -> if (id == nb) pairScreen(PairFrom.Phone, null) else pairAfterSwitch(id) },
+            onCode = { id -> askCode(id) },
             onChange = { id -> askChange(id, fromList = true) },
             onRemove = { id -> askRemove(id) },
             onAdd = { startAdd() },
@@ -1958,6 +1962,62 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 }
             }
         }
+    }
+
+    // PHONECODE: home's code on this phone, from the card's menu. The sheet
+    // counts down by itself and reads home again when its digits are old;
+    // closing it drops whatever answer is still on its way.
+    @Volatile private var codeAsk = 0
+
+    private fun askCode(id: String) {
+        engine.execute {
+            val b = book(id)
+            val n = CodeSheet.Notebook(b.label, b.home, b.address)
+            runOnUiThread {
+                val frame = listFrame ?: return@runOnUiThread
+                var host: Sheet? = null
+                lateinit var shown: CodeScreen
+                shown = CodeScreen(this, screens) { button ->
+                    when (button) {
+                        CodeSheet.Button.SHOW_AGAIN, CodeSheet.Button.TRY_AGAIN -> fetchCode(id, n, shown, "show", ++codeAsk)
+                        else -> { codeAsk++; host?.takeIf { !it.closed }?.close() }
+                    }
+                }
+                listSheet?.takeIf { !it.closed }?.close()
+                val opened = Sheet(this, screens, frame, shown.view, halfStop = false) { codeAsk++ }
+                host = opened
+                listSheet = opened
+                fetchCode(id, n, shown, "show", ++codeAsk)
+                opened.open()
+            }
+        }
+    }
+
+    private fun fetchCode(id: String, n: CodeSheet.Notebook, shown: CodeScreen, ask: String, seq: Int) {
+        if (ask == "show") shown.show(CodeSheet.asking(n))
+        engine.execute {
+            val key = (loadKey() as? PhoneKey.Loaded.Ok)?.key
+            val said = if (key == null) "error:This phone's key could not be read."
+                else Engine.code(store, pairDir(id), ask, key, key.publicKey, deviceName())
+            val told = EngineJson.code(said)
+            runOnUiThread {
+                if (seq != codeAsk) return@runOnUiThread
+                shown.show(CodeSheet.sheet(n, told))
+                told.answer?.takeIf { CodeSheet.ticks(it) }?.let { countCode(id, n, shown, it, 1, seq) }
+            }
+        }
+    }
+
+    private fun countCode(id: String, n: CodeSheet.Notebook, shown: CodeScreen, answer: CodeSheet.Answer, seconds: Int, seq: Int) {
+        shown.view.postDelayed({
+            if (seq != codeAsk) return@postDelayed
+            if (CodeSheet.stale(answer, seconds)) {
+                fetchCode(id, n, shown, "read", seq)
+            } else {
+                shown.show(CodeSheet.shown(n, CodeSheet.after(answer, seconds)))
+                countCode(id, n, shown, answer, seconds + 1, seq)
+            }
+        }, 1_000)
     }
 
     // m6.

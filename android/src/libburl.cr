@@ -15,6 +15,7 @@ require "./burl"
 require "./burl/phone_engine"
 require "./burl/phone_views"
 require "./burl/phone_pair"
+require "./burl/phone_code"
 require "./burl/phone_conflicts"
 
 # **One OS thread, or no library.** A JNI call runs on the Java thread that
@@ -839,6 +840,17 @@ fun jni_kept_at = "Java_co_burl_droid_Engine_keptAt"(env : LibJNI::JNIEnv, this 
     kept = Burl::PhoneEngine.kept_at(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, store), signer)
     BurlJni.kept = kept
     kept ? JSON.build { |json| droidkey_paired_json(json, kept) } : "none"
+  end
+end
+
+# PHONECODE: Engine.code(store, dir, ask, key, raw, name): home's code for the
+# notebook in `dir`, as `PhoneEngine.code_json` says it. `ask` "show" has
+# home show one when none does; anything else only reads.
+fun jni_code = "Java_co_burl_droid_Engine_code"(env : LibJNI::JNIEnv, this : Void*, store : Void*, dir : Void*, ask : Void*,
+                                                key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.code_json(BurlJni.from_jstring(env, dir), BurlJni.from_jstring(env, store),
+      BurlJni.from_jstring(env, ask) == "show", BurlJni.signer(env, key, raw, name))
   end
 end
 

@@ -42,10 +42,15 @@ module Burl
       # What a serve says about its code. `code` and `seconds_left` are nil
       # while none shows; `showing_left` is nil too for a gate that shows its
       # code for as long as it runs.
-      record Answer, notebook : String, code : String?, seconds_left : Int32?, showing_left : Int32?
+      record Answer, notebook : String, code : String?, seconds_left : Int32?, showing_left : Int32?,
+        asked : String? = nil
 
       getter path : String
       # The only user given a code; settable so a spec can prove the refusal.
+      # The serve's sentence about the phone that asked, while it has one.
+      @asked : Proc(String?)? = nil
+      setter asked
+
       property expected_uid : UInt32 = PeerUid.own
 
       def self.dir : String
@@ -155,6 +160,7 @@ module Burl
               json.field "code", @gate.code
               json.field "seconds_left", @gate.seconds_remaining
               left.try { |seconds| json.field "showing_left", seconds }
+              @asked.try(&.call).try { |sentence| json.field "asked", sentence }
             end
           end
         end
@@ -187,7 +193,7 @@ module Burl
           raise Refused.new(reply["error"]?.try(&.as_s?) || "no answer") unless reply["ok"]?.try(&.as_bool?)
           result = reply["result"]
           Answer.new(result["notebook"].as_s, result["code"]?.try(&.as_s), result["seconds_left"]?.try(&.as_i),
-            result["showing_left"]?.try(&.as_i))
+            result["showing_left"]?.try(&.as_i), result["asked"]?.try(&.as_s))
         rescue ex : IO::Error | JSON::ParseException | KeyError | TypeCastError
           raise Down.new("#{path} did not answer: #{ex.message}")
         ensure

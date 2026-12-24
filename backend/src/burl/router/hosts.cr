@@ -47,6 +47,9 @@ module Burl
                      # app's panel finds it (`Hosts.fork_exe`); nil builds it in this process.
                      @fork_exe : String? = nil)
         @entries = {} of String => Entry
+        # A notebook no longer served => the showings phones started there, so
+        # that pausing and resuming it gives no more of them (PHONECODE).
+        @phone_starts = {} of String => Array(Time)
         @bound = nil.as(Socket::IPAddress?)
       end
 
@@ -77,6 +80,7 @@ module Burl
           # A code here works only while someone has asked to see it (plan 2583, PF1).
           gate = Serve::Gate.new(on_demand: true)
           Serve::CodeShowTrace.watch(gate)
+          @phone_starts.delete(notebook.name).try { |starts| gate.phone_starts = starts }
           host = Serve::Host.new(database, gate, log: @log, host_key: @host_key,
             # A pair request waits here until `router accept` (or the
             # window) answers it over the control socket, which is where
@@ -227,7 +231,7 @@ module Burl
         home = @identity.for_file(entry.database.path).try(&.fingerprint)
         Identity::Link.machines(entry.database.db, home).select(&.state.linked?).map do |machine|
           LinkRow.new(machine.fingerprint, machine.name, @stopped.stopped?(machine.fingerprint, id),
-            entry.host.signed_seen(machine.fingerprint).try(&.to_unix))
+            entry.host.signed_seen(machine.fingerprint).try(&.to_unix), entry.host.asked_code_at(machine.fingerprint).try(&.to_unix))
         end
       end
 
@@ -241,6 +245,7 @@ module Burl
         rescue ex : Serve::Stopped::Unreadable
           raise Refused.new(ex.message.to_s)
         end
+        entry.host.end_stopped_phones
         stop
       end
 
@@ -277,10 +282,11 @@ module Burl
       end
 
       private def state_of(name : String, entry : Entry) : CodeState
+        entry.host.end_stopped_phones
         home = @identity.for_file(entry.database.path).try(&.fingerprint)
         left = entry.gate.showing_seconds_left
         return CodeState.new(false, nil, nil, nil, home) unless left
-        CodeState.new(true, entry.gate.code, entry.gate.seconds_remaining, left, home)
+        CodeState.new(true, entry.gate.code, entry.gate.seconds_remaining, left, home, entry.host.phone_asked_sentence("it"))
       end
 
       # Notebook `name`: whether a phone's changes come back into it, the changes waiting in it for the
@@ -341,6 +347,7 @@ module Burl
 
       def unserve(name : String) : Nil
         if entry = @entries.delete(name)
+          @phone_starts[name] = entry.gate.phone_starts
           # The host first, so its advert says goodbye before the notebook
           # closes.
           entry.host.close
