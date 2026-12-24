@@ -18,6 +18,15 @@ class Burl::UI::App
     freeze_decorate_panel!(panel)
   end
 
+  # Whether choosing `name` draws something: the panel itself, or a shell
+  # with a size.
+  def spec_shows?(name : String) : Bool
+    return true if name == "panel"
+    freeze_decorate_panel!(name)
+    return true if decorate_frozen_real_panel(name)
+    decorate_shell?(name) && decorate_shell_rect(name)[2] > 0
+  end
+
   def spec_candidate_names : Array(String)
     decorate_candidates.map(&.name)
   end
@@ -48,6 +57,14 @@ describe "Decorate's candidates (plan 186 backlog, instrumentation regions)" do
       names.should_not contain("panel.serve.caret")
       names.should_not contain("panel.serve.selection")
       names.should_not contain("panel.serve.field_text")
+    end
+  end
+end
+
+describe "Decorate's panel list" do
+  it "offers no name that would freeze nothing" do
+    with_app do |app|
+      Burl::UI::App::DECORATE_PANELS.reject { |name| app.spec_shows?(name) }.should be_empty
     end
   end
 end
