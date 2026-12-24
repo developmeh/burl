@@ -46,9 +46,10 @@ module Burl
         def self.change_line(title : String?, change : Seen::Change, own : Bool) : String
           note = title ? %("#{cut(title)}") : "a deleted note"
           what = case change.kind
-                 when "text"          then "text changed"
-                 when "name or place" then "renamed or moved"
-                 else                      change.kind
+                 when "text"             then "text changed"
+                 when "name or place"    then "renamed or moved"
+                 when "added", "removed" then change.kind
+                 else                         "changed"
                  end
           "#{note} #{what}, #{who(change.writer, own)}"
         end
@@ -63,7 +64,7 @@ module Burl
           return "written here" if writer.here && own
           on = writer.unsure ? "a computer named #{cut(writer.host)}" : cut(writer.host)
           case writer.client
-          when "import" then writer.from ? "from synced copy #{writer.from}" : "from a synced copy"
+          when "import" then writer.from ? "from synced copy #{cut(writer.from.to_s)}" : "from a synced copy"
           when "mcp"    then "from an assistant on #{on}"
           else               "#{writer.unsure ? "on" : "from"} #{on}"
           end

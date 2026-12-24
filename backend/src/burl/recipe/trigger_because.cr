@@ -13,6 +13,27 @@ module Burl
     module Trigger
       # How many changes a row lists; the rest are counted.
       BECAUSE_LISTED = 5
+      # The longest field read from a row's reason.
+      BECAUSE_FIELD = 100
+
+      # A reason as it may be shown: a row may have arrived by sync, so its
+      # count of changes and the length of every field are another
+      # computer's.
+      def self.bounded(said : Seen::Because) : Seen::Because
+        listed = said.changes.first(BECAUSE_LISTED).map do |change|
+          writer = change.writer.try do |by|
+            by.copy_with(client: field(by.client), author: field(by.author), host: field(by.host),
+              from: by.from.try { |from| field(from) })
+          end
+          change.copy_with(note: field(change.note), kind: field(change.kind), writer: writer)
+        end
+        dropped = said.changes.size - listed.size
+        Seen::Because.new(listed, said.more.clamp(0, 1_000_000) + dropped)
+      end
+
+      private def self.field(text : String) : String
+        text.size > BECAUSE_FIELD ? text[0, BECAUSE_FIELD] : text
+      end
 
       # Takes now as the time `entry` last saw its notes.
       def self.mark!(notes : Notes, entry : Seen::Entry) : Nil

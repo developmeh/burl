@@ -213,7 +213,7 @@ module Burl
       # What a triggered run was started for, when its detail says.
       private def self.because_of(detail : JSON::Any) : Trigger::Seen::Because?
         said = detail["because"]? || return nil
-        Trigger::Seen::Because.from_json(said.to_json)
+        Trigger.bounded(Trigger::Seen::Because.from_json(said.to_json))
       rescue JSON::ParseException
         nil
       end
