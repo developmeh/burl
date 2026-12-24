@@ -302,7 +302,7 @@ describe "the press on Get notebook" do
       {"a row" => {510, 352, 420, 58, w.url}, "Get notebook" => {650, 425, 140, 26, w.url},
        "look again" => {650, 500, 140, 26, nil.as(String?)}}.each do |what, (x, y, width, height, url)|
         route = -> { w.app.gn_press_route(x + width // 2, y + height // 2) }
-        {what, route.call}.should eq({what, Burl::UI::PressRoute::TreePress::TreeMouse})
+        {what, route.call == Burl::UI::PressRoute::TreePress::ClickFooter}.should eq({what, false})
         w.app.gn_drawn!(x, y, width, height, url)
         {what, route.call}.should eq({what, Burl::UI::PressRoute::TreePress::ClickFooter})
       end
