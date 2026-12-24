@@ -383,6 +383,7 @@ module Burl
             reset_serve_scroll!
             open_discovery!
             show_sync_cause!
+            fill_last_synced!
             nil
           },
           # "Look again" under the list's header, named so a scenario and

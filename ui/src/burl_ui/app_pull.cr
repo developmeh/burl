@@ -650,7 +650,8 @@ module Burl
         draw_pull_field(@pull_code_field, left, row, 120, @pull_focus == "code" && @send_stage != "sending")
         @pull_code_rect = {left, row, 120, PULL_FIELD_H}
         row = draw_web_server_warning(left, row + PULL_FIELD_H + 4, text_w)
-        draw_text("Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
+        under = serve_no_code_line.try { |line| Footer.truncate(line, text_w) { |s| measure_text(s, MENU_FONT_SIZE) } }
+        draw_text(under || "Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
         row + PULL_LINE_H
       end
 

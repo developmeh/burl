@@ -58,6 +58,14 @@ module Burl
         found
       end
 
+      # Every line that still counts and that `root` signed for: each new
+      # key that computer is pinned by, at any address.
+      def self.under_root(root : String, known : String = KnownHosts.path, keys : String = self.path) : Array(Entry)
+        entries(keys).select do |entry|
+          entry.root == root && KnownHosts.fingerprint_for(entry.host, known) == entry.old_fingerprint
+        end
+      end
+
       # The new key kept for a computer, with the root that signed for it and
       # when, as a key line or a phone's pairing record holds it.
       record Held, fingerprint : String, root : String?, made_at : Int64?

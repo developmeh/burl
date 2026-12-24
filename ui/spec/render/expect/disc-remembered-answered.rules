@@ -1,0 +1,13 @@
+# SERVELAST frame 2: one found on the network, one silent, one only found.
+mode Serve
+disc_address http://192.168.1.44:7374/n/recipes
+disc_rows 3
+disc_row 0 name Studio Mac
+disc_row 0 detail 192.168.1.44:7374/n/recipes · synced today 14:32
+disc_row 1 name Old laptop
+disc_row 1 detail 192.168.1.61:7373 · synced Oct 12
+disc_row 0 tags unverified,LAN
+disc_row 1 tags not answering
+disc_row 1 look dim
+disc_row 2 detail 192.168.1.90:7373
+disc_row 2 tags unverified,LAN

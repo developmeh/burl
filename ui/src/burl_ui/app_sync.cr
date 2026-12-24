@@ -122,15 +122,60 @@ module Burl
       end
 
       private def work_out_sync_target : Burl::Serve::SyncRecord::Entry?
-        known = sync_record.computers(@db.path)
-        return nil if known.empty?
-        me = link_home || return nil
-        known.find { |entry| Burl::Identity::Link.linked?(@db.db, me.fingerprint, entry.computer) }
-      rescue SQLite3::Exception
-        nil
+        linked_sync_computers.first?
       end
 
+      # The computers this notebook syncs with and is still linked with,
+      # the last used first: Sync's, and the Serve panel's remembered rows.
+      def linked_sync_computers : Array(Burl::Serve::SyncRecord::Entry)
+        @linked_pinned.try { |pinned| return pinned }
+        none = [] of Burl::Serve::SyncRecord::Entry
+        known = sync_record.computers(@db.path)
+        return none if known.empty?
+        me = link_home || return none
+        known.select { |entry| Burl::Identity::Link.linked?(@db.db, me.fingerprint, entry.computer) }
+      rescue SQLite3::Exception
+        [] of Burl::Serve::SyncRecord::Entry
+      end
+
+      # Stands these in for the linked computers, for a scenario
+      # (`disc-linked:`), which has no pairing to read them from.
+      def pin_linked_computers!(computers : Array(Burl::Serve::SyncRecord::Entry)) : Nil
+        @linked_pinned = computers
+        forget_sync_target!
+      end
+
+      @linked_pinned : Array(Burl::Serve::SyncRecord::Entry)? = nil
+
+      # An empty address field takes the last synced computer's whole
+      # address as the Serve panel opens, and the keyboard goes to the code
+      # (plan 411, SLICE SERVELAST).
+      def fill_last_synced! : Nil
+        return if transfer_running? || @pull_via_link || !@pull_url_field.text.strip.empty?
+        last = linked_sync_computers.first? || return
+        fill_pull_address!(last.url)
+        pull_focus_code_unrevealed!
+      end
+
+      # Under the code field, when it is empty and the address is a linked
+      # computer's, which signs for itself. Asked every frame, so the
+      # computers are read no oftener than the footer reads its own.
+      def serve_no_code_line : String?
+        return nil unless @pull_code_field.text.strip.empty?
+        url = pull_address
+        return nil if url.empty?
+        held = @serve_linked
+        unless held && held[0] == @db.path && @elapsed - held[1] < SYNC_TARGET_SECONDS
+          held = @serve_linked = {@db.path, @elapsed, linked_sync_computers}
+        end
+        computer = held[2].find { |entry| entry.url == url } || return nil
+        "No code needed: #{computer.name} is linked."
+      end
+
+      @serve_linked : Tuple(String, Float64, Array(Burl::Serve::SyncRecord::Entry))? = nil
+
       def forget_sync_target! : Nil
+        @serve_linked = nil
         @sync_target_for = nil
       end
 

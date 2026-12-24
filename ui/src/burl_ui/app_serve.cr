@@ -316,6 +316,12 @@ module Burl
         @pull_focus = "word"
       end
 
+      # The code field takes the keyboard and the panel stays where it is,
+      # for an address filled as the panel opens.
+      def pull_focus_code_unrevealed! : Nil
+        @pull_focus = "code"
+      end
+
       # Set by a row click and read once by the next reveal.
       @serve_reveal_address : Bool = false
 

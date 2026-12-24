@@ -31,7 +31,7 @@ Two burls exchange notes only when both are updated, because an older burl canno
 
 ### What serving on the network announces
 
-While burl serves with the LAN box ticked, it announces itself with mDNS, the way printers are found on a network. Other burls then show it in their "On this network" list, described below. Anyone on the same local network can see:
+While burl serves with the LAN box ticked, it announces itself with mDNS, the way printers are found on a network. Other burls then show it in their "Computers" list, described below. Anyone on the same local network can see:
 
 - the notebook's file name and this computer's name, such as "notes on nixos";
 - the address and port it serves on;
@@ -49,11 +49,13 @@ If the LAN box is unticked, or you never serve, burl announces nothing. No setti
 
 In the same panel, type the host's address and code and click **Pull**, then **Fetch**. The copy is downloaded and the import preview opens. Instead of typing the address, you can pick the host from the list under the code field.
 
-### The "On this network" list
+### The "Computers" list
 
-![The Serve, pull or send panel with nothing typed yet. Under the address and code fields, the On this network list reads "next look in 12 s" beside a Look again button, and lists three rows: "burl on pauls-mbp (Qm9u)", "notes on nixos (ab12)" and "notes on nixos (c7E0)", each with its address and port 7373 below it and the tags LAN and unverified at the right.](img/serve-on-this-network.png)
+![The Serve, pull or send panel with nothing typed yet. Under the address and code fields, the Computers list reads "next look in 12 s" beside a Look again button, and lists three rows: "burl on pauls-mbp (Qm9u)", "notes on nixos (ab12)" and "notes on nixos (c7E0)", each with its address and port 7373 below it and the tags LAN and unverified at the right.](img/serve-on-this-network.png)
 
-**On this network** lists the burls announcing on your network. It also lists each host you have pulled from before, if the host answers when burl tries it. A row such as "notes on nixos (ab12)" gives the notebook's file name, the computer's name, and the first four characters of its serve key's fingerprint. The line under it is the address and port. The list asks the network over and over while it is open, and each round of asking is called a look.
+**Computers** lists the burls announcing on your network. It also lists each host you have pulled from before, if the host answers when burl tries it. A row such as "notes on nixos (ab12)" gives the notebook's file name, the computer's name, and the first four characters of its serve key's fingerprint. The line under it is the address and port. The list asks the network over and over while it is open, and each round of asking is called a look.
+
+The computers this notebook syncs with are listed as soon as Serve opens, the last synced first, each with its whole address and when it was last synced. An empty address field is filled with the first one's address, and no code is needed for it. Such a row reads **asking...** until the computer answers, and **not answering** if it does not. It keeps its place in the list, and a computer found on the network does not add a second row.
 
 The tags at the right say where a row came from, and whether it still answers:
 
@@ -203,7 +205,7 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - Why does Send say nothing was sent?
 - What is the six-digit code in the Serve panel?
 - How do I find a burl on my network without typing its address?
-- Why is every row in "On this network" marked unverified?
+- Why is every row in "Computers" marked unverified?
 - What does burl announce when I serve on the network, and how do I serve without announcing?
 - Why does the list say "Nothing is serving on this network"?
 - How do I make burl forget the hosts I have pulled from?

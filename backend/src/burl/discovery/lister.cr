@@ -1,6 +1,7 @@
 require "http/client"
 require "./listing"
 require "./browser"
+require "./lister_remembered"
 
 lib LibC
   # POSIX: glibc and macOS's libc both have it. `Lister::Recent.ip_key`
@@ -30,7 +31,8 @@ module Burl
       # host in `known_hosts`, if any, and the new key kept for it in
       # `known_host_keys`, if any.
       record Recent, host : String, port : UInt16, name : String,
-        recorded_at : Time, fingerprint : String? = nil, new_fingerprint : String? = nil do
+        recorded_at : Time, fingerprint : String? = nil, new_fingerprint : String? = nil,
+        path : String = "", tls : Bool = false do
         # Reads `recent_hosts`, which `Serve::RecentHosts` writes: one line
         # per host, `<host> <port> <pulled-at> <name>`, the name last
         # because it may hold spaces. Here rather than in the serve tree so
@@ -148,11 +150,11 @@ module Burl
       # 6 s lookup, the other rows still answered in 10 ms (BUG DISCKEY,
       # note 794).
       def self.http_probe(recent : Recent, timeout : Time::Span) : Bool
-        client = HTTP::Client.new(recent.host, recent.port.to_i)
+        client = HTTP::Client.new(recent.host, recent.port.to_i, tls: recent.tls)
         client.connect_timeout = timeout
         client.read_timeout = timeout
         begin
-          response = client.get("/host")
+          response = client.get("#{recent.path}/host")
           response.status_code == 401 && response.body.includes?(REFUSAL)
         ensure
           client.close
@@ -190,6 +192,8 @@ module Burl
       # process. Each new listing waits on it before binding, so re-opening
       # the panel in the frame that closed it never puts two of our sockets
       # on the port, and `#close` never has to wait.
+      @recent : Array(Recent)
+
       @@last_mutex = Mutex.new
       @@last_released : Channel(Nil)? = nil
       @after : Channel(Nil)?
@@ -200,7 +204,7 @@ module Burl
       # too: an already open one on loopback runs the whole listing in a
       # sandbox with no multicast route. `own_new_fingerprint` is this
       # machine's key pair's: its own row is hidden by either key.
-      def initialize(@recent : Array(Recent), @own_fingerprint : String? = nil,
+      def initialize(recent : Array(Recent), @own_fingerprint : String? = nil,
                      @log : IO? = nil, *, @mdns : Bool = true,
                      @port : Int32 = PORT,
                      @look : Time::Span = Listing::LOOK,
@@ -209,7 +213,8 @@ module Burl
                      @resolve : Resolve = ->Lister.resolve(Recent),
                      launch : Launch = SPAWN,
                      browser : Browser? = nil,
-                     @own_new_fingerprint : String? = nil)
+                     @own_new_fingerprint : String? = nil,
+                     remembered : Array(Remembered) = [] of Remembered)
         @mutex = Mutex.new
         @rows = {} of String => Listing::Row
         # For a row listed under its new fingerprint: the key its old
@@ -220,6 +225,10 @@ module Burl
         # (`Recent.key`). An answer for a row's key from anywhere else is
         # another machine (`#same_machine?`).
         @origins = {} of String => String
+        # The remembered computers by their row's key, and each of their
+        # keys, with the path, to that row's key.
+        @known = {} of String => Known
+        @key_rows = {} of String => String
         # Answers for a row's key from another machine in the current
         # look, each with where it came from, while the row still answered.
         @claims = {} of String => {String, Listing::Row}
@@ -233,6 +242,11 @@ module Burl
         @goodbyes = {} of String => Time::Instant
         # The subnets this machine is attached to, for `#announced_address`.
         @links = OnLink::Cache.new { OnLink.subnets }
+        remembered.each { |computer| remember(computer) }
+        # A recent host at a remembered computer's address is that row.
+        @recent = recent.reject do |host|
+          @known.each_value.any? { |known| known.port == host.port && Recent.key(known.host) == Recent.key(host.host) }
+        end
         @state = Listing::State::Looking
         @look_started = Time.instant.as(Time::Instant?)
         @looked_at = nil.as(Time?)
@@ -340,20 +354,10 @@ module Burl
           @claims.clear
         end
         asked = @browser.open? && @browser.ask
-        done = Channel(Nil).new(@recent.size)
-        @recent.each do |recent|
-          spawn do
-            if @probe.call(recent, @look)
-              name = Recent.key(recent.host)
-              addresses = Socket::IPAddress.valid?(name.partition('%')[0]) ? nil : @resolve.call(recent)
-              heard_recent(recent, addresses)
-            end
-          ensure
-            done.send(nil)
-          end
-        end
+        done = Channel(Nil).new(@recent.size + @known.size)
+        probe_all(done)
         deadline = Time.instant + @look
-        @recent.size.times do
+        (@recent.size + @known.size).times do
           left = deadline - Time.instant
           break unless left > Time::Span.zero
           select
@@ -391,13 +395,45 @@ module Burl
         end
       end
 
+      # Asks each recent host and each remembered computer by address, one
+      # fiber each, which sends on `done` when it has its answer or none.
+      private def probe_all(done : Channel(Nil)) : Nil
+        @recent.each do |recent|
+          spawn do
+            if @probe.call(recent, @look)
+              name = Recent.key(recent.host)
+              addresses = Socket::IPAddress.valid?(name.partition('%')[0]) ? nil : @resolve.call(recent)
+              heard_recent(recent, addresses)
+            end
+          ensure
+            done.send(nil)
+          end
+        end
+        @known.each do |key, known|
+          spawn do
+            recent = known.probe
+            if @probe.call(recent, @look)
+              name = Recent.key(recent.host)
+              addresses = Socket::IPAddress.valid?(name.partition('%')[0]) ? nil : @resolve.call(recent)
+              heard_remembered(key, known, addresses)
+            end
+          ensure
+            done.send(nil)
+          end
+        end
+      end
+
       # Counts a miss for each row that did not answer this look. A row that
       # is quiet now, and for whose key another machine answered in this
       # look, moves there (`#heard_lan`). Called with `@mutex` held.
       private def count_misses : Nil
         @rows.each do |key, row|
           next if @answered.includes?(key)
-          missed = copy(row, misses: row.misses + 1)
+          # A remembered computer that has never answered is not answering
+          # after one look: it has nothing to be quiet after.
+          misses = row.misses + 1
+          misses = {misses, Listing::MISSES_BEFORE_QUIET}.max if row.synced_at && !row.last_answered
+          missed = copy(row, misses: misses, asking: false)
           claim = @claims[key]?
           if claim && !missed.answering?
             @origins[key] = claim[0]
@@ -444,7 +480,7 @@ module Burl
         @mutex.synchronize do
           # The path is part of the key: one router is one machine key and
           # one port, and each notebook it serves is its own row.
-          key = row_key(advert.fingerprint, advert.new_fingerprint, "#{address}:#{advert.port}", path)
+          key = listed_key(advert.fingerprint, advert.new_fingerprint, "#{address}:#{advert.port}", path)
           existing = @rows[key]?
           if existing && !same_machine?(key, existing, source, address)
             # Another machine announces this row's key (REVIEW 2582, C).
@@ -457,7 +493,7 @@ module Burl
               @claims.delete(key) if @claims[key]?.try(&.[0]) == source
               return
             end
-            claim = lan_row(advert, address, path, Listing::Sources::Lan, "#{existing.address}:#{existing.port}")
+            claim = dress(key, lan_row(advert, address, path, Listing::Sources::Lan, "#{existing.address}:#{existing.port}"))
             if existing.answering?
               @claims[key] = {source, claim}
             else
@@ -474,8 +510,8 @@ module Burl
           # A full list takes no new row: the earliest heard stay.
           return if existing.nil? && @rows.size >= MAX_ROWS
           sources = existing ? existing.sources | Listing::Sources::Lan : Listing::Sources::Lan
-          take(key, source, lan_row(advert, address, path, sources, existing.try(&.moved_from),
-            existing.try(&.new_fingerprint)))
+          take(key, source, dress(key, lan_row(advert, address, path, sources, existing.try(&.moved_from),
+            existing.try(&.new_fingerprint))))
         end
       end
 
@@ -583,8 +619,8 @@ module Burl
         @goodbyes.reject! do |key, at|
           next false if now - at < GOODBYE_GRACE
           row = @rows[key]?
-          if row && row.sources.recent?
-            @rows[key] = copy(row, sources: Listing::Sources::Recent)
+          if row && (row.sources.recent? || row.synced_at)
+            @rows[key] = copy(row, sources: row.sources & Listing::Sources::Recent)
           else
             @rows.delete(key)
             @origins.delete(key)
@@ -600,12 +636,12 @@ module Burl
         return if own?(recent.fingerprint, recent.new_fingerprint)
         origin = Recent.key(recent.host)
         @mutex.synchronize do
-          key = row_key(recent.fingerprint, recent.new_fingerprint, "#{recent.host}:#{recent.port}", "")
+          key = listed_key(recent.fingerprint, recent.new_fingerprint, "#{recent.host}:#{recent.port}", "")
           @resolved[key] = {origin, addresses} if addresses
           existing = @rows[key]?
           if existing && !same_machine?(key, existing, origin, recent.host)
             # The row's key answers at another address, as in `#heard_lan`.
-            claim = recent_row(recent, "#{existing.address}:#{existing.port}")
+            claim = dress(key, recent_row(recent, "#{existing.address}:#{existing.port}"))
             if existing.answering?
               @claims[key] = {origin, claim}
             else
@@ -614,12 +650,14 @@ module Burl
             return
           end
           take(key, origin,
-            if existing && existing.sources.lan?
+            if existing && existing.synced_at
+              copy(existing, last_answered: Time.utc, misses: 0, asking: false)
+            elsif existing && existing.sources.lan?
               copy(existing, sources: existing.sources | Listing::Sources::Recent,
                 last_answered: Time.utc, misses: 0,
                 new_fingerprint: existing.new_fingerprint || recent.new_fingerprint)
             else
-              recent_row(recent, existing.try(&.moved_from))
+              dress(key, recent_row(recent, existing.try(&.moved_from)))
             end)
         end
       end
@@ -642,10 +680,12 @@ module Burl
       private def copy(row : Listing::Row, *, sources : Listing::Sources = row.sources,
                        last_answered : Time? = row.last_answered,
                        misses : Int32 = row.misses,
-                       new_fingerprint : String? = row.new_fingerprint) : Listing::Row
-        Listing::Row.new(row.name, row.host, row.address, row.port, sources,
+                       new_fingerprint : String? = row.new_fingerprint, name : String = row.name,
+                       synced_at : Time? = row.synced_at, asking : Bool = row.asking?,
+                       url : String? = row.url) : Listing::Row
+        Listing::Row.new(name, row.host, row.address, row.port, sources,
           row.fingerprint, last_answered, misses, row.name_recorded_at, row.path, row.pairing?,
-          row.moved_from, new_fingerprint)
+          row.moved_from, new_fingerprint, synced_at, asking, url)
       end
 
       private def log(line : String) : Nil

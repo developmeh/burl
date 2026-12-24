@@ -1,6 +1,7 @@
 require "raylib-cr/raygui"
 require "burl-backend/burl/discovery/listing"
 require "./app"
+require "./app_discovery_remembered"
 require "./footer"
 
 module Burl
@@ -157,7 +158,7 @@ module Burl
           return build.call(own)
         end
         Burl::Serve::RecentHosts.listing(own, launch: Network.launcher("discovery"),
-          own_new_fingerprint: own_new_host_fingerprint)
+          own_new_fingerprint: own_new_host_fingerprint, remembered: disc_remembered)
       end
 
       private def first_look_fake : Burl::Discovery::Listing::Source
@@ -486,7 +487,9 @@ module Burl
           return draw_disc_empty(left, row, text_w, snap)
         end
 
-        box_h = DISC_ROW_H * snap.rows.size + 1 + (first_look ? DISC_LOOKING_H : 0)
+        # Remembered rows say "asking..." themselves, with no bar under them.
+        bar = first_look && snap.rows.none?(&.synced_at)
+        box_h = DISC_ROW_H * snap.rows.size + 1 + (bar ? DISC_LOOKING_H : 0)
         Raylib.draw_rectangle(left, row, text_w, box_h, RENAME_FIELD_BG)
         draw_thin_outline(left, row, text_w, box_h, find_border_color)
         record_disc_rect("panel.serve.disc.list", left, row, text_w, box_h)
@@ -501,13 +504,13 @@ module Burl
           y += DISC_ROW_H
         end
         @disc_row_rects.concat(rects)
-        y = draw_disc_looking(left, y, text_w, snap) if first_look
+        y = draw_disc_looking(left, y, text_w, snap) if bar
         row + box_h + DISC_GAP
       end
 
       private def draw_disc_header(left : Int32, row : Int32, text_w : Int32,
                                    snap : Burl::Discovery::Listing::Snapshot) : Int32
-        draw_text("On this network", left, row + 3, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
+        draw_text("Computers", left, row + 3, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
         bx = left + text_w - DISC_BUTTON_W
         button = Raylib::Rectangle.new(x: bx.to_f32, y: row.to_f32,
           width: DISC_BUTTON_W.to_f32, height: DISC_BUTTON_H.to_f32)
@@ -536,7 +539,7 @@ module Burl
         # fit (`#disc_header_text`) and the rule
         # `region_within panel.serve.disc.status panel.serve.disc.status_room`
         # holds the picking to it.
-        title_right = left + measure_text("On this network", MENU_FONT_SIZE, Fonts::Face::Bold)
+        title_right = left + measure_text("Computers", MENU_FONT_SIZE, Fonts::Face::Bold)
         status = disc_header_text(snap, bx - 8 - title_right)
         sw = measure_text(status, DISC_DETAIL_FONT_SIZE)
         draw_text(status, bx - 8 - sw, row + 5, DISC_DETAIL_FONT_SIZE, Palette.muted)
@@ -648,7 +651,7 @@ module Burl
           label
         end
 
-        name = (suffix = r.suffix) ? "#{r.name} (#{suffix})" : r.name
+        name = (suffix = r.suffix) && !r.synced_at ? "#{r.name} (#{suffix})" : r.name
         name_w = right - 4 - (left + 10)
         name = Footer.truncate(name, name_w) { |s| measure_text(s, MENU_FONT_SIZE) }
         draw_text(name, left + 10, y + 5, MENU_FONT_SIZE, dim ? DISC_DIM : Chrome.ink)
@@ -677,6 +680,7 @@ module Burl
                             quiet : Bool) : Array(Tuple(String, Raylib::Color, Raylib::Color))
         return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
+        return [{"asking...", Palette.muted, DISC_GREY_BG}] if r.asking?
         # Green once this machine has synced with that host key by
         # signature in this session; amber until then (design section 5 on
         # note 1556, Paul: "Green after a real signed sync"). Matched by the
@@ -696,7 +700,7 @@ module Burl
       # stopped answering, and says so until the panel closes (REVIEW 2582).
       private def disc_detail(r : Burl::Discovery::Listing::Row, moving : String?,
                               snap : Burl::Discovery::Listing::Snapshot) : String
-        base = "#{r.address}:#{r.port}"
+        base = disc_place(r)
         if moving == "sending"
           "#{base} · #{send_row_detail}"
         elsif moving && @pull_rebuilding
@@ -705,10 +709,12 @@ module Burl
           have = Footer.human_size(@pull_bytes)
           got = (total = @pull_total) ? "#{have} of #{Footer.human_size(total)}" : have
           "#{base} · pulling: #{got}"
-        elsif !r.answering? && (at = r.last_answered)
+        elsif !r.synced_at && !r.answering? && (at = r.last_answered)
           "#{base} · last answered #{App.disc_ago(at, snap.taken_at)}"
         elsif from = r.moved_from
           "#{base} · moved from #{from}"
+        elsif at = r.synced_at
+          "#{base} · #{App.disc_synced(at, snap.taken_at)}"
         elsif at = r.name_recorded_at
           "#{base} · name from last pull, #{App.disc_ago(at, snap.taken_at)}"
         else

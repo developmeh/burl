@@ -84,6 +84,15 @@ module Burl
         # for a row that has not moved while the panel was open. A row moves
         # only once its old address has stopped answering (REVIEW 2582).
         getter moved_from : String?
+        # For a computer this notebook syncs with, when it was last synced
+        # (plan 411, SLICE SERVELAST). Its row is listed before anything
+        # answers.
+        getter synced_at : Time?
+        # True for such a row until it answers or the first look ends.
+        getter? asking : Bool
+        # The whole address the row's click fills, when it is the one
+        # recorded for that computer; nil builds it from the row's parts.
+        getter url : String?
 
         def initialize(@name : String, @host : String, @address : String,
                        @port : UInt16, @sources : Sources,
@@ -91,7 +100,8 @@ module Burl
                        @last_answered : Time? = nil, @misses : Int32 = 0,
                        @name_recorded_at : Time? = nil, @path : String = "", @pairing : Bool = false,
                        @moved_from : String? = nil,
-                       @new_fingerprint : String? = nil)
+                       @new_fingerprint : String? = nil, @synced_at : Time? = nil,
+                       @asking : Bool = false, @url : String? = nil)
         end
 
         # The fingerprint this row shows and a click on it expects: the
@@ -102,7 +112,7 @@ module Burl
 
         # What the Pull field is filled with when the row is clicked.
         def base_url : String
-          "http://#{@address}:#{@port}#{@path}"
+          @url || "http://#{@address}:#{@port}#{@path}"
         end
 
         # The `(ab12)` after the name: the first four characters after

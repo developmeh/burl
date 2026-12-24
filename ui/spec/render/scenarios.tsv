@@ -5034,6 +5034,12 @@ disc-recent	file-menu,serve,disc:recent,disc-hover:none	4	1280x800
 disc-quiet	file-menu,serve,disc:quiet,disc-hover:none	4	1280x800
 # REVIEW 2582, C: a row that moved once its old address stopped answering.
 disc-moved	file-menu,serve,disc:moved,disc-hover:none	4	1280x800
+# SERVELAST's three frames: the computers synced with as Serve opens, once
+# answers are in, and when nothing answers. `disc-linked:` stands two
+# linked computers in, since a golden cannot pair.
+disc-remembered-asking	file-menu,serve,disc-linked:remembered-asking,disc-hover:none	4	1280x800
+disc-remembered-answered	file-menu,serve,disc-linked:remembered-answered,disc-hover:none	4	1280x800
+disc-remembered-silent	file-menu,serve,disc-linked:remembered-silent,disc-hover:none	4	1280x800
 # Plan 2622, HK6d, frame F6d: two computers announce a new key and one
 # only its old key. A row ends with four characters of the key it shows.
 disc-new-key	file-menu,serve,disc:new-key,disc-hover:none	4	1280x800

@@ -1,0 +1,13 @@
+# SERVELAST frame 1: both rows before any answer, with no Looking bar.
+mode Serve
+disc_address http://192.168.1.44:7374/n/recipes
+disc_header looking...
+disc_look_again greyed
+disc_looking none
+disc_rows 2
+disc_row 0 name Studio Mac
+disc_row 0 detail 192.168.1.44:7374/n/recipes · synced today 14:32
+disc_row 1 name Old laptop
+disc_row 1 detail 192.168.1.61:7373 · synced Oct 12
+disc_row 0 tags asking...
+disc_row 1 tags asking...

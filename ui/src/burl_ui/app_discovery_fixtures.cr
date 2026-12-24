@@ -26,6 +26,46 @@ module Burl
       AB12 = L::Row.new("notes on nixos", "nixos", "192.168.1.40", 7373_u16, L::Sources::Lan, fp("ab12"), last_answered: AT)
       C7E0 = L::Row.new("notes on nixos", "nixos", "192.168.1.57", 7373_u16, L::Sources::Lan, fp("c7E0"), last_answered: AT)
 
+      # The computers the SERVELAST frames draw as synced with, the last
+      # synced first.
+      STUDIO_URL = "http://192.168.1.44:7374/n/recipes"
+      LAPTOP_URL = "http://192.168.1.61:7373"
+
+      def self.linked : Array(Burl::Serve::SyncRecord::Entry)
+        [
+          Burl::Serve::SyncRecord::Entry.new("", "v2:studio", "Studio Mac", STUDIO_URL, AT),
+          Burl::Serve::SyncRecord::Entry.new("", "v2:laptop", "Old laptop", LAPTOP_URL, Time.utc(2026, 10, 12, 9, 0, 0)),
+        ]
+      end
+
+      # The two remembered rows, each in the state given.
+      private def self.remembered(misses : Int32 = 0, asking : Bool = false,
+                                  studio_lan : Bool = false) : Array(L::Row)
+        studio, laptop = linked
+        [
+          L::Row.new(studio.name, "192.168.1.44", "192.168.1.44", 7374_u16,
+            studio_lan ? L::Sources::Lan : L::Sources::None,
+            last_answered: studio_lan ? AT : nil, misses: studio_lan ? 0 : misses,
+            path: "/n/recipes", synced_at: studio.used_at, asking: asking, url: studio.url),
+          L::Row.new(laptop.name, "192.168.1.61", "192.168.1.61", 7373_u16, L::Sources::None,
+            misses: misses, synced_at: laptop.used_at, asking: asking, url: laptop.url),
+        ]
+      end
+
+      def self.remembered_snapshot(name : String) : L::Snapshot?
+        looked = AT - 3.seconds
+        case name
+        when "remembered-asking"
+          L::Snapshot.new(L::State::Looking, remembered(asking: true), look_progress: 0.5 / 3, taken_at: AT)
+        when "remembered-answered"
+          kitchen = L::Row.new("kitchen-pi", "kitchen-pi", "192.168.1.90", 7373_u16, L::Sources::Lan, fp("Zx3k"), last_answered: AT)
+          rows = remembered(misses: L::MISSES_BEFORE_QUIET, studio_lan: true) << kitchen
+          L::Snapshot.new(L::State::Listed, rows, looked_at: looked, taken_at: AT)
+        when "remembered-silent"
+          L::Snapshot.new(L::State::Listed, remembered(misses: L::MISSES_BEFORE_QUIET), looked_at: looked, taken_at: AT)
+        end
+      end
+
       def self.snapshot(name : String) : L::Snapshot?
         looked = AT - 3.seconds
         case name
@@ -122,7 +162,12 @@ module Burl
       # "sync-pin:<state>" does it for the footer's Sync (`#pin_sync!`).
       # "sign-key-pin-<state>" does it for the Sign button's (`#run_sign_key_pin`).
       private def run_disc_step(step : String) : Bool
-        if step.starts_with?("disc:")
+        if step.starts_with?("disc-linked:")
+          snap = DiscFixtures.remembered_snapshot(step[12..]) || raise "no discovery fixture #{step[12..].inspect}"
+          use_discovery_source!(Burl::Discovery::FakeListing.new(snap))
+          pin_linked_computers!(DiscFixtures.linked)
+          fill_last_synced!
+        elsif step.starts_with?("disc:")
           snap = DiscFixtures.snapshot(step[5..]) || raise "no discovery fixture #{step[5..].inspect}"
           use_discovery_source!(Burl::Discovery::FakeListing.new(snap))
         elsif step.starts_with?("disc-click:")

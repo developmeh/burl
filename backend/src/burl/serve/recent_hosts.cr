@@ -1,6 +1,7 @@
 require "../discovery"
 require "./known_hosts"
 require "./known_host_keys"
+require "./sync_record"
 require "../atomic_replace"
 require "../terminal_text"
 
@@ -147,9 +148,26 @@ module Burl
                        mdns : Bool = true, *,
                        launch : Discovery::Lister::Launch,
                        own_new_fingerprint : String? = nil,
-                       keys : String = KnownHostKeys.path) : Discovery::Lister
+                       keys : String = KnownHostKeys.path,
+                       remembered : Array(SyncRecord::Entry) = [] of SyncRecord::Entry) : Discovery::Lister
         Discovery::Lister.new(recent(path, known_hosts, keys), own_fingerprint, log,
-          mdns: mdns, launch: launch, own_new_fingerprint: own_new_fingerprint)
+          mdns: mdns, launch: launch, own_new_fingerprint: own_new_fingerprint,
+          remembered: self.remembered(remembered, known_hosts, keys))
+      end
+
+      # The computers the sync record names, as the listing takes them.
+      # Each gets the new keys its identity key signed for, which is how a
+      # computer found on the network is known to be that one, and the key
+      # pinned for its recorded host, which a Pull there must see proved.
+      def self.remembered(entries : Array(SyncRecord::Entry), known_hosts : String = KnownHosts.path,
+                          keys : String = KnownHostKeys.path) : Array(Discovery::Lister::Remembered)
+        entries.map do |entry|
+          line = KnownHosts.host_of(entry.url).try { |host| KnownHostKeys.entry_for(host, known_hosts, keys) }
+          pinned = line.fingerprint if line && line.root == entry.computer
+          held = KnownHostKeys.under_root(entry.computer, known_hosts, keys).map(&.fingerprint)
+          held.unshift(pinned) if pinned
+          Discovery::Lister::Remembered.new(entry.name, entry.url, entry.used_at, pinned, held.uniq!)
+        end
       end
 
       # Each entry with the fingerprint pinned for its host, if any, and
