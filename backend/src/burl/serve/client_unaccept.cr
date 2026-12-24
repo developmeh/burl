@@ -141,7 +141,8 @@ module Burl
           SQL
         raise NotCleared.new(UNLIKE_TABLES) unless computed.zero?
         # What this build does not declare it cannot speak for: the merge's
-        # own test.
+        # own test. An upgraded file of format 40 keeps a table no later schema
+        # has, so it is refused too; no release wrote that format.
         raise NotCleared.new(NEWER_NOTEBOOK) if whole && !SchemaKnowledge.undeclared(conn).empty?
         tables
       end
