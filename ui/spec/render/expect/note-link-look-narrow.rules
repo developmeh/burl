@@ -1,0 +1,5 @@
+# Plan 187, LINKHOME part 4 (Paul's drawings, approved 2026-12-23): the empty
+# window a link nothing held opens, looking for its notebook (notmet, in a narrow pane).
+mode Tree
+rows 0
+footer_file no file - in-memory

@@ -37,8 +37,16 @@ module Burl
       LINK_GET            = "Get notebook..."
       LINK_LOOK_AGAIN     = "Look again"
       LINK_ROW_WIDTH      = 420
-      LINK_ROW_HEIGHT     =  52
+      LINK_ROW_HEIGHT     =  58
       LINK_BUTTON_PADDING =  14
+      LINK_BUTTON_WIDTH   = 140
+      LINK_BUTTON_HEIGHT  =  28
+      LINK_HEAD_SIZE      =  18
+      LINK_ROW_PAD        =  16
+      LINK_ROW_GAP        =   6
+      # The headline's top, in hundredths of the pane's height, the same in
+      # every state: what comes under it grows downward.
+      LINK_HEAD_AT = 37
 
       getter link_search : LinkSearch? = nil
 
@@ -142,31 +150,24 @@ module Burl
         @link_search_hits.clear
         return unless search = @link_search
         x, _, w, _ = empty_state_bounds
-        computers = search.found.try(&.computers) || [] of Burl::Discovery::NotebookLook::Computer
-        y = (content_h - link_search_height(search, computers.size)) // 2
-        y = draw_empty_line(LINK_NOT_HERE, x, w, y, EMPTY_TEXT_SIZE, empty_text_color)
+        y = draw_link_text(LINK_NOT_HERE, x, w, content_h * LINK_HEAD_AT // 100, LINK_HEAD_SIZE, empty_title_color)
         return unless search.hint
-        y += EMPTY_LINE_GAP * 2
-        unless search.found
-          draw_empty_line(LINK_LOOKING, x, w, y, EMPTY_TEXT_SIZE, empty_hint_color)
+        y += EMPTY_LINE_GAP
+        unless found = search.found
+          draw_link_text(LINK_LOOKING, x, w, y, EMPTY_TEXT_SIZE, empty_text_color)
           return
         end
-        if computers.empty?
-          y = draw_empty_line(LINK_FOUND_NONE, x, w, y, EMPTY_TEXT_SIZE, empty_text_color)
-          draw_link_button(LINK_LOOK_AGAIN, x, w, y + EMPTY_LINE_GAP * 2, nil)
-          return
-        end
-        y = draw_empty_line(link_found_line(computers.size), x, w, y, EMPTY_TEXT_SIZE, empty_text_color)
-        y += EMPTY_LINE_GAP * 2
+        computers = found.computers
+        line = computers.empty? ? LINK_FOUND_NONE : link_found_line(computers.size)
+        y = draw_link_text(line, x, w, y, EMPTY_TEXT_SIZE, empty_text_color) + EMPTY_LINE_GAP
+        return draw_link_button(LINK_LOOK_AGAIN, x, w, y, nil) if computers.empty?
         computers.each do |computer|
-          draw_link_row(computer, x, w, y, pick: computers.size > 1)
-          y += LINK_ROW_HEIGHT + EMPTY_LINE_GAP
+          y += draw_link_row(computer, x, w, y, pick: computers.size > 1) + LINK_ROW_GAP
         end
-        y += EMPTY_LINE_GAP * 2
         if computers.size > 1
-          draw_empty_line(LINK_PICK, x, w, y, EMPTY_TEXT_SIZE, empty_hint_color)
+          draw_link_text(LINK_PICK, x, w, y + EMPTY_LINE_GAP + LINK_ROW_GAP, EMPTY_TEXT_SIZE, empty_hint_color)
         else
-          draw_link_button(LINK_GET, x, w, y, computers.first.base_url)
+          draw_link_button(LINK_GET, x, w, y + EMPTY_LINE_GAP, computers.first.base_url)
         end
       end
 
@@ -178,38 +179,105 @@ module Burl
         end
       end
 
-      private def link_search_height(search : LinkSearch, rows : Int32) : Int32
-        line = EMPTY_TEXT_SIZE + EMPTY_LINE_GAP
-        return line unless search.hint
-        line * 3 + rows * (LINK_ROW_HEIGHT + EMPTY_LINE_GAP) + line * 2
+      # `text` centred in the pane and wrapped to it, never cut; returns the
+      # `y` the next thing starts at.
+      private def draw_link_text(text : String, pane_x : Int32, pane_w : Int32,
+                                 y : Int32, size : Int32, color : Raylib::Color) : Int32
+        link_wrap(text, pane_w - 2 * EMPTY_PAD, size).each do |line|
+          y = draw_empty_line(line, pane_x, pane_w, y, size, color)
+        end
+        y
+      end
+
+      # `text` in lines no wider than `room`: broken at spaces, and inside a
+      # word only when the word alone is wider.
+      private def link_wrap(text : String, room : Int32, size : Int32) : Array(String)
+        lines = [] of String
+        line = ""
+        text.split(' ').each do |word|
+          joined = line.empty? ? word : "#{line} #{word}"
+          if measure_text(joined, size) <= room
+            line = joined
+            next
+          end
+          lines << line unless line.empty?
+          line = ""
+          word.each_char do |char|
+            if !line.empty? && measure_text("#{line}#{char}", size) > room
+              lines << line
+              line = ""
+            end
+            line += char
+          end
+        end
+        lines << line unless line.empty?
+        lines
+      end
+
+      # A row's fill: white on a light page, and on a dark one the page
+      # lifted a little toward its text. The theme has no panel slot.
+      private def link_panel_color : Raylib::Color
+        page = Palette.current.base00
+        fill = page.luminance > 0.5 ? Theme::RGB.new(255, 255, 255) : page.toward(Palette.current.base05, 5)
+        Raylib::Color.new(r: fill.r, g: fill.g, b: fill.b, a: 255_u8)
       end
 
       # One computer: its name and address, and whether it has been met.
-      # With more than one, the row itself is what is picked.
+      # With more than one, the row itself is what is picked. In a pane too
+      # narrow for the mark beside the name, the mark has a line of its own.
+      # Returns the row's height.
       private def draw_link_row(computer : Burl::Discovery::NotebookLook::Computer,
-                                pane_x : Int32, pane_w : Int32, y : Int32, *, pick : Bool) : Nil
+                                pane_x : Int32, pane_w : Int32, y : Int32, *, pick : Bool) : Int32
         w = {LINK_ROW_WIDTH, pane_w - 2 * EMPTY_PAD}.min
-        return if w <= 2 * EMPTY_PAD
+        pad = w < LINK_ROW_WIDTH ? EMPTY_LINE_GAP : LINK_ROW_PAD
+        room = w - 2 * pad
+        return 0 if room <= 0
         x = pane_x + (pane_w - w) // 2
-        draw_thin_outline(x, y, w, LINK_ROW_HEIGHT, Chrome.border)
         mark = computer.met ? "" : LINK_NOT_MET
-        mark_w = mark.empty? ? 0 : measure_text(mark, EMPTY_TEXT_SIZE) + EMPTY_PAD
-        room = {w - 2 * EMPTY_PAD - mark_w, 0}.max
-        name = Footer.truncate(computer.name, room) { |s| measure_text(s, EMPTY_TEXT_SIZE) }
-        draw_text(name, x + EMPTY_PAD, y + 8, EMPTY_TEXT_SIZE, empty_title_color)
-        address = Footer.truncate(computer.base_url, w - 2 * EMPTY_PAD) { |s| measure_text(s, EMPTY_TEXT_SIZE) }
-        draw_text(address, x + EMPTY_PAD, y + 28, EMPTY_TEXT_SIZE, empty_hint_color)
-        draw_text(mark, x + w - mark_w, y + 8, EMPTY_TEXT_SIZE, empty_text_color) unless mark.empty?
-        @link_search_hits << {x, y, w, LINK_ROW_HEIGHT, computer.base_url} if pick
+        mark_w = mark.empty? ? 0 : measure_text(mark, EMPTY_TEXT_SIZE)
+        beside = mark.empty? || measure_text(computer.name, EMPTY_TEXT_SIZE) + pad + mark_w <= room
+        names = beside ? [computer.name] : link_wrap(computer.name, room, EMPTY_TEXT_SIZE)
+        addresses = link_wrap(computer.base_url, room, EMPTY_TEXT_SIZE)
+        step = EMPTY_TEXT_SIZE + 4
+        lines = names.size + (beside ? 0 : 1) + addresses.size
+        h = {LINK_ROW_HEIGHT, lines * step + 2 * EMPTY_LINE_GAP + LINK_ROW_GAP}.max
+        Raylib.draw_rectangle(x, y, w, h, link_panel_color)
+        draw_thin_outline(x, y, w, h, Chrome.rule)
+        line_y = y + 12
+        draw_text(mark, x + w - pad - mark_w, line_y, EMPTY_TEXT_SIZE, Palette.remark) if beside && !mark.empty?
+        names.each do |name|
+          draw_text(name, x + pad, line_y, EMPTY_TEXT_SIZE, empty_title_color)
+          line_y += step
+        end
+        unless beside
+          draw_text(mark, x + pad, line_y, EMPTY_TEXT_SIZE, Palette.remark)
+          line_y += step
+        end
+        line_y += LINK_ROW_GAP - 1
+        addresses.each do |address|
+          draw_text(address, x + pad, line_y, EMPTY_TEXT_SIZE, empty_hint_color)
+          line_y += step
+        end
+        @link_search_hits << {x, y, w, h, computer.base_url} if pick
+        h
       end
 
+      # The app's gray button, as "menu" is, drawn here so that the press
+      # is taken with the pane's others.
       private def draw_link_button(label : String, pane_x : Int32, pane_w : Int32, y : Int32, url : String?) : Nil
-        w = measure_text(label, EMPTY_TEXT_SIZE) + 2 * LINK_BUTTON_PADDING
+        w = {LINK_BUTTON_WIDTH, measure_text(label, EMPTY_TEXT_SIZE) + 2 * LINK_BUTTON_PADDING}.max
         return if w > pane_w
-        h = EMPTY_TEXT_SIZE + LINK_BUTTON_PADDING
+        h = LINK_BUTTON_HEIGHT
         x = pane_x + (pane_w - w) // 2
-        draw_thin_outline(x, y, w, h, Chrome.border)
-        draw_text(label, x + LINK_BUTTON_PADDING, y + LINK_BUTTON_PADDING // 2, EMPTY_TEXT_SIZE, empty_title_color)
+        theme = Palette.current
+        fill, outline, ink = {theme.control_fill, theme.control_outline, theme.control_text}.map do |c|
+          Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
+        end
+        Raylib.draw_rectangle(x, y, w, h, fill)
+        draw_thin_outline(x, y, w, h, outline)
+        draw_thin_outline(x + 1, y + 1, w - 2, h - 2, outline)
+        tx = x + (w - measure_text(label, EMPTY_TEXT_SIZE)) // 2
+        draw_text(label, tx, y + (h - EMPTY_TEXT_SIZE) // 2, EMPTY_TEXT_SIZE, ink)
         @link_search_hits << {x, y, w, h, url}
       end
     end
