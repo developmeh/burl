@@ -143,12 +143,13 @@ module BurlRecipe
       end
 
       # A line at the start of the note's text that reads like a header but
-      # is none of the four, such as `Scenario:`. `Doc:` and `Schedule:`
+      # is none of the four, such as `Scenario:`. `Doc:`, `Schedule:` and
+      # `Trigger:`
       # are meta lines, so an unindented one is only misindented.
       private def unknown_header(i : Int32, indent : Int32, stripped : String) : Nil
         return unless indent == 0
         m = stripped.match(/\A([A-Z][A-Za-z]*):(\s|\z)/) || return
-        return if {"Doc", "Schedule"}.includes?(m[1])
+        return if Steps::RECIPE_META.includes?(m[1])
         problem(number(i), 0, m[1].size + 1,
           "#{m[1]}: is not a header. Use Recipe:, Verb:, Background: or Example:, or indent this line as a step")
       end

@@ -133,10 +133,12 @@ module BurlRecipe
       end
     end
 
-    # A step that is a schedule line where none belongs: `Schedule: ...`
+    # A step that is a schedule line where none belongs: `Schedule: ...`,
+    # `Trigger: ...`
     # or `Skip if missed` outside a recipe's meta lines.
     def self.schedule_step?(tokens : Array(Token)) : Bool
-      tokens[0].text == "Schedule:" || tokens.map(&.text.downcase) == %w[skip if missed]
+      tokens[0].text == "Schedule:" || tokens[0].text == Trigger::WORD ||
+        tokens.map(&.text.downcase) == %w[skip if missed]
     end
 
     def self.verb_body?(body : String) : Bool

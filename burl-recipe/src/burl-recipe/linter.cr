@@ -187,9 +187,25 @@ module BurlRecipe
       case meta.key
       when "Schedule"
         @problems.concat(Schedule.check(tokens, meta.line))
+      when "Trigger"
+        trigger(block, meta, tokens)
       when "Skip if", "Only if"
         condition(block, meta.key, tokens, meta.line)
       end
+    end
+
+    # A recipe's `Trigger:` line: one to a recipe, in its one form, naming
+    # one note this notebook has.
+    private def trigger(block : Block, meta : Meta, tokens : Array(Token)) : Nil
+      span = {tokens[0].start, tokens[-1].stop}
+      if block.lines.find { |l| l.is_a?(Meta) && l.key == "Trigger" } != meta
+        return add(meta.line, span[0], span[1], "A recipe has one Trigger: line.")
+      end
+      link = Trigger.link(tokens) || return add(meta.line, span[0], span[1], Trigger::FORM)
+      if DATE_WORDS.any? { |word| link.ref.try(&.target.includes?("{#{word}}")) }
+        return add(meta.line, link.start, link.stop, "A trigger names one note, so its link takes no date word.")
+      end
+      condition_note(link, meta.line)
     end
 
     private def condition(block : Block, key : String, tokens : Array(Token), line : Int32) : Nil
@@ -205,7 +221,8 @@ module BurlRecipe
       end
     end
 
-    # The note a condition names, checked as a step's link is (REVIEW 2192,
+    # The note a condition or a trigger names, checked as a step's link is
+    # (REVIEW 2192,
     # Paul, 2026-12-05). One this notebook does not have is a problem, so
     # the recipe does not run: the condition could never be true, and a
     # note in another notebook reads the same, since a link names a note
@@ -243,7 +260,8 @@ module BurlRecipe
 
     private def not_a_recipe(block : Block, tokens : Array(Token), line : Int32) : Nil
       where = block.kind.verb? ? "A verb runs when it is called" : "A fence runs when it is run"
-      add(line, tokens[0].start, tokens[-1].stop, "#{where}; a schedule belongs in a recipe note.")
+      what = tokens[0].text == Trigger::WORD ? "trigger" : "schedule"
+      add(line, tokens[0].start, tokens[-1].stop, "#{where}; a #{what} belongs in a recipe note.")
     end
   end
 end
