@@ -84,6 +84,20 @@ describe "a recipe's accept" do
     end
   end
 
+  # The list a triggered recipe is looked for in. A row that does not
+  # verify is no accept, so its note is not on it.
+  it "is listed among this computer's accepts only while its row verifies" do
+    with_rsa do |c|
+      c.acceptance.accept!(c.tidy.id)
+      hash, reach = c.acceptance.fingerprint(c.other.body)
+      c.db.db.exec "INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach) VALUES (?, ?, ?, ?)",
+        c.other.stable_id, Burl::DeviceId.current, Burl::Merkle.bin(hash), reach.to_json
+      c.acceptance.accepted_ids.should eq([c.tidy.id])
+      c.db.db.exec "UPDATE recipe_acceptance SET signature = NULL"
+      c.acceptance.accepted_ids.should be_empty
+    end
+  end
+
   # What every row was before format 46, and what anyone who can write the
   # file can put there.
   it "does not count as a bare row, whatever it names, and gives no time to count a schedule from" do
