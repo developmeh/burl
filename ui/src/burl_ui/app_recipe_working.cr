@@ -185,6 +185,13 @@ module Burl
         @recipe_finish_said = false unless finishing.quit?
       end
 
+      # The bar of a recipe whose due run works, or nil.
+      private def recipe_due_bar : {String, Array({String, String}), String}?
+        work = recipe_subject_id.try { |id| @recipe_kept.working[id]? }
+        return unless work && work.due?
+        {"run", [{"stop", "recipe-stop"}], "running  .  #{work.state.started}"}
+      end
+
       private def recipe_due_working? : Bool
         recipe_subject_id.try { |id| @recipe_kept.working[id]?.try(&.due?) } || false
       end
@@ -246,6 +253,10 @@ module Burl
         working = Burl::Recipe::Working.new(run, Burl::Notes.new(reader.db), started.note_id, started.body)
         work = RecipeWork.new(started.note_id, RecipeRunState.new, record, total, working, reader, false)
         work.due = true
+        state = work.state
+        state.run = run
+        state.started = "#{run.today.to_s("%Y-%m-%d")} #{recipe_run_clock}"
+        state.recorded = true
         @recipe_kept.working[started.note_id] = work
         async_changed!
       end
@@ -385,7 +396,16 @@ module Burl
         recipe_work_drop!(work)
         return unless work.due?
         @due_pass.stop!(Burl::Recipe::Schedule::TableRunLog.new(@db.db))
+        recipe_show_stopped!(work)
         recipe_due_recheck!
+      end
+
+      # A due run a person stopped is shown as a run by hand they stopped
+      # is, unless a paused run by hand of this recipe holds the panel.
+      private def recipe_show_stopped!(work : RecipeWork) : Nil
+        return if @recipe_kept.runs[work.note]?.try(&.run).try(&.status.paused?)
+        work.state.panel = RecipePanel::Steps
+        @recipe_kept.runs[work.note] = work.state
       end
 
       # Closing, or another notebook: every list of a run by hand ends and

@@ -244,6 +244,9 @@ module Burl
       # The bar's words, its buttons and what it says on the right.
       def recipe_run_bar_parts : {String, Array({String, String}), String}
         return recipe_verb_bar_parts if recipe_verb_bar?
+        if due = recipe_due_bar
+          return due
+        end
         state = recipe_run_state
         run = state.try(&.run)
         if state && !state.panel.none?
