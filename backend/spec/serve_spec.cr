@@ -325,7 +325,7 @@ describe Burl::Serve do
       # same drain. Named here in full for `/receive`'s reason, with
       # `/sync/up/file`, which stores the bytes that upload names.
       Burl::Serve::Host::ROUTES.should eq(
-        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/fresh", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file", "/nonce", "/pair", "/pair/:id"])
+        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/fresh", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file", "/nonce", "/pair", "/pair/:id", "/code"])
       (Burl::Serve::Host::ROUTES - ["/import-link"]).each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
@@ -343,7 +343,7 @@ describe Burl::Serve do
       Burl::Serve::Web::SESSION_ROUTE.should eq("/session")
       Burl::Serve::Host::RECEIVE_ROUTE.should eq("/receive")
       Burl::Serve::Host::FORK_ROUTE.should eq("/fork")
-      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork", "/pair", "/pair/:id", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file"])
+      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork", "/pair", "/pair/:id", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file", "/code"])
       Burl::Serve::Host::NON_GET_ROUTES.each do |route|
         Burl::Serve::Host::ROUTES.should contain(route)
       end

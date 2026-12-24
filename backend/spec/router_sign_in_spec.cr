@@ -54,10 +54,11 @@ end
 
 # Every route a cookie could be admitted to: all of `Host::ROUTES` but the
 # root (which answers anyone), the exchange itself, the public nonce, and the
-# pair routes, which take a code and nothing else.
+# pair routes, which take a code and nothing else. `/code` takes a paired key's
+# signature and nothing else (PHONECODE).
 private def sign_in_cookie_routes : Array({String, String})
   skipped = ["/", Burl::Serve::Web::SESSION_ROUTE, Burl::Serve::Host::SIGNED_NONCE_ROUTE,
-             Burl::Serve::Host::PAIR_ROUTE, "/pair/:id"]
+             Burl::Serve::Host::PAIR_ROUTE, "/pair/:id", "/code"]
   (Burl::Serve::Host::ROUTES - skipped).map do |route|
     method = Burl::Serve::Host::NON_GET_ROUTES.includes?(route) ? "POST" : "GET"
     path = route.sub(":hash", "0" * 64)
