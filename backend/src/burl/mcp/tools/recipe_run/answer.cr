@@ -24,10 +24,11 @@ module Burl
 
       # What the run wrote, or would, as one digest: each step's changes, and
       # the hash each note had. A preview and the run that did what it showed
-      # make the same one. Nil for an archive, which is always told in full.
+      # make the same one. Nil for an archive or a deleted note, which are always
+      # told in full.
       def shown : String?
         leaves = @run.records.flat_map(&.leaves).reject(&.outcome.pending?)
-        return nil if leaves.any?(&.step.signature.name.== "note.archive")
+        return nil if leaves.any?(&.step.signature.name.in?("note.archive", "delete.note"))
         Digest::SHA256.hexdigest(String.build do |io|
           leaves.each do |leaf|
             [leaf.step.line, leaf.outcome.to_s, leaf.dones.map(&.note)].to_json(io)

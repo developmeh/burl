@@ -19,7 +19,9 @@ module Burl
       # What one answer is held to, in bytes: about 700 tokens (note 2963).
       # Patterns alone may pass it; then one step is still told in full.
       STEPS_BYTES = 2_000
-      STEPS_HOW   = "`steps` says what a step does and writes; for one under `patterns`, ask with words of its pattern"
+      # The answer's own keys and brackets, counted with them.
+      STEPS_KEYS = 100
+      STEPS_HOW  = "`steps` says what a step does and writes; for one under `patterns`, ask with words of its pattern"
 
       # The most steps one answer lists, and the most of one line of them.
       STEPS_LISTED = 200
@@ -63,7 +65,7 @@ module Burl
         ordered = listed.each_with_index.to_a.sort_by! do |step, at|
           {step["pattern"].downcase.starts_with?(named) ? 0 : 1, step.has_key?("narrows") ? 0 : 1, at}
         end
-        size = listed.sum { |step| step["pattern"].to_json.bytesize + 1 } + STEPS_HOW.bytesize
+        size = listed.sum { |step| step["pattern"].to_json.bytesize + 1 } + STEPS_HOW.bytesize + STEPS_KEYS
         full = [] of Hash(String, String)
         ordered.each do |step, _|
           grows = step.to_json.bytesize - step["pattern"].to_json.bytesize
