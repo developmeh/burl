@@ -44,7 +44,7 @@ Seen before the rule was written, listed and not counted:
 
 ## Source 2: ports
 
-Run 2026-12-23 on the desk, all 58 trees, none failed. Each tree was run with the shipped pack alone and with Kemal's names added; the two gave the same answers at every flaw line.
+Run 2026-12-23, all 58 trees, none failed. Each tree was run with the shipped pack alone and with Kemal's names added; the two gave the same answers at every flaw line.
 
 **30 pairs chosen, 29 ported. Found at the flaw: 5. Missed: 24. Cannot see: 1.** These are the five the predictions named, and no other.
 
@@ -102,7 +102,7 @@ The line is the porter's, under `src/`. "Elsewhere" lists alert reports on the c
 
 Table queries, which count for nothing, list the flaw line of P2 (LocalTaint, UnboundedRead) and of C5 (ShellInterpolation), and no other.
 
-Of the misses at a sink, Q1, Q3 and Q5 are an ORM's `order` and `where`, S2 is `OpenURI`, and S4 and S5 are Python's `requests` and `aiohttp` written as stand-ins: Crystal has none of these, so what would answer them is a names pack for a real Crystal library of the same kind, not the shipped queries.
+Of the misses at a sink, Q1, Q3 and Q5 are an ORM's `order` and `where`, S2 is `OpenURI`, and S4 and S5 are Python's `requests` and `aiohttp` written as stand-ins: Crystal has none of these. Corrected after the run (2026-12-23): a names pack cannot add a dangerous call today, so answering them takes a change to the library in `ql/lib` for a real Crystal library of the same kind.
 
 ### The misses by cause
 
