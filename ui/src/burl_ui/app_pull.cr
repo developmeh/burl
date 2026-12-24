@@ -525,7 +525,9 @@ module Burl
               budget.tick
               nil
             end
-            unless pull_by_diff?(url, code, destination, counted)
+            # Whole for a linked notebook: a diff rebuilds the copy on this
+            # window's notebook, and its id would be this window's.
+            unless hint.nil? && pull_by_diff?(url, code, destination, counted)
               Burl::Serve::Client.fetch(url, code, destination,
                 identity: @pull_identity, progress: counted)
             end
