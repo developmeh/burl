@@ -1,3 +1,4 @@
+require "./trigger_group"
 require "digest/sha256"
 require "json"
 require "../paths"
@@ -72,11 +73,16 @@ module Burl
           # When a change that waits may start a run.
           property ready_ms : Int64? = nil
           # The day it reached the ceiling. It starts no run until a person
-          # says go on. Deleting this file lifts the hold from the next day:
-          # the history still counts the day's runs.
+          # says go on. Deleting this file lifts the hold.
           property held_on : String? = nil
-          # The run after which a person's go on counts the day afresh.
-          property counted_from : String? = nil
+          # The runs that wrote or failed on `day`. Kept here and never read
+          # from the history, whose rows can arrive from another file.
+          property day : String? = nil
+          property today = 0
+          # The open groups of its history, and when the last run of each
+          # kind ended, by "ran" and "failed".
+          property groups = {} of String => Group
+          property ended = {} of String => Int64
           # Its last run was handed back before it wrote, so it runs again.
           property? again : Bool = false
           # Children with a change no run has started for yet: a run that
@@ -95,6 +101,16 @@ module Burl
           property because_for : String? = nil
 
           def initialize(@parent : String)
+          end
+
+          # How many runs count toward `date`.
+          def counted(date : String) : Int32
+            day == date ? today : 0
+          end
+
+          def count_run(date : String) : Nil
+            @today = counted(date) + 1
+            @day = date
           end
         end
 

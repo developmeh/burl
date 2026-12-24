@@ -228,7 +228,7 @@ module Burl
         private def record!(log : TableRunLog, outcome : String, written : Int32, reason : String?, detail : String) : Done
           log.record!(RunRecord.new(@note.stable_id, @scheduled, @device, outcome, @ran_at, detail), @hash)
           wrote = @run.records.flat_map(&.leaves).flat_map(&.dones).flat_map(&.wrote.keys).uniq!
-          Done.new(@note.title, @scheduled, outcome, written, reason, held: !@held.nil?, wrote: wrote)
+          Done.new(@note.title, @scheduled, outcome, written, reason, held: !@held.nil?, wrote: wrote, recipe: @note.stable_id)
         end
       end
     end

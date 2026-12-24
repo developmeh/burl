@@ -1,5 +1,6 @@
 require "./schedule_pass"
 require "./trigger_limits"
+require "./trigger_group"
 require "./trigger_watch"
 
 module Burl
@@ -13,16 +14,27 @@ module Burl
       # The run log of triggered runs: its rows tell how many of a day's
       # runs count toward the ceiling.
       class RunLog < Schedule::TableRunLog
-        # How many triggered runs of the recipe on `date` wrote or failed. A
-        # run that failed counts, so one that always does cannot add rows
-        # without end.
-        # With `after`, an occurrence, only the runs since it.
-        def counted_on(recipe_stable_id : String, date : String, device : String, after : String? = nil) : Int32
-          prefix = "#{Schedule::TRIGGERED}#{date}"
-          rows = @db.query_all("SELECT outcome, detail FROM recipe_runs WHERE recipe_stable_id = ? AND device = ? " \
-                               "AND substr(scheduled_for, 1, ?) = ? AND scheduled_for > ?", recipe_stable_id, device, prefix.size, prefix, after || "",
-            as: {String, String})
-          rows.count { |(outcome, detail)| outcome == "failed" || (JSON.parse(detail)["written"]?.try(&.as_i?) || 0) > 0 }
+        # A finished row: when it ran, its recipe's hash in hex, its detail.
+        def row(recipe_stable_id : String, scheduled_for : String, device : String) : {String, String, String}?
+          @db.query_one?("SELECT ran_at, lower(hex(recipe_hash)), detail FROM recipe_runs " \
+                         "WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+            recipe_stable_id, scheduled_for, device, as: {String, String, String})
+        end
+
+        # Deletes a run's own row, once a group counts it. A group's row,
+        # which has a count, stays.
+        def counted!(recipe_stable_id : String, scheduled_for : String, device : String) : Nil
+          held = row(recipe_stable_id, scheduled_for, device) || return
+          return if JSON.parse(held[2])["count"]?
+          @db.exec("DELETE FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+            recipe_stable_id, scheduled_for, device)
+        end
+
+        def group!(recipe_stable_id : String, scheduled_for : String, device : String, outcome : String,
+                   ran_at : String, hash : String, detail : String) : Nil
+          @db.exec("INSERT OR IGNORE INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
+                   "VALUES (?, ?, ?, ?, ?, ?, ?)", recipe_stable_id, scheduled_for, device, outcome, ran_at,
+            hash.empty? ? Bytes.empty : Merkle.bin(hash), detail)
         end
 
         # Adds to a finished row what its run was started for.
@@ -66,8 +78,11 @@ module Burl
             # Put away, it is not read: what was kept stays.
             next if parent.read_only?
             entries[current.stable_id] = anew(notes, parent, entries[current.stable_id]?)
-          elsif !entries.delete(current.stable_id)
+          elsif entries[current.stable_id]?.try(&.groups.empty?) != true
+            # Its open groups are still to be written.
             next
+          else
+            entries.delete(current.stable_id)
           end
           seen.write(entries)
         end
@@ -75,24 +90,23 @@ module Burl
 
       # The day a recipe was held on and the runs counted on it, or nil when
       # it is not held.
-      def self.held(seen : Seen, log : RunLog, recipe_stable_id : String,
-                    device : String = DeviceId.current) : {String, Int32}?
+      def self.held(seen : Seen, recipe_stable_id : String) : {String, Int32}?
         entry = seen.read[recipe_stable_id]? || return nil
         day = entry.held_on || return nil
-        {day, log.counted_on(recipe_stable_id, day, device, entry.counted_from)}
+        {day, entry.counted(day)}
       end
 
       # What a person's "go on" does to a held recipe. What it means is the
       # person's to rule (REVIEW 2982) and is decided here alone: the hold
       # ends, the day's count starts again, and the changes that waited run at
       # the next check.
-      def self.go_on!(seen : Seen, recipe : Note, now : Time) : Nil
+      def self.go_on!(seen : Seen, recipe : Note) : Nil
         seen.locked do
           entries = seen.read
           entry = entries[recipe.stable_id]? || next
           next unless entry.held_on
           entry.held_on = nil
-          entry.counted_from = "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}"
+          entry.today = 0
           seen.write(entries)
         end
       end
@@ -115,19 +129,24 @@ module Burl
       def self.due_count(notes : Notes, acceptance : Acceptance, log : RunLog, seen : Seen, now : Time,
                          device : String = DeviceId.current, floor : Int32 = FLOOR_SECONDS,
                          ceiling : Int32 = DAY_CEILING) : Int32
-        waiting, keeps = pending(notes, acceptance, seen.read)
+        entries = seen.read
+        over = entries.values.any? { |entry| entry.groups.values.any?(&.over?(now.to_unix_ms)) }
+        waiting, keeps = pending(notes, acceptance, entries)
         may = waiting.values.count do |due|
           unmet = met!(notes, due, now)
-          may_start?(log, due, now, device, floor, ceiling) || unmet
+          may_start?(due, now, floor, ceiling) || unmet
         end
         # A line that names another note has that note to take as seen.
-        keeps ? may + 1 : may
+        may += 1 if keeps
+        over ? may + 1 : may
       end
 
       # When the window is next to look, in milliseconds: the soonest a
       # change that waits may start a run.
       def self.next_ms(seen : Seen) : Int64?
-        seen.read.values.compact_map { |entry| entry.ready_ms unless entry.held_on }.min?
+        entries = seen.read.values
+        starts = entries.compact_map { |entry| entry.ready_ms unless entry.held_on }
+        (starts + entries.flat_map(&.groups.values.map(&.closes_ms))).min?
       end
 
       # Keeps in the entry when each change of `due` was made, as the note
@@ -184,6 +203,7 @@ module Burl
         seen.locked do
           entries = seen.read
           before = entries.to_json
+          close_over(log, entries, now, device)
           waiting, _ = pending(notes, acceptance, entries)
           # One that no longer waits has no time for the window to wake at.
           entries.each { |id, entry| entry.ready_ms = nil unless waiting.has_key?(id) }
@@ -195,7 +215,7 @@ module Burl
             break if pass.try(&.suspended?)
             due = waiting[id]
             met!(notes, due, now)
-            if (one && !done.empty?) || !may_start?(log, due, now, device, floor, ceiling)
+            if (one && !done.empty?) || !may_start?(due, now, floor, ceiling)
               due.entry.ready_ms = next_start_ms(due, floor)
               entries[id] = due.entry if due.entry.held_on || entries.has_key?(id)
               next
@@ -214,8 +234,9 @@ module Burl
             seen.write(entries)
             ran = start(notes, acceptance, log, due.recipe, now, device, pass) || next
             done << ran
-            take_in(notes, log, entries, ran, now, device, ceiling)
+            counted = take_in(notes, log, entries, ran, now, device, ceiling)
             seen.write(entries)
+            counted.try { |key| log.counted!(ran.recipe, key, device) }
             # Nor does its write start another in this check: what one owed
             # a run for is taken as it is now, with the write on it.
             waiting.each do |other, due_too|
@@ -238,29 +259,34 @@ module Burl
         return if triggered.empty?
         seen.locked do
           entries = seen.read
-          triggered.each { |ran| take_in(notes, RunLog.new(notes.session), entries, ran, now, device, ceiling) }
+          log = RunLog.new(notes.session)
+          counted = triggered.compact_map { |ran| take_in(notes, log, entries, ran, now, device, ceiling).try { |key| {ran.recipe, key} } }
           seen.write(entries)
+          counted.each { |(recipe, key)| log.counted!(recipe, key, device) }
         rescue ex : File::Error
           Log.warn(exception: ex) { "what was seen under watched notes cannot be written: #{seen.path}" }
         end
       end
 
       # A recipe is held from the run that reaches its ceiling, so it stays
-      # held the next day though no check came in between.
+      # held the next day though no check came in between. Returns the key of
+      # a row its group now stands for.
       private def self.take_in(notes : Notes, log : RunLog, entries : Hash(String, Seen::Entry),
-                               ran : Schedule::Done, now : Time, device : String, ceiling : Int32) : Nil
-        date = now.to_s("%F")
+                               ran : Schedule::Done, now : Time, device : String, ceiling : Int32) : String?
         entries.each do |id, entry|
           take!(notes, entry, ran.wrote, entry.owed)
           if (why = entry.because) && entry.because_for == ran.scheduled_for
             say_why(log, id, ran.scheduled_for, device, why)
             entry.because = nil
           end
-          own = notes.resolve_stable_id(id).try { |note| notes.find(note) }
-          limits = own.try { |recipe| BurlRecipe::Trigger.limits_of(BurlRecipe::Parser.note(recipe.body)) }
-          most = limits.try(&.per_day) || ceiling
-          entry.held_on ||= date if log.counted_on(id, date, device, entry.counted_from) >= most
         end
+        entry = entries[ran.recipe]? || return nil
+        counted = tally(log, ran.recipe, entry, ran, now, device)
+        own = notes.resolve_stable_id(ran.recipe).try { |note| notes.find(note) }
+        limits = own.try { |recipe| BurlRecipe::Trigger.limits_of(BurlRecipe::Parser.note(recipe.body)) }
+        date = now.to_s("%F")
+        entry.held_on ||= date if entry.counted(date) >= (limits.try(&.per_day) || ceiling)
+        counted
       end
 
       # A row that cannot take its reason goes without one: what is seen is
@@ -289,7 +315,7 @@ module Burl
       end
 
       private def self.occurrence_of(now : Time) : String
-        "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}"
+        "#{Schedule::TRIGGERED}#{now.to_s("%FT%T.%3N")}"
       end
 
       private Log = ::Log.for("burl.recipes.trigger")
@@ -351,7 +377,8 @@ module Burl
         was.try do |old|
           entry.last_run_ms = old.last_run_ms
           entry.held_on = old.held_on
-          entry.counted_from = old.counted_from
+          entry.day, entry.today = old.day, old.today
+          entry.groups, entry.ended = old.groups, old.ended
         end
         entry
       end
@@ -367,8 +394,7 @@ module Burl
       # Whether its wait, spacing and daily count let it start: the recipe's
       # own where it says them, else `floor` seconds and `ceiling`. A recipe
       # that reaches the count is held from then, whatever the day.
-      private def self.may_start?(log : RunLog, due : Pending, now : Time, device : String,
-                                  floor : Int32, ceiling : Int32) : Bool
+      private def self.may_start?(due : Pending, now : Time, floor : Int32, ceiling : Int32) : Bool
         entry = due.entry
         return false if entry.held_on || now.to_unix_ms < due.ready_ms
         if last = entry.last_run_ms
@@ -376,7 +402,7 @@ module Burl
           return false if (now.to_unix_ms - last).abs < spacing.total_milliseconds
         end
         date = now.to_s("%F")
-        return true if log.counted_on(due.recipe.stable_id, date, device, entry.counted_from) < (due.limits.per_day || ceiling)
+        return true if entry.counted(date) < (due.limits.per_day || ceiling)
         entry.held_on = date
         false
       end

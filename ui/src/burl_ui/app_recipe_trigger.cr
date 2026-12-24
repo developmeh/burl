@@ -60,8 +60,7 @@ module Burl
       private def recipe_held_words : String?
         return nil unless recipe_trigger_parent
         note = @body_note_id.try { |id| @notes.find(id) } || return nil
-        log = Burl::Recipe::Trigger::RunLog.new(@db.db)
-        day, ran = Burl::Recipe::Trigger.held(trigger_seen, log, note.stable_id) || return nil
+        day, ran = Burl::Recipe::Trigger.held(trigger_seen, note.stable_id) || return nil
         redraw_at_midnight
         Burl::Recipe::Trigger::Words.held(day, ran, schedule_now.to_s("%F"))
       end
@@ -82,7 +81,7 @@ module Burl
       # A person's "go on" on a held recipe: what waited runs next.
       def recipe_trigger_go_on! : Nil
         note = @body_note_id.try { |id| @notes.find(id) } || return
-        refusing("go on") { Burl::Recipe::Trigger.go_on!(trigger_seen, note, schedule_now) }
+        refusing("go on") { Burl::Recipe::Trigger.go_on!(trigger_seen, note) }
         @trigger_looked = nil
         async_changed!
       end

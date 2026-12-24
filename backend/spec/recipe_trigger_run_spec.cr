@@ -451,7 +451,7 @@ describe "a recipe a Trigger: line starts" do
       rig.note("Second", under: rig.trial)
       rig.check(86_400, floor: 1, ceiling: 1).should be_empty
       rig.seen.read[recipe.stable_id].held_on.should eq "2099-01-05"
-      Burl::Recipe::Trigger.go_on!(rig.seen, recipe, trigger_at(86_410))
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe)
       rig.check(86_420, floor: 1, ceiling: 1).should eq ["Count"]
     end
   end
@@ -467,7 +467,7 @@ describe "a recipe a Trigger: line starts" do
       rig.check(0, floor: 1, ceiling: 1).should eq ["Count"]
       rig.note("Waiting", under: rig.trial)
       rig.check(10, floor: 1, ceiling: 1).should be_empty
-      Burl::Recipe::Trigger.go_on!(rig.seen, recipe, trigger_at(20))
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe)
       rig.check(100, floor: 1, ceiling: 1).should eq ["Count"]
       rig.note("Third", under: rig.trial)
       rig.check(200, floor: 1, ceiling: 1).should be_empty
@@ -739,8 +739,8 @@ describe "go on for a recipe that is not held" do
       rig.accept(recipe)
       rig.note("Page", under: rig.trial)
       rig.check(0, floor: 1, ceiling: 2).should eq ["Count"]
-      Burl::Recipe::Trigger.go_on!(rig.seen, recipe, trigger_at(20))
-      rig.seen.read[recipe.stable_id].counted_from.should be_nil
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe)
+      rig.seen.read[recipe.stable_id].today.should eq 1
     end
   end
 end
