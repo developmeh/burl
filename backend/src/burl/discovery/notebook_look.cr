@@ -16,7 +16,8 @@ module Burl
       WITHIN = 2.seconds
 
       # A computer that answered. `met` is that a pull from here recorded its
-      # key; its name proves nothing either way.
+      # key at the address this answer came from; neither its name nor a key
+      # it states proves anything alone.
       record Computer, name : String, address : String, port : UInt16, path : String, met : Bool do
         def base_url : String
           "http://#{address}:#{port}#{path}"
@@ -58,15 +59,19 @@ module Burl
         advert = heard.advert
         return nil if advert.withdrawn? || own?(advert.fingerprint, advert.new_fingerprint)
         Computer.new(advert.display_name, heard.from.address, advert.port, advert.path || "",
-          met?(advert.fingerprint, advert.new_fingerprint))
+          met?(advert.fingerprint, advert.new_fingerprint, heard.from.address))
       end
 
       private def own?(old : String?, new : String?) : Bool
         same?(old, @own_fingerprint) || same?(new, @own_new_fingerprint)
       end
 
-      private def met?(old : String?, new : String?) : Bool
-        @recent.any? { |recent| same?(old, recent.fingerprint) || same?(new, recent.new_fingerprint) }
+      # A host recorded by a name is not met: the look resolves nothing.
+      private def met?(old : String?, new : String?, from : String) : Bool
+        @recent.any? do |recent|
+          Lister::Recent.key(recent.host) == Lister::Recent.key(from) &&
+            (same?(old, recent.fingerprint) || same?(new, recent.new_fingerprint))
+        end
       end
 
       private def same?(stated : String?, held : String?) : Bool

@@ -88,7 +88,7 @@ module Burl
       # for (`.authenticate`'s `notebook_hint`).
       class OtherNotebook < Unverified; end
 
-      OTHER_NOTEBOOK = "That computer's notebook is not the one the link names. Nothing was fetched."
+      OTHER_NOTEBOOK = "That computer's notebook is not the one the link names. Nothing was kept."
 
       # Nothing answered at all: no server at that address, the machine
       # is off the network, or the connection timed out. Its own class

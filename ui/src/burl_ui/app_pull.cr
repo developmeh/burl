@@ -509,6 +509,7 @@ module Burl
         @pull_failed = nil
         @pull_rebuilding = false
         @pull_stage = "fetching"
+        hint = link_pull_hint_for(url)
 
         Dir.mkdir_p(File.dirname(destination))
         spawn do
@@ -528,6 +529,7 @@ module Burl
               Burl::Serve::Client.fetch(url, code, destination,
                 identity: @pull_identity, progress: counted)
             end
+            App.hold_to_hint!(destination, hint)
             # What the Serve panel's list tries by address next time,
             # which is how it finds this host over a VPN (plan 411 D1-1).
             Burl::Serve::RecentHosts.record!(url, name)
@@ -537,6 +539,8 @@ module Burl
             # The host's own sentence, as the link pull shows it: a 409
             # says the notebook was replaced on disk and where to reopen it.
             @pull_failed = refusal_line(url, ex, RefusalWords::PULL)
+          rescue ex : Burl::Serve::Client::OtherNotebook
+            @pull_failed = ex.message
           rescue ex
             @pull_failed = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
           ensure

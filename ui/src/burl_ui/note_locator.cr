@@ -76,7 +76,9 @@ module Burl
         found
       end
 
-      private def self.notebook_id(path : String) : String?
+      # The id of the notebook at `path`, read without migrating it; nil when
+      # it has none or cannot be read.
+      def self.notebook_id(path : String) : String?
         return nil if Burl::Database.held_by_this_process?(path)
         return nil unless Burl::Database.database_file?(path)
         read_modes(path).each do |mode|

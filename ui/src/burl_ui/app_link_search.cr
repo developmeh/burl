@@ -100,6 +100,16 @@ module Burl
         @link_search.try(&.found = Burl::Discovery::NotebookLook::Found.new(true, computers))
       end
 
+      # Deletes the copy fetched to `destination` and raises, unless the file
+      # itself is the notebook `hint` names: what a computer states about its
+      # notebook is not what it sent.
+      def self.hold_to_hint!(destination : String, hint : String?) : Nil
+        return unless hint
+        return if NoteLocator.notebook_id(destination).try(&.starts_with?(hint))
+        File.delete?(destination)
+        raise Burl::Serve::Client::OtherNotebook.new(Burl::Serve::Client::OTHER_NOTEBOOK)
+      end
+
       # The address a pull is checked against the link's notebook for.
       def link_pull_hint_for(url : String) : String?
         @link_pull_hint.try { |at, hint| hint if at == url }
