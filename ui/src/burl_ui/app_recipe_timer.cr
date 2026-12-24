@@ -261,7 +261,7 @@ module Burl
       # How many runs a row stands for, and when the last of them ran: a
       # group's are read with a bound, since a row can arrive from another file.
       private def recipe_timer_run_of(scheduled_for : String, detail : String) : {Int32, String}
-        said = Burl::Recipe::Trigger::Seen::Group.read(detail)
+        said = Burl::Recipe::RunDetail.read(detail)
         count = said["count"]?.try(&.as_i64?)
         last = said["last"]?.try(&.as_s?).try { |stamp| stamp[11, 5]? }
         if count && 1 < count <= 999_999_999 && last && last.matches?(/\A\d\d:\d\d\z/)

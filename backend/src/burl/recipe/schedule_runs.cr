@@ -1,3 +1,5 @@
+require "./run_detail"
+
 module Burl
   module Recipe
     module Schedule
@@ -230,9 +232,9 @@ module Burl
           ran = parse_now(r.ran_at[0, Math.min(16, r.ran_at.size)])
           clock = r.ran_at.size >= 16 ? r.ran_at[11, 5] : "?"
           late = !hand && at && ran && ran - at >= LATE_AFTER
-          detail = JSON::Any.new(Trigger::Seen::Group.read(r.detail))
-          written = number(detail, "written", 0)
-          count = {number(detail, "count", 1), 1}.max
+          detail = JSON::Any.new(RunDetail.read(r.detail))
+          written = RunDetail.number(detail["written"]?) || 0
+          count = {RunDetail.number(detail["count"]?) || 1, 1}.max
           reason = detail["reason"]?.try(&.as_s?).try { |text| shown(text) }
           outcome = case r.outcome
                     when "skipped" then "skipped"
@@ -261,11 +263,6 @@ module Burl
         end
       end
 
-      private def self.number(detail : JSON::Any, key : String, otherwise : Int32) : Int32
-        said = detail[key]?.try(&.as_i64?)
-        said && 0 <= said <= 999_999_999 ? said.to_i : otherwise
-      end
-
       private def self.shown(text : String) : String
         clean = text.gsub(/\p{C}/, "")
         clean.size > REASON_SHOWN ? "#{clean[0, REASON_SHOWN]}..." : clean
@@ -288,7 +285,7 @@ module Burl
 
       private def self.again_of(detail : JSON::Any) : Array(Int32)
         list = detail["again"]?.try(&.as_a?) || return [] of Int32
-        list.first(Trigger::GROUP_CHANGES).compact_map { |said| Trigger::Seen::Group.line(said) }
+        list.first(Trigger::GROUP_CHANGES).compact_map { |said| RunDetail.number(said) }
       end
 
       # What a triggered run was started for, when its detail says.
@@ -302,12 +299,7 @@ module Burl
       # A record's changes, as its detail lists them; none when it lists none.
       private def self.changes_of(detail : JSON::Any) : Array({Int32, String})
         list = detail["changes"]?.try(&.as_a?) || return [] of {Int32, String}
-        list.compact_map do |change|
-          pair = change.as_a?
-          next unless pair && pair.size == 2
-          line, made = Trigger::Seen::Group.line(pair[0]), pair[1].as_s?
-          {line, made} if line && made
-        end
+        list.compact_map { |change| RunDetail.change(change) }
       end
 
       # Where a run by hand is shown: against its day's occurrence on the

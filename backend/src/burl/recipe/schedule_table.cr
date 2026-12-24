@@ -1,3 +1,4 @@
+require "./run_detail"
 require "./due_read"
 
 module Burl
@@ -91,7 +92,7 @@ module Burl
           detail = @db.query_one?("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
             recipe_stable_id, scheduled_for, device, as: String)
           return 0 unless detail && own_claim?(detail)
-          JSON.parse(detail)["written"]?.try(&.as_i?) || 0
+          RunDetail.number(RunDetail.read(detail)["written"]?) || 0
         end
 
         # Writes this machine's row; false when it already had one for the
@@ -128,7 +129,7 @@ module Burl
 
         private def nothing_changed?(record : RunRecord) : Bool
           return true if record.outcome == "skipped"
-          record.outcome == "ran" && (JSON.parse(record.detail)["written"]?.try(&.as_i?) || 0).zero?
+          record.outcome == "ran" && (RunDetail.number(RunDetail.read(record.detail)["written"]?) || 0).zero?
         end
 
         private def detail_of(conn : DB::Connection, recipe_stable_id : String, scheduled_for : String, device : String) : String?

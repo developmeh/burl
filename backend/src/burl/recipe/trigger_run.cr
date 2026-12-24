@@ -25,7 +25,7 @@ module Burl
         # which has a count, stays.
         def counted!(recipe_stable_id : String, scheduled_for : String, device : String) : Nil
           held = row(recipe_stable_id, scheduled_for, device) || return
-          return if Seen::Group.read(held[2]).has_key?("count")
+          return if RunDetail.read(held[2]).has_key?("count")
           @db.exec("DELETE FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
             recipe_stable_id, scheduled_for, device)
         end

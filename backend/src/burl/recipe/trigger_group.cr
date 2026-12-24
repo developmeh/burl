@@ -1,4 +1,4 @@
-require "json"
+require "./run_detail"
 require "./trigger_seen"
 
 module Burl
@@ -55,27 +55,12 @@ module Burl
             @last_key, @ran_at, @hash, @ended_ms = key, ran_at, hash, now_ms
             @count += 1
             @failed += 1 if outcome == "failed"
-            said = Seen::Group.read(detail)
-            written = said["written"]?.try(&.as_i64?)
-            @written += written.to_i if written && 0 <= written <= 999_999
+            said = RunDetail.read(detail)
+            @written += RunDetail.number(said["written"]?) || 0
             @reason = said["reason"]?.try(&.as_s?) || @reason
             @while_closed = true if said["while_closed"]?.try(&.as_bool?)
             said["changes"]?.try(&.as_a?).try { |list| add_changes(list) }
             said["because"]?.try { |because| add_recent(because) }
-          end
-
-          # A recipe line's number as a row says it, or nil. `as_i?` would raise
-          # for one past 32 bits.
-          def self.line(said : JSON::Any) : Int32?
-            number = said.as_i64?
-            number.to_i if number && 0 <= number <= 999_999_999
-          end
-
-          # A detail as an object; an empty one for anything else.
-          def self.read(detail : String) : Hash(String, JSON::Any)
-            JSON.parse(detail).as_h? || {} of String => JSON::Any
-          rescue JSON::ParseException
-            {} of String => JSON::Any
           end
 
           private def add_recent(because : JSON::Any) : Nil
@@ -85,15 +70,13 @@ module Burl
 
           private def add_changes(list : Array(JSON::Any)) : Nil
             list.each do |change|
-              pair = change.as_a?
-              next unless pair && pair.size == 2
-              line, made = Seen::Group.line(pair[0]), pair[1].as_s?
-              next unless line && made
-              if @changes.includes?({line, made})
+              fingerprint = RunDetail.change(change) || next
+              line = fingerprint[0]
+              if @changes.includes?(fingerprint)
                 @again << line unless @again.includes?(line) || @again.size >= GROUP_CHANGES
                 next
               end
-              @changes << {line, made} if @changes.size < GROUP_CHANGES
+              @changes << fingerprint if @changes.size < GROUP_CHANGES
             end
           end
 
