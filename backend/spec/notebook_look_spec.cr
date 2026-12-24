@@ -93,3 +93,29 @@ describe "the look for one notebook on the network" do
     end
   end
 end
+
+describe "what the look leaves behind" do
+  it "connects to no computer it was told of, and closes its browser" do
+    met = TCPServer.new("127.0.0.1", 0)
+    met.read_timeout = 200.milliseconds
+    recent = [Burl::Discovery::Lister::Recent.new("127.0.0.1", met.local_address.port.to_u16, "studio-mac", Time.utc,
+      fingerprint: FP)]
+    begin
+      answering = UDPSocket.new
+      answering.bind("127.0.0.1", 0)
+      asking = UDPSocket.new
+      asking.bind("127.0.0.1", 0)
+      browser = Burl::Discovery::Browser.new(nil, answering.local_address.port,
+        group: "127.0.0.1", socket: asking,
+        interfaces: -> { Burl::Discovery::Interfaces::Choice.new([] of Burl::Discovery::Interface, [] of Burl::Discovery::Interfaces::Skipped) })
+      look_reply(answering, asking.local_address, look_advert("research on studio-mac", met.local_address.port))
+      found = Burl::Discovery::NotebookLook.new(HINT, browser, recent: recent).run(within: 300.milliseconds)
+      found.computers.map(&.met).should eq([true])
+      browser.open?.should be_false
+      expect_raises(IO::TimeoutError) { met.accept }
+    ensure
+      answering.try(&.close)
+      met.close
+    end
+  end
+end

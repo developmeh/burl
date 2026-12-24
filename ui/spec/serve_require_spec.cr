@@ -49,17 +49,36 @@ describe "the serve tree's door into burl-ui" do
   # 5353 that is open while the panel is, whether or not this machine
   # serves (plan 411, D1-2). `serve.cr` requires the discovery tree, and
   # `backend/spec/discovery_spec.cr` asserts that half. What is asserted
-  # here: burl-ui reaches discovery directly only for `listing`, the types
-  # the panel draws, which hold no socket.
-  it "reaches discovery directly only for the listing types" do
+  # here: burl-ui reaches discovery directly for `listing`, the types the
+  # panel draws, which hold no socket, and in one named place for the look a
+  # window makes for a link's notebook (ADR-0034 section 6, 2026-12-24).
+  it "reaches discovery directly only for the listing types and the link's look" do
     direct = [] of String
     Dir.glob(File.join(ui_src, "**", "*.cr")).sort.each do |path|
       File.read(path).scan(/^\s*require "burl-backend\/burl\/(discovery[^"]*)"/m) do |m|
         direct << "#{File.basename(path)}: #{m[1]}"
       end
     end
-    direct.reject(&.ends_with?(": discovery/listing")).should be_empty
-    direct.should_not be_empty
+    direct.reject(&.ends_with?(": discovery/listing"))
+      .should eq(["app_link_search.cr: discovery/notebook_look"])
+  end
+
+  # What keeps that place narrow. The look is built there alone, and begun
+  # only by the arrival of a link that no window and no recent notebook
+  # holds, which is a window with no notebook.
+  it "builds the link's look in one file, begun by an unheld link alone" do
+    built = [] of String
+    begun = [] of String
+    Dir.glob(File.join(ui_src, "**", "*.cr")).sort.each do |path|
+      name = File.basename(path)
+      source = File.read(path)
+      source.scan(/NotebookLook\.new\b/) { built << name }
+      source.scan(/(?<!def )begin_link_search!\(/) { begun << name }
+    end
+    built.should eq(["app_link_search.cr"])
+    begun.should eq(["app_file_menu.cr"])
+    File.read(File.join(ui_src, "burl_ui", "app_file_menu.cr"))
+      .should match(/def arrive_unheld_note_link!\(url : String\) : Nil\n(?:(?!      end\n).*\n)*?\s*begin_link_search!\(url\)/)
   end
 
   # And one place opens the browser: the panel's own listing, built when
