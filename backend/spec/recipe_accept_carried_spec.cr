@@ -44,6 +44,7 @@ describe "an accept carried over burl's own rewrite of a step" do
       with_test_db do |db|
         a = ac_case(db, step)
         db.db.exec("UPDATE recipe_acceptance SET accepted_at = '2026-01-02T03:04:05.000Z'")
+        spec_sign_recipe_accepts!(db)
         a.retype!({"## Costs" => "## Spend"})
         a.body.should contain "Spend"
         a.accepted?.should be_true
@@ -126,6 +127,58 @@ describe "an accept carried over burl's own rewrite of a step" do
       before = a.body
       a.notes.set_body_lines(a.plan.id, a.notes.blocks.of(a.plan.id).map { |b| {b.text == "## Costs" ? nil : b.stable_id.as(String?), b.text} })
       a.body.should_not eq before
+      a.accepted?.should be_false
+    end
+  end
+
+  # Predicted: carrying goes on from an accept, it never makes one. A row
+  # this computer did not sign is no accept, before the rewrite or after.
+  it "is not given to a row this computer did not sign, which stays unsigned" do
+    with_test_db do |db|
+      a = ac_case(db)
+      was = db.db.query_one("SELECT recipe_hash FROM recipe_acceptance", as: Bytes)
+      db.db.exec("UPDATE recipe_acceptance SET signature = NULL")
+      a.retype!({"## Costs" => "## Spend"})
+      a.accepted?.should be_false
+      db.db.query_one("SELECT recipe_hash, signature FROM recipe_acceptance", as: {Bytes, Bytes?}).should eq({was, nil})
+    end
+  end
+
+  # Predicted: the same on a computer that has no key, and the rewrite
+  # makes none.
+  it "is not given on a computer with no key, and makes no key" do
+    with_test_db do |db|
+      a = ac_case(db)
+      was = db.db.query_one("SELECT recipe_hash, signature FROM recipe_acceptance", as: {Bytes, Bytes?})
+      with_scratch_path("") do |dir|
+        Dir.mkdir_p(dir)
+        saved = Burl::AcceptSignature.keys
+        Burl::AcceptSignature.keys = Burl::AcceptSignature::FileKeys.new(File.join(dir, "serve_host_key_ed25519"))
+        begin
+          a.retype!({"## Costs" => "## Spend"})
+          Dir.children(dir).should be_empty
+        ensure
+          Burl::AcceptSignature.keys = saved
+        end
+      end
+      a.accepted?.should be_false
+      db.db.query_one("SELECT recipe_hash, signature FROM recipe_acceptance", as: {Bytes, Bytes?}).should eq(was)
+    end
+  end
+
+  # Predicted: the carried row is this computer's signature over the new
+  # text, the reach and the time it had, so it is one more signed accept.
+  it "is signed again for the text burl wrote, under the time it had" do
+    with_test_db do |db|
+      a = ac_case(db)
+      was = db.db.query_one("SELECT recipe_hash, accepted_at, signature FROM recipe_acceptance", as: {Bytes, String, Bytes?})
+      a.retype!({"## Costs" => "## Spend"})
+      now = db.db.query_one("SELECT recipe_hash, accepted_at, signature FROM recipe_acceptance", as: {Bytes, String, Bytes?})
+      now[0].should_not eq(was[0])
+      now[1].should eq(was[1])
+      now[2].should_not eq(was[2])
+      a.accepted?.should be_true
+      db.db.exec("UPDATE recipe_acceptance SET signature = ?", was[2])
       a.accepted?.should be_false
     end
   end

@@ -70,6 +70,19 @@ def spec_press!(db : Burl::Database, note_stable_id : String, hash : Bytes, at_c
              "VALUES (?, ?, ?, ?, ?, ?)", note_stable_id, device, hash, at, at_counter, signature)
 end
 
+# Signs `device`'s recipe accepts as they stand, as `Recipe::Acceptance#accept!`
+# signs one, for an example that has to give a row a time, a reach or a
+# hash that no accept would.
+def spec_sign_recipe_accepts!(db : Burl::Database, device : String = Burl::DeviceId.current) : Nil
+  notebook = db.db.query_one("SELECT id FROM notebook_identity", as: String)
+  rows = db.db.query_all("SELECT note_stable_id, recipe_hash, reach, accepted_at FROM recipe_acceptance " \
+                         "WHERE device = ? AND substr(note_stable_id, 1, 5) != 'line:'", device, as: {String, Bytes, String?, String})
+  rows.each do |stable, hash, reach, at|
+    signature = Burl::AcceptSignature.sign(Burl::Recipe::Acceptance.claim(notebook, stable, hash, reach, device, at))
+    db.db.exec("UPDATE recipe_acceptance SET signature = ? WHERE note_stable_id = ? AND device = ?", signature, stable, device)
+  end
+end
+
 # Every spec gets its own throwaway `.burl` file rather than an in-memory
 # SQLite connection -- `Burl::Database.create` is what actually applies
 # schema.sql (via the raw sqlite3_exec bootstrapping path) and sets the

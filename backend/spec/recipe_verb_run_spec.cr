@@ -333,10 +333,12 @@ describe "Burl::Recipe::Acceptance, over the verb notes a recipe reaches" do
       acceptance.accept!(plain.id)
       acceptance.accept!(calling.id)
       db.db.exec("UPDATE recipe_acceptance SET reach = NULL")
+      spec_sign_recipe_accepts!(db, "device-a")
       acceptance.accepted?(plain.id).should be_true
       acceptance.accepted?(calling.id).should be_false
       ["not json", "[1, 2]", %({"x": 3}), ""].each do |bad|
         db.db.exec("UPDATE recipe_acceptance SET reach = ?", bad)
+        spec_sign_recipe_accepts!(db, "device-a")
         acceptance.accepted?(plain.id).should be_false
         acceptance.accepted?(calling.id).should be_false
       end

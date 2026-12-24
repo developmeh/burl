@@ -69,6 +69,10 @@ private def upgrade_world(db) : {Burl::Notes, Hash(String, Int64)}
     db.db.exec("INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at) " \
                "VALUES (?, ?, ?, ?, '2026-11-27T23:53:03.275Z')", stable, UPGRADE_DEVICE, hash.hexbytes, reach)
   end
+  # Since format 46 a row counts only under this computer's signature, so
+  # these are signed as they stand: what is held here is that the hashes
+  # 1.80.2 stored are still the ones this build computes.
+  spec_sign_recipe_accepts!(db, UPGRADE_DEVICE)
   {notes, ids}
 end
 
