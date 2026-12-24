@@ -130,6 +130,7 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
       tablet = phone_code_tablet(rig)
       phone_code_pair!(rig, "a")
       phone_code_pair_next!(rig, "a", tablet)
+      rig.hosts.hide_code("a") # pairing left home's own showing on
       phone_code_digits(phone_code_at(rig, "a"))
       phone_code_digits(phone_code_at(rig, "a", tablet))
       line = phone_code_line(rig, "a")
@@ -155,6 +156,7 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
       tablet = phone_code_tablet(rig)
       phone_code_pair!(rig, "a")
       phone_code_pair_next!(rig, "a", tablet)
+      rig.hosts.hide_code("a")
       9.times do
         phone_code_digits(phone_code_at(rig, "a"))
         rig.hosts.hide_code("a")
