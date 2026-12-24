@@ -53,6 +53,14 @@ class Burl::UI::App
     recipe_abandon_work!
   end
 
+  def trigwin_open!(path : String) : Nil
+    open_database!(path)
+  end
+
+  def trigwin_count(id : Int64) : Int32
+    @notes.find(id).not_nil!.body.lines.count(&.presence)
+  end
+
   def trigwin_accept!(id : Int64) : Nil
     reload_from_disk!
     @tree.select_item(id)
@@ -221,6 +229,31 @@ describe "a triggered recipe in the window" do
       win.lines(today).should eq(0)
       win.app.trigwin_finish!
       win.lines(today).should eq(1)
+    end
+  end
+
+  # The run is handed back as the window goes to another notebook: the mark
+  # to run again is the first notebook's, and nothing is kept for the second.
+  it "runs again in its own notebook when another was opened before it wrote" do
+    trigger_window do |win|
+      recipe = win.recipe("Tidy", "  Tasks of [[Inbox]] with project \"home\" as home\n  Move home to [[Today]]")
+      win.note("Inbox", "One +home", format: "todotxt")
+      today = win.note("Today", format: "todotxt")
+      win.accept(recipe)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_frame!
+      win.app.trigwin_frame!
+      win.app.trigwin_working?.should be_true
+      first = win.db.path
+      other = File.join(File.dirname(first), "other.burl")
+      Burl::Database.create(other).close
+      win.app.trigwin_open!(other)
+      win.app.trigwin_finish!
+      Burl::Recipe::Trigger::Seen.new(first).read[recipe.stable_id].again?.should be_true
+      File.exists?(Burl::Recipe::Trigger::Seen.new(other).path).should be_false
+      win.app.trigwin_open!(first)
+      win.app.trigwin_finish!
+      win.app.trigwin_count(today).should eq(1)
     end
   end
 
