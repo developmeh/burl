@@ -87,6 +87,9 @@ fun main() {
     check("a path that is not /n/<name>/ is not listed",
         Found.row("x on y", "10.0.0.1", 7374, mapOf("path" to "/../etc/")), null)
     check("another version is not listed", Found.row("x on y", "10.0.0.1", 7374, mapOf("v" to "2")), null)
+    check("the eight of a link are the subtype asked for", Found.subtype("6a1b2c3d"), "_6a1b2c3d")
+    for (bad in listOf(null, "", "6a1b2c3", "6A1B2C3D", "6a1b2c3d4", "6a1b2c3g", "6a1b._su"))
+        check("nothing is asked for <$bad>", Found.subtype(bad), null)
     check("a name with a bidirectional override is not listed",
         Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes on \u202Exinu")), null)
     check("a name with a zero-width space is not listed",
