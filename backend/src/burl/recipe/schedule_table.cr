@@ -301,7 +301,7 @@ module Burl
         plan = Run.plan(note.body, FORMAT, vocabulary, note.id)
         if plan.is_a?(String)
           return settle!(pass, log, RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash,
-            Done.new(note.title, scheduled, "failed", 0, plan))
+            Done.new(note.title, scheduled, "failed", 0, plan, recipe: note.stable_id))
         end
         run = Run.new(notes, plan, vocabulary, Time.utc(day.year, day.month, day.day), title: note.title)
         run.conditions = Run.conditions(BurlRecipe::Parser.note(note.body))
@@ -316,7 +316,7 @@ module Burl
         # that of the text the due list had.
         hash = read.try(&.hash) || Digest::SHA256.hexdigest(due.body)
         settle!(pass, log, RunRecord.new(due.stable_id, scheduled, device, "failed", ran_at, {reason: reason, written: 0}.to_json), hash,
-          Done.new(due.title, scheduled, "failed", 0, reason))
+          Done.new(due.title, scheduled, "failed", 0, reason, recipe: due.stable_id))
       end
 
       # Nothing to run, so nothing to claim: one write records it, and it is

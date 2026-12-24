@@ -292,7 +292,8 @@ describe "the limits a triggered recipe says" do
     end
   end
 
-  it "start each of two that set each other off once in a check" do
+  # What a triggered run writes starts no triggered recipe on its computer.
+  it "do not set each other off on one computer, however high" do
     with_pace_rig do |rig|
       first, second = rig.note("First"), rig.note("Second")
       a = rig.note("A", under: first)
@@ -302,8 +303,8 @@ describe "the limits a triggered recipe says" do
       rig.recipe("Pong", a, *fast, parent: second)
       rig.write(a, "go")
       rig.check(0).should eq ["Ping"]
-      rig.check(1).should eq ["Pong"]
-      rig.check(2).should eq ["Ping"]
+      rig.check(1).should be_empty
+      rig.check(100).should be_empty
     end
   end
 

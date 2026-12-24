@@ -123,7 +123,7 @@ describe "a recipe a Trigger: line starts" do
       rig.check(100).should be_empty
       rig.ran(tally).should eq 1
       rig.log.list(recipe.stable_id).map { |r| {r.scheduled_for, r.outcome} }
-        .should eq [{"trigger:2099-01-05T10:00:00", "ran"}]
+        .should eq [{"trigger:2099-01-05T10:00:00.000", "ran"}]
     end
   end
 
@@ -324,7 +324,7 @@ describe "a recipe a Trigger: line starts" do
       into = rig.note("Into", under: rig.trial)
       rig.accept(rig.counter("Count", into))
       rig.notes.set_body(into.id, "written by a run the window finished")
-      done = Burl::Recipe::Schedule::Done.new("Count", "trigger:2099-01-05T10:00:00", "ran", 1, nil, wrote: [into.id])
+      done = Burl::Recipe::Schedule::Done.new("Count", "trigger:2099-01-05T10:00:00.000", "ran", 1, nil, wrote: [into.id])
       Burl::Recipe::Trigger.settle(rig.notes, rig.log, rig.seen, [done], trigger_at(0), "device-a")
       rig.check(100).should be_empty
     end
@@ -422,11 +422,13 @@ describe "a recipe a Trigger: line starts" do
         rig.note("Page #{i}", under: rig.trial)
         rig.check(i * 10, floor: 1, ceiling: 2)
       end
-      rig.rows(broken).should eq ["failed", "failed"]
+      rig.rows(broken).should eq ["failed"]
+      rig.seen.read[broken.stable_id].today.should eq 2
     end
   end
 
-  it "keeps the hold it finds in the history when what was seen is lost" do
+  # The count is the seen file's alone: a row can arrive from another file.
+  it "lifts the hold, with its count, when what was seen is lost" do
     with_trigger_rig do |rig|
       into = rig.note("Log")
       recipe = rig.counter("Count", into)
@@ -434,8 +436,9 @@ describe "a recipe a Trigger: line starts" do
       rig.note("Page", under: rig.trial)
       rig.check(0, floor: 1, ceiling: 1).should eq ["Count"]
       File.delete(rig.seen.path)
-      rig.check(10, floor: 1, ceiling: 1).should be_empty
-      rig.seen.read[recipe.stable_id].held_on.should eq "2099-01-05"
+      rig.seen.read[recipe.stable_id]?.should be_nil
+      rig.note("Second", under: rig.trial)
+      rig.check(10, floor: 1, ceiling: 1).should eq ["Count"]
     end
   end
 
@@ -607,7 +610,9 @@ describe "a recipe a Trigger: line starts" do
       change = rig.because(recipe).first
       {change["kind"].as_s, change["writer"].raw}.should eq({"name or place", nil})
       Burl::Deleted.trash!(rig.notes, page.id)
-      rig.check(100).should eq ["Count"]
+      # A removal keeps no time, so its wait is counted from this look.
+      rig.check(100).should be_empty
+      rig.check(101).should eq ["Count"]
       change = rig.because(recipe).first
       {change["kind"].as_s, change["writer"].raw}.should eq({"removed", nil})
     end
