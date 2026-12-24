@@ -838,6 +838,12 @@ module Burl
             "the host claimed; the partial was discarded")
         end
 
+        begin
+          unaccept!(partial)
+        rescue ex : Corrupt
+          discard(partial, meta_path)
+          raise ex
+        end
         # Asked again, because the whole transfer happened in between and
         # the first check is only as fresh as the moment it was made.
         refuse_existing!(destination)
@@ -1020,3 +1026,4 @@ require "./client_up"
 require "./host_key_trace"
 require "./client_proof"
 require "./client_code"
+require "./client_unaccept"
