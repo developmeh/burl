@@ -13,12 +13,18 @@ require "../src/burl_ui/*"
 # other mark goes by the name stored for the note's guidance
 # (`Burl::Guidance#stored_hash_unchecked`), and the note's own box says
 # what its text is the moment it is selected.
-# Counts each read of a guidance object's bodies, by the name stored for
-# it, so an example can say how many times one refresh read a text.
+# Counts each read of a guidance object's bodies, for its lines or for
+# the verdict alone, by the name stored for it, so an example can say how
+# many times one refresh read a text.
 class Burl::Merkle
   class_getter gmt_reads = Hash(String, Int32).new(0)
 
   def guidance_as_read(guidance : GuidanceObject) : GuidanceRead
+    Burl::Merkle.gmt_reads[guidance.hash] += 1
+    previous_def(guidance)
+  end
+
+  def guidance_intact?(guidance : GuidanceObject) : Bool
     Burl::Merkle.gmt_reads[guidance.hash] += 1
     previous_def(guidance)
   end

@@ -306,3 +306,91 @@ describe "burl_guidance_read, by the text it was accepted for" do
     end
   end
 end
+
+# `Merkle#guidance_intact?` is the verdict of the full read without its
+# lines, and `Guidance#hash_for` the hash of `#object_for` without them.
+# Each example puts the two beside the full read on one stored state.
+private def gt_same_verdict(db : Burl::Database, guidance : Burl::Guidance, note : Burl::Note, intact : Bool) : Nil
+  store = Burl::Merkle.new(db.db)
+  object = store.note_guidance(store.hash_of(note.id).not_nil!).not_nil!
+  full = begin
+    store.guidance_as_read(object).hash == object.hash
+  rescue Burl::Merkle::Error
+    false
+  end
+  full.should eq(intact)
+  store.guidance_intact?(object).should eq(intact)
+  guidance.hash_for(note.id).should eq(guidance.object_for(note.id).not_nil!.hash)
+end
+
+describe "Burl::Merkle#guidance_intact? and Burl::Guidance#hash_for" do
+  it "agree with the full read on an honest text, of one line and of several hundred" do
+    with_gt do |db, guidance, note|
+      gt_same_verdict(db, guidance, note, true)
+      guidance.hash_for(note.id).should eq(guidance.stored_hash_unchecked(note.id))
+      guidance.set(note.id, ["Only this."])
+      gt_same_verdict(db, guidance, note, true)
+      # More lines than one statement asks for, and two of them the same.
+      guidance.set(note.id, (1..450).map { |n| n > 448 ? "The same line." : "Line #{n}." })
+      gt_same_verdict(db, guidance, note, true)
+    end
+  end
+
+  it "agree on a line whose stored body is another" do
+    with_gt do |db, guidance, note|
+      gt_rewrite_stored!(db, note, "Ask first.", "Never ask.")
+      gt_same_verdict(db, guidance, note, false)
+      guidance.hash_for(note.id).should_not eq(guidance.stored_hash_unchecked(note.id))
+    end
+  end
+
+  it "agree on a line whose object is gone" do
+    with_gt do |db, guidance, note|
+      line = guidance.object_for(note.id).not_nil!.blocks.last
+      db.db.exec("DELETE FROM objects WHERE hash = ?", Burl::Merkle.bin(line))
+      gt_same_verdict(db, guidance, note, false)
+    end
+  end
+
+  it "agree on a line list in another order" do
+    with_gt do |db, guidance, note|
+      object = guidance.object_for(note.id).not_nil!
+      first, second = object.blocks[0], object.blocks[1]
+      [{0, second}, {1, first}].each do |(seq, child)|
+        db.db.exec("UPDATE object_edges SET child_hash = ? WHERE parent_hash = ? AND seq = ?",
+          Burl::Merkle.bin(child), Burl::Merkle.bin(object.hash), seq)
+      end
+      guidance.stored_lines(note.id).should eq(["Ask first.", "Lanes never push."])
+      gt_same_verdict(db, guidance, note, false)
+    end
+  end
+
+  it "agree on a line list that names a line of another text" do
+    with_gt do |db, guidance, note|
+      object = guidance.object_for(note.id).not_nil!
+      other = Burl::Notes.new(db.db).create(nil, "Other", body: "o")
+      guidance.set(other.id, ["Something else."])
+      elsewhere = guidance.object_for(other.id).not_nil!.blocks.first
+      db.db.exec("UPDATE object_edges SET child_hash = ? WHERE parent_hash = ? AND seq = 1",
+        Burl::Merkle.bin(elsewhere), Burl::Merkle.bin(object.hash))
+      gt_same_verdict(db, guidance, note, false)
+    end
+  end
+end
+
+describe "Burl::Merkle.raw_keys" do
+  it "gives each hash's 32 bytes end to end, as .bin gives one" do
+    hashes = ["Lanes never push.", "", "Ask first."].map { |text| Burl::Merkle.digest(text) }
+    raw = Burl::Merkle.raw_keys(hashes)
+    raw.size.should eq(96)
+    hashes.each_with_index { |hash, at| raw[at * 32, 32].should eq(Burl::Merkle.bin(hash)) }
+    Burl::Merkle.raw_keys([] of String).size.should eq(0)
+  end
+
+  it "refuses what is not 64 lower-case hex digits" do
+    good = Burl::Merkle.digest("x")
+    [good[0, 62], good.upcase, "g" + good[1..]].each do |bad|
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.raw_keys([bad]) }
+    end
+  end
+end
