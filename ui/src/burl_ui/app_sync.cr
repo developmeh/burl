@@ -473,7 +473,12 @@ module Burl
         # until the pointer is on it.
         filled = label != SYNC_LABEL_AGAIN || in_footer_sync?(Raylib.get_mouse_x, Raylib.get_mouse_y)
         Raylib.draw_rectangle(x, y + 2, w, h - 4, Chrome.control) if filled
-        draw_thin_outline(x, y + 2, w, h - 4, Chrome.border)
+        if sync_asked_for?
+          draw_thin_outline(x, y + 2, w, h - 4, Palette.marker)
+          draw_thin_outline(x + 1, y + 3, w - 2, h - 6, Palette.marker)
+        else
+          draw_thin_outline(x, y + 2, w, h - 4, Chrome.border)
+        end
         ink = if sync_running?
                 Chrome.hint
               elsif label == SYNC_LABEL_AGAIN
@@ -487,6 +492,12 @@ module Burl
 
       # `footer.sync`, from the layout rather than the last frame, as
       # `#footer_bell_bounds` is.
+      # The footer is saying that a sync may bring a linked note, so the
+      # button it names is outlined. Gone with those words.
+      def sync_asked_for? : Bool
+        !sync_label.nil? && link_status_text == MISSING_NOTE + MISSING_SYNC
+      end
+
       def footer_sync_bounds : Tuple(Int32, Int32, Int32, Int32)?
         label = sync_label || return nil
         w = sync_button_w(label)
