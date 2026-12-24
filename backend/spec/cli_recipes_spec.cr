@@ -185,4 +185,34 @@ describe "burl-backend recipes due, for a recipe that is not accepted on this ma
       recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.should eq("Ti [2Jdy up#{RECIPES_ASK}")
     end
   end
+
+  it "names twenty and counts the rest" do
+    many = (1..23).map { |i| {"Tidy #{i.to_s.rjust(2, '0')}", RECIPES_SCHEDULED} }
+    recipes_waiting(many[0], many[1], *{many[2], many[3], many[4], many[5], many[6], many[7], many[8], many[9], many[10], many[11],
+                                        many[12], many[13], many[14], many[15], many[16], many[17], many[18], many[19], many[20], many[21], many[22]}) do |path|
+      lines = recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.lines
+      lines.size.should eq(21)
+      lines.first(20).should eq((1..20).map { |i| "Tidy #{i.to_s.rjust(2, '0')}#{RECIPES_ASK.chomp}" })
+      lines.last.should eq("and 3 more are not accepted on this machine.")
+    end
+  end
+
+  it "says no more when exactly twenty wait" do
+    recipes_waiting({"Tidy", RECIPES_SCHEDULED}) do |path|
+      db = Burl::Database.open(path)
+      notes = Burl::Notes.new(db.db)
+      19.times { |i| notes.create(nil, "More #{i}", body: RECIPES_SCHEDULED, format: "recipe") }
+      db.save
+      db.close
+      lines = recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.lines
+      lines.size.should eq(20)
+      lines.all?(&.ends_with?(RECIPES_ASK.chomp)).should be_true
+    end
+  end
+
+  it "cuts a title longer than eighty characters" do
+    recipes_waiting({"T" * 100, RECIPES_SCHEDULED}) do |path|
+      recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"]).stdout.should eq("#{"T" * 77}...#{RECIPES_ASK}")
+    end
+  end
 end
