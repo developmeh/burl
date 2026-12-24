@@ -185,7 +185,7 @@ module Burl
         x = @body_pane_x + RUN_PAD
         rows = recipe_history_rows
         schedule = recipe_history_heading
-        caption = "Occurrences on this notebook, newest first. Times are each machine's own; nothing is ordered by them."
+        caption = "Runs on this notebook, newest first. Times are each machine's own; nothing is ordered by them."
         drawn = [schedule, caption] of String
         y = top
         draw_text(schedule, x, y, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold)

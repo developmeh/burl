@@ -197,7 +197,7 @@ module Burl
           note = case r.outcome
                  when "skipped" then detail["reason"]?.try(&.as_s?) || "skip if missed"
                  when "failed"  then written.zero? ? "nothing written" : "#{written} #{written == 1 ? "change" : "changes"} kept"
-                 else                written.zero? ? "already done" : "#{written} #{written == 1 ? "change" : "changes"}"
+                 else                written.zero? ? "already done" : "wrote #{written} #{written == 1 ? "change" : "changes"}"
                  end
           who = r.device == device ? "this machine" : "another (#{r.device[0, 4]})"
           # Frame rt-history-closed-runs: a run the timer made, on any machine.
