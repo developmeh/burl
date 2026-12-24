@@ -253,7 +253,9 @@ describe "a run that falls due over a list" do
         win.app.dueoff_went?.should be_false
         win.app.dueoff_shown!
         win.app.dueoff_went?.should be_true
-        win.app.dueoff_ask!(verb).should be_false
+        # A quit goes. Another notebook can be refused, and the run is still
+        # going, so the next ask says it again.
+        win.app.dueoff_ask!(verb).should eq(verb == "Open")
       end
     end
   end
