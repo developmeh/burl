@@ -45,6 +45,19 @@ describe Burl::Recipe::Trigger::Words do
     said = "It will also run by itself when a note under Trial changes."
     Burl::Recipe::Trigger::Words.accept("Trial").should eq said
   end
+
+  # Note 2997: the numbers in force, written or default.
+  it "says at the accept how long it waits and how often it may run" do
+    {
+      {15.seconds, 10, 1000, "It waits 15 seconds after the last change, and runs at most once every 10 seconds, 1000 times a day."},
+      {200.milliseconds, 60, 500, "It waits 200 ms after the last change, and runs at most once every 60 seconds, 500 times a day."},
+      {2.minutes, 3600, 20, "It waits 2 minutes after the last change, and runs at most once every hour, 20 times a day."},
+      {1.second, 1, 1, "It waits 1 second after the last change, and runs at most once a second, once a day."},
+      {Time::Span.zero, 120, 5000, "It does not wait after a change, and runs at most once every 2 minutes, 5000 times a day."},
+    }.each do |(wait, spacing, per_day, said)|
+      Burl::Recipe::Trigger::Words.pace(wait, spacing, per_day).should eq said
+    end
+  end
 end
 
 describe "what is said when burl cannot tell, or will not run" do

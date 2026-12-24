@@ -226,6 +226,26 @@ describe "a triggered recipe in the window" do
     end
   end
 
+  it "runs a recipe after its own wait, not after one for the whole window" do
+    trigger_window do |win|
+      log = win.note("Log")
+      slow = win.note("Slow log")
+      quick = win.counter(log)
+      late = win.recipe("Late", "  Wait: 15 seconds\n  Add text \"ran\" to [[Slow log]]")
+      win.accept(quick)
+      win.accept(late)
+      win.note("Page", under: win.trial)
+      win.app.trigwin_frame!(0.1)
+      win.lines(log).should eq(0)
+      win.app.trigwin_frame!(0.3)
+      win.lines(log).should eq(1)
+      win.app.trigwin_frame!(10.0)
+      win.lines(slow).should eq(0)
+      win.app.trigwin_frame!(6.0)
+      win.lines(slow).should eq(1)
+    end
+  end
+
   # Accept is where what is already there counts as seen.
   it "starts nothing for what was there when it was accepted" do
     trigger_window do |win|
@@ -372,6 +392,19 @@ describe "the words of a triggered recipe in the window" do
       win.app.trigwin_buttons.should contain("accept")
       win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.accept("Trial"))
       Burl::Recipe::Acceptance.new(win.db.db, win.notes).accepted?(recipe.id).should be_false
+    end
+  end
+
+  it "says at the accept how long it waits and how often it may run" do
+    trigger_window do |win|
+      plain = win.counter(win.note("Log"))
+      win.app.trigwin_open_accept!(plain.id)
+      win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.pace(BurlRecipe::Trigger::DEFAULT_WAIT,
+        Burl::Recipe::Trigger::FLOOR_SECONDS, Burl::Recipe::Trigger::DAY_CEILING))
+      said = win.recipe("Said", "  Wait: 15 seconds\n  Limit: once every 10 seconds\n" \
+                                "  Limit: 1000 runs a day\n  Add text \"ran\" to [[Log]]")
+      win.app.trigwin_open_accept!(said.id)
+      win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.pace(15.seconds, 10, 1000))
     end
   end
 
