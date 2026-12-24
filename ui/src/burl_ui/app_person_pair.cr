@@ -125,7 +125,7 @@ module Burl
         spawn { host.listen }
         @person_host = host
       rescue ex
-        @person_listen_error = "could not start: #{ex.class}: #{ex.message}"
+        @person_listen_error = start_error_line(ex, "Pairing a person")
       end
 
       # Where that host listens: every interface, at Serve's port.

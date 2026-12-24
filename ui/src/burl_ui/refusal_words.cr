@@ -63,12 +63,11 @@ module Burl
       end
 
       # Pair's line for what stopped it at `url`: a refusal through
-      # `#refusal_line`, the client's own sentence, or the class.
+      # `#refusal_line`, anything else through `#error_line`.
       private def pair_failure_text(url : String, ex : Exception) : String
         case ex
-        when Burl::Serve::Client::Refused                                  then refusal_line(url, ex, RefusalWords::PAIRING)
-        when Burl::Serve::Client::Error, Burl::Serve::KnownHosts::Mismatch then ex.message || ex.class.name
-        else                                                                    "#{ex.class}: #{ex.message}"
+        when Burl::Serve::Client::Refused then refusal_line(url, ex, RefusalWords::PAIRING)
+        else                                   error_line(url, ex, "Pairing")
         end
       end
 

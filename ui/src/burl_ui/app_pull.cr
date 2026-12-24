@@ -288,7 +288,7 @@ module Burl
                            else          refusal_line(base, ex, RefusalWords::PULL)
                            end
           rescue ex
-            @pull_failed = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
+            @pull_failed = error_line(base, ex, "Pull")
           ensure
             @pull_done = true
           end
@@ -438,22 +438,12 @@ module Burl
         rescue ex : Burl::Serve::Client::Refused
           @pull_error = refusal_line(url, ex, RefusalWords::PULL)
         rescue ex
-          # `Import::Refused` reads well on its own -- "no shared root:
-          # this database names no tree that host also names..." is
-          # written for a terminal and is the sentence a person needs
-          # here too. Anything else is named by class, on
-          # `#start_serving!`'s shape.
-          @pull_error = paired_key_differs(url, code, ex) || (pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}")
+          # `Import::Refused`'s "no shared root: ..." is written for a
+          # terminal and is the sentence a person needs here too, so it is
+          # shown as it is (`ErrorWords`).
+          @pull_error = paired_key_differs(url, code, ex) || error_line(url, ex, "Pull")
           @pull_error = disc_other_host_text("Nothing was fetched.") || @pull_error if ex.is_a?(Burl::Serve::Client::OtherHost)
         end
-      end
-
-      # A refusal whose sentence is written for a person, shown as it is.
-      private def pull_says_itself?(ex : Exception) : Bool
-        ex.is_a?(Burl::Import::Refused) || ex.is_a?(Burl::Serve::Client::HomeNeedsUpdate) ||
-          ex.is_a?(Burl::Serve::Client::NotCleared) ||
-          ex.is_a?(Burl::Serve::Client::OlderHome) || ex.is_a?(Burl::Serve::Client::HomeNotSigned) ||
-          ex.is_a?(Burl::Serve::KnownHosts::Mismatch)
       end
 
       # What stopped a sync before this computer had their changes
@@ -558,7 +548,7 @@ module Burl
           rescue ex : Burl::Serve::Client::OtherNotebook
             @pull_failed = ex.message
           rescue ex
-            @pull_failed = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
+            @pull_failed = error_line(url, ex, "Pull")
           ensure
             # A get keeps no part of a notebook it did not finish.
             Burl::Serve::Client.discard_partial(destination) if opens && @pull_failed

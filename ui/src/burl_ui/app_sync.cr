@@ -266,9 +266,7 @@ module Burl
       private def sync_get_failure(url : String, ex : Exception) : String
         case ex
         when Burl::Serve::Client::Refused then refusal_line(url, ex, RefusalWords::PULL)
-        when Burl::Serve::Client::Error, Burl::Import::Refused, Burl::Serve::KnownHosts::Mismatch
-          ex.message || ex.class.name
-        else "#{ex.class}: #{ex.message}"
+        else                                   error_line(url, ex, "Sync")
         end
       end
 

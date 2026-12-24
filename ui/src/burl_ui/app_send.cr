@@ -299,7 +299,7 @@ module Burl
         when Socket::ConnectError, Socket::Addrinfo::Error, IO::TimeoutError, Burl::Serve::Client::Unreachable
           Burl::Serve::Client.unreachable_sentence(url, path)
         when Burl::Serve::Client::OtherHost
-          disc_other_host_text("Nothing was sent.") || "#{ex.class}: #{ex.message}"
+          disc_other_host_text("Nothing was sent.") || ex.message || ex.class.name
         when Burl::Serve::Client::Refused
           send_refusal_text(url, ex)
         when Burl::Import::Refused, Burl::Serve::Client::Interrupted, Burl::Serve::Client::Dropped, Burl::Serve::Client::HomeNeedsUpdate,
@@ -308,7 +308,7 @@ module Burl
         when Burl::Serve::Client::OlderHome
           Burl::Serve::Client::OlderHome.new(ex.computer, Burl::Serve::Client::SEND_NEEDS_UPDATE).message || ""
         else
-          "#{ex.class}: #{ex.message}"
+          error_line(url, ex, "Send", path)
         end
       end
 

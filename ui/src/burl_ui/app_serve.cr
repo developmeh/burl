@@ -440,7 +440,7 @@ module Burl
           @serve_host = host
           keep_stored_statement(host, host_key.pair)
         rescue ex
-          @serve_error = "could not start: #{ex.class}: #{ex.message}"
+          @serve_error = start_error_line(ex, "Serve")
         end
       end
 
