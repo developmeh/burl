@@ -7,6 +7,36 @@ module Burl
     # DROID-KEY, REVIEW 1625 Q3). Kept beside `client.cr` so that file stays
     # under the 500-line shape limit, as `client_signed.cr` is.
     module Client
+      # The host answered, and the answer was no.
+      #
+      # `status` is the HTTP status when the refusal was one, so a caller
+      # can tell "your link was already used" (401 on a bearer) from the
+      # host's other sentences without parsing them (#520).
+      #
+      # `detail` is the host's sentence alone, without "the host answered
+      # N:", so a surface can put it after a name of its own: the Serve
+      # panel's "<host> refused it: <sentence>" (plan 412 F3-P2). Nil on a
+      # refusal this side wrote.
+      class Refused < Error
+        getter status : Int32?
+        getter detail : String?
+        # The kind home named in `Host::REFUSAL_HEADER` ("stopped",
+        # "unlinked", "receive-off", "no-common-root"), or nil when it named
+        # none (FIX B3, REVIEW 1628). The phone draws a banner per kind.
+        getter refusal : String?
+        # The host sent no sentence: its answer had no body, so `detail` is
+        # the HTTP reason phrase, which no person wrote (plan 2542, WORDS).
+        getter? said_nothing : Bool
+        # A router notebook's gate answered that it is not showing a code,
+        # with `Host::CODE_STATE_HEADER` (plan 2542, WORDS).
+        getter? not_showing : Bool
+
+        def initialize(message : String, @status : Int32? = nil, @detail : String? = nil, @refusal : String? = nil,
+                       *, @said_nothing : Bool = false, @not_showing : Bool = false)
+          super(message)
+        end
+      end
+
       # Home refused this machine's signed request because its key is on
       # home's Stop list (plan 1507, SLICE DROID-KEY, REVIEW 1625 Q3). Home
       # says so only after the signature verified, with `Host::REFUSAL_HEADER`.
