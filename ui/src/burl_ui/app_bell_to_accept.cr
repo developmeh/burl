@@ -64,7 +64,11 @@ module Burl
       # Whatever goes wrong while reading lists nothing and says so once
       # in the log: the list is a way to find notes, not a gate, and it is
       # read from the popup's draw.
+      #
+      # The notes whose guidance waits are the window's own set, brought up
+      # to date first: the tab can be asked before the frame that makes it.
       private def read_to_accept : {Burl::ToAccept::List, Burl::ToAccept::Visible}
+        refresh_guidance_marks_if_moved!
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
         guidance = Burl::Guidance.new(@db.db)
         full = Burl::ToAccept.read(@notes, @unaccepted_notes, acceptance, schedule_today)
