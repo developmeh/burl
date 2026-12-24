@@ -367,7 +367,7 @@ describe "a triggered recipe whose watched note is put away, in the window" do
       win.accept(recipe)
       win.notes.set_archived(win.trial.id, true)
       win.app.trigwin_reload!
-      win.app.trigwin_bar.should eq("Trial is archived, so this does not run")
+      win.app.trigwin_bar.should eq("does not run: Trial is archived")
     end
   end
 end

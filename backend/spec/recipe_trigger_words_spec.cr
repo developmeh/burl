@@ -52,13 +52,13 @@ describe "what is said when burl cannot tell, or will not run" do
   it "says it cannot tell whether a write under this computer's name was made here" do
     writer = Burl::Recipe::Trigger::Seen::Writer.new("ui", "me", "studio-mac", false, nil, unsure: true)
     change = Burl::Recipe::Trigger::Seen::Change.new("n", "text", writer)
-    said = %("Roof" text changed, from studio-mac, not known if that is this computer)
+    said = %("Roof" text changed, on a computer named studio-mac)
     tw_line(change).should eq said
   end
 
   it "says a watched note that is put away starts nothing" do
     words = Burl::Recipe::Trigger::Words
-    words.put_away("Trial", "in Deleted").should eq "Trial is in Deleted, so this does not run"
-    words.put_away("Trial", "archived").should eq "Trial is archived, so this does not run"
+    words.put_away("Trial", "in Deleted").should eq "does not run: Trial is in Deleted"
+    words.put_away("Trial", "archived").should eq "does not run: Trial is archived"
   end
 end
