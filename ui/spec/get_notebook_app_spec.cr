@@ -1,0 +1,153 @@
+require "./support/app_helpers"
+
+# A window opened by a link to a notebook this machine does not have:
+# "Get notebook..." to the linked note. The specs have no window, so they
+# call what a press on the drawn button calls, give the destination, and
+# press Pull's own action.
+
+class Burl::UI::App
+  def gn_press!(url : String) : Nil
+    get_linked_notebook!(url)
+  end
+
+  def gn_code!(code : String) : Nil
+    @pull_code_field.set(code)
+  end
+
+  def gn_error : String?
+    @pull_error
+  end
+
+  def gn_note_id : Int64?
+    @body_note_id
+  end
+
+  # Waits for the fetch's fiber, then runs the frame loop's handoff.
+  def gn_finish! : Nil
+    deadline = Time.monotonic + 30.seconds
+    while @pull_stage == "fetching" && !@pull_done
+      raise "the fetch never finished" if Time.monotonic > deadline
+      sleep 5.milliseconds
+    end
+    pull_handoff?
+  end
+end
+
+private record GnWorld, app : Burl::UI::App, url : String, code : String,
+  note_id : Int64, folder : String
+
+# Home serving one linked note, and an empty window opened by the link to
+# it. `hint` is the eight characters the link names, home's own unless given.
+private def gn_world(hint : String? = nil, &)
+  base = File.tempname("burl-get-notebook")
+  Dir.mkdir_p(base)
+  saved = ENV["XDG_CONFIG_HOME"]?
+  ENV["XDG_CONFIG_HOME"] = File.join(base, "config")
+  folder = File.join(base, "notes")
+  Dir.mkdir(folder)
+  begin
+    with_test_db do |home|
+      note = Burl::Notes.new(home.db).create(nil, "Linked", body: "the linked note")
+      home.save
+      gate = Burl::Serve::Gate.new
+      host = Burl::Serve::Host.new(home, gate, log: nil)
+      host.bind("127.0.0.1", 0)
+      spawn { host.listen }
+      Fiber.yield
+      db = Burl::Database.in_memory(Burl::UI::App.untitled_path)
+      begin
+        app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+        sid = home.db.query_one("SELECT stable_id FROM notes WHERE id = ?", note.id, as: String)
+        named = hint || Burl::Identity::Link.notebook_of(home.db).not_nil![0, 8]
+        app.notebook_look = ->(_h : String) do
+          Burl::Discovery::NotebookLook::Found.new(true, [] of Burl::Discovery::NotebookLook::Computer)
+        end
+        app.arrive_unheld_note_link!("burl://note/#{sid}#{named}")
+        app.gn_press!(host.base_url)
+        yield GnWorld.new(app, host.base_url, gate.code, note.id, folder)
+        app.db.close unless app.db.same?(db)
+      ensure
+        db.close
+        host.close
+      end
+    end
+  ensure
+    saved ? (ENV["XDG_CONFIG_HOME"] = saved) : ENV.delete("XDG_CONFIG_HOME")
+    File.chmod(folder, 0o700) if Dir.exists?(folder)
+    FileUtils.rm_rf(base)
+  end
+end
+
+# Every name under `folder`, hidden ones too.
+private def gn_files(folder : String) : Array(String)
+  Dir.glob(File.join(folder, "**/*"), match: File::MatchOptions::DotFiles)
+    .map(&.lchop("#{folder}/")).sort!
+end
+
+describe "getting a linked notebook" do
+  # Predicted: the code typed and Pull pressed, the whole notebook lands at
+  # the path given and the window shows it at the linked note.
+  it "fetches to the given path, opens it and goes to the linked note" do
+    gn_world do |w|
+      dest = File.join(w.folder, "research.burl")
+      w.app.get_notebook_into!(w.url, dest).should be_nil
+      File.exists?(dest).should be_false
+      w.app.gn_code!(w.code)
+      w.app.spec_actions["pull-check"].call
+      w.app.gn_finish!
+      w.app.gn_error.should be_nil
+      w.app.db.path.should eq(dest)
+      w.app.db.in_memory?.should be_false
+      w.app.gn_note_id.should eq(w.note_id)
+      gn_files(w.folder).reject(&.starts_with?("research.burl")).should eq([] of String)
+    end
+  end
+
+  it "says a file is already there, before any code, and leaves it alone" do
+    gn_world do |w|
+      dest = File.join(w.folder, "research.burl")
+      File.write(dest, "mine")
+      w.app.get_notebook_into!(w.url, dest)
+        .should eq("research.burl is already there. Choose another name.")
+      File.read(dest).should eq("mine")
+    end
+  end
+
+  it "says a folder cannot be written, before any code" do
+    gn_world do |w|
+      File.chmod(w.folder, 0o500)
+      w.app.get_notebook_into!(w.url, File.join(w.folder, "research.burl"))
+        .should eq("burl cannot write in this folder. Choose another one.")
+    end
+  end
+
+  it "keeps no file when the computer serves another notebook than the link names" do
+    gn_world(hint: "0badc0de") do |w|
+      dest = File.join(w.folder, "research.burl")
+      w.app.get_notebook_into!(w.url, dest).should be_nil
+      w.app.gn_code!(w.code)
+      w.app.spec_actions["pull-check"].call
+      w.app.gn_finish!
+      w.app.gn_error.should_not be_nil
+      w.app.db.in_memory?.should be_true
+      gn_files(w.folder).should eq([] of String)
+    end
+  end
+
+  # A part left by an earlier try is as unfinished as this one.
+  it "keeps no file and no part of one when the fetch fails" do
+    gn_world do |w|
+      dest = File.join(w.folder, "research.burl")
+      part = Burl::Serve::Client.partial_path(dest)
+      Dir.mkdir(File.dirname(part), 0o700)
+      File.write(part, "half a notebook")
+      w.app.get_notebook_into!(w.url, dest).should be_nil
+      w.app.gn_code!("000000")
+      w.app.spec_actions["pull-check"].call
+      w.app.gn_finish!
+      w.app.gn_error.should_not be_nil
+      File.exists?(dest).should be_false
+      File.exists?(part).should be_false
+    end
+  end
+end
