@@ -96,6 +96,12 @@ module Burl
         async_changed!
       end
 
+      # The bar's stop.
+      def recipe_stop_pressed! : Nil
+        recipe_stop!
+        recipe_trigger_stop!
+      end
+
       # A person's "go on" on a held or stopped recipe: what waited runs next.
       def recipe_trigger_go_on! : Nil
         note = @body_note_id.try { |id| @notes.find(id) } || return
