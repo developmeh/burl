@@ -26,7 +26,7 @@ module Burl
         # dates `YYYY-MM-DD`.
         def self.held(held_on : String, ran : Int32, today : String) : String
           day = held_on == today ? "today" : "on #{Time.parse_utc(held_on, "%F").to_s("%b %-d")}"
-          "held: ran #{ran} times #{day}"
+          ran == 1 ? "held: ran once #{day}" : "held: ran #{ran} times #{day}"
         end
 
         def self.failing(times : Int32) : String

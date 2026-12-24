@@ -1,7 +1,7 @@
-# TRIGGER: 500 runs today hold it, and the bar offers go on (REVIEW 2982,
+# TRIGGER: the day's last run holds it, and the bar offers go on (REVIEW 2982,
 # item 2). A note made under the watched one is what it was waiting on.
 mode Tree
 selected 0
 row 0 title Table of contents
 recipe_run_panel none
-recipe_run_bar  | preview, step through, run, go on | held: ran 500 times today
+recipe_run_bar  | preview, step through, run, go on | held: ran once today

@@ -15,6 +15,10 @@ private def tw_line(change : Burl::Recipe::Trigger::Seen::Change, title : String
 end
 
 describe Burl::Recipe::Trigger::Words do
+  it "says once for a recipe held after one run" do
+    Burl::Recipe::Trigger::Words.held("2099-01-05", 1, "2099-01-05").should eq "held: ran once today"
+  end
+
   it "says what changed and who holds the write" do
     tw_line(tw_change("added", "ui")).should eq %("Roof" added, from studio-mac)
     tw_line(tw_change("text", "ui", here: true)).should eq %("Roof" text changed, written here)
