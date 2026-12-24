@@ -497,7 +497,7 @@ describe "a run's detail that does not read" do
         pace_runs(rig, page, [0, 10])
         rig.arrive(recipe, "trigger:2099-01-05T10:00:10.000", "ran", detail)
         pace_runs(rig, page, [20]).should eq ["Count"]
-        pace_history(rig, recipe).map(&.count).max.should be >= 1
+        pace_history(rig, recipe).max_of(&.count).should be >= 1
       end
     end
   end
