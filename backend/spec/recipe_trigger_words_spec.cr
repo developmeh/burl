@@ -74,7 +74,7 @@ describe "a row's reason read from the history" do
       detail = {because: Burl::Recipe::Trigger::Seen::Because.new([change] * 50, Int32::MAX)}.to_json
       at = "trigger:2099-01-05T10:00:00"
       log.claim!("r", at, "device-a", "2099-01-05T10:00", "ab" * 32)
-      log.add(Burl::Recipe::Schedule::RunRecord.new("r", at, "device-a", "ran",
+      log.record!(Burl::Recipe::Schedule::RunRecord.new("r", at, "device-a", "ran",
         "2099-01-05T10:00", detail), "ab" * 32)
       because = Burl::Recipe::Schedule.history(log, "r", "device-a").first.because.not_nil!
       because.changes.size.should eq Burl::Recipe::Trigger::BECAUSE_LISTED
