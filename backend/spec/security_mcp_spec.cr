@@ -185,25 +185,31 @@ describe "burl-mcp and the machine it runs on (plan 1967, pass 5)" do
         File.symlink(File.join(elsewhere, "gone.burl"), dangling)
         folder = File.join(elsewhere, "folder.burl")
         Dir.mkdir(folder)
-        [secret, link, dangling, folder].each do |path|
+        there = File.join(elsewhere, "there.burl")
+        File.write(there, "not a notebook")
+        [there, link, dangling, folder].each do |path|
           error = expect_raises(Burl::MCP::Tools::ToolFailure) { create_at(tools, path) }
           error.message.to_s.should end_with("already exists; burl-mcp will not overwrite it")
         end
         File.read(secret).should eq("not for the notebook")
+        File.read(there).should eq("not a notebook")
         File.exists?(File.join(elsewhere, "gone.burl")).should be_false
         Dir.children(folder).should be_empty
       end
     end
 
-    # A file under one of these names would be taken for another
-    # database's log.
-    it "refuses the name of a database's side file" do
+    # In any folder, a name some other program reads (a shell's start file,
+    # a key list) is not for this tool to make.
+    it "takes only a name that ends in .burl" do
       with_mcp_sandbox do |tools, _notes, _note, _dir, elsewhere, _secret|
-        ["other.burl-wal", "other.burl-shm", "other.burl-journal", "OTHER.BURL-WAL"].each do |name|
+        [".bashrc", "authorized_keys", "start.desktop", "notes.burl.txt", "notes",
+         "other.burl-wal", "other.burl-shm", "other.burl-journal"].each do |name|
           error = expect_raises(Burl::MCP::Tools::ToolFailure) { create_at(tools, File.join(elsewhere, name)) }
-          error.message.to_s.should eq("#{name} is the name of a database's side file; end the name in .burl")
+          error.message.to_s.should eq("#{name} does not name a notebook; end the name in .burl")
         end
         Dir.children(elsewhere).should eq(["secret.txt"])
+        create_at(tools, File.join(elsewhere, "SHOUTED.BURL"))
+        File.exists?(File.join(elsewhere, "SHOUTED.BURL")).should be_true
       end
     end
   end
