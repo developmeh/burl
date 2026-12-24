@@ -1,4 +1,5 @@
 import co.burl.droid.BurlLink
+import co.burl.droid.LinkPart
 import co.burl.droid.LinkSearch
 import co.burl.droid.LinkWords
 
@@ -53,6 +54,23 @@ fun main() {
     check("the copy whose id begins with the link's eight", LinkSearch.named(ids, link.notebook) { idOf.getValue(it) }, "nb2")
     check("no copy does", LinkSearch.named(ids, "01234567") { idOf.getValue(it) }, null)
     check("a link that names no notebook asks no copy", LinkSearch.named(ids, null) { error("asked") }, null)
+
+    // The part chosen for the person: the note just above the linked one, or
+    // the linked note itself when that is a top-level note.
+    val parents = mapOf("work" to null, "plans" to "work", "active" to "plans", "note" to "active", "other" to null)
+    check("the note just above", LinkPart.chosen(parents, "note"), "active")
+    check("itself under a top-level note", LinkPart.chosen(parents, "plans"), "plans")
+    check("itself when it is top-level", LinkPart.chosen(parents, "work"), "work")
+    check("nothing for a note home does not list", LinkPart.chosen(parents, "gone"), null)
+    check("a part holds what is under it", LinkPart.holds(parents, "plans", "note"), true)
+    check("and itself", LinkPart.holds(parents, "note", "note"), true)
+    check("and no more", LinkPart.holds(parents, "other", "note"), false)
+
+    check("one computer", LinkWords.found(1), "A computer on this network says it serves its notebook:")
+    check("two", LinkWords.found(2), "Two computers on this network say they serve its notebook:")
+    check("more", LinkWords.found(5), "5 computers on this network say they serve its notebook:")
+    check("the part taken lacks the note", LinkWords.tookElsewhere("Product", "studio-mac", "Plans › Active"),
+        "It is not in Product, the part you took from studio-mac. It is in Plans › Active.")
 
     if (failures > 0) { println("$failures failed"); System.exit(1) }
     println("all passed")
