@@ -1197,8 +1197,9 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   cp -a "$demo_tmp" "$demo_tmp.start"
   while :; do
   # SPEC_CAP_WATCH, where a check sets it (nix/spec-cap-watch.sh): a scenario whose burl-ui
-  # grows past the cap or never ends is stopped, and its log says so.
-  (cd "$demo_tmp" && { [ -z "${SPEC_CAP_WATCH-}" ] || { bash "$SPEC_CAP_WATCH" "$BASHPID" "scenario $name" & }; } && exec env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
+  # grows past the cap or never ends is stopped, and its log says so. `self` is read first:
+  # bash expands a background command's words in the child, where $BASHPID is the watcher.
+  (cd "$demo_tmp" && { self=$BASHPID; [ -z "${SPEC_CAP_WATCH-}" ] || { bash "$SPEC_CAP_WATCH" "$self" "scenario $name" & }; } && exec env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_HOSTNAME="lenovo" \
