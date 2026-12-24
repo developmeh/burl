@@ -16,6 +16,9 @@ module Burl
       # What "Get notebook..." was last pressed on: the address, the name the
       # picker offers and the computer named there.
       @get_asked : {String, String, String}? = nil
+      # Whether the computer asked wants a code: not where it is paired with
+      # this one.
+      @get_needs_code : Bool = true
 
       # The picker's title and its button.
       GET_TITLE = "Get notebook"
@@ -72,6 +75,7 @@ module Burl
         end
         get_linked_notebook!(url)
         @get_into = @link_search.try { |search| {url, destination, search.url} }
+        @get_needs_code = pair_signed_credential(url).nil?
         nil
       end
 
@@ -81,6 +85,20 @@ module Burl
         end
         return if File::Info.writable?(File.dirname(destination))
         "burl cannot write in this folder. Choose another one."
+      end
+
+      # What the Serve panel says in place of its usual first sentence while
+      # a code is all that "Get notebook..." still needs.
+      private def get_code_line : String?
+        return unless @get_needs_code && get_destination_for(pull_address)
+        return unless asked = @get_asked
+        _, notebook, computer = asked
+        "To get #{notebook}, press Show a code on #{computer}, type that code here and press Pull."
+      end
+
+      # Whether Enter presses Pull: in the code field, while getting.
+      private def get_enter? : Bool
+        @pull_focus == "code" && !get_destination_for(pull_address).nil?
       end
 
       private def get_destination_for(url : String) : String?

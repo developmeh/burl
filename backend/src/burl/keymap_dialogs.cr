@@ -360,6 +360,10 @@ module Burl
         # Accel up: with Accel held, the field answers.
         row rows, Chain::ServeCommit, 0, Key::Escape, "escape", N, ANY
         row rows, Chain::ServeKeys, 0, Key::Tab, "pull-focus-next", N, S | L
+        # Enter in the code field, only while "Get notebook..." waits for the
+        # code (`App#get_enter?`); the ordinary Pull panel leaves it alone.
+        row rows, Chain::ServeKeys, 1, Key::Enter, "pull-check", N, ANY
+        row rows, Chain::ServeKeys, 1, Key::KpEnter, "pull-check", N, ANY
         row rows, Chain::TracingCommit, 0, Key::Escape, "escape", N, ANY
         row rows, Chain::TracingKeys, 0, Key::Tab, "tracing-focus-next", N, S | L
 

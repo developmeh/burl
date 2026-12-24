@@ -192,6 +192,9 @@ module Burl
       # `serve_intro`, on `#browse_hint`'s reason: a rule can only say
       # the sentence on screen is the whole sentence if both read it here.
       def serve_intro : String
+        if line = get_code_line
+          return line
+        end
         intro = "Starts a server other machines on this network can fetch a copy of this database from."
         (carried = @serve_carries) ? "#{intro} #{carried}." : intro
       end
@@ -550,7 +553,11 @@ module Burl
             # change, which is the only way to find it.
             update_text_field_accel
           else
-            dispatch_keys(Keys::Chain::ServeKeys) { |row| fire!(row); true }
+            dispatch_keys(Keys::Chain::ServeKeys) do |row|
+              next false if row.action == "pull-check" && !get_enter?
+              fire!(row)
+              true
+            end
             update_text_field_keys
             while (ch = Raylib.get_char_pressed) > 0
               serve_type_char(ch.chr)

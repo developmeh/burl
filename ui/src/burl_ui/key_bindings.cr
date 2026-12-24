@@ -312,6 +312,7 @@ module Burl
         "popup-left"                   => "Previous or next column",
         "popup-right"                  => "Previous or next column",
         "popup-enter"                  => "Choose the selected row",
+        "pull-check"                   => "Pull, when getting a notebook",
         "pull-focus-next"              => "Next field",
         "recipe-complete-up"           => "Move the selection",
         "recipe-complete-down"         => "Move the selection",
