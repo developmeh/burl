@@ -72,7 +72,11 @@ Choose **Icon...** (or Ctrl/Cmd+I) to give the note a marker symbol: `.`, `*`, `
 
 A `read-only` chip in the footer means the selected note is archived, the file was written by a newer burl, or another program holds the notebook. In the last case the footer counts "waiting N s" and the notebook becomes writable in place when the other program lets go. If another program (such as an assistant, see [AI assistants](ai-assistants.md)) changes the notebook while it is open, the footer says "changed by another program - reloaded".
 
-A notebook written by a newer burl than the one you run opens, and you can read it. Saving is not allowed: burl-ui shows the `read-only` chip, and burl-mcp and burl-backend refuse each command that writes, naming the schema they do not recognize. A burl router that is older than the notebook will not serve it, and an older burl cannot merge a copy made by a newer one, or the other way round. Nothing in the file is lost. Upgrade every burl that opens the notebook together; the first newer burl to open an older notebook converts it for good, and no older burl reads it back as before. Burl 1.80.0 is where the notebook format moved to v38.
+A notebook written by a newer burl than the one you run opens, and you can read it. Saving is not allowed: burl-ui shows the `read-only` chip, and burl-mcp and burl-backend refuse each command that writes, naming the schema they do not recognize. A burl router that is older than the notebook will not serve it, and an older burl cannot merge a copy file made by a newer one, or the other way round. Nothing in the file is lost. The first newer burl to open an older notebook converts it for good, and no older burl can write it again. Upgrading every burl that opens the notebook together is the simple way. Burl 1.80.0 is where the notebook format moved to v38.
+
+Burl 1.86 moves the notebook format to v46, and you do not have to update everything on the same day. Computers and phones on 1.85 go on syncing with a home on 1.86, both ways. Merging a copy file made by 1.86 does not work on 1.85. A notebook file that 1.86 has upgraded is read-only on 1.85, whether it is the same file or a whole copy fetched from an updated home.
+
+(HELD, not final: the first time 1.86 opens a notebook, it asks once about the accepts made before.)
 
 ## Open a notebook from a link
 
