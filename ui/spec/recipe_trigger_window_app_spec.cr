@@ -352,7 +352,7 @@ describe "the words of a triggered recipe in the window" do
     end
   end
 
-  it "says at the accept who can set it off, in a panel of its own" do
+  it "says at the accept when it runs by itself, in a panel of its own" do
     trigger_window do |win|
       recipe = win.counter(win.note("Log"))
       win.app.trigwin_open_accept!(recipe.id)
