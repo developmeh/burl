@@ -82,6 +82,13 @@ class Burl::UI::App
     recipe_stop!
   end
 
+  # The RUN bar of the recipe `id`, as it would be drawn.
+  def dueoff_bar(id : Int64) : {String, Array({String, String}), String}
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_run_bar_parts
+  end
+
   # As a new minute would: what is due is looked at again.
   def dueoff_again! : Nil
     @schedule_checked = nil
@@ -319,6 +326,35 @@ describe "another notebook opened while a scheduled recipe works" do
       win.app.dueoff_finish!
       win.records.should eq(["ran"])
       win.moved.should eq(3)
+    end
+  end
+
+  # Predicted: the bar of a due run's recipe offers stop, as a run by hand's
+  # does, and after it says who stopped it; before and after any write.
+  {nil => "before it wrote", DUEOFF_WRITE => "after it wrote"}.each do |first, when_|
+    it "is stopped from its recipe's bar #{when_}" do
+      dueoff_window(first: first) do |win|
+        win.app.dueoff_frame!
+        left, buttons, right = win.app.dueoff_bar(win.due)
+        {left, buttons}.should eq({"run", [{"stop", "recipe-stop"}]})
+        right.should start_with("running  .  ")
+        win.app.dueoff_stop!(win.due)
+        _, buttons, right = win.app.dueoff_bar(win.due)
+        right.should start_with("stopped by you")
+        buttons.should eq([{"close", "recipe-close"}])
+        win.moved.should eq(0)
+      end
+    end
+  end
+
+  # Predicted: stopped or not, a due run is not recorded as one by hand.
+  it "records a stopped due run once" do
+    dueoff_window(first: DUEOFF_WRITE) do |win|
+      win.app.dueoff_frame!
+      win.app.dueoff_stop!(win.due)
+      win.app.dueoff_bar(win.due)
+      win.app.dueoff_finish!
+      win.records.should eq(["failed"])
     end
   end
 end
