@@ -22,6 +22,22 @@ module Burl
         end
       end
 
+      # For a run that committed and whose answer could not be made: not an
+      # error, since a failed recipe is sent again and would write twice.
+      def self.unsaid(run_id : String?, ex : Exception) : String
+        JSON.build do |json|
+          json.object do
+            json.field "status", "ran"
+            json.field "wrote", true
+            json.field "run", run_id if run_id
+            json.field "undo", !run_id.nil?
+            json.field "answer_failed", "the run was written, but its answer could not be made " \
+                                        "(#{ex.class}). Do not send it again; read the notes to " \
+                                        "see what it wrote."
+          end
+        end
+      end
+
       # What the run wrote, or would, as one digest: each step's changes, and
       # the hash each note had. A preview and the run that did what it showed
       # make the same one. Nil for an archive or a deleted note, which are always
@@ -146,11 +162,29 @@ module Burl
           # steps read as the one step written.
           if record.call? && !BurlRecipe::Stdlib.own_step?(record.step.verb_note)
             json.field "verb_note", record.step.verb_title
-            json.field("steps") { steps(json, record.children) }
+            json.field("steps") { steps(json, unrolled(record)) }
           else
             written(json, record)
           end
         end
+      end
+
+      # A list step ends by calling its verb on the rest of the list, so its
+      # records are as deep as the list is long. What those calls did is told
+      # in the one array, in the order it ran; JSON nests only so deep.
+      private def unrolled(call : Burl::Recipe::Run::Record) : Array(Burl::Recipe::Run::Record)
+        told = [] of Burl::Recipe::Run::Record
+        waiting = call.children.reverse
+        while record = waiting.pop?
+          # A call with nothing under it that failed is the one place its
+          # failure shows.
+          if record.step.verb_note == call.step.verb_note && !(record.children.empty? && record.outcome.failed?)
+            record.children.reverse_each { |child| waiting << child }
+          else
+            told << record
+          end
+        end
+        told
       end
 
       private def said(record : Burl::Recipe::Run::Record) : String

@@ -21,7 +21,9 @@ module Burl
       clock : Proc(Time::Instant) = -> { Time.instant },
       # The runs that can still be taken back, and their records.
       runs_kept : Int32 = 20,
-      kept_bytes : Int32 = 8_388_608
+      kept_bytes : Int32 = 8_388_608,
+      # Called as an answer is made: where a spec plants a failure.
+      answering : Proc(Nil) = -> { }
 
     class Tools
       RECIPE_TOOL = "burl_recipe_run"

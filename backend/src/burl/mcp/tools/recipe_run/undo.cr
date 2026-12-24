@@ -36,6 +36,18 @@ module Burl
         written = take_back(kept)
         recipe_runs.forget(id)
         recipe_committed
+        undone(id, written)
+      rescue ex : Verbs::Refused | ReadOnly::Refused
+        raise ToolFailure.new("#{ex.message}; nothing was written")
+      rescue ex : NewerFileRefused | UnknownSchemaRefused
+        recipe_met_newer
+        raise ToolFailure.new(ex.message || "a newer burl has written this notebook; nothing was written")
+      end
+
+      # The answer of an undo that committed, which stays one if it cannot
+      # be made in full.
+      private def undone(id : String, written : Array(Int64)) : String
+        @recipe_limits.answering.call
         JSON.build do |json|
           json.object do
             json.field "status", "undone"
@@ -53,11 +65,16 @@ module Burl
             end
           end
         end
-      rescue ex : Verbs::Refused | ReadOnly::Refused
-        raise ToolFailure.new("#{ex.message}; nothing was written")
-      rescue ex : NewerFileRefused | UnknownSchemaRefused
-        recipe_met_newer
-        raise ToolFailure.new(ex.message || "a newer burl has written this notebook; nothing was written")
+      rescue ex
+        TerminalText::ERROR.puts "burl-mcp: a run was taken back and its answer failed: #{ex.class}"
+        JSON.build do |json|
+          json.object do
+            json.field "status", "undone"
+            json.field "run", id
+            json.field "answer_failed", "the run was taken back, but its answer could not be made " \
+                                        "(#{ex.class}); read the notes to see them."
+          end
+        end
       end
 
       # The notes taking `kept` back wrote.

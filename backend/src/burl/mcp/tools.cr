@@ -1,6 +1,7 @@
 require "json"
 require "../notes"
 require "../outside_ids"
+require "../terminal_text"
 require "../links_graph"
 require "../markdown_headings"
 require "../line_grep"
@@ -743,8 +744,8 @@ module Burl
           # A write through this server answers a question as surely as
           # one from burl-ui, and `data_version` cannot see it: the counter
           # moves only for other connections' commits (plan 309).
-          @announcer.wrote
           begin
+            @announcer.wrote
             @db.save
           rescue Database::CheckpointBusy
             # #320's raise, and the one place it must *not* become a
@@ -780,6 +781,11 @@ module Burl
             # tool wrote; the advice that the write committed is the one
             # that cannot make a model write twice.
             raise ToolFailure.new(REPLACED_ADVICE)
+          rescue ex
+            # A sent run has committed and its answer holds its run id: told
+            # as an error it would be sent again (note 2963).
+            raise ex unless @recipe_committed
+            TerminalText::ERROR.puts "burl-mcp: after a sent run was written: #{ex.class}"
           end
         end
         text

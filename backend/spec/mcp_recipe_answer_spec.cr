@@ -113,7 +113,7 @@ private class FailingAnnouncer < Burl::MCP::Announcer
 end
 
 private def failing : Burl::MCP::RecipeLimits
-  Burl::MCP::RecipeLimits.new(answering: -> { raise "planted in the answer" })
+  Burl::MCP::RecipeLimits.new(answering: -> : Nil { raise "planted in the answer" })
 end
 
 # A run that has committed is never answered as a failure: an agent sends a

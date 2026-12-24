@@ -61,15 +61,25 @@ module Burl
           run = started(vocabulary, planned)
           outcome = Outcome.new
           perform(run, planned, outcome)
-          if outcome.status == "ran" && !outcome.written.empty?
-            outcome.run_id = @tools.recipe_keep(run, outcome.written)
-          end
-          report(span, run, outcome)
-          answered = RecipeAnswer.new(@notes, @limits, run, outcome)
-          text = shown_already?(outcome, answered) ? answered.brief : answered.text
-          raise Tools::ToolFailure.new(text) if outcome.status == "failed"
-          text
+          said(span, run, outcome)
         end
+      end
+
+      # The answer of a run that is over. One that committed is answered as
+      # written, whatever fails from here on.
+      private def said(span : Burl::OTel::Span, run : Run, outcome : Outcome) : String
+        wrote = outcome.status == "ran" && !outcome.written.empty?
+        outcome.run_id = @tools.recipe_keep(run, outcome.written) if wrote
+        report(span, run, outcome)
+        @limits.answering.call
+        answered = RecipeAnswer.new(@notes, @limits, run, outcome)
+        text = shown_already?(outcome, answered) ? answered.brief : answered.text
+        raise Tools::ToolFailure.new(text) if outcome.status == "failed"
+        text
+      rescue ex
+        raise ex if outcome.status != "ran" || outcome.written.empty?
+        TerminalText::ERROR.puts "burl-mcp: a run was written and its answer failed: #{ex.class}"
+        RecipeAnswer.unsaid(outcome.run_id, ex)
       end
 
       private def started(vocabulary : Burl::Recipe::Vocabulary, planned : Array(Run::Step)) : Run
