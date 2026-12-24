@@ -2802,7 +2802,7 @@
             # runs, so both derivations test the one thing that ships.
             mkdir -p generated
             cp ${config.packages.burl-ui-help-text} generated/burl-ui-help.txt
-            ${(import ../nix/spec-cap.nix).install}
+            ${(import ../nix/spec-cap.nix).installBehindHelper}
             crystal spec --no-color
           '';
           installPhase = "touch $out";
