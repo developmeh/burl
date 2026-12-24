@@ -176,7 +176,9 @@ describe "Burl::Discovery::Lister's remembered computers" do
   end
 
   it "keeps the row after a goodbye" do
-    lister, port = rem_lister([rem_computer])
+    # A host that has gone answers no probe; one that answers cancels its
+    # goodbye.
+    lister, port = rem_lister([rem_computer], answers: ->(_r : Burl::Discovery::Lister::Recent) { false })
     rem_send("127.0.0.2", port, rem_advert("127.0.0.2"))
     rem_eventually { lister.snapshot.rows.first.sources.lan? }
     rem_send("127.0.0.2", port, rem_advert("127.0.0.2"), ttl: 0_u32)
