@@ -42,11 +42,22 @@ private def ra_build(path : String) : Nil
   log = ra_note(notes, "Calls log", RA_TABLE)
   heading = ra_first_line(notes, log)
   step = %(Find table named "Filed calls::#{heading}" in [[Calls log]] as filed)
-  ra_note(notes, "Calls this week", "Recipe: Calls this week\n  #{step}", "recipe")
+  week = ra_note(notes, "Calls this week", "Recipe: Calls this week\n  #{step}", "recipe")
   ra_note(notes, "Calls in a page", "see [[Calls log]]\n\n```recipe\nRecipe: In a page\n  #{step}\n```")
   away = ra_note(notes, "Calls put away", "Recipe: Put away\n  #{step}", "recipe")
   Burl::Deleted.trash!(notes, away.id)
   ra_note(notes, "Calls of its own", RA_TABLE.sub("Filed", "Own") + "\n\n```recipe\nRecipe: Own\n  Find table named \"Old own::x\" in [[Calls of its own]] as own\n```")
+
+  # A step that remembers the line id of a heading in a relinked note, and one
+  # accept each for it and for the recipe that pins a table's name.
+  plan = ra_note(notes, "Plan", "## Costs\n\ntext")
+  costs = ra_first_line(notes, plan)
+  step = %(Add text "New" to heading named "Costs" in [[Plan]])
+  bound = Burl::Recipe::PlaceRefs.bind(notes, "Recipe: Spend\n  #{step}") || raise "the heading was not remembered"
+  raise "no id in #{bound}" unless bound.includes?(costs)
+  spend = ra_note(notes, "Spend", bound, "recipe")
+  acceptance = Burl::Recipe::Acceptance.new(created.db, notes)
+  [spend, week].each { |recipe| raise "#{recipe.title} was not accepted" unless acceptance.accept!(recipe.id) }
 
   conn = created.db
   own = notes.blocks.of(notes.all.find!(&.title.==("Calls of its own")).id).first.stable_id
@@ -58,6 +69,8 @@ private def ra_build(path : String) : Nil
   conn.exec "UPDATE notes SET body = 'there\nmoved line' WHERE id = ?", target.id
   conn.exec "UPDATE blocks SET text = '## Calls filed' WHERE stable_id = ?", heading
   conn.exec "UPDATE notes SET body = replace(body, '## Filed calls', '## Calls filed') WHERE id = ?", log.id
+  conn.exec "UPDATE blocks SET text = '## Spend' WHERE stable_id = ?", costs
+  conn.exec "UPDATE notes SET body = replace(body, '## Costs', '## Spend') WHERE id = ?", plan.id
   conn.exec "DELETE FROM links"
   conn.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (?, ?, 'ref')", dup.id, log.id
   created.save
@@ -71,6 +84,9 @@ private def ra_state(notes : Burl::Notes) : Array(String)
     rs.each { state << "#{rs.read(Int64)} -> #{rs.read(Int64)} #{rs.read(String)}" }
   end
   notes.all(including_views: true).sort_by!(&.id).each { |note| state << "#{note.id} #{note.title}: #{note.body}" }
+  notes.session.query("SELECT note_stable_id, hex(recipe_hash), accepted_at FROM recipe_acceptance ORDER BY 1") do |rs|
+    rs.each { state << "accept #{rs.read(String)} #{rs.read(String)} #{rs.read(String)}" }
+  end
   state
 end
 
@@ -127,6 +143,9 @@ describe "Notes#relink_all!" do
       # The recipe and the fence follow the heading; the recipe in Deleted keeps its text.
       whole.count(&.includes?("Calls filed::")).should eq 2
       whole.count(&.includes?("\"Own calls::")).should eq 1
+      whole.count(&.includes?(%(heading named "Spend::))).should eq 1
+      whole.count(&.starts_with?("accept ")).should eq 2
+      whole.count { |line| line.starts_with?("accept ") && !before.includes?(line) }.should eq 2
     ensure
       Dir.glob("#{path}*").each { |file| File.delete(file) }
     end
