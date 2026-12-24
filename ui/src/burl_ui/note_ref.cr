@@ -429,7 +429,8 @@ module Burl
         end
       end
 
-      HOME_SUFFIX = " home"
+      HOME_SUFFIX   = " home"
+      UNHELD_SUFFIX = " unheld"
 
       # Whether `url` names the notebook in `db`, by its own id or one it
       # syncs with.
@@ -455,11 +456,15 @@ module Burl
       # window with the notebook the link names takes it, and says the note
       # is not there yet. `synced` is the ids this notebook syncs with.
       #
+      # `note <url> unheld` is for a note nothing holds and no notebook here
+      # answers for: only the empty window such a link opened takes it.
+      #
       # Raylib-free so it has a spec; `ui.cr` hands it to the listener.
       def self.handoff_accepts?(line : String, db : DB::Database,
-                                synced : Array(String) = [] of String) : Bool
+                                synced : Array(String) = [] of String, unheld : Bool = false) : Bool
         verb, _, url = line.partition(' ')
         return true unless verb == "note"
+        return unheld if url.ends_with?(UNHELD_SUFFIX)
         return home_of?(url.rchop(HOME_SUFFIX), db, synced) if url.ends_with?(HOME_SUFFIX)
         return false unless target = parse(url)
         return true unless target.note_stable_id

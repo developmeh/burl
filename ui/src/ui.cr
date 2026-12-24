@@ -371,6 +371,13 @@ if argument
         delivery.busy, nil, Burl::UI::Settings.load)
       exit 1
     else
+      # The empty window an earlier such link opened takes this one too.
+      taken = begin
+        Burl::Instance.deliver_note("note #{argument}#{Burl::UI::NoteRef::UNHELD_SUFFIX}").taken
+      rescue Burl::Instance::Error
+        false
+      end
+      exit 0 if taken
       unheld_note_link = argument
     end
   else
@@ -666,7 +673,7 @@ missing_note_link.try { |link| app.arrive_missing_note_link!(link) }
 # holds that note, and declined otherwise so the sender tries the next
 # burl (`NoteRef.handoff_accepts?`). Every other verb is taken as before.
 note_vet = ->(line : String) do
-  Burl::UI::NoteRef.handoff_accepts?(line, app.db.db, app.synced_notebook_ids)
+  Burl::UI::NoteRef.handoff_accepts?(line, app.db.db, app.synced_notebook_ids, app.takes_unheld_links?)
 end
 # `Handoff` rather than one listener bound here for good (#520): the file
 # changes under File > Open, File > New, Save as and the cold-start

@@ -2733,6 +2733,12 @@ module Burl
         @link_notice = NOTE_LINK_UNHELD
       end
 
+      # Whether this is the empty window a link nothing held opened, which
+      # takes the next such link too.
+      def takes_unheld_links? : Bool
+        @db.in_memory? && @link_notice == NOTE_LINK_UNHELD
+      end
+
       # "host:port" of the link being placed, or nil.
       private def import_link_address : String?
         return nil unless link = @import_link
