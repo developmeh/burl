@@ -131,7 +131,7 @@ module Burl
         hit = @link_search_hits.find { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }
         return false unless hit
         if url = hit[4]
-          get_linked_notebook!(url)
+          ask_where_to_get!(url)
         else
           start_link_look!
           async_changed!

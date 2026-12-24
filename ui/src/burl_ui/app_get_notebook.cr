@@ -13,20 +13,74 @@ module Burl
       @get_into : {String, String, String}? = nil
       # The link to follow once the fetch under way has landed.
       @get_opens : String? = nil
+      # What "Get notebook..." was last pressed on: the address, the name the
+      # picker offers and the computer named there.
+      @get_asked : {String, String, String}? = nil
+
+      # The picker's title and its button.
+      GET_TITLE = "Get notebook"
+      # How much of a stated name is offered for a file.
+      GET_STEM_MAX = 64
+
+      # A file name made of what another computer calls its notebook: no
+      # folder, no leading dot, nothing a name cannot show.
+      def self.bare_file_stem(stated : String) : String
+        kept = stated.chomp(RaylibWidgets::FileBrowser::EXTENSION).each_char.map do |c|
+          c.alphanumeric? || c.in?(' ', '.', '_', '-', '(', ')', '+') ? c : '-'
+        end.join
+        bare = kept.lstrip(" .-")[0, GET_STEM_MAX].rstrip(" .-")
+        bare.empty? ? "notebook" : bare
+      end
+
+      # A press on "Get notebook...": burl's save picker, the notebook's name
+      # filled in, in the folder of the notebook last open.
+      private def ask_where_to_get!(url : String) : Nil
+        return unless computer = @link_search.try(&.found).try(&.computers.find { |c| c.base_url == url })
+        name, on, host = computer.name.rpartition(" on ")
+        name, host = host, computer.address if on.empty?
+        @get_asked = {url, App.bare_file_stem(name), host}
+        last = @settings.existing_recent_paths.first?
+        open_file_browser!(BrowsePurpose::GetNotebook, start_dir: last.try { |path| File.dirname(path) })
+      end
+
+      private def get_stem : String
+        @get_asked.try(&.[1]) || "notebook"
+      end
+
+      # The line under the Name field: why nothing can be written there, or
+      # what the button will do.
+      private def get_where_hint(path : String?) : String
+        return "type a name for what to write here" unless path
+        get_refusal(path) || "gets the whole notebook from #{@get_asked.try(&.[2])}"
+      end
+
+      private def get_where_confirmed!(path : String) : Nil
+        return unless url = @get_asked.try(&.[0])
+        if refusal = get_refusal(path)
+          return browse_failed!(refusal)
+        end
+        @actions["escape"].call # the picker shut, as Cancel shuts it
+        get_notebook_into!(url, path)
+      end
 
       # Sets the next Pull at `url` to fetch the whole notebook to
       # `destination`. Returns why not, in words for the person, and then
       # nothing is changed.
       def get_notebook_into!(url : String, destination : String) : String?
-        if File.info?(destination, follow_symlinks: false)
-          return "#{File.basename(destination)} is already there. Choose another name."
-        end
-        unless File::Info.writable?(File.dirname(destination))
-          return "burl cannot write in this folder. Choose another one."
+        if refusal = get_refusal(destination)
+          return refusal
         end
         get_linked_notebook!(url)
         @get_into = @link_search.try { |search| {url, destination, search.url} }
         nil
+      end
+
+      private def get_refusal(destination : String) : String?
+        if File.info?(destination, follow_symlinks: false)
+          return "#{File.basename(destination)} is already there. Choose another name."
+        end
+        return if File::Info.writable?(File.dirname(destination))
+        "burl cannot write in this folder. Choose another one."
       end
 
       private def get_destination_for(url : String) : String?

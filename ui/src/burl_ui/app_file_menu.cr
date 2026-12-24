@@ -182,6 +182,10 @@ module Burl
         # key where it is: a file picker, signed through ssh-agent").
         IdentityKey
 
+        # "Get notebook..." in the window a link opened: where the linked
+        # notebook is to be saved (`app_get_notebook.cr`).
+        GetNotebook
+
         # Which files this purpose's browser lists. Exhaustive, so a
         # ninth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
@@ -191,7 +195,7 @@ module Burl
           in AttachFile, IdentityKey                then RaylibWidgets::FileBrowser::Listing::AnyFile
           in PictureSticker                         then RaylibWidgets::FileBrowser::Listing::Pictures
           in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml,
-             ExportStripped, Fork
+             ExportStripped, Fork, GetNotebook
             RaylibWidgets::FileBrowser::Listing::Directories
           end
         end
@@ -1450,6 +1454,7 @@ module Burl
         in BrowsePurpose::AttachFile     then "Attach file"
         in BrowsePurpose::PictureSticker then "Add a picture"
         in BrowsePurpose::IdentityKey    then "Use a key file"
+        in BrowsePurpose::GetNotebook    then GET_TITLE
           # The panel's title says the whole verb rather than the menu
           # row's shorter one. It is the last surface before the write,
           # and a title bar reading "Export" would have dropped the only
@@ -1475,6 +1480,7 @@ module Burl
         in BrowsePurpose::AttachFile     then "Attach"
         in BrowsePurpose::PictureSticker then "Add"
         in BrowsePurpose::IdentityKey    then "Use"
+        in BrowsePurpose::GetNotebook    then GET_TITLE
           # "Export", like its two siblings: the button says which
           # kind of gesture this is, and the panel's title above it has
           # already said which export. Publish HTML's button says
@@ -1507,6 +1513,7 @@ module Burl
         in BrowsePurpose::AttachFile     then nil
         in BrowsePurpose::PictureSticker then nil
         in BrowsePurpose::IdentityKey    then nil
+        in BrowsePurpose::GetNotebook    then {get_stem, RaylibWidgets::FileBrowser::EXTENSION}
         in BrowsePurpose::NewDatabase    then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
           # No `-copy` suffix -- `SaveCopy`, which proposed one, is gone
           # (#196). This is the session getting its real name, and for the
@@ -1666,6 +1673,7 @@ module Burl
         return @browse_error.not_nil! if @browse_error
         hint = App.file_browser_hint(browse_confirm_label)
         return hint unless @browse_purpose.destination?
+        return get_where_hint(destination_path) if @browse_purpose.get_notebook?
         # #248's two refusals, said *before* the button is pressed,
         # which is the entire difference between a prompt and an error
         # message. Recomputed per frame like the "writes X here" line
@@ -1810,7 +1818,7 @@ module Burl
              BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
              BrowsePurpose::ExportHtml, BrowsePurpose::ExportStripped,
-             BrowsePurpose::Fork
+             BrowsePurpose::Fork, BrowsePurpose::GetNotebook
             return
           end
         rescue ex
@@ -1882,7 +1890,8 @@ module Burl
           in BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
              BrowsePurpose::ExportHtml, BrowsePurpose::ExportStripped
             start_export!(@browse_purpose, path)
-          in BrowsePurpose::Fork then return unless fork_to!(path)
+          in BrowsePurpose::Fork        then return unless fork_to!(path)
+          in BrowsePurpose::GetNotebook then return get_where_confirmed!(path)
             # Guarded out by the `destination?` check above; spelled here
             # so the `in` stays exhaustive.
           in BrowsePurpose::AttachFile, BrowsePurpose::IdentityKey, BrowsePurpose::PictureSticker then return
