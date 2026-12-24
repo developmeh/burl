@@ -27,6 +27,23 @@ ensure
   previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
 end
 
+describe "a copy fetched for a link" do
+  it "is kept when the file's own id begins with the link's eight, and deleted when it does not" do
+    with_test_dir do |dir|
+      path = File.join(dir, "pulled.burl")
+      db = Burl::Database.create(path)
+      id = Burl::Identity::Link.notebook_of(db.db).not_nil!
+      db.close
+      Burl::UI::App.hold_to_hint!(path, nil)
+      Burl::UI::App.hold_to_hint!(path, id[0, 8])
+      File.exists?(path).should be_true
+      other = id.starts_with?("0") ? "11111111" : "00000000"
+      expect_raises(Burl::Serve::Client::OtherNotebook) { Burl::UI::App.hold_to_hint!(path, other) }
+      File.exists?(path).should be_false
+    end
+  end
+end
+
 describe "the look from a window a link opened" do
   it "asks for the eight characters the link carries" do
     ls_app do |app, asked|

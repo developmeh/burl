@@ -45,11 +45,15 @@ describe "the look for one notebook on the network" do
     end
   end
 
-  it "says a computer is met when a pull of this one recorded its key" do
-    recent = [Burl::Discovery::Lister::Recent.new("192.0.2.14", 8080_u16, "studio-mac", Time.utc, fingerprint: FP)]
-    with_look(recent: recent) do |look, computer, asker|
-      look_reply(computer, asker, look_advert("research on studio-mac", 8080))
-      look.run(within: 300.milliseconds).computers.map(&.met).should eq([true])
+  # A home's fingerprint is public, so stating it proves nothing. A met row's
+  # address is a pinned host, whose key check_pin! holds the fetch to.
+  it "says a computer is met only at the address a recent host of that key is recorded at" do
+    {"127.0.0.1" => true, "192.0.2.14" => false, "studio-mac" => false}.each do |recorded, met|
+      recent = [Burl::Discovery::Lister::Recent.new(recorded, 8080_u16, "studio-mac", Time.utc, fingerprint: FP)]
+      with_look(recent: recent) do |look, computer, asker|
+        look_reply(computer, asker, look_advert("research on studio-mac", 8080))
+        look.run(within: 300.milliseconds).computers.map(&.met).should eq([met])
+      end
     end
   end
 
