@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# From format 46 on the accept this rig inserts with sqlite3 counts for nothing:
+# an accept counts only under this computer's signature. Accept the recipe in
+# the window before the gesture until the rig is changed.
 # realdisplay: case
 # The due-check's minute tick, on the wall clock, with no input at all
 # (plan 430 slice 6, ADR-0061). Run it with `just realdisplay`.
