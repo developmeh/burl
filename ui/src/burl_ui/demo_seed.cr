@@ -305,7 +305,14 @@ def seed_demo(db : Burl::Database)
   # Note 2 accepted, note 5 left unaccepted -- one of each, side by
   # side in the same tree, which is what makes the two marks
   # distinguishable in one frame rather than across two runs.
-  guidance.accept!(2_i64)
+  # This is the one accept a program makes with no person there. It is
+  # the notebook this call just made, with the fixed text above, so no
+  # one else's words are accepted. Without a host key that can be read
+  # or made, the notebook opens with note 2 unaccepted too.
+  begin
+    guidance.accept!(2_i64)
+  rescue Burl::AcceptSignature::NoKey
+  end
   attachments = Burl::Attachments.new(sql)
   attachments.add(6_i64, ATTACHMENT_DEMO_FILENAME, ATTACHMENT_DEMO_BODY.to_slice, "text/markdown")
   attachments.add_shortcut(6_i64, ATTACHMENT_DEMO_SHORTCUT)
