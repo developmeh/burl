@@ -972,6 +972,15 @@ module Burl
 
     # Whether a note that holds no guidance had some in force here whose
     # removal this machine has not accepted.
+    # A waiting removal, named so that one can be told from the next: the
+    # hash of the text last in force here, when this machine can say, and
+    # the counter the removal waits at. Nil when nothing waits.
+    def removal_mark(note_stable_id : String) : String?
+      GuidanceWrites.removal(@db, note_stable_id, press(note_stable_id)).try do |removal|
+        "#{removal.last_hash || "-"} at #{removal.top}"
+      end
+    end
+
     def removal_waiting?(note_stable_id : String) : Bool
       !GuidanceWrites.removal(@db, note_stable_id, press(note_stable_id)).nil?
     end
