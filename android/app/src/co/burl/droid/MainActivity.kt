@@ -30,9 +30,9 @@ object Engine {
     external fun publish(directory: String): String
     external fun answer(note: Long, question: Int, option: Int, want: Boolean, key: PhoneKey?, raw: ByteArray?, name: String?): String
     external fun close(): String
-    external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String, progress: PullProgress?): String
+    external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String, progress: PullProgress?, expect: String = "", hint: String = ""): String
     external fun sync(baseUrl: String, code: String, note: String, progress: PullProgress?): String
-    external fun offer(baseUrl: String, code: String, appDir: String): String
+    external fun offer(baseUrl: String, code: String, appDir: String, expect: String = "", hint: String = ""): String
     external fun pending(path: String): String
     // Plan 247 slice B2: compacts the copy at `path` when home's gate says
     // it is worth it, and answers what it did.
@@ -71,12 +71,12 @@ object Engine {
     // `notebooks` is notebooksAt(): what still uses an address keeps its pin.
     external fun forget(appDir: String, store: String, fingerprint: String, notebook: String, notebooks: String): String
     external fun releasePin(appDir: String, store: String, address: String, notebooks: String): String
-    external fun connect(baseUrl: String, code: String, appDir: String, store: String, dir: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
+    external fun connect(baseUrl: String, code: String, appDir: String, store: String, dir: String, key: PhoneKey?, raw: ByteArray?, name: String?, expect: String = "", hint: String = ""): String
     external fun bindKept(dir: String): String
     // o4 (REVIEW 1672): the pairing this phone keeps for what home serves,
     // found with a signed GET /host, and the add made with it, no code.
     external fun keptAt(baseUrl: String, store: String, key: PhoneKey, raw: ByteArray, name: String): String
-    external fun offerKept(baseUrl: String, appDir: String, store: String, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun offerKept(baseUrl: String, appDir: String, store: String, key: PhoneKey, raw: ByteArray, name: String, hint: String = ""): String
     // REVIEW 1744: one signed GET /host to a new address for the notebook in `dir`: "ok:same" (the
     // pairing kept, its address replaced), "ok:other" (nothing saved), or an error.
     external fun changeAddress(newUrl: String, store: String, dir: String, key: PhoneKey, raw: ByteArray, name: String): String
@@ -84,8 +84,8 @@ object Engine {
     // show one when none does; "read" starts none.
     external fun code(store: String, dir: String, ask: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pullKept(baseUrl: String, note: String, path: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String,
-                          progress: PullProgress?): String
-    external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
+                          progress: PullProgress?, hint: String = ""): String
+    external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String, expect: String = "", hint: String = ""): String
     external fun pairSend(word: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pairPoll(store: String, dir: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pairCancel(): String

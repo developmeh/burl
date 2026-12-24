@@ -84,6 +84,12 @@ module BurlJni
     f.call(env, s.to_unsafe)
   end
 
+  # A string the app leaves empty when it has nothing to say: the key and
+  # the eight characters only an add from a link's look states.
+  def self.stated(env : LibJNI::JNIEnv, js : Void*) : String?
+    from_jstring(env, js).presence
+  end
+
   def self.from_jstring(env : LibJNI::JNIEnv, js : Void*) : String
     table = env.value.as(Void**)
     get = Proc(LibJNI::JNIEnv, Void*, UInt8*, UInt8*).new(table[GET_STRING_UTF_CHARS], Pointer(Void).null)
@@ -332,11 +338,12 @@ end
 # place, and refuses while an answer in the copy there waits (DROID-QUEUE).
 # The copy must be closed. Answers the new fork's copy id; the app then
 # opens `path` with Engine.open.
-fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, path : Void*, app_dir : Void*, listener : Void*) : Void*
+fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, path : Void*, app_dir : Void*, listener : Void*, expect : Void*, hint : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.from_jstring(env, note), BurlJni.from_jstring(env, path), BurlJni.progress(env, listener)).copy_id
+      BurlJni.from_jstring(env, note), BurlJni.from_jstring(env, path), BurlJni.progress(env, listener),
+      expect: BurlJni.stated(env, expect), notebook_hint: BurlJni.stated(env, hint)).copy_id
   end
 end
 
@@ -396,10 +403,11 @@ end
 # `key_fingerprint` is the fingerprint of the new key home's /host offered,
 # or null when it offered none (plan 2622, HK6c, F5d).
 # `name` is what home calls itself, for the chip only.
-fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
+fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, expect : Void*, hint : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
-    droidkey_offer_json(Burl::PhoneEngine.offer(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code)))
+    droidkey_offer_json(Burl::PhoneEngine.offer(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
+      expect: BurlJni.stated(env, expect), notebook_hint: BurlJni.stated(env, hint)))
   end
 end
 
@@ -723,7 +731,7 @@ end
 # A computer met for the first time that has not updated is a "stop" too,
 # with a key or without one (plan 2622, HK6c, F5a): nothing is kept or
 # checked, and nothing was pinned.
-fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, store : Void*, dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, store : Void*, dir : Void*, key : Void*, raw : Void*, name : Void*, expect : Void*, hint : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     BurlJni.asking = nil
@@ -731,7 +739,8 @@ fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this
     BurlJni.checking = nil
     signer = BurlJni.signer?(env, key, raw, name)
     connected = Burl::PhoneEngine.connect(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.from_jstring(env, store), signer, BurlJni.from_jstring(env, dir))
+      BurlJni.from_jstring(env, store), signer, BurlJni.from_jstring(env, dir),
+      expect: BurlJni.stated(env, expect), notebook_hint: BurlJni.stated(env, hint))
     BurlJni.checking = connected.checking
     BurlJni.kept = connected.kept
     home = connected.home
@@ -769,12 +778,13 @@ end
 # Answers home's name, its words, which word to ask for (1 to 5) and its
 # fingerprint, "<name>\t<words>\t<n>\t<fingerprint>". A home that shows no
 # words to check is refused here, before any word is asked for.
-fun jni_pair_ask = "Java_co_burl_droid_Engine_pairAsk"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+fun jni_pair_ask = "Java_co_burl_droid_Engine_pairAsk"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, key : Void*, raw : Void*, name : Void*, expect : Void*, hint : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     BurlJni.asking = nil
     BurlJni.checking = nil
-    checking = Burl::PhoneEngine.pair_meet(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code))
+    checking = Burl::PhoneEngine.pair_meet(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
+      expect: BurlJni.stated(env, expect), notebook_hint: BurlJni.stated(env, hint))
     home = checking.home
     raise Burl::PhoneEngine::Refused.new(Burl::Serve::Host::PAIR_HEADLESS) unless home.checks?
     BurlJni.checking = checking
@@ -902,7 +912,7 @@ end
 # keptAt may have run since. Refused when it keeps none: the add asks for a
 # code instead.
 fun jni_offer_kept = "Java_co_burl_droid_Engine_offerKept"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, app_dir : Void*,
-                                                           store : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+                                                           store : Void*, key : Void*, raw : Void*, name : Void*, hint : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     url = BurlJni.from_jstring(env, base_url)
@@ -912,7 +922,8 @@ fun jni_offer_kept = "Java_co_burl_droid_Engine_offerKept"(env : LibJNI::JNIEnv,
            raise Burl::PhoneEngine::Refused.new("this phone keeps no pairing for the notebook home serves now")
     BurlJni.kept = kept
     BurlJni.kept_store = keep
-    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::PhoneEngine.kept_credential(keep, kept, signer, url)),
+    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::PhoneEngine.kept_credential(keep, kept, signer, url),
+      notebook_hint: BurlJni.stated(env, hint)),
       kept.home_fingerprint)
   end
 end
@@ -922,7 +933,7 @@ end
 # phone's key as the fork's holder, not "code", so a later signed sync can
 # retire it (1507's orphan note).
 fun jni_pull_kept = "Java_co_burl_droid_Engine_pullKept"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, note : Void*, path : Void*,
-                                                         app_dir : Void*, key : Void*, raw : Void*, name : Void*, listener : Void*) : Void*
+                                                         app_dir : Void*, key : Void*, raw : Void*, name : Void*, listener : Void*, hint : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     kept = BurlJni.kept || raise Burl::PhoneEngine::Refused.new("no kept pairing was found for this add")
@@ -930,7 +941,7 @@ fun jni_pull_kept = "Java_co_burl_droid_Engine_pullKept"(env : LibJNI::JNIEnv, t
     url = BurlJni.from_jstring(env, base_url)
     signed = Burl::PhoneEngine.kept_credential(keep, kept, BurlJni.signer(env, key, raw, name), url)
     Burl::PhoneEngine.pull_first(url, signed, BurlJni.from_jstring(env, note),
-      BurlJni.from_jstring(env, path), BurlJni.progress(env, listener)).copy_id
+      BurlJni.from_jstring(env, path), BurlJni.progress(env, listener), notebook_hint: BurlJni.stated(env, hint)).copy_id
   end
 end
 
