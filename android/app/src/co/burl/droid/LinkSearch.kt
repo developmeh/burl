@@ -13,6 +13,11 @@ object LinkSearch {
         return order.firstOrNull(holds)
     }
 
+    // The notebook on the phone that the eight characters of a link name, by
+    // the id each copy states (`idOf`), or null.
+    fun named(ids: List<String>, hint: String?, idOf: (String) -> String): String? =
+        if (hint == null) null else ids.firstOrNull { idOf(it).startsWith(hint) }
+
     // Where a link opens when no notebook is loaded (a link tapped before a
     // copy is open): a holder, nowhere (notebooks, none holding it), or a
     // phone with no notebooks at all, the only case that says "no copy yet".

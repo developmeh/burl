@@ -39,6 +39,7 @@ object Engine {
     external fun compactAt(path: String): String
     external fun holds(path: String, noteSid: String): String
     external fun openQuestions(path: String): String
+    external fun notebookOf(path: String): String
     external fun held(): String
     external fun tree(): String
     external fun land(noteSid: String, lineSid: String): String
@@ -2155,7 +2156,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             if (other != null) { openLinkIn(other, link); return }
             // No notebook holds it, and the link names one on this phone:
             // that one says the note is not here, with its Sync.
-            val home = link.notebook?.let { hint -> books.ids.filter { it.startsWith(hint) }.singleOrNull() }
+            // The open one first: a part of the named notebook that is open stays.
+            val home = LinkSearch.named(listOfNotNull(nb?.takeIf { it in books.ids }) + books.ids, link.notebook) {
+                Engine.notebookOf(copyFile(it).path).removePrefix("ok:")
+            }
             if (home != null && home != nb) { openLinkIn(home, link); return }
             runOnUiThread { showMissing(link) }
             return

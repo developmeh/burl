@@ -378,6 +378,14 @@ fun jni_holds = "Java_co_burl_droid_Engine_holds"(env : LibJNI::JNIEnv, this : V
   end
 end
 
+# Engine.notebookOf(path): the id of the notebook the copy at `path` is, or
+# empty.
+fun jni_notebook_of = "Java_co_burl_droid_Engine_notebookOf"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.notebook_at(BurlJni.from_jstring(env, path))
+  end
+end
+
 # Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
 # any copy is held (REVIEW 1578 Q4). Answers JSON:
 # {"fingerprint": "...", "name": "..." or null, "words": "..." or null,

@@ -366,6 +366,15 @@ module Burl
       end
     end
 
+    # The id of the notebook the copy at `path` is, or "" for none: how the
+    # app knows whether a link's notebook is on the phone.
+    def self.notebook_at(path : String) : String
+      return "" unless File.exists?(path)
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+        Identity::Link.notebook_of(db) || ""
+      end
+    end
+
     # The baseline recorded beside `path`, or nil when there is none or it
     # cannot be read.
     def self.baseline_of(path : String) : Int64?
