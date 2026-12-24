@@ -5,6 +5,8 @@ require "file_utils"
 # under the watched one change (notes 2871 and 2976). Each "no" stands beside
 # a case that starts. Every `trigger_` name is this file's own.
 
+private TRIGGER_HASH = "ab" * 32
+
 private def trigger_at(seconds : Int32) : Time
   Time.utc(2099, 1, 5, 10, 0, 0) + seconds.seconds
 end
@@ -330,12 +332,12 @@ describe "a recipe a Trigger: line starts" do
   it "leaves no row for a triggered run that changed nothing, whichever log records it" do
     with_trigger_rig do |rig|
       plain = Burl::Recipe::Schedule::TableRunLog.new(rig.db)
-      plain.claim!("r", "trigger:2099-01-05T10:00:00", "device-a", "2099-01-05T10:00", "")
+      plain.claim!("r", "trigger:2099-01-05T10:00:00", "device-a", "2099-01-05T10:00", TRIGGER_HASH)
       plain.record!(Burl::Recipe::Schedule::RunRecord.new("r", "trigger:2099-01-05T10:00:00", "device-a", "ran",
-        "2099-01-05T10:00", %({"written": 0})), "")
-      plain.claim!("r", "2099-01-05T07:00", "device-a", "2099-01-05T10:00", "")
+        "2099-01-05T10:00", %({"written": 0})), TRIGGER_HASH)
+      plain.claim!("r", "2099-01-05T07:00", "device-a", "2099-01-05T10:00", TRIGGER_HASH)
       plain.record!(Burl::Recipe::Schedule::RunRecord.new("r", "2099-01-05T07:00", "device-a", "ran",
-        "2099-01-05T10:00", %({"written": 0})), "")
+        "2099-01-05T10:00", %({"written": 0})), TRIGGER_HASH)
       plain.list("r").map(&.scheduled_for).should eq ["2099-01-05T07:00"]
     end
   end

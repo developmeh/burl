@@ -28,7 +28,7 @@ end
 # A notebook with a recipe accepted on this computer, and, when `changed`, a
 # note added under the watched one since.
 private def timer_notebook(path : String, changed : Bool) : Nil
-  db = Burl::Database.open(path)
+  db = Burl::Database.create(path)
   notes = Burl::Notes.new(db.db)
   trial = notes.create(nil, "Trial", "")
   notes.create(nil, "Log", "")
