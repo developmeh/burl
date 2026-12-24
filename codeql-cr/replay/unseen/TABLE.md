@@ -102,6 +102,28 @@ The line is the porter's, under `src/`. "Elsewhere" lists alert reports on the c
 
 Table queries, which count for nothing, list the flaw line of P2 (LocalTaint, UnboundedRead) and of C5 (ShellInterpolation), and no other.
 
+Of the misses at a sink, Q1, Q3 and Q5 are an ORM's `order` and `where`, S2 is `OpenURI`, and S4 and S5 are Python's `requests` and `aiohttp` written as stand-ins: Crystal has none of these, so what would answer them is a names pack for a real Crystal library of the same kind, not the shipped queries.
+
+### The misses by cause
+
+A work list, not a diagnosis: each cause is the reason the prediction gave before the run, and none was traced afterwards. Each pair is under one cause; some have a second.
+
+| Cause | Pairs |
+|---|---|
+| The value crosses objects or sits in an instance variable | P1 (its sink, `Dir.each_child`, is also unknown), P5, Q2, C1, C3, C4 |
+| The sink is not one a query knows | Q1, Q3, Q5, S2, S4, S5 |
+| The source is not one a query knows (a socket read, a response, a device's answer) | P4, S1 (its line is also no known sink), S3 (likewise) |
+| A shape no query reads (a boolean or an option, a default in a table, a cipher mode, a key derivation, data with no secret name, data left out, a hand-written substitution) | T2, T3, T4, H1, H2, H4, H5, Q4 |
+| Taint stops at a path join | P3 |
+
+### Reported on the fixed code
+
+| Pair | What the fix does | What the query would need to go silent |
+|---|---|---|
+| C5 | the request handler deletes the caller's `bucket_path` before anything reads it; the command line is unchanged | to know where the pasted value comes from and see it removed on the way; `ShellInterpolation` follows no value |
+| T5 | still starts from an insecure context, then sets the check from configuration | to read the `verify_mode` set after the context is made |
+| P3 | refuses a `..` segment in a helper before it joins | to read that test, and the helper's `nil`, as making the path safe |
+
 ### Predictions that were wrong
 
 One: P3 was predicted silent at the fix. The fixed code refuses `..` before it joins, and RemoteTaint reports the read all the same.
