@@ -36,6 +36,9 @@ fun main() {
     check("intent: goes nowhere", !LinkPolicy.opensOutside("intent://x#Intent;end"))
     check("content: goes nowhere", !LinkPolicy.opensOutside("content://x/y"))
     check("javascript: goes nowhere", !LinkPolicy.opensOutside("javascript:alert(1)"))
+    // A page cannot start a look for a notebook: a link in a note goes nowhere
+    // else in the app, so only a tap on a screen of burl's own opens one.
+    check("a burl link in a page goes nowhere", !LinkPolicy.opensOutside("burl://note/01a2a9adbb807f6286371a0bdbf0bee277778888"))
 
     if (failures > 0) { println("$failures link-policy check(s) failed"); kotlin.system.exitProcess(1) }
     println("link policy: all checks passed")

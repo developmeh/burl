@@ -69,6 +69,9 @@ fun main() {
     check("one computer", LinkWords.found(1), "A computer on this network says it serves its notebook:")
     check("two", LinkWords.found(2), "Two computers on this network say they serve its notebook:")
     check("more", LinkWords.found(5), "5 computers on this network say they serve its notebook:")
+    // The name is whatever an answer stated, so it is set apart from burl's words.
+    check("a computer not met", LinkWords.notMet("studio-mac"), "\"studio-mac\": not met before")
+    check("and whose code to type", LinkWords.onlyItsCode("studio-mac"), "Type only the code \"studio-mac\" itself is showing.")
     check("the part taken lacks the note", LinkWords.tookElsewhere("Product", "studio-mac", "Plans › Active"),
         "It is not in Product, the part you took from studio-mac. It is in Plans › Active.")
 
