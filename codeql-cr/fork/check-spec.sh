@@ -77,6 +77,22 @@ printf "  if grep -qi 'burl' \"\$file\"; then fail; fi\n" >"$work/tree/truth/che
 passes 'the bench'\''s own search for the word'
 
 
+refuses 'a co-author line naming Claude' attribution src/main.cr 'Co-Authored-By: Claude <x>'
+refuses 'a session line' attribution src/main.cr 'Claude-Session: abc'
+refuses 'a generated-with line' attribution src/main.cr 'Generated with [Claude Code]'
+
+clean
+printf 'codeql-cr, copied from burl at 0123abc\n\nCo-Authored-By: Claude <x>\n' >"$work/message"
+refused 'a co-author line in the commit message' attribution
+
+clean
+printf 'codeql-cr, copied from burl at 0123abc\n\nCo-Authored-By: A Contributor <x>\n' >"$work/message"
+refused "a person's co-author line in the commit message" attribution
+
+clean
+printf '# Co-Authored-By: A Contributor\n' >>"$work/tree/src/main.cr"
+passes "a person's co-author line"
+
 clean
 echo x >"$work/tree/src/plan 12.cr"
 refused 'a plan number in a file name' plan-number

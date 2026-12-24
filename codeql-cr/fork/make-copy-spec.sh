@@ -29,7 +29,7 @@ cp "$here/make-copy.sh" "$here/check.sh" "$cr/fork/"
 for f in README.md CONTRIBUTING.md flake.nix; do echo "$f" >"$cr/fork/$f"; done
 echo '{}' >"$cr/fork/crystal-lock.json"
 printf 'result-*\n' >"$cr/fork/gitignore"
-printf 'MIT License\n' >"$src/LICENSE"
+printf 'MIT License\n\nCopyright (c) 2026 spec\n' >"$src/LICENSE"
 echo '{"nodes":{"nixpkgs":{}},"version":7}' >"$src/flake.lock"
 git -C "$src" init -q -b main
 
@@ -68,6 +68,42 @@ expect 'a second copy: the folder is clean' test -z "$(git -C "$dest" status --p
 commit 'no change to codeql-cr' >/dev/null 2>&1 || git -C "$src" commit -qm 'no change to codeql-cr' --allow-empty
 copy "$dest"
 expect 'nothing changed: exit 0 and no commit' test "$status" = 0 -a "$(count "$dest")" = 2
+
+# The commit message is the script's own line, whatever this machine's git
+# would add to a commit.
+mkdir -p "$work/hooks" "$work/template/hooks"
+for h in prepare-commit-msg commit-msg; do
+  printf '#!/bin/sh\necho "Added-By: a hook" >>"$1"\n' >"$work/hooks/$h"
+  chmod +x "$work/hooks/$h"
+  cp "$work/hooks/$h" "$work/template/hooks/$h"
+done
+printf 'Added-By: a template\n' >"$work/message-template"
+printf '[core]\n\thooksPath = %s\n[commit]\n\ttemplate = %s\n' "$work/hooks" "$work/message-template" >"$work/config-hooks"
+printf '[init]\n\ttemplateDir = %s\n' "$work/template" >"$work/config-template"
+for config in hooks template; do
+  export GIT_CONFIG_GLOBAL="$work/config-$config"
+  d=$work/with-$config
+  copy "$d"
+  expect "$config of the machine, new copy: the message is one line" \
+    test "$(git -C "$d" log -1 --format=%B)" = "codeql-cr, copied from burl at $(git -C "$src" rev-parse HEAD)"
+  echo "$config" >"$cr/src/file"
+  git -C "$src" -c core.hooksPath=/dev/null commit -qam "$config"
+  copy "$d"
+  expect "$config of the machine, later copy: the message is one line" \
+    test "$(git -C "$d" log -1 --format=%B)" = "codeql-cr, copied from burl at $(git -C "$src" rev-parse HEAD)"
+done
+export GIT_CONFIG_GLOBAL=/dev/null
+
+# Author and committer are those of the burl commit, not this machine's.
+GIT_AUTHOR_NAME=other GIT_AUTHOR_EMAIL=other GIT_COMMITTER_NAME=other GIT_COMMITTER_EMAIL=other copy "$work/identity"
+expect 'identity: exit 0' test "$status" = 0
+expect 'identity: author and committer from the burl commit' \
+  test "$(git -C "$work/identity" log -1 --format='%an %ae %cn %ce')" = 'spec spec spec spec'
+
+echo else >"$cr/src/file"
+git -C "$src" add -A && GIT_AUTHOR_NAME=other git -C "$src" commit -qm 'by somebody else'
+copy "$work/by-other"
+expect 'a burl commit by another author: refused' test "$status" != 0 -a ! -e "$work/by-other"
 
 # untouched LABEL DIR: the script refuses DIR and writes nothing in it.
 untouched() {
