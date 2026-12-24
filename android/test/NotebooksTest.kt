@@ -117,15 +117,40 @@ fun main() {
     check("eight rows at most, those met before first",
         Found.linkRows((1..12).map(::numbered)) { it.address.startsWith("192.168.1.11:") }.map { it.address }.let { it.size to it.first() },
         8 to "192.168.1.11:7373")
-    check("a name with a bidirectional override is not listed",
-        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes on \u202Exinu")), null)
-    check("a name with a zero-width space is not listed",
-        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes\u200B on nixos")), null)
+    // The name a row shows. The same cases are in
+    // backend/spec/discovery_shown_name_spec.cr: the phone lists what the desk lists.
+    val flag = "\uD83C\uDFF4"
+    fun tags(word: String) = word.map { "\uDB40" + (0xDC00 + it.code).toChar() }.joinToString("") + "\uDB40\uDC7F"
+    val scotland = flag + tags("gbsct")
+    val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67 on mac"
+    val persian = "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 on mac"
+    for ((stated, want) in listOf(
+        family to family,
+        persian to persian,
+        "$scotland on mac" to "$scotland on mac",
+        "$flag${tags("hi")} on mac" to "$flag on mac",
+        "a${tags("hi")}b on mac" to "ab on mac",
+        "no\u202Etes on mac" to "notes on mac",
+        "\u2067notes\u2069 on mac" to "notes on mac",
+        "notes\u200F on mac" to "notes on mac",
+        "no\u200Btes on mac" to "notes on mac",
+        "field\u2028notes on mac" to "field notes on mac",
+        "\u200B notes on mac " to "notes on mac",
+        "\uF8FF notes on mac" to "\uF8FF notes on mac",
+        "" to "notes on mac (ab12)",
+        "\u200B\u2029 " to "notes on mac (ab12)",
+    )) check("<$stated> is shown as <$want>", Found.shownName(stated, "notes on mac (ab12)"), want)
+    check("neither name with anything to show", Found.shownName("\u200B", "\u200E"), "(no name)")
+    check("a row's name is the shown one",
+        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "no\u202Etes on ma\u200Bc"))?.let { it.title to it.machine },
+        "notes" to "mac")
     check("a name with a line break is not listed",
         Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes\non nixos")), null)
+    check("a name with a byte that was not text is not listed",
+        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes\uFFFD on nixos")), null)
     check("a name past 63 bytes is not listed",
         Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "\u00E9".repeat(32))), null)
-    check("a service name that cannot be shown is not listed", Found.row("x\u202E on y", "10.0.0.1", 7374, emptyMap()), null)
+    check("a service name with a control character is not listed", Found.row("x\u0007 on y", "10.0.0.1", 7374, emptyMap()), null)
     check("a 63-byte name with an apostrophe is listed",
         Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "Dana's " + "n".repeat(51) + " on y"))?.machine, "y")
     check("an IPv6 address is bracketed",

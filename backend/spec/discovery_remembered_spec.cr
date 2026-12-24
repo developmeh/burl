@@ -193,3 +193,10 @@ describe "Burl::Discovery::Lister's remembered computers" do
     lister.snapshot.rows.map(&.name).should eq(["Studio Mac"])
   end
 end
+
+describe "a remembered computer's name" do
+  it "is shown as an announced one is" do
+    lister, _ = rem_lister([rem_computer(name: "Studio\u202E Mac\u200B")])
+    lister.snapshot.rows.map(&.name).should eq(["Studio Mac"])
+  end
+end
