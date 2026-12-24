@@ -571,3 +571,23 @@ describe "a recipe that keeps failing" do
     Burl::Recipe::Trigger::Words.failing(100).should eq "held: failed 100 times in a row"
   end
 end
+
+# One arriving row that does not read stops nothing beside it.
+describe "a bad row among good ones" do
+  it "leaves the panel, the count, stop and the next run working" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0])
+      huge = %({"written": 9999999999, "changes": [[9999999999, "a"]], "again": [9999999999], "claimed": true})
+      [huge, "[1]", "not json"].each_with_index do |detail, i|
+        rig.arrive(recipe, "trigger:2099-01-05T09:00:0#{i}.000", "ran", detail)
+      end
+      pace_history(rig, recipe).map(&.written).sum.should eq 1
+      rig.log.landed(recipe.stable_id, "trigger:2099-01-05T09:00:00.000", "device-a").should eq 0
+      rig.seen.read[recipe.stable_id].today.should eq 1
+      Burl::Recipe::Trigger.stop!(rig.seen, recipe).should be_true
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe)
+      pace_runs(rig, page, [100]).should eq ["Count"]
+    end
+  end
+end
