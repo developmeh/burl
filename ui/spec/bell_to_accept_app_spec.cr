@@ -49,6 +49,10 @@ class Burl::UI::App
     bta_targets.find { |(kind, _)| kind.not_now? }.try(&.[1])
   end
 
+  def bta_hint? : Bool
+    to_accept_hint_h > 0
+  end
+
   def bta_marks! : Nil
     refresh_guidance_marks!
   end
@@ -266,6 +270,24 @@ describe "REVIEW 3022: the bell's To accept tab" do
       app.bta_press!(Burl::UI::App::BellTarget::NotNow, drawn)
       app.bta_rows.should eq(["GUIDANCE", "Inbox|"])
       app.to_accept_put_off.should eq(1)
+    end
+  end
+
+  it "shows the hint about a row only while a row is drawn" do
+    bta_app do |app, _notes, _db, _tidy|
+      app.bta_open_tab!
+      app.bta_hint?.should be_true
+      app.bta_not_now!
+      app.to_accept_put_off.should eq(1)
+      app.bta_hint?.should be_false
+      app.bta_press!(Burl::UI::App::BellTarget::ShowPutOff)
+      app.bta_hint?.should be_true
+    end
+    with_test_db do |db|
+      app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+      app.bta_open_tab!
+      app.to_accept_count.should eq(0)
+      app.bta_hint?.should be_false
     end
   end
 end
