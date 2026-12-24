@@ -81,7 +81,7 @@ module Burl
       private def poll_link_search! : Nil
         return unless search = @link_search
         found = search.found
-        return if found.same?(@link_search_drawn)
+        return if found == @link_search_drawn
         @link_search_drawn = found
         async_changed!
       end

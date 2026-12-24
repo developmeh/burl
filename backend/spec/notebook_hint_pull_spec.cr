@@ -15,7 +15,8 @@ private def with_hint_host(&)
     Fiber.yield
     notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
     begin
-      with_test_dir do |dir|
+      with_scratch_path("") do |dir|
+        Dir.mkdir(dir)
         yield host.base_url, gate, notebook, File.join(dir, "known_hosts"), File.join(dir, "known_host_keys")
       end
     ensure
