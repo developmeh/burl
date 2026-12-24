@@ -27,12 +27,25 @@ private class PaceRig
     @seen = Burl::Recipe::Trigger::Seen.new("/pace.burl", @state)
   end
 
-  def note(title : String, under : Burl::Note? = nil) : Burl::Note
-    @notes.create(under.try(&.id), title, "")
+  # A note made, or written, `at` that many seconds: the time the note itself
+  # keeps, which is what a wait is counted from.
+  def note(title : String, under : Burl::Note? = nil, at : Number = 0) : Burl::Note
+    note = @notes.create(under.try(&.id), title, "")
+    stamp(note, at)
+    note
   end
 
-  def write(note : Burl::Note, text : String) : Nil
+  def write(note : Burl::Note, text : String, at : Number = 0) : Nil
     @notes.set_body(note.id, text)
+    stamp(note, at)
+  end
+
+  def remove(note : Burl::Note) : Nil
+    @notes.delete(note.id)
+  end
+
+  private def stamp(note : Burl::Note, seconds : Number) : Nil
+    @db.exec("UPDATE notes SET updated_at = ? WHERE id = ?", pace_at(seconds.to_f).to_s("%FT%T.%3NZ"), note.id)
   end
 
   # An accepted recipe watching `parent` that adds a line to `into` on every
@@ -81,7 +94,7 @@ describe "the wait of a triggered recipe" do
       rig.recipe("Count", rig.note("Log"), "Wait: 15 seconds")
       page = rig.note("Page", under: rig.trial)
       rig.check(0).should be_empty
-      rig.write(page, "more")
+      rig.write(page, "more", at: 10)
       rig.check(10).should be_empty
       rig.check(20).should be_empty
       rig.check(26).should eq ["Count"]
@@ -104,7 +117,7 @@ describe "the wait of a triggered recipe" do
       rig.recipe("There", rig.note("Two"), "Wait: 15 seconds", parent: other)
       rig.note("Page", under: rig.trial)
       rig.check(0).should be_empty
-      rig.note("Far", under: other)
+      rig.note("Far", under: other, at: 10)
       rig.check(10).should be_empty
       rig.check(16).should eq ["Here"]
       rig.check(26).should eq ["There"]
@@ -138,10 +151,10 @@ describe "the wait of a triggered recipe" do
       page = rig.note("Page", under: rig.trial)
       cap = BurlRecipe::Trigger::WAIT_CAP.total_seconds.to_i
       (0...cap).step(10) do |second|
-        rig.write(page, "change #{second}")
+        rig.write(page, "change #{second}", at: second)
         rig.check(second).should be_empty
       end
-      rig.write(page, "the last")
+      rig.write(page, "the last", at: cap)
       rig.check(cap).should eq ["Count"]
     end
   end
@@ -157,6 +170,46 @@ describe "the wait of a triggered recipe" do
   end
 end
 
+# With burl closed the timer looks now and then: a change it sees for the first
+# time may be long past its wait.
+describe "where a triggered recipe's wait is counted from" do
+  it "is when the change was made, so an old one is due at the first look" do
+    with_pace_rig do |rig|
+      rig.recipe("Count", rig.note("Log"), "Wait: 15 seconds")
+      rig.note("Page", under: rig.trial, at: 0)
+      rig.check(180).should eq ["Count"]
+    end
+  end
+
+  it "is waited for still when the change was made just now" do
+    with_pace_rig do |rig|
+      rig.recipe("Count", rig.note("Log"), "Wait: 15 seconds")
+      rig.note("Page", under: rig.trial, at: 170)
+      rig.check(180).should be_empty
+      rig.check(186).should eq ["Count"]
+    end
+  end
+
+  it "is when it was seen for a time still to come, as another computer's clock gives" do
+    with_pace_rig do |rig|
+      rig.recipe("Count", rig.note("Log"), "Wait: 15 seconds")
+      rig.note("Page", under: rig.trial, at: 3600)
+      rig.check(0).should be_empty
+      rig.check(16).should eq ["Count"]
+    end
+  end
+
+  it "is when it was seen for a change with no time of its own, a note gone" do
+    with_pace_rig do |rig|
+      page = rig.note("Page", under: rig.trial)
+      rig.recipe("Count", rig.note("Log"), "Wait: 15 seconds")
+      rig.remove(page)
+      rig.check(180).should be_empty
+      rig.check(196).should eq ["Count"]
+    end
+  end
+end
+
 describe "the limits a triggered recipe says" do
   it "may run it more often than one that says nothing" do
     with_pace_rig do |rig|
@@ -164,7 +217,7 @@ describe "the limits a triggered recipe says" do
       rig.recipe("Plain", rig.note("Two"), "Wait: 0 ms")
       page = rig.note("Page", under: rig.trial)
       rig.check(0, floor: 60).sort.should eq ["Plain", "Quick"]
-      rig.write(page, "more")
+      rig.write(page, "more", at: 11)
       rig.check(11, floor: 60).should eq ["Quick"]
     end
   end
@@ -175,7 +228,7 @@ describe "the limits a triggered recipe says" do
       rig.recipe("Plain", rig.note("Two"), "Wait: 0 ms")
       page = rig.note("Page", under: rig.trial)
       said = (0..2).map do |i|
-        rig.write(page, "change #{i}")
+        rig.write(page, "change #{i}", at: i * 10)
         rig.check(i * 10).sort
       end
       said.should eq [["Few", "Plain"], ["Few", "Plain"], ["Plain"]]
@@ -187,7 +240,7 @@ describe "the limits a triggered recipe says" do
       rig.recipe("Many", rig.note("One"), "Wait: 0 ms", "Limit: 3 runs a day")
       page = rig.note("Page", under: rig.trial)
       said = (0..2).map do |i|
-        rig.write(page, "change #{i}")
+        rig.write(page, "change #{i}", at: i * 10)
         rig.check(i * 10, ceiling: 1)
       end
       said.should eq [["Many"], ["Many"], ["Many"]]

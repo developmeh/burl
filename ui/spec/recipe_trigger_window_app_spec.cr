@@ -234,7 +234,9 @@ describe "a triggered recipe in the window" do
       late = win.recipe("Late", "  Wait: 15 seconds\n  Add text \"ran\" to [[Slow log]]")
       win.accept(quick)
       win.accept(late)
-      win.note("Page", under: win.trial)
+      # The time the note keeps is the one the wait is counted from.
+      win.db.db.exec("UPDATE notes SET updated_at = ? WHERE id = ?", TRIGWIN_NOW.to_s("%FT%T.%3NZ"),
+        win.note("Page", under: win.trial))
       win.app.trigwin_frame!(0.1)
       win.lines(log).should eq(0)
       win.app.trigwin_frame!(0.3)
