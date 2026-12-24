@@ -1,0 +1,148 @@
+require "./spec_helper"
+require "../src/burl/serve"
+require "../src/burl/cli"
+
+# A fetched notebook starts with nothing accepted on the computer that
+# fetched it: its guidance waits for a press and its recipes do not run.
+# What other computers accepted, and everything else in the file, arrives as
+# it was. The host and the fetcher are this one machine here, so the served
+# file holds rows under the fetcher's own device id.
+
+private record FaHome, db : Burl::Database, rules : Burl::Note, tidy : Burl::Note,
+  inbox : Burl::Note, line : {String, String}
+
+private DUE = Time.utc(2099, 1, 5, 9, 12)
+
+private def fa_count(db : Burl::Database, table : String, device : String) : Int64
+  db.db.query_one("SELECT count(*) FROM #{table} WHERE device = ?", device, as: Int64)
+end
+
+# A notebook with guidance in force, a scheduled recipe and a dated todo
+# line, all accepted here, and the same accepts for another computer.
+private def fa_home(&)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    rules = notes.create(nil, "Rules", body: "r")
+    guidance = Burl::Guidance.new(db.db)
+    guidance.set(rules.id, ["Ask first."])
+    guidance.accept!(rules.id)
+    tidy = notes.create(nil, "Tidy", body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]",
+      format: "recipe")
+    inbox = notes.create(nil, "Inbox")
+    Burl::Recipe::Acceptance.new(db.db, notes).accept!(tidy.id)
+    todo = notes.create(nil, "Today", body: "water the plants [[Tidy]] due:2099-01-05", format: "todotxt")
+    line = db.db.query_one("SELECT stable_id, text FROM blocks WHERE note_id = ?", todo.id, as: {String, String})
+    Burl::Recipe::TodoLines.new(notes).record!(line[0], line[1])
+    db.db.exec("INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, at_counter) " \
+               "SELECT note_stable_id, 'other', guidance_hash, at_counter FROM guidance_acceptance")
+    db.db.exec("INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach) " \
+               "SELECT note_stable_id, 'other', recipe_hash, reach FROM recipe_acceptance")
+    db.save
+    yield FaHome.new(db, rules, tidy, inbox, line)
+  end
+end
+
+private def fa_served(home : Burl::Database, &)
+  gate = Burl::Serve::Gate.new
+  host = Burl::Serve::Host.new(home, gate, log: nil)
+  host.bind("127.0.0.1", 0)
+  spawn { host.listen }
+  Fiber.yield
+  begin
+    with_scratch_path("") do |dir|
+      Dir.mkdir(dir)
+      yield host.base_url, gate.code, File.join(dir, "fetched.burl")
+    end
+  ensure
+    host.close
+  end
+end
+
+# What the fetched notebook at `path` must be, against `home`.
+private def fa_check(home : FaHome, path : String) : Nil
+  here = Burl::DeviceId.current
+  copy = Burl::Database.open(path)
+  begin
+    notes = Burl::Notes.new(copy.db)
+    fa_count(copy, "guidance_acceptance", here).should eq(0)
+    fa_count(copy, "recipe_acceptance", here).should eq(0)
+    fa_count(copy, "guidance_acceptance", "other").should eq(fa_count(home.db, "guidance_acceptance", "other"))
+    fa_count(copy, "recipe_acceptance", "other").should eq(fa_count(home.db, "recipe_acceptance", "other"))
+
+    guidance = Burl::Guidance.new(copy.db)
+    guidance.stored_lines(home.rules.id).should eq(["Ask first."])
+    guidance.cascade(home.rules.id).complete?.should be_false
+
+    acceptance = Burl::Recipe::Acceptance.new(copy.db, notes)
+    acceptance.accepted?(home.tidy.id).should be_false
+    log = Burl::Recipe::Schedule::TableRunLog.new(copy.db)
+    Burl::Recipe::Schedule.run_due(notes, acceptance, log, DUE, here).should be_empty
+    notes.find(home.inbox.id).not_nil!.archived?.should be_false
+    Burl::Recipe::TodoLines.new(notes).yours?(home.line[0], home.line[1]).should be_false
+
+    notes.find(home.rules.id).not_nil!.body.should eq("r")
+    notes.find(home.tidy.id).not_nil!.body.should eq(Burl::Notes.new(home.db.db).find(home.tidy.id).not_nil!.body)
+
+    # Accepting here works as for any notebook, and does not take the line
+    # that arrived as typed here.
+    guidance.accept!(home.rules.id)
+    guidance.cascade(home.rules.id).complete?.should be_true
+    acceptance.accept!(home.tidy.id).should be_true
+    Burl::Recipe::TodoLines.new(notes).yours?(home.line[0], home.line[1]).should be_false
+  ensure
+    copy.close
+  end
+  again = Burl::Database.open(path)
+  begin
+    Burl::Recipe::TodoLines.new(Burl::Notes.new(again.db)).yours?(home.line[0], home.line[1]).should be_false
+  ensure
+    again.close
+  end
+end
+
+describe "a fetched notebook" do
+  # The control: the served notebook really has all of it accepted here.
+  it "is accepted here where it is served from" do
+    fa_home do |home|
+      here = Burl::DeviceId.current
+      Burl::Guidance.new(home.db.db).cascade(home.rules.id).complete?.should be_true
+      Burl::Recipe::Acceptance.new(home.db.db, Burl::Notes.new(home.db.db)).accepted?(home.tidy.id).should be_true
+      Burl::Recipe::TodoLines.new(Burl::Notes.new(home.db.db)).yours?(home.line[0], home.line[1]).should be_true
+      fa_count(home.db, "recipe_acceptance", here).should be >= 3
+    end
+  end
+
+  it "keeps no acceptance for this computer after a fetch" do
+    fa_home do |home|
+      fa_served(home.db) do |url, code, path|
+        Burl::Serve::Client.fetch(url, code, path)
+        fa_check(home, path)
+      end
+    end
+  end
+
+  it "keeps no acceptance for this computer after burl-backend fetch" do
+    fa_home do |home|
+      fa_served(home.db) do |url, code, path|
+        Burl::CLI.run(["fetch", url, path, "--code=#{code}"], IO::Memory.new, IO::Memory.new)
+          .should eq(Burl::CLI::OK)
+        fa_check(home, path)
+      end
+    end
+  end
+
+  # A file whose rows come back as they are removed.
+  it "is not kept when its acceptances cannot be removed" do
+    fa_home do |home|
+      home.db.db.exec("CREATE TRIGGER keep_me AFTER DELETE ON guidance_acceptance BEGIN " \
+                      "INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, at_counter) " \
+                      "VALUES (old.note_stable_id, old.device, old.guidance_hash, old.at_counter); END")
+      home.db.save
+      fa_served(home.db) do |url, code, path|
+        expect_raises(Burl::Serve::Client::Corrupt) { Burl::Serve::Client.fetch(url, code, path) }
+        File.exists?(path).should be_false
+        File.exists?(Burl::Serve::Client.partial_path(path)).should be_false
+      end
+    end
+  end
+end
