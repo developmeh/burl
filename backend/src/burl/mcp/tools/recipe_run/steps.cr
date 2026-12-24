@@ -73,7 +73,7 @@ module Burl
           else
             offer = Burl::Recipe::Complete.steps(pattern.split(" {").first, vocabulary)
               .find(&.signature.pattern.== pattern) || next
-            told[pattern] = true
+            told[pattern] = pattern != DECLARE
             step = offered_step(offer)
             step["does"] = does
             step.delete("writes")
@@ -119,7 +119,8 @@ module Burl
         size = listed.sum { |step| step["pattern"].to_json.bytesize + 1 } + STEPS_HOW.bytesize + STEPS_KEYS
         size += full.reject { |step| beside[step["pattern"]] }
           .sum { |step| step.to_json.bytesize - step["pattern"].to_json.bytesize }
-        others = 0
+        # A step the query found is one, told in full though only as a maker.
+        others = full.count { |step| !beside[step["pattern"]] }
         ordered.each do |step, _|
           grows = step.to_json.bytesize - step["pattern"].to_json.bytesize
           next if others > 0 && size + grows > STEPS_BYTES
