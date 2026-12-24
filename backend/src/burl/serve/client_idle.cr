@@ -34,8 +34,16 @@ module Burl
       def self.silent_is_unreachable(base_url : String, &)
         yield
       rescue ex : IO::TimeoutError
-        waited = ex.is_a?(ConnectTimeout) ? CONNECT_TIMEOUT : idle_timeout
-        raise Unreachable.new(unreachable_sentence(base_url), waited)
+        raise Unreachable.new(unreachable_sentence(base_url), waited_for(ex))
+      end
+
+      # How long was waited before `ex`, or nil when nothing was: an address
+      # that answered at once that nothing is there.
+      def self.waited_for(ex : Exception) : Time::Span?
+        case ex
+        when ConnectTimeout   then CONNECT_TIMEOUT
+        when IO::TimeoutError then idle_timeout
+        end
       end
 
       def self.interrupted_sentence(base_url : String) : String

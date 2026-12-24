@@ -65,8 +65,8 @@ module Burl
             expected ||= answered_by.try { |key| Expected.of(key, code.home_name || KnownHosts.host_of(base_url) || base_url) } # rule:signsanswered
             get_capped(http, at(base_url, Host::SIGNED_NONCE_ROUTE), HTTP::Headers.new)
           end
-        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
-          raise Unreachable.new(unreachable_sentence(base_url))
+        rescue ex : Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
+          raise Unreachable.new(unreachable_sentence(base_url), waited_for(ex))
         end
         raise refusal(response) unless response.success?
         signed_nonce = response.body.strip

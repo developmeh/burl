@@ -555,10 +555,7 @@ module Burl
     def self.reach(base_url : String, &)
       yield
     rescue ex : Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
-      if ex.is_a?(IO::TimeoutError)
-        waited = ex.is_a?(Serve::Client::ConnectTimeout) ? Serve::Client::CONNECT_TIMEOUT : Serve::Client.idle_timeout
-      end
-      raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(base_url), waited)
+      raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(base_url), Serve::Client.waited_for(ex))
     end
 
     private def reach(base_url : String, &)
