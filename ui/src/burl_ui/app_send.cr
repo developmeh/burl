@@ -303,7 +303,7 @@ module Burl
         when Burl::Serve::Client::Refused
           send_refusal_text(url, ex)
         when Burl::Import::Refused, Burl::Serve::Client::Interrupted, Burl::Serve::Client::Dropped, Burl::Serve::Client::HomeNeedsUpdate,
-             Burl::Serve::Client::HomeNotSigned
+             Burl::Serve::Client::HomeNotSigned, Burl::Serve::KnownHosts::Mismatch
           ex.message || ex.class.name
         when Burl::Serve::Client::OlderHome
           Burl::Serve::Client::OlderHome.new(ex.computer, Burl::Serve::Client::SEND_NEEDS_UPDATE).message || ""
