@@ -109,7 +109,7 @@ The host must be serving with "Let other devices send changes back" ticked; othe
 
 ## Sync with a paired computer
 
-Once this notebook is paired with a computer, and burl knows where it answers, the footer shows **Sync**, left of **nav** and **src**. Click it, and burl brings that computer's changes in, then sends yours. No code is asked for and no panel opens. The footer says what moved each way.
+Once this notebook is paired with a computer, and burl knows where it answers, the footer shows **Sync**, left of **nav** and **src**. Click it, and burl brings that computer's changes in, then sends yours. No code is asked for and no panel opens. The footer says what moved each way. If two copies of a notebook were separated before burl 1.77, Sync fetches the whole notebook every time.
 
 - Changes that conflict with yours wait in **Proposals**, and yours are not sent until you answer them. Then click **Sync** again.
 - The button reads **Sync !** until a sync finishes whole. If one did not finish, open Serve to see why.
