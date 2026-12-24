@@ -124,10 +124,13 @@ module Burl
       end
 
       # The notes this computer holds an accept for, whether or not their
-      # text is still the accepted one (`#accepted?`).
+      # text is still the accepted one (`#accepted?`). A row that does not
+      # verify (`#row`) is no accept, and its note is not listed.
       def accepted_ids : Array(Int64)
-        @db.query_all("SELECT n.id FROM recipe_acceptance a JOIN notes n ON n.stable_id = a.note_stable_id " \
-                      "WHERE a.device = ? ORDER BY n.id", @device_id, as: Int64)
+        rows = @db.query_all("SELECT n.id, n.stable_id FROM recipe_acceptance a " \
+                             "JOIN notes n ON n.stable_id = a.note_stable_id " \
+                             "WHERE a.device = ? ORDER BY n.id", @device_id, as: {Int64, String})
+        rows.compact_map { |(id, stable_id)| id if row(stable_id) }
       end
 
       # When this machine accepted the recipe, as the wall-clock fields of
