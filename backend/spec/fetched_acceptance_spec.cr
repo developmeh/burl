@@ -58,7 +58,14 @@ private def fa_served(home : Burl::Database, &)
   begin
     with_scratch_path("") do |dir|
       Dir.mkdir(dir)
-      yield host.base_url, gate.code, File.join(dir, "fetched.burl")
+      # Each host has its own key, so each has its own record of hosts met.
+      saved = ENV["XDG_CONFIG_HOME"]?
+      ENV["XDG_CONFIG_HOME"] = File.join(dir, "config")
+      begin
+        yield host.base_url, gate.code, File.join(dir, "fetched.burl")
+      ensure
+        saved ? (ENV["XDG_CONFIG_HOME"] = saved) : ENV.delete("XDG_CONFIG_HOME")
+      end
     end
   ensure
     host.close
@@ -308,9 +315,11 @@ describe "a fetched notebook before it is kept" do
       "CREATE TABLE guidance_acceptance (note_stable_id TEXT, device TEXT, guidance_hash BLOB)")
   end
 
-  it "may not keep acceptance in a table burl does not know" do
-    fa_refused(UNLIKE, "CREATE TABLE note_acceptances (note TEXT, computer TEXT)")
-    fa_refused(NEWER, NEWER_STAMP, "CREATE TABLE Accepted (note TEXT, computer TEXT)")
+  it "may not hold a table or a column burl does not declare" do
+    fa_refused(NEWER, "CREATE TABLE extra (note TEXT)")
+    fa_refused(NEWER, "ALTER TABLE notes ADD COLUMN extra TEXT")
+    fa_refused(NEWER, NEWER_STAMP, "ALTER TABLE recipe_acceptance ADD COLUMN extra TEXT")
+    fa_refused(NEWER, NEWER_STAMP, "CREATE TABLE extra (note TEXT)")
   end
 
   it "may not fail SQLite's integrity check" do
@@ -327,11 +336,23 @@ describe "a fetched notebook before it is kept" do
     end
   end
 
-  # A trigger under a declared name, in an older file, would run during the
-  # upgrade and after it.
-  it "is refused when an older file's declared trigger has another body" do
-    fa_refused(UNKNOWN, OLDER, "DROP TRIGGER notes_set_updated_at",
-      "CREATE TRIGGER notes_set_updated_at AFTER UPDATE ON notes BEGIN SELECT 1; END")
+  # A trigger under a declared name, in an older file, could run during the
+  # upgrade. Refused, or replaced by burl's own: either way no row of this
+  # computer's and no other body is left.
+  it "keeps neither another body nor its rows from an older file" do
+    fa_arrived([OLDER, "DROP TRIGGER notes_set_updated_at",
+                "CREATE TRIGGER notes_set_updated_at AFTER UPDATE ON notes BEGIN SELECT 1; END"]) do |path|
+      begin
+        Burl::Serve::Client.unaccept!(path)
+      rescue Burl::Serve::Client::NotCleared
+        next
+      end
+      fa_held_alone(path).should eq(0)
+      DB.open("sqlite3://#{path}?max_pool_size=1") do |raw|
+        sql = raw.query_one("SELECT sql FROM sqlite_schema WHERE name = 'notes_set_updated_at'", as: String)
+        Burl::SchemaKnowledge.declares_as?("trigger", "notes_set_updated_at", sql).should be_true
+      end
+    end
   end
 
   # The stamp says current and the schema is not.
@@ -350,7 +371,7 @@ describe "a fetched notebook before it is kept" do
         before = Dir.glob("#{config}/**/*").sort!
         expect_raises(Burl::Serve::Client::NotCleared) { Burl::Serve::Client.fetch(url, code, path) }
         Dir.glob("#{File.dirname(path)}/**/*", match: File::MatchOptions::DotFiles)
-          .reject { |name| File.directory?(name) }.should be_empty
+          .reject { |name| File.directory?(name) || name.starts_with?("#{File.dirname(path)}/config/") }.should be_empty
         Dir.glob("#{config}/**/*").sort!.should eq(before)
       end
     end
