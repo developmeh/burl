@@ -49,7 +49,7 @@ describe "burl_recipe_steps" do
     end
   end
 
-  {"move", "task", "table", "add text", "notes of", "tasks of"}.each do |query|
+  {"move", "move note", "task", "table", "add text", "notes of", "tasks of"}.each do |query|
     it "answers #{query.inspect} in about 700 tokens, one step of it in full at least" do
       with_wire do |_, _, tools|
         answer(tools, query).bytesize.should be <= 2_000
@@ -74,6 +74,30 @@ describe "burl_recipe_steps" do
         declare["does"].as_s.should contain("Add a row")
         patterns(tools, query).count("Declare {v: text}").should eq(1)
       end
+    end
+  end
+
+  # An agent asking for "move" saw steps that take a list and none that
+  # makes one, and wrote a step there is not (note 2963, round three).
+  {"move", "move note"}.each do |query|
+    it "shows the steps that make the lists that #{query.inspect}'s steps take" do
+      with_wire do |_, _, tools|
+        {"Notes of {x: note}", "Tasks of {x: note}"}.each do |pattern|
+          maker = steps(tools, query).find! { |s| s["pattern"] == pattern }
+          maker["does"].as_s.should contain("as found")
+          maker["narrows"].as_s.should contain("title matching") if pattern.starts_with?("Notes")
+          patterns(tools, query).count(pattern).should eq(1)
+        end
+        steps(tools, query).map(&.["pattern"].as_s).should contain("Move {x: note} under {parent: note}")
+      end
+    end
+  end
+
+  it "says how to ask when nothing matches, with an example" do
+    with_wire do |_, _, tools|
+      told = JSON.parse(answer(tools, "zebra quilt"))
+      told["steps"].as_a.should be_empty
+      told["how"].as_s.should contain("`move`")
     end
   end
 
