@@ -273,6 +273,31 @@ A recipe that runs every day can keep one part of a note up to date:
 
 The text is a quote, a text block or a code fence, as in [Add text to a note](#add-text-to-a-note), and `with literal` keeps its braces. A line that reads the same before and after stays the same line, so links to it and remarks on it stay.
 
+## Replace what may not be there yet
+
+A step stops when the thing it names is not in the note. Often you can write the recipe so that it does not matter:
+
+    Recipe: Write the status
+      Delete text of [[Status page]]
+      Find heading named "Status" in [[Plan]] as old
+      Delete old
+      Add table "Hits" to [[Plan]] with columns "Note" and "Heading"
+      Replace text of [[Summary]] with "Updated {today}."
+
+- `Delete text of` a note that is already empty does nothing, and `Replace text of` a note writes into an empty one.
+- `Find` then `Delete` deletes what was found, and nothing when nothing was.
+- `Add table` leaves a table that is there alone, so put it before `Replace rows`.
+
+Otherwise end the step with `or skip`:
+
+    Recipe: Refresh the status
+      Replace text of heading named "Status" in [[Plan]] with "Updated {today}." or skip
+      Delete line like "Draft: *" in [[Plan]] or skip
+
+When the thing is not there, the step writes nothing and the run goes on. The preview and the run panel say `skipped: Plan has no heading named Status`. Everything else still stops the run: two things that fit, an archived note, a question or guidance in the way.
+
+`or skip` goes on `Delete`, `Replace`, `Add text`, `Move tasks` to or before a place, `Add remark`, and on the steps that name a table. It does not go on `Delete` of a list you found: an empty list already deletes nothing. Type `or` after the step and burl offers it.
+
 ## Replace a table's rows
 
 This recipe keeps a table of the open tasks:
@@ -732,6 +757,7 @@ In each pattern, a braced slot such as `{id: note}` is a value you fill in, and 
 - How do I move notes under another note from a recipe?
 - How do I add a remark from a recipe?
 - How do I replace a section, or keep one up to date?
+- How do I replace something that may not be there yet?
 - How do I keep a table up to date without losing my own column?
 - How do I delete lines, a section or a note from a recipe?
 - How do I make a verb go through a list one item at a time?

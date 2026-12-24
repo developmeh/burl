@@ -226,7 +226,7 @@ module Burl
           kind = thing_kind(type)
           found = at.try { |n| looked.things.find { |thing| thing.line == n && thing.kind == kind } }
           return place(looked, found, type) if found
-          raise BurlRecipe::Refused.new("the #{type == "code" ? "code block" : type} #{name} is no longer in #{looked.title}")
+          raise BurlRecipe::NotThere.new("the #{type == "code" ? "code block" : type} #{name} is no longer in #{looked.title}")
         end
 
         private def held(value : BurlRecipe::Run::Value) : {Int64, String, String}

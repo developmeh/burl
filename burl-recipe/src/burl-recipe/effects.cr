@@ -16,6 +16,13 @@ module BurlRecipe
   # earlier step may be the one that puts it there, so a preview waits on
   # that step (`Run#place_written`).
   class NotThere < Refused
+    # What an `or skip` step says it did not find, after "skipped: ".
+    getter said : String
+
+    def initialize(message : String, said : String? = nil)
+      super(message)
+      @said = said || message.chomp(".")
+    end
   end
 
   # Lines of a note next to each other that a step replaces: those that go,

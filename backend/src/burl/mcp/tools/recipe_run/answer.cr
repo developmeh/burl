@@ -158,6 +158,7 @@ module Burl
         in .written?      then OUTCOMES[@outcome.status]
         in .read?         then "read"
         in .already_done? then "already done"
+        in .skipped?      then record.reason || "skipped"
         in .failed?       then "failed"
         in .not_kept?     then "not kept"
         in .pending?      then "not run"

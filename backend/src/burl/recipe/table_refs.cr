@@ -13,7 +13,8 @@ module Burl
     module TableRefs
       # One step's table name: the step's block and line, the quote's
       # columns (its quotes included), the note, and the name as written.
-      record Ref, block : Int32, line : Int32, start : Int32, stop : Int32, note : Int64, text : String, reads : Bool
+      record Ref, block : Int32, line : Int32, start : Int32, stop : Int32, note : Int64, text : String, reads : Bool,
+        skip : Bool = false
 
       def self.refs(body : String, format : String, vocabulary : Vocabulary, note_id : Int64? = nil) : Array(Ref)
         refs(Recipe.step_reads(body, format, vocabulary, note_id), vocabulary)
@@ -25,7 +26,7 @@ module Burl
           n = read.slots.find { |slot, _| slot.name == "n" }.try(&.[1]) || next
           next unless tb.kind.quoted? && (link = n.ref)
           note = vocabulary.resolve.call(link) || next
-          Ref.new(read.block, read.line, tb.start, tb.stop, note, tb.text, read.signature.name == BurlRecipe::TaskSets::FIND_TABLE)
+          Ref.new(read.block, read.line, tb.start, tb.stop, note, tb.text, read.signature.name == BurlRecipe::TaskSets::FIND_TABLE, read.skip)
         end
       end
 
@@ -78,7 +79,9 @@ module Burl
           next if (finding.status.gone? || finding.status.empty?) && added.any? { |add| above?(add, ref, finding.name) }
           verb = ref.reads ? "reads" : "adds rows to"
           reason = TableNames.reason(finding, found.title, recipe || "This recipe", verb) || twice(lines, finding, found.title) || next
-          Issue.new(ref.line, ref.start, ref.stop, reason)
+          skipped = ref.skip && (finding.status.gone? || finding.status.empty?)
+          reason = "#{reason} This step is skipped." if skipped
+          Issue.new(ref.line, ref.start, ref.stop, reason, info: skipped)
         end
       end
 

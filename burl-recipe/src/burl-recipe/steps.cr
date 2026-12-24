@@ -58,10 +58,20 @@ module BurlRecipe
         keyword = tokens.shift
       end
       tokens, takes = colon(tokens)
+      tokens, skip = or_skip(tokens)
       names = names(tokens)
       tokens = tokens[0, tokens.size - (2 * names.size)] unless names.empty?
       json_problems(reader, n, tokens)
-      {Step.new(n, indent, keyword, tokens, names, nil), takes}
+      {Step.new(n, indent, keyword, tokens, names, nil, skip), takes}
+    end
+
+    # `or skip` at the end of a step (note 2943), taken off its words, as
+    # one token over the two. The step keeps at least one word before it.
+    private def self.or_skip(tokens : Array(Token)) : {Array(Token), Token?}
+      return {tokens, nil} if tokens.size < 3
+      joint, word = tokens[-2], tokens[-1]
+      return {tokens, nil} unless joint.kind.word? && word.kind.word? && joint.text == "or" && word.text == "skip"
+      {tokens[0...-2], joint.copy_with(text: "or skip", stop: word.stop)}
     end
 
     # The names a step's line ends with: `as a`, or `as a and b and rest`

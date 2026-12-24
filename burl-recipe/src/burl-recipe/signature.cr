@@ -48,6 +48,14 @@ module BurlRecipe
       Stdlib.own?(@note_id)
     end
 
+    # Whether a step may end in `or skip` (note 2943): burl's own steps
+    # that write to a place in a note, `{p: ...}`, or to a named table.
+    def skippable? : Bool
+      return false unless @origin.built_in? || burl_own?
+      return false if @origin.built_in? && TaskSets.reader?(@name)
+      slots.any? { |slot| slot.name == "tb" || (slot.name == "p" && @shapes["p"]?.try(&.place?)) }
+    end
+
     def literal_count : Int32
       @elements.count(&.is_a?(String))
     end

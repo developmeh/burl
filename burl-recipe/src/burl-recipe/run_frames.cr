@@ -354,8 +354,13 @@ module BurlRecipe
       if failed = frame.records.find(&.outcome.failed?)
         call.outcome = Outcome::Failed
         call.reason = inside(call.step, failed.step, failed.reason || "")
+      elsif frame.records.any?(&.outcome.written?)
+        call.outcome = Outcome::Written
+      elsif skipped = frame.records.find(&.outcome.skipped?)
+        call.outcome = Outcome::Skipped
+        call.reason = skipped.reason
       else
-        call.outcome = frame.records.any?(&.outcome.written?) ? Outcome::Written : Outcome::AlreadyDone
+        call.outcome = Outcome::AlreadyDone
       end
     end
 
@@ -428,8 +433,17 @@ module BurlRecipe
       record.done = done
       record.outcome = Outcome::Written
       bind(record, step, args, done.note)
+    rescue ex : NotThere
+      record.step.skip ? skip(record, ex) : fail(record, ex.message || "refused")
     rescue ex : Refused | PathMissing
       fail(record, ex.message || "refused")
+    end
+
+    private def skip(record : Record, ex : NotThere) : Nil
+      record.outcome = Outcome::Skipped
+      record.reason = BurlMd::WikiLinks.as_read("skipped: #{ex.said}")
+      record.bindings = @bindings.dup
+      record.kinds = @kinds.dup
     end
 
     # What the names would hold before `record` if the read steps ahead of

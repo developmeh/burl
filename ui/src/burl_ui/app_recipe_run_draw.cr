@@ -141,7 +141,7 @@ module Burl
         return {LINT_INK, nil} if !at && recipe_failed_row_line(run) == line
         return nil unless at
         outcome = run.records[at].outcome
-        return {RUN_OK, nil} if outcome.written? || outcome.already_done?
+        return {RUN_OK, nil} if outcome.written? || outcome.already_done? || outcome.skipped?
         return {LINT_INK, RUN_FAIL_BAND} if outcome.failed?
         following = run.next_index
         return nil if run.at_gate?

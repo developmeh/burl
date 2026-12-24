@@ -244,7 +244,7 @@ module Burl
         end
         given << {SET_HEADING, :hint}
         set_item_lines(focus.items, rows, :ok, "+ ").each { |l| given << l }
-        given << {"nothing to do: it was already done", :ok} if focus.changes.empty?
+        given << {focus.reason || "nothing to do: it was already done", :ok} if focus.changes.empty?
         given
       end
 

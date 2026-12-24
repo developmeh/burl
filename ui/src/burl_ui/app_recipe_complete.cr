@@ -119,6 +119,7 @@ module Burl
           typed = typed[keyword..]
         end
         start = before.size - typed.size
+        return if cursor.col == line.size && recipe_step_line?(cursor.row) && offer_or_skip!(id, cursor, typed, start)
         # A step being typed: the caret at the line's end, words typed, no
         # link or quote begun (those are a slot's), and not a schedule.
         typing = cursor.col == line.size && !typed.empty? && !typed.includes?("[[") && !typed.includes?('"') &&
@@ -143,6 +144,21 @@ module Burl
                        Burl::Recipe::Complete.steps(typed, vocabulary)
                      end
         reset_recipe_selection!
+      end
+
+      # `or` typed after a step that can skip offers `or skip` (note 2943).
+      # True when the list is that one row.
+      private def offer_or_skip!(id : Int64, cursor : RaylibWidgets::TextEditor::Pos, typed : String, start : Int32) : Bool
+        found = Burl::Recipe::Complete.or_skip(typed, recipe_vocabulary(id, @body_editor.text)) || return false
+        at = start + found[0]
+        return true if @rc_dismissed == {cursor.row, at}
+        @rc_open = true
+        @rc_note = @body_note_id
+        @rc_stage = RecipeCompleteStage::Step
+        @rc_row, @rc_start, @rc_step, @rc_query = cursor.row, at, at, typed
+        @rc_offers = [found[1]]
+        reset_recipe_selection!
+        true
       end
 
       private def sync_recipe_slot(id : Int64, cursor : RaylibWidgets::TextEditor::Pos) : Nil

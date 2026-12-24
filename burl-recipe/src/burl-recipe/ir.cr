@@ -47,9 +47,10 @@ module BurlRecipe
   # Given, When, Then or And, which carries no meaning; `names` are the
   # names after `as`, joined by `and` when there are several (RL8, REVIEW
   # 2468 item 1), and empty when it binds nothing; `attached` is the table
-  # or text under a step whose line ends in `:`.
+  # or text under a step whose line ends in `:`. `skip` is the `or skip`
+  # the step ends with (note 2943).
   record Step, line : Int32, indent : Int32, keyword : Token?, tokens : Array(Token),
-    names : Array(Token), attached : Attached?
+    names : Array(Token), attached : Attached?, skip : Token? = nil
 
   # A meta line under a header, before the first step: `Doc:`, `Schedule:`,
   # `Skip if ...` and `Only if ...` under `Recipe:`, and `Doc:` and one

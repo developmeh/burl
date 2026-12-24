@@ -256,6 +256,16 @@ module Burl
         lines
       end
 
+      # The words `or skip` as the step list offers them (note 2943): where
+      # they begin in `typed`, and the row, when `typed` is a step that can
+      # skip followed by `or`, or the start of `or skip`.
+      def self.or_skip(typed : String, vocabulary : Vocabulary) : {Int32, Offer}?
+        match = typed.match(/\A(.*\S)\s+(or(?: (?:s(?:ki?)?)?)?)\z/) || return nil
+        return nil unless readings(match[1], vocabulary).any?(&.signature.skippable?)
+        words = BurlRecipe::Signature.new("or skip", "or.skip", nil, BurlRecipe::Origin::BuiltIn)
+        {typed.size - match[2].size, Offer.new(words, [{"Doc", "Skips this step when the thing it names is not in the note."}])}
+      end
+
       # The names bound before line `row` (0-based) of `body` read as
       # `format`, with their kinds and lines: what a slot offers first.
       # A fence is read from its own first line.

@@ -135,8 +135,11 @@ module Burl
         step = {"pattern" => spec.pattern, "does" => one_line(spec.doc.summary),
                 "writes" => one_line(spec.doc.writes), "source" => "built-in"}
         spec.result.try { |kind| step["holds"] = kind.to_s.downcase }
+        step["ends"] = OR_SKIP if spec.shapes.values.any?(&.place?) || spec.params.any?(&.name.== "tb") && spec.writes
         step
       end
+
+      OR_SKIP = "may end in `or skip`: skipped when the thing it names is not in the note"
 
       private def offered_step(offer : Burl::Recipe::Complete::Offer) : Hash(String, String)
         signature = offer.signature
@@ -149,6 +152,7 @@ module Burl
         writes.try { |text| step["writes"] = one_line(text) }
         signature.result.try { |kind| step["holds"] = kind.to_s.downcase }
         narrows(signature).try { |line| step["narrows"] = line }
+        step["ends"] = OR_SKIP if signature.skippable?
         step
       end
 

@@ -208,7 +208,7 @@ module Burl
         # 2727, (a)): app_recipe_run_sets.cr and _tasks.cr draw them.
         return nil if focus.step.signature.burl_own?
         return recipe_list_failed_lines(run, focus, node) if focus.outcome.failed?
-        return nil unless focus.outcome.written? || focus.outcome.already_done?
+        return nil unless focus.outcome.written? || focus.outcome.already_done? || focus.outcome.skipped?
         word = recipe_list_word(node)
         lines = [{"THIS STEP'S CHANGE", :hint},
                  {"line #{focus.step.line} called #{focus.step.verb_title}, which went through " \
@@ -217,7 +217,7 @@ module Burl
         shown, total = recipe_done_in_view(focus, all ? recipe_panel_rows : LIST_CHANGES_SHOWN)
         shown.each { |text| lines << {"+ #{text}", :ok} }
         lines << {"show all #{total} changes", :changes_all} if !all && total > shown.size
-        lines << {"nothing to do: it was already done", :ok} if total == 0
+        lines << {focus.reason || "nothing to do: it was already done", :ok} if total == 0
         lines
       end
 

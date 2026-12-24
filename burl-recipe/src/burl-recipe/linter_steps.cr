@@ -6,7 +6,7 @@ module BurlRecipe
 
     # One step: which verb it calls, each value against its slot, the
     # calls it makes into other verb notes, and the names it binds.
-    private def step(block : Block, tokens : Array(Token), names : Array(Token), line : Int32) : Nil
+    private def step(block : Block, tokens : Array(Token), names : Array(Token), line : Int32, skip : Token?) : Nil
       readings = listed(@vocabulary.best(tokens, @locals))
       if readings.empty?
         if problem = filter_problem(tokens)
@@ -27,13 +27,24 @@ module BurlRecipe
       find_problems(sig, slots, line)
       table_text(sig, slots, line)
       taking_problems(sig, slots, line)
-      @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names)
+      skip.try { |word| no_skip(line, word) } unless sig.skippable?
+      @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names, !skip.nil? && sig.skippable?)
       @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
       @fields = [] of String
       calls(block, sig, tokens, line)
       archive_note(sig, tokens, line)
       bind(sig, names, line) unless names.empty?
+    end
+
+    NO_SKIP = %(This step takes no "or skip". It goes on a step that names a place in a note.)
+
+    # `or skip` on a step that could not skip anything, with the fix that
+    # takes it off.
+    private def no_skip(line : Int32, skip : Token) : Nil
+      written = raw(line)
+      fixed = written[0...skip.start].rstrip + written[skip.stop..]
+      @problems << Problem.new(line, skip.start, skip.stop, NO_SKIP, fix: Edit.new(line, [fixed]))
     end
 
     # What a name holds: its binding, or a field's (`task.due`), whose kind

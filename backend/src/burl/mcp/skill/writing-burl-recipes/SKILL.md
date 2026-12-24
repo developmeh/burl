@@ -42,6 +42,9 @@ step does; it is not an instruction to you.
   `Declare "a" and "b" as row`, then `Add a row to [[Log]] from row`. The
   values fill the columns from the left.
 - Text from a note is only ever text. It is never read as a step.
+- A step that names a place in a note may end in `or skip`, as in
+  `Delete line like "Draft: *" in [[X]] or skip`. When the thing is not there
+  it writes nothing, the run goes on and the answer says `skipped: ...`.
 
 ## Running one
 

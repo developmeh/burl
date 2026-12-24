@@ -11,7 +11,8 @@ module Burl
       ref = args.raw["tb"]?.try(&.as_s?) || return 0
       finding = TableNames.find(TableNames.lines_of(notes, note.id), ref)
       if reason = TableNames.reason(finding, note.title)
-        raise (finding.status.two? ? Refused : NotThere).new(reason)
+        raise Refused.new(reason) if finding.status.two?
+        raise NotThere.new(reason, finding.status.gone? ? "#{note.title} has no table named #{finding.name}" : nil)
       end
       finding.index
     end

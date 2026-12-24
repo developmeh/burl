@@ -14,7 +14,7 @@ module BurlRecipe
       # the value, when its verb names the slot it returns.
       record Write, step : Step, changes : Array(Change), unpredicted : Array(String),
         writes : Array(Int64), items : Array(Item) = [] of Item,
-        binds : String? = nil, bound : Value? = nil
+        binds : String? = nil, bound : Value? = nil, skipped : String? = nil
 
       # A step that reads a set and writes nothing, with what it read and
       # the notes it passed over.
@@ -189,6 +189,9 @@ module BurlRecipe
       if line = place_written(step, ex) || skipped_line(step)
         return Plan::Deferred.new(step, line, nil, reader?(step) ? [] of Int64 : slot_notes(step))
       end
+      if step.skip && ex.is_a?(NotThere)
+        return Plan::Write.new(step, [] of Change, [] of String, [] of Int64, skipped: "skipped: #{ex.said}")
+      end
       Plan::Refused.new(step, "would fail: #{ex.message}", reader?(step) ? [] of Int64 : slot_notes(step))
     end
 
@@ -354,7 +357,8 @@ module BurlRecipe
       nothing = [] of String
       case node
       in Plan::Write
-        Foresight.new(node.step, node.changes, node.unpredicted, nil, node.binds, node.bound, items: node.items)
+        Foresight.new(node.step, node.changes, node.unpredicted, node.skipped, node.binds, node.bound, items: node.items,
+          skipped: !node.skipped.nil?)
       in Plan::Read
         Foresight.new(node.step, none, nothing, nil, node.step.bind, node.value, query: dated_query(node.step), passed: node.passed)
       in Plan::Call
@@ -382,6 +386,7 @@ module BurlRecipe
       changes = [] of Change
       unpredicted = [] of String
       reason = nil.as(String?)
+      skipped = nil.as(String?)
       left = [] of {Step, Plan::Node}
       call.plan.reverse_each { |inner| left << {call.step, inner} }
       while found = left.pop?
@@ -396,7 +401,15 @@ module BurlRecipe
         sight = sight(node)
         changes.concat(sight.changes)
         unpredicted.concat(sight.unpredicted)
+        if sight.skipped
+          skipped ||= sight.reason
+          next
+        end
         reason ||= sight.reason.try { |text| inside(caller, sight.step, text) }
+      end
+      # A call that would only skip says so.
+      if reason.nil? && skipped && changes.empty?
+        return Foresight.new(call.step, changes, unpredicted.uniq!, skipped, skipped: true)
       end
       # Each thing it cannot predict once, though every pass of a list says it.
       Foresight.new(call.step, changes, unpredicted.uniq!, reason)

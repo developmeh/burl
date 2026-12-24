@@ -1,11 +1,12 @@
 module BurlRecipe
   # A step that reads as exactly one verb or clause: its note line, that
   # signature, the columns of the step's own words (VERBLINKS), the line
-  # of the block it sits in, each slot with the value filling it, and the
-  # names it binds. The runner plans from these, so it runs the clause the
-  # linter chose.
+  # of the block it sits in, each slot with the value filling it, the
+  # names it binds, and whether it ends in `or skip`. The runner plans
+  # from these, so it runs the clause the linter chose.
   record StepRead, line : Int32, signature : Signature, words : Array({Int32, Int32}),
-    block : Int32 = 0, slots : Array({Slot, Token}) = [] of {Slot, Token}, names : Array(Token) = [] of Token
+    block : Int32 = 0, slots : Array({Slot, Token}) = [] of {Slot, Token}, names : Array(Token) = [] of Token,
+    skip : Bool = false
 
   # What a recipe or verb calls, each once, in the order its steps first
   # do: verb notes by id, then the note's own verbs, then built-ins

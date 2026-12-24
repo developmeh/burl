@@ -14,7 +14,7 @@ module Burl
       # One quote: its line, its columns (the marks included), the note it is
       # looked for in, its words and ids, and how a step asks for them.
       record Ref, line : Int32, start : Int32, stop : Int32, note : Int64, words : String, ids : Array(String),
-        type : String?, how : String? do
+        type : String?, how : String?, skip : Bool = false do
         def query? : Bool
           how.nil?
         end
@@ -86,7 +86,11 @@ module Burl
           said = lost(host, ref) || next
           line = lines[ref.line - 1]
           fixed = line[0, ref.start + 1] + ref.words + line[(ref.stop - 1)..]
-          Issue.new(ref.line, ref.start, ref.stop, said, fix: BurlRecipe::Edit.new(ref.line, [fixed]), fix_word: USE_NOW)
+          # An `or skip` step skips what is gone; a thing that moved still
+          # stops the recipe, since skipping it would hide the move.
+          skipped = ref.skip && said.ends_with?(" is gone.")
+          said = "#{said} This step is skipped." if skipped
+          Issue.new(ref.line, ref.start, ref.stop, said, info: skipped, fix: BurlRecipe::Edit.new(ref.line, [fixed]), fix_word: USE_NOW)
         end
       end
 
@@ -117,7 +121,7 @@ module Burl
       private def self.lost_in(notes : Notes, id : Int64, vocabulary : Vocabulary) : Int32
         note = notes.find(id) || return 0
         return 0 unless note.body.matches?(/::[0-9a-f]{32}"/)
-        lost_marks(notes, note.body, Recipe.step_reads(note.body, note.format, vocabulary, id), vocabulary).size
+        lost_marks(notes, note.body, Recipe.step_reads(note.body, note.format, vocabulary, id), vocabulary).count { |mark| !mark.info }
       end
 
       def self.reached(vocabulary : Vocabulary, verb : Int64) : Array(Int64)
@@ -195,7 +199,7 @@ module Burl
             note = vocabulary.resolve.call(link) || next
             next unless place.query ? BurlRecipe::Remembered.names(token.text) : BurlRecipe::Braces.of(token.text).empty?
             Ref.new(read.line, token.start, token.stop, note, token.text, token.ids || [] of String,
-              place.type, place.query ? nil : place.how)
+              place.type, place.query ? nil : place.how, read.skip)
           end
         end
       end

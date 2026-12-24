@@ -41,7 +41,7 @@ private def marks(steps : String, body : String = PLAN) : Array({String, Bool})
     notes.create(nil, "Plan", format: "markdown", body: body)
     text = "Recipe: R\n#{steps}"
     recipe = notes.create(nil, "R", body: text, format: "recipe")
-    found = Burl::Recipe.lint(text, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id).map { |i| {i.message, i.info} }
+    found = Burl::Recipe.marks(text, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id).map { |i| {i.message, i.info} }
   end
   found
 end
@@ -97,13 +97,13 @@ describe "or skip" do
 
   it "says what a query and a type alone did not find" do
     on_plan(%(  Delete "h2[Status]" in [[Plan]] or skip)).reasons.should eq [%(skipped: Plan has no "h2[Status]")]
-    on_plan(%(  Delete code in [[Plan]] or skip)).reasons.should eq ["skipped: Plan has no code"]
+    on_plan(%(  Delete code in [[Plan]] or skip)).reasons.should eq ["skipped: Plan has no code block"]
   end
 
   # Predicted: the line is there when the recipe is compiled and gone by the
   # time the second step runs.
   it "skips a name whose thing is gone" do
-    ran = on_plan(%(  Find line like "old" in [[Plan]] as was\n  Delete was or skip\n  Delete was or skip))
+    ran = on_plan(%(  Find line like "old" in [[Plan]] as was\n  Delete was\n  Replace was with "x" or skip))
     ran.body.should eq "Intro\n\n## Log\n\nkeep"
     ran.outcomes.should eq ["Read", "Written", "Skipped"]
   end
@@ -148,7 +148,7 @@ describe "or skip" do
   # Predicted: a gray note where the step would otherwise say it stops.
   it "marks a name that finds nothing in gray" do
     marks(%(  Delete heading named "Status" in [[Plan]] or skip))
-      .should eq [{%(There is no heading named "Status" in Plan now, so this step is skipped.), true}]
+      .should eq [{"There is no heading named \"Status\" in Plan now, so this step is skipped.", true}]
   end
 
   it "marks a table that is not there in gray" do
@@ -158,7 +158,7 @@ describe "or skip" do
 
   it "marks or skip on a step that names no place" do
     found = marks(%(  Archive [[Plan]] or skip)).reject(&.[1])
-    found.should eq [{%(This step takes no "or skip". It goes on a step that names a place in a note.), false}]
+    found.should eq [{"This step takes no \"or skip\". It goes on a step that names a place in a note.", false}]
   end
 
   # Predicted: burl's own verb for rows from tasks passes it to its steps.
@@ -167,6 +167,20 @@ describe "or skip" do
       "## Log\n- [ ] one")
     ran.status.should eq "Done"
     ran.body.should eq "## Log\n- [ ] one"
+  end
+
+  it "offers the words after a step that can skip" do
+    with_test_db do |db|
+      vocabulary = Burl::Recipe::Vocabulary.of(Burl::Notes.new(db.db))
+      step = %(Delete heading named "Log" in [[Plan]])
+      {"or", "or ", "or s", "or ski"}.each do |typed|
+        found = Burl::Recipe::Complete.or_skip("#{step} #{typed}", vocabulary).not_nil!
+        {found[0], found[1].signature.pattern}.should eq({step.size + 1, "or skip"})
+      end
+      {step, "#{step} or skip", "#{step} and", %(Archive [[Plan]] or), "Rows from pages taking \"h2\" or"}.each do |typed|
+        {typed, Burl::Recipe::Complete.or_skip(typed, vocabulary)}.should eq({typed, nil})
+      end
+    end
   end
 
   it "offers it in the agent's step list" do

@@ -232,7 +232,7 @@ module BurlRecipe
       return old_schedule(block, written, step.line) if Schedule.old_line?(written)
       return if step.tokens.empty?
       return not_a_recipe(block, step.tokens, step.line) if Vocabulary.schedule_step?(step.tokens)
-      step(block, step.values, step.names, step.line)
+      step(block, step.values, step.names, step.line, step.skip)
     end
 
     private def old_schedule(block : Block, tokens : Array(Token), line : Int32) : Nil

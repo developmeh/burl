@@ -25,7 +25,8 @@ module Burl
             count = found(host ||= Run::VerbsHost.new(notes, vocabulary), ask) || next
             next if count == 1
             asked = [place.query ? nil : place.type, place.query ? nil : place.how, token.text.inspect, "in", notes.find(note).try(&.title)].compact.join(' ')
-            said = count.zero? ? "There is no #{asked} now, and with none this step stops." : "There are #{count} of #{asked}. Say which one, or this step stops."
+            none = read.skip ? "so this step is skipped." : "and with none this step stops."
+            said = count.zero? ? "There is no #{asked} now, #{none}" : "There are #{count} of #{asked}. Say which one, or this step stops."
             Issue.new(read.line, token.start, token.stop, said, info: true)
           end
         end

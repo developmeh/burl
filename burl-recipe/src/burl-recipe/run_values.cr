@@ -119,7 +119,10 @@ module BurlRecipe
         # A list is a place while it holds one thing (Paul, 2026-12-21,
         # REVIEW 2890).
         return [@host.spot(value)] of Spot unless value.is_a?(SetValue)
-        raise Refused.new("#{held[1].text} has #{value.noun}, and a place is one thing") unless value.count == 1
+        unless value.count == 1
+          said = "#{held[1].text} has #{value.noun}, and a place is one thing"
+          raise value.count == 0 ? NotThere.new(said, "#{held[1].text} holds no #{value.item_word}") : Refused.new(said)
+        end
         return [@host.spot(Run.only(value))] of Spot
       end
       source = written.source || raise PathMissing.new("this step names no note")
@@ -145,7 +148,21 @@ module BurlRecipe
       found = spots(step, name)
       return found[0] if found.size == 1
       asked = place_words(step, name)
-      raise Refused.new(found.empty? ? "there is no #{asked}" : "there are #{found.size} of #{asked}; say which one")
+      raise NotThere.new("there is no #{asked}", not_found(step, name)) if found.empty?
+      raise Refused.new("there are #{found.size} of #{asked}; say which one")
+    end
+
+    # What a place that found nothing says: "Plan has no heading named Status".
+    private def not_found(step : Step, name : String) : String?
+      written = Places.of(step.slots, name)
+      note = written.source.try { |source| slot_value(*source).as?(Int64) } || return nil
+      what = if query = written.query
+               filled(*query).text.inspect
+             else
+               type = written.type == "code" ? "code block" : written.type
+               [type, written.how, written.words.try { |words| filled(*words).text }].compact.join(' ')
+             end
+      "#{@host.title(note) || "note #{note}"} has no #{what}"
     end
 
     # A place as a reason names it: `heading named "Log" in Plan`.

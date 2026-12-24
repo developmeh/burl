@@ -81,7 +81,8 @@ module Burl
           false
         elsif reason = sight.reason
           lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
-          false
+          # A step that would only skip changes nothing.
+          sight.skipped
         elsif gives = recipe_gives_text(sight)
           # A reading step writes nothing and says what it gives (RL8 5c, W3).
           lines << {1, gives, :hint}
@@ -252,6 +253,7 @@ module Burl
         in .read?         then lines << {"#{pad}ok  #{head}  #{recipe_read_count(record)}", :ok}
         in .written?      then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "written"}", :ok}
         in .already_done? then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "already done"}", :ok}
+        in .skipped?      then lines << {"#{pad}--  #{head}  #{record.reason}", :hint}
         in .failed?       then lines << {"#{pad}X  #{head}  #{recipe_list_failed_text(record) || "failed"}", :fail}
         in .not_kept?     then lines << {"#{pad}    #{head}  not kept", :hint}
         in .pending?
@@ -513,7 +515,9 @@ module Burl
                                       focus : Burl::Recipe::Run::Record?) : Array({String, Symbol})
         out = [] of {String, Symbol}
         return [{"This run was undone: everything it wrote was taken back#{recipe_undone_lists(run)}.", :ink}] if state.undone
-        if focus && (reason = focus.reason)
+        if focus && focus.outcome.skipped?
+          out << {"line #{focus.step.line} #{focus.reason}", :ink}
+        elsif focus && (reason = focus.reason)
           out << {"line #{focus.step.line} failed: #{reason}", :fail}
         elsif run.status.stopped? && (index = run.next_index)
           out << {"You stopped the run before line #{run.records[index].step.line}.", :ink}
