@@ -76,6 +76,12 @@ class Burl::UI::App
     @mode = Mode::EditBody
   end
 
+  def trigwin_show!(id : Int64) : Nil
+    reload_from_disk!
+    @tree.select_item(id)
+    reload_body_from_tree!
+  end
+
   def trigwin_reload! : Nil
     reload_from_disk!
   end
@@ -319,6 +325,16 @@ describe "the words of a triggered recipe in the window" do
       recipe = win.counter(win.note("Log"))
       win.accept(recipe)
       win.app.trigwin_bar.should eq("runs when notes under Trial change")
+    end
+  end
+
+  # Accepting is off for a plain run, and on for what starts by itself: the
+  # bar says so, which is what puts "read and accept" on it.
+  it "says on the bar that one nobody accepted is not accepted" do
+    trigger_window do |win|
+      recipe = win.counter(win.note("Log"))
+      win.app.trigwin_show!(recipe.id)
+      win.app.trigwin_bar.should eq("not accepted")
     end
   end
 
