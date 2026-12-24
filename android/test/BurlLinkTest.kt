@@ -19,6 +19,10 @@ fun main() {
     check("a line that is not an id: refused", BurlLink.parse("burl://note/$n#heading"), null)
     check("another scheme: refused", BurlLink.parse("https://example.com/note/$n"), null)
     check("another kind of burl link: refused", BurlLink.parse("burl://notebook/$n"), null)
+    val h = "a1b2c3d4"
+    check("the longer form names the notebook too", BurlLink.parse("burl://note/$n$h#$l"), BurlLink(n, l, h))
+    check("and is found inside a message", BurlLink.find("see burl://note/$n$h for it"), BurlLink(n, null, h))
+    check("its address is the short form until burl writes the long one", BurlLink(n, l, h).address, "burl://note/$n#$l")
     check("too short to be an id: refused", BurlLink.parse("burl://note/01a1"), null)
     check("nothing", BurlLink.parse(null), null)
     check("found inside a message", BurlLink.find("see burl://note/$n#$l for the question"), BurlLink(n, l))
