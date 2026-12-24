@@ -37,6 +37,14 @@ private class TriggerRig
     @trial = @notes.create(nil, "Trial", "")
   end
 
+  # What a new process has: nothing but the file and the state folder.
+  def restart : Nil
+    @notes = Burl::Notes.new(@db)
+    @acceptance = Burl::Recipe::Acceptance.new(@db, @notes, "device-a")
+    @log = Burl::Recipe::Trigger::RunLog.new(@db)
+    @seen = Burl::Recipe::Trigger::Seen.new("/trial.burl", @state)
+  end
+
   def note(title : String, body : String = "", under : Burl::Note? = nil) : Burl::Note
     @notes.create(under.try(&.id), title, body)
   end
@@ -487,5 +495,34 @@ describe "a recipe a Trigger: line starts" do
     rows = Burl::Recipe::Schedule.history(log, "r", "a")
     rows.map(&.occurrence).should eq ["Tue 2099-01-06 07:00", "Mon 2099-01-05 07:03"]
     rows.map(&.day).should eq ["Tue 6 Jan", "Mon 5 Jan"]
+  end
+
+  it "does not start a recipe that is in Deleted, though one beside it starts" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      kept = rig.counter("Kept", into)
+      gone = rig.counter("Gone", into)
+      rig.accept(kept)
+      rig.accept(gone)
+      Burl::Deleted.trash!(rig.notes, gone.id)
+      rig.note("Page", under: rig.trial)
+      rig.check(0).should eq ["Kept"]
+    end
+  end
+
+  # The hold and the count are on disk, so a timer started afresh keeps them.
+  it "keeps the ceiling and its hold over a restart" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      rig.accept(rig.counter("Count", into))
+      rig.note("Page", under: rig.trial)
+      rig.check(0, floor: 1, ceiling: 1).should eq ["Count"]
+      rig.restart
+      rig.note("Second", under: rig.trial)
+      rig.check(10, floor: 1, ceiling: 1).should be_empty
+      rig.restart
+      rig.check(86_400, floor: 1, ceiling: 1).should be_empty
+      rig.ran(into).should eq 1
+    end
   end
 end
