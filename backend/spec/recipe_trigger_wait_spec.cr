@@ -13,6 +13,7 @@ private class PaceRig
   getter notes : Burl::Notes
   getter trial : Burl::Note
   @seen : Burl::Recipe::Trigger::Seen
+  @db : Burl::Merkle::Session
 
   def initialize(db, @state : String)
     @db = db.db
