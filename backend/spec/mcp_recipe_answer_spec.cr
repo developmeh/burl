@@ -8,10 +8,10 @@ require "./support/recipe_wire"
 
 private SUPPLIERS = "## Suppliers\n\n| Who | Due |\n| --- | --- |"
 
-private MARK_SEEN = "Verb: Mark {t: tasks} as seen\n  Doc: Marks each.\n  t: the tasks\n" \
+private FLAG_NOW = "Verb: Flag {t: tasks} now\n  Doc: Marks each.\n  t: the tasks\n" \
                     "  Decompose t as task and others\n  Set priority of task to \"S\"\n" \
-                    "  Mark others as seen\n\n" \
-                    "Verb: Mark {t: no tasks} as seen\n  Doc: Nothing is left.\n  t: the tasks"
+                    "  Flag others now\n\n" \
+                    "Verb: Flag {t: no tasks} now\n  Doc: Nothing is left.\n  t: the tasks"
 
 # Nothing runs out of time here: the sizes are the subject.
 private def unhurried : Burl::MCP::RecipeLimits
@@ -92,15 +92,15 @@ describe "the answer of a step that goes through a list" do
 
   it "tells a notebook's own verb that goes through a list the same way" do
     with_wire do |db, notes, _|
-      notes.create(nil, "Mark seen", MARK_SEEN, format: "recipe")
+      notes.create(nil, "Flag now", FLAG_NOW, format: "recipe")
       list(notes, 60)
       shown = wire_run(wire_tools(notes, db, unhurried),
-        wire_recipe(%(Tasks of [[Nn]] with status "open" as t), %(Mark t as seen)), preview: true)
+        wire_recipe(%(Tasks of [[Nn]] with status "open" as t), %(Flag t now)), preview: true)
       shown.error.should be_false
       shown.status.should eq("preview")
-      shown["steps"].as_a[1]["verb_note"].should eq("Mark seen")
+      shown["steps"].as_a[1]["verb_note"].should eq("Flag now")
       under = shown["steps"].as_a[1]["steps"].as_a
-      under.count { |step| step["verb_note"]?.try(&.as_s) == "Mark seen" }.should eq(0)
+      under.count { |step| step["verb_note"]?.try(&.as_s) == "Flag now" }.should eq(0)
       under.count { |step| step["verb_note"]?.try(&.as_s) == "Set priority" }.should eq(60)
     end
   end
