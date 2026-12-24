@@ -426,3 +426,82 @@ describe "Burl::UI::Footer's words for a sync (plan 411)" do
     footer.sync_waits("Studio Mac", 7, 2).should eq("Studio Mac: 7 changes applied, 2 wait for you  [ Proposals ]  Yours are sent after you answer.")
   end
 end
+
+# Serve shows the computers this notebook syncs with (plan 411, SLICE
+# SERVELAST).
+class Burl::UI::App
+  def syn_address : String
+    @pull_url_field.text
+  end
+
+  def syn_address=(text : String) : Nil
+    @pull_url_field.set(text)
+  end
+
+  def syn_focus : String
+    @pull_focus
+  end
+
+  def syn_no_code : String?
+    serve_no_code_line
+  end
+end
+
+describe "Serve's computers (plan 411, SERVELAST)" do
+  it "fills the last one's whole address and puts the cursor in the code field" do
+    syn_pair do |pair|
+      url = "#{pair.host.base_url}/n/plans"
+      pair.app.sync_record.used!(pair.db.path, pair.root.fingerprint, "Studio Mac", url)
+      pair.app.syn_open_serve!
+      pair.app.syn_address.should eq(url)
+      pair.app.syn_focus.should eq("code")
+      pair.app.disc_remembered.map(&.name).should eq(["Studio Mac"])
+      pair.app.syn_no_code.should eq("No code needed: Studio Mac is linked.")
+    end
+  end
+
+  it "leaves a typed address alone, and says nothing of it" do
+    syn_pair do |pair|
+      pair.paired!
+      pair.app.syn_address = "10.0.0.9:7373"
+      pair.app.syn_open_serve!
+      pair.app.syn_address.should eq("10.0.0.9:7373")
+      pair.app.syn_no_code.should be_nil
+    end
+  end
+
+  it "lists no computer this notebook is not linked with, and fills nothing" do
+    syn_pair do |pair|
+      pair.app.sync_record.used!(pair.db.path, "SHA256:somebody", "Somebody", pair.host.base_url)
+      pair.app.syn_open_serve!
+      pair.app.disc_remembered.should be_empty
+      pair.app.syn_address.should be_empty
+    end
+  end
+
+  it "does not list a computer whose link has ended" do
+    syn_pair do |pair|
+      pair.paired!
+      notebook = Burl::Identity::Link.notebook_of(pair.db.db).not_nil!
+      ended = pair.store.signer(pair.me).sign(
+        Burl::Identity::Link.revocation_statement(notebook, pair.me.fingerprint, pair.root.fingerprint))
+      Burl::WriteTransaction.open(pair.db.db) do |conn|
+        Burl::Identity::Link.store_revocation!(conn, pair.me.fingerprint, pair.root.fingerprint, ended)
+      end
+      pair.app.syn_open_serve!
+      pair.app.disc_remembered.should be_empty
+      pair.app.syn_address.should be_empty
+    end
+  end
+end
+
+describe "Burl::UI::App.disc_synced" do
+  now = Time.utc(2026, 12, 23, 18, 0)
+  utc = Time::Location::UTC
+
+  it "says today with the time, and otherwise the month and day" do
+    Burl::UI::App.disc_synced(Time.utc(2026, 12, 23, 14, 32), now, utc).should eq("synced today 14:32")
+    Burl::UI::App.disc_synced(Time.utc(2026, 12, 19, 9, 0), now, utc).should eq("synced Dec 19")
+    Burl::UI::App.disc_synced(Time.utc(2025, 12, 19, 9, 0), now, utc).should eq("synced Dec 19 2025")
+  end
+end
