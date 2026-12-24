@@ -367,7 +367,7 @@ burl marks a row with the wrong number of cells, and JSON that does not parse or
 A note whose format is recipe has a run bar under it.
 
 - **preview** goes through the steps and says what each would do. It writes nothing.
-- **read and accept** is on the bar of a recipe that runs on a schedule, while the bar reads `schedule not accepted`. The schedule runs only after you accept the recipe on this computer, and editing it asks again. Pressing **run** or **step through** needs no accepting. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
+- **read and accept** is on the bar of a recipe that runs on a schedule, while the bar reads `schedule not accepted`, and of one with a `Trigger:` line, while it reads `not accepted`. Either runs by itself only after you accept it on this computer, and editing it asks again. Pressing **run** or **step through** needs no accepting. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
 - **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
 

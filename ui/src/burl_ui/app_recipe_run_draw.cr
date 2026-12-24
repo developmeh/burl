@@ -366,7 +366,7 @@ module Burl
         if recipe_accepted?
           return recipe_auto_status || (gated ? "accepted on this machine" : "")
         end
-        return SCHEDULE_UNACCEPTED unless gated
+        return recipe_trigger_parent && !recipe_schedule_status ? "not accepted" : SCHEDULE_UNACCEPTED unless gated
         recipe_changed_verb ? RUN_VERB_CHANGED : "not accepted"
       end
 

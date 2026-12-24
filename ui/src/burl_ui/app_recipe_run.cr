@@ -195,8 +195,8 @@ module Burl
 
       # Whether an acceptance still decides something for the open recipe:
       # every run while the gate is on (`Acceptance.gates_runs?`), and only
-      # its schedule while it is off. A recipe is scheduled by its
-      # `Schedule:` line or by a todo.txt line that links it; one in Archive
+      # what starts by itself while it is off: a recipe with a `Schedule:`
+      # or `Trigger:` line, or one a todo.txt line links; one in Archive
       # or Deleted never runs on either. Asked on every draw, so it is kept
       # as `#recipe_changed_verb` is.
       #
@@ -212,7 +212,8 @@ module Burl
           return memo[1]
         end
         live = @notes.find(id).try { |note| !note.read_only? } || false
-        found = live && (!BurlRecipe::Schedule.rule_of(BurlRecipe::Parser.note(@body_editor.text)).nil? ||
+        parsed = BurlRecipe::Parser.note(@body_editor.text)
+        found = live && (!BurlRecipe::Schedule.rule_of(parsed).nil? || !BurlRecipe::Trigger.ref_of(parsed).nil? ||
                          Burl::Recipe::TodoSchedule.scheduled?(@notes, id))
         @recipe_kept.scheduled = {key, found}
         found
