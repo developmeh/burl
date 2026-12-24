@@ -1,4 +1,4 @@
-# SERVECOUNTDOWN at 440x700: the panel is 408 wide there, not 440, and the
+# SERVECOUNTDOWN at 420x700: the panel is narrower than 440 there, and the
 # room beside the title cannot hold "inbound mDNS filtered · next 15 s".
 # The status falls back to the prefix alone (the countdown goes first,
 # because the prefix is the only reason given for the missing LAN half),

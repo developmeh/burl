@@ -5048,7 +5048,7 @@ disc-new-key	file-menu,serve,disc:new-key,disc-hover:none	4	1280x800
 disc-filtered-listed	file-menu,serve,disc:filtered-listed,disc-hover:none	4	1280x800
 # The same header in a window narrow enough that the panel shrinks: the
 # status falls back to the prefix alone rather than running over the title.
-disc-filtered-listed-narrow	file-menu,serve,disc:filtered-listed,disc-hover:none	4	440x700
+disc-filtered-listed-narrow	file-menu,serve,disc:filtered-listed,disc-hover:none	4	420x700
 # Frame 07: a pull from the first row in flight. `pull-pin-fetching:`
 # holds the fetching stage at 12.4 of 63.0 MB with no host behind it.
 # The click during the fetch is the absence control for "rows are inert
