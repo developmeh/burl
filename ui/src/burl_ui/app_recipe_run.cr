@@ -9,6 +9,7 @@ require "./app_recipe_run_start"
 require "./app_recipe_run_list_steps"
 require "./app_recipe_run_changes"
 require "./app_recipe_schedule"
+require "./app_recipe_trigger"
 require "./app_queue_recipe"
 require "./app_recipe_timer"
 require "./app_recipe_examples"
@@ -509,6 +510,7 @@ module Burl
         accepted : Bool? = nil
         refusing("accept the recipe") { accepted = Burl::Recipe::Acceptance.new(@db.db, @notes).accept!(id, shown) }
         return recipe_accept_unseen! if accepted == false
+        refusing("accept the recipe") { recipe_accept_triggered!(id) } if accepted
         recipe_close! if recipe_run_state.try(&.panel.accept?)
       end
 

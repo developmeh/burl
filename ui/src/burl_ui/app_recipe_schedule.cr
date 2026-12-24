@@ -77,6 +77,9 @@ module Burl
         @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
         refusing("run due recipes") do
           done = run_due_unqueued(now).try(&.reject(&.held)) || next
+          settle_triggered!(done)
+          # A triggered run finished here says nothing when it wrote nothing.
+          done = done.reject { |ran| triggered_silent?(ran) }
           next if done.empty? && !by_hand
           reload_from_disk!
           next if done.empty?

@@ -5837,6 +5837,8 @@ module Burl
         tend_root_sign!
         # Plan 430 slice 6: a recipe's Schedule: line, once a minute (app_recipe_schedule.cr).
         run_due_recipes!
+        # Plan 430 TRIGGER: a recipe's Trigger: line (app_recipe_trigger.cr).
+        run_triggered_recipes!
         # A send that finished says so whether or not the Serve panel is
         # open, and stops holding Pull locked (`app_send.cr`).
         send_handoff!
