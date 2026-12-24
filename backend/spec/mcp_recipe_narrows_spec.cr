@@ -34,7 +34,8 @@ describe "burl_recipe_steps, a step that reads a list" do
     with_wire do |_, _, tools|
       found = listed(tools, "move")
       found.should_not be_empty
-      found.count(&.["narrows"]?).should eq(0)
+      # But for those that make its lists, which are told beside it.
+      found.reject(&.["does"].as_s.includes?("as found")).count(&.["narrows"]?).should eq(0)
     end
   end
 end

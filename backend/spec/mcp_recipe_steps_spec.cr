@@ -17,6 +17,11 @@ private def bare(tools : Burl::MCP::Tools, query : String, key = "patterns") : A
   JSON.parse(answer(tools, query))[key]?.try(&.as_a.map(&.as_s)) || [] of String
 end
 
+# The steps added beside those the query found, to make their lists.
+private def makers(tools : Burl::MCP::Tools, query : String) : Array(JSON::Any)
+  steps(tools, query).select(&.["does"].as_s.includes?("as found"))
+end
+
 # Every pattern one answer names, in full or not.
 private def patterns(tools : Burl::MCP::Tools, query : String) : Array(String)
   steps(tools, query).map(&.["pattern"].as_s) + bare(tools, query) + bare(tools, query, "notebook_patterns")
@@ -52,7 +57,11 @@ describe "burl_recipe_steps" do
   {"move", "move note", "task", "table", "add text", "notes of", "tasks of"}.each do |query|
     it "answers #{query.inspect} in about 700 tokens, one step of it in full at least" do
       with_wire do |_, _, tools|
-        answer(tools, query).bytesize.should be <= 2_000
+        # The steps that make lists come on top (note 2963): without them
+        # the step the query names was pushed out.
+        beside = makers(tools, query).sum(&.to_json.bytesize)
+        (answer(tools, query).bytesize - beside).should be <= 2_000
+        answer(tools, query).bytesize.should be <= 3_000
         steps(tools, query).should_not be_empty
       end
     end
@@ -115,7 +124,7 @@ describe "burl_recipe_steps" do
       found.should_not be_empty
       found.each do |step|
         step["does"].as_s.should_not be_empty
-        step["writes"].as_s.should_not be_empty
+        step["writes"].as_s.should_not be_empty unless step["does"].as_s.includes?("as found")
       end
     end
   end
