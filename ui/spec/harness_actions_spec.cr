@@ -1,3 +1,4 @@
+require "./spec_helper"
 require "./support/app_helpers"
 
 # The actions that make a state up for a photograph (`serve-pin-asked`):
