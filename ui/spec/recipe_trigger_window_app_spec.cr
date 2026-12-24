@@ -384,12 +384,12 @@ describe "the words of a triggered recipe in the window" do
     trigger_window do |win|
       plain = win.counter(win.note("Log"))
       win.app.trigwin_open_accept!(plain.id)
-      win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.pace(BurlRecipe::Trigger::DEFAULT_WAIT,
-        Burl::Recipe::Trigger::FLOOR_SECONDS, Burl::Recipe::Trigger::DAY_CEILING))
+      Burl::Recipe::Trigger::Words.pace(BurlRecipe::Trigger::DEFAULT_WAIT, Burl::Recipe::Trigger::FLOOR_SECONDS.seconds,
+        Burl::Recipe::Trigger::DAY_CEILING).each { |line| win.app.trigwin_accept_lines.should contain(line) }
       said = win.recipe("Said", "  Wait: 15 seconds\n  Limit: once every 10 seconds\n" \
                                 "  Limit: 1000 runs a day\n  Add text \"ran\" to [[Log]]")
       win.app.trigwin_open_accept!(said.id)
-      win.app.trigwin_accept_lines.should contain(Burl::Recipe::Trigger::Words.pace(15.seconds, 10, 1000))
+      Burl::Recipe::Trigger::Words.pace(15.seconds, 10.seconds, 1000).each { |line| win.app.trigwin_accept_lines.should contain(line) }
     end
   end
 
