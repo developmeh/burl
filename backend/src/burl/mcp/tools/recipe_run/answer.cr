@@ -147,13 +147,9 @@ module Burl
       end
 
       private def change(json : JSON::Builder, change : BurlRecipe::Change, hide : Bool) : Nil
+        return made(json, change) if change.field.starts_with?("created")
         json.object do
-          json.field "note" do
-            json.object do
-              json.field "id", change.note_id
-              json.field "title", @notes.find(change.note_id).try(&.title)
-            end
-          end
+          json.field("note") { named_note(json, change.note_id) }
           json.field "field", change.field
           next if hide
           added, removed = lines(change)
@@ -166,10 +162,34 @@ module Burl
         end
       end
 
+      # A note made, or an attachment it gets: `before` is the new note's
+      # title and `after` its text or the file's name, and nothing is removed.
+      private def made(json : JSON::Builder, change : BurlRecipe::Change) : Nil
+        json.object do
+          json.field("under") { named_note(json, change.note_id) }
+          json.field "field", change.field
+          json.field "made", change.before
+          if change.field == "created attachment"
+            json.field "attachment", change.after
+          elsif text = change.after.presence
+            added = text.split('\n')
+            json.field "added", added.first(@limits.lines)
+            json.field "more", added.size - @limits.lines if added.size > @limits.lines
+          end
+        end
+      end
+
+      private def named_note(json : JSON::Builder, id : Int64) : Nil
+        json.object do
+          json.field "id", id
+          json.field "title", @notes.find(id).try(&.title) || @outcome.titles[id]?
+        end
+      end
+
       # The lines that come and the lines that go. A body is cut to what
       # differs between its first and last changed lines.
       private def lines(change : BurlRecipe::Change) : {Array(String), Array(String)}
-        unless change.field == "body" || change.field == "created"
+        unless change.field == "body"
           return {[change.after].compact, [change.before].compact}
         end
         if runs = change.runs

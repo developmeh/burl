@@ -27,6 +27,9 @@ module Burl
         property changed = [] of Int64
         property written = Set(Int64).new
         property deleted = {} of Int64 => Array(Int64)
+        # The titles of the notes the steps changed, read before a preview's
+        # window takes back the ones it made.
+        property titles = {} of Int64 => String
         property held : Time::Span = Time::Span.zero
         property limit : String? = nil
         # The id to take the run back by.
@@ -83,6 +86,7 @@ module Burl
           @notes.atomically do |conn|
             stand(conn, outcome)
             drive(run, outcome)
+            named(run, outcome)
             held_to(conn, run, outcome) unless outcome.status == "failed"
             raise TakenBack.new unless outcome.status == "ran"
           end
@@ -93,6 +97,12 @@ module Burl
           # Refused as the window opened, so nothing was written.
           @tools.recipe_met_newer
           fail(outcome, nil, ex.message || "a newer burl has written this notebook; nothing was written")
+        end
+      end
+
+      private def named(run : Run, outcome : Outcome) : Nil
+        run.records.flat_map(&.leaves).flat_map(&.changes).each do |change|
+          @notes.find(change.note_id).try { |note| outcome.titles[note.id] = note.title }
         end
       end
 
