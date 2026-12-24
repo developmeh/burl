@@ -23,7 +23,7 @@ describe "burl_recipe_steps, a step that reads a list" do
    "Notes of {x: note}" => BurlRecipe::TaskSets::NOTE_FILTERS}.each do |pattern, filters|
     it "says how #{pattern} narrows, in the grammar's own words" do
       with_wire do |_, _, tools|
-        step = listed(tools, "").find! { |s| s["pattern"] == pattern }
+        step = listed(tools, pattern[0, pattern.index!('{') - 1]).find! { |s| s["pattern"] == pattern }
         whole = pattern.starts_with?("Notes") ? "; `title like` and `title matching` take the whole title" : ""
         step["narrows"].should eq(forms(filters).join(", ") + "; each once, more after `and`" + whole)
       end
@@ -32,8 +32,9 @@ describe "burl_recipe_steps, a step that reads a list" do
 
   it "says nothing of narrowing on a step that takes no filter" do
     with_wire do |_, _, tools|
-      found = listed(tools, "")
-      found.count(&.["narrows"]?).should eq(2)
+      found = listed(tools, "move")
+      found.should_not be_empty
+      found.count(&.["narrows"]?).should eq(0)
     end
   end
 end
