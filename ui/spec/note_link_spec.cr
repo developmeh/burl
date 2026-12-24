@@ -28,3 +28,29 @@ describe "Burl::NoteLink, read back by burl (plan 187)" do
     Burl::UI::NoteRef.link(NOTE).should eq(Burl::NoteLink.for(NOTE))
   end
 end
+
+# The form that also names the notebook: the note's 32 hex, then the first
+# 8 of its notebook's id. Both forms are read.
+describe "a link that names its notebook" do
+  it "reads the 40 characters as the note and the notebook's 8" do
+    target = Burl::UI::NoteRef.parse("burl://note/#{NOTE}a1b2c3d4").not_nil!
+    target.note_stable_id.should eq(NOTE)
+    target.notebook_hint.should eq("a1b2c3d4")
+    target.line?.should be_false
+  end
+
+  it "keeps the line after it, by id and by number" do
+    Burl::UI::NoteRef.parse("burl://note/#{NOTE}a1b2c3d4##{LINE}").not_nil!.line_stable_id.should eq(LINE)
+    Burl::UI::NoteRef.parse("burl://note/#{NOTE}a1b2c3d4#L40").not_nil!.line_number.should eq(40)
+  end
+
+  it "names no notebook in today's form" do
+    Burl::UI::NoteRef.parse("burl://note/#{NOTE}").not_nil!.notebook_hint.should be_nil
+  end
+
+  it "reads no other length" do
+    Burl::UI::NoteRef.parse("burl://note/#{NOTE}a1b2c3d").should be_nil
+    Burl::UI::NoteRef.parse("burl://note/#{NOTE}a1b2c3d4e").should be_nil
+    Burl::UI::NoteRef.parse("burl://note/#{NOTE}A1B2C3D4").should be_nil
+  end
+end

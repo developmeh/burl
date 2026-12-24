@@ -59,3 +59,19 @@ describe Burl::Serve::SyncRecord do
     end
   end
 end
+
+# What the other computer calls the notebook (a link's 8 characters may be
+# from its id, not this one's).
+describe Burl::Serve::SyncRecord do
+  it "keeps the id the other computer states, through a later sync or send that states none" do
+    syr_record do |record, notebook|
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T)
+      record.computers(notebook).first.their_notebook.should be_nil
+
+      record.ended!(record.computers(notebook).first, SyrEnded::Whole, their_notebook: "ab" * 16, at: SYR_T + 1.hour)
+      record.ended!(record.computers(notebook).first, SyrEnded::Failed, at: SYR_T + 2.hours)
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T + 3.hours)
+      record.computers(notebook).first.their_notebook.should eq("ab" * 16)
+    end
+  end
+end

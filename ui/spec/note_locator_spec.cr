@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/note_locator"
 require "../src/burl_ui/hold_lock"
+require "../src/burl_ui/note_ref"
 
 # #520: a `burl://note/<stable_id>` link that no running burl took is
 # looked for in the recent notebooks. These are the person's own files,
@@ -265,6 +266,86 @@ describe Burl::UI::NoteLocator do
       text = File.join(dir, "notes.txt")
       File.write(text, "not a database")
       Burl::UI::NoteLocator.holds?(text, stable_id).should be_false
+    end
+  end
+end
+
+private def nh_id(path : String) : String
+  db = Burl::Database.open(path)
+  begin
+    db.notebook_id
+  ensure
+    db.close
+  end
+end
+
+# The notebook a link's 8 characters name, when no notebook holds its note.
+describe "Burl::UI::NoteLocator.find_notebook" do
+  it "finds the notebook whose id begins with them, and none for others" do
+    with_notebook do |first, _note, dir|
+      with_notebook do |second, _other, _d2|
+        record = Burl::Serve::SyncRecord.new(File.join(dir, "config"))
+        hint = nh_id(second)[0, 8]
+        Burl::UI::NoteLocator.find_notebook([first, second], hint, record).should eq(second)
+        Burl::UI::NoteLocator.find_notebook([first], hint, record).should be_nil
+      end
+    end
+  end
+
+  # Two copies made before notebooks had ids carry different ones: the id
+  # the other computer states at a sync counts too.
+  it "counts an id this notebook syncs with" do
+    with_notebook do |path, _note, dir|
+      record = Burl::Serve::SyncRecord.new(File.join(dir, "config"))
+      record.used!(path, "SHA256:a", "Studio Mac", "http://studio:7373")
+      record.ended!(record.computers(path).first, Burl::Serve::SyncRecord::Ended::Whole,
+        their_notebook: "beefbeef" + "0" * 24)
+      Burl::UI::NoteLocator.find_notebook([path], "beefbeef", record).should eq(path)
+    end
+  end
+
+  it "picks neither of two notebooks that both match" do
+    with_notebook do |first, _note, dir|
+      with_notebook do |second, _other, _d2|
+        record = Burl::Serve::SyncRecord.new(File.join(dir, "config"))
+        {first, second}.each do |path|
+          record.used!(path, "SHA256:a", "Studio Mac", "http://studio:7373")
+          record.ended!(record.computers(path).first, Burl::Serve::SyncRecord::Ended::Whole,
+            their_notebook: "beefbeef" + "0" * 24)
+        end
+        Burl::UI::NoteLocator.find_notebook([first, second], "beefbeef", record).should be_nil
+      end
+    end
+  end
+
+  it "takes the most recent of two files of one notebook" do
+    with_notebook do |path, _note, dir|
+      copy = File.join(dir, "copy.burl")
+      File.copy(path, copy)
+      record = Burl::Serve::SyncRecord.new(File.join(dir, "config"))
+      Burl::UI::NoteLocator.find_notebook([copy, path], nh_id(path)[0, 8], record).should eq(copy)
+    end
+  end
+end
+
+# A window with the link's notebook open takes it when asked as that
+# notebook's home, and only then.
+describe "the handoff vet for a link whose note is not here" do
+  it "takes it for its own notebook's 8 and declines another's" do
+    with_notebook do |path, _note, _dir|
+      db = Burl::Database.open(path)
+      begin
+        absent = "f" * 32
+        mine = db.notebook_id[0, 8]
+        other = mine == "00000000" ? "11111111" : "00000000"
+        Burl::UI::NoteRef.handoff_accepts?("note burl://note/#{absent}#{mine} home", db.db).should be_true
+        Burl::UI::NoteRef.handoff_accepts?("note burl://note/#{absent}#{other} home", db.db).should be_false
+        Burl::UI::NoteRef.handoff_accepts?("note burl://note/#{absent}#{mine}", db.db).should be_false
+        Burl::UI::NoteRef.handoff_accepts?("note burl://note/#{absent} home", db.db).should be_false
+        Burl::UI::NoteRef.handoff_accepts?("note burl://note/#{absent}#{other} home", db.db, [other + "0" * 24]).should be_true
+      ensure
+        db.close
+      end
     end
   end
 end
