@@ -10146,3 +10146,5 @@ leave-paused-open	recipe-step,new-empty-database	4	1280x800
 note-link-missing	expand-all,sync-pin:ready,missing-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4	4	1280x800
 note-link-missing-unpaired	expand-all,missing-note-link:burl://note/0de000000000000000000000000000ffa1b2c3d4	4	1280x800
 note-link-missing-synced	expand-all,sync-pin:ready,missing-note-link:burl://note/0de00000000000000000000000000006a1b2c3d4,sync-pin:done	4	1280x800
+# ORSKIP (note 2943): a preview with a step that is skipped.
+orskip-preview	recipe-preview	4	1280x800

@@ -1,0 +1,7 @@
+# ORSKIP (note 2943): the preview says what a step that ends in "or skip"
+# passed over, and the step after it still adds its line. Nothing is written.
+mode Tree
+row 0 title Refresh the status
+recipe_run_panel preview
+recipe_run_line skipped: Plan has no heading named Status
+recipe_run_line would rewrite the body of Plan (+1 -0 lines)
