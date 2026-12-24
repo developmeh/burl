@@ -487,7 +487,7 @@ Here `Inbox` is a note directly under `Lists`, so a task typed into it is filed 
 
 **When it runs.** In burl, 200 ms after the last change, or as long as the recipe's `Wait:` line says, so a burst of edits starts one run; changes that keep coming do not put it off longer than 5 minutes, or the wait itself if that is longer. One run starts at a time. burl waits while you type in a note. While burl is closed, the timer under [Run recipes while burl is closed](#run-recipes-while-burl-is-closed) starts it when it next looks, so a `Wait:` or a limit shorter than the time between two looks means nothing there. Neither the `recipes run-due` command nor an assistant starts one.
 
-**Its limits.** One recipe runs at most once every 10 seconds; changes made in between are kept for the next run. A recipe that has written or failed 500 times in one day is held: the RUN bar says `held: ran 500 times today`, and it stays held, the next day too, until you press **go on**. The waiting changes then run and the count starts again. Conditions such as `Skip if` apply to these runs too.
+**Its limits.** One recipe runs at most once every 10 seconds; changes made in between are kept for the next run. A recipe that has written or failed 500 times in one day is held: the RUN bar says `held: ran 500 times today`, and it stays held, the next day too, until you press **go on**. The waiting changes then run and the count starts again. Conditions such as `Skip if` apply to these runs too. A run with nothing to change is not counted.
 
 A recipe can say its own numbers, under its `Trigger:` line, and as high as you like:
 

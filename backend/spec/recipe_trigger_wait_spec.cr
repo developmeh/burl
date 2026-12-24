@@ -476,3 +476,19 @@ describe "a group in the history panel" do
     end
   end
 end
+
+# security-coordinator's read of 93fabd59: a detail that does not read is one
+# run, and stops nothing.
+describe "a run's detail that does not read" do
+  {"not json", "[1]", %({"changes": [1, ["a"]], "written": "x"})}.each do |detail|
+    it "stops no triggered recipe and draws as one run: #{detail}" do
+      with_pace_rig do |rig|
+        recipe, _, page = pace_counter(rig)
+        pace_runs(rig, page, [0, 10])
+        rig.arrive(recipe, "trigger:2099-01-05T10:00:10.000", "ran", detail)
+        pace_runs(rig, page, [20]).should eq ["Count"]
+        pace_history(rig, recipe).map(&.count).max.should be >= 1
+      end
+    end
+  end
+end

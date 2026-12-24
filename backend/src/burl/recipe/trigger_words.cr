@@ -47,7 +47,7 @@ module Burl
           end
           count = unreached?(spacing, per_day) ? "any number of times a day" : times(per_day)
           ["#{waits}.",
-           "This recipe raises its limits: it may start every #{duration(spacing).lchop("1 ")}, #{count}. " \
+           "This recipe raises its limits: it may start every #{each(spacing)}, #{count}. " \
            "burl's usual is #{once(FLOOR_SECONDS.seconds)}, #{times(DAY_CEILING)}."]
         end
 
@@ -59,7 +59,13 @@ module Burl
 
         private def self.once(spacing : Time::Span) : String
           return "once a second" if spacing == 1.second
-          "once every #{duration(spacing).lchop("1 ")}"
+          "once every #{each(spacing)}"
+        end
+
+        # "second" for a spacing of one, "1 ms" for a millisecond.
+        private def self.each(spacing : Time::Span) : String
+          said = duration(spacing)
+          said.ends_with?(" ms") ? said : said.lchop("1 ")
         end
 
         private def self.times(per_day : Int32) : String

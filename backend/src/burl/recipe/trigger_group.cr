@@ -49,27 +49,44 @@ module Burl
             {ended_ms + GROUP_QUIET.total_milliseconds.to_i64, began_ms + GROUP_SPAN.total_milliseconds.to_i64}.min
           end
 
-          # Takes in one run's row.
-          def add(key : String, ran_at : String, hash : String, outcome : String, detail : JSON::Any, now_ms : Int64) : Nil
+          # Takes in one run's row. A detail that does not read is one run
+          # with nothing to add: it must not stop the looks that follow.
+          def add(key : String, ran_at : String, hash : String, outcome : String, detail : String, now_ms : Int64) : Nil
             @last_key, @ran_at, @hash, @ended_ms = key, ran_at, hash, now_ms
             @count += 1
             @failed += 1 if outcome == "failed"
-            @written += detail["written"]?.try(&.as_i?) || 0
-            @reason = detail["reason"]?.try(&.as_s?) || @reason
-            @while_closed = true if detail["while_closed"]?.try(&.as_bool?)
-            add_changes(detail["changes"]?.try(&.as_a?) || [] of JSON::Any)
-            detail["because"]?.try { |said| @recent = (@recent + [Because.from_json(said.to_json)]).last(GROUP_RECENT) }
+            said = Seen::Group.read(detail)
+            written = said["written"]?.try(&.as_i64?)
+            @written += written.to_i if written && 0 <= written <= 999_999
+            @reason = said["reason"]?.try(&.as_s?) || @reason
+            @while_closed = true if said["while_closed"]?.try(&.as_bool?)
+            said["changes"]?.try(&.as_a?).try { |list| add_changes(list) }
+            said["because"]?.try { |because| add_recent(because) }
+          end
+
+          # A detail as an object; an empty one for anything else.
+          def self.read(detail : String) : Hash(String, JSON::Any)
+            JSON.parse(detail).as_h? || {} of String => JSON::Any
+          rescue JSON::ParseException
+            {} of String => JSON::Any
+          end
+
+          private def add_recent(because : JSON::Any) : Nil
+            @recent = (@recent + [Because.from_json(because.to_json)]).last(GROUP_RECENT)
+          rescue JSON::ParseException
           end
 
           private def add_changes(list : Array(JSON::Any)) : Nil
             list.each do |change|
-              pair = change.as_a
-              fingerprint = {pair[0].as_i, pair[1].as_s}
-              if @changes.includes?(fingerprint)
-                @again << fingerprint[0] unless @again.includes?(fingerprint[0]) || @again.size >= GROUP_CHANGES
+              pair = change.as_a?
+              next unless pair && pair.size == 2
+              line, made = pair[0].as_i?, pair[1].as_s?
+              next unless line && made
+              if @changes.includes?({line, made})
+                @again << line unless @again.includes?(line) || @again.size >= GROUP_CHANGES
                 next
               end
-              @changes << fingerprint if @changes.size < GROUP_CHANGES
+              @changes << {line, made} if @changes.size < GROUP_CHANGES
             end
           end
 
@@ -128,7 +145,7 @@ module Burl
         end
         row = log.row(recipe_stable_id, ran.scheduled_for, device) || return
         group = entry.groups[kind] ||= Seen::Group.new(ran.scheduled_for, now_ms)
-        group.add(ran.scheduled_for, row[0], row[1], ran.outcome, JSON.parse(row[2]), now_ms)
+        group.add(ran.scheduled_for, row[0], row[1], ran.outcome, row[2], now_ms)
         ran.scheduled_for
       end
 

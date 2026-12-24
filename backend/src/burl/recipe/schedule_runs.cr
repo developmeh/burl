@@ -230,7 +230,7 @@ module Burl
           ran = parse_now(r.ran_at[0, Math.min(16, r.ran_at.size)])
           clock = r.ran_at.size >= 16 ? r.ran_at[11, 5] : "?"
           late = !hand && at && ran && ran - at >= LATE_AFTER
-          detail = (JSON.parse(r.detail) rescue JSON.parse("{}"))
+          detail = JSON::Any.new(Trigger::Seen::Group.read(r.detail))
           written = number(detail, "written", 0)
           count = {number(detail, "count", 1), 1}.max
           reason = detail["reason"]?.try(&.as_s?).try { |text| shown(text) }
