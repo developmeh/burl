@@ -66,6 +66,8 @@ module Burl
       # golden still, so P2 draws pinned requests and a pinned address.
       @person_pinned_requests : Array(Burl::Serve::PairRequests::Request)? = nil
       @person_pinned_address : String? = nil
+      # A scenario's card whose code has ended.
+      @person_pinned_ended = false
 
       PERSON_NOT_SHOWING = "%s is not showing a code."
       PERSON_WRONG_CODE  = "That code is wrong or has expired. Ask for the new one."
@@ -164,6 +166,7 @@ module Burl
         @person_error = nil
         @person_pinned_requests = nil
         @person_pinned_address = nil
+        @person_pinned_ended = false
       end
 
       # The person requests the card shows: pinned, or the live host's.
@@ -463,6 +466,10 @@ module Burl
         key = App.scenario_person_key("dana-mbp").raw_public_key
         dana = Burl::Identity::Root.new(Burl::Identity.fingerprint(key), key, "dana-mbp", "")
         case state
+        when "show-ended"
+          @person_pinned_address = "192.168.1.40"
+          @person_pinned_ended = true
+          trust_pair_show!
         when "show", "show-request", "show-allowed", "show-both"
           @person_pinned_address = "192.168.1.40"
           trust_pair_show!

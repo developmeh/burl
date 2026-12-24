@@ -479,6 +479,7 @@ module Burl
         panel.identity.trust_name
         panel.identity.trust_words
         panel.identity.pair_code
+        panel.identity.pair_no_code
         panel.identity.pair_card
         panel.identity.pair_words
         panel.identity.pair_row

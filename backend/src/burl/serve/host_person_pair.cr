@@ -58,23 +58,40 @@ module Burl
       # advert carries `pair=person` and the person routes answer.
       @person_pairing = false
 
-      # Show a code's own code while it is open, else nil. `person_gate_for`
-      # makes each one; a spec passes one with a secret it knows.
+      # Show a code's gate while it is open, else nil. `person_gate_for`
+      # makes each one; a spec passes one with a secret or a clock it knows.
+      # Its code works for `Gate::SHOW_FOR` once shown, as every other does.
       @person_gate : Gate? = nil
-      property person_gate_for : Proc(Gate) = -> { Gate.new }
+      property person_gate_for : Proc(Gate) = -> { Gate.new(on_demand: true) }
 
       # Set before `#listen` on a host started only to show a code: Serve's
       # code admits nothing, and only the pair routes answer.
       property? pairing_only : Bool = false
 
       # The code P2 shows, and the seconds until it changes; nil while
-      # Show a code is closed.
+      # Show a code is closed, and once its 5 minutes have gone.
       def person_code(at : Time = Time.utc) : String?
-        @person_gate.try(&.code(at))
+        showing_person_gate.try(&.code(at))
       end
 
       def person_seconds_remaining(at : Time = Time.utc) : Int32?
-        @person_gate.try(&.seconds_remaining(at))
+        showing_person_gate.try(&.seconds_remaining(at))
+      end
+
+      # The seconds the code goes on showing, or nil when none shows.
+      def person_shows_seconds_left : Int32?
+        @person_gate.try(&.showing_seconds_left)
+      end
+
+      private def showing_person_gate : Gate?
+        @person_gate.try { |gate| gate if gate.showing? }
+      end
+
+      # "Show a code" again, on a card whose code has ended.
+      def show_person_code! : Nil
+        return unless gate = @person_gate
+        gate.show!
+        announce_pairing(true)
       end
 
       # Serve's gate, as every route but the person ones asks it: refused
@@ -87,7 +104,7 @@ module Burl
         return Gate::Verdict::Denied if @pairing_only
         verdict = @gate.admit(code, use_up: use_up)
         return verdict unless verdict.admitted? && code
-        person = @person_gate
+        person = showing_person_gate
         return verdict unless person && Totp.valid?(person.secret, code)
         Gate::Verdict::Denied
       end
@@ -161,10 +178,24 @@ module Burl
         return if on == @person_pairing
         @person_pairing = on
         # A fresh code for each opening; closing drops it.
-        @person_gate = on ? @person_gate_for.call : nil
+        @person_gate = on ? shown_person_gate : nil
         # A sign-in bought with the code while it showed ends with it.
         @gate.end_passing_sessions! unless on
         @person_nonce_lock.synchronize { @person_nonces.clear } unless on
+        announce_pairing(on)
+      end
+
+      private def shown_person_gate : Gate
+        gate = @person_gate_for.call
+        gate.on_show_ended = ->(ended : Gate::ShowEnded) do
+          announce_pairing(false) if ended.ended_by == "expired"
+        end
+        gate.show!
+        gate
+      end
+
+      # The advert says "code on" only while a code shows.
+      private def announce_pairing(on : Bool) : Nil
         return unless advert = @advert
         @advert = advert.with_pairing(on)
         return unless responder = @responder
@@ -220,10 +251,12 @@ module Burl
         in Gate::Verdict::Throttled
           refuse(context, 429, "too many attempts for this code; wait for it to change")
           true
-        in Gate::Verdict::Denied, Gate::Verdict::NotShowing
-          # Show a code's gate is never on demand, so it never says
-          # NotShowing; were it to, the code is not one this gate takes.
+        in Gate::Verdict::Denied
           refuse(context, 401, "adding a person needs the code Show a code shows, in #{CODE_HEADER}")
+          true
+        in Gate::Verdict::NotShowing
+          context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
+          refuse(context, 409, PERSON_NOT_SHOWING)
           true
         in Gate::Verdict::Admitted
           false

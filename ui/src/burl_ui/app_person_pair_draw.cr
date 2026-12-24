@@ -117,25 +117,52 @@ module Burl
         home = link_home
         me = home.try(&.name) || "this machine"
         draw_text("Show a code", left, row, LINK_WORDS_SIZE + 1, Palette.text, Fonts::Face::Bold)
-        row = trust_lines("On their burl: Add a person > Type their code, pick #{me}, and type:", left, row + 28, text_w)
-        code, seconds = person_code_shown
-        code_w = measure_text(code, PERSON_CODE_SIZE, Fonts::Face::Bold)
-        draw_text(code, left + (text_w - code_w) // 2, row + 4, PERSON_CODE_SIZE, Palette.text, Fonts::Face::Bold)
-        record_region("panel.identity.pair_code", left + (text_w - code_w) // 2, row + 4, code_w, PERSON_CODE_SIZE)
-        row += PERSON_CODE_SIZE + 14
-        if error = @person_listen_error
-          row = trust_lines(error, left, row, text_w, color: TRACING_ERROR)
+        if person_code_ended?
+          row = draw_person_code_ended(left, row + 28, text_w)
         else
-          where = person_show_address.try { |a| "#{me} on #{a} . " } || ""
-          draw_text("#{where}new code in #{seconds} s", left, row, TRUST_SMALL_SIZE - 1, Palette.muted)
-          draw_text("This code only adds a person. It stops at Close.", left, row + 18, TRUST_SMALL_SIZE - 1, Palette.muted)
-          row += 40
+          row = trust_lines("On their burl: Add a person > Type their code, pick #{me}, and type:", left, row + 28, text_w)
+          code, seconds = person_code_shown
+          code_w = measure_text(code, PERSON_CODE_SIZE, Fonts::Face::Bold)
+          draw_text(code, left + (text_w - code_w) // 2, row + 4, PERSON_CODE_SIZE, Palette.text, Fonts::Face::Bold)
+          record_region("panel.identity.pair_code", left + (text_w - code_w) // 2, row + 4, code_w, PERSON_CODE_SIZE)
+          row += PERSON_CODE_SIZE + 14
+          if error = @person_listen_error
+            row = trust_lines(error, left, row, text_w, color: TRACING_ERROR)
+          else
+            where = person_show_address.try { |a| "#{me} on #{a} . " } || ""
+            draw_text("#{where}new code in #{seconds} s", left, row, TRUST_SMALL_SIZE - 1, Palette.muted)
+            row = trust_lines("This code only adds a person. #{person_shows_line}", left, row + 18, text_w,
+              TRUST_SMALL_SIZE - 1, Palette.muted) + 8
+          end
         end
         @person_drawn_card = request = person_card
         if request
           row = draw_person_card(request, left - 4, row, text_w + 8)
         end
         @actions["identity-person-close"].call if trust_button("Close", left, row + 10)
+      end
+
+      # The Serve panel's words for the same 5 minutes; a scenario pins them
+      # at the start of a showing.
+      private def person_shows_line : String
+        seconds = CLOCK_OVERRIDE || @person_pinned_address ? nil : person_show_host.try(&.person_shows_seconds_left)
+        serve_shows_line(seconds || Burl::Serve::Gate::SHOW_FOR.total_seconds.to_i)
+      end
+
+      PERSON_NONE_SHOWING = "No code showing."
+      PERSON_CODE_ENDED   = "The last one ended after 5 minutes. A code only adds a person."
+
+      private def person_code_ended? : Bool
+        return @person_pinned_ended if CLOCK_OVERRIDE || @person_pinned_address
+        return false unless host = person_show_host
+        host.person_pairing? && host.person_code.nil?
+      end
+
+      private def draw_person_code_ended(left : Int32, row : Int32, text_w : Int32) : Int32
+        person_show_host.try(&.show_person_code!) if trust_button("Show a code", left, row)
+        draw_text(PERSON_NONE_SHOWING, left + TRUST_BTN_W + 12, row + 6, TRUST_TEXT_SIZE, Palette.text)
+        record_region("panel.identity.pair_no_code", left, row, text_w, TRUST_BTN_H)
+        trust_lines(PERSON_CODE_ENDED, left, row + TRUST_BTN_H + 10, text_w, TRUST_SMALL_SIZE, Palette.muted) + 8
       end
 
       # The code as P2 draws it, "418 207", and the seconds until it changes.
