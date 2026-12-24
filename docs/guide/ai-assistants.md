@@ -87,7 +87,7 @@ An assistant can also write guidance, but doing so never accepts it. Every chang
 
 ## Accept guidance
 
-When a note you are viewing has guidance this machine has not accepted, a strip appears at the bottom of the window: `this machine has not accepted "<title>"'s guidance`. Press `Show to accept` to display the rules, read them, then press `Accept guidance`. `Not now` dismisses the strip for that note.
+When a note you are viewing has guidance this machine has not accepted, a strip appears at the bottom of the window: `this machine has not accepted "<title>"'s guidance`. Press `Show to accept` to display the rules, read them, then press `Accept guidance`. `Not now` dismisses the strip for that note. The bell's **To accept** tab lists every note whose guidance waits for you on this computer; see [the bell in the footer](remarks-and-questions.md#the-bell-in-the-footer).
 
 Guidance on an ancestor is accepted where it lives. GUIDANCE in the context column lists the ancestors that carry their own guidance, marked accepted or not; clicking one takes you to it.
 

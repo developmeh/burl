@@ -64,10 +64,12 @@ The What changed setting is saved in the notebook, so a copy of the whole file c
 
 ## The bell in the footer
 
-At the left of the footer's chips, a bell shows two numbers, such as "2 | 1": the notes that changed since you last looked, then the questions waiting for an answer anywhere in the notebook. Clicking it opens a short list with two tabs:
+At the left of the footer's chips, a bell shows two numbers, such as "2 | 1": the notes that changed since you last looked, then the questions waiting for an answer anywhere in the notebook. Clicking it opens a short list with tabs:
 
 - **Changes**: the five notes that changed most recently, newest first. Each shows when it changed and how many lines were added, changed and removed, and a note holding an unanswered question is marked "? 1 open". Click the bell or its first number to open this tab.
+- **Remarks**: the lines with remarks that are new since you looked, each with its note and line, who wrote the newest remark and when, and its first words. Click a row to open the note with that line's remark card open.
 - **Questions**: the notes holding unanswered questions, newest asked first, each with its newest question. Click the bell's second number to open this tab.
+- **To accept**: what waits for your accept on this computer: notes whose guidance you have not accepted here, recipes with a schedule or a trigger that you have not accepted here, and dated todo lines that wait for you. Click a row to open its note and accept there; the list itself accepts nothing. **Not now** at a row's right end puts that row off on this computer until its text changes, and **Show them** at the foot lists the rows you put off. A row you put off is still not accepted. The bell's numbers do not count this tab; open the bell and press **To accept**.
 
 Switch between the tabs at the top of the list. Click a note to open it. Esc, a click outside, or a second click on the same number closes the list.
 
