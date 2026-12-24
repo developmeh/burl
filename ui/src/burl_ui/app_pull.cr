@@ -414,6 +414,12 @@ module Burl
           @pull_identity = identity
           @pull_fingerprint = identity.shown_fingerprint
           @pull_verdict = pull_verdict_label(verdict, identity, url)
+          if destination = get_destination_for(url)
+            @pull_checked_db = @db.path
+            @pull_destination = destination
+            @pull_stage = "related"
+            return pull_fetch!
+          end
           answer = Burl::Serve::Client.roots(url, code, identity)
           @pull_roots = answer
           @pull_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
@@ -510,6 +516,8 @@ module Burl
         @pull_rebuilding = false
         @pull_stage = "fetching"
         hint = link_pull_hint_for(url)
+        opens = get_destination_for(url) ? @link_search.try(&.url) : nil
+        @get_opens = opens
 
         Dir.mkdir_p(File.dirname(destination))
         spawn do
@@ -546,6 +554,8 @@ module Burl
           rescue ex
             @pull_failed = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
           ensure
+            # A get keeps no part of a notebook it did not finish.
+            Burl::Serve::Client.discard_partial(destination) if opens && @pull_failed
             # Last, so a frame that sees this can trust everything above
             # it -- including a `@pull_failed` set on the way through.
             @pull_done = true
@@ -860,6 +870,11 @@ module Burl
           return false
         end
         return false unless destination = @pull_destination
+        if link = @get_opens
+          @get_opens = nil
+          open_got_notebook!(destination, link)
+          return true
+        end
         # Straight into #434a's preview panel, which knows nothing about
         # the network: the fetched file is a copy on this disk like any
         # other, and `#preview_copy!` is the same call the "Import from a

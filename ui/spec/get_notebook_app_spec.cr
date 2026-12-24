@@ -134,19 +134,21 @@ describe "getting a linked notebook" do
     end
   end
 
-  # A part left by an earlier try is as unfinished as this one.
-  it "keeps no file and no part of one when the fetch fails" do
+  # A fetch that fails after the code was taken: a file has appeared at the
+  # path since it was chosen.
+  it "keeps no part of a notebook when the fetch fails, and leaves that file" do
     gn_world do |w|
       dest = File.join(w.folder, "research.burl")
+      w.app.get_notebook_into!(w.url, dest).should be_nil
       part = Burl::Serve::Client.partial_path(dest)
       Dir.mkdir(File.dirname(part), 0o700)
       File.write(part, "half a notebook")
-      w.app.get_notebook_into!(w.url, dest).should be_nil
-      w.app.gn_code!("000000")
+      File.write(dest, "mine")
+      w.app.gn_code!(w.code)
       w.app.spec_actions["pull-check"].call
       w.app.gn_finish!
       w.app.gn_error.should_not be_nil
-      File.exists?(dest).should be_false
+      File.read(dest).should eq("mine")
       File.exists?(part).should be_false
     end
   end
