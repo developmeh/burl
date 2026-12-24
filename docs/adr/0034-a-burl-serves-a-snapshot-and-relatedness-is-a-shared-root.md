@@ -597,6 +597,24 @@ answers each at `/n/<name>/`. That makes three things that construct a
 Added as written on plan 1629's decisions D1 and D5, ruled by Paul on
 2026-11-21 (review 1633).
 
+**Amended 2026-12-24: a window a link opens may look on the network.**
+Paul ruled on 2026-12-23 that a link to a note in none of our notebooks
+opens a fresh window that says so and looks over mDNS for a computer
+serving that notebook, and then approved the drawings of that window.
+Until then burl-ui searched only while the Serve panel was open. The
+look is narrow:
+
+- It starts only in the window that a link no open window and no recent
+  notebook holds has opened, which has no notebook, and only when the
+  link names one. **Look again** in that window starts it once more.
+- Each look opens its browser, waits two seconds and closes it.
+- It connects to no computer. It is given the computers met before only
+  to say which of the answers is one of them, and probes none.
+- Nothing is fetched without a press.
+
+burl-ui names the look's module in one file, `app_link_search.cr`, and
+`ui/spec/serve_require_spec.cr` fails on any other.
+
 ### 7. Authentication: RFC 6238, and an honest account of what it is
 
 `Burl::Totp` implements RFC 6238 over `OpenSSL::HMAC`: HMAC-SHA1, a 30
