@@ -47,6 +47,9 @@ module Burl
       # The headline's top, in hundredths of the pane's height, the same in
       # every state: what comes under it grows downward.
       LINK_HEAD_AT = 37
+      # And in a pane too narrow for a row at its full width, where
+      # everything wraps and needs the height.
+      LINK_HEAD_AT_NARROW = 6
 
       getter link_search : LinkSearch? = nil
 
@@ -150,7 +153,8 @@ module Burl
         @link_search_hits.clear
         return unless search = @link_search
         x, _, w, _ = empty_state_bounds
-        y = draw_link_text(LINK_NOT_HERE, x, w, content_h * LINK_HEAD_AT // 100, LINK_HEAD_SIZE, empty_title_color)
+        at = w - 2 * EMPTY_PAD < LINK_ROW_WIDTH ? LINK_HEAD_AT_NARROW : LINK_HEAD_AT
+        y = draw_link_text(LINK_NOT_HERE, x, w, content_h * at // 100, LINK_HEAD_SIZE, empty_title_color)
         return unless search.hint
         y += EMPTY_LINE_GAP
         unless found = search.found
@@ -214,6 +218,15 @@ module Burl
         lines
       end
 
+      # An address too wide for one line breaks after its `//` first, so
+      # the host and port stay whole where they can.
+      private def link_address_lines(url : String, room : Int32) : Array(String)
+        return [url] if measure_text(url, EMPTY_TEXT_SIZE) <= room
+        scheme, slashes, rest = url.partition("//")
+        return link_wrap(url, room, EMPTY_TEXT_SIZE) if slashes.empty?
+        ["#{scheme}//"] + link_wrap(rest, room, EMPTY_TEXT_SIZE)
+      end
+
       # A row's fill: white on a light page, and on a dark one the page
       # lifted a little toward its text. The theme has no panel slot.
       private def link_panel_color : Raylib::Color
@@ -237,7 +250,7 @@ module Burl
         mark_w = mark.empty? ? 0 : measure_text(mark, EMPTY_TEXT_SIZE)
         beside = mark.empty? || measure_text(computer.name, EMPTY_TEXT_SIZE) + pad + mark_w <= room
         names = beside ? [computer.name] : link_wrap(computer.name, room, EMPTY_TEXT_SIZE)
-        addresses = link_wrap(computer.base_url, room, EMPTY_TEXT_SIZE)
+        addresses = link_address_lines(computer.base_url, room)
         step = EMPTY_TEXT_SIZE + 4
         lines = names.size + (beside ? 0 : 1) + addresses.size
         h = {LINK_ROW_HEIGHT, lines * step + 2 * EMPTY_LINE_GAP + LINK_ROW_GAP}.max
