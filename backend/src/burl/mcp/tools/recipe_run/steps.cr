@@ -39,31 +39,51 @@ module Burl
         offers = Burl::Recipe::Complete.steps(query, vocabulary)
           .select { |offer| Burl::Recipe::Complete.spec_of(offer.signature).nil? }
         listed = built.map { |spec| built_in_step(spec) } + offers.map { |offer| offered_step(offer) }
-        with_declare(listed, vocabulary)
-        steps_answer(listed.first(STEPS_LISTED), query, listed.size - STEPS_LISTED)
+        beside = query.strip.empty? ? [] of String : beside(listed, vocabulary)
+        steps_answer(listed.first(STEPS_LISTED), query, listed.size - STEPS_LISTED, beside)
       end
 
       DECLARE      = "Declare {v: text}"
       DECLARE_DOES = "Makes one row of the values, in the order written, for `Add a row ... from` to put " \
                      "into a table. Join them with and."
 
-      # A step that adds a row from a row is no use to an agent that cannot
-      # make one, and the words that find it do not find `Declare`.
-      private def with_declare(listed : Array(Hash(String, String)), vocabulary : Burl::Recipe::Vocabulary) : Nil
-        return unless listed.any?(&.["pattern"].ends_with?("from {r: row}"))
-        found = listed.find(&.["pattern"].== DECLARE)
-        unless found
-          offer = Burl::Recipe::Complete.steps("Declare", vocabulary).find(&.signature.pattern.== DECLARE)
-          return unless offer
-          listed << (found = offered_step(offer))
+      # What makes each kind of list a step may take.
+      MAKERS     = {"notes" => "Notes of {x: note}", "tasks" => "Tasks of {x: note}", "rows" => "Rows of {n: note}"}
+      MAKER_DOES = "Makes the list: write it `as found`, then `found` in the step that takes it."
+
+      STEPS_UNMATCHED = "No step matches these words. Ask with one or two words of a step, as `move` or " \
+                        "`add text`; an empty query lists every pattern."
+
+      # A step is no use to an agent that cannot make what it takes, and the
+      # words that find it do not find that step. Adds each to `listed`, and
+      # returns the patterns to tell in full.
+      private def beside(listed : Array(Hash(String, String)),
+                         vocabulary : Burl::Recipe::Vocabulary) : Array(String)
+        taken = listed.map(&.["pattern"])
+        wanted = MAKERS.compact_map do |kind, maker|
+          {maker, MAKER_DOES} if taken.any?(&.matches?(/\{\w+: #{kind}\}/))
         end
-        found["does"] = DECLARE_DOES
+        wanted << {DECLARE, DECLARE_DOES} if taken.any?(&.ends_with?("from {r: row}"))
+        wanted.compact_map do |pattern, does|
+          if step = listed.find(&.["pattern"].== pattern)
+            step["does"] = does if pattern == DECLARE
+          else
+            offer = Burl::Recipe::Complete.steps(pattern.split(" {").first, vocabulary)
+              .find(&.signature.pattern.== pattern) || next
+            step = offered_step(offer)
+            step["does"] = does
+            step.delete("writes")
+            listed << step
+          end
+          pattern
+        end
       end
 
       # The steps told in full, and every other by its pattern, so what a
       # notebook's own verb says stays apart from burl's.
-      private def steps_answer(listed : Array(Hash(String, String)), query : String, more : Int32) : String
-        full = query.strip.empty? ? [] of Hash(String, String) : in_full(listed, query)
+      private def steps_answer(listed : Array(Hash(String, String)), query : String, more : Int32,
+                               beside : Array(String)) : String
+        full = query.strip.empty? ? [] of Hash(String, String) : in_full(listed, query, beside)
         bare = listed.reject { |step| full.includes?(step) }
         own, built = bare.partition { |step| step["source"] == "notebook" }
         JSON.build do |json|
@@ -71,28 +91,35 @@ module Burl
             json.field "steps", full
             json.field "patterns", built.map(&.["pattern"]) unless built.empty?
             json.field "notebook_patterns", own.map(&.["pattern"]) unless own.empty?
-            json.field "how", STEPS_HOW unless bare.empty?
+            if listed.empty?
+              json.field "how", STEPS_UNMATCHED
+            elsif !bare.empty?
+              json.field "how", STEPS_HOW
+            end
             json.field "more", more if more > 0
           end
         end
       end
 
-      # As many as fit, one at least: a step the query starts to name first,
-      # then a list step, whose filters nothing else says, then the rest.
-      private def in_full(listed : Array(Hash(String, String)), query : String) : Array(Hash(String, String))
+      # Those `beside` others, then as many of the rest as fit, one at least:
+      # a step the query starts to name first, then a list step, whose filters
+      # nothing else says, then the rest.
+      private def in_full(listed : Array(Hash(String, String)), query : String,
+                          beside : Array(String)) : Array(Hash(String, String))
         named = query.strip.downcase
-        ordered = listed.each_with_index.to_a.sort_by! do |step, at|
-          asked = step["pattern"].downcase.starts_with?(named) ? 1 : 2
-          asked = 0 if step["does"] == DECLARE_DOES
-          {asked, step.has_key?("narrows") ? 0 : 1, at}
+        full, rest = listed.partition { |step| beside.includes?(step["pattern"]) }
+        ordered = rest.each_with_index.to_a.sort_by! do |step, at|
+          {step["pattern"].downcase.starts_with?(named) ? 0 : 1, step.has_key?("narrows") ? 0 : 1, at}
         end
         size = listed.sum { |step| step["pattern"].to_json.bytesize + 1 } + STEPS_HOW.bytesize + STEPS_KEYS
-        full = [] of Hash(String, String)
+        size += full.sum { |step| step.to_json.bytesize - step["pattern"].to_json.bytesize }
+        others = 0
         ordered.each do |step, _|
           grows = step.to_json.bytesize - step["pattern"].to_json.bytesize
-          next if !full.empty? && size + grows > STEPS_BYTES
+          next if others > 0 && size + grows > STEPS_BYTES
           size += grows
           full << step
+          others += 1
         end
         full
       end
