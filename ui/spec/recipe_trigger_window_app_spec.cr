@@ -431,7 +431,9 @@ describe "the words of a triggered recipe in the window" do
       recipe = win.counter(log)
       win.accept(recipe)
       win.note("Page", under: win.trial)
-      win.app.trigwin_finish!
+      # One frame: stop is offered for a minute after a run.
+      win.app.trigwin_frame!(0.5)
+      win.lines(log).should eq(1)
       win.app.trigwin_show!(recipe.id)
       win.app.trigwin_buttons.should contain("stop")
       win.app.trigwin_stop!
