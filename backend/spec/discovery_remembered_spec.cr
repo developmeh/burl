@@ -24,13 +24,13 @@ end
 
 private def rem_lister(remembered, recent = [] of Burl::Discovery::Lister::Recent,
                        answers = ->(_r : Burl::Discovery::Lister::Recent) { true },
-                       reask = 300.milliseconds) : {Burl::Discovery::Lister, Int32}
+                       reask = 300.milliseconds, look = 300.milliseconds) : {Burl::Discovery::Lister, Int32}
   socket = UDPSocket.new(Socket::Family::INET)
   socket.bind("127.0.0.1", 0)
   port = socket.local_address.port
   browser = Burl::Discovery::Browser.new(nil, port, group: "127.0.0.1", socket: socket)
   probe = ->(r : Burl::Discovery::Lister::Recent, _t : Time::Span) { answers.call(r) }
-  lister = Burl::Discovery::Lister.new(recent, look: 300.milliseconds, reask: reask,
+  lister = Burl::Discovery::Lister.new(recent, look: look, reask: reask,
     probe: probe, browser: browser, remembered: remembered,
     resolve: ->(_r : Burl::Discovery::Lister::Recent) { [] of String })
   REM_LISTERS << lister
@@ -58,6 +58,28 @@ private def rem_eventually(&)
     raise "timed out" if Time.instant > deadline
     sleep 10.milliseconds
   end
+end
+
+# Announces `advert` from `source` now and once in each look after, as a
+# running host answers the question each look asks, until `stop` is set.
+private def rem_keep(lister, source : String, port : Int32, advert, stop : Atomic(Bool)) : Nil
+  rem_send(source, port, advert)
+  spawn do
+    answered = true
+    until stop.get
+      looking = lister.snapshot.looking?
+      rem_send(source, port, advert) if looking && !answered
+      answered = looking
+      sleep 20.milliseconds
+    end
+  end
+end
+
+# Sends a row of another computer from `source` and waits for it, so what
+# was sent before it has been read.
+private def rem_flush(lister, source : String, port : Int32) : Nil
+  rem_send(source, port, Burl::Discovery::Advert.serving("marker", "nixos", "SHA256:mk00" + "K" * 39, 7373_u16, source))
+  rem_eventually { lister.snapshot.rows.any? { |row| row.name.starts_with?("marker") } }
 end
 
 private def rem_looked(lister) : Nil
@@ -88,7 +110,7 @@ describe "Burl::Discovery::Lister's remembered computers" do
     lister, _ = rem_lister([rem_computer], answers: ->(_r : Burl::Discovery::Lister::Recent) { false }, reask: 10.seconds)
     rem_looked(lister)
     row = lister.snapshot.rows.first
-    {row.asking?, row.answering?, row.name}.should eq({false, false, "Studio Mac"})
+    {row.asking?, row.silent?, row.name}.should eq({false, true, "Studio Mac"})
   end
 
   it "marks one that answers by address as answering, with no tag of where" do
@@ -108,15 +130,39 @@ describe "Burl::Discovery::Lister's remembered computers" do
     rows.first.synced_at.should eq(REM_AT)
   end
 
-  it "keeps a silent computer's row where it was, and moves it when another address names its key" do
+  it "does not move a silent computer's row after one missed look" do
     lister, port = rem_lister([rem_computer], answers: ->(_r : Burl::Discovery::Lister::Recent) { false }, reask: 10.seconds)
     rem_looked(lister)
     rem_send("127.0.0.3", port, rem_advert("127.0.0.3"))
+    rem_flush(lister, "127.0.0.3", port)
+    row = lister.snapshot.rows.first
+    {row.address, row.moved_from, row.silent?}.should eq({"127.0.0.2", nil, true})
+  end
+
+  it "moves a silent computer's row once it has missed as many looks as any row" do
+    lister, port = rem_lister([rem_computer], answers: ->(_r : Burl::Discovery::Lister::Recent) { false })
+    stop = Atomic(Bool).new(false)
+    rem_keep(lister, "127.0.0.3", port, rem_advert("127.0.0.3"), stop)
     rem_eventually { lister.snapshot.rows.first.moved_from }
+    stop.set(true)
     row = lister.snapshot.rows.first
     {row.name, row.address, row.moved_from, row.synced_at}.should eq({"Studio Mac", "127.0.0.3", "127.0.0.2:7374", REM_AT})
     row.base_url.should eq("http://127.0.0.3:7374/n/recipes/")
-    lister.snapshot.rows.size.should eq(1)
+    lister.snapshot.rows.count(&.synced_at).should eq(1)
+  end
+
+  # The opening moment: the row has not answered yet.
+  it "stays at the recorded address when another names its key before the probe answers" do
+    held = Channel(Nil).new
+    lister, port = rem_lister([rem_computer], answers: ->(_r : Burl::Discovery::Lister::Recent) { held.receive?; true },
+      look: 3.seconds)
+    rem_send("127.0.0.3", port, rem_advert("127.0.0.3"))
+    rem_flush(lister, "127.0.0.3", port)
+    lister.snapshot.rows.first.asking?.should be_true
+    held.close
+    rem_looked(lister)
+    row = lister.snapshot.rows.first
+    {row.address, row.moved_from, row.base_url}.should eq({"127.0.0.2", nil, "http://127.0.0.2:7374/n/recipes"})
   end
 
   it "does not move while the recorded address answers" do
