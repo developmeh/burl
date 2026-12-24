@@ -2,6 +2,7 @@ package co.burl.droid
 
 import android.app.Activity
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.nsd.DiscoveryRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -87,12 +88,22 @@ class Browse(private val a: Activity, private val subtype: String? = null,
                 resolving = false
                 val host = info.host?.hostAddress
                 val txt = info.attributes.mapValues { (_, v) -> v?.toString(Charsets.UTF_8) ?: "" }
-                val row = host?.let { Found.row(info.serviceName, it, info.port, txt) }
+                // A look for a link's notebook drops an address off this network
+                // before there is a row for it.
+                val row = host?.takeIf { subtype == null || Found.near(it, subnets()) }
+                    ?.let { Found.row(info.serviceName, it, info.port, txt) }
                 Log.i(TAG, "browse: ${info.serviceName} at $host:${info.port} -> $row")
                 if (row != null && running) { rows[info.serviceName] = row; onRows(LinkedHashMap(rows)) }
                 next()
             }
         })
+    }
+
+    // The addresses and prefix lengths of the network the phone is on.
+    private fun subnets(): List<Pair<ByteArray, Int>> {
+        val net = a.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val links = net.activeNetwork?.let { net.getLinkProperties(it) } ?: return emptyList()
+        return links.linkAddresses.map { it.address.address to it.prefixLength }
     }
 
     companion object { const val TAG = "burl-browse" }
