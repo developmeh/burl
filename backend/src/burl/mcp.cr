@@ -7,6 +7,7 @@
 # this and `burl.cr`; nothing else needs either.
 require "./mcp/path_roots"
 require "./mcp/protocol"
+require "./mcp/modern"
 require "./mcp/tools"
 require "./mcp/server"
 require "./mcp/session_socket"

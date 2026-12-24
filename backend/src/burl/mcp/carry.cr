@@ -52,9 +52,12 @@ module Burl
       # The sent runs that can still be taken back.
       getter runs : Array(RecipeRuns::Kept) = [] of RecipeRuns::Kept
 
+      # The ids of the subscriptions that want to hear of new tools.
+      getter listens : Array(JSON::Any) = [] of JSON::Any
+
       def initialize(@from_version, @trigger, @client_name, @protocol_version, @asks,
                      @compaction_owed, @tools_digest, pending : Bytes,
-                     @runs = [] of RecipeRuns::Kept)
+                     @runs = [] of RecipeRuns::Kept, @listens = [] of JSON::Any)
         @pending = Base64.strict_encode(pending)
       end
 

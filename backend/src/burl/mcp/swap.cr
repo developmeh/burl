@@ -190,7 +190,7 @@ module Burl
         asks = @tools.announcer.carried
         owed = @compactor.try(&.owed?) || false
         carry = Carry.new(@running_version, trigger, @protocol.client_name, @protocol.negotiated_version,
-          asks, owed, @protocol.listed_digest, pending, @tools.recipe_runs.all)
+          asks, owed, @protocol.listed_digest, pending, @tools.recipe_runs.all, @protocol.listens)
         path = carry.write
         ENV[Carry::ENV_VAR] = path
         span(trigger, "swapped") do |attrs|

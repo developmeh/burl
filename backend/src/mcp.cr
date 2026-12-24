@@ -246,7 +246,8 @@ begin
     tools.recipe_runs.restore(carry.runs)
     compactor.owe! if carry.compaction_owed
     protocol.restore(carry.protocol_version, carry.client_name, carry.tools_digest,
-      "burl-mcp #{Burl::VERSION} took over this session from #{carry.from_version}.")
+      "burl-mcp #{Burl::VERSION} took over this session from #{carry.from_version}.",
+      listens: carry.listens)
     pending = carry.pending_bytes
     list_changed = !carry.tools_digest.nil? && carry.tools_digest != protocol.tools_digest
     Burl::TerminalText::ERROR.puts "burl-mcp: took over this session from #{carry.from_version} (#{carry.trigger}): " \

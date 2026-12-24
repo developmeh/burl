@@ -42,6 +42,11 @@ the server offers and says what it did before. It also adds
 *burl_recipe_undo*, which takes back one run of the session: all of it, or
 nothing when a note it wrote has changed since.
 
+With *--recipes* the server also speaks protocol revision 2026-07-28 to a
+client that asks in it, beside the older handshake, and serves one skill,
+_writing-burl-recipes_, which tells the assistant how to write a recipe.
+Its text is built into burl-mcp and holds nothing from the notebook.
+
 *--attach-root* _DIR_ lets *burl_merge_report* and *burl_database_create*
 reach _DIR_. Repeat it for more than one directory. *burl_merge_report*
 reads a notebook, and *burl_database_create* writes a new one, only when

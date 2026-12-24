@@ -37,7 +37,7 @@ module Burl
       end
 
       def run : Nil
-        send(Protocol::LIST_CHANGED) if @list_changed
+        @protocol.list_changed_lines.each { |line| send(line) } if @list_changed
         while line = @reader.gets
           @compactor.try(&.touch)
           swap_after = false

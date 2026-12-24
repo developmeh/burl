@@ -92,11 +92,12 @@ module Burl
 
       # Takes over a session an older build negotiated.
       def restore(negotiated_version : String?, client_name : String?, listed_digest : String?,
-                  took_over : String) : Nil
+                  took_over : String, listens : Array(JSON::Any) = [] of JSON::Any) : Nil
         @negotiated_version = negotiated_version
         @client_name = client_name
         @listed_digest = listed_digest
         @took_over = took_over
+        restore_listens(listens)
         Burl::NoteLog.by = "mcp:#{client_name}" if Burl::NoteLog.by && client_name && !client_name.empty?
       end
 
@@ -226,9 +227,15 @@ module Burl
           return error_response(id, INVALID_REQUEST, "Missing method")
         end
 
+        cancelled(object) if !id && method == "notifications/cancelled" && @tools.recipes?
+
         # Notifications first, and *all* of them: the rule is about the
         # absence of an id, not about which method was named.
         return nil unless id
+
+        if meta = modern_meta(object)
+          return modern(id, method, object["params"]?, meta)
+        end
 
         case method
         when "initialize"
