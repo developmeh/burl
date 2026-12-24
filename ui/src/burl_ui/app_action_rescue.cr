@@ -100,8 +100,11 @@ module Burl
       end
 
       # Called just before the old notebook's connection is closed, and at
-      # the top of `#reset_to!` for the callers that close nothing.
+      # the top of `#reset_to!` for the callers that close nothing. Work in
+      # progress ends here, while that connection is open: asked of a closed
+      # one, the pool makes a new connection that nothing closes.
       private def begin_notebook_swap! : Nil
+        recipe_abandon_work!
         stop_recipe_counts!
         @notebook_swap_unfinished = true
       end
