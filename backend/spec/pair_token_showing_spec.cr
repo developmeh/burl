@@ -157,6 +157,8 @@ end
 
 describe "the showing a gate is in (plan 2542, Hide clears the host's pair tokens)" do
   it "numbers each showing of an on-demand gate, and has none between them" do
+    # Show again while one shows keeps the number (CODEAGAIN, rule 11): a
+    # pairing under way goes on.
     clock = TokenShowClock.new(Time.utc(2026, 12, 13, 9, 0, 0))
     gate = Burl::Serve::Gate.new(clock: clock.proc, on_demand: true)
     gate.showing_now.should be_nil
@@ -164,14 +166,16 @@ describe "the showing a gate is in (plan 2542, Hide clears the host's pair token
     first = gate.showing_now.not_nil!
     gate.show!
     second = gate.showing_now.not_nil!
-    second.should_not eq(first)
+    second.should eq(first)
     gate.hide!
     gate.showing_now.should be_nil
     gate.show!
     third = gate.showing_now.not_nil!
-    [first, second].should_not contain(third)
+    third.should_not eq(first)
     clock.advance(Burl::Serve::Gate::SHOW_FOR)
     gate.showing_now.should be_nil
+    gate.show!
+    [first, third].should_not contain(gate.showing_now.not_nil!)
   end
 
   it "has one showing that never ends for a gate that is not on demand" do

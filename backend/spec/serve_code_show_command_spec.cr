@@ -123,14 +123,20 @@ describe "a serve's code socket, `code` and `show`" do
 
   it "shows one at show, and starts its 5 minutes over at the next" do
     with_show_dir do |dir|
-      with_socket(dir, 7373, "/n.burl") do |socket, gate|
+      now = Time.utc(2026, 12, 13, 9, 0, 0)
+      clocked = Burl::Serve::Gate.new(clock: -> { now }, on_demand: true)
+      with_socket(dir, 7373, "/n.burl", clocked) do |socket, gate|
         result = raw_command(socket.path, %({"cmd":"show"}))["result"]
         result["showing"].as_bool.should be_true
         result["code"].as_s.should match(/\A\d{6}\z/)
         result["showing_left"].as_i.should eq(300)
         first = gate.showing_now
-        raw_command(socket.path, %({"cmd":"show"}))
-        gate.showing_now.should_not eq(first)
+        now += 100.seconds
+        gate.showing_seconds_left.should eq(200)
+        again = raw_command(socket.path, %({"cmd":"show"}))["result"]
+        again["showing_left"].as_i.should eq(300)
+        # The same showing (CODEAGAIN, rule 11): a pairing under way goes on.
+        gate.showing_now.should eq(first)
       end
     end
   end
