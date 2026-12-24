@@ -29,6 +29,17 @@ class Burl::UI::App
     sync_body_to_selection!
   end
 
+  # A Serve panel part way through "Get notebook...": an empty window, the
+  # address filled and the code field holding the keys.
+  def kd_getting! : Nil
+    spec_step("new-empty-database")
+    @actions["serve"].call
+    url = "http://127.0.0.1:9"
+    @get_into = {url, "research.burl", "burl://note/0de000000000000000000000000000ff"}
+    @pull_url_field.set(url)
+    @pull_focus = "code"
+  end
+
   # The dialog's state, reached the way a person reaches it where an
   # action opens it, and set directly where nothing short of a second
   # copy or a running server would. Answers a description of the state
@@ -76,7 +87,7 @@ class Burl::UI::App
     in .popup?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?, .bell?,
        .merge_preview?, .import_pick?, .svg_offer?, .puml_view?, .held_forks?, .identity?, .serve?, .tracing?,
        .decorate_bind?
-      nil
+      kd_getting! if setup == :getting
     in .stamp?
       # The panel open over the note, with nothing to choose: the keys reach it.
       @stamp_panel = Burl::UI::StampPanel.new([] of Burl::UI::StampPanel::Choice)
@@ -379,6 +390,7 @@ KD_INVENTORY = [
   {KdMode::ShaderEdit, "Enter", "shader-name-done", :name}, {KdMode::ShaderEdit, "Tab", "shader-name-done", :name},
 
   {KdMode::Serve, "Escape", "escape", nil}, {KdMode::Serve, "Tab", "pull-focus-next", nil},
+  {KdMode::Serve, "Enter", "pull-check", :getting}, {KdMode::Serve, "KpEnter", "pull-check", :getting},
   {KdMode::Tracing, "Escape", "escape", nil}, {KdMode::Tracing, "Tab", "tracing-focus-next", nil},
 
   {KdMode::Stamp, "Escape", "stamp-cancel", nil}, {KdMode::Stamp, "Enter", "stamp-place", nil},
@@ -442,6 +454,13 @@ describe "plan 1501 slice 2b, the dialogs' keys" do
     state.should contain "links=false"
     trace.should_not contain "browse-links-relative"
     {logged, trace}.should eq({["field-left"], ["field-left"]})
+  end
+
+  # The ordinary Pull panel takes no Enter.
+  it "in Serve, Enter does nothing unless a notebook is being got" do
+    {"Enter", "KpEnter"}.each do |chord|
+      kd_press(KdMode::Serve, chord)[0..1].should eq({[] of String, [] of String})
+    end
   end
 
   it "in Conflicts, E does nothing without a block conflict" do

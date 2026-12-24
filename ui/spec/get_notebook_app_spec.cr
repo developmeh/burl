@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "./support/app_helpers"
+require "./support/key_input_stub"
 
 # A window opened by a link to a notebook this machine does not have:
 # "Get notebook..." to the linked note. The specs have no window, so they
@@ -370,6 +371,84 @@ describe "the press on Get notebook" do
       w.app.gn_serve_panel?.should be_false
       w.app.db.in_memory?.should be_true
       gn_files(w.folder).reject(&.starts_with?("other.burl")).should eq([] of String)
+    end
+  end
+end
+
+class Burl::UI::App
+  def gn_intro : String
+    serve_intro
+  end
+
+  def gn_url!(url : String) : Nil
+    @pull_url_field.set(url)
+  end
+
+  def gn_url_focus! : Nil
+    pull_focus_clicked!("url")
+  end
+
+  def gn_paired! : Nil
+    @get_needs_code = false
+  end
+
+  # One frame of the Serve panel's keys with `chord` going down.
+  def gn_key!(chord : String) : Nil
+    keys, held = km_chord(chord)
+    @key_input = KmStubInput.new(keys, held)
+    update_serve
+    @key_input = nil
+  end
+end
+
+private GN_LINE = "To get research, press Show a code on studio-mac, " \
+                  "type that code here and press Pull."
+private GN_ORDINARY = "Starts a server other machines on this network can fetch " \
+                      "a copy of this database from."
+
+describe "the code step of Get notebook" do
+  it "says what to do on the computer named, only while getting the notebook" do
+    gn_picking do |w|
+      w.app.spec_actions["browse-confirm"].call
+      w.app.gn_intro.should eq(GN_LINE)
+      w.app.gn_url!("http://127.0.0.1:9")
+      w.app.gn_intro.should eq(GN_ORDINARY)
+      w.app.gn_url!(w.url)
+      w.app.spec_actions["escape"].call
+      w.app.spec_actions["serve"].call
+      w.app.gn_intro.should eq(GN_ORDINARY)
+    end
+  end
+
+  it "keeps the ordinary words where no code is wanted" do
+    gn_picking do |w|
+      w.app.spec_actions["browse-confirm"].call
+      w.app.gn_paired!
+      w.app.gn_intro.should eq(GN_ORDINARY)
+    end
+  end
+
+  it "presses Pull with Enter in the code field" do
+    gn_picking do |w|
+      w.app.spec_actions["browse-confirm"].call
+      w.app.gn_code!(w.code)
+      w.app.gn_key!("Enter")
+      w.app.gn_finish!
+      w.app.gn_error.should be_nil
+      w.app.db.path.should eq(File.join(w.folder, "research.burl"))
+    end
+  end
+
+  it "does nothing with Enter in the address field" do
+    gn_picking do |w|
+      w.app.spec_actions["browse-confirm"].call
+      w.app.gn_code!(w.code)
+      w.app.gn_url_focus!
+      w.app.gn_key!("Enter")
+      w.app.gn_finish!
+      w.app.gn_error.should be_nil
+      w.app.db.in_memory?.should be_true
+      File.exists?(File.join(w.folder, "research.burl")).should be_false
     end
   end
 end
