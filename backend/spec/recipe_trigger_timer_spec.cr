@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "file_utils"
+require "../src/burl/recipe_timer"
 require "../src/burl/recipe_timer/check"
 
 # Plan 430, slice TRIGGER: with burl closed, the recipe timer's check starts
