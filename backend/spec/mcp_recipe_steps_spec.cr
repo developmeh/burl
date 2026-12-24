@@ -38,7 +38,7 @@ describe "burl_recipe_steps" do
     with_wire do |_, _, tools|
       steps(tools, "").should be_empty
       bare(tools, "").size.should be > 50
-      JSON.parse(answer(tools, ""))["how"].as_s.should contain("words of a pattern")
+      JSON.parse(answer(tools, ""))["how"].as_s.should contain("words of its pattern")
     end
   end
 
