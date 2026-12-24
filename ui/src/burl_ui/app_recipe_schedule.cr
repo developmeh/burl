@@ -173,12 +173,18 @@ module Burl
         Burl::Recipe::Schedule.history(shown_run_log, note.stable_id, Burl::DeviceId.current)
       end
 
+      # The line that makes the open recipe run by itself: its `Schedule:`
+      # line, else its `Trigger:` line.
+      def recipe_history_heading : String
+        lines = @body_editor.text.split('\n')
+        lines.compact_map { |l| Burl::Recipe::Schedule.line_text?(l) }.first? ||
+          lines.map(&.strip).find(&.starts_with?(BurlRecipe::Trigger::WORD)) || ""
+      end
+
       private def draw_recipe_history(top : Int32) : Nil
         x = @body_pane_x + RUN_PAD
         rows = recipe_history_rows
-        lines = @body_editor.text.split('\n')
-        schedule = lines.compact_map { |l| Burl::Recipe::Schedule.line_text?(l) }.first? ||
-                   lines.map(&.strip).find(&.starts_with?("#{BurlRecipe::Trigger::WORD}:")) || ""
+        schedule = recipe_history_heading
         caption = "Occurrences on this notebook, newest first. Times are each machine's own; nothing is ordered by them."
         drawn = [schedule, caption] of String
         y = top
