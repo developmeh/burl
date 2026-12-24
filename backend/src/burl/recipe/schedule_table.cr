@@ -102,6 +102,12 @@ module Burl
         # overwritten. With `finish: false`, no claim is: the caller has none,
         # so one it finds is another runner's.
         def record!(record : RunRecord, recipe_hash : String, finish : Bool = true) : Bool
+          # A triggered run that changed nothing leaves no row (note 2871),
+          # whichever log it is finished with.
+          if finish && record.scheduled_for.starts_with?(TRIGGERED) && nothing_changed?(record)
+            release!(record.recipe_stable_id, record.scheduled_for, record.device)
+            return true
+          end
           wrote = false
           WriteTransaction.open(@db) do |conn|
             held = detail_of(conn, record.recipe_stable_id, record.scheduled_for, record.device)
@@ -118,6 +124,11 @@ module Burl
             end
           end
           wrote
+        end
+
+        private def nothing_changed?(record : RunRecord) : Bool
+          return true if record.outcome == "skipped"
+          record.outcome == "ran" && (JSON.parse(record.detail)["written"]?.try(&.as_i?) || 0).zero?
         end
 
         private def detail_of(conn : DB::Connection, recipe_stable_id : String, scheduled_for : String, device : String) : String?

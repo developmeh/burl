@@ -10,29 +10,15 @@ module Burl
     # due run does (`Schedule.run_occurrence`), so what may run is what was
     # accepted here.
     module Trigger
-      # The run log of triggered runs: a run that changed nothing leaves no
-      # row, and the rows it has tell how many of a day's runs wrote.
+      # The run log of triggered runs: its rows tell how many of a day's
+      # runs wrote.
       class RunLog < Schedule::TableRunLog
-        def record!(record : Schedule::RunRecord, recipe_hash : String, finish : Bool = true) : Bool
-          return super unless finish && nothing_changed?(record)
-          release!(record.recipe_stable_id, record.scheduled_for, record.device)
-          true
-        end
-
         # How many triggered runs of the recipe on `date` wrote.
         def wrote_on(recipe_stable_id : String, date : String, device : String) : Int32
           prefix = "#{Schedule::TRIGGERED}#{date}"
           details = @db.query_all("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND device = ? " \
                                   "AND substr(scheduled_for, 1, ?) = ?", recipe_stable_id, device, prefix.size, prefix, as: String)
           details.count { |detail| written_of(detail) > 0 }
-        end
-
-        private def nothing_changed?(record : Schedule::RunRecord) : Bool
-          case record.outcome
-          when "skipped" then true
-          when "ran"     then written_of(record.detail).zero?
-          else                false
-          end
         end
 
         private def written_of(detail : String) : Int32
@@ -83,28 +69,32 @@ module Burl
       # The file is written before a run starts and after it. When it cannot
       # be written nothing starts, so no change can start a run again and
       # again.
+      #
+      # With a `pass`, a window's, the runs go through it: one it has to work
+      # a list out for stays its started run, and `.settle` is told of it
+      # when it ends. Without one each run is brought to its end here.
       def self.run_due!(notes : Notes, acceptance : Acceptance, log : RunLog, seen : Seen, now : Time,
                         device : String = DeviceId.current, floor : Int32 = FLOOR_SECONDS,
-                        ceiling : Int32 = DAY_CEILING) : Array(Schedule::Done)
+                        ceiling : Int32 = DAY_CEILING, pass : Schedule::Pass? = nil) : Array(Schedule::Done)
         done = [] of Schedule::Done
         seen.locked do
           entries = seen.read
           before = entries.to_json
           waiting = pending(notes, acceptance, entries)
+          # A change not yet run for stays new, though a run writes its note.
+          waiting.each_value { |due| due.entry.owed = due.found.keys }
           waiting.keys.each do |id|
+            break if pass.try(&.suspended?)
             due = waiting[id]
             next unless may_start?(log, due, now, device, floor, ceiling)
-            waiting.delete(id)
             apply!(due.entry, due.found)
+            due.entry.owed = [] of String
             due.entry.last_run = now.to_unix
             entries[id] = due.entry
             seen.write(entries)
-            ran = run_to_end(notes, acceptance, log, due.recipe, now, device) || next
+            ran = start(notes, acceptance, log, due.recipe, now, device, pass) || next
             done << ran
-            entries.each { |other, entry| take!(notes, entry, ran.wrote, waiting[other]?.try(&.found)) }
-            # Held from the run that reaches the ceiling, so it stays held
-            # the next day though no check came in between.
-            due.entry.held_on = now.to_s("%F") if log.wrote_on(due.recipe.stable_id, now.to_s("%F"), device) >= ceiling
+            take_in(notes, log, entries, ran, now, device, ceiling)
             seen.write(entries)
           end
           seen.write(entries) unless entries.to_json == before
@@ -112,6 +102,49 @@ module Burl
           Log.warn(exception: ex) { "what was seen under watched notes cannot be written: #{seen.path}" }
         end
         done
+      end
+
+      # Told of the runs a pass finished: what each triggered one wrote is
+      # seen, for every recipe here.
+      def self.settle(notes : Notes, log : Schedule::TableRunLog, seen : Seen, done : Array(Schedule::Done),
+                      now : Time, device : String = DeviceId.current, ceiling : Int32 = DAY_CEILING) : Nil
+        triggered = done.select(&.scheduled_for.starts_with?(Schedule::TRIGGERED))
+        return if triggered.empty?
+        seen.locked do
+          entries = seen.read
+          triggered.each { |ran| take_in(notes, RunLog.new(notes.session), entries, ran, now, device, ceiling) }
+          seen.write(entries)
+        rescue ex : File::Error
+          Log.warn(exception: ex) { "what was seen under watched notes cannot be written: #{seen.path}" }
+        end
+      end
+
+      # A recipe is held from the run that reaches its ceiling, so it stays
+      # held the next day though no check came in between.
+      private def self.take_in(notes : Notes, log : RunLog, entries : Hash(String, Seen::Entry),
+                               ran : Schedule::Done, now : Time, device : String, ceiling : Int32) : Nil
+        date = now.to_s("%F")
+        entries.each do |id, entry|
+          take!(notes, entry, ran.wrote, entry.owed)
+          entry.held_on ||= date if log.wrote_on(id, date, device) >= ceiling
+        end
+      end
+
+      # One run: through `pass`, taking it from the pass's finished ones, or
+      # else brought to its end here. Nil when it did not run or is not over.
+      private def self.start(notes : Notes, acceptance : Acceptance, log : RunLog, recipe : Note, now : Time,
+                             device : String, pass : Schedule::Pass?) : Schedule::Done?
+        return run_to_end(notes, acceptance, log, recipe, now, device) unless pass
+        ran = occurrence(notes, acceptance, log, recipe, now, device, pass)
+        return nil unless ran
+        pass.done.delete(ran)
+        ran unless ran.held
+      end
+
+      private def self.occurrence(notes : Notes, acceptance : Acceptance, log : RunLog, recipe : Note, now : Time,
+                                  device : String, pass : Schedule::Pass) : Schedule::Done?
+        Schedule.run_occurrence(notes, acceptance, log, recipe, "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}",
+          Schedule.stamp(now), device, false, pass: pass, record_held: false)
       end
 
       private Log = ::Log.for("burl.recipes.trigger")
@@ -172,8 +205,7 @@ module Burl
             if pass.started
               pass.resume!(notes, acceptance, log)
             else
-              Schedule.run_occurrence(notes, acceptance, log, recipe, "#{Schedule::TRIGGERED}#{now.to_s("%FT%T")}",
-                Schedule.stamp(now), device, false, pass: pass, record_held: false)
+              occurrence(notes, acceptance, log, recipe, now, device, pass)
             end
             break
           rescue ex

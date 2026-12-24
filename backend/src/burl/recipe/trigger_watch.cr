@@ -56,14 +56,14 @@ module Burl
       # writes start nothing. Only theirs: what another program wrote while it
       # ran is still new, and so is a note in `keep`, a change not yet run for.
       def self.take!(notes : Notes, entry : Seen::Entry, wrote : Array(Int64),
-                     keep : Hash(String, Seen::Child?)? = nil) : Nil
+                     keep : Array(String)? = nil) : Nil
         return if wrote.empty?
         watched = notes.resolve_stable_id(entry.parent) || return
         here = under(notes, watched).to_h { |child| {child.id, child} }
         wrote.each do |id|
           child = here[id]?
           stable_id = child.try(&.stable_id) || notes.find(id).try(&.stable_id) || next
-          next if keep.try(&.has_key?(stable_id))
+          next if keep.try(&.includes?(stable_id))
           if child
             seen_of(notes, child).try { |now| entry.children[child.stable_id] = now }
           else

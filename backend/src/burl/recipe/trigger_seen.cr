@@ -37,6 +37,9 @@ module Burl
           # The day it reached the ceiling. It starts no run until it is
           # accepted again.
           property held_on : String? = nil
+          # Children with a change no run has started for yet: a run that
+          # writes one of them does not take it as seen for this recipe.
+          property owed = [] of String
 
           def initialize(@parent : String)
           end
