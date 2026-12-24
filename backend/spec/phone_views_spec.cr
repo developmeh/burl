@@ -83,6 +83,21 @@ describe "Burl::PhoneEngine#tree (plan 1507, DROID-SCREENS: the tree drawer)" do
     end
   end
 
+  # A legacy or merged file can flag a folder without its children. The
+  # desktop's bell reads each note's own flag, so the bar's pill and the
+  # sheet must both count the child (DROID-BADGE).
+  it "gives the pill the sheet's count, a live note under a flagged one included" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      folder = notes.create(nil, "Flagged alone", body: "")
+      notes.create(folder.id, "Live under it", body: "## Still open? {single}\n\n- [ ] A\n- [ ] B\n")
+      notes.set_archived(folder.id, true)
+      engine = Burl::PhoneEngine.new(db)
+      engine.bell.sum(&.questions.size).should eq(1)
+      engine.open_total.should eq(1)
+    end
+  end
+
   it "leaves out an archived note and every live note under it" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

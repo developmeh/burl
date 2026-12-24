@@ -155,6 +155,11 @@ module Burl
       out.sort_by! { |a| {a.updated_at, a.note_sid} }.reverse!
     end
 
+    # Every open question in the copy, for the bar's pill.
+    def open_total : Int32
+      tree.sum(&.open)
+    end
+
     # One option as the answer sheet draws it (REVIEW 1588 §4 B): its text
     # as written, whether it is ticked, and whether it is a short-answer
     # field ("Other: ___"), which takes text (`#answer_text`) rather than a
