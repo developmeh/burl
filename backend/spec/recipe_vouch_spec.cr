@@ -56,6 +56,19 @@ describe "what a typed save vouches for" do
     end
   end
 
+  # The file can hold a link with the id of its note where the editor shows
+  # only the title, so it does not have the typed characters and does have
+  # the typed recipe.
+  it "accepts though the stored link carries its note's id" do
+    with_vouch_rig do |rig|
+      log = rig.notes.all.find! { |note| note.title == "Log" }
+      recipe = rig.note("")
+      rig.typed(recipe, VOUCH_RECIPE, lands: VOUCH_RECIPE.sub("[[Log]]", "[[Log::#{log.stable_id}]]"))
+      rig.notes.find(recipe.id).not_nil!.body.should_not eq VOUCH_RECIPE
+      rig.accepted?(recipe).should be_true
+    end
+  end
+
   it "keeps an accepted recipe accepted over edits, at the time it was first accepted" do
     with_vouch_rig do |rig|
       recipe = rig.note("")
