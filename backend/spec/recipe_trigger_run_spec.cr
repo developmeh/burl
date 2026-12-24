@@ -712,3 +712,17 @@ describe "a triggered recipe whose watched note is put away" do
     end
   end
 end
+
+describe "go on for a recipe that is not held" do
+  it "does not start the day's count again" do
+    with_trigger_rig do |rig|
+      into = rig.note("Log")
+      recipe = rig.counter("Count", into)
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      rig.check(0, floor: 1, ceiling: 2).should eq ["Count"]
+      Burl::Recipe::Trigger.go_on!(rig.seen, recipe, trigger_at(20))
+      rig.seen.read[recipe.stable_id].counted_from.should be_nil
+    end
+  end
+end
