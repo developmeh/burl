@@ -11,6 +11,10 @@ class Burl::UI::App
     @trigwin_now || previous_def
   end
 
+  def trigwin_real_clock! : Nil
+    @trigwin_now = nil
+  end
+
   def trigwin_setup!(now : Time) : Nil
     @window_w = 1280
     @window_h = 800
@@ -485,6 +489,18 @@ describe "a triggered recipe whose watched note is put away, in the window" do
       win.notes.set_archived(win.trial, true)
       win.app.trigwin_reload!
       win.app.trigwin_bar.should eq("does not run: Trial is archived")
+    end
+  end
+end
+
+# The waits and spacings are in milliseconds, so the window's clock must be.
+describe "the clock a triggered recipe is run by" do
+  it "moves between two looks a few milliseconds apart" do
+    trigger_window do |win|
+      win.app.trigwin_real_clock!
+      before = win.app.schedule_now
+      sleep 20.milliseconds
+      (win.app.schedule_now - before).should be >= 20.milliseconds
     end
   end
 end

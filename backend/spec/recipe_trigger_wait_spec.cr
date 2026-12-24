@@ -591,3 +591,31 @@ describe "a bad row among good ones" do
     end
   end
 end
+
+# A check is given the wall clock of this computer's zone, and a note keeps
+# its time in UTC: the wait must be the same either side of it.
+private def pace_in_zone(hours : Int32, &)
+  was = Time::Location.local
+  Time::Location.local = Time::Location.fixed(hours * 3600)
+  begin
+    yield
+  ensure
+    Time::Location.local = was
+  end
+end
+
+describe "the wait in a zone that is not UTC" do
+  {2, -5}.each do |hours|
+    it "is still counted from the change, at UTC#{hours > 0 ? "+" : ""}#{hours}" do
+      pace_in_zone(hours) do
+        with_pace_rig do |rig|
+          rig.recipe("Count", rig.note("Log"), "Wait: 15 seconds")
+          # Made when this zone's clock read 10:00:00.
+          rig.note("Page", under: rig.trial, at: -hours * 3600)
+          rig.check(14).should be_empty
+          rig.check(16).should eq ["Count"]
+        end
+      end
+    end
+  end
+end
