@@ -147,7 +147,7 @@ html-chain	src/security/UnescapedHtml.ql	    result = bufferOf(c.getObj())	    n
 html-ivar	src/security/UnescapedHtml.ql	  result = n.(Ast::InstanceVar).getName()	  none()	UnescapedHtml fixture: part	-
 html-branch	src/security/UnescapedHtml.ql	  result = branchOf(bodyValue([e.(Ast::If).getThen(), e.(Ast::If).getElse()]))	  none()	UnescapedHtml fixture: branches	-
 html-any-buffer	src/security/UnescapedHtml.ql	    exists(Ast::AstNode html | appended(scope, name, html) and looksLikeHtml(html))	    any()	UnescapedHtml fixture: not_a_page and add would be rows	-
-html-one-scope	src/security/UnescapedHtml.ql	    scope = scopeOf(buffer) and	    not exists(scope.getParent()) and	UnescapedHtml fixture: elsewhere and add would be rows	-
+html-one-scope	src/security/UnescapedHtml.ql	    scope = scopeOf(buffer) and	    scope = any(Ast::AstNode root | not exists(root.getParent())) and	UnescapedHtml fixture: elsewhere and add would be rows	-
 html-appended-paste	src/security/UnescapedHtml.ql	    e = pastedAt(value, _)	    none()	UnescapedHtml fixture: pasted_into_a_buffer	-
 html-literal	src/security/UnescapedHtml.ql	    not e instanceof Ast::StringLiteral and	    any() and	UnescapedHtml fixture: appended_escaped literals would be rows	-
 html-fixed	src/security/UnescapedHtml.ql	    not isFixedValue(e)	    any()	UnescapedHtml fixture: built and appended_escaped	-
