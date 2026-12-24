@@ -43,10 +43,6 @@ class Burl::UI::App
     todo_marks_of(body_text).select(&.waits).map(&.line)
   end
 
-  def twa_clear_status! : Nil
-    @link_status = nil
-  end
-
   def twa_status : String?
     @link_status
   end
@@ -275,22 +271,6 @@ describe "a due todo.txt line in the window" do
       w.app.twa_save!
       w.lines.should eq ["Walk far", TWA_LINE]
       w.app.twa_waiting.should eq [2]
-    end
-  end
-
-  # Predicted: with no upgrade pass made, the line waits and the footer says
-  # why, once. With it made, the footer says nothing.
-  it "waits, and the footer says so once, when the upgrade could not record it" do
-    twa_window(TWA_LINE) do |w|
-      w.app.twa_due_check!
-      w.app.twa_status.should be_nil
-      w.db.db.exec("DELETE FROM recipe_acceptance WHERE note_stable_id = ?", Burl::Recipe::TodoLines::PASSED)
-      w.app.twa_due_check!
-      w.app.twa_status.should eq Burl::UI::Footer::TODO_LINES_UNRECORDED
-      w.inbox_archived?.should be_false
-      w.app.twa_clear_status!
-      w.app.twa_due_check!
-      w.app.twa_status.should be_nil
     end
   end
 

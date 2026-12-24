@@ -193,7 +193,9 @@ describe "Burl::Migrate to v45 (plan 2542)" do
     end
   end
 
-  it "keeps in force what was in force, by signature and by press, and nothing else" do
+  # Since format 46 a press from before it counts for nothing (it carries no
+  # signature of this computer's key), so the pressed text waits again.
+  it "keeps in force what a signature held in force, and nothing else" do
     lenovo = MigrateV45Key.new("lenovo")
     with_scratch_path do |path|
       ids = v45_seed(path, lenovo)
@@ -207,7 +209,7 @@ describe "Burl::Migrate to v45 (plan 2542)" do
         v45_rewind(path)
         db = Burl::Database.open(path)
         begin
-          v45_complete(db, ids).should eq([true, true, false])
+          v45_complete(db, ids).should eq([true, false, false])
           db.db.query_all("SELECT at_counter FROM guidance_acceptance", as: Int64?).should eq([nil])
         ensure
           db.close
@@ -348,7 +350,7 @@ describe "Burl::Migrate to v45 (plan 2542)" do
       phone = Burl::PhoneEngine.open(path, "SM-S921U")
       begin
         v45_raw(path) do |raw|
-          raw.scalar("PRAGMA user_version").as(Int64).should eq(45)
+          raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
           raw.query_all("SELECT counter FROM guidance_writes", as: Int64).should eq([0_i64, 0_i64])
         end
       ensure
@@ -361,7 +363,7 @@ describe "Burl::Migrate to v45 (plan 2542)" do
 
   # Paul, REVIEW 2592 item 1: "The update settles them: nothing waits on the
   # day, and only removals made after the update wait for a press".
-  it "settles the removals made before v45, so only a later removal waits" do
+  it "writes a press for each removal made before v45, which counts until format 46" do
     lenovo = MigrateV45Key.new("lenovo")
     with_scratch_path do |path|
       db = Burl::Database.create(path)
@@ -393,8 +395,12 @@ describe "Burl::Migrate to v45 (plan 2542)" do
         db = Burl::Database.open(path)
         begin
           guidance = Burl::Guidance.new(db.db, writer: nil)
-          guidance.removals_waiting.should be_empty
-          [pressed_id, signed_id, kept_id].map { |id| guidance.cascade(id).complete? }.should eq([true, true, true])
+          # The step writes this computer's press for each removal. Since format
+          # 46 a press without this computer's signature counts for nothing, so
+          # the removal a signature held in force waits again, and the note
+          # whose text only an old press held reads as one never in force.
+          guidance.removals_waiting.should eq([signed_id])
+          [pressed_id, signed_id, kept_id].map { |id| guidance.cascade(id).complete? }.should eq([true, false, true])
           # The note that still holds its text is not touched: one press row
           # for each cleared note, none for it.
           db.db.query_all("SELECT n.title, a.at_counter FROM guidance_acceptance a JOIN notes n ON n.stable_id = a.note_stable_id " \
@@ -405,14 +411,14 @@ describe "Burl::Migrate to v45 (plan 2542)" do
           guidance.set(pressed_id, ["Lanes never merge."])
           guidance.accept!(pressed_id)
           guidance.set(pressed_id, [] of String)
-          guidance.removals_waiting.should eq([pressed_id])
+          guidance.removals_waiting.should eq([pressed_id, signed_id])
         ensure
           db.close
         end
         # A second open settles nothing again: the later removal still waits.
         again = Burl::Database.open(path)
         begin
-          Burl::Guidance.new(again.db, writer: nil).removals_waiting.should eq([pressed_id])
+          Burl::Guidance.new(again.db, writer: nil).removals_waiting.should eq([pressed_id, signed_id])
         ensure
           again.close
         end

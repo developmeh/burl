@@ -32,6 +32,11 @@ module DrainCanon
   # A column filled from a clock, which `TIME` cannot see in every form.
   CLOCK_COLUMN = /(^|_)at$|^mtime$/
 
+  # The tables whose `signature` is made by this computer's host key
+  # (`Burl::AcceptSignature`). A spec's key differs each run, so the column
+  # is written `<signed>` or `<null>`, as a clock is.
+  HOST_SIGNED = {"guidance_acceptance", "recipe_acceptance"}
+
   # One row of one table: its cells' text with each id cut out, and the
   # ids in the order they appear.
   record Row, table : String, parts : Array(String), ids : Array(String)
@@ -45,7 +50,13 @@ module DrainCanon
       columns = db.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
       next if columns.empty?
       selected = columns.map do |c|
-        c.matches?(CLOCK_COLUMN) ? %(CASE WHEN "#{c}" IS NULL THEN '<null>' ELSE '<time>' END) : %("#{c}")
+        if c.matches?(CLOCK_COLUMN)
+          %(CASE WHEN "#{c}" IS NULL THEN '<null>' ELSE '<time>' END)
+        elsif c == "signature" && HOST_SIGNED.includes?(table)
+          %(CASE WHEN "#{c}" IS NULL THEN '<null>' ELSE '<signed>' END)
+        else
+          %("#{c}")
+        end
       end
       db.db.query("SELECT #{selected.join(", ")} FROM \"#{table}\"") do |rs|
         rs.each do

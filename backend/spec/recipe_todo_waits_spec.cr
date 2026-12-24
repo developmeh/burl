@@ -4,16 +4,6 @@ require "./spec_helper"
 # the ones a person wrote in this computer's window. Any other line that is
 # due waits for a press. Each example says what was predicted.
 
-class Burl::Recipe::TodoLines
-  # Makes the upgrade pass raise an error that is not the database's.
-  class_property? tw_fail = false
-
-  def self.passed!(conn : DB::Connection, device : String) : Nil
-    raise ArgumentError.new("no") if tw_fail?
-    previous_def
-  end
-end
-
 private TW_DAY  = "2099-01-05"
 private TW_LINE = "Run [[Tidy]] due:2099-01-05 rec:1d"
 
@@ -73,11 +63,6 @@ end
 
 private def with_waits(&)
   with_test_db { |db| yield Waits.accepted(db) }
-end
-
-# As a notebook of the last release is, whose accept wrote no other row.
-private def tw_before_upgrade!(db : Burl::Database) : Nil
-  db.db.exec("DELETE FROM recipe_acceptance WHERE note_stable_id = ? OR note_stable_id LIKE 'line:%'", Burl::Recipe::TodoLines::PASSED)
 end
 
 # `db` saved, closed and opened again, as this computer's own (`DeviceId`).
@@ -255,167 +240,42 @@ describe "a line that was ticked" do
   end
 end
 
-describe "the upgrade, for the todo.txt lines already in a notebook (choice B)" do
-  # Predicted: the line that was there runs. One written after the opening
-  # waits, and so does one that came in with a merge.
-  it "counts the lines that were there as the person's, and none that come later" do
+describe "the todo.txt lines already in a notebook" do
+  # Predicted: opening a notebook records nothing, in a notebook with this
+  # computer's accept too. The line that was there waits, and so does one
+  # that comes in with a merge.
+  it "wait, and no opening makes a record for them" do
     with_scratch_path do |path|
       db = Burl::Database.create(path)
       waits = Waits.new(db, Burl::DeviceId.current)
       waits.notes.create(nil, "Target")
       waits.acceptance.accept!(waits.tidy.id)
       todo = waits.todo(TW_LINE, "x 2099-01-02 Run [[Tidy]] due:2099-01-02", "Walk due:2099-01-05")
-      tw_before_upgrade!(db)
       db.save
       with_scratch_path do |copy_path|
         db.publish_copy_to(copy_path)
         db.close
-        # The copy, changed elsewhere: a line of its own, dated yesterday.
         copy = Burl::Database.open(copy_path)
-        theirs = Burl::Notes.new(copy.db)
-        theirs.create(nil, "Theirs", format: "todotxt", body: "Run [[Tidy]] due:2099-01-04")
+        Burl::Notes.new(copy.db).create(nil, "Theirs", format: "todotxt", body: "Run [[Tidy]] due:2099-01-04")
         copy.save
         copy.close
         tw_reopened(path) do |mine|
-          mine.rows.should contain("line:#{mine.line_id(todo)}")
-          mine.rows.count(&.starts_with?("line:")).should eq 1
+          mine.rows.should eq [mine.tidy.stable_id]
           mine.db.import_from!(copy_path)
           mine.notes.all.count { |note| note.title == "Theirs" }.should eq 1
-          mine.check.should eq 1
-          mine.lines(todo)[0].should start_with "x "
-          mine.notes.all.find! { |note| note.title == "Theirs" }.body.should eq "Run [[Tidy]] due:2099-01-04"
+          mine.check.should eq 0
+          mine.rows.should eq [mine.tidy.stable_id]
+          mine.lines(todo)[0].should eq TW_LINE
         end
       end
     end
   end
 
-  # Predicted: the copy has this computer's accept and no pass, so opening
-  # it records its lines there. No row comes over with the merge, and its
-  # line waits here.
-  it "leaves no record here for the lines of a copy the merge opened" do
-    with_scratch_path do |path|
-      with_scratch_path do |copy_path|
-        db = Burl::Database.create(path)
-        waits = Waits.new(db, Burl::DeviceId.current)
-        waits.notes.create(nil, "Target")
-        waits.acceptance.accept!(waits.tidy.id)
-        db.save
-        db.publish_copy_to(copy_path)
-        copy = Burl::Database.open(copy_path)
-        Burl::Notes.new(copy.db).create(nil, "Theirs", format: "todotxt", body: "Run [[Tidy]] due:2099-01-04")
-        tw_before_upgrade!(copy)
-        copy.save
-        copy.close
-        before = waits.rows
-        db.import_from!(copy_path)
-        waits.rows.should eq before
-        waits.check.should eq 0
-        db.close
-      end
-    end
-  end
-
-  # Predicted: a line an agent wrote before the first accept waits after it.
-  it "passes no line in a notebook whose first accept comes later" do
-    with_scratch_path do |path|
-      db = Burl::Database.create(path)
-      waits = Waits.new(db, Burl::DeviceId.current)
-      waits.notes.create(nil, "Target")
-      waits.todo(TW_LINE)
-      db.save
-      db.close
-      tw_reopened(path) do |mine|
-        mine.rows.should be_empty # an opening alone writes nothing
-        mine.acceptance.accept!(mine.tidy.id)
-      end
-      tw_reopened(path, &.check.should(eq(0)))
-    end
-  end
-
-  # Predicted: the pass is each computer's own. This one's accept is not in
-  # the notebook, so it writes nothing.
-  it "writes nothing where only another computer accepted a recipe" do
-    with_scratch_path do |path|
-      db = Burl::Database.create(path)
-      waits = Waits.new(db, "device-b")
-      waits.notes.create(nil, "Target")
-      waits.acceptance.accept!(waits.tidy.id)
-      waits.todo(TW_LINE)
-      tw_before_upgrade!(db)
-      db.save
-      db.close
-      tw_reopened(path, &.rows.should(be_empty))
-    end
-  end
-
-  # Predicted: before the pass, a check that only reads counts them, so the
-  # timer opens the notebook and the pass is made. Nothing runs on that count:
-  # what starts a recipe asks for the record.
-  it "is counted ahead by a check that only reads, and starts nothing before it is made" do
+  # Predicted: a reader that only counts what is due agrees with the run.
+  it "are not counted as due by a check that only reads" do
     with_waits do |waits|
-      todo = waits.todo(TW_LINE)
-      tw_before_upgrade!(waits.db)
-      Burl::Recipe::TodoSchedule.expected(waits.notes, waits.acceptance, TW_DAY).size.should eq 1
+      waits.todo(TW_LINE)
       Burl::Recipe::TodoSchedule.entries(waits.notes, waits.acceptance, TW_DAY).should be_empty
-      waits.check.should eq 0
-      waits.lines(todo).should eq [TW_LINE]
-    end
-  end
-
-  # Predicted: a pass that cannot be made leaves no row, the notebook opens
-  # and its lines wait, one written after it too. The next opening makes it.
-  {"the database's" => "SELECT RAISE(ABORT, 'no')", "another" => nil}.each do |whose, body|
-    it "leaves every line waiting when it fails with #{whose} error, and opens the notebook" do
-      with_scratch_path do |path|
-        db = Burl::Database.create(path)
-        waits = Waits.new(db, Burl::DeviceId.current)
-        waits.notes.create(nil, "Target")
-        waits.acceptance.accept!(waits.tidy.id)
-        todo = waits.todo(TW_LINE)
-        tw_before_upgrade!(db)
-        db.db.exec("CREATE TRIGGER tw_no BEFORE INSERT ON recipe_acceptance WHEN new.note_stable_id LIKE 'line:%' BEGIN #{body}; END") if body
-        db.save
-        db.close
-        pass = Burl::Migrate.opening
-        begin
-          Burl::Recipe::TodoLines.tw_fail = body.nil?
-          tw_reopened(path) do |mine|
-            mine.rows.any?(&.starts_with?("line:")).should be_false
-            mine.check.should eq 0
-            mine.lines(todo).should eq [TW_LINE]
-            mine.db.db.exec("DROP TRIGGER tw_no") if body
-            mine.db.save
-          end
-        ensure
-          Burl::Recipe::TodoLines.tw_fail = false
-          Burl::Migrate.opening = pass
-        end
-        tw_reopened(path, &.check.should(eq(1)))
-      end
-    end
-  end
-
-  # Predicted: every program of the desktop that opens a notebook makes the
-  # pass, because each requires the whole backend, which sets it. The phone's
-  # engine does not, and runs no recipe.
-  it "is made by each desktop program" do
-    Burl::Migrate.opening.should_not be_nil
-    root = File.join(__DIR__, "..", "src")
-    File.read(File.join(root, "burl.cr")).should contain %(require "./burl/recipe"\n)
-    {"backend.cr", "mcp.cr"}.each { |entry| File.read(File.join(root, entry)).should contain %(require "./burl"\n) }
-  end
-
-  # Predicted: a second opening finds the pass done and writes no row.
-  it "is made once" do
-    with_scratch_path do |path|
-      db = Burl::Database.create(path)
-      waits = Waits.new(db, Burl::DeviceId.current)
-      waits.notes.create(nil, "Target")
-      waits.acceptance.accept!(waits.tidy.id)
-      db.save
-      db.close
-      tw_reopened(path) { |mine| mine.todo(TW_LINE); mine.db.save }
-      tw_reopened(path, &.check.should(eq(0)))
     end
   end
 end
@@ -595,28 +455,20 @@ describe "a date that is not a date, on a line no person wrote here" do
   end
 end
 
-# What burl 1.84.0 asks of `recipe_acceptance`, word for word (its
-# acceptance.cr): it opens the same notebook, whose format did not change.
-describe "burl 1.84.0 and the rows for lines" do
-  it "reads a recipe's own row, and never one of a line" do
+describe "a recipe's accept and the records of lines" do
+  # Predicted: the two are apart. Taking an accept back, giving it again and
+  # purging a note leave every line's record.
+  it "do not touch each other" do
     with_waits do |waits|
       todo = waits.todo(TW_LINE)
       spec_typed!(waits.notes, waits.acceptance, todo)
-      waits.rows.size.should eq 3
-      {"SELECT accepted_at FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?",
-       "SELECT reach FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?"}.each do |sql|
-        waits.db.db.query_all(sql, waits.tidy.stable_id, "device-a", as: String).size.should eq 1
-        todo_note = waits.notes.find(todo).not_nil!
-        waits.db.db.query_all(sql, todo_note.stable_id, "device-a", as: String).should be_empty
-      end
-      # Its accept, taken back and given again, leaves the lines' rows.
+      waits.rows.sort.should eq [waits.tidy.stable_id, "line:#{waits.line_id(todo)}"].sort
       waits.acceptance.accept!(waits.tidy.id)
       waits.notes.set_body(waits.tidy.id, "Recipe: Tidy\n  Archive [[Target]]")
       waits.acceptance.accepted?(waits.tidy.id).should be_false
-      waits.rows.size.should eq 3
-      # A purged recipe or todo.txt note takes no other row with it.
+      waits.rows.size.should eq 2
       Burl::Deleted.trash!(waits.notes, todo)
-      waits.rows.size.should eq 3
+      waits.rows.size.should eq 2
     end
   end
 end

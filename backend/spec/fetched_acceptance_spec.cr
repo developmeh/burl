@@ -122,7 +122,7 @@ describe "a fetched notebook" do
       Burl::Guidance.new(home.db.db).cascade(home.rules.id).complete?.should be_true
       Burl::Recipe::Acceptance.new(home.db.db, Burl::Notes.new(home.db.db)).accepted?(home.tidy.id).should be_true
       Burl::Recipe::TodoLines.new(Burl::Notes.new(home.db.db)).yours?(home.line[0], home.line[1]).should be_true
-      fa_count(home.db, "recipe_acceptance", here).should be >= 3
+      fa_count(home.db, "recipe_acceptance", here).should be >= 2
     end
   end
 
