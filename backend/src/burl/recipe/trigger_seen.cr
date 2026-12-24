@@ -40,6 +40,8 @@ module Burl
           property held_on : String? = nil
           # The run after which a person's go on counts the day afresh.
           property counted_from : String? = nil
+          # Its last run was handed back before it wrote, so it runs again.
+          property? again : Bool = false
           # Children with a change no run has started for yet: a run that
           # writes one of them does not take it as seen for this recipe.
           property owed = [] of String

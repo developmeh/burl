@@ -69,6 +69,19 @@ module Burl
         end
       end
 
+      # For a run handed back with nothing written: the change it was started
+      # for was taken as seen before it, so the recipe is marked to run again.
+      def self.again!(seen : Seen, recipe_stable_id : String) : Nil
+        seen.locked do
+          entries = seen.read
+          entry = entries[recipe_stable_id]? || next
+          entry.again = true
+          seen.write(entries)
+        rescue ex : File::Error
+          Log.warn(exception: ex) { "what was seen under watched notes cannot be written: #{seen.path}" }
+        end
+      end
+
       # How many recipes have a change to run for and may start now. It
       # writes nothing, so a quiet check stays a read.
       def self.due_count(notes : Notes, acceptance : Acceptance, log : RunLog, seen : Seen, now : Time,
@@ -114,6 +127,7 @@ module Burl
             end
             waiting.delete(id)
             apply!(due.entry, due.found)
+            due.entry.again = false
             due.entry.owed = [] of String
             due.entry.last_run = now.to_unix
             entries[id] = due.entry
@@ -214,7 +228,7 @@ module Burl
             next
           else
             found = changes(notes, entry)
-            next if found.empty?
+            next if found.empty? && !entry.again?
           end
           waiting[recipe.stable_id] = Pending.new(recipe, entry, found)
         end
