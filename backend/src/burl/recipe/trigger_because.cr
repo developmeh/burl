@@ -43,9 +43,14 @@ module Burl
       end
 
       # The writer of the line of the note that arrived last since `entry`'s
-      # mark, or nil when no line has one. `here` only when the write names
-      # this computer and nothing has synced since: a row that arrived says
-      # what the other computer said about itself.
+      # mark, or nil when no line has one.
+      #
+      # `here` is said only when the write names this computer and nothing was
+      # imported since the recipe last looked; anything else is recorded as
+      # claimed. A real local write after an import then reads as claimed,
+      # which costs a little truth and never vouches wrongly
+      # (security-coordinator, 2026-12-24). Do not loosen it: a row that
+      # arrived says what the other computer said about itself.
       private def self.writer_of(notes : Notes, stable_id : String, entry : Seen::Entry) : Seen::Writer?
         note_id = notes.resolve_stable_id(stable_id) || return nil
         lines = notes.session.query_all("SELECT stable_id, text, rich_spans FROM blocks WHERE note_id = ?", note_id,
