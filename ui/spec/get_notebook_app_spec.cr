@@ -219,3 +219,145 @@ describe "getting a linked notebook" do
     end
   end
 end
+
+class Burl::UI::App
+  # A computer that answered the look, at `url`.
+  def gn_found!(url : String, name : String) : Nil
+    at = URI.parse(url)
+    computer = Burl::Discovery::NotebookLook::Computer.new(name, at.host.not_nil!, at.port.not_nil!.to_u16, "", met: false)
+    @link_search.try(&.found = Burl::Discovery::NotebookLook::Found.new(true, [computer]))
+  end
+
+  # What a press on "Get notebook..." or on a computer's row calls.
+  def gn_ask!(url : String) : Nil
+    ask_where_to_get!(url)
+  end
+
+  def gn_recent!(path : String) : Nil
+    @settings.record_recent!(path)
+  end
+
+  def gn_picking? : Bool
+    @mode.file_browser? && @browse_purpose.get_notebook?
+  end
+
+  def gn_title : String
+    browse_title
+  end
+
+  def gn_label : String
+    browse_confirm_label
+  end
+
+  def gn_picker_line : String
+    browse_hint
+  end
+
+  def gn_name!(name : String) : Nil
+    @browse_name_field.set(name)
+  end
+
+  def gn_serve_panel? : Bool
+    @mode.serve?
+  end
+
+  def gn_pull_url : String
+    @pull_url_field.text
+  end
+end
+
+# `gn_world`, with a notebook last open in `folder` and home answering the
+# look, before anything is pressed.
+private def gn_picking(name : String = "research on studio-mac", &)
+  gn_world do |w|
+    last = File.join(w.folder, "other.burl")
+    Burl::Database.create(last).close
+    w.app.gn_recent!(last)
+    w.app.spec_actions["escape"].call
+    w.app.gn_found!(w.url, name)
+    w.app.gn_ask!(w.url)
+    yield w
+  end
+end
+
+describe "the press on Get notebook" do
+  it "asks where with burl's picker, the name filled in, beside the notebook last open" do
+    gn_picking do |w|
+      w.app.gn_picking?.should be_true
+      w.app.gn_title.should eq("Get notebook")
+      w.app.gn_label.should eq("Get notebook")
+      w.app.gn_picker_line.should eq("gets the whole notebook from studio-mac")
+      w.app.destination_path.should eq(File.join(w.folder, "research.burl"))
+      gn_files(w.folder).reject(&.starts_with?("other.burl")).should eq([] of String)
+    end
+  end
+
+  it "saves there after the code, and opens the notebook at the linked note" do
+    gn_picking do |w|
+      w.app.spec_actions["browse-confirm"].call
+      w.app.gn_picking?.should be_false
+      w.app.gn_serve_panel?.should be_true
+      w.app.gn_pull_url.should eq(w.url)
+      File.exists?(File.join(w.folder, "research.burl")).should be_false
+      w.app.gn_code!(w.code)
+      w.app.spec_actions["pull-check"].call
+      w.app.gn_finish!
+      w.app.gn_error.should be_nil
+      w.app.db.path.should eq(File.join(w.folder, "research.burl"))
+      w.app.gn_note_id.should eq(w.note_id)
+    end
+  end
+
+  it "offers the next free name where the notebook's is taken" do
+    gn_world do |w|
+      File.write(File.join(w.folder, "research.burl"), "mine")
+      last = File.join(w.folder, "other.burl")
+      Burl::Database.create(last).close
+      w.app.gn_recent!(last)
+      w.app.spec_actions["escape"].call
+      w.app.gn_found!(w.url, "research on studio-mac")
+      w.app.gn_ask!(w.url)
+      w.app.destination_path.should eq(File.join(w.folder, "research-2.burl"))
+      File.read(File.join(w.folder, "research.burl")).should eq("mine")
+    end
+  end
+
+  it "writes over nothing when a name that is there is typed" do
+    gn_picking do |w|
+      dest = File.join(w.folder, "research.burl")
+      File.write(dest, "mine")
+      w.app.gn_name!("research")
+      w.app.gn_picker_line.should eq("research.burl is already there. Choose another name.")
+      w.app.spec_actions["browse-confirm"].call
+      w.app.gn_picking?.should be_true
+      File.read(dest).should eq("mine")
+      w.app.gn_pull_url.should_not eq(w.url)
+    end
+  end
+
+  it "gets nothing when the picker is cancelled" do
+    gn_picking do |w|
+      w.app.spec_actions["escape"].call
+      w.app.gn_picking?.should be_false
+      w.app.gn_pull_url.should_not eq(w.url)
+      w.app.db.in_memory?.should be_true
+      gn_files(w.folder).reject(&.starts_with?("other.burl")).should eq([] of String)
+    end
+  end
+end
+
+describe "the name offered for a notebook another computer names" do
+  it "is a bare file name, whatever was stated" do
+    {"research"           => "research",
+     "research.burl"      => "research",
+     "../../.ssh/config"  => "ssh-config",
+     "/etc/passwd"        => "etc-passwd",
+     "a\\b\u0000c\nd"     => "a-b-c-d",
+     "  .. "              => "notebook",
+     ""                   => "notebook",
+     "field notes (2026)" => "field notes (2026)",
+     "n" * 200            => "n" * 64}.each do |stated, offered|
+      Burl::UI::App.bare_file_stem(stated).should eq(offered)
+    end
+  end
+end
