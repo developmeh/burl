@@ -43,6 +43,7 @@ module Burl
       def self.accepted!(notes : Notes, seen : Seen, recipe : Note) : Nil
         current = notes.find(recipe.id) || return
         parent = watched_by(notes, current)
+        return if parent.nil? && !File.exists?(seen.path)
         seen.locked do
           entries = seen.read
           if parent
@@ -94,11 +95,15 @@ module Burl
                         device : String = DeviceId.current, floor : Int32 = FLOOR_SECONDS,
                         ceiling : Int32 = DAY_CEILING, pass : Schedule::Pass? = nil) : Array(Schedule::Done)
         done = [] of Schedule::Done
+        # Nothing watched and nothing kept: leave the state folder alone.
+        return done if !File.exists?(seen.path) && watches_none?(notes, acceptance)
         seen.locked do
           entries = seen.read
           before = entries.to_json
           waiting, _ = pending(notes, acceptance, entries)
           # A change not yet run for stays new, though a run writes its note.
+          # One that was put back is owed nothing.
+          entries.each_value { |entry| entry.owed = [] of String }
           waiting.each_value { |due| due.entry.owed = due.found.keys }
           waiting.keys.each do |id|
             break if pass.try(&.suspended?)
@@ -181,6 +186,10 @@ module Burl
         return nil if recipe.format != FORMAT || recipe.read_only?
         ref = BurlRecipe::Trigger.ref_of(BurlRecipe::Parser.note(recipe.body)) || return nil
         notes.resolve_ref(ref).try { |id| notes.find(id) }
+      end
+
+      private def self.watches_none?(notes : Notes, acceptance : Acceptance) : Bool
+        acceptance.accepted_ids.none? { |id| notes.find(id).try { |recipe| watched_by(notes, recipe) } }
       end
 
       # By recipe stable id, the accepted recipes with a change to run for.
