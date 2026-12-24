@@ -137,7 +137,9 @@ module Burl
         end
         @person_drawn_card = request = person_card
         if request
-          row = draw_person_card(request, left - 4, row, text_w + 8)
+          # 4 px up from the space a showing code leaves under its sentence, so
+          # the card and the Close under it end inside the box.
+          row = draw_person_card(request, left - 4, row - 4, text_w + 8)
         end
         @actions["identity-person-close"].call if trust_button("Close", left, row + 10)
       end
