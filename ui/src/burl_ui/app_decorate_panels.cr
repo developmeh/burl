@@ -44,7 +44,9 @@ module Burl
       # nothing.
       # So is `panel.puml_view` (plan 1591): with no diagram open, its shell
       # would be an empty panel.
-      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.shader_editor", "panel.composition", "panel.key_bindings", "panel.puml_view", "panel.proposals"]
+      # So is `panel.leave`, the question before leaving a recipe's run: it has
+      # no real panel to freeze and no shell, so it would show nothing.
+      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.shader_editor", "panel.composition", "panel.key_bindings", "panel.puml_view", "panel.proposals", "panel.leave"]
 
       # DM10: the list is 200 wide, its right edge 150 left of the window's,
       # its bottom on the footer; one 22 px row per name.
