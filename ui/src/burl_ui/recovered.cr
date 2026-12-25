@@ -41,6 +41,7 @@ module Burl
         Upgraded
         Unsigned
         NotAdded
+        Failed
       end
 
       # Overrides the folder, for a test that must not write under the
@@ -178,6 +179,11 @@ module Burl
             io << notebook << ": these changes waited while another program was writing to it, and at "
             io << now.to_s("%Y-%m-%d %H:%M:%S") << " burl could not add them. burl kept them here, and added "
             io << "the changes made after them.\n"
+          in Why::Failed
+            # Plan SAVEKEEPS: written at the first failure, with the window
+            # still open and still trying.
+            io << notebook << " could not be saved at " << now.to_s("%Y-%m-%d %H:%M:%S")
+            io << ", so burl kept this text here too. If a later save landed, it is there.\n"
           in Why::Replaced
             io << notebook << " was replaced on disk by another file at "
             io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "

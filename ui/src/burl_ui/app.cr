@@ -2050,6 +2050,7 @@ module Burl
         return if refuse_while_away!
         # The one flush that asks a silent agent again (F2; `#sign_paused?`).
         clear_sign_refusal!
+        raise_armed_save_fault!
         flush_body! if @body_autosaver.dirty?
         # A session with nowhere to write is not a save that fails, it is
         # a save that has not been told where to go yet -- so ask, rather
@@ -2069,6 +2070,7 @@ module Burl
           return
         end
         @db.save
+        save_landed!
         @tail_autosaver.saved
         @saving = false
         @write_refusals = 0
@@ -2087,7 +2089,12 @@ module Burl
         # is a write, it can be refused by the same lock, and "Ctrl+S did
         # nothing" is the same sentence whichever half of the save was
         # turned away.
-        refuse_write!("save", cause: ex)
+        return refuse_write!("save", cause: ex) if save_refusal?(ex)
+        raise ex if @notebook_swap_unfinished
+        save_failed!(ex)
+      rescue ex
+        raise ex if @notebook_swap_unfinished || loop_refusal?(ex)
+        save_failed!(ex)
       end
 
       # While nothing is at the notebook's path, a save, a switch to
@@ -6678,6 +6685,11 @@ module Burl
         return if @frame < @write_retry_frame
         # An agent that did not answer waits for Ctrl+S (`#sign_paused?`).
         return if sign_paused?
+        return if save_retry_held?(body_due)
+        if @save_failure
+          body_due = @body_autosaver.dirty?
+          tail_due = !saving? && (body_due || @tail_autosaver.dirty?)
+        end
 
         # Plan 285 (burl-ff, note 379): both writes refuse at once on a
         # held lock instead of waiting out `busy_timeout` with the window
@@ -6688,7 +6700,9 @@ module Burl
         wrote = false
         Burl::WriteTransaction.with_busy_timeout(0) do
           if body_due
+            raise_armed_save_fault!
             @frame_trace.time(:flush) { flush_body! }
+            save_landed! unless db_on_disk?
             wrote = true
           end
           # Announce, then write -- see the `saving?` getter for why the
@@ -6700,7 +6714,9 @@ module Burl
           # would be the app narrating a save that cannot happen.
           if saving?
             if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
+              raise_armed_save_fault!
               save_or_compact!
+              save_landed!
               @tail_autosaver.saved
               @saving = false
               retract_refusal!("save")
@@ -6718,10 +6734,15 @@ module Burl
         end
         note_write_accepted! if wrote
       rescue ex : SQLite3::Exception
+        raise ex if @notebook_swap_unfinished && !save_refusal?(ex)
+        return save_failed!(ex) unless save_refusal?(ex)
         # Nothing at the path: the edits wait here for the file, and are
         # kept in a recovered file meanwhile (`#keep_away_edits!`).
         keep_away_edits! if ex.is_a?(Burl::PathEmptyRefused)
         note_write_refused!(ex)
+      rescue ex
+        raise ex if @notebook_swap_unfinished || loop_refusal?(ex)
+        save_failed!(ex)
       end
 
       # A write the file took: the run of refusals is over, so the backoff

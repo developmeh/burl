@@ -639,6 +639,13 @@ module Burl
           # `#script_serve_fork!`. A hook, because it writes at home.
           title, _, state = step[11..].partition(':')
           script_serve_fork!(title, state == "drained")
+        when .starts_with?("save-fails:")
+          # "save-fails:<kind>" -- plan SAVEKEEPS: every autosave and
+          # Ctrl+S raises that failure until "save-works". See
+          # `App#arm_save_fault!`.
+          arm_save_fault!(step[11..])
+        when "save-works"
+          arm_save_fault!(nil)
         when .starts_with?("action-fails:")
           # "action-fails:<verb>" -- plan 285, rescue per action: the next
           # dispatch of <verb> raises an error no rescue arm lists, after

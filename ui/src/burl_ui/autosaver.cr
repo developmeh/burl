@@ -111,6 +111,12 @@ module Burl
         Math.max(Math.min(idle_left, interval_left), 0.0)
       end
 
+      # A save that failed: still owed, with both waits starting again.
+      def wait_again : Nil
+        @seconds_since_edit = 0.0
+        @seconds_since_save = 0.0
+      end
+
       def saved : Nil
         @dirty = false
         @seconds_since_edit = 0.0

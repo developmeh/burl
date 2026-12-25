@@ -312,10 +312,10 @@ module Burl
       #
       # A table cell being typed is not read: committing it would close
       # the cell under the person's hands. It is in the file at quit.
-      private def keep_away_edits! : Nil
+      private def keep_away_edits!(why : Recovered::Why = Recovered::Why::Away) : Nil
         entries = unwritten_entries + remark_draft_entries + stranded_entries
         return if entries.empty? || entries == @away_kept
-        if path = Recovered.write!(@db.path, entries, into: @away_recovered_path, why: Recovered::Why::Away)
+        if path = Recovered.write!(@db.path, entries, into: @away_recovered_path, why: why)
           @away_recovered_path = path
           @away_kept = entries
           @away_keeps += 1

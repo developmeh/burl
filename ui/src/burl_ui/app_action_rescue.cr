@@ -113,6 +113,7 @@ module Burl
       # notebook again.
       private def end_notebook_swap! : Nil
         @notebook_swap_unfinished = false
+        @save_failure = nil
       end
 
       # The table's guard. See the class comment above.

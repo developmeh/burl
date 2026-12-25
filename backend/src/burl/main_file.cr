@@ -28,7 +28,10 @@ module Burl
     # An `IO::Error`, as a failed write through a `File` was before this
     # class, so a caller that rescues a failed save still does.
     class Error < IO::Error
-      def initialize(path : String, op : String, code : Int32)
+      # SQLite's result code, so a full disk can be told from a failed one.
+      getter code : Int32
+
+      def initialize(path : String, op : String, @code : Int32)
         super("#{op} on #{path}: SQLite I/O error #{code}")
       end
     end

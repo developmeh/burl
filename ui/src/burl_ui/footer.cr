@@ -910,6 +910,15 @@ module Burl
       # wrong in a person's words: `accept-guidance failed - note 4
       # "Parent" is stored in a form this burl cannot read` (plan 280,
       # lane-unreadactions). stderr still gets its line.
+      # A save that failed and will be tried again (plan SAVEKEEPS; Paul,
+      # 2026-12-24): the footer's two ends.
+      SAVE_FAILED = "not saved"
+
+      def self.save_failed(full : Bool) : String
+        cause = full ? "#{SEPARATOR}the disk is full" : ""
+        "could not save#{cause}#{SEPARATOR}your text is still here#{SEPARATOR}Ctrl+S tries again"
+      end
+
       def self.action_failed(verb : String, cause : String = "see stderr") : String
         "#{verb} failed#{SEPARATOR}#{cause}"
       end
