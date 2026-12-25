@@ -369,7 +369,7 @@ describe "Burl::UI::FooterSurface's changes chip" do
     host.details = %(text of "#{"x" * 80}" was kept when it could not be saved) + host.tail.not_nil!
     draw(host)
 
-    host.drawn.not_nil![0].should eq "unsaved text was kept  [ Open it ]  [ Not now ]"
+    host.drawn.not_nil![0].should eq "kept text  [ Open it ]  [ Not now ]"
     open, not_now = host.offer_rects.not_nil!
     open.not_nil!.x.should be < not_now.not_nil!.x
   end
@@ -384,13 +384,13 @@ describe "Burl::UI::FooterSurface's changes chip" do
 
   it "cuts the short form only when even it does not fit, never the links" do
     host = FakeHost.new
-    host.conflict_w = 300
+    host.conflict_w = 340
     host.tail = "  [ Open it ]  [ Not now ]"
     host.details = %(text of "#{"x" * 80}" was kept when it could not be saved) + host.tail.not_nil!
     draw(host)
 
     shown = host.drawn.not_nil![0]
-    shown.should start_with "uns"
+    shown.should start_with "kep"
     shown.should end_with "..  [ Open it ]  [ Not now ]"
   end
 end

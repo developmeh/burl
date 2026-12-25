@@ -320,7 +320,7 @@ module Burl
       KEPT_NOT_NOW_LINK = "[ Not now ]"
 
       # The offer without the title, where the whole sentence does not fit.
-      KEPT_OFFER_SHORT = "unsaved text was kept"
+      KEPT_OFFER_SHORT = "kept text"
 
       def self.kept_offer(title : String) : String
         %(text of "#{title}" was kept when it could not be saved)
