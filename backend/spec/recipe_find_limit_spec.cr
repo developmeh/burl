@@ -211,6 +211,8 @@ describe "a scheduled recipe that finds across the notebook, its later steps" do
     end
   end
 
+  # A verb note has no such line: it is a problem there, and the recipe that
+  # calls it does not run.
   it "is not raised by a Limit: line in a verb note it calls" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
@@ -219,14 +221,15 @@ describe "a scheduled recipe that finds across the notebook, its later steps" do
       verb = "Verb: Rank {x: notes}\n  Doc: Ranks.\n  x: The notes.\n  Limit: 500 found notes\n" \
              "  Find task in x as calls\n  Set priority of calls to \"A\""
       made = notes.create(nil, "Rank", body: verb, format: "recipe")
-      Burl::Recipe.lint(verb, "recipe", Burl::Recipe::Vocabulary.of(notes), made.id).map { |m| {m.line, m.message} }.should be_empty
+      Burl::Recipe.lint(verb, "recipe", Burl::Recipe::Vocabulary.of(notes), made.id).map { |m| {m.line, m.message} }
+        .should eq([{4, "No verb reads this step."}])
       text = "Recipe: Rank them\n  Schedule: every day at 07:00\n  Find note linking to [[Roadmap]] as pages\n  Rank pages"
       recipe = notes.create(nil, "Rank them", body: text, format: "recipe")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
       acceptance.accept!(recipe.id)
       log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
       done = Burl::Recipe::Schedule.run_due(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 12), "device-a")
-      done.map { |d| {d.outcome, d.reason} }.should eq([{"failed", MORE}])
+      done.map { |d| {d.outcome, d.reason} }.should eq([{"failed", "1 problem"}])
       ids.count { |id| notes.find(id).not_nil!.body.starts_with?("(A) ") }.should eq(0)
     end
   end
