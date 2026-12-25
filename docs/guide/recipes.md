@@ -120,10 +120,13 @@ One item has fields, written with a dot. A quote takes them in braces:
 `Rows from` makes table rows out of a list, taking the parts you name from each item. This recipe keeps a table of every second-level heading in your projects:
 
     Recipe: Contents of the projects
+      Trigger: the notes under [[Projects]] change
       Notes of [[Projects]] as pages
       Rows from pages taking .link and "h2" as found
       Add table "Contents" to [[Overview]] with columns "Note" and "Heading"
       Replace rows of table named "Contents" in [[Overview]] with found
+
+Its `Trigger:` line runs it again when a note under Projects changes, once it is accepted on this computer (see [Run when notes change](#run-a-recipe-when-notes-change)).
 
 After `taking`, a field starts with a dot, and `.link` is a link to the note. A query in quotes gives a row for each thing it finds, so a note with three such headings gives three rows, and a note with none gives no row. To keep that note, write `or blank` after the query: `Rows from pages taking .link and "h2" or blank as found` gives it one row with an empty cell. `count` before a query gives how many there are, 0 too, and one row for each note: `Rows from pages taking .link and count "h2" as counts`.
 
