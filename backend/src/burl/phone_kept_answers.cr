@@ -229,7 +229,6 @@ module Burl
     # is gone, which is shown nowhere else. Long words are cut here; the file
     # keeps them whole. Third, each note the counted answers are on, once: its
     # title as the dialog shows it, and its page.
-    # keeps them whole.
     def kept_untold : {Int32, Array(String), Array({String, String})}
       kept = PhoneEngine.kept_at(@db.path)
       answers = 0

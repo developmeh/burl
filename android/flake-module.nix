@@ -196,6 +196,7 @@
       #   "big-dex"       R8 keeps all of kotlin-stdlib: the size limit fails
       #   "dropped-keep"  the sync job's keep rule removed: its constructor goes
       #   "any-local-page" every local file counts as a page: LinkPolicyTest fails
+      #   "early-notice"  the kept-answers notice said before the pages are written
       #   "white-status-icons" the theme does not ask for dark icons: the resources read back fails
       #   "failing-test"  a c6 sentence changed: MobileTest fails
       #   "wrong-badging" linked with versionCode 1: the badging read back fails
@@ -256,6 +257,9 @@
         '' + lib.optionalString (fault == "white-status-icons") ''
           substituteInPlace app/res/values/themes.xml \
             --replace-fail 'windowLightStatusBar">true<' 'windowLightStatusBar">false<'
+        '' + lib.optionalString (fault == "early-notice") ''
+          sed -i 's/^        if (!quiet) publishAndShow()$/        tellKept(offerNote = !quiet)\n&/' app/src/co/burl/droid/MainActivity.kt
+          [ "$(grep -c '^        tellKept(' app/src/co/burl/droid/MainActivity.kt)" = 2 ]
         '' + lib.optionalString (fault == "failing-test") ''
           substituteInPlace app/src/co/burl/droid/SyncWords.kt \
             --replace-fail '"The code changed: type the one $home shows now."' '"The code changed (fault)."'
@@ -335,6 +339,13 @@
           # PHONEQUEUE P5 (REVIEW 2055 items 7b, 12): the conflict strip's and sheet's words and steps.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ConflictModel.kt test/ConflictModelTest.kt -d conflict-test.jar
           java -cp conflict-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar ConflictModelTestKt
+          # The kept-answers notice offers to open a note's page, so it is said
+          # after the pages are written, and has no button on a quiet open.
+          open=$(sed -n '/private fun openNotebook(/,/^    }/p' app/src/co/burl/droid/MainActivity.kt)
+          [ "$(grep -n 'publishAndShow()' <<< "$open" | head -1 | cut -d: -f1)" -lt "$(grep -n '^        tellKept(' <<< "$open" | head -1 | cut -d: -f1)" ] \
+            || { echo 'the kept-answers notice is said before the pages are written'; exit 1; }
+          grep -q 'if (offerNote && answers == 1)' app/src/co/burl/droid/MainActivity.kt \
+            || { echo 'the kept-answers notice offers a page on a quiet open'; exit 1; }
           # Item 6: Remark stays in the page's text menu through the WebView's rebuilds (run (d)).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/RemarkMenu.kt test/RemarkMenuTest.kt -d remarkmenu-test.jar
           java -cp remarkmenu-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar RemarkMenuTestKt
@@ -582,7 +593,7 @@
       });
       apkDev = mkApk null true;
       guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
-        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "white-status-icons" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" ]
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "white-status-icons" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" "early-notice" ]
           (fault: mkApkWith { guards = true; inherit fault; });
       });
     in
