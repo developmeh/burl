@@ -249,7 +249,8 @@ end
 describe "an accept of a recipe that finds across the notebook" do
   # As a burl that did not know the step would have signed it.
   it "does not cover it without saying so, and covers it once accepted here" do
-    wide do |db, notes, acceptance, recipe|
+    scheduled = WIDE.sub("\n", "\n  Schedule: every day at 07:00\n")
+    wide(scheduled) do |db, notes, acceptance, recipe|
       note = notes.find(recipe).not_nil!
       notebook = db.db.query_one("SELECT id FROM notebook_identity", as: String)
       hash = Burl::Merkle.bin(acceptance.hash_of(note.body))
@@ -259,6 +260,9 @@ describe "an accept of a recipe that finds across the notebook" do
       db.db.exec("INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at, signature) " \
                  "VALUES (?, ?, ?, ?, ?, ?)", note.stable_id, "device-a", hash, "{}", at, Burl::AcceptSignature.sign(claim))
       acceptance.accepted?(recipe).should be_false
+      log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
+      ran = -> { Burl::Recipe::Schedule.run_due(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 12), "device-a") }
+      ran.call.map { |d| {d.outcome, d.reason} }.should eq([{"skipped", "Wide is not accepted on this machine"}])
       acceptance.accept!(recipe)
       acceptance.accepted?(recipe).should be_true
     end
