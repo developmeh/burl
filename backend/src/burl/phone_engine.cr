@@ -106,10 +106,11 @@ module Burl
       Attribution.process = Attribution.person("ui")
       db = Database.open(path)
       # Before anything else writes to it (`.set_aside`). A file that will not
-      # take the move keeps its rows for the next open.
+      # take the move keeps its rows for the next open, and still opens.
       begin
         set_aside(db.db, db.path)
-      rescue SQLite3::Exception
+      rescue ex
+        ::Log.for("burl.phone").warn(exception: ex) { "the write log was not set aside" }
       end
       new(db)
     end
@@ -462,6 +463,7 @@ module Burl
         put_aside_closed(path)
       rescue ex
         File.delete?(fresh)
+        drop_log_files(fresh)
         raise Refused.new("nothing was pulled, and the copy you had is kept: #{ex.message}")
       end
       carried = unsent_remarks(path)

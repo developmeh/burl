@@ -74,15 +74,21 @@ module Burl
 
     # Empties the write log of a fetched file, before it is put in place: a
     # fetched file starts with an empty write log. Leaves no `-wal` holding
-    # anything beside it, since `.replace!` moves the main file alone. A file
+    # anything beside it, since `.replace!` moves the main file alone. A log
+    # left beside `path` by an earlier download is deleted unread. A file
     # whose log is empty already is not written to.
     def self.empty_log!(path : String) : Nil
+      drop_log_files(path)
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
         next unless log?(db) && db.query_one?("SELECT 1 FROM write_log LIMIT 1", as: Int64)
         db.exec "DELETE FROM write_log"
         db.query_one("PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
       end
       raise Refused.new("the fetched file could not be closed") if File.info?("#{path}-wal").try { |i| i.size > 0 }
+    end
+
+    def self.drop_log_files(path : String) : Nil
+      {"#{path}-wal", "#{path}-shm"}.each { |left| File.delete?(left) }
     end
 
     private def self.log?(db : DB::Database) : Bool
@@ -122,8 +128,17 @@ module Burl
       # By what was tapped too: the log numbers its rows from 1 again once it
       # is emptied.
       before = kept.map(&.tapped).to_set
+      # The entries of rows still in the log: read before, and stopped before
+      # their rows were deleted.
+      again = rows.map { |r| {r[0], r[1]} }.to_set
       rows.each do |(seq, at, kind, note, base, change)|
-        found = read_entry(db, seq, at, kind, note, base, change).reject { |one| before.includes?(one.tapped) }
+        found = read_entry(db, seq, at, kind, note, base, change).reject do |one|
+          # An older row read again never replaces the later tap held.
+          before.includes?(one.tapped) || (!one.question_line.empty? && kept.any? do |k|
+            k.note == one.note && k.question_line == one.question_line &&
+              again.includes?({k.seq, k.at}) && ({k.at, k.seq} <=> {one.at, one.seq}) > 0
+          end)
+        end
         # Under {single} the latest tap of a question is the answer.
         found.each do |one|
           next if one.question_line.empty?
@@ -220,7 +235,8 @@ module Burl
     private def answer_kept(note_id : Int64, line : String, version : Int32, signer : Identity::Signs?) : String
       notes = Notes.new(@db.db)
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
-      mine = PhoneEngine.kept_at(@db.path).select { |k| k.line == line }
+      # The list `#conflicts` numbered: the entries still owed.
+      mine = (kept_answers[note.stable_id]? || [] of Kept).select { |k| k.line == line }
       path = if version.zero?
                page(note_id)
              else
