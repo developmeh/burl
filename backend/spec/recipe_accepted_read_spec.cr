@@ -44,6 +44,14 @@ private def ar_answers(notes, acceptance, ids) : Array(Bool)
   ids.map { |id| read.accepted?(id) }
 end
 
+# The answers of one read for `ids`, which must be `accepted?`'s on the same
+# notebook.
+private def ar_same(notes, acceptance, ids) : Array(Bool)
+  answers = ar_answers(notes, acceptance, ids)
+  answers.should eq(ids.map { |id| acceptance.accepted?(id) })
+  answers
+end
+
 describe Burl::Recipe::AcceptedRead do
   it "answers as accepted? does for an accepted recipe, one that calls a verb note, and one never accepted" do
     ar_world do |notes, acceptance, n|
@@ -100,6 +108,58 @@ describe Burl::Recipe::AcceptedRead do
       read = Burl::Recipe::AcceptedRead.new(acceptance, notes)
       3.times { [n[:weekly], n[:plain], n[:never]].each { |id| read.accepted?(id) } }
       (notes.alls - before).should eq(1)
+    end
+  end
+end
+
+describe "Burl::Recipe::AcceptedRead beside Acceptance#accepted?, on the same notebook" do
+  it "answers the same once a note that a step links is renamed" do
+    ar_world do |notes, acceptance, n|
+      box = notes.all.find! { |note| note.title == "Box" }
+      notes.rename(box.id, "Crate")
+      ar_same(notes, acceptance, [n[:weekly], n[:plain], n[:never]])[2].should be_false
+    end
+  end
+
+  it "answers the same while a link names no note, once a note takes that title and binds it by id, and once that note is renamed" do
+    ar_world do |notes, acceptance, _|
+      loose = notes.create(nil, "Loose", "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Shed]]", format: "recipe")
+      acceptance.accept!(loose.id).should be_true
+      ar_same(notes, acceptance, [loose.id]).should eq([true])
+      hut = notes.create(nil, "Hut")
+      notes.rename(hut.id, "Shed")
+      notes.find(loose.id).not_nil!.body.should contain("[[Shed::")
+      ar_same(notes, acceptance, [loose.id])
+      acceptance.accept!(loose.id)
+      ar_same(notes, acceptance, [loose.id]).should eq([true])
+      notes.rename(hut.id, "Barn")
+      ar_same(notes, acceptance, [loose.id]).should eq([true])
+    end
+  end
+
+  it "answers the same once a verb note the recipe calls is renamed" do
+    ar_world do |notes, acceptance, n|
+      notes.rename(n[:tidy], "Neaten")
+      ar_same(notes, acceptance, [n[:weekly], n[:plain]])[1].should be_true
+    end
+  end
+
+  it "answers the same once the folder of a verb note the recipe calls is renamed" do
+    ar_world do |notes, acceptance, n|
+      verbs = notes.all.find! { |note| note.title == "Verbs" }
+      notes.rename(verbs.id, "Words")
+      ar_same(notes, acceptance, [n[:weekly], n[:plain]])[1].should be_true
+    end
+  end
+
+  it "finds the same due lines, handed a read or not, once the recipe a line links is renamed" do
+    ar_world do |notes, acceptance, n|
+      notes.create(nil, "Chores", "Sweep [[Plain]] due:2099-01-05\nMop [[Weekly]] due:2099-01-05", format: "todotxt")
+      notes.rename(n[:plain], "Plainer")
+      read = Burl::Recipe::AcceptedRead.new(acceptance, notes)
+      handed = Burl::Recipe::TodoSchedule.due_lines(notes, acceptance, AR_TODAY, read).map { |entry| {entry.line, entry.recipe.id} }
+      handed.should eq(Burl::Recipe::TodoSchedule.due_lines(notes, acceptance, AR_TODAY).map { |entry| {entry.line, entry.recipe.id} })
+      handed.should contain({1, n[:weekly]})
     end
   end
 end
