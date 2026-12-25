@@ -21,9 +21,13 @@ class Burl::UI::App
     "conflicts" => "open-conflicts",
     "sync"      => "sync",
     "recipe"    => "open-running-recipe",
+    # These two are no actions: a press is told by what it does (`#fpa_kept!`).
+    "keptopen"   => "kept-open",
+    "keptnotnow" => "kept-not-now",
   }
 
   getter fpa_ran = [] of String
+  @fpa_notes = 0
 
   def fpa_setup(id : Int64) : Nil
     @window_w = 1280
@@ -60,14 +64,34 @@ class Burl::UI::App
     footer_file_drawn(RaylibCompose::Rect.new(@panes.body.x + 240, footer.y + 2, 60, footer.h - 4))
   end
 
+  # A kept text on offer, with its two links where nothing else answers.
+  def fpa_offer! : Nil
+    script_kept_copy!("kept by the spec")
+    footer = footer_rect
+    footer_offer_drawn(RaylibCompose::Rect.new(@panes.body.x + 340, footer.y + 2, 60, footer.h - 4),
+      RaylibCompose::Rect.new(@panes.body.x + 440, footer.y + 2, 60, footer.h - 4))
+    @fpa_notes = @notes.all.size
+  end
+
+  # "Open it" made one note and took the offer; "Not now" took the offer alone.
+  def fpa_kept! : Nil
+    return unless kept_offers.empty?
+    case @notes.all.size - @fpa_notes
+    when 1 then @fpa_ran << "kept-open"
+    when 0 then @fpa_ran << "kept-not-now"
+    end
+  end
+
   def fpa_point(target : String) : {Int32, Int32}
     bounds = case target
-             when "changes"   then @footer_changes_bounds
-             when "bell"      then footer_bell_bounds
-             when "proposals" then @proposal_link
-             when "conflicts" then footer_conflict_chip_bounds
-             when "sync"      then footer_sync_bounds
-             when "recipe"    then @recipe_line
+             when "changes"    then @footer_changes_bounds
+             when "bell"       then footer_bell_bounds
+             when "proposals"  then @proposal_link
+             when "conflicts"  then footer_conflict_chip_bounds
+             when "sync"       then footer_sync_bounds
+             when "recipe"     then @recipe_line
+             when "keptopen"   then @footer_open_rect.try { |r| {r.x, r.y, r.w, r.h} }
+             when "keptnotnow" then @footer_not_now_rect.try { |r| {r.x, r.y, r.w, r.h} }
              end
     x, y, w, h = bounds || raise "#{target} is not on the footer"
     {x + w // 2, y + h // 2}
@@ -85,12 +109,20 @@ class Burl::UI::App
 end
 
 private def fpa_app(&)
-  with_test_db do |db|
-    notes = Burl::Notes.new(db.db)
-    note = notes.create(nil, "Active", "text")
-    app = Burl::UI::App.new(notes, db)
-    app.fpa_setup(note.id)
-    yield app
+  previous = ENV["BURL_UI_RECOVERED_DIR"]?
+  with_test_dir do |dir|
+    ENV["BURL_UI_RECOVERED_DIR"] = File.join(dir, "recovered")
+    begin
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Active", "text")
+        app = Burl::UI::App.new(notes, db)
+        app.fpa_setup(note.id)
+        yield app
+      end
+    ensure
+      previous ? (ENV["BURL_UI_RECOVERED_DIR"] = previous) : ENV.delete("BURL_UI_RECOVERED_DIR")
+    end
   end
 end
 
@@ -117,7 +149,9 @@ describe "a press on the footer's targets" do
           action.try { |name| app.fpa_enter!(name) }
           app.fpa_mode.should eq mode # the fixture fired
           app.fpa_show_targets!
+          app.fpa_offer! if target.starts_with?("kept")
           app.fpa_press!(*app.fpa_point(target))
+          app.fpa_kept! if target.starts_with?("kept")
           app.fpa_ran.should eq [verb]
         end
       end

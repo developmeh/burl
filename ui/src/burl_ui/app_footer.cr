@@ -161,6 +161,8 @@ module Burl
         Conflicts
         Sync
         Recipe
+        KeptOpen
+        KeptNotNow
       end
 
       # The target under a press, or nil: the one list. Nav
