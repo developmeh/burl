@@ -4006,8 +4006,11 @@ module Burl
     # independent answer that `#consistent?` compares the incrementally
     # maintained state against, and it is what makes "hashing was dropped
     # from a save path" a *provable* failure rather than an invisible one.
-    def compute : Computed
+    def compute(ties : Hash(String, Int32)? = nil) : Computed
       rows = all_rows
+      # Equal sort keys in the order `ties` gives, for a checkout of a tree
+      # that holds them; in rowid order otherwise.
+      ties.try { |at| rows.sort_by! { |row| {row.sort_key, at[row.stable_id]? || 0} } }
       by_parent = Hash(Int64?, Array(Row)).new { |h, k| h[k] = [] of Row }
       stable_ids = {} of Int64 => String
       rows.each do |row|
@@ -4144,8 +4147,8 @@ module Burl
     # recorded. Used by `Burl::Migrate` to give an existing `.burl` its
     # first tree, and as the repair for a database something wrote behind
     # `Burl::Notes`' back.
-    def rebuild! : String
-      computed = compute
+    def rebuild!(ties : Hash(String, Int32)? = nil) : String
+      computed = compute(ties)
       transactional do
         # Block objects have no edges, so the whole run of them goes in a
         # handful of statements; everything else keeps the one-at-a-time

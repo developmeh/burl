@@ -5,6 +5,7 @@ require "./wiki_links"
 require "./link_identity"
 require "./rich_spans"
 require "./sort_key"
+require "./sort_twins"
 require "./device_id"
 require "./attribution"
 require "./write_transaction"
@@ -839,6 +840,7 @@ module Burl
         end
         in_write_window do |conn|
           ReadOnly.check_create!(conn, parent_id) if guarded?
+          key = SortTwins.free(conn, parent_id, key, stable_id) # rule:createfree
           note = conn.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id, extension) { |rs| Note.from_result_set(rs) }
             INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id, extension)
             VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id, :extension)
@@ -931,7 +933,8 @@ module Burl
           if guarded? && entering && !note.archived?
             ReadOnly.check_enter!(conn, note.parent_id, ReadOnly::Entry::Restore)
           end
-          restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, Notes.fold_title(note.title), note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0, note.deleted? ? 1 : 0) { |rs| Note.from_result_set(rs) }
+          key = SortTwins.free(conn, note.parent_id, note.sort_key, note.stable_id) # rule:restorefree
+          restored = conn.query_one(<<-SQL, note.id, note.parent_id, key, Notes.fold_title(note.title), note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0, note.deleted? ? 1 : 0) { |rs| Note.from_result_set(rs) }
             INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived, deleted)
             VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived, :deleted)
             #{RETURNING_NOTE}
@@ -2571,6 +2574,9 @@ module Burl
           previous = conn.query_one?(
             "SELECT parent_id, sort_key FROM notes WHERE id = :id", id, as: {Int64?, String})
           previous_parent_id = previous.try(&.[0])
+          conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", id, as: String).try do |stable_id|
+            sort_key = SortTwins.free(conn, new_parent_id, sort_key, stable_id) # rule:movefree
+          end
           conn.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
             new_parent_id, sort_key, id
           @merkle.touch!(id)

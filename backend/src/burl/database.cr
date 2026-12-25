@@ -13,6 +13,7 @@ require "./citations"
 # copy of it here to avoid one `require` would be the wrong trade.
 require "./notes"
 require "./merkle"
+require "./sort_twins"
 require "./copies"
 require "./write_transaction"
 require "./existing_file_connection"
@@ -927,11 +928,12 @@ module Burl
           # instead of `PRAGMA user_version`.
           SchemaKnowledge.remember!(database.db)
           settle_write_conflicts(database) unless defensive
+          repaired = !defensive && repair_sort_twins(database)
           # #563: recorded whether or not the save below succeeds. What a
           # report wants to know is that the ladder wrote to this file under
           # this binary; a busy checkpoint afterwards leaves that true.
           database.note_migration! if migrated
-          if migrated
+          if migrated || repaired
             begin
               database.save
             rescue CheckpointBusy
@@ -1005,6 +1007,19 @@ module Burl
       WriteConflicts.settle!(database.db)
     rescue exception : SQLite3::Exception
       raise exception unless exception.code == SQLITE_BUSY
+    end
+
+    # Moves apart sibling notes that share a sort key (`SortTwins`), in a
+    # file this build may write. One it may not is left for a later open.
+    private def self.repair_sort_twins(database : Database) : Bool
+      return false unless SortTwins.any?(database.db)
+      WriteTransaction.open(database.db) { |conn| SortTwins.repair!(conn) } # rule:openrepair
+      true
+    rescue NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused
+      false
+    rescue exception : SQLite3::Exception
+      raise exception unless exception.code == SQLITE_BUSY
+      false
     end
 
     # Creates a brand-new `.burl`: a fresh SQLite database with

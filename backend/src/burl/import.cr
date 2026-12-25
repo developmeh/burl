@@ -18,6 +18,7 @@ require "./table_remap"
 require "./board_merge"
 require "./table_cells"
 require "./sort_key"
+require "./sort_twins"
 require "./device_id"
 require "./notes"
 require "./outside_ids"
@@ -4078,7 +4079,13 @@ module Burl
           end
           next if mine_v == theirs_v
           base_v = base_obj.try { |b| field_of(b, field) }
-          if base_obj && base_v == mine_v
+          # A key only a repair changed gives way to a move of the note.
+          repaired = field == "sort_key" ? ->(v : String?) { SortTwins.repair_of?(base_v, v, sid) } : nil
+          if repaired && repaired.call(mine_v)
+            fields[field] = theirs_v # rule:movewins
+          elsif repaired && repaired.call(theirs_v)
+            # mine moved the note; theirs only repaired its key
+          elsif base_obj && base_v == mine_v
             fields[field] = theirs_v
           elsif base_obj && base_v == theirs_v
             # mine's edit stands, theirs never moved this field
@@ -4781,6 +4788,7 @@ module Burl
           end
         end
         settle_archive(survivors)
+        SortTwins.repair!(@conn, rehash: false) # rule:drainrepair
         write_blocks
         write_annotations
         write_attachments

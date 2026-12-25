@@ -5,6 +5,7 @@ require "./merkle"
 require "./edge_lists"
 require "./fork_rows"
 require "./sort_key"
+require "./sort_twins"
 require "./write_transaction"
 require "./device_id"
 require "./guidance"
@@ -326,6 +327,7 @@ module Burl
             own = choices.guidance && note.id != selection.note.id
             ids[note.id] = copy_note(home, conn, note, parent, note.sort_key, own)
           end
+          SortTwins.repair!(conn) # rule:forkrepair
         end
         write_from_home(fork, ids[selection.note.id], selection.note.stable_id, given)
         # Every fork says which note it was forked from, so the drain home

@@ -4,6 +4,7 @@ require "./drains"
 require "./meetings"
 require "./write_transaction"
 require "./sort_key"
+require "./sort_twins"
 require "./device_id"
 require "./notes"
 
@@ -116,10 +117,10 @@ module Burl
         # retention above stays outside this window, and #438's argument
         # for that survives #480 -- see the note on `#retain!` there.
         WriteTransaction.open(db.db) do |conn|
-          apply!(conn, target, device, attachments)
+          order = apply!(conn, target, device, attachments)
           before_rebuild.call(conn)
           store = Merkle.new(conn)
-          rebuilt = store.rebuild!
+          rebuilt = store.rebuild!(order) # rule:targetorder
           unless rebuilt == target
             # Ticket #479. The cheap comparison has failed, which used
             # to end the verb. It has two causes and they deserve
@@ -142,6 +143,7 @@ module Burl
           end
           fold_titles!(conn, store)
           unwind_imports(conn, target)
+          SortTwins.repair!(conn) # rule:checkoutrepair
         end
       rescue ex
         # Ticket #438. The `#retain!` above is deliberately *outside*
@@ -356,7 +358,7 @@ module Burl
     end
 
     private def self.apply!(conn : DB::Connection, target : String,
-                            device : String, attachments : Bool = false) : Nil
+                            device : String, attachments : Bool = false) : Hash(String, Int32)
       pass = Pass.new(conn, device)
 
       # Upsert the whole target tree, parents before children so a fresh
@@ -473,6 +475,9 @@ module Burl
       # and should not; measured 2026-09-08, `import.cr` names this
       # method only in comments.
       restore_settings(conn, pass, target)
+      # Where each note stands in the target, to order equal sort keys as it
+      # does (`SortTwins`); `wanted` holds them in the order walked.
+      pass.wanted.each_with_index.to_h
     end
 
     # One note's attachments, set against what its rows hold now.

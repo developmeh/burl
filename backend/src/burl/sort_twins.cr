@@ -1,0 +1,60 @@
+require "./merkle"
+require "./note_log"
+require "./sort_key"
+
+module Burl
+  # Two sibling notes under one sort key. The tree hash orders children by
+  # the key alone, so twins come in rowid order, which differs from file to
+  # file, and one file's tree cannot then be checked out in another. No
+  # write leaves two, and a pair already in a file is moved apart.
+  #
+  # The key a twin takes is its old key with the suffix of its own stable id.
+  # It depends on nothing else, so two copies repaired apart write the same
+  # key, and it sorts beside the old one.
+  module SortTwins
+    GROUPS = "SELECT parent_id, sort_key FROM notes GROUP BY parent_id, sort_key HAVING count(*) > 1"
+
+    def self.any?(session : DB::Database | DB::Connection) : Bool
+      !session.query_one?("SELECT 1 FROM (#{GROUPS}) LIMIT 1", as: Int64).nil?
+    end
+
+    # The key `stable_id` takes under `parent_id` when it asks for `key`.
+    def self.free(conn : DB::Connection, parent_id : Int64?, key : String, stable_id : String) : String
+      while conn.query_one?("SELECT 1 FROM notes WHERE parent_id IS ? AND sort_key = ? AND stable_id <> ? LIMIT 1",
+              parent_id, key, stable_id, as: Int64)
+        key += SortKey.suffix_for(stable_id) # rule:freekey
+      end
+      key
+    end
+
+    # Whether `key` is what a repair of `stable_id` under `base` writes.
+    def self.repair_of?(base : String?, key : String?, stable_id : String) : Bool
+      return false unless base && key
+      key == base + SortKey.suffix_for(stable_id)
+    end
+
+    # Moves every twin apart: the smallest stable id keeps the key, and each
+    # other takes its own, as an ordinary logged move. `rehash` is false
+    # only for a caller that rebuilds the whole tree afterwards. Returns how
+    # many notes moved.
+    def self.repair!(conn : DB::Connection, rehash : Bool = true) : Int32
+      moved = 0
+      store = Merkle.new(conn)
+      loop do
+        groups = conn.query_all(GROUPS, as: {Int64?, String})
+        break if groups.empty?
+        groups.each do |(parent_id, key)|
+          rows = conn.query_all("SELECT id, stable_id FROM notes WHERE parent_id IS ? AND sort_key = ? " \
+                                "ORDER BY stable_id", parent_id, key, as: {Int64, String})
+          rows.skip(1).each do |(id, stable_id)| # rule:firstkeeps
+            conn.exec("UPDATE notes SET sort_key = ? WHERE id = ?", free(conn, parent_id, key, stable_id), id)
+            store.touch!(id) if rehash
+            NoteLog.append!(conn, id, "move", parent_id, key)
+            moved += 1
+          end
+        end
+      end
+      moved
+    end
+  end
+end
