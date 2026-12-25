@@ -236,7 +236,7 @@ module Burl
         if line && text.nil?
           next if k.gone_told?
           k.gone_told = true
-          words << k.now
+          words << (k.question.empty? ? k.now : "#{k.question} #{k.now}")
         else
           next if k.told?
           if line.nil?

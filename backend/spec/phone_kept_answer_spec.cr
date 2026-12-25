@@ -361,11 +361,11 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
       copy.keep(copy.with(7, "- [x] Monday"))
       pka_open(copy) do |engine, id|
         engine.db.db.exec "DELETE FROM blocks WHERE stable_id = ?", copy.lines[2][0]
-        engine.kept_untold.should eq({1, ["- [x] Yes"]})
+        engine.kept_untold.should eq({1, ["Ship it? - [x] Yes"]})
         engine.kept_untold.should eq({0, [] of String})
         # Gone after it was counted: said then, once.
         engine.db.db.exec "DELETE FROM blocks WHERE stable_id = ?", copy.lines[7][0]
-        engine.kept_untold.should eq({0, ["- [x] Monday"]})
+        engine.kept_untold.should eq({0, ["Which days? - [x] Monday"]})
         engine.kept_untold.should eq({0, [] of String})
       end
     end
