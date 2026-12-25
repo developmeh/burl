@@ -6,6 +6,6 @@ mode MergePreview
 merge_preview_title Import from a fork
 merge_preview_trust 2 trust change(s)
 merge_preview_trusted
-merge_preview_shown trust  Dana wn3N...HHg: lowered to verified by studio-mac | trust  Jo H4f/...ztI: removed by studio-mac | merged  Second root note: edited in the fork
+merge_preview_shown trust  Dana wn3N...HHg: lowered to verified by studio-mac | trust  Jo H4f/...ztI: removed by studio-mac | merged  Second root note: edited in the fork(A) Call Mom @phone +family
 region_above panel.merge_preview.line panel.merge_preview.buttons
 region_count panel.merge_preview.trusted 0

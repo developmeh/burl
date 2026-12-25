@@ -55,7 +55,7 @@ Either way, the levels are:
 - **Trusted**: their guidance edits count as accepted, here and on your linked machines.
 - **Verified**: their writes show as theirs, and nothing more.
 
-**Allow** and **Add** each sign a record with this machine's key, so it travels with every copy of the notebook. Adding a person never links their machine with yours. On a verified row, **Trust...** raises them to trusted. On a trusted row, **Remove...** opens a box that can stop trusting them, or keep them as verified.
+**Allow** and **Add** each sign a record with this machine's key, so it travels with every copy of the notebook. Each row says which machine set its level, "by studio-mac" or "by this machine", since a linked machine's record counts here too. Adding a person never links their machine with yours. On a verified row, **Trust...** raises them to trusted. On a trusted row, **Remove...** opens a box that can stop trusting them, or keep them as verified.
 
 Each agent alias under This machine has an **its guidance counts** box. Ticked, guidance that agent changes counts as accepted, here and on your linked machines, without anyone pressing Accept.
 

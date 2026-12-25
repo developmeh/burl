@@ -4,7 +4,8 @@
 mode MergePreview
 merge_preview_title Import from a fork
 merge_preview_trust 6 trust change(s)
-merge_preview_trusted trusted: their guidance counts
+merge_preview_trusted trusted: their guidance counts, and their shaders run
 region_above panel.merge_preview.line panel.merge_preview.buttons
 region_count panel.merge_preview.more 1
 region_count panel.merge_preview.trusted 1
+merge_preview_shown trust  "Ana" G4B8...L2Y: trusted by studio-mac | trust  "Ben" kYqG...SNw: trusted by studio-mac | ... and 8 more, 4 of them trust changes

@@ -417,6 +417,7 @@ module Burl
         panel.merge_preview.line
         panel.merge_preview.more
         panel.merge_preview.outside
+        panel.merge_preview.trusted
         panel.serve
         panel.serve.border
         panel.serve.field
