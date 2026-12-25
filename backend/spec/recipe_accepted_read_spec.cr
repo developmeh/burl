@@ -9,7 +9,9 @@ require "../src/burl/to_accept"
 private AR_PUBLIC    = "Verb: Tidy {x: note}\n  Doc: Archives a note.\n  x: The note.\n  Archive x"
 private AR_CALLS     = "Recipe: Weekly\n  Schedule: every day at 07:00\n  Tidy [[Box]]"
 private AR_SCHEDULED = "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Box]]"
-private AR_TODAY     = "2099-01-05"
+private AR_OWN       = "Recipe: Own\n  Schedule: every day at 07:00\n  Tidy [[Box]]\n  Mine [[Box]]\n\n" \
+                       "Verb: Mine {x: note}\n  Doc: Renames it.\n  x: The note.\n  Rename x to \"Done\""
+private AR_TODAY = "2099-01-05"
 
 # A notebook that counts how often every note is read.
 private class ArNotes < Burl::Notes
@@ -64,6 +66,25 @@ describe Burl::Recipe::AcceptedRead do
       notes.set_body(n[:tidy], AR_PUBLIC + "\n  Archive x")
       ar_answers(notes, acceptance, [n[:weekly], n[:plain]]).should eq([false, true])
       acceptance.accepted?(n[:weekly]).should be_false
+    end
+  end
+
+  it "answers as accepted? does for a recipe with a verb of its own beside the verb note it calls" do
+    ar_world do |notes, acceptance, _|
+      own = notes.create(nil, "Own", AR_OWN, format: "recipe")
+      acceptance.accept!(own.id).should be_true
+      acceptance.accepted?(own.id).should be_true
+      ar_answers(notes, acceptance, [own.id]).should eq([true])
+      notes.set_body(own.id, AR_OWN.sub("to \"Done\"", "to \"Filed\""))
+      acceptance.accepted?(own.id).should be_false
+      ar_answers(notes, acceptance, [own.id]).should eq([false])
+    end
+  end
+
+  it "answers as accepted? does once a verb note the recipe calls is in Deleted" do
+    ar_world do |notes, acceptance, n|
+      notes.delete(n[:tidy])
+      ar_answers(notes, acceptance, [n[:weekly], n[:plain]]).should eq([acceptance.accepted?(n[:weekly]), true])
     end
   end
 
