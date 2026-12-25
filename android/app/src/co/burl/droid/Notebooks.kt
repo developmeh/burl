@@ -161,6 +161,13 @@ object Notebooks {
         else -> "$pending answers here never reached ${n.home}." to "Removing loses them."
     }
 
+    // Beside it: answers kept in the copy that were never taken or left.
+    fun removeKeptLoss(kept: Int): Pair<String, String>? = when {
+        kept <= 0 -> null
+        kept == 1 -> "1 answer kept in this copy was never taken." to "Removing the notebook loses it."
+        else -> "$kept answers kept in this copy were never taken." to "Removing the notebook loses them."
+    }
+
     fun removeKey(n: Notebook, device: String): String =
         "${n.home} still knows this phone’s key. To end that, press Stop beside $device on ${n.home}."
 

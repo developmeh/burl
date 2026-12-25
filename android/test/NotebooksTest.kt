@@ -75,6 +75,9 @@ fun main() {
     check("m6 counts what is lost", Notebooks.removeLoss(reading, 2),
         "2 answers here never reached Desk." to "Removing loses them.")
     check("m6 draws no box when nothing waits", Notebooks.removeLoss(reading, 0), null)
+    check("m6 kept: none", Notebooks.removeKeptLoss(0), null)
+    check("m6 kept: one", Notebooks.removeKeptLoss(1), "1 answer kept in this copy was never taken." to "Removing the notebook loses it.")
+    check("m6 kept: two", Notebooks.removeKeptLoss(2), "2 answers kept in this copy were never taken." to "Removing the notebook loses them.")
     check("m6: what removing does not do", Notebooks.removeKey(reading, "Galaxy S24"),
         "Desk still knows this phone’s key. To end that, press Stop beside Galaxy S24 on Desk.")
 

@@ -62,6 +62,7 @@ object Engine {
     external fun conflictCounts(): String
     // What an older app kept in this copy, told once (PHONE-KEPT-ANSWER).
     external fun kept(): String
+    external fun keptWaiting(path: String): String
     external fun answerConflict(note: Long, line: String, version: Int, key: PhoneKey?, raw: ByteArray?, name: String?): String
     // DROID-KEY (REVIEW 1625): this phone's key and pairing. `key` signs
     // through the Keystore; `raw` is its public half and `name` the phone's
@@ -2272,12 +2273,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun askRemove(id: String) {
         engine.execute {
             val pending = if (copyFile(id).exists()) SyncOutcome.count(Engine.pending(copyFile(id).path)) else 0
+            val kept = if (copyFile(id).exists()) SyncOutcome.count(Engine.keptWaiting(copyFile(id).path)) else 0
             val n = book(id)
             val device = deviceName()
             runOnUiThread {
                 val frame = listFrame ?: return@runOnUiThread
                 listSheet?.takeIf { !it.closed }?.close()
-                val sheet = Sheet(this, screens, frame, multi.remove(n, pending, device,
+                val sheet = Sheet(this, screens, frame, multi.remove(n, pending, kept, device,
                     onKeep = { listSheet?.close() },
                     onRemove = { listSheet?.close(); remove(id) })) { }
                 listSheet = sheet

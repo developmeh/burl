@@ -308,6 +308,18 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
     end
   end
 
+  it "is counted for the remove sheet, opened since or not" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      copy.keep(copy.with(7, "- [x] Monday"))
+      Burl::PhoneEngine.kept_waiting_at(copy.path).should eq(2)
+      pka_open(copy) { |engine, id| pka_take(engine, id, 2) }
+      Burl::PhoneEngine.kept_waiting_at(copy.path).should eq(1)
+      pka_open(copy) { |engine, id| pka_take(engine, id, 7, 0) }
+      Burl::PhoneEngine.kept_waiting_at(copy.path).should eq(0)
+    end
+  end
+
   it "is written whole: a half-written temporary file changes nothing" do
     pka_copy do |copy|
       copy.keep(copy.with(2, "- [x] Yes"))

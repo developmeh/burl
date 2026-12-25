@@ -169,11 +169,12 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
 
     // m6's sheet: what removing deletes, what it loses (only when answers
     // wait), and what it does not do.
-    fun remove(book: Notebooks.Notebook, pending: Int, device: String, onKeep: () -> Unit, onRemove: () -> Unit): View {
+    fun remove(book: Notebooks.Notebook, pending: Int, kept: Int, device: String, onKeep: () -> Unit, onRemove: () -> Unit): View {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(16), 0, s.dp(16), s.dp(20)) }
         body.addView(s.text(Notebooks.removeTitle(book), 17f, bold = true), s.lp(top = 4, side = 0))
         body.addView(s.text(Notebooks.removeLine(book), 13f), s.lp(top = 10, side = 0))
-        Notebooks.removeLoss(book, pending)?.let { (lost, so) ->
+        // A box each: answers that never reached home, and kept ones never taken.
+        for ((lost, so) in listOfNotNull(Notebooks.removeLoss(book, pending), Notebooks.removeKeptLoss(kept))) {
             val warn = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
                 background = s.rounded(Palette.WARN_BG, 8f, Palette.WARN_RULE)

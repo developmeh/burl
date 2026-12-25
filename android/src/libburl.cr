@@ -370,6 +370,14 @@ fun jni_pending = "Java_co_burl_droid_Engine_pending"(env : LibJNI::JNIEnv, this
   end
 end
 
+# Engine.keptWaiting(path): kept answers never taken in the copy at `path`,
+# for the remove sheet. It opens no engine.
+fun jni_kept_waiting = "Java_co_burl_droid_Engine_keptWaiting"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.kept_waiting_at(BurlJni.from_jstring(env, path)).to_s
+  end
+end
+
 # Engine.openQuestions(path): every open question in the copy at `path`, for
 # the Notebooks list's badge. It opens no engine.
 fun jni_open_questions = "Java_co_burl_droid_Engine_openQuestions"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*

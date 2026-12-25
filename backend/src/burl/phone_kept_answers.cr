@@ -90,6 +90,20 @@ module Burl
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") { |db| set_aside(db, path) }
     end
 
+    # How many kept answers the copy at `path` still waits on, read with no
+    # engine: what removing the notebook would lose.
+    def self.kept_waiting_at(path : String) : Int32
+      return 0 unless File.exists?(path)
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+        set_aside(db, path)
+        kept_at(path).count do |k|
+          line = k.line || next false
+          text = db.query_one?("SELECT text FROM blocks WHERE stable_id = ?", line, as: String)
+          !text.nil? && text != k.now
+        end
+      end
+    end
+
     # Moves every row of the copy's write log into the file beside it,
     # writing no note and signing nothing. The file is written before the
     # rows are deleted, so a stop between the two reads the same rows again,
