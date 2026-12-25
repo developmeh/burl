@@ -183,14 +183,15 @@ describe Burl::UI::MergePreviewFit do
       ])
       hidden.should eq(3)
       Burl::UI::MergePreviewFit.more_line(rows, shown, hidden).should eq("... and 3 more")
-      # Five lines: no room for the three, so a row inside takes the one left.
+      # Five lines: no room for the three, so the rows inside take the two left.
       shown, hidden = Burl::UI::MergePreviewFit.shown(rows, 5)
       shown.should eq([
         {"trust", "Dana 1YRW...8LM: trusted by studio-mac"},
         {"trust", "Eve 1YRW...8LM: trusted by studio-mac"},
         {"renamed", "Inside"},
+        {"added", "Inside: one"},
       ])
-      hidden.should eq(3)
+      hidden.should eq(2)
     end
 
     it "says how many of the rows hidden are trust changes when the box cannot hold them all" do
