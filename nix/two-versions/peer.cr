@@ -142,13 +142,13 @@ module Phone
     "home's address: #{Burl::PhoneEngine.move_address(File.join(store, "notebook"), store, url, signer(key))}"
   end
 
-  def self.sync(store : String, url : String, key : String, option : Int32?) : String
+  def self.sync(store : String, url : String, key : String, option : Int32?, title : String) : String
     dir = File.join(store, "notebook")
     engine = Burl::PhoneEngine.open(File.join(dir, "phone.burl"), "pixel", store)
     begin
       # The app draws the pages before a person can answer on one.
       engine.publish(File.join(store, "pages"))
-      option.try { |picked| engine.answer(note(Burl::Notes.new(engine.db.db), "Question").id, 0, picked, true) }
+      option.try { |picked| engine.answer(note(Burl::Notes.new(engine.db.db), title).id, 0, picked, true) }
       done = engine.sync(url, Burl::PhoneEngine.credential(dir, store, signer(key), url), File.read(File.join(dir, "note-id")),
         home: Burl::PhoneEngine.paired(dir, store).try(&.home_root))
       "sent #{done.answers} answer(s), #{done.forked ? "pulled" : "nothing new to pull"}"
@@ -168,6 +168,12 @@ begin
       notes.create(active.id, "Question", body: "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n")
       db.save
     end
+  when "questions" # questions FILE: five more, "Question 2" to "Question 6", one for each later round of a scenario
+    with_file(ARGV[1]) do |db, notes|
+      active = note(notes, "Active")
+      (2..6).each { |n| notes.create(active.id, "Question #{n}", body: "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n") }
+      db.save
+    end
   when "edit" # edit FILE TEXT: adds a line to Active
     with_file(ARGV[1]) do |db, notes|
       active = note(notes, "Active")
@@ -185,7 +191,7 @@ begin
   when "pull"  then puts Desk.pull(ARGV[1], ARGV[2], ARGV[3], ARGV[4])               # pull FILE URL DESTINATION KEY
   when "send"  then puts Desk.send(ARGV[1], ARGV[2], ARGV[3])                        # send FILE URL KEY
   when "add"   then puts Phone.add(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5])      # add STORE URL CODE TITLE KEY
-  when "phone" then puts Phone.sync(ARGV[1], ARGV[2], ARGV[3], ARGV[4]?.try(&.to_i)) # phone STORE URL KEY [OPTION]
+  when "phone" then puts Phone.sync(ARGV[1], ARGV[2], ARGV[3], ARGV[4]?.try(&.to_i), ARGV[5]? || "Question") # phone STORE URL KEY [OPTION [TITLE]]
   when "move"  then puts Phone.move(ARGV[1], ARGV[2], ARGV[3])                       # move STORE URL KEY
   else
     abort "peer: what to do is #{ARGV[0]?.inspect}, which this does not know"

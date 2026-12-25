@@ -30,13 +30,34 @@ serve_code() {
 # the range a connection is given one from.
 eval "$(declare -f setup | sed '1s/^setup /setup_as /')"
 setup() {
-  if [ "$h" = "$c" ]; then setup_as; else local hh=$h cc=$c; h=old c=old; setup_as; h=$hh c=$cc; fi
+  local hh=$h cc=$c
+  [ "$h" = "$c" ] || { h=old c=old; }
+  setup_as
+  as host peer "$h" questions "$t/host/pocket.burl" || exit 1
+  h=$hh c=$cc
   rport=$port sport=$((port + 1))
 }
 
 ver() { [ -e "$1" ] && sqlite3 "file:$1?mode=ro" 'PRAGMA user_version' 2>/dev/null || echo none; }
 snap() { [ -e "$1" ] || { echo absent; return; }; sqlite3 "file:$1?mode=ro" "select title from notes order by 1; select text from blocks order by note_id, ordinal; select count(*) from imports" 2>/dev/null | md5sum | cut -c1-8; }
 words() { tr '\n' ' ' | sed "s|$t|T|g"; }
+# What home holds, read by this build from a copy, so that home's own file is not touched.
+at_home() { # NOTEBOOK TITLE
+  rm -f "$t/look.burl"*
+  sqlite3 "file:$t/host/$1.burl?mode=ro" ".backup $t/look.burl" && as host peer new body "$t/look.burl" "$2" 2>&1
+}
+line_held() { echo "home holds \"$2\" $(at_home "$1" Active | grep -cxF -- "$2") time(s)"; }
+# Home's mark on each question the phone was asked to answer, up to LAST: an answer that waited shows up in a later
+# round, and one that arrived twice shows two marks.
+answers_held() { # LAST
+  local n body out="home's answers:"
+  for n in $(seq 2 "$1"); do
+    body=$(at_home pocket "Question $n")
+    [[ $body != *"## Ship it?"* ]] || body=$(grep -F -- '- [x]' <<<"$body" || echo none)
+    out+=" $n=$(words <<<"$body")"
+  done
+  echo "$out"
+}
 # row LABEL TARGET SOURCE COMMAND...: TARGET is the file the command would write, SOURCE the one it reads from ("-" for none).
 row() {
   local label=$1 tgt=$2 src=$3; shift 3
@@ -45,17 +66,22 @@ row() {
   out=$("$@" 2>&1) || rc=$?
   if [ "$rc" = 0 ]; then res=WORKS; else res="FAILS($rc)"; fi
   local changed=unchanged; [ "$(snap "$tgt")" = "$s0" ] || changed=changed
-  echo "ROW|$SCEN|home=$h other=$c|$label|$res|target v$tv0->v$(ver "$tgt") $changed|source v$sv0->v$(ver "$src")|$(words <<<"$out")"
+  echo "ROW|$SCEN|home=$h other=$c|$label|$res|target v$tv0->v$(ver "$tgt") $changed|source v$sv0->v$(ver "$src")|$(words <<<"$out")${held:+|$("${held[@]}")}"
 }
 
+# Each send and each answer is a new one, so that a round's row is about that round and not about the pairing's.
+sent=0 asked=1
 code_ops() {
   local url="http://127.0.0.1:$sport"
   as host peer "$h" edit "$t/host/plain.burl" "host line" >/dev/null 2>&1
   row "typed code: related" "$t/desk/plain.burl" - as desk be "$c" related "$t/desk/plain.burl" "$url" --code="$(serve_code)"
   row "typed code: pull" "$t/desk/got.burl" "$t/host/plain.burl" as desk be "$c" pull "$t/desk/plain.burl" "$url" "$t/desk/got.burl" --code="$(serve_code)"
   row "typed code: merge the pulled file" "$t/desk/plain.burl" "$t/desk/got.burl" as desk be "$c" merge "$t/desk/plain.burl" "$t/desk/got.burl"
-  as desk peer "$c" edit "$t/desk/plain.burl" "desk line" >/dev/null 2>&1
+  sent=$((sent + 1))
+  as desk peer "$c" edit "$t/desk/plain.burl" "desk line $sent" >/dev/null 2>&1
+  held=(line_held plain "desk line $sent")
   row "typed code: send" "$t/host/plain.burl" "$t/desk/plain.burl" as desk be "$c" send "$t/desk/plain.burl" "$url" --code="$(serve_code)"
+  held=
   row "typed code: fetch the whole file" "$t/desk/whole.burl" "$t/host/plain.burl" as desk be "$c" fetch "$url" "$t/desk/whole.burl" --code="$(serve_code)"
   row "open the fetched file" "$t/desk/whole.burl" - as desk peer "$c" body "$t/desk/whole.burl" Active
 }
@@ -65,14 +91,20 @@ signed_ops() {
   [ -n "${quiet:-}" ] || as host peer "$h" edit "$t/host/shared.burl" "host signed" >/dev/null 2>&1
   row "signed sync: pull" "$t/desk/s-got.burl" "$t/host/shared.burl" as desk peer "$c" pull "$t/desk/shared.burl" "$url" "$t/desk/s-got.burl" "$t/desk_key"
   row "signed sync: merge what came" "$t/desk/shared.burl" "$t/desk/s-got.burl" as desk be "$c" merge "$t/desk/shared.burl" "$t/desk/s-got.burl"
-  as desk peer "$c" edit "$t/desk/shared.burl" "desk signed" >/dev/null 2>&1
+  sent=$((sent + 1))
+  as desk peer "$c" edit "$t/desk/shared.burl" "desk signed $sent" >/dev/null 2>&1
+  held=(line_held shared "desk signed $sent")
   row "signed sync: send" "$t/host/shared.burl" "$t/desk/shared.burl" as desk peer "$c" send "$t/desk/shared.burl" "$url" "$t/desk_key"
+  held=
 }
 phone_ops() {
   local url="http://127.0.0.1:$rport/n/pocket" ph="$t/phone/notebook/phone.burl"
   [ -n "${quiet:-}" ] || as host peer "$h" edit "$t/host/pocket.burl" "host for phone" >/dev/null 2>&1
-  row "phone: answer and sync" "$t/host/pocket.burl" "$ph" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key" 0
+  asked=$((asked + 1))
+  held=(answers_held "$asked")
+  row "phone: answer and sync" "$t/host/pocket.burl" "$ph" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key" 0 "Question $asked"
   row "phone: sync again" "$ph" "$t/host/pocket.burl" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key"
+  held=
 }
 file_ops() {
   mkdir -p "$t/x"
@@ -109,7 +141,6 @@ pairs() {
 }
 formats() { echo "FMT|$SCEN|home: plain v$(ver "$t/host/plain.burl") shared v$(ver "$t/host/shared.burl") pocket v$(ver "$t/host/pocket.burl")|other: plain v$(ver "$t/desk/plain.burl") shared v$(ver "$t/desk/shared.burl") phone v$(ver "$t/phone/notebook/phone.burl")"; }
 say() { echo "SAY|$SCEN|$1|$(words <<<"$2")"; }
-qbody() { as "$1" peer "$2" body "$3" Question 2>&1; }
 kept() { ls -A "$(dirname "$1")" | grep -F "$(basename "$1")"; }
 # Paired and synced while both sides were old.
 met() { begin old old && pair_both && everything 0; }
@@ -162,14 +193,11 @@ sc_stuck_phone() {
   local ph="$t/phone/notebook/phone.burl"
   phone_ops; formats
   say "phone files" "$(kept "$ph")"
-  say "home Question before" "$(qbody host new "$t/host/pocket.burl")"
   c=new
   phone_ops
-  say "home Question after" "$(qbody host new "$t/host/pocket.burl")"
-  say "phone Question after" "$(qbody desk new "$ph")"
+  say "phone Question 2 after" "$(as desk peer new body "$ph" "Question 2" 2>&1)"
   say "home imports" "$(sqlite3 "file:$t/host/pocket.burl?mode=ro" 'select count(*) from imports' 2>&1)"
   phone_ops
-  say "home Question after a third sync" "$(qbody host new "$t/host/pocket.burl")"
   say "phone files after" "$(kept "$ph")"
 }
 # Up to 10 seconds for the router to notice, then the row is what it says.
@@ -218,12 +246,14 @@ sc_both_updated() {
   local url
   h=new; start_host new; upgrade_home --yes
   url="http://127.0.0.1:$rport/n/pocket"
-  row "phone: answer No while only home is updated" "$t/host/pocket.burl" - as desk peer old phone "$t/phone" "$url" "$t/phone_key" 1
+  held=(answers_held 2)
+  row "phone: answer No while only home is updated" "$t/host/pocket.burl" - as desk peer old phone "$t/phone" "$url" "$t/phone_key" 1 "Question 2"
   c=new
   quiet=1
   signed_ops
+  held=(answers_held 2)
   row "phone: first sync once updated" "$t/host/pocket.burl" - as desk peer new phone "$t/phone" "$url" "$t/phone_key"
-  say "home Question" "$(qbody host new "$t/host/pocket.burl")"
+  held=
   formats
 }
 
