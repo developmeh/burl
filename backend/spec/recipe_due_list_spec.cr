@@ -30,12 +30,12 @@ end
 
 private record DlWorld, db : Burl::Database, notes : DlNotes, acceptance : Burl::Recipe::Acceptance,
   log : Burl::Recipe::Schedule::TableRunLog, recipe : Burl::Note, log_note : Burl::Note do
-  def read : Burl::Recipe::DueList
-    Burl::Recipe::DueList.read(notes, acceptance, log, DL_NOW, "device-a")
+  def read(now : Time = DL_NOW) : Burl::Recipe::DueList
+    Burl::Recipe::DueList.read(notes, acceptance, log, now, "device-a")
   end
 
-  def land(list : Burl::Recipe::DueList) : Burl::Recipe::DueList::Landed
-    list.land_next!(notes, acceptance, log, DL_NOW, Burl::Recipe::Schedule::Pass.new)
+  def land(list : Burl::Recipe::DueList, now : Time = DL_NOW) : Burl::Recipe::DueList::Landed
+    list.land_next!(notes, acceptance, log, now, Burl::Recipe::Schedule::Pass.new)
   end
 
   # Lands until the list is used up or stale, and says how each call ended.
@@ -237,6 +237,40 @@ describe "a due list" do
       done = Burl::Recipe::TodoSchedule.run_all!(w.notes, w.acceptance, w.log, DL_NOW, "device-a")
       done.map(&.scheduled_for).should eq(["2099-01-04T00:00"])
       w.runs.should eq(2)
+    end
+  end
+end
+
+# What a list says of an occurrence, to skip it or to call it late, was true
+# at the minute it was read for, and it may be held far longer than that.
+describe "a due list held past its minute" do
+  it "runs nothing, and the next read skips an occurrence that is now missed" do
+    dl_world("#{DL_DAILY}  Skip if missed\n") do |w|
+      list = w.read
+      later = Time.utc(2099, 1, 5, 9, 0)
+      w.land(list, later).should eq(Burl::Recipe::DueList::Landed::Stale)
+      w.rows.should eq(0)
+      again = w.read(later)
+      w.land(again, later).should eq(Burl::Recipe::DueList::Landed::Ran)
+      w.runs.should eq(0)
+      w.db.db.scalar("SELECT outcome FROM recipe_runs").should eq("skipped")
+    end
+  end
+
+  it "runs each of three due lines once when the landings cross a minute" do
+    dl_world do |w|
+      todo = w.lines("2099-01-03", "2099-01-04", "2099-01-05")
+      list = w.read
+      w.land(list).ran?.should be_true
+      later = DL_NOW + 1.minute
+      w.land(list, later).should eq(Burl::Recipe::DueList::Landed::Stale)
+      again = w.read(later)
+      again.size.should eq(2)
+      while w.land(again, later).ran?
+      end
+      w.runs.should eq(3)
+      w.body(todo).lines.count(&.starts_with?("x ")).should eq(3)
+      w.read(later).size.should eq(0)
     end
   end
 end
