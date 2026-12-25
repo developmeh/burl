@@ -360,22 +360,37 @@ describe "Burl::UI::FooterSurface's changes chip" do
     host.drawn.not_nil![0].size.should be > (587 - 8 - 72) // 7
   end
 
-  # Plan SAVEKEEPS slice 4: the two links end the line whole; the words
-  # before them are what a narrow window cuts.
-  it "cuts the words before the file zone's tail, never the tail" do
+  # Plan SAVEKEEPS slice 4: the two links end the line whole. A title that
+  # does not fit beside them is dropped with the rest of the sentence, for a
+  # short one that still says what happened.
+  it "says the short form when the whole offer does not fit, links whole" do
     host = FakeHost.new
     host.tail = "  [ Open it ]  [ Not now ]"
     host.details = %(text of "#{"x" * 80}" was kept when it could not be saved) + host.tail.not_nil!
     draw(host)
 
-    shown = host.drawn.not_nil![0]
-    shown.should end_with "..  [ Open it ]  [ Not now ]"
-    # No wider than a plain long line is cut to in the same zone.
-    plain = FakeHost.new
-    plain.details = "x" * 200
-    draw(plain)
-    shown.size.should be <= plain.drawn.not_nil![0].size
+    host.drawn.not_nil![0].should eq "unsaved text was kept  [ Open it ]  [ Not now ]"
     open, not_now = host.offer_rects.not_nil!
     open.not_nil!.x.should be < not_now.not_nil!.x
+  end
+
+  it "says the whole offer when it fits" do
+    host = FakeHost.new
+    host.tail = "  [ Open it ]  [ Not now ]"
+    host.details = %(text of "a" was kept when it could not be saved) + host.tail.not_nil!
+    draw(host)
+    host.drawn.not_nil![0].should eq host.details
+  end
+
+  it "cuts the short form only when even it does not fit, never the links" do
+    host = FakeHost.new
+    host.conflict_w = 300
+    host.tail = "  [ Open it ]  [ Not now ]"
+    host.details = %(text of "#{"x" * 80}" was kept when it could not be saved) + host.tail.not_nil!
+    draw(host)
+
+    shown = host.drawn.not_nil![0]
+    shown.should start_with "uns"
+    shown.should end_with "..  [ Open it ]  [ Not now ]"
   end
 end

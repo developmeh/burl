@@ -175,3 +175,41 @@ describe "text kept when a save failed, at the next open" do
     end
   end
 end
+
+# What a person types can hold fences and boxes; the note made of it keeps
+# them as text.
+describe "the note made of kept text" do
+  it "holds text that has a fence of its own whole, in one block" do
+    with_kept_notebook do |t|
+      app = t.window
+      app.ko_open!(t.id)
+      app.spec_run_script_step("save-fails:full")
+      app.ko_type!("```\ninside\n```\n")
+      app.spec_run_script_step("save")
+      later = t.window
+      later.kept_open!
+
+      made = t.notes.children(nil)[1]
+      made.body.should contain "````\n```\ninside\n```\nfirst line\n````\n"
+      made.body.lines.count(&.starts_with?("````")).should eq 2
+    end
+  end
+
+  it "adds no task for an unchecked box in the kept text" do
+    with_kept_notebook do |t|
+      app = t.window
+      app.ko_open!(t.id)
+      app.spec_run_script_step("save-fails:full")
+      app.ko_type!("- [ ] buy bread\n")
+      app.spec_run_script_step("save")
+      later = t.window
+      later.kept_open!
+
+      made = t.notes.children(nil)[1]
+      made.body.should contain "- [ ] buy bread"
+      Burl::Tasks.of_body(made.id, made.title, made.body, made.format).should be_empty
+      # The control: the same line in a note of its own is a task.
+      Burl::Tasks.of_body(made.id, made.title, "- [ ] buy bread", made.format).size.should eq 1
+    end
+  end
+end
