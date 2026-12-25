@@ -348,12 +348,25 @@ describe "a save that fails keeps the window and the text" do
       t.app.sk_type!("typed ")
 
       t.app.ready_to_quit?.should be_false
-      t.app.footer_file_details.should eq Burl::UI::Footer::QUIT_NOT_KEPT
+      t.app.footer_file_details.should eq "not quit - your text could not be saved - quit again to leave; a copy is kept"
       t.app.footer_save_state.should eq "not saved"
       t.kept_text.should contain "typed first line"
 
       t.app.ready_to_quit?.should be_true
       t.body.should eq "first line"
+    end
+  end
+
+  it "says the text is left behind when no copy of it could be written" do
+    with_open_note do |t|
+      # A file where the recovered folder would be made.
+      File.write(t.recovered, "")
+      t.app.spec_run_script_step("save-fails:full")
+      t.app.sk_type!("typed ")
+
+      t.app.ready_to_quit?.should be_false
+      t.app.footer_file_details.should eq "not quit - your text could not be saved - quit again to leave without it"
+      t.app.ready_to_quit?.should be_true
     end
   end
 
