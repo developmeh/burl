@@ -146,4 +146,15 @@ describe Burl::UI::Autosaver do
     5.times { a.seconds_until_due.should eq(2.0) }
     a.tick(1.9).should be_false # still not due -- asking cost nothing
   end
+
+  # A save that failed (plan SAVEKEEPS): still owed, waiting again.
+  it "starts both waits again, still dirty, when told to wait again" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 2.0, max_interval_seconds: 10.0)
+    a.edited
+    a.tick(12.0).should be_true
+    a.wait_again
+    a.dirty?.should be_true
+    a.tick(1.0).should be_false
+    a.tick(1.0).should be_true
+  end
 end
