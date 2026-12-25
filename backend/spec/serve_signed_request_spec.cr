@@ -2295,6 +2295,9 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
   # what is left: both lines stay.
   it "keeps both lines once the result is past the newest that are kept" do
     tie_after_merge(false, false) do |home, a, b|
+      # Home moves on, so that no row of its own names the result.
+      tie_set(home, "Plan", "home plan, edited since")
+      tie_thin([home, b], 1.day)
       Burl::Notes.new(a.db).create(nil, "Busy", body: "busy")
       a.save
       33.times do |i|
@@ -2378,25 +2381,32 @@ describe "going back before a merge (TIEBASE)" do
     end
   end
 
-  it "keeps a line home edited after the merge, as two versions beside the copy's older wording" do
-    tie_home do |s, a, _a_key, _b_key|
-      home = s.db
-      before = home.merkle.retain!("before")
-      tie_edit(home, "Plan", ["home plan"])
-      tie_set(a, "Other", "a other")
-      tie_file_merge(home, a)
-      with_scratch_path do |b_path|
-        home.publish_snapshot_to(b_path)
-        b = Burl::Database.open(b_path)
-        begin
-          Burl::Checkout.revert!(b, before)
-          b.save
-          tie_edit(home, "Plan", ["home plan, edited since"])
-          tie_file_merge(home, b)
-          tie_note(home, "Plan").body.should eq("home plan, edited since")
-          Burl::Conflicts.pending(home).size.should eq(1)
-        ensure
-          b.close
+  # The copy went back on "home plan", and home edited the line since: one
+  # line takes both where they touch different words.
+  {
+    {"home plan, edited since", "plan, edited since", 0},
+    {"house plan", "house plan", 1},
+  }.each do |(edit, merged, waiting)|
+    it "keeps home's edit of a line the copy went back on, home now reading #{edit.inspect}" do
+      tie_home do |s, a, _a_key, _b_key|
+        home = s.db
+        before = home.merkle.retain!("before")
+        tie_edit(home, "Plan", ["home plan"])
+        tie_set(a, "Other", "a other")
+        tie_file_merge(home, a)
+        with_scratch_path do |b_path|
+          home.publish_snapshot_to(b_path)
+          b = Burl::Database.open(b_path)
+          begin
+            Burl::Checkout.revert!(b, before)
+            b.save
+            tie_edit(home, "Plan", [edit])
+            tie_file_merge(home, b)
+            tie_note(home, "Plan").body.should eq(merged)
+            Burl::Conflicts.pending(home).size.should eq(waiting)
+          ensure
+            b.close
+          end
         end
       end
     end
