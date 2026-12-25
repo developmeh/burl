@@ -638,3 +638,141 @@ describe "the identity rows a phone's switch receives" do
     end
   end
 end
+
+# SYNC-TWINS. Every side of these specs writes under one device id, so a note
+# added at the same place on both takes one sort key on both.
+
+private def st_add(db : Burl::Database, title : String) : Nil
+  notes = Burl::Notes.new(db.db)
+  work = db.db.query_one("SELECT id FROM notes WHERE title = 'Work'", as: Int64)
+  notes.create(work, title)
+  db.save
+end
+
+private def st_titles(db : Burl::Database) : Array(String)
+  db.db.query_all("SELECT title FROM notes ORDER BY title", as: String)
+end
+
+private def st_twin_count(db : Burl::Database) : Int64
+  db.db.scalar("SELECT count(*) FROM (SELECT 1 FROM notes GROUP BY parent_id, sort_key HAVING count(*) > 1)").as(Int64)
+end
+
+# Puts `second` under `first`'s key, as an older burl could leave them.
+private def st_make_twins(db : Burl::Database, first : String, second : String) : Nil
+  db.db.exec("UPDATE notes SET sort_key = (SELECT sort_key FROM notes WHERE title = ?) WHERE title = ?", first, second)
+  db.merkle.rebuild!
+  db.save
+end
+
+# Gives `title`'s row the highest rowid, so that among twins it comes last.
+private def st_last_row(db : Burl::Database, title : String) : Nil
+  id = db.db.query_one("SELECT id FROM notes WHERE title = ?", title, as: Int64)
+  db.db.using_connection do |conn|
+    conn.exec("BEGIN")
+    conn.exec("PRAGMA defer_foreign_keys = ON")
+    conn.exec("DELETE FROM note_hashes WHERE note_id = ?", id)
+    conn.exec("UPDATE blocks SET note_id = 1000000 WHERE note_id = ?", id)
+    conn.exec("UPDATE notes SET id = 1000000 WHERE id = ?", id)
+    conn.exec("COMMIT")
+  end
+  db.merkle.rebuild!
+  db.save
+end
+
+# The home and the desk hold one pair of the same two notes, in opposite rowid
+# order: stuck, as the pull of one tree onto the other cannot keep its order.
+private def st_stuck(&)
+  st_pair do |home, _old|
+    st_add(home, "H-note")
+    st_add(home, "B-note")
+    with_scratch_path do |path|
+      home.publish_snapshot_to(path)
+      desk = Burl::Database.open(path)
+      begin
+        st_make_twins(home, "H-note", "B-note")
+        st_make_twins(desk, "H-note", "B-note")
+        st_last_row(desk, "H-note")
+        st_append(desk, "Log", "desk later")
+        st_append(home, "Other", "home later")
+        yield home, desk
+      ensure
+        desk.close
+      end
+    end
+  end
+end
+
+# Both texts have arrived and no pair is left on either side.
+private def st_unstuck(home : Burl::Database, desk : Burl::Database) : Nil
+  {home, desk}.each do |db|
+    st_body(db, "Log").should contain("desk later")
+    st_body(db, "Other").should contain("home later")
+    st_twin_count(db).should eq(0)
+  end
+  home.merkle.root_hash.should eq(desk.merkle.root_hash)
+end
+
+private def st_round(home : Burl::Database, desk : Burl::Database) : Nil
+  with_scratch_path do |dest|
+    st_pull(home, desk, dest)
+    st_merge(desk, dest)
+  end
+  st_send(desk, home)
+end
+
+describe "a sync where two sibling notes take one sort key (SYNC-TWINS)" do
+  it "goes on syncing after each side added a note at the same place" do
+    st_pair do |home, desk|
+      st_add(home, "H-note")
+      st_add(desk, "B-note")
+      st_round(home, desk)
+      st_round(home, desk)
+      st_append(desk, "Log", "desk later")
+      st_round(home, desk)
+      st_append(home, "Log", "home later")
+      st_round(home, desk)
+      {home, desk}.each do |db|
+        st_titles(db).should contain("H-note")
+        st_titles(db).should contain("B-note")
+        st_body(db, "Log").should contain("desk later")
+        st_body(db, "Log").should contain("home later")
+        st_twin_count(db).should eq(0)
+      end
+      home.merkle.root_hash.should eq(desk.merkle.root_hash)
+    end
+  end
+
+  # The home opens its file with this build and is repaired; the desk's file
+  # has not been opened since, as an older desk's would not have been.
+  it "syncs a stuck pair again where only the home has repaired" do
+    st_stuck do |home, desk|
+      with_scratch_path do |path|
+        home.publish_snapshot_to(path)
+        upgraded = Burl::Database.open(path)
+        begin
+          st_round(upgraded, desk)
+          st_round(upgraded, desk)
+          st_unstuck(upgraded, desk)
+        ensure
+          upgraded.close
+        end
+      end
+    end
+  end
+
+  # The home still holds the pair and sends it as it is.
+  it "syncs a stuck pair again where only the desk has repaired" do
+    st_stuck do |home, desk|
+      path = desk.path
+      desk.close
+      upgraded = Burl::Database.open(path)
+      begin
+        st_round(home, upgraded)
+        st_round(home, upgraded)
+        st_unstuck(home, upgraded)
+      ensure
+        upgraded.close
+      end
+    end
+  end
+end

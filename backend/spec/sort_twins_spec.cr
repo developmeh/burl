@@ -1,0 +1,214 @@
+require "./spec_helper"
+
+# Two sibling notes under one sort key (SYNC-TWINS). The tree hash orders
+# children by the key alone, so twins come in rowid order, which differs from
+# file to file. No write leaves two, and a file that holds two is repaired
+# when it is opened to be written: the smallest stable id keeps the key, and
+# every other takes the key with its own suffix. Helpers are prefixed `tw_`,
+# since every backend spec shares one binary.
+
+private def tw_file(&)
+  with_scratch_path do |path|
+    db = Burl::Database.create(path)
+    begin
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Work", body: "w")
+      yield db, path
+    ensure
+      db.close
+    end
+  end
+end
+
+private def tw_note(db : Burl::Database, title : String) : Burl::Note
+  Burl::Notes.new(db.db).all.find! { |note| note.title == title }
+end
+
+private def tw_child(db : Burl::Database, title : String) : Burl::Note
+  Burl::Notes.new(db.db).create(tw_note(db, "Work").id, title)
+end
+
+private def tw_key(db : Burl::Database, title : String) : String
+  db.db.query_one("SELECT sort_key FROM notes WHERE title = ?", title, as: String)
+end
+
+# Gives `others` the key of `first`, as an older burl could leave them.
+private def tw_twin(db : Burl::Database, first : String, *others : String) : Nil
+  others.each do |other|
+    db.db.exec("UPDATE notes SET sort_key = (SELECT sort_key FROM notes WHERE title = ?) WHERE title = ?", first, other)
+  end
+  db.merkle.rebuild!
+  db.save
+end
+
+private def tw_twins(db : Burl::Database) : Int64
+  db.db.scalar("SELECT count(*) FROM (SELECT 1 FROM notes GROUP BY parent_id, sort_key HAVING count(*) > 1)").as(Int64)
+end
+
+# What each of `titles`, all under `key`, is to hold after the repair.
+private def tw_repaired(db : Burl::Database, key : String, titles : Array(String)) : Hash(String, String)
+  notes = titles.map { |title| tw_note(db, title) }
+  keeps = notes.min_by(&.stable_id)
+  notes.to_h do |note|
+    {note.title, note == keeps ? key : key + Burl::SortKey.suffix_for(note.stable_id)}
+  end
+end
+
+private def tw_keys(db : Burl::Database, titles : Array(String)) : Hash(String, String)
+  titles.to_h { |title| {title, tw_key(db, title)} }
+end
+
+private def tw_reopen(path : String, &)
+  db = Burl::Database.open(path)
+  begin
+    yield db
+  ensure
+    db.close
+  end
+end
+
+# A file holding a pair, and two snapshots of it, none of them opened since.
+private def tw_two_copies(&)
+  tw_file do |db, _path|
+    tw_child(db, "A")
+    tw_child(db, "B")
+    tw_twin(db, "A", "B")
+    with_scratch_path do |one|
+      with_scratch_path do |two|
+        db.publish_snapshot_to(one)
+        db.publish_snapshot_to(two)
+        yield one, two
+      end
+    end
+  end
+end
+
+private def tw_conflicts(db : Burl::Database) : Int64
+  db.db.scalar("SELECT count(*) FROM merge_conflicts").as(Int64)
+end
+
+describe "two sibling notes under one sort key (SYNC-TWINS)" do
+  {["A", "B"], ["A", "B", "C"]}.each do |titles|
+    it "moves all but the first of #{titles.size} when the file is opened" do
+      tw_file do |db, path|
+        titles.each { |title| tw_child(db, title) }
+        tw_twin(db, titles.first, *{titles[1], titles.last})
+        expected = tw_repaired(db, tw_key(db, "A"), titles)
+        db.close
+        tw_reopen(path) do |again|
+          tw_keys(again, titles).should eq(expected)
+          again.merkle.consistent?.should be_true
+        end
+      end
+    end
+  end
+
+  it "leaves a file opened defensively, and one opened to read, as it found them" do
+    tw_two_copies do |one, two|
+      defensive = Burl::Database.open(one, defensive: true)
+      tw_twins(defensive).should eq(1)
+      defensive.close
+      reader = Burl::Database.open_reader(two)
+      tw_twins(reader).should eq(1)
+      reader.close
+    end
+  end
+
+  it "leaves a file locked down on disk as it found it" do
+    tw_two_copies do |one, _two|
+      File.chmod(one, 0o444)
+      begin
+        tw_reopen(one) { |db| tw_twins(db).should eq(1) }
+      ensure
+        File.chmod(one, 0o644)
+      end
+    end
+  end
+
+  it "gives a new note another key than the one it is asked to take" do
+    tw_file do |db, _path|
+      a = tw_child(db, "A")
+      Burl::Notes.new(db.db).create(tw_note(db, "Work").id, "B", sort_key: a.sort_key)
+      tw_twins(db).should eq(0)
+      tw_key(db, "A").should eq(a.sort_key)
+    end
+  end
+
+  it "makes none when a note is restored after its key was given again" do
+    tw_file do |db, _path|
+      notes = Burl::Notes.new(db.db)
+      first = tw_child(db, "A")
+      Burl::Deleted.trash!(notes, first.id)
+      tw_child(db, "B").sort_key.should eq(first.sort_key)
+      Burl::Deleted.restore!(notes, first.id)
+      tw_twins(db).should eq(0)
+    end
+  end
+
+  it "makes none when a note moves back to a key given since" do
+    tw_file do |db, _path|
+      notes = Burl::Notes.new(db.db)
+      first = tw_child(db, "A")
+      work = tw_note(db, "Work")
+      notes.move(first.id, nil, notes.next_sort_key(nil))
+      tw_child(db, "B").sort_key.should eq(first.sort_key)
+      notes.move(first.id, work.id, first.sort_key)
+      tw_twins(db).should eq(0)
+    end
+  end
+
+  it "reverts to a root that holds a pair, and leaves none" do
+    tw_file do |db, path|
+      tw_child(db, "A")
+      tw_child(db, "B")
+      tw_twin(db, "A", "B")
+      name = db.merkle.retain!("twins")
+      db.save
+      db.close
+      tw_reopen(path) do |again|
+        Burl::Checkout.revert!(again, name)
+        tw_twins(again).should eq(0)
+        again.merkle.consistent?.should be_true
+      end
+    end
+  end
+
+  # Two computers open the same pair and sync.
+  it "repairs two copies alike, so that a merge asks nothing" do
+    tw_two_copies do |one, two|
+      tw_reopen(one) do |home|
+        tw_reopen(two) do |other|
+          home.merkle.root_hash.should eq(other.merkle.root_hash)
+          home.import_from!(two)
+          tw_conflicts(home).should eq(0)
+          tw_twins(home).should eq(0)
+          home.merkle.root_hash.should eq(other.merkle.root_hash)
+        end
+      end
+    end
+  end
+
+  # One side repaired; the other, an older burl, moved the same note.
+  it "lets a move on the other side win over a repair" do
+    tw_two_copies do |one, two|
+      tw_reopen(one) do |home|
+        tw_reopen(two) do |other|
+          moved = {"A", "B"}.max_of? { |title| tw_note(other, title).stable_id }
+          title = {"A", "B"}.find! { |each| tw_note(other, each).stable_id == moved }
+          # The older side still holds the pair, and takes its note elsewhere.
+          tw_twin(other, "A", "B")
+          notes = Burl::Notes.new(other.db)
+          id = tw_note(other, title).id
+          notes.move(id, tw_note(other, "Work").id, notes.next_sort_key(tw_note(other, "Work").id))
+          other.save
+          with_scratch_path do |snapshot|
+            other.publish_snapshot_to(snapshot)
+            home.import_from!(snapshot)
+          end
+          tw_conflicts(home).should eq(0)
+          tw_key(home, title).should eq(tw_key(other, title))
+        end
+      end
+    end
+  end
+end
