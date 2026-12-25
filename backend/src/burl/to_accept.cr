@@ -39,7 +39,7 @@ module Burl
     end
 
     # `guided` is the notes whose own guidance is not accepted here, as
-    # the tree marks them. A note in Archive or Deleted is on no list, and
+    # `.unaccepted_guidance` gives them. A note in Archive or Deleted is on no list, and
     # nor is a recipe that only runs by hand: it asks when it is run.
     def self.read(notes : Notes, guided : Set(Int64), acceptance : Recipe::Acceptance, today : String) : List
       all = notes.all
@@ -50,6 +50,27 @@ module Burl
         place.sorted(guidance).map { |note| row(note, "", note.id, Kind::Guidance) },
         place.sorted(recipes).map { |note| row(note, scheduled?(note) ? "schedule" : "trigger", note.id) },
         waiting_lines(notes, acceptance, today, place))
+    end
+
+    # The notes of `guided` whose own guidance is not accepted here, each
+    # asked by the text this file holds for it (`Guidance#hash_for`). A
+    # note leaves only when an accept of that text is found: one with no
+    # guidance to read, or whose read fails, stays. `guided` is the notes
+    # that carry guidance or whose removal waits, as the tree has them.
+    #
+    # The tree marks most notes by the name stored for their guidance and
+    # reads no line of them, since it runs after every write. This runs
+    # when the list is asked for, so it reads them all.
+    def self.unaccepted_guidance(notes : Notes, guidance : Guidance, guided : Set(Int64)) : Set(Int64)
+      guided.select { |id| !guidance_accepted?(notes, guidance, id) }.to_set
+    end
+
+    private def self.guidance_accepted?(notes : Notes, guidance : Guidance, id : Int64) : Bool
+      hash = guidance.hash_for(id) || return false
+      note = notes.find(id) || return false
+      guidance.accepted?(note.stable_id, hash)
+    rescue
+      false
     end
 
     def self.title(text : String) : String
@@ -97,7 +118,7 @@ module Burl
       note = notes.find(row.note) || return nil
       basis = case row.kind
               in .guidance?
-                text = guidance.stored_hash_unchecked(note.id)
+                text = guidance.hash_for(note.id)
                 text ? "text #{text}" : "removed #{guidance.removal_mark(note.stable_id) || "-"}"
               in .recipe? then recipe_basis(acceptance, note)
               in .lines?  then "#{recipe_basis(acceptance, note)}\n#{row.lines}"

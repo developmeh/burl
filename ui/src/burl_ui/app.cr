@@ -3434,7 +3434,7 @@ module Burl
           unaccepted.delete(note_id) if guidance.accepted?(sid, hash)
         end
         @unaccepted_notes = unaccepted
-        # The bell's To accept tab lists this set: read again when asked.
+        # The bell's To accept tab lists notes of `guided`: read again when asked.
         forget_to_accept!
         @guidance_ancestors = compute_guidance_ancestors(seen)
         @guidance_from_home = compute_guidance_from_home
