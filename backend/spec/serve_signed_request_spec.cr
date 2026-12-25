@@ -2170,15 +2170,16 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
       tie_set(a, "Other", "a other")
       tie_push(s, a_key, a)
       rows = -> { {home.merkle.roots.size, a.merkle.roots.size} }
-      tie_pull(s, a_key, a)
-      tie_push(s, a_key, a)
+      # A meeting's last pin lands on the second sync.
+      2.times do
+        tie_pull(s, a_key, a)
+        tie_push(s, a_key, a)
+      end
       first = rows.call
       5.times do
         tie_pull(s, a_key, a)
         tie_push(s, a_key, a)
       end
-      names = -> { home.merkle.roots.map { |r| "#{r.kind} #{r.name[0, 9]} #{r.hash[0, 6]}" }.sort! }
-      STDERR.puts "ROWS #{names.call}" unless rows.call == first
       rows.call.should eq(first)
     end
   end
