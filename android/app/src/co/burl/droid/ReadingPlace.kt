@@ -26,7 +26,7 @@ object ReadingPlace {
     // (an error message, a page still loading).
     fun save(notebook: String?, url: String?, pagesDir: String, scroll: Int): Saved? {
         if (notebook == null || !LinkPolicy.mayShow(url, pagesDir)) return null
-        val path = Paths.get(java.net.URI(url).path).normalize()
+        val path = Paths.get(PageUrl.path(url) ?: return null).normalize()
         val page = Paths.get(pagesDir).normalize().relativize(path).toString()
         if (page.isEmpty()) return null
         return Saved(notebook, page, scroll.coerceAtLeast(0))
@@ -42,7 +42,7 @@ object ReadingPlace {
         val path = root.resolve(saved.page).normalize()
         // A saved page is ours, but it is read back from outside the
         // process: it still has to be something a link may open (mayShow).
-        if (!LinkPolicy.mayShow(path.toUri().toString(), pagesDir) || !exists(path.toString())) return index to -1
+        if (!LinkPolicy.mayShow(PageUrl.of(path.toString()), pagesDir) || !exists(path.toString())) return index to -1
         return path.toString() to saved.scroll
     }
 }

@@ -64,13 +64,10 @@ class TreeModel(val rows: List<Row>,
     // frames join a path ("Plans › Backlog › PLAN -- burl on Android").
     fun path(id: Long): String = ancestors(id).asReversed().mapNotNull { byId[it]?.title }.joinToString(" › ")
 
-    // The row whose page `path` is (a WebView path or file:// URL), so the
+    // The row whose page the file:// URL `url` is, so the
     // drawer can mark the note showing.
-    fun byPage(path: String?): Row? {
-        if (path == null) return null
-        val raw = path.substringAfter("file://").substringBefore('#').substringBefore('?')
-        // A URL spells a space as %20; '+' stays a plus, as in a path.
-        val tail = java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+    fun byPage(url: String?): Row? {
+        val tail = PageUrl.path(url) ?: return null
         return rows.firstOrNull { it.page.isNotEmpty() && (tail == it.page || tail.endsWith("/" + it.page)) }
     }
 

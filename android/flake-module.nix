@@ -197,6 +197,7 @@
       #   "dropped-keep"  the sync job's keep rule removed: its constructor goes
       #   "any-local-page" every local file counts as a page: LinkPolicyTest fails
       #   "early-notice"  the kept-answers notice said before the pages are written
+      #   "raw-page-url"  a page's address made by pasting the file name: PageUrlTest fails
       #   "white-status-icons" the theme does not ask for dark icons: the resources read back fails
       #   "failing-test"  a c6 sentence changed: MobileTest fails
       #   "wrong-badging" linked with versionCode 1: the badging read back fails
@@ -260,6 +261,9 @@
         '' + lib.optionalString (fault == "early-notice") ''
           sed -i 's/^        if (!quiet) publishAndShow()$/        tellKept(offerNote = !quiet)\n&/' app/src/co/burl/droid/MainActivity.kt
           [ "$(grep -c '^        tellKept(' app/src/co/burl/droid/MainActivity.kt)" = 2 ]
+        '' + lib.optionalString (fault == "raw-page-url") ''
+          sed -i 's|val out = StringBuilder("file://")|return "file://" + path\n&|' app/src/co/burl/droid/PageUrl.kt
+          grep -q 'return "file://" + path' app/src/co/burl/droid/PageUrl.kt
         '' + lib.optionalString (fault == "failing-test") ''
           substituteInPlace app/src/co/burl/droid/SyncWords.kt \
             --replace-fail '"The code changed: type the one $home shows now."' '"The code changed (fault)."'
@@ -279,17 +283,17 @@
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/CopyAge.kt test/CopyAgeTest.kt -d copyage-test.jar
           java -cp copyage-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar CopyAgeTestKt
           # The tree drawer's rows and badges (DROID-SCREENS).
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/TreeModelTest.kt -d tree-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/TreeModelTest.kt -d tree-test.jar
           java -cp tree-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TreeModelTestKt
           # Which strings open as burl links, and what a page searches for.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/BurlLinkTest.kt -d link-test.jar
           java -cp link-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar BurlLinkTestKt
           # The link policy's own test, on the JVM, before anything is
           # packaged: a wrong answer fails the build.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar
           java -cp policy-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkPolicyTestKt
           # DROID-IMAGE's decisions (which pictures, what a swipe means).
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Pictures.kt app/src/co/burl/droid/LinkPolicy.kt \
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Pictures.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt \
             test/PicturesTest.kt -d pictures-test.jar
           java -cp pictures-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar PicturesTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TapGate.kt test/TapGateTest.kt -d tapgate-test.jar
@@ -301,7 +305,7 @@
           # REVIEW 1588's screens: the bell, the answer sheet, sync's words and
           # the four gestures (DROID-SCREENS).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/BellModel.kt app/src/co/burl/droid/AnswerModel.kt \
-            app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/Gestures.kt app/src/co/burl/droid/TreeModel.kt \
+            app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/Gestures.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/TreeModel.kt \
             app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/MobileTest.kt -d mobile-test.jar
           java -cp mobile-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar MobileTestKt
           # Which intents' sync extras MainActivity acts on.
@@ -339,6 +343,15 @@
           # PHONEQUEUE P5 (REVIEW 2055 items 7b, 12): the conflict strip's and sheet's words and steps.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ConflictModel.kt test/ConflictModelTest.kt -d conflict-test.jar
           java -cp conflict-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar ConflictModelTestKt
+          # A page is named after its note's title, which may hold '#', '?'
+          # or '%': only PageUrl makes a page's address or reads one.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt \
+            app/src/co/burl/droid/ReadingPlace.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt \
+            app/src/co/burl/droid/Patterns.kt test/PageUrlTest.kt -d pageurl-test.jar
+          LANG=C.UTF-8 java -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp pageurl-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar PageUrlTestKt
+          if grep -n '"file://\|URLDecoder' app/src/co/burl/droid/*.kt | grep -v '/PageUrl.kt:'; then
+            echo 'a page address is made or read outside PageUrl'; exit 1
+          fi
           # The kept-answers notice offers to open a note's page, so it is said
           # after the pages are written, and has no button on a quiet open.
           open=$(sed -n '/private fun openNotebook(/,/^    }/p' app/src/co/burl/droid/MainActivity.kt)
@@ -346,9 +359,6 @@
             || { echo 'the kept-answers notice is said before the pages are written'; exit 1; }
           grep -q 'if (offerNote && answers == 1)' app/src/co/burl/droid/MainActivity.kt \
             || { echo 'the kept-answers notice offers a page on a quiet open'; exit 1; }
-          # A title may hold #, ? or %: the button's address is escaped.
-          grep -q 'web.loadUrl(android.net.Uri.fromFile(File(pages, page)).toString())' app/src/co/burl/droid/MainActivity.kt \
-            || { echo 'the kept-answers button does not escape the page address'; exit 1; }
           # Item 6: Remark stays in the page's text menu through the WebView's rebuilds (run (d)).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/RemarkMenu.kt test/RemarkMenuTest.kt -d remarkmenu-test.jar
           java -cp remarkmenu-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar RemarkMenuTestKt
@@ -356,21 +366,21 @@
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/MidSync.kt test/MidSyncTest.kt -d midsync-test.jar
           java -cp midsync-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar MidSyncTestKt
           # SLEEP-3: the first sync asks about notifications once.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/NotifyAsk.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/NotifyAskTest.kt -d notifyask-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/NotifyAsk.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/NotifyAskTest.kt -d notifyask-test.jar
           java -cp notifyask-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar NotifyAskTestKt
           # SLEEP-2: the words of the sync's notifications.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncNotice.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/SyncNoticeTest.kt -d syncnotice-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncNotice.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/SyncNoticeTest.kt -d syncnotice-test.jar
           java -cp syncnotice-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncNoticeTestKt
           # SYNCLOG: one entry per sync, the newest 200 kept.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncLog.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/SyncLogTest.kt -d synclog-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncLog.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/SyncLogTest.kt -d synclog-test.jar
           java -cp synclog-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncLogTestKt
           # Phone outcomes review (plan 1507): back-to-back outcomes as one summary.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/OutcomeSummary.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/OutcomeSummaryTest.kt -d outcomesummary-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/OutcomeSummary.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/OutcomeSummaryTest.kt -d outcomesummary-test.jar
           java -cp outcomesummary-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar OutcomeSummaryTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SheetGeometry.kt test/SheetGeometryTest.kt -d sheet-test.jar
           java -cp sheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SheetGeometryTestKt
           # ROTATEROOT: a new Activity opens at the note the old one saved.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ReadingPlace.kt app/src/co/burl/droid/LinkPolicy.kt \
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ReadingPlace.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt \
             test/ReadingPlaceTest.kt -d readingplace-test.jar
           java -cp readingplace-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar ReadingPlaceTestKt
           # Every regex the app compiles, compiled again with ICU4C, the
@@ -596,7 +606,7 @@
       });
       apkDev = mkApk null true;
       guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
-        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "white-status-icons" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" "early-notice" ]
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "white-status-icons" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" "early-notice" "raw-page-url" ]
           (fault: mkApkWith { guards = true; inherit fault; });
       });
     in

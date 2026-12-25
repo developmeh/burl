@@ -28,10 +28,7 @@ object LinkPolicy {
     private fun localPath(url: String?, pagesDir: String): Path? {
         if (url == null) return null
         return try {
-            val uri = URI(url)
-            if (uri.scheme != "file" || uri.rawAuthority != null) return null
-            val decoded = uri.path ?: return null
-            val path = Paths.get(decoded).normalize()
+            val path = Paths.get(PageUrl.path(url) ?: return null).normalize()
             val root = Paths.get(pagesDir).normalize()
             path.takeIf { it.isAbsolute && it.startsWith(root) }
         } catch (e: Exception) {

@@ -153,7 +153,7 @@ class PictureViewer(
         count.text = Pictures.count(index, items.size)
         count.visibility = if (items.size > 1) View.VISIBLE else View.GONE
         dots.text = Pictures.dots(index, items.size)
-        web?.loadDataWithBaseURL("file://$pagesDir/", Pictures.html(items[index], pagesDir), "text/html", "utf-8", null)
+        web?.loadDataWithBaseURL(PageUrl.of("$pagesDir/"), Pictures.html(items[index], pagesDir), "text/html", "utf-8", null)
     }
 
     fun close() {

@@ -2345,8 +2345,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val dialog = android.app.AlertDialog.Builder(this).setMessage(notice).setPositiveButton("OK", null)
             // One answer: its note is one tap away.
             if (offerNote && answers == 1) notes.singleOrNull()?.let { (_, page) ->
-                // Escaped: a title may hold #, ? or %.
-                dialog.setNeutralButton("Open the note") { _, _ -> web.loadUrl(android.net.Uri.fromFile(File(pages, page)).toString()) }
+                dialog.setNeutralButton("Open the note") { _, _ -> web.loadUrl(PageUrl.of(File(pages, page).path)) }
             }
             dialog.show()
         }
@@ -2420,7 +2419,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                         else LinkScreens.HIGHLIGHT_JS.replace("__Q__", question.toString())
                             .replace("__TEXT__", org.json.JSONObject.quote(text))
             showNotebook(links.strip(link, o.getString("title")))
-            web.loadUrl("file://$page")
+            web.loadUrl(PageUrl.of(page))
         }
     }
 
@@ -2499,8 +2498,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private fun samePage(url: String?, page: String?): Boolean {
         if (url == null || page == null) return false
-        val path = java.net.URLDecoder.decode(url.removePrefix("file://").substringBefore('#').replace("+", "%2B"), "UTF-8")
-        return path == page
+        return PageUrl.path(url) == page
     }
 
     private fun dropStrip() {
@@ -3184,7 +3182,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
             runOnUiThread {
                 restoreScroll = web.scrollY
-                web.loadUrl("file://$page")
+                web.loadUrl(PageUrl.of(page))
                 paintCounts()
                 steps.saved(version)
                 steps.next()
@@ -3372,7 +3370,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val rows = Engine.tree()
             if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
             runOnUiThread {
-                page?.let { restoreScroll = web.scrollY; web.loadUrl("file://$it") }
+                page?.let { restoreScroll = web.scrollY; web.loadUrl(PageUrl.of(it)) }
                 paintCounts()
                 // Held as written, so Back shows it (REVIEW 2043 item 3).
                 steps.saved(writes)
@@ -3398,7 +3396,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             title = prefs.getString("label", null) ?: "burl",
             subline = Notebooks.headLine(home, CopyAge.shortAge(pulledAt, now, java.time.ZoneId.systemDefault())),
             showing = model.byPage(pageUrl)?.id,
-            onOpen = { row -> closeDrawer(); web.loadUrl("file://" + File(pagesDir, row.page).path) },
+            onOpen = { row -> closeDrawer(); web.loadUrl(PageUrl.of(File(pagesDir, row.page).path)) },
             onOpenLink = { link -> closeDrawer(); openLink(link) },
             onClose = { closeDrawer() },
             focusSearch = focusSearch,
@@ -3470,7 +3468,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "answer note=$note question=$question option=$option want=$want: $result")
         if (result.startsWith("ok:")) runOnUiThread {
             restoreScroll = web.scrollY
-            web.loadUrl("file://" + result.removePrefix("ok:"))
+            web.loadUrl(PageUrl.of(result.removePrefix("ok:")))
         }
         else {
             // Nothing reloads, so this page may answer again.
@@ -3493,7 +3491,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         engine.execute { SyncRunner.takePending()?.let { syncDone(it) } }
     }
 
-    private fun load(path: String) = runOnUiThread { web.loadUrl("file://$path") }
+    private fun load(path: String) = runOnUiThread { web.loadUrl(PageUrl.of(path)) }
 
     // Loads the notebook's index page or, the first time after a new
     // Activity, the note and scroll the one before it saved (ROTATEROOT).
@@ -3506,7 +3504,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (saved != null) Log.i(TAG, "resume: ${saved.page} at ${saved.scroll} -> $page at $scroll")
         runOnUiThread {
             if (scroll >= 0) restoreScroll = scroll
-            web.loadUrl("file://$page")
+            web.loadUrl(PageUrl.of(page))
         }
     }
 
