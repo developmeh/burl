@@ -258,6 +258,30 @@ describe "REVIEW 3022: the bell's To accept tab" do
     end
   end
 
+  it "lists a note that is not selected when its guidance text changes under the name stored for it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Inbox")
+      rules = notes.create(nil, "Rules")
+      guidance = Burl::Guidance.new(db.db)
+      guidance.set(rules.id, ["Write plainly."])
+      guidance.accept!(rules.id)
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.bta_open_tab!
+      app.bta_note_id.should_not eq(rules.id)
+      app.bta_rows.should be_empty
+      app.close_bell!
+      store = Burl::Merkle.new(db.db)
+      key = Burl::Guidance.new(db.db).object_for(rules.id).not_nil!.blocks.first
+      block = store.block_object(key)
+      body = Burl::Merkle.serialize_block(block.stable_id, "Write at length.", block.rich_spans)
+      db.db.exec("UPDATE objects SET body = ?, size = ? WHERE hash = ?", body, body.bytesize, Burl::Merkle.bin(key))
+      app.bta_open_tab!
+      app.bta_rows.should eq(["GUIDANCE", "Rules|"])
+    end
+  end
+
   it "puts off the row that was drawn under Not now, also when another row arrives ahead of it before the press" do
     bta_app do |app, notes, db, _tidy|
       app.bta_open_tab!

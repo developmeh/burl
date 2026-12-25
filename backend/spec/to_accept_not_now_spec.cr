@@ -38,6 +38,18 @@ private def nn_notebook(&)
   end
 end
 
+# Puts `now` in the stored body of the guidance line that reads `was`,
+# under the name that body had, as a file from elsewhere could hold it.
+private def nn_rewrite_stored!(db : Burl::Database, note : Burl::Note, was : String, now : String) : Nil
+  store = Burl::Merkle.new(db.db)
+  object = Burl::Guidance.new(db.db).object_for(note.id).not_nil!
+  key = object.blocks.find { |hash| store.block_object(hash).text == was }.not_nil!
+  block = store.block_object(key)
+  body = Burl::Merkle.serialize_block(block.stable_id, now, block.rich_spans)
+  db.db.exec("UPDATE objects SET body = ?, size = ? WHERE hash = ?", body, body.bytesize, Burl::Merkle.bin(key))
+  store.block_object(key).text.should eq(now)
+end
+
 describe Burl::ToAccept::NotNow do
   it "keeps an entry, finds it by notebook, note and kind, and replaces it when put again" do
     nn_store do |store, path|
@@ -146,6 +158,41 @@ describe "Burl::ToAccept.key" do
     end
   end
 
+  it "changes for guidance when the text that is read changes under the name stored for it" do
+    nn_notebook do |db, notes, acceptance, guidance|
+      work = notes.create(nil, "Work")
+      guidance.set(work.id, ["be brief", "ask first"])
+      db.save
+      row = Burl::ToAccept.read(notes, Set{work.id}, acceptance, NN_TODAY).guidance.first
+      key = Burl::ToAccept.key(row, notes, guidance, acceptance).not_nil!
+      stored = guidance.stored_hash_unchecked(work.id).not_nil!
+      nn_rewrite_stored!(db, work, "ask first", "never ask")
+      guidance.stored_hash_unchecked(work.id).should eq(stored)
+      Burl::ToAccept.key(row, notes, guidance, acceptance).should_not eq(key)
+      Burl::ToAccept.key(row, notes, Burl::Guidance.new(db.db), acceptance).should_not eq(key)
+    end
+  end
+
+  it "shows a guidance row again when its text changes under the name stored for it" do
+    nn_notebook do |db, notes, acceptance, guidance|
+      nn_store do |store|
+        work = notes.create(nil, "Work")
+        guidance.set(work.id, ["be brief", "ask first"])
+        db.save
+        list = Burl::ToAccept.read(notes, Set{work.id}, acceptance, NN_TODAY)
+        row = list.guidance.first
+        keyed = ->(r : Burl::ToAccept::Row) { Burl::ToAccept.key(r, notes, Burl::Guidance.new(db.db), acceptance) }
+        store.put!(NnEntry.new(NN_BOOK, row.stable_id, row.kind, keyed.call(row).not_nil!)).should be_true
+        Burl::ToAccept.visible(list, store, NN_BOOK, &keyed).list.guidance.should be_empty
+        nn_rewrite_stored!(db, work, "ask first", "never ask")
+        seen = Burl::ToAccept.visible(list, store, NN_BOOK, &keyed)
+        seen.list.guidance.should eq([row])
+        seen.hidden.should be_empty
+        seen.stale.size.should eq(1)
+      end
+    end
+  end
+
   it "tells one removal of guidance from a later one of another text" do
     nn_notebook do |_, notes, acceptance, guidance|
       work = notes.create(nil, "Work")
@@ -237,6 +284,38 @@ describe "Burl::ToAccept.visible" do
         acceptance.accepted?(tidy.id).should be_false
         Burl::Recipe::Schedule.unaccepted(notes, acceptance).map(&.id).should eq([tidy.id])
       end
+    end
+  end
+end
+
+describe "Burl::ToAccept.unaccepted_guidance" do
+  it "keeps a note whose guidance is not accepted and drops one whose text is" do
+    nn_notebook do |_, notes, _, guidance|
+      work = notes.create(nil, "Work")
+      play = notes.create(nil, "Play")
+      guidance.set(work.id, ["be brief"])
+      guidance.set(play.id, ["be merry"])
+      guidance.accept!(play.id)
+      Burl::ToAccept.unaccepted_guidance(notes, guidance, Set{work.id, play.id}).should eq(Set{work.id})
+    end
+  end
+
+  it "keeps a note whose accepted text changed under the name stored for it" do
+    nn_notebook do |db, notes, _, guidance|
+      work = notes.create(nil, "Work")
+      guidance.set(work.id, ["be brief", "ask first"])
+      guidance.accept!(work.id)
+      db.save
+      Burl::ToAccept.unaccepted_guidance(notes, guidance, Set{work.id}).should be_empty
+      nn_rewrite_stored!(db, work, "ask first", "never ask")
+      Burl::ToAccept.unaccepted_guidance(notes, Burl::Guidance.new(db.db), Set{work.id}).should eq(Set{work.id})
+    end
+  end
+
+  it "keeps a note that holds no guidance now, as one whose removal waits" do
+    nn_notebook do |_, notes, _, guidance|
+      work = notes.create(nil, "Work")
+      Burl::ToAccept.unaccepted_guidance(notes, guidance, Set{work.id}).should eq(Set{work.id})
     end
   end
 end
