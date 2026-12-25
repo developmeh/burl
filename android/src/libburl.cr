@@ -981,6 +981,7 @@ fun jni_conflicts = "Java_co_burl_droid_Engine_conflicts"(env : LibJNI::JNIEnv, 
                     json.field "text", v.text
                     json.field "origin", v.origin
                     json.field "at", v.at
+                    json.field "about", v.about
                   end
                 end
               end
@@ -989,6 +990,15 @@ fun jni_conflicts = "Java_co_burl_droid_Engine_conflicts"(env : LibJNI::JNIEnv, 
         end
       end
     end
+  end
+end
+
+# Engine.kept(): what was set aside from the copy's write log since this was
+# last asked (`PhoneEngine#kept_untold`), as JSON {"answers", "words"}.
+fun jni_kept = "Java_co_burl_droid_Engine_kept"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    answers, words = BurlJni.engine.kept_untold
+    {answers: answers, words: words}.to_json
   end
 end
 

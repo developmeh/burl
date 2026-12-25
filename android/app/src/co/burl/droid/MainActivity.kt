@@ -60,6 +60,8 @@ object Engine {
     // mine, N takes version N. Read by EngineJson into ConflictModel.
     external fun conflicts(note: Long): String
     external fun conflictCounts(): String
+    // What an older app kept in this copy, told once (PHONE-KEPT-ANSWER).
+    external fun kept(): String
     external fun answerConflict(note: Long, line: String, version: Int, key: PhoneKey?, raw: ByteArray?, name: String?): String
     // DROID-KEY (REVIEW 1625): this phone's key and pairing. `key` signs
     // through the Keystore; `raw` is its public half and `name` the phone's
@@ -2320,7 +2322,19 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (!opening.startsWith("ok:")) { show(opening); return }
         opened = true
         readPaired() // k1's row reads it
+        tellKept()
         if (!quiet) publishAndShow()
+    }
+
+    // On the engine thread. Says once what an older app kept in this copy:
+    // the answers that wait on their notes, and the words of anything that is
+    // not an answer.
+    private fun tellKept() {
+        val kept = Engine.kept()
+        if (!kept.startsWith("ok:")) { Log.w(TAG, "kept: $kept"); return }
+        val (answers, words) = EngineJson.kept(kept.removePrefix("ok:"))
+        val notice = ConflictModel.notice(answers, words) ?: return
+        runOnUiThread { android.app.AlertDialog.Builder(this).setMessage(notice).setPositiveButton("OK", null).show() }
     }
 
     // On the engine thread. Runs after every open and every sync, which

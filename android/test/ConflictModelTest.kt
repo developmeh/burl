@@ -60,5 +60,16 @@ fun main() {
     steps.next(); steps.next()
     check("past the last line the sheet is done", steps.done, true)
 
+    // PHONE-KEPT-ANSWER: an answer an older app kept in the copy.
+    val kept = Line("k", 2, null, "- [ ] Yes", listOf(Version(1, "- [x] Yes", "kept", "2026-12-20T10:00:00.000Z", "Ship it?")))
+    check("kept: the question it was asked on", ConflictModel.question(kept), "Kept in this copy: Ship it?")
+    check("kept: never \"mine\"", ConflictModel.keep(kept), "Leave the note as it is")
+    check("kept: take", ConflictModel.take(kept.versions[0], 1), "Take the one kept in this copy")
+    check("kept: from", ConflictModel.from(kept.versions[0], ZoneId.of("UTC")), "kept in this copy - 20 Dec 10:00")
+    check("a sent line keeps its words", ConflictModel.question(lines[0]), ConflictModel.QUESTION)
+    check("notice: none", ConflictModel.notice(0, emptyList()), null)
+    check("notice: one", ConflictModel.notice(1, emptyList()), "1 answer from before the update is kept in this copy. Open its note to take it or leave it.")
+    check("notice: words", ConflictModel.notice(0, listOf("a new line")), "Also kept in this copy, and not added: a new line")
+
     if (failures > 0) { println("$failures failure(s)"); exitProcess(1) }
 }

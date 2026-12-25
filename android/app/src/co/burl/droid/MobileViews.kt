@@ -511,7 +511,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(12), 0, s.dp(12), s.dp(16)) }
         body.addView(glyphed(Icon.Kind.CONFLICT, s.text(ConflictModel.counter(steps.at, steps.lines.size, c.row, tabbed = tabbed), 12f, Palette.MUTED)),
             wrap(4, 2, side = 8))
-        body.addView(s.text(ConflictModel.QUESTION, 17f, bold = true), wrap(0, 12, side = 8))
+        body.addView(s.text(ConflictModel.question(c), 17f, bold = true), wrap(0, 12, side = 8))
         val right = s.text("", 15f, Color.WHITE, bold = true, gravity = Gravity.CENTER)
         val radios = mutableListOf<Pair<Int, Icon>>()
         val cards = mutableListOf<Pair<Int, LinearLayout>>()
@@ -524,7 +524,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             right.setTextColor(if (saving) Color.WHITE else Palette.INK)
             right.background = if (saving) s.rounded(Palette.ACCENT, 22f) else s.rounded(Palette.BG, 22f, Palette.RULE)
         }
-        val choices = listOf(Triple(0, ConflictModel.KEEP, ConflictModel.KEEP_NOTE) to c.mine) +
+        val choices = listOf(Triple(0, ConflictModel.keep(c), ConflictModel.KEEP_NOTE) to c.mine) +
             c.versions.map { v -> Triple(v.number, ConflictModel.take(v, c.versions.size), ConflictModel.from(v)) to v.text }
         for ((head, text) in choices) {
             val (version, title, note) = head

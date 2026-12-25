@@ -65,9 +65,18 @@ object EngineJson {
             ConflictModel.Line(o.getString("line"), o.getInt("row"),
                 if (o.isNull("before")) null else o.getString("before"), o.getString("mine"),
                 (0 until vs.length()).map { j ->
-                    vs.getJSONObject(j).let { ConflictModel.Version(it.getInt("number"), it.getString("text"), it.getString("origin"), it.getString("at")) }
+                    vs.getJSONObject(j).let { ConflictModel.Version(it.getInt("number"), it.getString("text"), it.getString("origin"), it.getString("at"),
+                        if (it.isNull("about")) "" else it.getString("about")) }
                 })
         }
+    }
+
+    // Engine.kept: how many kept answers are new, and the words of each kept
+    // entry that is not an answer.
+    fun kept(json: String): Pair<Int, List<String>> {
+        val o = JSONObject(json)
+        val words = o.getJSONArray("words")
+        return o.getInt("answers") to (0 until words.length()).map { words.getString(it) }
     }
 
     // Engine.conflictCounts (P4): lines owed an answer, by note id.

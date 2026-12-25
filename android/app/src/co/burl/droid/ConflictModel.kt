@@ -14,13 +14,34 @@ object ConflictModel {
     // One version a line was sent. `number` is what Engine.answerConflict
     // takes; 0, keeping mine, is not one of these. `origin` is the
     // desktop card's word for it, "sent" or "saved".
-    data class Version(val number: Int, val text: String, val origin: String, val at: String)
+    // A version of origin "kept" is an answer an older app kept in this copy,
+    // and `about` is its question.
+    data class Version(val number: Int, val text: String, val origin: String, val at: String, val about: String = "")
 
     // One line owed an answer, as the desktop card reads top to bottom:
     // what it said before both edits (null when new on both sides), mine,
     // then each version, oldest first. `row` is its place in the note,
     // 0-based, as Engine.lines counts.
-    data class Line(val line: String, val row: Int, val before: String?, val mine: String, val versions: List<Version>)
+    data class Line(val line: String, val row: Int, val before: String?, val mine: String, val versions: List<Version>) {
+        val kept: Boolean get() = versions.firstOrNull()?.origin == KEPT
+    }
+
+    private const val KEPT = "kept"
+    private const val KEPT_WORDS = "kept in this copy"
+
+    // The sheet's words over a line and on its first card. A kept answer says
+    // where it was, never whose it is: the copy cannot say who made it.
+    fun question(c: Line): String = if (c.kept) "${KEPT_WORDS.replaceFirstChar { it.uppercase() }}: ${c.versions[0].about}" else QUESTION
+    fun keep(c: Line): String = if (c.kept) "Leave the note as it is" else KEEP
+
+    // Said once, when the app first opens a copy holding kept entries.
+    fun notice(answers: Int, words: List<String>): String? {
+        val parts = mutableListOf<String>()
+        if (answers == 1) parts += "1 answer from before the update is $KEPT_WORDS. Open its note to take it or leave it."
+        if (answers > 1) parts += "$answers answers from before the update are $KEPT_WORDS. Open their notes to take or leave each one."
+        if (words.isNotEmpty()) parts += "Also $KEPT_WORDS, and not added: ${words.joinToString("; ")}"
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+    }
 
     // --- the words (cl-7d-one-strip, cl-6b-phone-sheet) ---
 
@@ -61,7 +82,11 @@ object ConflictModel {
 
     // A version's card title: "Take the sent version" when the line was
     // sent one, "Take version 2" among several.
-    fun take(v: Version, of: Int): String = if (of == 1) "Take the ${v.origin} version" else "Take version ${v.number}"
+    fun take(v: Version, of: Int): String = when {
+        v.origin == KEPT -> if (of == 1) "Take the one $KEPT_WORDS" else "Take number ${v.number} $KEPT_WORDS"
+        of == 1 -> "Take the ${v.origin} version"
+        else -> "Take version ${v.number}"
+    }
 
     // Under it: where it came from and when, "sent - 24 Nov 14:51", in
     // this phone's zone. A time that does not parse is shown as sent.
@@ -69,7 +94,7 @@ object ConflictModel {
         val at = try {
             DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH).format(Instant.parse(v.at).atZone(zone))
         } catch (e: Exception) { v.at }
-        return "${v.origin} - $at"
+        return "${if (v.origin == KEPT) KEPT_WORDS else v.origin} - $at"
     }
 
     // --- the sheet's state ---
