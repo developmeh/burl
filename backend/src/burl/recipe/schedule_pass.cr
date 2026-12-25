@@ -251,14 +251,14 @@ module Burl
           began = false
           notes.atomically do |conn|
             began = true
+            held_from = Time.instant
+            over = -> { Time.instant - held_from > Started.held_most }
             # Read again under the lock: what runs is still what was accepted.
             look_again!(notes, @acceptance.on(conn))
             next if @run.finished?
             stood = Set(Int64).new
             conn.query_each("SELECT id FROM notes") { |row| stood << row.read(Int64) }
             changed = Set(Int64).new
-            held_from = Time.instant
-            over = -> { Time.instant - held_from > Started.held_most }
             asked = @run.room
             @run.room = -> { !over.call && (asked.nil? || asked.call) }
             while @run.step!

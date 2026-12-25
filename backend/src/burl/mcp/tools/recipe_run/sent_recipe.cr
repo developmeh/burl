@@ -210,7 +210,7 @@ module Burl
         end
         # A recipe that finds across the notebook counts the notes under one
         # it moves or archives too (note 3044).
-        if @across && (found = found_changed(run, outcome)) > @limits.notes_written
+        if @across && !outcome.written.empty? && (found = found_changed(run, outcome)) > @limits.notes_written
           outcome.limit = "notes"
           return fail(outcome, nil, "the run would change #{found} notes, and the limit is " \
                                     "#{@limits.notes_written}; it wrote nothing")

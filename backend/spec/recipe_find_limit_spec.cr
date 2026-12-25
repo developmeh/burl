@@ -196,3 +196,113 @@ describe "a scheduled recipe that finds across the notebook and holds it too lon
     end
   end
 end
+
+describe "a scheduled recipe that finds across the notebook, its later steps" do
+  # The write to Shelf makes a note over the number the earlier writes to the
+  # found notes allow, and a step that waited on an earlier one goes over.
+  it "takes all of it back when a later step goes over" do
+    lines = ["Find note linking to [[Roadmap]] as pages", "Add text \"one more\" to [[Page 1]]",
+             "Add text \"seen\" to [[Shelf]]", "Find task in pages as calls", "Set priority of calls to \"A\""]
+    limited(100, lines) do |run|
+      outcome(run).should eq([{"failed", MORE}])
+      ranked(run).should eq(0)
+      run.notes.find(run.shelf).not_nil!.body.should eq("")
+      run.notes.find(run.linking[0]).not_nil!.body.should eq("see [[Roadmap]]")
+    end
+  end
+
+  it "is not raised by a Limit: line in a verb note it calls" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Roadmap", body: "the plan")
+      ids = (1..101).map { |i| notes.create(nil, "Page #{i}", body: "see [[Roadmap]]", format: "todotxt").id }
+      verb = "Verb: Rank {x: notes}\n  Doc: Ranks.\n  x: The notes.\n  Limit: 500 found notes\n" \
+             "  Find task in x as calls\n  Set priority of calls to \"A\""
+      notes.create(nil, "Rank", body: verb, format: "recipe")
+      text = "Recipe: Rank them\n  Schedule: every day at 07:00\n  Find note linking to [[Roadmap]] as pages\n  Rank pages"
+      recipe = notes.create(nil, "Rank them", body: text, format: "recipe")
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
+      acceptance.accept!(recipe.id)
+      log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
+      done = Burl::Recipe::Schedule.run_due(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 12), "device-a")
+      done.map { |d| {d.outcome, d.reason} }.should eq([{"failed", MORE}])
+      ids.count { |id| notes.find(id).not_nil!.body.starts_with?("(A) ") }.should eq(0)
+    end
+  end
+end
+
+private WIDE = "Recipe: Wide\n  Find note linking to [[Roadmap]] as pages"
+
+private def wide(body : String = WIDE, & : Burl::Database, Burl::Notes, Burl::Recipe::Acceptance, Int64 ->) : Nil
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    notes.create(nil, "Roadmap", body: "the plan")
+    recipe = notes.create(nil, "Wide", body: body, format: "recipe")
+    yield db, notes, Burl::Recipe::Acceptance.new(db.db, notes, "device-a"), recipe.id
+  end
+end
+
+describe "an accept of a recipe that finds across the notebook" do
+  # As a burl that did not know the step would have signed it.
+  it "does not cover it without saying so, and covers it once accepted here" do
+    wide do |db, notes, acceptance, recipe|
+      note = notes.find(recipe).not_nil!
+      notebook = db.db.query_one("SELECT id FROM notebook_identity", as: String)
+      hash = Burl::Merkle.bin(acceptance.hash_of(note.body))
+      at = Burl::AcceptSignature.now
+      Burl::AcceptSignature.ready!
+      claim = Burl::Recipe::Acceptance.claim(notebook, note.stable_id, hash, "{}", "device-a", at)
+      db.db.exec("INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at, signature) " \
+                 "VALUES (?, ?, ?, ?, ?, ?)", note.stable_id, "device-a", hash, "{}", at, Burl::AcceptSignature.sign(claim))
+      acceptance.accepted?(recipe).should be_false
+      acceptance.accept!(recipe)
+      acceptance.accepted?(recipe).should be_true
+    end
+  end
+
+  it "is what a typed save makes" do
+    wide("") do |_, notes, acceptance, recipe|
+      acceptance.vouching(recipe, WIDE, "") { notes.set_body(recipe, WIDE) }
+      acceptance.accepted?(recipe).should be_true
+    end
+  end
+
+  # burl rewrites the step's heading name itself, and keeps the accept.
+  it "is carried when a heading a later step names is renamed" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Roadmap", body: "the plan")
+      plan = notes.create(nil, "Plan", body: "## Costs", format: "markdown")
+      body = "#{WIDE}\n  Add text \"New\" to heading named \"Costs\" in [[Plan]]"
+      body = Burl::Recipe::PlaceRefs.bind(notes, body) || body
+      recipe = notes.create(nil, "Wide", body: body, format: "recipe")
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+      acceptance.accept!(recipe.id)
+      notes.set_body_lines(plan.id, notes.blocks.of(plan.id).map { |b| {b.stable_id.as(String?), "## Spend"} })
+      notes.find(recipe.id).not_nil!.body.should contain("Spend")
+      acceptance.accepted?(recipe.id).should be_true
+    end
+  end
+end
+
+describe "a sent recipe that only finds and counts" do
+  it "answers while another process holds the write" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      tools = wire_tools(notes, db)
+      notes.create(nil, "Roadmap", body: "the plan")
+      notes.create(nil, "Page", body: "see [[Roadmap]]")
+      other = DB.open("sqlite3://#{db.path}")
+      begin
+        other.using_connection do |conn|
+          conn.exec "BEGIN IMMEDIATE"
+          answer = wire_run(tools, wire_recipe(MOVE[0], "Count pages as n"))
+          conn.exec "ROLLBACK"
+          answer.status.should eq("ran")
+        end
+      ensure
+        other.close
+      end
+    end
+  end
+end

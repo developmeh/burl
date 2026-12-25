@@ -160,7 +160,7 @@ module Burl
         # First, so that a write landing between the two reads leaves the
         # lines newer than the fingerprint, and accept refuses (V3).
         shown = Burl::Recipe::Acceptance.new(@db.db, @notes).fingerprint(@body_editor.text)
-        lines = recipe_accept_lines_now
+        lines = recipe_accept_lines_now(Burl::Recipe::Acceptance.reads_notebook?(shown[1]))
         @recipe_kept.shown = {key, shown}
         @recipe_kept.lines = {key, lines}
         lines
@@ -189,7 +189,7 @@ module Burl
         end
       end
 
-      private def recipe_accept_lines_now : Array({Int32, String, Symbol})
+      private def recipe_accept_lines_now(reads : Bool) : Array({Int32, String, Symbol})
         lines = [] of {Int32, String, Symbol}
         lines << {0, "Accepting lets this machine run what is shown here, as it reads now. " \
                      "Each verb note it reaches is part of it.", :hint}
@@ -197,6 +197,7 @@ module Burl
         lines << {0, "THIS RECIPE", :hint}
         title = @body_note_id.try { |id| @notes.find(id).try(&.title) } || ""
         lines << {0, "#{title}   #{@body_editor.line_count} lines, shown above", :ink}
+        lines << {0, "Reads the whole notebook.", :ink} if reads
         report = recipe_accept_report
         # Says so when there are none, rather than a heading over nothing
         # (frame rl6-accept-02).

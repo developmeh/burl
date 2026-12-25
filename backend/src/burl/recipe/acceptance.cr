@@ -39,6 +39,17 @@ module Burl
       # Which todo.txt lines start a recipe by themselves on this computer.
       getter lines : TodoLines { TodoLines.new(@notes, @device_id) }
 
+      # The reach entry that says the recipe, or a verb note it reaches, finds
+      # across the notebook (note 3044). It is signed with the rest, so an
+      # accept made without it, by an older burl included, does not cover such
+      # a step. No note's stable id holds a colon.
+      READS_NOTEBOOK = "reads:notebook"
+
+      # Whether `reach`, as `#reach_of` gives it, has that entry.
+      def self.reads_notebook?(reach : Hash(String, String)) : Bool
+        reach.has_key?(READS_NOTEBOOK)
+      end
+
       # The hash `body` is accepted under: SHA-256 over the text an
       # acceptance covers (`BurlRecipe::Accept.text`: the body without its
       # Example: and Background: blocks, ruling 11), with every link written
@@ -112,6 +123,10 @@ module Burl
       def accepted_as_read?(note : Note, hash : String, vocabulary : Vocabulary, verbs : Hash(Int64, Note)) : Bool
         recipe_hash, reach = stored(note) || return false
         return false unless reach && recipe_hash == hash
+        read = mark_reading!({} of String => String, note.body, vocabulary.library,
+          BurlRecipe::Accept.calls(note.body, vocabulary.library).flat_map { |call| reached(vocabulary.library, call.callee) }
+            .compact_map { |id| verbs[id]?.try(&.body) })
+        return false unless read.all? { |key, value| reach[key]? == value }
         BurlRecipe::Accept.calls(note.body, vocabulary.library).all? do |call|
           reached(vocabulary.library, call.callee).all? do |id|
             # burl's own list verbs are part of the app and no note, so
@@ -248,6 +263,8 @@ module Burl
         hash, reach = fingerprint(note.body)
         before = stored(note).try(&.[1])
         covered = reach.all? do |stable, verb_hash|
+          # What was typed here is read, the find across included.
+          next true if stable == READS_NOTEBOOK
           before.try(&.[stable]?) == verb_hash || own_hash(stable) == verb_hash
         end
         return false unless covered
@@ -303,6 +320,7 @@ module Burl
           now = fingerprint(note.body)
           next unless now[1].keys.to_set == reach
           covered = reach + Set{note.stable_id}
+          covered.delete(READS_NOTEBOOK)
           next unless covered.all? { |stable| carries?(before[stable]?, stable, vocabulary) }
           # The accept goes on under the time it was given, signed again for
           # the text burl just wrote. Its row verified before the rewrite ran
@@ -352,14 +370,16 @@ module Burl
       def reach_read(body : String, vocabulary : Vocabulary) : Hash(String, String)
         library = vocabulary.library
         reach = {} of String => String
+        texts = [] of String
         BurlRecipe::Accept.calls(body, library).each do |call|
           reached(library, call.callee).each do |verb|
             found = @notes.find(verb) || next
             text = library.body(verb) || next
+            texts << text
             reach[found.stable_id] = hash_of(text, vocabulary.resolve)
           end
         end
-        reach
+        mark_reading!(reach, body, library, texts)
       end
 
       # The verb notes `body` reaches at any depth, each stable id to its
@@ -368,13 +388,15 @@ module Burl
       def reach_of(body : String) : Hash(String, String)
         library = Vocabulary.of(@notes).library
         reach = {} of String => String
+        texts = [] of String
         BurlRecipe::Accept.calls(body, library).each do |call|
           reached(library, call.callee).each do |verb|
             found = @notes.find(verb) || next
+            texts << found.body
             reach[found.stable_id] = hash_of(found.body)
           end
         end
-        reach
+        mark_reading!(reach, body, library, texts)
       end
 
       # What "read and accept" shows (REVIEW 1528, frame
@@ -404,6 +426,17 @@ module Burl
         found = @notes.find(verb) || return
         report << {verb, depth, accepted ? accepted[found.stable_id]? != hash_of(found.body) : false}
         vocabulary.calls[verb]?.try(&.each { |call| report_walk(vocabulary, accepted, call.callee, depth + 1, seen, report) })
+      end
+
+      # Puts `READS_NOTEBOOK` in `reach` when a step of the recipe `body`, or of
+      # the verb notes' `texts`, finds across the notebook.
+      private def mark_reading!(reach : Hash(String, String), body : String, library : BurlRecipe::Vocabulary,
+                                texts : Array(String)) : Hash(String, String)
+        across = ([BurlRecipe::Accept.text(body)] + texts).any? do |text|
+          BurlRecipe::Calls.step_reads(text, library).any? { |read| BurlRecipe::Find.across?(read.signature) }
+        end
+        reach[READS_NOTEBOOK] = "1" if across
+        reach
       end
 
       # `verb` and every verb note it calls, at any depth, each once.
