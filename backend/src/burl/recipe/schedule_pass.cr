@@ -236,7 +236,7 @@ module Burl
             conn.query_each("SELECT id FROM notes") { |row| stood << row.read(Int64) }
             changed = Set(Int64).new
             while @run.step!
-              FoundLimit.changed(notes, @run, changed)
+              FoundLimit.changed(conn, @run, changed)
               raise OverLimit.new if (changed & stood).size > limit
               break if @run.finished?
             end

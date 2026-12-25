@@ -223,7 +223,7 @@ module Burl
 
       private def found_changed(run : Run, outcome : Outcome) : Int32
         changed = Set(Int64).new
-        Burl::Recipe::FoundLimit.changed(@notes, run, changed)
+        @notes.atomically { |conn| Burl::Recipe::FoundLimit.changed(conn, run, changed) }
         changed.count { |id| outcome.stood.includes?(id) }
       end
 
