@@ -84,6 +84,11 @@ module Burl
     ARRIVAL_LATER = "Another copy arrived after this one. Undo is not allowed."
     ARRIVAL_GONE  = "This arrival's history is no longer kept. Undo is not allowed."
 
+    # Undoing a whole arrival is off: the next sync read what it took back as
+    # deleted, and deleted it on the other computer.
+    UNDO_ARRIVAL_ON = false
+    ARRIVAL_OFF     = "Undo is turned off: a sync afterward could delete text on your other computer."
+
     # Takes back a whole arrival, its clean changes and its answers (Paul,
     # REVIEW 2339 Q2): home goes back to just before it, as reverting an
     # arrival does, and the proposal leaves the list. The copy's next
@@ -91,6 +96,7 @@ module Burl
     # it, whose clean changes the revert would take back without saying
     # so (burl-coordinator, 2026-12-07).
     def self.undo_arrival!(db : Database, import_id : String) : Nil
+      raise Conflicts::UndoNotAllowed.new(ARRIVAL_OFF) unless UNDO_ARRIVAL_ON # rule:arrivalundooff
       state = Drains.state_of(db.db, import_id)
       unless state == "open" || state == "accepted"
         raise Conflicts::Error.new("no open or accepted proposal #{import_id}")

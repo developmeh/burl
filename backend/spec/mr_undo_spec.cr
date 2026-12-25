@@ -330,37 +330,15 @@ describe "Undo on one answered item (MR-UNDO, ADR-0071; Paul, 2339 Q1)" do
 end
 
 describe "Undo them, on a whole arrival (MR-UNDO, ADR-0071; Paul, 2339 Q2)" do
-  it "takes the arrival back, the proposal leaves the list, and the copy's next arrival asks again" do
+  it "is not allowed while it is off, and changes nothing" do
     mru_fork do |home, copy_path|
       mru_copy(copy_path) { |copy| mru_set(copy, "Beta", 0, "clean, the copy's") }
       id = mru_two_waiting(home, copy_path)
-      mru_lines(home, "Beta").should eq(["clean, the copy's"])
-      Burl::Proposals.undo_arrival!(home, id)
-      mru_lines(home, "Beta").should eq(["untouched"])
-      mru_lines(home, "Alpha").should eq(["one, home's", "two", "three, home's"])
-      Burl::Proposals.open(home).should be_empty
-      Burl::Drains.state_of(home.db, id).should eq("declined")
-      Burl::Conflicts.pending(home).should be_empty
-
-      home.import_from!(copy_path)
-      mru_lines(home, "Beta").should eq(["clean, the copy's"])
-      Burl::Conflicts.pending(home).size.should eq(2)
-    end
-  end
-
-  it "is not allowed once another copy arrived after it, and changes nothing" do
-    mru_fork do |home, copy_path|
-      with_scratch_path do |other_path|
-        home.publish_copy_to(other_path)
-        id = mru_two_waiting(home, copy_path)
-        mru_copy(other_path) { |copy| mru_set(copy, "Beta", 0, "from the other copy") }
-        home.import_from!(other_path)
-        live = home.merkle.root_hash_named("live")
-        ex = expect_raises(Burl::Conflicts::UndoNotAllowed) { Burl::Proposals.undo_arrival!(home, id) }
-        ex.reason.should eq("Another copy arrived after this one. Undo is not allowed.")
-        home.merkle.root_hash_named("live").should eq(live)
-        Burl::Drains.state_of(home.db, id).should eq("open")
-      end
+      live = home.merkle.root_hash_named("live")
+      ex = expect_raises(Burl::Conflicts::UndoNotAllowed) { Burl::Proposals.undo_arrival!(home, id) }
+      ex.reason.should eq(Burl::Proposals::ARRIVAL_OFF)
+      home.merkle.root_hash_named("live").should eq(live)
+      Burl::Drains.state_of(home.db, id).should eq("open")
     end
   end
 end

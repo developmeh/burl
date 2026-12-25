@@ -141,11 +141,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	history keeps (90 days).
 
 *undo-arrival* _PATH_ _PROPOSAL_
-	Take back a whole arrival: its changes that applied cleanly, and
-	every answer given on it. The notebook goes back to just before the
-	copy arrived, and anything written since goes too, kept in history.
-	The proposal leaves the list, and the copy's next *merge* asks again.
-	It is not allowed when another copy has arrived after this one.
+	Turned off for now: it refuses and changes nothing, because a sync
+	afterward could delete text on your other computer.
 
 *senders* _PATH_
 	List the copies that have been merged into _PATH_, one line each:

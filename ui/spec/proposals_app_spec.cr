@@ -133,13 +133,14 @@ describe "The proposal pane (MR-PANE, note 1068)" do
     end
   end
 
-  it "takes the arrival back with Undo them, and the proposal leaves the list" do
+  it "says why Undo them cannot, and changes nothing" do
     pap_arrived do |app, home, _copy_path|
       app.pap_step("open-proposals")
+      before = pap_lines(home, "Beta")
       app.pap_step("proposal-undo-arrival")
-      pap_lines(home, "Beta").should eq(["untouched"])
-      app.selected_proposal.should be_nil
-      app.proposal_footer_text.should be_nil
+      app.proposal_notice.should eq(Burl::Proposals::ARRIVAL_OFF)
+      pap_lines(home, "Beta").should eq(before)
+      app.selected_proposal.should_not be_nil
     end
   end
 
