@@ -8,11 +8,17 @@ require "../src/burl_ui/*"
 class Burl::UI::App
   def bta_refresh! : Nil
     refresh_seen!
+    bta_settle!
+  end
+
+  def bta_refresh_only! : Nil
+    refresh_seen!
   end
 
   def bta_open_tab! : Nil
     @actions["open-bell"].call
     press_bell_target!(BellTarget::Tab, BellFace::Tab::ToAccept.value.to_i64)
+    bta_settle!
   end
 
   def bta_tab : BellFace::Tab
@@ -38,11 +44,13 @@ class Burl::UI::App
 
   def bta_press!(kind : BellTarget, payload : Int64? = nil) : Nil
     press_bell_target!(kind, payload)
+    bta_settle!
   end
 
   # Not now on the first row drawn, as its target carries it.
   def bta_not_now! : Nil
     press_bell_target!(BellTarget::NotNow, bta_not_now_of_first)
+    bta_settle!
   end
 
   def bta_not_now_of_first : Int64?
@@ -55,10 +63,39 @@ class Burl::UI::App
 
   def bta_marks! : Nil
     refresh_guidance_marks!
+    bta_settle!
   end
 
   def bta_failed? : Bool
     @to_accept_failed
+  end
+
+  # The list is read off the frame: asks for it as a draw would, and lets
+  # a read that is not held land.
+  def bta_settle! : Nil
+    to_accept_count
+    @jobs.drain
+  end
+
+  def bta_hold! : Nil
+    @jobs.hold(TO_ACCEPT_JOB)
+  end
+
+  def bta_release! : Nil
+    @jobs.release(TO_ACCEPT_JOB)
+    @jobs.drain
+    bta_settle!
+  end
+
+  # An answer lands for `db`, asked `ahead` turns from now, saying nothing waits.
+  def bta_land_nothing!(db : Burl::Database, ahead : Int32) : Nil
+    none = [] of Burl::ToAccept::Row
+    empty = Burl::ToAccept::List.new(none, none, none)
+    to_accept_landed!(db, @to_accept_turn + ahead, {empty, Burl::ToAccept::Visible.new(empty, none, [] of Burl::ToAccept::NotNow::Entry)})
+  end
+
+  def bta_put_off : Int32
+    to_accept_put_off
   end
 
   def bta_bell : Burl::Bell::Summary
@@ -315,6 +352,86 @@ describe "REVIEW 3022: the bell's To accept tab" do
       app.bta_open_tab!
       app.to_accept_count.should eq(0)
       app.bta_hint?.should be_false
+    end
+  end
+end
+
+describe "the To accept tab's list, read off the frame" do
+  it "shows no number and says it is looking until the first read lands" do
+    bta_app do |app, _notes, _db, _tidy|
+      app.bta_hold!
+      app.bta_open_tab!
+      app.mode.bell?.should be_true
+      app.to_accept_count.should be_nil
+      app.to_accept_looking?.should be_true
+      app.bta_rows.should be_empty
+      Burl::UI::BellFace.tab_label(Burl::UI::BellFace::Tab::ToAccept, true, 0, 0, 0, app.to_accept_count).should eq("To accept")
+      app.bta_release!
+      app.to_accept_count.should eq(1)
+      app.to_accept_looking?.should be_false
+      app.bta_rows.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
+    end
+  end
+
+  it "keeps the last list, and says it is looking, while a newer read is out" do
+    bta_app do |app, notes, _db, _tidy|
+      app.bta_open_tab!
+      app.to_accept_looking?.should be_false
+      app.bta_hold!
+      notes.create(nil, "Sweep", body: BTA_SCHEDULED, format: "recipe")
+      app.bta_refresh!
+      app.to_accept_count.should eq(1)
+      app.to_accept_looking?.should be_true
+      app.bta_rows.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
+      app.bta_release!
+      app.to_accept_count.should eq(2)
+      app.to_accept_looking?.should be_false
+    end
+  end
+
+  it "puts a row off at once on Not now, while the read that follows is out" do
+    bta_app do |app, _notes, _db, _tidy|
+      app.bta_open_tab!
+      app.bta_hold!
+      app.bta_not_now!
+      app.bta_failed?.should be_false
+      app.bta_rows.should be_empty
+      app.bta_put_off.should eq(1)
+      app.bta_release!
+      app.bta_rows.should be_empty
+      app.bta_put_off.should eq(1)
+      app.to_accept_looking?.should be_false
+    end
+  end
+
+  it "drops an answer for a notebook that is no longer the open one" do
+    bta_app do |app, _notes, _db, _tidy|
+      app.bta_open_tab!
+      with_test_db do |other|
+        app.bta_land_nothing!(other, 3)
+      end
+      app.to_accept_count.should eq(1)
+    end
+  end
+
+  it "drops an answer older than the one it shows, and takes a newer one" do
+    bta_app do |app, _notes, db, _tidy|
+      app.bta_open_tab!
+      app.bta_land_nothing!(db, -1)
+      app.to_accept_count.should eq(1)
+      app.bta_refresh_only!
+      app.bta_land_nothing!(db, 0)
+      app.to_accept_count.should eq(0)
+    end
+  end
+
+  it "reads nothing while the popup is closed, whatever changes" do
+    bta_app do |app, notes, _db, _tidy|
+      app.bta_open_tab!
+      app.close_bell!
+      notes.create(nil, "Sweep", body: BTA_SCHEDULED, format: "recipe")
+      app.bta_refresh_only!
+      app.jobs.busy?(Burl::UI::App::TO_ACCEPT_JOB).should be_false
     end
   end
 end
