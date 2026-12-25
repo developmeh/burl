@@ -201,6 +201,13 @@ begin
       puts "replayed #{Burl::WriteLog.replay!(db.db)}"
       db.save
     end
+  when "twin" # twin FILE TITLE: a note under Active at a sort key another file may also use
+    with_file(ARGV[1]) do |db, notes|
+      made = notes.create(note(notes, "Active").id, ARGV[2])
+      db.db.exec("UPDATE notes SET sort_key = 'zz' WHERE id = ?", made.id)
+      db.merkle.rebuild!
+      db.save
+    end
   when "body" # body FILE TITLE
     with_file(ARGV[1]) { |_, notes| puts note(notes, ARGV[2]).body }
   when "pair"  then puts Desk.pair(ARGV[1], ARGV[2], ARGV[3], ARGV[4])                                       # pair FILE URL CODE KEY

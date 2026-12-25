@@ -260,6 +260,24 @@ sc_both_updated() {
   held=
   formats
 }
+# Each side adds a note at the same place, which leaves two siblings under one sort key at home. Then only home is
+# updated.
+sc_same_place() {
+  SCEN="two notes at one place, both old"
+  met || return
+  as host peer "$h" twin "$t/host/shared.burl" "From home" >/dev/null 2>&1
+  as desk peer "$c" twin "$t/desk/shared.burl" "From the desk" >/dev/null 2>&1
+  quiet=1
+  signed_ops; signed_ops
+  SCEN="two notes at one place, home updated"
+  h=new; start_host new; upgrade_home --yes
+  signed_ops; signed_ops
+  local f
+  for f in host desk; do
+    say "$f titles" "$(sqlite3 "file:$t/$f/shared.burl?mode=ro" 'select title from notes order by 1' 2>&1)"
+  done
+  formats
+}
 
 # What differs from one run to the next says nothing about either version. A trailing space goes too: the log the rows
 # are recorded from drops it.
@@ -271,7 +289,7 @@ steady() {
 }
 
 scenarios=(sc_home_updated sc_other_updated sc_new_other sc_new_home sc_router_old_files sc_window_upgrades
-  sc_stuck_phone sc_router_notices sc_fetch_and_type sc_both_updated)
+  sc_stuck_phone sc_router_notices sc_fetch_and_type sc_both_updated sc_same_place)
 echo "old: $OLD_BE"; echo "new: $NEW_BE"
 pids=() i=0
 for s in "${scenarios[@]}"; do
