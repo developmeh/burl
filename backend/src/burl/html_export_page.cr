@@ -136,7 +136,8 @@ module Burl
     # `stylesheet` is the href of the site's own stylesheet, linked after
     # burl's so its rules win. `page` names what the page is, `note` or
     # `index`, as the body's `data-page`, for a site to style the two apart.
-    def self.document(title : String, body : String, stylesheet : String? = nil, page : String? = nil) : String
+    def self.document(title : String, body : String, stylesheet : String? = nil, page : String? = nil,
+                      *, scripts : Bool) : String
       String.build do |io|
         io << "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
         io << "<meta charset=\"utf-8\">\n"

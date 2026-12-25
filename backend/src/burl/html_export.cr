@@ -651,7 +651,7 @@ module Burl
         io << "</main>\n"
         page_footer(io, site, nil)
       end
-      document(title, body, site.stylesheet_href(nested: false), "index")
+      document(title, body, site.stylesheet_href(nested: false), "index", scripts: false)
     end
 
     # The page's header: the path line, led by the site's name as a link to
@@ -765,7 +765,7 @@ module Burl
         io << "</main>\n"
         page_footer(io, site, note)
       end
-      document(note.title, body, site.stylesheet_href(nested: true), "note")
+      document(note.title, body, site.stylesheet_href(nested: true), "note", scripts: false)
     end
 
     # A note body as HTML, according to its `format`.

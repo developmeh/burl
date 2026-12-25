@@ -628,6 +628,33 @@ describe Burl::HtmlExport do
   end
 end
 
+# How every page the exporter writes begins: the policy stands before the
+# title, the first thing in a head that comes from a note.
+private PAGE_HEAD = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n" \
+                    "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none'\">\n"
+
+describe "Burl::HtmlExport's page policy" do
+  it "gives every page it writes, the index included, a policy that runs no script" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root", body: "see [[Child]]")
+      notes.create(root.id, "Child", body: "back to [[Root]]")
+
+      with_scratch_path(".html-export") do |dir|
+        db.export_html(dir)
+        pages = [File.join(dir, "index.html")] + Dir.children(File.join(dir, "notes")).map { |name| File.join(dir, "notes", name) }
+        pages.size.should eq(3)
+        pages.each { |path| File.read(path).should start_with(PAGE_HEAD) }
+      end
+    end
+  end
+
+  it "leaves a page with a script of its own without one" do
+    Burl::HtmlExport.document("T", "", scripts: true).should_not contain("Content-Security-Policy")
+    Burl::HtmlExport.document("T", "", scripts: false).should start_with(PAGE_HEAD)
+  end
+end
+
 describe "Burl::Database#export_html" do
   it "exports the whole tree, with links resolved across it" do
     with_test_db do |db|
