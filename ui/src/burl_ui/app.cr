@@ -3818,6 +3818,7 @@ module Burl
           BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
         end
         recipe_inputs_body_written!(id, commits_before)
+        recipe_saved_triggered!(id)
         # Any line this flush wrote may be drawn in another note as an
         # embed (plan note 188); see `StructuredKey`'s last entry.
         embeds_moved!

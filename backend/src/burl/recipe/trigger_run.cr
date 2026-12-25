@@ -90,6 +90,16 @@ module Burl
 
       # The day a recipe was held on and the runs counted on it, or nil when
       # it is not held.
+      # Called after a person's save in the window, which can be what accepts
+      # `recipe`. With nothing kept yet, or no `Trigger:` line left, it is
+      # taken as `accepted!` takes it. What is already kept stays, so a change
+      # still to run for is not lost to the next save.
+      def self.saved!(notes : Notes, seen : Seen, recipe : Note) : Nil
+        current = notes.find(recipe.id) || return
+        return if watched_by(notes, current) && seen.read.has_key?(current.stable_id)
+        accepted!(notes, seen, current)
+      end
+
       def self.held(seen : Seen, recipe_stable_id : String) : {String, Int32}?
         entry = seen.read[recipe_stable_id]? || return nil
         day = entry.held_on || return nil

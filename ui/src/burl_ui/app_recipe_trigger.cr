@@ -176,6 +176,15 @@ module Burl
         ran.scheduled_for.starts_with?(Burl::Recipe::Schedule::TRIGGERED) && ran.outcome != "failed" && ran.wrote.empty?
       end
 
+      # A typed save can accept the recipe, so what is under its watched note
+      # by then starts nothing either.
+      private def recipe_saved_triggered!(id : Int64) : Nil
+        return unless @body_format == Burl::Recipe::FORMAT
+        refusing("accept the recipe") do
+          @notes.find(id).try { |recipe| Burl::Recipe::Trigger.saved!(@notes, trigger_seen, recipe) }
+        end
+      end
+
       # What is under the watched note at the accept starts nothing.
       private def recipe_accept_triggered!(id : Int64) : Nil
         @notes.find(id).try { |recipe| Burl::Recipe::Trigger.accepted!(@notes, trigger_seen, recipe) }
