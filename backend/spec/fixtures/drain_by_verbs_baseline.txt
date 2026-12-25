@@ -42,6 +42,8 @@
 # is placed by the lines around it, not by its key. Only fork-edits moved, each table's row count
 # unchanged: two paragraphs added at the end of one note keep the blank line above each, where
 # the two blank lines used to come first and the paragraphs ran together.
+# Re-recorded for REVIEW 3054 (on 883662b6), twice, identical: an import's report gains its trust rows, a field
+# of its text, which moves the ids' labels. Only dry-run moved, each table's row count unchanged.
 no-attach	copy.blocks	9 2059c1168ea77bdd
 no-attach	copy.edge_copies	2 9d4e3d336550c5a2
 no-attach	copy.guidance_blocks	2 714b29dd2a92b777
@@ -453,20 +455,20 @@ damaged-store	home.object_edges	25 2c17f11f07762941
 damaged-store	home.objects	22 1cbeb3afbd66387c
 damaged-store	home.published_copies	1 bdb5c843756dac5a
 damaged-store	outcome.0	1 c8a42b6c8583e31a
-dry-run	home.blocks	7 4e8e504ca21137ae
-dry-run	home.edge_copies	1 d5c2863b2272b946
+dry-run	home.blocks	7 033004986da077f8
+dry-run	home.edge_copies	1 2ac9a26d5ff7ab1c
 dry-run	home.guidance_blocks	2 27148c9b1a1566fa
-dry-run	home.merkle_roots	8 9e6dda94867cf7d7
-dry-run	home.note_hashes	4 b7dac75466fc11ea
-dry-run	home.note_log	4 56f4353065525942
+dry-run	home.merkle_roots	8 86c476b706f0c847
+dry-run	home.note_hashes	4 314ed146b98e0af1
+dry-run	home.note_log	4 011ada9ca57373a2
 dry-run	home.notebook_identity	1 dd11f44fda3467f4
-dry-run	home.notes	4 bd43cbf12871c5df
+dry-run	home.notes	4 2c2581e9ae97183a
 dry-run	home.notes_fts	4 48ce39c0f0259ec0
 dry-run	home.notes_fts_config	1 3d2d7e71c1568337
 dry-run	home.notes_fts_data	10 a0e6b94bd55e8409
 dry-run	home.notes_fts_docsize	4 01ad4f93f0b7902a
 dry-run	home.notes_fts_idx	8 055173b3bdff572c
-dry-run	home.object_edges	25 2457da4ce3aff73d
-dry-run	home.objects	22 a33fe8b75bf7ef7e
-dry-run	home.published_copies	1 68c353c474eed2fd
-dry-run	outcome.0	1 d889c317478c856c
+dry-run	home.object_edges	25 87fcd401ac51f860
+dry-run	home.objects	22 5ad17568c855cf50
+dry-run	home.published_copies	1 c008dc3a391f9bd9
+dry-run	outcome.0	1 51f2b1777c75a25b
