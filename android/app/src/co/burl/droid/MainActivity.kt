@@ -2324,23 +2324,28 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (!opening.startsWith("ok:")) { show(opening); return }
         opened = true
         readPaired() // k1's row reads it
-        tellKept()
         if (!quiet) publishAndShow()
+        // After the pages are written: "Open the note" loads one, and nothing
+        // loads over it. A quiet open leaves the screen it is on, so it has no
+        // button.
+        tellKept(offerNote = !quiet)
     }
 
     // On the engine thread. Says once what an older app kept in this copy:
     // the answers that wait on their notes, and the words of anything that is
     // not an answer.
-    private fun tellKept() {
+    private fun tellKept(offerNote: Boolean) {
         val kept = Engine.kept()
         if (!kept.startsWith("ok:")) { Log.w(TAG, "kept: $kept"); return }
         val (answers, words, notes) = EngineJson.kept(kept.removePrefix("ok:"))
         val notice = ConflictModel.notice(answers, words, notes.map { it.first }) ?: return
+        // The open notebook's now, not the one open at the tap.
+        val pages = pagesDir
         runOnUiThread {
             val dialog = android.app.AlertDialog.Builder(this).setMessage(notice).setPositiveButton("OK", null)
             // One answer: its note is one tap away.
-            if (answers == 1) notes.singleOrNull()?.let { (_, page) ->
-                dialog.setNeutralButton("Open the note") { _, _ -> web.loadUrl("file://" + File(pagesDir, page).path) }
+            if (offerNote && answers == 1) notes.singleOrNull()?.let { (_, page) ->
+                dialog.setNeutralButton("Open the note") { _, _ -> web.loadUrl("file://" + File(pages, page).path) }
             }
             dialog.show()
         }
