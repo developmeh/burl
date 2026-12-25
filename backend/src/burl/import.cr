@@ -3278,16 +3278,19 @@ module Burl
         {row[0], row[1], at && at > row[2] ? at : row[2]} # rule:resulttime
       end
       voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) || Meetings.meeting?(row[0]) } # rule:recordsnotfork
-      voters = held_at_copy.select { |row| Meetings.own_tree?(row[0]) } if voters.empty?                 # rule:owntreefirst
+      own = held_at_copy.select { |row| Meetings.own_tree?(row[0]) }
+      voters = own if voters.empty? # rule:owntreefirst
       voters = drop_stood_for(conn, voters, home_with_rowid, usable)
       # As `named_trees` does: a tree whose only shared rows are base pins still
       # counts, so pins stand in when nothing else is shared verbatim (pins
-      # outlive checkpoint thinning), rather than the old rule.
-      voters = held_at_copy.to_a if voters.empty?
-      candidates = voters.map { |row| ranked.call(row) }
-        .sort_by! { |row| {row[2], rowid_of[row[0]]? || 0_i64} }
-      while fork = candidates.pop?
-        return fork if usable.call(fork[1])
+      # outlive checkpoint thinning), rather than the old rule. The same when
+      # no tree of an earlier tier can be merged from.
+      {voters, own, held_at_copy.to_a}.each do |tier|
+        candidates = tier.map { |row| ranked.call(row) }
+          .sort_by! { |row| {row[2], rowid_of[row[0]]? || 0_i64} }
+        while fork = candidates.pop?
+          return fork if usable.call(fork[1])
+        end
       end
       nil
     end
@@ -3447,14 +3450,14 @@ module Burl
                                    theirs_results : Array({String, String, String}) = [] of {String, String, String}) : String
       # It names their live tree, as an upload pin does here.
       theirs_rows = theirs_rows.reject { |row| row[0].starts_with?(Meetings::PULLED_PREFIX) }
-      carried = carried_results(conn, theirs_rows, theirs_results)
-      theirs_rows += carried.reject { |row| theirs_rows.includes?(row) } # rule:carriedresults
+      brought = carried_results(conn, theirs_rows, theirs_results)
+      theirs_rows += brought.reject { |row| theirs_rows.includes?(row) } # rule:carriedresults
       named = theirs_rows.map(&.[1]).to_set
       store = Merkle.new(conn)
       # By hash, not by `named_trees`' name: it keeps one root per tree,
       # and a tree a real row names too stays shared.
       home_with_rowid = store.named_rows.reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
-      merged = Drains.merged_names(conn) | carried
+      merged = Drains.merged_names(conn) | brought
       home_with_rowid += merged.map { |(name, hash, at)| {name, hash, at, 0_i64} } # rule:mergednames
       kept = home_with_rowid.map(&.[1]).to_set
       trees = store.named_trees.map { |root| {root.hash, root.created_at} } + merged.map { |(_, hash, at)| {hash, at} }
@@ -3468,12 +3471,12 @@ module Burl
       # until the next drain settles it. The tree it took in is no meeting: from
       # there, what it left out reads as agreed on and never arrives.
       partial = (Drains.unsettled_old(conn, "main", "") + theirs_unsettled).map { |(id, _)| "import:#{id}:consumed" }.to_set
-      home_met = home_rows.reject { |row| partial.includes?(row[0]) }          # rule:partialours
-      theirs_met = theirs_rows.reject { |row| partial.includes?(row[0]) }      # rule:partialtheirs
-      if met = recorded_meeting(conn, store, home_met, theirs_met, peer, fork) # rule:recordedmeeting
+      home_met = home_rows.reject { |row| partial.includes?(row[0]) }                  # rule:partialours
+      theirs_met = theirs_rows.reject { |row| partial.includes?(row[0]) }              # rule:partialtheirs
+      if met = recorded_meeting(conn, store, home_met, theirs_met, peer, fork, usable) # rule:recordedmeeting
         return met
       end
-      if met = last_meeting(store, home_met, theirs_met, shared.to_set, held_at_copy)
+      if met = last_meeting(store, home_met, theirs_met, shared.to_set, held_at_copy, usable)
         fork = met if fork.nil? || met[2] >= fork[2] # rule:lastmeeting
       end
       if fork
@@ -3540,7 +3543,8 @@ module Burl
     # trees nor its names on them, so an older record stands.
     private def self.recorded_meeting(conn : DB::Connection, store : Merkle, ours : Array({String, String, String}),
                                       theirs_rows : Array({String, String, String}), peer : String?,
-                                      fork : {String, String, String}?) : String?
+                                      fork : {String, String, String}?,
+                                      usable : Proc(String, Bool)) : String?
       return nil if peer == Meetings::BY_CODE # rule:codesapart
       if peer
         shown = Meetings.shown_to(store.roots, peer).map { |row| {row.name, row.hash, row.created_at} }
@@ -3558,7 +3562,7 @@ module Burl
         # In a pull this side is the computer, and the record came with it only
         # because this file stores its tree (`SyncExchange.plan_pull`).
         known = Meetings.handed_over?(name) ? took_in.includes?(hash) : (peer.nil? || has.includes?(hash))
-        known && !store.root_children(hash).empty?
+        known && usable.call(hash) && !store.root_children(hash).empty?
       end
       return nil unless record
       return nil if fork && fork[1] != record[1] && fork[2] > record[2] # rule:copiedsince
@@ -3571,12 +3575,13 @@ module Burl
     private def self.last_meeting(store : Merkle, home_rows : Array({String, String, String}),
                                   theirs_rows : Array({String, String, String}),
                                   shared : Set(String),
-                                  carried : Set({String, String, String})) : {String, String, String}?
+                                  carried : Set({String, String, String}),
+                                  usable : Proc(String, Bool)) : {String, String, String}?
       (home_rows + theirs_rows)
         .reject { |row| carried.includes?(row) } # rule:carriedrecord
         .select { |(name, hash, _)| name.matches?(CONSUMED_RECORD) && shared.includes?(hash) }
         .sort! { |a, b| b[2] <=> a[2] }
-        .find { |row| !store.root_children(row[1]).empty? }
+        .find { |row| usable.call(row[1]) && !store.root_children(row[1]).empty? }
     end
 
     # The copy-side consumed record, strictly best-effort and strictly

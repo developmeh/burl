@@ -283,6 +283,8 @@ module Burl
             UNION
             SELECT guidance_hash FROM guidance_writes
             UNION
+            SELECT merged_root FROM (#{RESULT_ROOTS})
+            UNION
             SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
         ),
         mine(hash) AS (
