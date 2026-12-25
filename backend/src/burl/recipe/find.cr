@@ -174,6 +174,13 @@ module Burl
           end)
         end
 
+        # `#children` leaves two notes with one sort_key in row id order,
+        # which differs between copies of a notebook.
+        def placed(parent : Int64) : BurlRecipe::Notes
+          found = @notes.children(parent).sort_by { |n| {n.sort_key, n.stable_id} }
+          BurlRecipe::Notes.new(found.map { |n| BurlRecipe::NoteItem.new(n.id, n.title, n.archived?, n.format, n.deleted?) })
+        end
+
         # Each note of `ids`, in their order, by one query.
         def notes(ids : Array(Int64)) : BurlRecipe::Notes
           found = {} of Int64 => BurlRecipe::NoteItem

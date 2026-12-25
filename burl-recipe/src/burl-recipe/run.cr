@@ -129,6 +129,13 @@ module BurlRecipe
         raise Refused.new("this notebook cannot find what links to a note")
       end
 
+      # The notes directly under `parent`, in tree order, two in one place
+      # by stable id, as a find with `in` lists them. Nil for a host whose
+      # list of them has no such ties.
+      def placed(parent : Int64) : Notes?
+        nil
+      end
+
       # Each of `ids`, in their order, as the items a list of notes holds, by
       # one read. Raises `Refused` for a note that is gone; a host that holds
       # no notes refuses every one.

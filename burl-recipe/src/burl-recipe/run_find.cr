@@ -41,7 +41,8 @@ module BurlRecipe
     # among `found`. No parents is no notes, never the whole notebook.
     private def under(parents : Array(Int64), found : Array(NoteItem)) : Array(NoteItem)
       wanted = found.map(&.id).to_set
-      parents.uniq.flat_map { |id| notes_of(id).items.select { |item| wanted.includes?(item.id) } }.uniq!(&.id)
+      kids = parents.uniq.flat_map { |id| (@host.placed(id) || notes_of(id)).items }
+      kids.select { |item| wanted.includes?(item.id) }.uniq!(&.id)
     end
 
     # The notes of a list `Find` looks in. Asked for by its words, a thing is

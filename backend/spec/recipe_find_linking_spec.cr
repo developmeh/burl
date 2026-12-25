@@ -61,16 +61,24 @@ describe "Find note linking to, in a notebook" do
   end
 
   # Two computers number their notes differently, so an order that falls
-  # back on the row id would differ between them.
+  # back on the row id would differ between them. A stable id normally
+  # grows with the row id, so these give the older note the later one.
   it "orders two notes of one title by stable id, not by which is older" do
     linking_book("  Find note linking to [[Roadmap]] as pages") do |book|
-      twin = book.notes.create(nil, "Alpha", body: "[[Roadmap]]")
-      host = Burl::Recipe::Run::VerbsHost.new(book.notes, Burl::Recipe::Vocabulary.of(book.notes))
-      roadmap = book.notes.all.find! { |n| n.title == "Roadmap" }.id
-      wanted = book.notes.backlinks(roadmap).select { |n| n.title == "Alpha" }.map(&.stable_id).sort!
-      got = host.linking(roadmap).items.select { |item| item.title == "Alpha" }
-      got.map { |item| book.notes.find(item.id).not_nil!.stable_id }.should eq wanted
-      got.map(&.id).should contain(twin.id)
+      older = book.notes.all.find! { |n| n.title == "Alpha" }.id
+      twin = book.notes.create(nil, "Alpha", body: "[[Roadmap]]").id
+      book.notes.session.exec("UPDATE notes SET stable_id = 'ffffffff' WHERE id = ?", older)
+      running(book).bindings["pages"].as(BurlRecipe::Notes).items.first(2).map(&.id).should eq [twin, older]
+    end
+  end
+
+  it "orders two siblings in one place by stable id, with `in`" do
+    linking_book("  Find note linking to [[Roadmap]] in [[Projects]] as pages") do |book|
+      projects = book.notes.all.find! { |n| n.title == "Projects" }.id
+      older = book.notes.all.find! { |n| n.title == "Alpha" }.id
+      book.notes.session.exec("UPDATE notes SET sort_key = 'a' WHERE parent_id = ?", projects)
+      book.notes.session.exec("UPDATE notes SET stable_id = 'ffffffff' WHERE id = ?", older)
+      running(book).bindings["pages"].as(BurlRecipe::Notes).item_labels.should eq ["Old plan", "Alpha"]
     end
   end
 
