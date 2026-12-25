@@ -24,6 +24,12 @@ module Burl
       # served at all.
       abstract def state(name : String) : String?
 
+      # Why `notebook` would not be opened now, read off its header without
+      # opening it, or nil when it would be.
+      def refusal(notebook : Notebook) : String?
+        nil
+      end
+
       # Compacts NAME's notebook (every served one when nil), when it needs
       # it or when `force`, and says what happened to each. The default
       # serves nothing, so it compacts nothing.
@@ -239,6 +245,9 @@ module Burl
     class Service
       READ_TIMEOUT = 5.seconds
 
+      # How often a notebook left for its format is looked at again.
+      LOOK_EVERY = 3.seconds
+
       getter socket_path : String
 
       # Called once after a `stop` has been answered and its connection closed.
@@ -257,6 +266,7 @@ module Burl
       def initialize(@settings : Settings, @hosting : Hosting = NullHosting.new,
                      @socket_path : String = SocketPath.default, @log : IO? = TerminalText::ERROR)
         @failed = {} of String => String
+        @behind = Set(String).new
         @stop_requested = false
         @started = nil.as(Time::Instant?)
         @server = nil.as(UNIXServer?)
@@ -275,6 +285,7 @@ module Burl
         @server = server
         @started = Time.instant
         @settings.notebooks.each { |notebook| serve!(notebook) }
+        spawn(name: "router-look") { look_on(server) }
         spawn(name: "router-control") { accept_loop(server) }
       end
 
@@ -293,7 +304,30 @@ module Burl
 
       # `list`, without the socket: what the service would answer.
       def rows : Array(Row)
+        look_again
         @settings.notebooks.map { |notebook| row(notebook) }
+      end
+
+      # A refused notebook may be upgraded by a window at any time, and
+      # nothing tells this service.
+      private def look_on(server : UNIXServer) : Nil
+        while @server == server
+          sleep LOOK_EVERY
+          look_again
+        end
+      end
+
+      # Serves each notebook left for its format that would now be opened,
+      # and gives the others today's reason. One header read for each.
+      private def look_again : Nil
+        @settings.notebooks.each do |notebook|
+          next unless @behind.includes?(notebook.name) && @failed.has_key?(notebook.name)
+          if why = @hosting.refusal(notebook)
+            @failed[notebook.name] = why
+          else
+            serve!(notebook)
+          end
+        end
       end
 
       private def clear_stale!(path : String) : Nil
@@ -587,7 +621,9 @@ module Burl
         notebook = @settings.notebooks.find { |each| each.name == name } ||
                    raise Refused.new("no notebook is attached as #{name.inspect}")
         outcome = Upgrade.run(notebook.path, backup: backup)
-        serve!(notebook) if outcome.upgraded?
+        # A window may have upgraded it first.
+        unserved = outcome.verdict.current? && @hosting.state(name).nil?
+        serve!(notebook) if outcome.upgraded? || unserved
         outcome
       end
 
@@ -619,9 +655,17 @@ module Burl
 
       private def serve!(notebook : Notebook) : Nil
         @failed.delete(notebook.name)
+        @behind.delete(notebook.name)
         return if notebook.paused || !File.file?(notebook.path)
         @hosting.serve(notebook)
+      rescue ex : OtherFormat
+        @behind << notebook.name
+        not_served(notebook, ex)
       rescue ex
+        not_served(notebook, ex)
+      end
+
+      private def not_served(notebook : Notebook, ex : Exception) : Nil
         @failed[notebook.name] = ex.message.to_s
         @log.try { |io| io.puts "burl-router: #{notebook.name} was not served: #{ex.message}" }
       end

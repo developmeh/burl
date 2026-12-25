@@ -15,6 +15,10 @@ module Burl
     # A sentence for the person: what was refused and what to change.
     class Refused < Exception; end
 
+    # A notebook left unopened for its format, which an upgrade can change
+    # while the service runs.
+    class OtherFormat < Refused; end
+
     # A service that answers already holds the control socket. Not a failure of the one that found out: it has nothing
     # to start (REVIEW 1693: launchd's copy exited 1 and was started again, forever).
     class AlreadyRunning < Refused; end

@@ -66,13 +66,17 @@ module Burl
         @entries.values.compact_map(&.host.advert)
       end
 
+      def refusal(notebook : Notebook) : String?
+        Migrate.no_migrate_refusal(notebook.path, "burl-backend router upgrade #{notebook.name}")
+      end
+
       # Opens `notebook` and starts answering it. A notebook in another
       # format than this build's is refused before it is opened, because
       # opening migrates it (`Migrate.no_migrate_refusal`).
       def serve(notebook : Notebook) : Nil
         unserve(notebook.name)
-        if refusal = Migrate.no_migrate_refusal(notebook.path, "burl-backend router upgrade #{notebook.name}")
-          raise Refused.new(refusal)
+        if why = refusal(notebook)
+          raise OtherFormat.new(why)
         end
         database = Database.open(notebook.path)
         begin
