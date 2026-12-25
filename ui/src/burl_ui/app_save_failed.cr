@@ -107,7 +107,7 @@ module Burl
       end
 
       private def save_failed!(ex : Exception) : Nil
-        @saving = false
+        stop_saving!
         keep_away_edits!(Recovered::Why::Failed)
         if ex.is_a?(SQLite3::Exception) && DAMAGED_READ_CODES.includes?(ex.code & 0xff)
           report_save_failure(ex)
@@ -133,6 +133,11 @@ module Burl
         return SaveFailure::Full if ex.is_a?(IO::Error) && ex.os_error == Errno::ENOSPC
         return SaveFailure::Disk if code == 10 || ex.is_a?(Burl::MainFile::Error)
         SaveFailure::Other
+      end
+
+      # Another notebook (`#end_notebook_swap!`): the failure was the last one's.
+      private def forget_save_failure! : Nil
+        @save_failure = nil
       end
 
       # A save landed, so the failure is over.

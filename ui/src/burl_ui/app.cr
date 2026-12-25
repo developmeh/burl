@@ -6780,6 +6780,11 @@ module Burl
         forget_away_file!
       end
 
+      # Nothing is being written: the announced save is over (`#save_failed!`).
+      private def stop_saving! : Nil
+        @saving = false
+      end
+
       # One frame in which the `.burl` would not take a write, and how
       # long to wait before trying again (#313).
       #
