@@ -37,3 +37,25 @@ describe "process-wide state an example sets" do
     Burl::Attribution.process.should eq(PROCESS_WRITER_AT_LOAD)
   end
 end
+
+# The device id is read from the config folder once and remembered
+# (`DeviceId.current`), so an id first read under an example's own config
+# folder outlives the folder. A child process then reads another one: the
+# kill specs' parent left its dead child's publish temporary in place.
+private PROCESS_DEVICE_IDS = [] of String
+
+describe "the device id an example reads under a config folder of its own" do
+  it "is that folder's while the example runs" do
+    Burl::DeviceId.reset!
+    with_scratch_path(".config") do |config|
+      ENV["XDG_CONFIG_HOME"] = config
+      PROCESS_DEVICE_IDS << Burl::DeviceId.current
+      File.read(Burl::DeviceId.path).strip.should eq(PROCESS_DEVICE_IDS.last)
+    end
+  end
+
+  it "is not the one remembered when the next example starts" do
+    ENV[Burl::DeviceId::ENV_VAR]?.should be_nil
+    Burl::DeviceId.current.should_not eq(PROCESS_DEVICE_IDS.first)
+  end
+end
