@@ -410,6 +410,27 @@ describe "the To accept tab's list, read off the frame" do
     end
   end
 
+  # A row of a list being read again can name a text that has changed since.
+  it "does nothing on Not now while it is looking, and puts the row off once the read lands" do
+    bta_app do |app, notes, _db, tidy|
+      app.bta_open_tab!
+      app.bta_hold!
+      notes.set_body(tidy.id, BTA_SCHEDULED + "\n  Archive [[Inbox]]")
+      app.bta_refresh!
+      app.to_accept_looking?.should be_true
+      app.bta_not_now!
+      app.bta_failed?.should be_false
+      app.bta_rows.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
+      app.bta_put_off.should eq(0)
+      File.exists?(File.join(ENV["XDG_STATE_HOME"], "burl", "to-accept-not-now")).should be_false
+      app.bta_release!
+      app.bta_put_off.should eq(0)
+      app.bta_not_now!
+      app.bta_rows.should be_empty
+      app.bta_put_off.should eq(1)
+    end
+  end
+
   it "drops an answer for a notebook that is no longer the open one" do
     bta_app do |app, _notes, _db, _tidy|
       app.bta_open_tab!
