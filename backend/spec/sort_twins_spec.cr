@@ -157,6 +157,19 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
     end
   end
 
+  it "makes none when the undo of a delete puts a note back" do
+    tw_file do |db, _path|
+      notes = Burl::Notes.new(db.db)
+      first = tw_child(db, "A")
+      # Keeps A's row id from being given again, which the undo asks for.
+      notes.create(nil, "Elsewhere")
+      notes.delete(first.id)
+      tw_child(db, "B").sort_key.should eq(first.sort_key)
+      notes.restore(first)
+      tw_twins(db).should eq(0)
+    end
+  end
+
   it "makes none when a note moves back to a key given since" do
     tw_file do |db, _path|
       notes = Burl::Notes.new(db.db)
@@ -262,14 +275,13 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
   it "lets a move on the other side win over a repair" do
     tw_two_copies do |one, two|
       tw_reopen(one) do |home|
-        tw_reopen(two) do |other|
-          moved = {"A", "B"}.max_of? { |title| tw_note(other, title).stable_id }
-          title = {"A", "B"}.find! { |each| tw_note(other, each).stable_id == moved }
-          # The older side still holds the pair, and takes its note elsewhere.
-          tw_twin(other, "A", "B")
+        # An older burl, which repairs nothing.
+        other = Burl::Database.open(two, repair: false)
+        begin
+          title = {"A", "B"}.map { |each| tw_note(other, each) }.max_by(&.stable_id).title
           notes = Burl::Notes.new(other.db)
-          id = tw_note(other, title).id
-          notes.move(id, tw_note(other, "Work").id, notes.next_sort_key(tw_note(other, "Work").id))
+          work = tw_note(other, "Work").id
+          notes.move(tw_note(other, title).id, work, notes.next_sort_key(work))
           other.save
           with_scratch_path do |snapshot|
             other.publish_snapshot_to(snapshot)
@@ -277,11 +289,12 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
           end
           tw_conflicts(home).should eq(0)
           tw_key(home, title).should eq(tw_key(other, title))
+        ensure
+          other.close
         end
       end
     end
   end
-
   it "lengthens a repaired key again when a sibling holds it already" do
     tw_file do |db, path|
       %w(A B C).each { |title| tw_child(db, title) }

@@ -268,10 +268,17 @@ sc_same_place() {
   as host peer "$h" twin "$t/host/shared.burl" "From home" >/dev/null 2>&1
   as desk peer "$c" twin "$t/desk/shared.burl" "From the desk" >/dev/null 2>&1
   quiet=1
-  signed_ops; signed_ops
+  # signed_ops pulls into a file it expects not to be there.
+  twice() {
+    signed_ops
+    rm -f "$t/desk/s-got.burl"*
+    signed_ops
+    rm -f "$t/desk/s-got.burl"*
+  }
+  twice
   SCEN="two notes at one place, home updated"
   h=new; start_host new; upgrade_home --yes
-  signed_ops; signed_ops
+  twice
   local f
   for f in host desk; do
     say "$f titles" "$(sqlite3 "file:$t/$f/shared.burl?mode=ro" 'select title from notes order by 1' 2>&1)"
