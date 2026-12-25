@@ -17,7 +17,9 @@ end
 
 # A service over real hosts, with one attached notebook stamped `version`
 # before it starts.
-private def with_refused(version : Int32, &)
+# `held` is called before the service starts, so a lock it takes meets the
+# first open.
+private def with_refused(version : Int32, held : Proc(String, Nil)? = nil, &)
   dir = File.tempname("burl-router-looks")
   Dir.mkdir_p(dir)
   begin
@@ -32,6 +34,7 @@ private def with_refused(version : Int32, &)
     settings = Burl::Router::Settings.new(File.join(dir, "config"))
     settings.attach(path, "kitchen")
     rla_stamp(path, version)
+    held.try(&.call(path))
     hosts = Burl::Router::Hosts.new(
       host_key: Burl::Serve::HostKey.generate,
       identity: Burl::Identity::Store.new(File.join(dir, "identity")),
@@ -122,6 +125,32 @@ describe "a router and a notebook it refused" do
       rla_stamp(path, RLA_NOW)
       sleep Burl::Router::Service::LOOK_EVERY + 1.second
       hosts.state("kitchen").should be_nil
+    end
+  end
+
+  # A window that has just upgraded a notebook is the one most likely to be
+  # writing to it.
+  it "keeps looking at a notebook that was locked, and serves it once let go" do
+    lock = nil.as(DB::Database?)
+    begin
+      hold = ->(path : String) do
+        raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?max_pool_size=1")
+        raw.exec "PRAGMA journal_mode = WAL"
+        raw.exec "BEGIN IMMEDIATE"
+        lock = raw
+        nil
+      end
+      with_refused(RLA_NOW, hold) do |service, hosts, _path, _control|
+        rla_row(service).detail.to_s.should contain("try again")
+        started = Time.instant
+        rla_row(service).state.should eq("failed")
+        (Time.instant - started).should be < 1.second
+        lock.not_nil!.exec "ROLLBACK"
+        rla_row(service).state.should eq("serving")
+        hosts.state("kitchen").should eq("serving")
+      end
+    ensure
+      lock.try(&.close)
     end
   end
 end
