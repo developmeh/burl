@@ -118,7 +118,8 @@ module Burl
         # (`App#preview_copy!`).
         detail = source.theirs_root == base ? "import successful, no changes" : nil
         Prepared.new(source, base, detail, scratch, TheirsStore.new(opened), theirs: opened, rebuilt: rebuilt,
-          peer: Meetings.pulled_from(opened.merkle.named_rows.map { |(name, hash, at, _)| {name, hash, at} })) # rule:pulledfrom
+          peer: Meetings.pulled_from(opened.merkle.named_rows.map { |(name, hash, at, _)| {name, hash, at} }), # rule:pulledfrom
+          theirs_rows: opened.merkle.named_rows.map { |(name, hash, at, _)| {name, hash, at} } + opened.db.using_connection { |c| Drains.merged_names(c) })
       rescue ex
         theirs.try(&.close)
         discard_scratch(scratch)
@@ -319,7 +320,7 @@ module Burl
       vouched = nil.as(Vouched?)
       unless copy_id
         begin
-          discovered = discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} },
+          discovered = discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} } + Drains.merged_names(tconn), # rule:theirsresults
             theirs_unsettled: Import.unsettled_old_drains(tconn, "main", ""))
         rescue ex : NoCommonRoot
           raise ex if unstamped

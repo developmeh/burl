@@ -2150,3 +2150,130 @@ describe "a merge's record of a meeting is not the base for another copy (TIEBAS
     end
   end
 end
+
+# Home edits again, then `later` passes for both files' checkpoints, which are
+# thinned as a save would.
+private def tie_thin(dbs : Array(Burl::Database), later : Time::Span) : Nil
+  dbs.each do |db|
+    db.db.exec(<<-SQL, "-#{later.total_seconds.to_i} seconds")
+      UPDATE merkle_roots SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, ?)
+      SQL
+    db.merkle.prune_checkpoints!(48, 365, 3650)
+  end
+end
+
+describe "what a merge leaves for a copy that returns later (TIEBASE)" do
+  it "adds no row for five more syncs with nothing edited" do
+    tie_home do |s, a, a_key, _b_key|
+      home = s.db
+      tie_set(home, "Plan", "home plan")
+      tie_set(a, "Other", "a other")
+      tie_push(s, a_key, a)
+      rows = -> { {home.merkle.roots.size, a.merkle.roots.size} }
+      tie_pull(s, a_key, a)
+      tie_push(s, a_key, a)
+      first = rows.call
+      5.times do
+        tie_pull(s, a_key, a)
+        tie_push(s, a_key, a)
+      end
+      names = -> { home.merkle.roots.map { |r| "#{r.kind} #{r.name[0, 9]} #{r.hash[0, 6]}" }.sort! }
+      STDERR.puts "ROWS #{names.call}" unless rows.call == first
+      rows.call.should eq(first)
+    end
+  end
+
+  {1.hour, 1.day}.each do |later|
+    {"home", "B"}.each do |editor|
+      it "keeps the replaced lines replaced #{later.total_hours.to_i} h later, #{editor} edited after the merge" do
+        tie_home do |s, a, _a_key, _b_key|
+          home = s.db
+          tie_set(home, "Plan", "home plan")
+          tie_set(a, "Other", "a other")
+          tie_file_merge(home, a)
+          with_scratch_path do |b_path|
+            home.publish_snapshot_to(b_path)
+            b = Burl::Database.open(b_path)
+            begin
+              tie_set(editor == "home" ? home : b, "Home note", "edited since")
+              tie_thin([home, b], later)
+              tie_b_replaces(home, b, -> { tie_file_merge(home, b) })
+            ensure
+              b.close
+            end
+          end
+        end
+      end
+    end
+  end
+
+  # A merges by file, which fast-forwards home; B's copy is merged back; then
+  # A returns, having replaced a line of its own.
+  it "keeps A's replaced line replaced after a third notebook merged in between" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      tie_set(a, "Other", "a other")
+      tie_file_merge(home, a)
+      with_scratch_path do |b_path|
+        home.publish_snapshot_to(b_path)
+        b = Burl::Database.open(b_path)
+        begin
+          tie_set(b, "Plan", "b plan")
+          tie_file_merge(home, b)
+          tie_set(a, "Other", "a again")
+          tie_file_merge(home, a)
+          {tie_note(home, "Plan").body, tie_note(home, "Other").body}.should eq({"b plan", "a again"})
+        ensure
+          b.close
+        end
+      end
+    end
+  end
+
+  # The sender confirms what it has after home's next save, so the record of
+  # that is newer than the checkpoint B's copy was taken at.
+  it "keeps B's replaced lines replaced when A's meeting is newer than B's copy" do
+    tie_home do |s, a, a_key, _b_key|
+      home = s.db
+      tie_set(a, "Other", "a other")
+      tie_push(s, a_key, a)
+      tie_set(home, "Plan", "home plan")
+      home.db.exec("UPDATE merkle_roots SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+1 second') WHERE name LIKE 'met:%' OR name LIKE 'import:%:consumed'")
+      with_scratch_path do |b_path|
+        home.publish_snapshot_to(b_path)
+        b = Burl::Database.open(b_path)
+        begin
+          tie_b_replaces(home, b, -> { tie_file_merge(home, b) })
+        ensure
+          b.close
+        end
+      end
+    end
+  end
+
+  # A compaction collects the trees no root names. What is left is the tree
+  # before the merge, so both lines stay; nothing is lost.
+  it "keeps both lines, never fewer, once a compaction has collected the merged tree" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      tie_set(home, "Plan", "home plan")
+      tie_set(a, "Other", "a other")
+      tie_file_merge(home, a)
+      with_scratch_path do |b_path|
+        home.publish_snapshot_to(b_path)
+        b = Burl::Database.open(b_path)
+        begin
+          tie_set(home, "Home note", "edited since")
+          tie_thin([home, b], 1.day)
+          home.compact!
+          tie_set(b, "Other", "b other")
+          tie_file_merge(home, b)
+          tie_note(home, "Plan").body.should eq("home plan")
+          tie_note(home, "Other").body.should contain("b other")
+        ensure
+          b.close
+        end
+      end
+    end
+  end
+end

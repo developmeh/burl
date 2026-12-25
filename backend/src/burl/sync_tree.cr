@@ -122,7 +122,8 @@ module Burl
     private def self.carried_rows(mine : Array(Merkle::Root), shared : Array(RootRow)) : Array(RootRow)
       verbatim = mine.map { |r| {r.name, r.hash, r.created_at} }.to_set
       both = shared.select { |r| verbatim.includes?({r.name, r.hash, r.created_at}) }
-      voters = both.reject { |r| Merkle.merge_base_pin?(r.name) }
+      voters = both.reject { |r| Merkle.merge_base_pin?(r.name) || Meetings.meeting?(r.name) }
+      voters = both.select { |r| Meetings.own_tree?(r.name) } if voters.empty?
       voters = both if voters.empty?
       return shared if voters.empty?
       newest = voters.max_by { |r| {r.created_at, r.name} }

@@ -58,7 +58,18 @@ module Burl
       name.starts_with?(PREFIX)
     end
 
-    # Whether `name`, as a computer is shown it, records an exchange with it.
+    # Whether `name` says which tree one computer had from another. A copy
+    # carries such a row with the rest of the file, so holding it says nothing
+    # about where the copy was taken.
+    def self.meeting?(name : String) : Bool
+      record?(name) || name.matches?(CONSUMED)
+    end
+
+    # Whether the tree `name` names is this file's own, not another computer's.
+    def self.own_tree?(name : String) : Bool
+      name.ends_with?(":sent") || handed_over?(name) || name.ends_with?(":merged")
+    end
+
     def self.exchange?(name : String) : Bool
       SHOWN.includes?(name)
     end

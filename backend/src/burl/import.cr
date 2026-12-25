@@ -1175,6 +1175,7 @@ module Burl
           require_base!(conn, base)
 
           home_live = store.root_hash
+          theirs_own = own_names(conn, store, prepared.theirs_rows)
           store.retain!("import #{import_id}", home_live)
           Drains.start!(conn, import_id, source.copy_id, base, source.theirs_root, home_live, carries_attachments: true)
           # The copy's sender, on its first arrival, untrusted and guarded
@@ -1354,6 +1355,7 @@ module Burl
             # A record of what another computer sent is not this source's.
             store.root_names_for(base).each do |name|
               next unless name.matches?(CONSUMED_RECORD) && name != "import:#{import_id}:consumed"
+              next unless theirs_own.includes?(base)                                                # rule:unpinown
               next if store.root_named(name).try { |root| Meetings.anothers?(root, prepared.peer) } # rule:keepanothers
               store.unpin!(name)
             end
@@ -1824,6 +1826,15 @@ module Burl
     # them with `.release`, on every path. A drain from objects has
     # neither: its objects are already in this store, and `byte_source`
     # is where its attachment bytes come from instead.
+    # The trees `theirs_rows` names by a row this file does not hold as it is:
+    # what the other file knows of by itself, not from having copied this one.
+    private def self.own_names(conn : DB::Connection, store : Merkle,
+                               theirs_rows : Array({String, String, String})) : Set(String)
+      mine = store.named_rows.map { |(name, hash, at, _)| {name, hash, at} }.to_set
+      mine.concat(Drains.merged_names(conn))
+      theirs_rows.reject { |row| mine.includes?(row) }.map(&.[1]).to_set
+    end
+
     record Prepared,
       source : Source,
       base : String,
@@ -1835,7 +1846,8 @@ module Burl
       # scratch before this read (`import_rebuild.cr`).
       rebuilt : Bool = false,
       # The key the computer it came from signs with, when known (`Meetings`).
-      peer : String? = nil
+      peer : String? = nil,
+      theirs_rows : Array({String, String, String}) = [] of {String, String, String}
 
     # The source's bytes, copied to `scratch` (made by `PrivateTemp`, so
     # owner-only). Not `File.copy`, which gives the copy the source's mode
@@ -3377,8 +3389,10 @@ module Burl
       shared = ordered.select { |hash| named.includes?(hash) && kept.includes?(hash) }
       home_rows = home_with_rowid.map { |(name, hash, at, _)| {name, hash, at} }
       held_at_copy = theirs_rows.to_set & home_rows.to_set
-      rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid} }
-      voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) }
+      rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid * 2} }
+      Drains.result_order(conn).each { |name, at| rowid_of[name] = at }                                  # rule:resultorder
+      voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) || Meetings.meeting?(row[0]) } # rule:recordsnotfork
+      voters = held_at_copy.select { |row| Meetings.own_tree?(row[0]) } if voters.empty?                 # rule:owntreefirst
       # As `named_trees` does: a tree whose only shared rows are base pins
       # still counts, so pins stand in when nothing else is shared verbatim
       # (pins outlive checkpoint thinning), rather than the old rule.
@@ -3393,12 +3407,16 @@ module Burl
       if met = recorded_meeting(conn, store, home_met, theirs_met, peer, fork) # rule:recordedmeeting
         return met
       end
-      if met = last_meeting(store, home_met, theirs_met, shared.to_set)
+      if met = last_meeting(store, home_met, theirs_met, shared.to_set, held_at_copy)
         fork = met if fork.nil? || met[2] >= fork[2] # rule:lastmeeting
       end
       if fork
-        home_after = (home_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set     # rule:aftertime
-        theirs_after = (theirs_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set # rule:aftertheirs
+        home_after = (home_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set # rule:aftertime
+        # A push renames the sender's records (`Meetings.sent_up`), so one the copy
+        # only carried is known by its tree and time.
+        carried = home_rows.compact_map { |row| {row[1], row[2]} if Meetings.meeting?(row[0]) }.to_set
+        theirs_after = (theirs_rows.to_set - held_at_copy).reject { |row| carried.includes?({row[1], row[2]}) } # rule:carriedrenamed
+          .select { |row| row[2] > fork[2] }.map(&.[1]).to_set                                                  # rule:aftertheirs
         since_fork = shared.select do |hash|
           hash == fork[1] || (home_after.includes?(hash) && theirs_after.includes?(hash)) # rule:baserevert
         end
@@ -3486,8 +3504,10 @@ module Burl
     # is still stored here. Nil when they never met this way.
     private def self.last_meeting(store : Merkle, home_rows : Array({String, String, String}),
                                   theirs_rows : Array({String, String, String}),
-                                  shared : Set(String)) : {String, String, String}?
+                                  shared : Set(String),
+                                  carried : Set({String, String, String})) : {String, String, String}?
       (home_rows + theirs_rows)
+        .reject { |row| carried.includes?(row) } # rule:carriedrecord
         .select { |(name, hash, _)| name.matches?(CONSUMED_RECORD) && shared.includes?(hash) }
         .sort! { |a, b| b[2] <=> a[2] }
         .find { |row| !store.root_children(row[1]).empty? }
