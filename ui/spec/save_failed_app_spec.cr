@@ -3,8 +3,9 @@ require "./support/app_helpers"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
 
-# Plan SAVEKEEPS slices 1 and 2 (Paul, 2026-12-24): a save that fails keeps the
-# window and the text. The autosave, Ctrl+S, a rename and leaving a note, on a real `App` with no
+# Plan SAVEKEEPS (Paul, 2026-12-24): a save that fails keeps the
+# window and the text. The autosave, Ctrl+S, a rename, leaving a note, the
+# queue of waiting changes and Quit, on a real `App` with no
 # window, with the failure armed by the `save-fails:<kind>` script step.
 # The frame's clocks are driven directly, as `autosave_freeze_spec.cr` does.
 class Burl::UI::App
@@ -57,12 +58,23 @@ class Burl::UI::App
   def sk_renaming? : Bool
     @mode.rename?
   end
+
+  def sk_drain!(dt : Float64) : Nil
+    @elapsed += dt
+    @frame += 1
+    poll_held_elsewhere!
+    drain_queue!
+  end
+
+  def sk_waiting? : Bool
+    @write_queue.try(&.waiting?) || false
+  end
 end
 
 private KEPT      = "could not save - your text is still here - Ctrl+S tries again"
 private KEPT_FULL = "could not save - the disk is full - your text is still here - Ctrl+S tries again"
 
-private record Kept, app : Burl::UI::App, notes : Burl::Notes, id : Int64, other : Int64, io : IO::Memory, recovered : String do
+private record Kept, app : Burl::UI::App, notes : Burl::Notes, id : Int64, other : Int64, io : IO::Memory, recovered : String, path : String do
   def title : String
     notes.find(id).not_nil!.title
   end
@@ -76,7 +88,7 @@ private record Kept, app : Burl::UI::App, notes : Burl::Notes, id : Int64, other
   end
 end
 
-private def with_open_note(&)
+private def with_open_note(queue : Bool = false, &)
   saved = {"BURL_UI_SETTINGS", "BURL_UI_RECOVERED_DIR", "BURL_UI_CRASH_DIR"}.map { |name| {name, ENV[name]?} }
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
@@ -88,14 +100,29 @@ private def with_open_note(&)
         note = notes.create(nil, "Typed", "first line", format: "markdown")
         other = notes.create(nil, "Other", "other line", format: "markdown")
         db.save
-        app = Burl::UI::App.new(notes, db).spec_without_queue!
+        app = Burl::UI::App.new(notes, db)
+        app.spec_without_queue! unless queue
         io = IO::Memory.new
         app.action_failure_io = io
         app.sk_open!(note.id)
-        yield Kept.new(app, notes, note.id, other.id, io, recovered)
+        yield Kept.new(app, notes, note.id, other.id, io, recovered, db.path)
       end
     ensure
       saved.each { |(name, value)| value ? (ENV[name] = value) : ENV.delete(name) }
+    end
+  end
+end
+
+# Another program holding the notebook's write lock.
+private def sk_hold_lock(path : String, &)
+  DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
+    holder.using_connection do |conn|
+      conn.exec "BEGIN IMMEDIATE"
+      begin
+        yield
+      ensure
+        conn.exec "ROLLBACK"
+      end
     end
   end
 end
@@ -311,6 +338,60 @@ describe "a save that fails keeps the window and the text" do
       t.app.sk_go!(t.other)
       t.app.sk_shown.should eq t.other
       t.app.footer_save_state.should_not eq "not saved"
+      t.body.should eq "typed first line"
+    end
+  end
+
+  it "refuses the first quit that cannot save, and the second leaves with the text kept" do
+    with_open_note do |t|
+      t.app.spec_run_script_step("save-fails:full")
+      t.app.sk_type!("typed ")
+
+      t.app.ready_to_quit?.should be_false
+      t.app.footer_file_details.should eq Burl::UI::Footer::QUIT_NOT_KEPT
+      t.app.footer_save_state.should eq "not saved"
+      t.kept_text.should contain "typed first line"
+
+      t.app.ready_to_quit?.should be_true
+      t.body.should eq "first line"
+    end
+  end
+
+  it "saves and leaves at a quit once the save works again" do
+    with_open_note do |t|
+      t.app.spec_run_script_step("save-fails:error")
+      t.app.sk_type!("typed ")
+      t.app.ready_to_quit?.should be_false
+      t.app.spec_run_script_step("save-works")
+
+      t.app.ready_to_quit?.should be_true
+      t.body.should eq "typed first line"
+    end
+  end
+
+  it "leaves at once when nothing is unsaved" do
+    with_open_note do |t|
+      t.app.spec_run_script_step("save-fails:error")
+      t.app.ready_to_quit?.should be_true
+    end
+  end
+
+  it "keeps a waiting change in the queue when it cannot land, and lands it later" do
+    with_open_note(queue: true) do |t|
+      t.app.sk_type!("typed ")
+      sk_hold_lock(t.path) { t.app.sk_write!(4.0) }
+      t.app.sk_waiting?.should be_true
+
+      t.app.spec_run_script_step("save-fails:full")
+      t.app.sk_drain!(5.0)
+      t.app.sk_waiting?.should be_true
+      t.app.footer_file_details.should eq KEPT_FULL
+      t.app.footer_save_state.should eq "not saved"
+      t.body.should eq "first line"
+
+      t.app.spec_run_script_step("save-works")
+      t.app.sk_drain!(31.0)
+      t.app.sk_waiting?.should be_false
       t.body.should eq "typed first line"
     end
   end
