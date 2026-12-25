@@ -203,6 +203,8 @@ module Burl
       # neither is another in its place; whatever goes wrong puts nothing
       # off and says so.
       def to_accept_not_now!(carried : Int64) : Nil
+        # While a newer read is out, the row may name a text that has changed.
+        return if to_accept_looking?
         state = @to_accept || return
         row = ToAcceptFace.rows(to_accept_list).find { |one| to_accept_press_of(one) == carried } || return
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
