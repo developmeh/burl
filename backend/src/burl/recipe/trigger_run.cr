@@ -379,6 +379,8 @@ module Burl
                                entries : Hash(String, Seen::Entry)) : {Hash(String, Pending), Bool}
         waiting = {} of String => Pending
         moved = false
+        # Read when the first recipe has to be asked about, and then once.
+        read = nil.as(AcceptedRead?)
         acceptance.accepted_ids.each do |id|
           recipe = notes.find(id) || next
           parent = watched_by(notes, recipe) || next
@@ -387,7 +389,7 @@ module Burl
           # A watched note in Archive or Deleted starts nothing, and what was
           # seen under it waits for it to come back.
           next if parent.read_only?
-          next unless acceptance.accepted?(id)
+          next unless (read ||= AcceptedRead.new(acceptance, notes)).accepted?(id)
           entry = entries[recipe.stable_id]?
           if entry.nil?
             entry = look(notes, parent)

@@ -170,9 +170,10 @@ module Burl
       # or a step that fails, is recorded as failed, keeping what it wrote,
       # and is not retried: its occurrence has a record.
       def self.run_due(notes : Notes, acceptance : Acceptance, log : TableRunLog, now : Time,
-                       device : String = DeviceId.current, pass : Pass = Pass.new) : Array(Done)
+                       device : String = DeviceId.current, pass : Pass = Pass.new,
+                       read : AcceptedRead = AcceptedRead.new(acceptance, notes)) : Array(Done)
         done = [] of Done
-        pending(notes, acceptance, log, now).each do |p|
+        pending(notes, acceptance, log, now, read).each do |p|
           # A list is being worked out: what else is due waits for it.
           break if pass.suspended?
           ran = run_occurrence(notes, acceptance, log, p.note, p.due.scheduled_for, stamp(now), device,

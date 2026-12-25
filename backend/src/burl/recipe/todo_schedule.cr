@@ -30,8 +30,9 @@ module Burl
       # The due lines that start their recipe by themselves: the ones a
       # person wrote on this computer (`TodoLines#yours?`). Any other waits
       # for a press (`.press!`), and is not work a check has to do.
-      def self.entries(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
-        due_lines(notes, acceptance, today).select { |entry| acceptance.lines.yours?(entry.id, entry.text) }
+      def self.entries(notes : Notes, acceptance : Acceptance, today : String,
+                       read : AcceptedRead = AcceptedRead.new(acceptance, notes)) : Array(Entry)
+        due_lines(notes, acceptance, today, read).select { |entry| acceptance.lines.yours?(entry.id, entry.text) }
       end
 
       # The unticked todo.txt lines due on or before `today` (YYYY-MM-DD)
@@ -39,8 +40,9 @@ module Burl
       # exist, or whose `rec:` leads to no date, is not due (`.dated?`).
       #
       # With `read`, the notes and each recipe's answer are that one read's
-      # (`AcceptedRead`): a pass that lists and runs nothing. Without, each
-      # recipe is asked of the notebook as it is, once a pass.
+      # (`AcceptedRead`). A run made from the list reads its recipe again
+      # (`DueRead`). Without `read`, each recipe is asked of the notebook as
+      # it is, once a pass.
       def self.due_lines(notes : Notes, acceptance : Acceptance, today : String,
                          read : AcceptedRead? = nil) : Array(Entry)
         found = [] of Entry
@@ -203,8 +205,10 @@ module Burl
         loop do
           begin
             pass.resume!(notes, acceptance, log)
-            Schedule.run_due(notes, acceptance, log, now, device, pass)
-            run_due!(notes, acceptance, log, now, device, pass)
+            read = AcceptedRead.new(acceptance, notes)
+            ran = Schedule.run_due(notes, acceptance, log, now, device, pass, read)
+            # A run may have written the todo lines: they are read again.
+            run_due!(notes, acceptance, log, now, device, pass, ran.empty? ? read : nil)
             return pass.take_done!
           rescue ex
             # Any other error that leaves here is the notebook's
@@ -231,12 +235,13 @@ module Burl
       # recipe, and not again: it stays due, so each check tries it. The rest
       # go on.
       def self.run_due!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
-                        device : String = DeviceId.current, pass : Schedule::Pass = Schedule::Pass.new) : Array(Schedule::Done)
+                        device : String = DeviceId.current, pass : Schedule::Pass = Schedule::Pass.new,
+                        read : AcceptedRead? = nil) : Array(Schedule::Done)
         today = now.to_s("%F")
         told = pass.done.size
         held = Set(Int64).new
         acceptance.lines.settle!
-        entries(notes, acceptance, today).each do |entry|
+        entries(notes, acceptance, today, read || AcceptedRead.new(acceptance, notes)).each do |entry|
           break if pass.suspended?
           next if held.includes?(entry.recipe.id) || !unchanged?(notes, entry)
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)

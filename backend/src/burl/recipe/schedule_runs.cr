@@ -50,11 +50,13 @@ module Burl
       # never due; lint mark E says so on the todo.txt line that links it.
       # Nor is one in Archive or Deleted, accepted or not: `Notes#all` holds
       # both, and putting a recipe away is how a person stops it.
-      def self.pending(notes : Notes, acceptance : Acceptance, log : RunLog, now : Time) : Array(Pending)
+      # Whether each is accepted is asked of `read`, one read of the notebook.
+      def self.pending(notes : Notes, acceptance : Acceptance, log : RunLog, now : Time,
+                       read : AcceptedRead = AcceptedRead.new(acceptance, notes)) : Array(Pending)
         found = [] of Pending
-        notes.all.each do |note|
+        read.all.each do |note|
           next if note.format != FORMAT || note.read_only?
-          next unless acceptance.accepted?(note.id)
+          next unless read.accepted?(note.id)
           parsed = BurlRecipe::Parser.note(note.body)
           rule = BurlRecipe::Schedule.rule_of(parsed) || next
           due = due_occurrence(rule, BurlRecipe::Schedule.skip_if_missed?(parsed), now,
