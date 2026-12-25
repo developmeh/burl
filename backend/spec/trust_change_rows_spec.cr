@@ -307,7 +307,7 @@ describe "a copy's report names whose trust level changes" do
     end
   end
 
-  it "names an agent by a name one of your computers certified, and in quotes with its key when none did" do
+  it "names an agent by the name one of your computers certified, and has no row for a tick on a key nobody of yours certified" do
     lenovo, studio = TcrKey.new("lenovo"), TcrKey.new("studio-mac")
     tcr_home do |home, note_id|
       tcr_link(home, lenovo, studio)
@@ -317,13 +317,18 @@ describe "a copy's report names whose trust level changes" do
           certified = tcr_agent(fork, "lane-a", studio)
           bare = tcr_agent(fork, "lane-b")
           Burl::Identity::Trust.record!(fork.db, studio, certified, "guidance")
-          Burl::Identity::Trust.record!(fork.db, studio, bare, "guidance")
+          # A tick for a key that only a row calls an agent's reads as nothing.
+          notebook = Burl::Identity::Link.notebook_of(fork.db).not_nil!
+          signature = studio.sign(Burl::Identity::Trust.statement(notebook, studio.fingerprint, bare, "guidance", 1_i64))
+          fork.db.exec(<<-SQL, studio.fingerprint, bare, signature)
+            INSERT INTO trust_records (signer_fingerprint, subject_fingerprint, level, counter, signature)
+            VALUES (?, ?, 'guidance', 1, ?)
+            SQL
         end
         tcr_as(lenovo) do
           report = home.import_report(path)
           tcr_rows(report).should eq([
             "lane-a (agent): its guidance counts, by studio-mac",
-            %("lane-b" #{Burl::Identity::TrustChanges.short_key(bare)} (agent): its guidance counts, by studio-mac),
           ])
           report.identity_trust.none?(&.gains_trusted?).should be_true
           home.import_from!(path)
