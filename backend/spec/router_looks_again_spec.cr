@@ -131,26 +131,28 @@ describe "a router and a notebook it refused" do
   # A window that has just upgraded a notebook is the one most likely to be
   # writing to it.
   it "keeps looking at a notebook that was locked, and serves it once let go" do
-    lock = nil.as(DB::Database?)
-    begin
-      hold = ->(path : String) do
-        raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?max_pool_size=1")
-        raw.exec "PRAGMA journal_mode = WAL"
-        raw.exec "BEGIN IMMEDIATE"
-        lock = raw
-        nil
+    with_short_busy_timeout do
+      lock = nil.as(DB::Database?)
+      begin
+        hold = ->(path : String) do
+          raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?max_pool_size=1")
+          raw.exec "PRAGMA journal_mode = WAL"
+          raw.exec "BEGIN IMMEDIATE"
+          lock = raw
+          nil
+        end
+        with_refused(RLA_NOW, hold) do |service, hosts, _path, _control|
+          rla_row(service).detail.to_s.should contain("try again")
+          started = Time.instant
+          rla_row(service).state.should eq("failed")
+          (Time.instant - started).should be < 1.second
+          lock.not_nil!.exec "ROLLBACK"
+          rla_row(service).state.should eq("serving")
+          hosts.state("kitchen").should eq("serving")
+        end
+      ensure
+        lock.try(&.close)
       end
-      with_refused(RLA_NOW, hold) do |service, hosts, _path, _control|
-        rla_row(service).detail.to_s.should contain("try again")
-        started = Time.instant
-        rla_row(service).state.should eq("failed")
-        (Time.instant - started).should be < 1.second
-        lock.not_nil!.exec "ROLLBACK"
-        rla_row(service).state.should eq("serving")
-        hosts.state("kitchen").should eq("serving")
-      end
-    ensure
-      lock.try(&.close)
     end
   end
 end
