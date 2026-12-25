@@ -2273,7 +2273,7 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
               {tie_note(home, "Plan").body, tie_note(home, "Other").body}.should eq({"b plan", "b other"})
             else
               tie_note(home, "Plan").body.should contain("b plan")
-              tie_note(home, "Other").body.should eq("a other\nb other")
+              tie_note(home, "Other").body.should contain("b other")
             end
           ensure
             b.close

@@ -112,7 +112,8 @@ module Burl
       results(session, unnamed: true)
     end
 
-    # Every such result, whatever else names its tree. A copy carries the
+    # Every such result, however many and whatever else names its tree: it is
+    # only read here, never sent. A copy carries the
     # drain's row, so where both files give one the same, the copy was taken
     # with that tree in hand (`Import.discover_base`).
     def self.result_names(session : DB::Database | DB::Connection) : Array({String, String, String})
@@ -121,7 +122,7 @@ module Burl
 
     private def self.results(session : DB::Database | DB::Connection, unnamed : Bool) : Array({String, String, String})
       unnamed_only = unnamed ? "AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:')" : ""
-      session.query_all(<<-SQL, MERGED_NAMES_MAX, as: {String, Bytes, String}).map { |(name, hash, at)| {name, Merkle.hex(hash), at} }
+      session.query_all(<<-SQL, unnamed ? MERGED_NAMES_MAX : -1, as: {String, Bytes, String}).map { |(name, hash, at)| {name, Merkle.hex(hash), at} }
         SELECT 'import:' || i.import_id || ':merged', i.merged_root, i.finished_at
         FROM imports i
         JOIN objects o ON o.hash = i.merged_root AND o.kind = 'root'

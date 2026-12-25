@@ -3241,6 +3241,19 @@ module Burl
       (Drains.result_names(conn).to_set & (theirs_rows + theirs_results).to_set).to_a
     end
 
+    # `rows` without those naming a tree a drain took in and this file never had as
+    # its own: a drain's pins (`import:<id>:theirs`, `fork:<copy_id>`) name the
+    # other file's tree. A result, checkpoint or history row makes it this file's.
+    private def self.own_rows(conn : DB::Connection, rows : Set({String, String, String}),
+                              home_with_rowid : Array({String, String, String, Int64})) : Set({String, String, String})
+      taken = Drains.taken_in(conn).to_set
+      mine = Drains.result_names(conn).map(&.[1]).to_set
+      home_with_rowid.each do |(name, hash, _, _)|
+        mine << hash if name.starts_with?("checkpoint:") || name.starts_with?("history:")
+      end
+      rows.reject { |row| taken.includes?(row[1]) && !mine.includes?(row[1]) }.to_set # rule:takenpin
+    end
+
     # The newest row both files hold the same: where the copy was taken.
     private def self.fork_row(conn : DB::Connection, held_at_copy : Set({String, String, String}),
                               home_with_rowid : Array({String, String, String, Int64})) : {String, String, String}?
@@ -3248,6 +3261,7 @@ module Burl
       Drains.result_order(conn).each { |name, at| rowid_of[name] = at }                                  # rule:resultorder
       voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) || Meetings.meeting?(row[0]) } # rule:recordsnotfork
       voters = held_at_copy.select { |row| Meetings.own_tree?(row[0]) } if voters.empty?                 # rule:owntreefirst
+      voters = own_rows(conn, voters, home_with_rowid)
       # As `named_trees` does: a tree whose only shared rows are base pins still
       # counts, so pins stand in when nothing else is shared verbatim (pins
       # outlive checkpoint thinning), rather than the old rule.
