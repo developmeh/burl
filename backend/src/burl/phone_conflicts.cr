@@ -51,11 +51,19 @@ module Burl
     # the strip's "8 write conflicts" (P5).
     def conflict_counts : Hash(Int64, Int32)
       counts = WriteConflicts.lines_by_note(@db.db).transform_values(&.size)
+      kept_counts.each { |id, lines| counts[id] = counts.fetch(id, 0) + lines }
+      counts
+    end
+
+    # The lines of `#conflict_counts` that a kept answer waits on, which are
+    # not conflicts to the person, by note id.
+    def kept_counts : Hash(Int64, Int32)
+      counts = {} of Int64 => Int32
       kept_answers.each do |sid, kept|
         id = @db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64) || next
         taken = WriteConflicts.pending_for_note(@db, id).map(&.block_stable_id).to_set
         lines = kept.compact_map(&.line).uniq!.count { |line| !taken.includes?(line) }
-        counts[id] = counts.fetch(id, 0) + lines if lines > 0
+        counts[id] = lines if lines > 0
       end
       counts
     end

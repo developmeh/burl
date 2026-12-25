@@ -41,7 +41,9 @@ module Burl
     # `conflicts` is how many of the note's lines owe a write-conflict
     # answer (plan 2052 PHONEQUEUE P5), for the answers strip.
     record TreeRow, id : Int64, stable_id : String, parent_id : Int64?, title : String, open : Int32,
-      page : String, home_id : Int64?, updated_at : String, conflicts : Int32 = 0
+      page : String, home_id : Int64?, updated_at : String, conflicts : Int32 = 0,
+      # How many of `conflicts` are kept answers and not conflicts.
+      kept : Int32 = 0
 
     # Every live note of the copy, parents before children and siblings in
     # their `sort_key` order: the order the desktop's tree draws. Archived
@@ -62,6 +64,7 @@ module Burl
       ids = every.map(&.id).to_set
       open = Bell.new(@db.db, notes).open_questions.to_h { |(id, lines)| {id, lines.size} }
       owed = conflict_counts
+      kept = kept_counts
       # Keyed by the real parent, archived or not, so a live note under an
       # archived one is never reached: the walk starts at the roots and
       # never enters an archived note.
@@ -75,7 +78,7 @@ module Burl
           home_id = home_ids.empty? ? n.id : home_ids[n.stable_id]?
           rows << TreeRow.new(n.id, n.stable_id, parent, n.title, open[n.id]? || 0,
             File.join(HtmlExport::NOTES_DIR, HtmlExport.filename_for(n)), home_id, n.updated_at,
-            owed[n.id]? || 0)
+            owed[n.id]? || 0, kept[n.id]? || 0)
           walk.call(n.id)
         end
         nil

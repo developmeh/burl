@@ -443,7 +443,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 
     // The strip's words when the note owes write-conflict answers: the
     // count on the left, what a drag does on the right (ConflictModel.strip).
-    fun conflictPeek(conflicts: Int, open: Int): LinearLayout {
+    fun conflictPeek(conflicts: Int, open: Int, kept: Int = 0): LinearLayout {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -452,12 +452,12 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         }
         row.addView(glyphed(Icon.Kind.CONFLICT, s.text("", 15f, bold = true)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(s.text("", 13f, Palette.MUTED))
-        paintConflictPeek(row, conflicts, open, sheetUp = false)
+        paintConflictPeek(row, conflicts, open, sheetUp = false, kept = kept)
         return row
     }
 
-    fun paintConflictPeek(row: LinearLayout, conflicts: Int, open: Int, sheetUp: Boolean) {
-        val (left, right) = ConflictModel.strip(conflicts, open, sheetUp) ?: return
+    fun paintConflictPeek(row: LinearLayout, conflicts: Int, open: Int, sheetUp: Boolean, kept: Int = 0) {
+        val (left, right) = ConflictModel.strip(conflicts, open, sheetUp, kept) ?: return
         ((row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = left
         (row.getChildAt(1) as TextView).text = right
     }
@@ -474,9 +474,9 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     // The two tabs at the top of a sheet that holds both (cl-7d): the one
     // showing in ink over the accent rule, the other muted. A tap on the
     // other switches the sheet to it.
-    fun tabs(conflicts: Int, questions: Int, onConflicts: Boolean, pick: (Boolean) -> Unit): LinearLayout {
+    fun tabs(conflicts: Int, questions: Int, onConflicts: Boolean, kept: Int = 0, pick: (Boolean) -> Unit): LinearLayout {
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((words, isConflicts) in listOf(ConflictModel.tabConflicts(conflicts) to true, ConflictModel.tabQuestions(questions) to false)) {
+        for ((words, isConflicts) in listOf(ConflictModel.tabConflicts(conflicts, kept) to true, ConflictModel.tabQuestions(questions) to false)) {
             val on = isConflicts == onConflicts
             val tab = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
@@ -509,7 +509,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     fun conflictBody(steps: ConflictModel.Steps, tabbed: Boolean, onBack: () -> Unit, onNext: (Int?) -> Unit): Sheet.Body {
         val c = steps.current ?: return Sheet.Body(View(a), null)
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(12), 0, s.dp(12), s.dp(16)) }
-        body.addView(glyphed(Icon.Kind.CONFLICT, s.text(ConflictModel.counter(steps.at, steps.lines.size, c.row, tabbed = tabbed), 12f, Palette.MUTED)),
+        body.addView(glyphed(Icon.Kind.CONFLICT, s.text(steps.place().let { (at, of) -> ConflictModel.counter(at, of, c.row, tabbed, c.kept) }, 12f, Palette.MUTED)),
             wrap(4, 2, side = 8))
         body.addView(s.text(ConflictModel.question(c), 17f, bold = true), wrap(0, 12, side = 8))
         val right = s.text("", 15f, Color.WHITE, bold = true, gravity = Gravity.CENTER)

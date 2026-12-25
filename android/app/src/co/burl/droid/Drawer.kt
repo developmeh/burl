@@ -279,7 +279,7 @@ class Drawer(private val a: Activity, private val s: Screens) {
                 TreeModel.Row(o.getLong("id"), o.getString("sid"), if (o.isNull("parent")) null else o.getLong("parent"),
                     o.getString("title"), o.getInt("open"), o.optString("page", ""),
                     if (o.isNull("home")) null else o.optLong("home"), o.optString("updated", ""),
-                    o.optInt("conflicts", 0))
+                    o.optInt("conflicts", 0), o.optInt("kept", 0))
             }, open = tree.getInt("open"))
         }
     }

@@ -21,7 +21,9 @@ class TreeModel(val rows: List<Row>,
     data class Row(val id: Long, val sid: String, val parent: Long?, val title: String, val open: Int,
                    val page: String = "", val home: Long? = null, val updated: String = "",
                    // Lines owed a write-conflict answer (plan 2052 PHONEQUEUE P5).
-                   val conflicts: Int = 0)
+                   val conflicts: Int = 0,
+                   // How many of those are kept answers, not conflicts.
+                   val kept: Int = 0)
 
     // What a search that is an id names (Paul, 2026-11-19: "a way to search
     // for a note by id"): the typed text as a number (home's note id), a

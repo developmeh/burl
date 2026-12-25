@@ -3001,7 +3001,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             dropAnswerStrip()
             val frame = notebookFrame
             if (row != null && (open > 0 || owed > 0) && frame != null) {
-                val peek = (if (owed > 0) views.conflictPeek(owed, open) else views.answerPeek(open)).apply {
+                val peek = (if (owed > 0) views.conflictPeek(owed, open, row.kept) else views.answerPeek(open)).apply {
                     setBackgroundColor(Palette.BG)
                     getChildAt(0).alpha = 0.45f
                     (getChildAt(1) as android.widget.TextView).apply { text = MidSync.answerAfter(label); setTextColor(Palette.WARN) }
@@ -3019,7 +3019,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (row == null || (open == 0 && owed == 0)) { dropAnswerStrip(); return }
         if (current != null && answerNote == row.id && answerConflicts == (owed > 0)) {
             val up = sheetUp(current)
-            answerPeek?.let { if (owed > 0) views.paintConflictPeek(it, owed, open, up) else views.paintPeek(it, open, up) }
+            answerPeek?.let { if (owed > 0) views.paintConflictPeek(it, owed, open, up, row.kept) else views.paintPeek(it, open, up) }
             return
         }
         dropAnswerStrip()
@@ -3111,7 +3111,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 val csteps = ConflictModel.Steps(lines)
                 val both = lines.isNotEmpty() && qsteps != null
                 var onConflicts = lines.isNotEmpty()
-                val peek = views.conflictPeek(lines.size, if (both) open else 0)
+                val peek = views.conflictPeek(lines.size, if (both) open else 0, csteps.owedKept)
                 var opened: Sheet? = null
                 lateinit var show: (Int?) -> Unit
                 fun questionsOpen(): Int = tree?.rows?.find { it.id == row.id }?.open ?: open
@@ -3121,7 +3121,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     } else views.answerBody(qsteps!!, { qsteps.back(); show(null) }, { writes ->
                         if (writes.isEmpty()) { qsteps.next(); show(null) } else saveAnswers(row.id, qsteps, writes) { show(null) }
                     }, focus)
-                    return if (!both) inner else views.withTabs(views.tabs(csteps.owed, questionsOpen(), onConflicts) { c -> onConflicts = c; show(null) }, inner)
+                    return if (!both) inner else views.withTabs(views.tabs(csteps.owed, questionsOpen(), onConflicts, csteps.owedKept) { c -> onConflicts = c; show(null) }, inner)
                 }
                 show = { focus ->
                     // A tab that ran out hands over to the other.
@@ -3135,7 +3135,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 }
                 strip.onStop = {
                     val now = tree?.rows?.find { it.id == row.id }
-                    views.paintConflictPeek(peek, now?.conflicts ?: lines.size, if (both) now?.open ?: open else 0, sheetUp(strip))
+                    views.paintConflictPeek(peek, now?.conflicts ?: lines.size, if (both) now?.open ?: open else 0, sheetUp(strip), now?.kept ?: csteps.owedKept)
                 }
                 opened = strip
                 answerStrip = strip

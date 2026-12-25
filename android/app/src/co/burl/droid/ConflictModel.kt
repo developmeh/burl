@@ -57,7 +57,10 @@ object ConflictModel {
     // Questions alone: "3 open questions", "drag up to answer". Null when
     // nothing is owed. While the sheet is up, the right side is empty:
     // there is nothing left to drag up (REVIEW 2055 item 13).
-    fun strip(conflicts: Int, open: Int, sheetUp: Boolean): Pair<String, String>? {
+    // `kept` of the `conflicts` lines are kept answers, which are named as
+    // that and never as conflicts.
+    fun strip(conflicts: Int, open: Int, sheetUp: Boolean, kept: Int = 0): Pair<String, String>? {
+        if (kept > 0) return keptStrip(conflicts - kept, kept, open, sheetUp)
         val (count, hint) = when {
             conflicts > 0 && open > 0 -> Pair("${plural(conflicts, "conflict")} - ${plural(open, "question")}", "drag up")
             conflicts > 0 -> Pair(if (conflicts == 1) "1 write conflict" else "$conflicts write conflicts", "drag up to answer")
@@ -69,14 +72,33 @@ object ConflictModel {
 
     private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
+    private fun keptWords(n: Int) = "${plural(n, "answer")} $KEPT_WORDS"
+
+    private fun keptStrip(real: Int, kept: Int, open: Int, sheetUp: Boolean): Pair<String, String> {
+        val count = when {
+            real > 0 && open > 0 -> "${plural(real, "conflict")} - $kept kept - ${plural(open, "question")}"
+            real > 0 -> "${plural(real, "write conflict")} - ${keptWords(kept)}"
+            open > 0 -> "${keptWords(kept)} - ${plural(open, "question")}"
+            else -> keptWords(kept)
+        }
+        val hint = if (real > 0 || open > 0) "drag up" else "drag up to answer"
+        return Pair(count, if (sheetUp) "" else hint)
+    }
+
     // The sheet's two tabs when a note has both (cl-7d-one-strip).
-    fun tabConflicts(n: Int) = "Conflicts $n"
+    fun tabConflicts(n: Int, kept: Int = 0) = when {
+        kept == 0 -> "Conflicts $n"
+        kept == n -> "Kept $n"
+        else -> "Conflicts ${n - kept} - Kept $kept"
+    }
     fun tabQuestions(n: Int) = "Questions $n"
 
     // Over the question: "Conflict 3 of 8 - line 3 of this note" alone
     // (cl-6b), "Write conflict 3 of 8 - line 3" under the tabs (cl-7d),
     // where the tab already names the note's queue.
-    fun counter(at: Int, of: Int, row: Int, tabbed: Boolean): String =
+    fun counter(at: Int, of: Int, row: Int, tabbed: Boolean, kept: Boolean = false): String =
+        if (kept) "Kept answer ${at + 1} of $of - line ${row + 1}${if (tabbed) "" else " of this note"}"
+        else
         if (tabbed) "Write conflict ${at + 1} of $of - line ${row + 1}"
         else "Conflict ${at + 1} of $of - line ${row + 1} of this note"
 
@@ -146,5 +168,13 @@ object ConflictModel {
 
         // How many lines here are still owed, for the tab's count.
         val owed: Int get() = lines.size - answered.size
+        val owedKept: Int get() = lines.indices.count { lines[it].kept && it !in answered }
+
+        // The showing line's place among the lines of its own sort, and how many
+        // there are: kept answers and conflicts are counted apart.
+        fun place(): Pair<Int, Int> {
+            val kept = current?.kept ?: false
+            return lines.take(at).count { it.kept == kept } to lines.count { it.kept == kept }
+        }
     }
 }

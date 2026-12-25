@@ -40,16 +40,30 @@ module Burl
       end
     end
 
-    # What is set aside for the copy at `path`. A file that cannot be read
-    # raises: writing over it would drop what it holds.
+    # What is set aside for the copy at `path`. A file that does not read is
+    # moved to a name of its own, never deleted, and said in the file that takes
+    # its place.
     def self.kept_at(path : String) : Array(Kept)
       file = "#{path}#{KEPT_SUFFIX}"
       File.exists?(file) ? Array(Kept).from_json(File.read(file)) : [] of Kept
+    rescue JSON::ParseException
+      aside = "#{path}#{KEPT_SUFFIX}.unreadable"
+      number = 1
+      while File.exists?(aside)
+        aside = "#{path}#{KEPT_SUFFIX}.unreadable-#{number += 1}"
+      end
+      File.rename("#{path}#{KEPT_SUFFIX}", aside)
+      said = [Kept.new(0_i64, "", "", words: "a file of kept answers that cannot be read, left as #{File.basename(aside)}")]
+      keep!(path, said)
+      said
     end
 
     protected def self.keep!(path : String, kept : Array(Kept)) : Nil
       temp = "#{path}#{KEPT_SUFFIX}.part"
-      File.write(temp, kept.to_json)
+      File.open(temp, "w") do |file|
+        file.print(kept.to_json)
+        file.fsync
+      end
       File.rename(temp, "#{path}#{KEPT_SUFFIX}")
     end
 

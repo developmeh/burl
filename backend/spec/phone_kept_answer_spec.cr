@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/phone_conflicts"
+require "../src/burl/phone_views"
 
 # Plan note 3067, PHONE-KEPT-ANSWER: a phone still on 1.85 that fetched a
 # notebook from a newer home kept a tapped answer in the copy's write log
@@ -284,6 +285,58 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
       # Stopped after the old copy was deleted and before the new one took its place.
       File.delete(copy.path)
       Burl::PhoneEngine.kept_at(copy.path).size.should eq(1)
+    end
+  end
+
+  it "is counted apart from conflicts, in the counts and the tree" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      pka_open(copy) do |engine, id|
+        engine.kept_counts.should eq({id => 1})
+        engine.conflict_counts.should eq({id => 1})
+        row = engine.tree.find! { |r| r.id == id }
+        {row.conflicts, row.kept}.should eq({1, 1})
+      end
+    end
+  end
+
+  it "sits in the copy's own directory, which removing the notebook deletes" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      Burl::PhoneEngine.put_aside_closed(copy.path)
+      Dir.children(File.dirname(copy.path)).should contain("#{File.basename(copy.path)}.kept")
+    end
+  end
+
+  it "is written whole: a half-written temporary file changes nothing" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      Burl::PhoneEngine.put_aside_closed(copy.path)
+      File.write("#{copy.path}.kept.part", "[{\"seq")
+      Burl::PhoneEngine.kept_at(copy.path).size.should eq(1)
+      copy.keep(copy.with(7, "- [x] Monday"))
+      Burl::PhoneEngine.put_aside_closed(copy.path)
+      Burl::PhoneEngine.kept_at(copy.path).size.should eq(2)
+      File.exists?("#{copy.path}.kept.part").should be_false
+    end
+  end
+
+  it "reports a kept file it cannot read, and keeps it under another name" do
+    pka_copy do |copy|
+      File.write("#{copy.path}.kept", "not json")
+      copy.keep(copy.with(2, "- [x] Yes"))
+      pka_open(copy) do |engine, id|
+        answers, words = engine.kept_untold
+        answers.should eq(1)
+        words.size.should eq(1)
+        words[0].should contain("cannot be read")
+        pka_owed(engine, id).map(&.[2]).should eq(["- [x] Yes"])
+      end
+      File.read("#{copy.path}.kept.unreadable").should eq("not json")
+      File.write("#{copy.path}.kept", "again")
+      Burl::PhoneEngine.kept_at(copy.path)
+      File.read("#{copy.path}.kept.unreadable-2").should eq("again")
+      File.read("#{copy.path}.kept.unreadable").should eq("not json")
     end
   end
 
