@@ -1,3 +1,5 @@
+require "burl-backend/burl/joiners"
+
 module Burl
   module UI
     # The words around a picture sticker (frames pic-4 and pic-5), apart so
