@@ -242,14 +242,61 @@ describe Burl::Identity::Agent do
           ensure
             fork.close
           end
-          short = Burl::Identity::TrustChanges.short_key(bot.fingerprint)
           home.import_report(path).identity_trust.map(&.row_text).should eq([
-            %("lane-a" #{short} (agent): its guidance stops counting, studio-mac's key ended),
+            "lane-a (agent): its guidance stops counting, studio-mac's key ended",
           ])
           agk_level(home, lenovo, bot).should eq("guidance")
           home.import_from!(path)
           agk_level(home, lenovo, bot).should be_nil
         end
+      end
+    end
+  end
+
+  it "names an end only when no computer of yours certifies the agent any more" do
+    agk_home do |home, lenovo, studio|
+      laptop, bot = AgkKey.new("laptop-2"), AgkKey.new("lane-a")
+      agk_link(home, lenovo, laptop)
+      agk_link(home, laptop, studio)
+      agk_certify(home, studio, bot, "lane-a")
+      agk_certify(home, laptop, bot, "lane-a")
+      plan = Burl::Notes.new(home.db).create(nil, "Plan", body: "plan line")
+      agk_as(lenovo) do
+        Burl::Identity::Trust.record!(home.db, lenovo, bot.fingerprint, "guidance")
+        Burl::Identity::Link.revoke_key!(home.db, laptop, studio.fingerprint)
+        agk_level(home, lenovo, bot).should eq("guidance")
+        home.save
+        # A record takes the tick away while laptop-2 still certifies the
+        # key: the row names who set it.
+        with_scratch_path do |path|
+          Burl::Fork.write!(home, plan.id, path)
+          fork = Burl::Database.open(path)
+          begin
+            Burl::Identity::Trust.record!(fork.db, laptop, bot.fingerprint, "none")
+            fork.save
+          ensure
+            fork.close
+          end
+          home.import_report(path).identity_trust.map(&.row_text).should eq([
+            "lane-a (agent): its guidance stops counting, by laptop-2",
+          ])
+        end
+        # The control: laptop-2's key ends, and no computer of yours
+        # certifies the key after that.
+        with_scratch_path do |path|
+          Burl::Fork.write!(home, plan.id, path)
+          fork = Burl::Database.open(path)
+          begin
+            Burl::Identity::Link.revoke_key!(fork.db, lenovo, laptop.fingerprint)
+            fork.save
+          ensure
+            fork.close
+          end
+          home.import_report(path).identity_trust.map(&.row_text).should eq([
+            "lane-a (agent): its guidance stops counting, laptop-2's key ended",
+          ])
+        end
+        agk_level(home, lenovo, bot).should eq("guidance")
       end
     end
   end
