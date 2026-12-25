@@ -94,6 +94,11 @@ class Burl::UI::App
     to_accept_landed!(db, @to_accept_turn + ahead, {empty, Burl::ToAccept::Visible.new(empty, none, [] of Burl::ToAccept::NotNow::Entry)})
   end
 
+  # `read` lands as the answer of a read of `db`, asked `ahead` turns from now.
+  def bta_land!(db : Burl::Database, ahead : Int32, read : {Burl::ToAccept::List, Burl::ToAccept::Visible}?) : Nil
+    to_accept_landed!(db, @to_accept_turn + ahead, read)
+  end
+
   def bta_put_off : Int32
     to_accept_put_off
   end
@@ -433,6 +438,46 @@ describe "the To accept tab's list, read off the frame" do
       notes.create(nil, "Sweep", body: BTA_SCHEDULED, format: "recipe")
       app.bta_refresh_only!
       app.jobs.busy?(Burl::UI::App::TO_ACCEPT_JOB).should be_false
+    end
+  end
+end
+
+# The person opens the bell and at once quits, opens another notebook, or
+# has the file replaced: the read is still out. It is a class method on a
+# handle of its own, so it ends by itself, and what it answers is for a
+# notebook that is no longer the open one.
+describe "a To accept read that outlives its notebook" do
+  it "closes its handle, leaves no side file, and its late answer changes nothing" do
+    bta_app do |app, _notes, _db, _tidy|
+      app.bta_open_tab!
+      app.to_accept_count.should eq(1)
+      with_test_dir do |dir|
+        path = File.join(dir, "left.burl")
+        left = Burl::Database.create(path)
+        notes = Burl::Notes.new(left.db)
+        notes.create(nil, "Inbox")
+        notes.create(nil, "Sweep", body: BTA_SCHEDULED, format: "recipe")
+        notes.create(nil, "Dust", body: BTA_SCHEDULED, format: "recipe")
+        book = left.notebook_id
+        left.close
+        before = Dir.children(dir).sort
+        store = Burl::ToAccept::NotNow.new(File.join(dir, "state", "not-now"))
+        read = Burl::UI::App.to_accept_job(path, Set(Int64).new, "2099-01-05", book, store)
+        read.not_nil![0].recipes.map(&.title).should eq(["Sweep", "Dust"])
+        Dir.children(dir).sort.should eq(before)
+        app.bta_land!(left, 1, read)
+        app.to_accept_count.should eq(1)
+        app.bta_rows.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
+      end
+    end
+  end
+
+  it "answers nothing, and makes no file, for a notebook that is gone" do
+    with_test_dir do |dir|
+      path = File.join(dir, "gone.burl")
+      store = Burl::ToAccept::NotNow.new(File.join(dir, "state", "not-now"))
+      Burl::UI::App.to_accept_job(path, Set(Int64).new, "2099-01-05", "book", store).should be_nil
+      Dir.children(dir).should be_empty
     end
   end
 end
