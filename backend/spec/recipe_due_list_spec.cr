@@ -211,11 +211,12 @@ describe "a due list" do
     dl_world do |w|
       todo = w.lines("2099-01-05")
       line = w.body(todo)
-      w.notes.set_body(todo.id, "x #{line}")
+      id = w.notes.blocks.of(todo.id)[0].stable_id
+      w.notes.set_body_lines(todo.id, [{id, "x #{line}"}])
       list = w.read
       list.idle?.should be_false
       w.land(list).should eq(Burl::Recipe::DueList::Landed::Done)
-      w.notes.set_body(todo.id, line)
+      w.notes.set_body_lines(todo.id, [{id, line}])
       w.read.size.should eq(0)
     end
   end
