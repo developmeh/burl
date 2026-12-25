@@ -99,7 +99,7 @@ module Burl
           SQL
         {conn.scalar("SELECT last_insert_rowid()").as(Int64), stable}
       end
-      raise KeptInLog.new(seq, stable_id, refused)
+      raise KeptInLog.new(seq, stable_id, refused, SchemaKnowledge.refused_while_open?(session))
     end
 
     # `.keep!`'s queue arm: the entry `.keep!` would have logged, appended

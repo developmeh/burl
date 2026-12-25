@@ -248,11 +248,19 @@ module Burl
     # The refusal the entry stands in for.
     getter refused : Exception
 
-    def initialize(@seq : Int64, @note : String, @refused : Exception)
+    # Whether another process upgraded the file while this one had it
+    # open; false for a file that was newer when it was opened.
+    getter? while_open : Bool
+
+    def initialize(@seq : Int64, @note : String, @refused : Exception, @while_open : Bool)
       super()
-      @message = "a newer burl upgraded this file while it was open here, so " \
-                 "this change was kept in the file's write log for that burl " \
-                 "to add. Nothing else was written."
+      why = if while_open
+              "a newer burl upgraded this file while it was open here"
+            else
+              "this file was written by a newer burl than this one"
+            end
+      @message = "#{why}, so this change was kept in the file's write log for " \
+                 "that burl to add. Nothing else was written."
     end
   end
 
