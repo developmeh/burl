@@ -26,10 +26,13 @@ private class VouchRig
   end
 
   # The window's save of what was typed; `lands` is what the file then has.
-  def typed(note : Burl::Note, text : String, lands : String = text) : Nil
+  # `built_on` is what the buffer was loaded from: the note as it stands,
+  # unless another writer changed it since.
+  def typed(note : Burl::Note, text : String, lands : String = text, built_on : String? = nil) : Nil
     @notes.atomically do
       writing = Burl::Recipe::Acceptance.new(@notes.session, @notes, "device-a")
-      writing.vouching(note.id, text) { @notes.set_body(note.id, lands) }
+      was = built_on || @notes.find(note.id).not_nil!.body
+      writing.vouching(note.id, text, was) { @notes.set_body(note.id, lands) }
     end
   end
 
@@ -115,6 +118,20 @@ describe "what a typed save vouches for" do
       recipe = rig.note("")
       rig.typed(recipe, VOUCH_RECIPE, lands: VOUCH_RECIPE + "\n  Add text \"merged\" to [[Log]]")
       rig.accepted?(recipe).should be_false
+    end
+  end
+
+  # Condition b: a save that merges anything vouches for nothing, whoever's
+  # lines win.
+  it "vouches for nothing when the note is not what the buffer was built on" do
+    with_vouch_rig do |rig|
+      blanked = rig.note("")
+      rig.typed(blanked, VOUCH_RECIPE, built_on: VOUCH_RECIPE + " ")
+      rig.accepted?(blanked).should be_false
+      back = rig.note("", title: "Back")
+      rig.typed(back, VOUCH_RECIPE)
+      rig.typed(back, VOUCH_RECIPE + " ", built_on: VOUCH_RECIPE + "\n  Add text \"theirs\" to [[Log]]")
+      rig.accepted?(back).should be_false
     end
   end
 
