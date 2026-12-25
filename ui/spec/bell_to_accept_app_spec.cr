@@ -70,10 +70,10 @@ class Burl::UI::App
     @to_accept_failed
   end
 
-  # The list is read off the frame: asks for it as a draw would, and lets
+  # The list is read off the frame: asks for it as the popup's draw does, and lets
   # a read that is not held land.
   def bta_settle! : Nil
-    to_accept_count
+    to_accept_ask!
     @jobs.drain
   end
 
@@ -120,7 +120,7 @@ private def bta_app(&)
         notes.create(nil, "By hand", body: BTA_BY_HAND, format: "recipe")
         db.save
         app = Burl::UI::App.new(notes, db)
-        app.bta_refresh!
+        app.bta_refresh_only!
         yield app, notes, db, tidy
       end
     ensure
@@ -156,6 +156,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
 
   it "does not count in the bell's summary, and the popup never opens on it by itself" do
     bta_app do |app, _notes, _db, _tidy|
+      app.bta_settle!
       app.to_accept_count.should eq(1)
       bell = app.bta_bell
       {bell.open, bell.remarks}.should eq({0, 0})
