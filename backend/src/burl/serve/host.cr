@@ -527,6 +527,7 @@ module Burl
         # `DELETE` would, so the 404-vs-405 distinction is decided once,
         # not once per verb.
         if request.method == "POST"
+          return if turned_away_other_page?(context, path)
           case path
           when Web::SESSION_ROUTE                                                             then return serve_session_exchange(context)
           when RECEIVE_ROUTE                                                                  then return serve_receive(context)
@@ -1219,6 +1220,7 @@ require "./host_clear"
 require "./host_code_asked"
 require "./host_code_show"
 require "./host_code_phone"
+require "./host_own_page"
 require "./host_reads"
 require "./host_sign_in"
 require "./host_snapshot"

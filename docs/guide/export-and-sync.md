@@ -91,7 +91,7 @@ An import link names the key of the computer it came from, and burl pulls only i
 
 You can put a web server, such as Caddy or nginx, in front of a burl that serves, and give people its `https://` address. The web server decrypts what passes, so burl's own encryption ends there. As soon as you type such an address, Pull, Send, Pair, **Add a person** and the phone say what that means: "The web server at burl.example.com can read and change what passes, the code included. burl cannot check the computer behind it." burl keeps no key from an `https://` address. If it already keeps one for that name, it stops when another answers. Because no key is kept, Pull and Send on a computer still ask for the code after you pair at such an address.
 
-The web server must run on the computer that serves, and must pass requests to burl at `127.0.0.1` with their headers unchanged. burl turns away unencrypted requests between burls from any other address, this computer's own network address included. Three setups need care:
+The web server must run on the computer that serves, and must pass requests to burl at `127.0.0.1` with their headers unchanged. If it changes `Host`, a browser that comes to it by `http://` cannot sign in or send a notebook back. burl turns away unencrypted requests between burls from any other address, this computer's own network address included. Three setups need care:
 
 - **A web server on another computer** does not work for Pull, Send or sync. A browser can still use it. Run the web server on the computer that serves.
 - **A web server in a container**, or burl in one, reaches burl from the container network's address and not from `127.0.0.1`. Give both the same network, such as `--network host`, or put both in one container.
