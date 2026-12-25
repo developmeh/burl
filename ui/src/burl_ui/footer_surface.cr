@@ -281,7 +281,9 @@ module Burl
         details = @host.footer_file_details
         tail = @host.footer_file_tail || ""
         room -= canvas.measure(tail, @font_size) unless tail.empty?
-        text = Footer.truncate(details.rchop(tail), room) do |s|
+        words = details.rchop(tail)
+        words = Footer::KEPT_OFFER_SHORT if !tail.empty? && canvas.measure(words, @font_size) > room
+        text = Footer.truncate(words, room) do |s|
           canvas.measure(s, @font_size)
         end
         {text + tail, tail}
