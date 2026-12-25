@@ -25,8 +25,8 @@ private def limits_marks(*lines : String) : Array({Int32, String})
 end
 
 private LIMITS_WAIT  = "A wait says how long, as in \"Wait: 15 seconds\": no longer than 1 hour."
-private LIMITS_LIMIT = "A limit is \"Limit: once every 10 seconds\" or \"Limit: 100 runs a day\": " \
-                       "a whole number above 0, of at most 9 digits."
+private LIMITS_LIMIT = "A limit is \"Limit: once every 10 seconds\", \"Limit: 100 runs a day\" or " \
+                       "\"Limit: 500 found notes\": a whole number above 0, of at most 9 digits."
 
 describe "the Wait: and Limit: lines of a recipe" do
   it "say nothing when they are left out" do
