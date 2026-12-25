@@ -99,7 +99,35 @@ private def pka_take(engine : Burl::PhoneEngine, id : Int64, row : Int32, versio
   engine.answer_conflict(id, line.line, version)
 end
 
+# `#write_answer` handed an edit made against a line the note no longer has.
+class Burl::PhoneEngine
+  def pka_stale_edit(note_id : Int64) : String
+    write_answer(note_id, 0, 0, nil) { [BurlMd::Edit.new(2, "- [ ] Maybe", "- [x] Maybe")] }
+  end
+end
+
 describe "an answer a 1.85 phone kept in its copy's write log" do
+  it "refuses an edit made against a line the note no longer has" do
+    pka_copy do |copy|
+      pka_open(copy) do |engine, id|
+        expect_raises(Burl::PhoneEngine::Refused, /changed under the answer/) { engine.pka_stale_edit(id) }
+        engine.lines(id)[2][1].should eq("- [ ] Yes")
+      end
+    end
+  end
+
+  it "keeps a tap on a newer file with the lines it read as its base" do
+    pka_copy do |copy|
+      pka_open(copy) do |engine, id|
+        other = "sqlite3://#{URI.encode_path(File.expand_path(copy.path))}"
+        DB.open(other) { |db| db.exec "CREATE TABLE from_a_newer_burl (x INTEGER)" }
+        expect_raises(Burl::KeptInLog) { engine.answer(id, 0, 0) }
+        base = DB.open(other) { |db| db.query_one("SELECT base FROM write_log", as: String) }
+        base.should eq(Burl::WriteLog.base_of(Burl::Blocks.new(copy.home.db).of(copy.note)))
+      end
+    end
+  end
+
   it "is set aside at open and shown, and nothing is written until a tap" do
     pka_copy do |copy|
       copy.keep(copy.with(2, "- [x] Yes"))
