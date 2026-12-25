@@ -192,6 +192,30 @@ describe "what a typed save vouches for" do
     end
   end
 
+  # The signed statement names the way, so an audit can tell the two apart
+  # with no column for it (security-coordinator's condition e on note 2979).
+  it "says how each accept was made: by typing here, or by read and accept" do
+    with_vouch_rig do |rig|
+      recipe = rig.note("")
+      rig.typed(recipe, VOUCH_RECIPE)
+      rig.acceptance.accepted_how(recipe.id).should eq(Burl::AcceptSignature::Kind::Typed)
+      rig.acceptance.accept!(recipe.id).should be_true
+      rig.acceptance.accepted_how(recipe.id).should eq(Burl::AcceptSignature::Kind::Recipe)
+      rig.typed(recipe, VOUCH_RECIPE + "\n  Add text \"two\" to [[Log]]")
+      rig.acceptance.accepted_how(recipe.id).should eq(Burl::AcceptSignature::Kind::Typed)
+    end
+  end
+
+  it "keeps the way when burl carries the accept over its own rewrite" do
+    with_vouch_rig do |rig|
+      recipe = rig.note("")
+      rig.typed(recipe, VOUCH_RECIPE)
+      rig.acceptance.carrying([recipe.id]) { }
+      rig.acceptance.accepted_how(recipe.id).should eq(Burl::AcceptSignature::Kind::Typed)
+      rig.accepted?(recipe).should be_true
+    end
+  end
+
   it "leaves no record for a note that is no recipe" do
     with_vouch_rig do |rig|
       plain = rig.notes.create(nil, "Plain", "")
