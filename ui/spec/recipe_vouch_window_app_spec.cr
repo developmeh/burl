@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "./support/app_helpers"
+require "./support/due_frames"
 require "./support/key_input_stub"
 
 # Plan 430, slice OWNRECIPE: which saves of the window vouch for a recipe
@@ -616,6 +617,107 @@ describe "a recipe a typed save accepted, and what it watches" do
       win.body(log).should eq("")
       win.app.vouchwin_leave_and_check!
       win.body(log).should eq("ran")
+    end
+  end
+end
+
+class Burl::UI::App
+  @vouchwin_ahead : Time::Span = 0.seconds
+
+  def schedule_now : Time
+    previous_def + @vouchwin_ahead
+  end
+
+  def vouchwin_later!(by : Time::Span) : Nil
+    @vouchwin_ahead += by
+  end
+
+  def vouchwin_over!(mode : Symbol) : Nil
+    @mode = case mode
+            when :search       then Mode::Search
+            when :find         then Mode::Find
+            when :settings     then Mode::Settings
+            when :help         then Mode::Help
+            when :context_menu then Mode::ContextMenu
+            else                    Mode::SectionMenu
+            end
+  end
+
+  # Every due check and triggered check, the editor left as it is.
+  def vouchwin_frames! : Nil
+    5.times do
+      @elapsed += 60.0
+      @trigger_wake = 0_i64
+      drain_queue!
+      due_frames!
+      run_triggered_recipes!
+    end
+  end
+end
+
+# A recipe with both a time and a watched note, typed and still in the editor,
+# its time passed and a change landed under the note.
+private def vouchwin_due_in_editor(&)
+  vouchwin_watching do |win, recipe, log, trial|
+    win.app.vouchwin_open!(recipe.id)
+    win.app.vouchwin_type!("Recipe: Count\n  Schedule: every day at 07:00\n" \
+                           "  Trigger: the notes under [[Trial]] change\n  Add text \"ran\" to [[Log]]")
+    win.app.vouchwin_save!
+    win.accepted?(recipe).should be_true
+    win.notes.create(trial, "After", body: "new")
+    sleep 500.milliseconds # past the wait after a change
+    win.app.vouchwin_later!(2.days)
+    yield win, log
+  end
+end
+
+describe "a recipe still open in the editor" do
+  it "does not start, by its time or a change, until the note is left, and then runs once" do
+    vouchwin_due_in_editor do |win, log|
+      win.app.vouchwin_frames!
+      win.body(log).should eq("")
+      win.app.vouchwin_leave_and_check!
+      win.body(log).lines.uniq.should eq(["ran"])
+    end
+  end
+
+  {% for over in [:search, :find, :settings, :help, :context_menu, :section_menu] %}
+    it "does not start under " + {{ over.id.stringify }} + " opened over the editor" do
+      vouchwin_due_in_editor do |win, log|
+        win.app.vouchwin_frames!
+        win.app.vouchwin_over!({{ over }})
+        win.app.vouchwin_frames!
+        win.body(log).should eq("")
+      end
+    end
+  {% end %}
+
+  it "does not start while the link list is open in the editor" do
+    vouchwin_due_in_editor do |win, log|
+      win.app.vouchwin_window!
+      win.app.vouchwin_caret_end!
+      win.app.vouchwin_type!("\n  Archive [[Lo")
+      win.app.vouchwin_links!
+      win.app.link_picker_open?.should be_true
+      win.app.vouchwin_frames!
+      win.body(log).should eq("")
+    end
+  end
+
+  # A step whose narrowing is not typed yet is a whole recipe. It waits too,
+  # and once left runs as it stands.
+  it "holds a half-written Delete while it is typed" do
+    vouchwin_watching do |win, recipe, _, trial|
+      old = win.notes.create(nil, "Old").id
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!("Recipe: Count\n  Trigger: the notes under [[Trial]] change\n  Delete [[Old]]")
+      win.app.vouchwin_save!
+      win.notes.create(trial, "After", body: "new")
+      sleep 500.milliseconds
+      win.app.vouchwin_frames!
+      win.notes.find(old).not_nil!.deleted?.should be_false
+      win.app.vouchwin_leave_and_check!
+      win.notes.find(old).not_nil!.deleted?.should be_true
     end
   end
 end
