@@ -2252,30 +2252,89 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
     end
   end
 
-  # A compaction collects the trees no root names. What is left is the tree
-  # before the merge, so both lines stay; nothing is lost.
-  it "keeps both lines, never fewer, once a compaction has collected the merged tree" do
-    tie_home do |s, a, _a_key, _b_key|
-      home = s.db
-      tie_set(home, "Plan", "home plan")
-      tie_set(a, "Other", "a other")
-      tie_file_merge(home, a)
-      with_scratch_path do |b_path|
-        home.publish_snapshot_to(b_path)
-        b = Burl::Database.open(b_path)
-        begin
-          tie_set(home, "Home note", "edited since")
-          tie_thin([home, b], 1.day)
-          home.compact!
-          tie_set(b, "Plan", "b plan")
-          tie_set(b, "Other", "b other")
-          tie_file_merge(home, b)
-          tie_note(home, "Plan").body.should eq("b plan")
-          tie_note(home, "Other").body.should eq("a other\nb other")
-        ensure
-          b.close
+  {true, false}.each do |row_kept|
+    it "#{row_kept ? "keeps the replaced line replaced" : "keeps both lines, never fewer,"} after a compaction #{row_kept ? "that keeps" : "that drops"} the merge's history row" do
+      tie_home do |s, a, _a_key, _b_key|
+        home = s.db
+        tie_set(home, "Plan", "home plan")
+        tie_set(a, "Other", "a other")
+        tie_file_merge(home, a)
+        with_scratch_path do |b_path|
+          home.publish_snapshot_to(b_path)
+          b = Burl::Database.open(b_path)
+          begin
+            tie_set(home, "Home note", "edited since")
+            tie_thin([home, b], 1.day)
+            row_kept ? home.compact! : home.compact!(history_keep: 0)
+            tie_set(b, "Plan", "b plan")
+            tie_set(b, "Other", "b other")
+            tie_file_merge(home, b)
+            tie_note(home, "Plan").body.should eq("b plan")
+            tie_note(home, "Other").body.should eq(row_kept ? "b other" : "a other\nb other")
+          ensure
+            b.close
+          end
         end
       end
+    end
+  end
+end
+
+# A takes a copy of its own before home changes Plan, is merged, and B's copy
+# is taken with no edit at home since. `stamped` is Save a copy rather than a
+# plain one.
+private def tie_after_merge(stamped : Bool, contested : Bool, &)
+  tie_home do |s, plain, _a_key, _b_key|
+    home = s.db
+    with_scratch_path do |a_path|
+      stamped ? home.publish_copy_to(a_path) : home.publish_snapshot_to(a_path)
+      a = Burl::Database.open(a_path)
+      begin
+        tie_set(home, "Plan", "home plan")
+        tie_set(home, "Home note", "home's words") if contested
+        tie_set(a, "Home note", "a's words") if contested
+        tie_set(a, "Other", "a other")
+        tie_file_merge(home, a)
+        with_scratch_path do |b_path|
+          home.publish_snapshot_to(b_path)
+          b = Burl::Database.open(b_path)
+          begin
+            yield home, a, b
+          ensure
+            b.close
+          end
+        end
+      ensure
+        a.close
+      end
+    end
+  end
+end
+
+describe "the rows a merge writes after its result (TIEBASE)" do
+  {false, true}.each do |stamped|
+    {false, true}.each do |contested|
+      next unless stamped || contested
+      it "keeps B's replaced line replaced after a #{stamped ? "stamped" : "plain"} copy's #{contested ? "contested " : ""}merge" do
+        tie_after_merge(stamped, contested) do |home, _a, b|
+          tie_set(b, "Plan", "b plan")
+          tie_file_merge(home, b)
+          tie_note(home, "Plan").body.should eq("b plan")
+        end
+      end
+    end
+  end
+
+  # More merges than `.merged_names` gives, between the copy and its return.
+  it "keeps B's replaced line replaced after more merges than a sync names" do
+    tie_after_merge(false, false) do |home, a, b|
+      (Burl::Drains::MERGED_NAMES_MAX + 2).times do |i|
+        tie_set(a, "Other", "a #{i}")
+        tie_file_merge(home, a)
+      end
+      tie_set(b, "Plan", "b plan")
+      tie_file_merge(home, b)
+      tie_note(home, "Plan").body.should eq("b plan")
     end
   end
 end
