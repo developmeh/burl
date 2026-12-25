@@ -198,11 +198,14 @@ fun main() {
         KeyWords.checkStopped("media-nuc", add = true),
         "Add stopped. Nothing was pulled. The words at this address are not media-nuc’s. " +
             "Check the address on media-nuc’s screen, then type its code again.")
-    check("add, the steps under a found notebook's code", KeyWords.addSteps("media-nuc", "Recipes"),
-        listOf("Check media-nuc’s words.", "Pick the note to carry.", "The phone pulls it as a new notebook.",
-            "It asks Recipes to pair."))
-    check("add, the steps for an advert with no machine name", KeyWords.addSteps("", "Recipes").first(),
-        "Check home’s words.")
+    check("add, the steps under a found notebook's code", KeyWords.addSteps(),
+        listOf("Pick the note to carry.", "The phone pulls it as a new notebook."))
+    check("add, what may be asked before the steps", KeyWords.addCheckMaybe("media-nuc", canSign = true, kept = false),
+        "You may be asked to check media-nuc’s words first.")
+    check("add, what may be asked, for an advert with no machine name", KeyWords.addCheckMaybe("", canSign = true, kept = false),
+        "You may be asked to check home’s words first.")
+    check("add, a phone that cannot sign is asked nothing", KeyWords.addCheckMaybe("media-nuc", canSign = false, kept = false), null)
+    check("add, a kept pairing asks nothing", KeyWords.addCheckMaybe("media-nuc", canSign = true, kept = true), null)
     // PF11b: what Engine.pairSend's answer means, for Pair and the add alike.
     check("send, the word matched and the request went", KeyWords.afterSend("ok:sent"), KeyWords.Sent.SENT)
     check("send, a wrong word is not sent", KeyWords.afterSend("ok:"), KeyWords.Sent.WRONG_WORD)
