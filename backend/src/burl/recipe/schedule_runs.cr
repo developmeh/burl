@@ -244,7 +244,7 @@ module Burl
                     else                hand ? "by hand #{clock}" : (late ? "ran late #{clock}" : "ran #{clock}")
                     end
           shown = hand && at ? shown_at(r, at, records) : at
-          note = outcome_note(r.outcome, written, detail)
+          note = outcome_note(r.outcome, written, reason)
           if count > 1
             outcome = "#{r.outcome == "failed" ? "failed" : "ran"} #{count} times"
             wrote = written.zero? ? "nothing written" : wrote_words(written)
@@ -262,9 +262,9 @@ module Burl
       end
 
       # What a row says beside its outcome.
-      private def self.outcome_note(outcome : String, written : Int32, detail : JSON::Any) : String
+      private def self.outcome_note(outcome : String, written : Int32, reason : String?) : String
         case outcome
-        when "skipped" then detail["reason"]?.try(&.as_s?) || "skip if missed"
+        when "skipped" then reason || SKIP_IF_MISSED
         when "failed"  then written.zero? ? "nothing written" : "#{changes_words(written)} kept"
         else                written.zero? ? "already done" : wrote_words(written)
         end
