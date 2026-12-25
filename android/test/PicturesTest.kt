@@ -90,6 +90,10 @@ fun main() {
     val svg = Pictures.html(Pictures.Picture(true, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\"/>"), pages)
     check("a diagram page carries the diagram", svg.contains("<svg xmlns"))
     check("a diagram page fits it to the screen over white", svg.contains("100vw") && svg.contains("#fff"))
+    val file = Pictures.html(Pictures.Picture(false, "file://$pages/notes/1-files/d.SVG"), pages)
+    check("an svg file is drawn as an image, over white", file.contains("<img") && file.contains("#fff"))
+    check("a picture that does not draw says so", file.contains("alt=\"This picture cannot be drawn.\""))
+
 
     if (failures > 0) { println("$failures picture check(s) failed"); kotlin.system.exitProcess(1) }
     println("pictures: all checks passed")

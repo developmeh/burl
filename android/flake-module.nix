@@ -205,6 +205,7 @@
       #   "backup"        allowBackup true: the manifest read back fails
       #   "exported-alias" the PendingIntent alias exported: the manifest read back fails
       #   "recreate-on-rotate" no configChanges on the activity: the manifest read back fails
+      #   "shared-provider" the provider of handed files exported: the manifest read back fails
       mkApkWith = { mutant ? null, dev ? false, guards ? false, fault ? null }: pkgs.stdenv.mkDerivation {
         pname = (if guards then "burl-android-guards" else "burl-android")
           + lib.optionalString (fault != null) "-fault-${fault}"
@@ -246,6 +247,9 @@
         '' + lib.optionalString (fault == "recreate-on-rotate") ''
           substituteInPlace app/AndroidManifest.xml \
             --replace-fail 'android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"' ""
+        '' + lib.optionalString (fault == "shared-provider") ''
+          sed -i '/<provider/,/\/>/ s/android:exported="false"/android:exported="true"/' app/AndroidManifest.xml
+          grep -A3 '<provider' app/AndroidManifest.xml | grep -q 'exported="true"'
         '' + lib.optionalString (fault == "big-dex") ''
           echo '-keep class kotlin.** { *; }' >> app/proguard-rules.pro
         '' + lib.optionalString (fault == "dropped-keep") ''
@@ -292,6 +296,10 @@
           # packaged: a wrong answer fails the build.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar
           java -cp policy-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkPolicyTestKt
+          # What a tapped attached file becomes, and what another app can reach.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/HandOver.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt app/src/co/burl/droid/Patterns.kt \
+            test/HandOverTest.kt -d handover-test.jar
+          java -cp handover-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar HandOverTestKt
           # DROID-IMAGE's decisions (which pictures, what a swipe means).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Pictures.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt \
             test/PicturesTest.kt -d pictures-test.jar
@@ -509,6 +517,20 @@
             || { echo 'the APK allows backup of the notebooks and pairings'; exit 1; }
           grep -A4 'E: activity-alias' manifest.txt | grep -q 'exported.*=false' \
             || { echo 'the activity-alias for burl PendingIntents is missing or exported'; exit 1; }
+          # A file is handed to another app through burl's own provider: not
+          # exported, reachable only by a grant for one address. And nothing
+          # burl takes from other apps is a file or a kind of file.
+          provider=$(awk '/E: provider /{a=1;print;next} /E: /{a=0} a' manifest.txt)
+          grep -q 'exported.*=false' <<< "$provider" \
+            || { echo 'the provider of handed files is missing or exported'; exit 1; }
+          grep -q 'grantUriPermissions.*=true' <<< "$provider" \
+            || { echo 'the provider of handed files cannot grant a read'; exit 1; }
+          grep -q 'authorities.*="${if dev then "co.burl.droid.dev" else "co.burl.droid"}.files"' <<< "$provider" \
+            || { echo "the provider's authority is not this app's: $(grep authorities <<< "$provider")"; exit 1; }
+          taken=$(awk '/E: intent-filter /{a=1;next} /E: / && !/E: (action|category|data) /{a=0} a' manifest.txt)
+          ! grep -E 'mimeType|:scheme\(0x[0-9a-f]*\)="(content|file)"' <<< "$taken" \
+            || { echo 'burl takes files from other apps, so a handed file could come back to it'; exit 1; }
+          echo "handed files leave through a provider that is not exported"
           # ROTATEROOT: the activity is kept when the phone turns, so the
           # note, its scroll, an open sheet and typed text stay. Android
           # recreates it unless configChanges has both orientation (0x80)
@@ -606,7 +628,7 @@
       });
       apkDev = mkApk null true;
       guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
-        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "white-status-icons" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" "early-notice" "raw-page-url" ]
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "white-status-icons" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" "early-notice" "raw-page-url" "shared-provider" ]
           (fault: mkApkWith { guards = true; inherit fault; });
       });
     in
