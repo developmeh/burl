@@ -214,3 +214,14 @@ describe "Burl::Recipe::Schedule.history" do
     ])
   end
 end
+
+describe "the note of a skipped row in the history" do
+  # Predicted: the reason as the row's `reason` has it, on one line and no
+  # longer than the panel draws one.
+  it "says its reason cleaned and cut" do
+    log = Burl::Recipe::Schedule::MemoryRunLog.new
+    detail = {"reason" => "one\u0007\ntwo" + "x" * 300}.to_json
+    log.add(Burl::Recipe::Schedule::RunRecord.new("rid", "2026-11-24T07:00", "me", "skipped", "2026-11-24T07:00", detail))
+    Burl::Recipe::Schedule.history(log, "rid", "me").map(&.note).should eq ["onetwo" + "x" * 194 + "..."]
+  end
+end
