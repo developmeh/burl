@@ -160,6 +160,12 @@ module Burl
         admits?(token, at, spend: false)
       end
 
+      # Ends every link not fetched yet. Its id stays until it is as old as
+      # `UNSPENT_LIFETIME`, so it is told it expired.
+      def end_all! : Nil
+        @mutex.synchronize { @outstanding.transform_values! { |held| {held[0], nil.as(Int32?)} } }
+      end
+
       # Whether `token` is genuinely this session's and older than
       # `UNSPENT_LIFETIME`, whether or not it was ever spent, or was not
       # spent before the code it was minted under stopped showing. A forged,

@@ -92,6 +92,44 @@ module Burl
       end
     end
 
+    # One line of what was done with a notebook's code (`code-uses`): what, by
+    # its name in `Serve::CodeUses::Kind`, from which address, how often, and
+    # when last (Unix seconds). `id` and `count` say which line a person
+    # answered.
+    struct CodeUseRow
+      include JSON::Serializable
+
+      getter id : Int64
+      getter kind : String
+      getter address : String
+      getter count : Int32
+      getter at : Int64
+
+      def initialize(@id : Int64, @kind : String, @address : String, @count : Int32, @at : Int64)
+      end
+    end
+
+    # What `code-uses` answers: the lines to draw, how many are left out and
+    # how many of those fetched or sent something, and what End access would
+    # end now: a code that shows, and this many browsers' sign-ins, links not
+    # fetched yet and requests still being answered. The last two are nil from
+    # a service that does not say.
+    struct CodeUseList
+      include JSON::Serializable
+
+      getter lines : Array(CodeUseRow)
+      getter more : Int32
+      getter more_moved : Int32
+      getter showing : Bool
+      getter browsers : Int32
+      getter links : Int32?
+      getter sending : Int32?
+
+      def initialize(@lines : Array(CodeUseRow) = [] of CodeUseRow, @more : Int32 = 0, @more_moved : Int32 = 0,
+                     @showing : Bool = false, @browsers : Int32 = 0, @links : Int32? = nil, @sending : Int32? = nil)
+      end
+    end
+
     # A browser signed in to one notebook, as `sign-ins` lists it: when it
     # was allowed and when it last read (Unix seconds; nil if it has not).
     struct SignInRow

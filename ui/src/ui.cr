@@ -51,6 +51,7 @@ require "./burl_ui/app_parts"
 # §6's 2026-09-06 amendment for the guarantee it narrows.
 require "./burl_ui/app_serve"
 require "./burl_ui/app_serve_code"
+require "./burl_ui/app_code_uses"
 require "./burl_ui/app_serve_sign"
 require "./burl_ui/app_discovery"
 require "./burl_ui/app_discovery_fixtures"

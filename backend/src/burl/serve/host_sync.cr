@@ -88,6 +88,7 @@ module Burl
           response = context.response
           response.headers[DIGEST_HEADER] = digest.final.hexstring
           response.content_type = "application/json"
+          code_did!(context, SYNC_TREE_ROUTE)
           encoded_body(context, file.size, gzip_accepted?(context.request)) { |sink| IO.copy(file, sink) }
           log("200 #{SYNC_TREE_ROUTE} #{want.size} wanted, #{held.size} held, #{file.size} bytes")
         ensure

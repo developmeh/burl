@@ -10,6 +10,7 @@ require "./router_state"
 require "./router_sign_ins"
 require "./router_sign_key"
 require "./router_held_forks"
+require "./router_code_uses"
 
 module Burl
   module UI
@@ -206,6 +207,8 @@ module Burl
             spec["code_ended"]?.try(&.as_bool?) || false)
           page.asked_from_fixture(spec["asked"]?.try(&.as_s?))
           page.browsers_from_fixture(spec)
+          page.code_uses.from_fixture!(spec["code_uses"]?)
+          page.scroll_from_fixture(spec["scroll"]?)
           spec["held"]?.try { |held| page.held_from_fixture(held) }
           spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint, spec["signer"]?.try(&.as_s?) || "this machine") }
           spec["receive"]?.try(&.as_bool?).try { |on| page.receiving_from_fixture(on, Burl::JsonWhole.of(spec["waiting_changes"]?) || 0, Burl::JsonWhole.of(spec["forks_held"]?) || 0) }
@@ -341,6 +344,7 @@ module Burl
           @waiting_changes = receiving.waiting
           @forks_held = receiving.forks
           @sign_ins.reload!(client)
+          code_uses.reload!(client)
           @held.try { |held| held.reload!(client) if held.confirming.nil? }
           @error = nil if @read_error
           @read_error = false

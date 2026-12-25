@@ -28,7 +28,10 @@ module Burl
         replaced_before = @database.commits_refused
         away_before = @database.commits_refused_away
         begin
+          # After the wait, in which access can end.
+          code_still_open!(context) # rule:endmerge
           merged = @database.import_from!(spool_path, from_network: true)
+          code_did!(context, RECEIVE_ROUTE) unless merged.nothing_to_do
         rescue ex : SQLite3::Exception
           # A copy whose rightly named table has the wrong shape raises out
           # of SQLite, not out of burl's checks: refused as a drain from

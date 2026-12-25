@@ -118,19 +118,6 @@ module Burl
       # and the `"new-empty-database"` action).
       @serve_host : Burl::Serve::Host? = nil
 
-      # `Serve::Host#handled` when last looked at.
-      @serve_handled_seen = 0_i64
-
-      # Once a pass: a request the host answered since the last pass may
-      # have changed what the Serve panel or the footer shows, and came in
-      # with no key pressed (plan 1509 IDLECPU).
-      private def notice_serve_requests! : Nil
-        handled = @serve_host.try(&.handled) || return
-        return if handled == @serve_handled_seen
-        @serve_handled_seen = handled
-        async_changed!
-      end
-
       # The "Allow connections from other devices on this network"
       # checkbox's own state -- read only by `#start_serving!`, at the
       # moment a server is actually constructed, which is what makes it
@@ -436,6 +423,7 @@ module Burl
           gate = Burl::Serve::Gate.new(on_demand: true)
           Burl::Serve::CodeShowTrace.watch(gate)
           host = serve_host_for(gate, host_key)
+          host.code_uses = code_uses
           bind = @serve_lan ? "0.0.0.0" : Burl::Serve::Host::DEFAULT_BIND
           host.bind(bind, Burl::Serve::Host::DEFAULT_PORT)
           gate.show!
@@ -771,7 +759,7 @@ module Burl
         row = if host = @serve_host
                 draw_serve_running(x, row, text_w, host)
               else
-                draw_serve_stopped(x, row, text_w)
+                draw_serve_stopped(x, draw_code_uses(x, row, text_w), text_w)
               end
 
         # The two halves of one idea -- a connection between two
@@ -1060,7 +1048,7 @@ module Burl
         # the button that signs (`app_serve_sign.cr`).
         row = draw_sign_key(x, row, text_w, host)
 
-        draw_serve_code(x, row, text_w, host)
+        draw_code_uses(x, draw_serve_code(x, row, text_w, host), text_w)
       end
     end
   end

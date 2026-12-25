@@ -224,6 +224,10 @@ module Burl
       # written. The pin `ingest_up!` set goes on every path.
       private def drain_up(context : HTTP::Server::Context, up : SyncExchange::Up, spool : String?,
                            signer : String?) : Import::Result?
+        # Asked after `#wait_for_writes`, which the caller did, and after the
+        # reply was begun: access can end, or the host stop, in either.
+        code_still_open!(context)                            # rule:endupmerge
+        return refuse(context, 503, HOST_STOPPED) if @closed # rule:stopupmerge
         pin = begin
           SyncExchange.ingest_up!(@database, up)
         rescue ex : SyncExchange::Error | Merkle::Error
@@ -239,6 +243,7 @@ module Burl
         ensure
           SyncExchange.release_up!(@database, pin)
         end
+        code_did!(context, SYNC_UP_ROUTE) unless merged.nothing_to_do
         @database.save unless merged.nothing_to_do
         merged
       end

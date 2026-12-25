@@ -109,6 +109,18 @@ module Burl
         move(id, State::Allowed, State::SignedOut)
       end
 
+      # Ends every sign-in that waits or was allowed.
+      def end_all! : Nil
+        now = @clock.call
+        @mutex.synchronize do
+          @entries.each_value do |entry|
+            next unless entry.state.waiting? || entry.state.allowed?
+            entry.state = State::SignedOut
+            entry.ended_at = now
+          end
+        end
+      end
+
       def entry_for(nonce : String) : Entry?
         @mutex.synchronize { @entries[nonce]? }
       end

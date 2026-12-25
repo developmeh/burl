@@ -51,6 +51,11 @@ module Burl
         abstract def footer_file_details : String
         # That string is a refused write, drawn in `Role::Error` (R7).
         abstract def footer_file_error? : Bool
+        # The end of that string that is the notice that a code was used, nil
+        # without one, and drawing what is left of it after truncation, in
+        # the notice's color, which is not one of the canvas's roles.
+        abstract def footer_file_notice : String?
+        abstract def footer_notice_draw(text : String, x : Int32, y : Int32, size : Int32) : Nil
         # Whether the save zone, as `#footer_save_state` chose it, is a
         # failure (plan 196 S3-3), drawn in `Role::Error` as the file zone's
         # refusals are.
@@ -267,8 +272,7 @@ module Burl
           return
         end
         file_text, tail = file_zone_text(canvas, zone_end - PAD - file_x)
-        canvas.text(file_text, file_x, text_y, @font_size,
-          @host.footer_file_error? ? RaylibCompose::Role::Error : RaylibCompose::Role::Label)
+        draw_file_text(canvas, file_text, file_x, text_y)
         # The *truncated* string's width: the zone is as wide as what
         # reached the framebuffer, not as wide as the path would have
         # liked to be.
@@ -285,6 +289,17 @@ module Burl
         draw_kept_links(canvas, rect, file_x, file_text, tail)
 
         @host.footer_drawn(file_text, save_text)
+      end
+
+      private def draw_file_text(canvas : RaylibCompose::Canvas, text : String, x : Int32, y : Int32) : Nil
+        plain = text
+        if notice = @host.footer_file_notice
+          before = @host.footer_file_details.size - notice.size
+          plain = text[0, before]
+          @host.footer_notice_draw(text[before..], x + canvas.measure(plain, @font_size), y, @font_size) if text.size > before
+        end
+        canvas.text(plain, x, y, @font_size,
+          @host.footer_file_error? ? RaylibCompose::Role::Error : RaylibCompose::Role::Label) unless plain.empty?
       end
 
       # The file zone's line, cut to `room`, and the end of it that is never cut.

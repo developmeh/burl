@@ -63,10 +63,12 @@ module Burl
 
       # `POST /session` with a right code on a router: the cookie is minted
       # as anywhere, and its sign-in waits for Allow.
-      private def serve_sign_in_wait(context : HTTP::Server::Context, list : SignIns) : Nil
-        token = @gate.mint_session(passing: @person_pairing, from: peer_of(context), outlasts: true)
+      private def serve_sign_in_wait(context : HTTP::Server::Context, list : SignIns, let_in : Int32) : Nil
+        code_still_open!(context)
+        token = @gate.mint_session(passing: @person_pairing, from: peer_of(context), outlasts: true, let_in: let_in)
         address = context.request.remote_address.try(&.to_s) || ""
         entry = list.wait!(token.partition('.')[0], address) || return serve_session_refusal(context, 429, SIGN_IN_FULL)
+        context.burl_code_use.try(&.did!(CodeUses::Kind::AskedToSignIn))
         context.response.cookies << session_cookie(token)
         context.response.content_type = "text/html; charset=utf-8"
         context.response.headers["Cache-Control"] = "no-store"
@@ -90,6 +92,39 @@ module Burl
       # The notebook as its address names it: `recipes` for `/n/recipes`.
       private def mount_name : String
         @mount.empty? ? File.basename(@database.path, ".burl") : @mount.split('/').last
+      end
+
+      # `POST /session`: the one route on this server that is not `GET`,
+      # and the one thing it is careful never to be despite that --
+      # `ROUTES`'s own comment says why this is an exception to §5
+      # rather than a relaxation of it. A code signs in one browser and is
+      # not taken again (`Gate#admit`'s `use_up`), and the sign-in works
+      # from the address it was made from.
+      private def serve_session_exchange(context : HTTP::Server::Context) : Nil
+        form = read_session_form(context) || return serve_session_refusal(context, 413, "that form is too large")
+        code = HTTP::Params.parse(form)["code"]?
+        let_in = @gate.access_number
+
+        case serve_code_verdict(code, use_up: true)
+        in Gate::Verdict::Throttled
+          serve_session_refusal(context, 429, "too many attempts for this code; wait for it to change")
+        in Gate::Verdict::Denied
+          serve_session_refusal(context, 401, "wrong code")
+        in Gate::Verdict::NotShowing
+          code_asked!(context)
+          context.response.headers[CODE_STATE_HEADER] = CODE_NOT_SHOWING
+          serve_session_refusal(context, 401, not_showing_sentence)
+        in Gate::Verdict::Admitted
+          by_code!(context, let_in)
+          if list = sign_ins
+            return serve_sign_in_wait(context, list, let_in)
+          end
+          code_did!(context, Web::SESSION_ROUTE)
+          context.response.cookies << session_cookie(@gate.mint_session(passing: @person_pairing, from: peer_of(context), let_in: let_in))
+          context.response.status_code = 303
+          context.response.headers["Location"] = "#{@mount}/"
+          log("303 /session -> cookie minted")
+        end
       end
     end
   end

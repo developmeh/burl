@@ -14,9 +14,19 @@ module Burl
       # untouched, because a signed request signs its path as sent
       # (plan 1629, D5).
       def call(context : HTTP::Server::Context) : Nil
+        return serve_closed(context) if @closed # rule:closed
         handle(context)
       ensure
+        context.burl_code_use.try(&.over!)
         @handled += 1
+      end
+
+      # A stopped host answers no new request, whatever would let it in: a
+      # connection made before can still bring one. What it was already
+      # answering goes on.
+      private def serve_closed(context : HTTP::Server::Context) : Nil
+        context.response.headers["Connection"] = "close"
+        refuse(context, 503, "this computer has stopped serving this notebook")
       end
     end
   end

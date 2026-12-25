@@ -154,6 +154,7 @@ module Burl
         @@embed_band_mark = build_embed_band_mark
         @@seen_added_band = build_seen_added_band
         @@seen_removed_band = build_seen_removed_band
+        @@remark_band = build_remark_band
         theme
       end
 
@@ -664,6 +665,20 @@ module Burl
         color(@@current.remark_ink)
       end
 
+      # The box of a notice that waits for an answer: the page moved **12%**
+      # toward `#remark`, a pale yellow under `Theme::BURL` (REVIEW 3026,
+      # drawing 7). A blue one would read as a selected row.
+      REMARK_BAND_MIX = 12
+
+      # Cached with one writer, `.current=`, like `#link_dangling`.
+      def self.remark_band : Raylib::Color
+        @@remark_band ||= build_remark_band
+      end
+
+      private def self.build_remark_band : Raylib::Color
+        color(@@current.base00.toward(@@current.remark_ink, REMARK_BAND_MIX))
+      end
+
       # --- the code block's language chip (Open line 348) ----------------
       #
       # The fill behind the language a code block's header row names:
@@ -863,6 +878,7 @@ module Burl
       @@embed_band_mark : Raylib::Color? = nil
       @@seen_added_band : Raylib::Color? = nil
       @@seen_removed_band : Raylib::Color? = nil
+      @@remark_band : Raylib::Color? = nil
 
       # Starts at zero rather than at one, so "nothing has set the
       # palette yet" and "the palette is the default" are the same

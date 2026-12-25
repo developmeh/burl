@@ -447,9 +447,12 @@ module Burl
         when "reject-sign-in"   then {notebook: @hosting.reject_sign_in(argument(request, "id"))}.to_json
         when "sign-ins"         then signed_in(argument(request, "name")).to_json
         when "sign-out"         then sign_out(argument(request, "name"), argument(request, "id")).to_json
+        when "code-uses"        then code_uses(argument(request, "name")).to_json
+        when "clear-code-uses"  then clear_code_uses(argument(request, "name"), argument(request, "seen")).to_json
+        when "end-code-access"  then end_code_access(argument(request, "name"), argument(request, "seen")).to_json
         when "statement-ask"    then statement_ask(argument(request, "name")).to_json
         when "keep-statement"   then keep_statement(argument(request, "name"), argument(request, "made_at"), argument(request, "signature")).to_json
-        else                         raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, sign-in-requests, allow-sign-in, reject-sign-in, sign-ins, sign-out, stop-key, start-key, statement-ask, keep-statement and upgrade")
+        else                         raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, sign-in-requests, allow-sign-in, reject-sign-in, sign-ins, sign-out, code-uses, clear-code-uses, end-code-access, stop-key, start-key, statement-ask, keep-statement and upgrade")
         end
       end
 
@@ -704,3 +707,5 @@ module Burl
     end
   end
 end
+
+require "./service_code_uses"

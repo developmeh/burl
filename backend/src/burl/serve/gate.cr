@@ -205,11 +205,16 @@ module Burl
       # `outlasts` is for a router's, which reads nothing until somebody
       # allows it, and then has only the idle limit. A gate that is not on
       # demand never stops showing.
-      def mint_session(passing : Bool = false, from : String = "", outlasts : Bool = false) : String
+      #
+      # `let_in` is the `#access_number` its code was let in under. Access
+      # ended since, it is not kept, so it is never honored.
+      def mint_session(passing : Bool = false, from : String = "", outlasts : Bool = false,
+                       let_in : Int32 = @access_number) : String
         nonce = Random::Secure.hex(16)
         now = @clock.call
         showing = outlasts ? nil : showing_now || NO_SHOWING
         @mutex.synchronize do
+          next if let_in != @access_number # rule:endmint
           @session_seen.reject! { |_, seen| now - seen > @session_idle }
           @session_passing.select! { |held| @session_seen.has_key?(held) }
           @session_from.select! { |held, _| @session_seen.has_key?(held) }
@@ -293,3 +298,4 @@ end
 
 require "./gate_show"
 require "./gate_phone"
+require "./gate_end"

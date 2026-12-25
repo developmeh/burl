@@ -148,6 +148,7 @@ module Burl
         end
         response.content_type = "application/octet-stream"
         begin
+          code_did!(context, route)
           # Gzipped for a client that accepts it (plan 247, WIRECOMPRESS).
           # The digest above names the raw file either way.
           encoded_body(context, file.size, gzip_accepted?(context.request)) do |sink|
@@ -229,6 +230,7 @@ module Burl
       # the note and every note under it: what `/fork` would carry.
       private def serve_titles(context : HTTP::Server::Context) : Nil
         return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled # rule:titlesforks
+        code_did!(context, TITLES_ROUTE)
         children = Hash(Int64?, Array(Int64)).new { |h, k| h[k] = [] of Int64 }
         by_id = {} of Int64 => {Int64?, String, String}
         # Not the Deleted section or anything in it (plan 285 F1c): under

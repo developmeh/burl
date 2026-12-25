@@ -1,6 +1,6 @@
 # The same with the panel closed (drawing 8): the notice takes the code's
 # place in the footer.
-mode Normal
+mode Tree
 
 footer_file serving 127.0.0.1:7373 - 192.168.1.77 fetched this whole notebook at 14:32
 code_use none

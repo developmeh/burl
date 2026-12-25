@@ -387,6 +387,7 @@ module Burl
         end
         # An ask to pair lights the line at home, with or without a code.
         code_asked!(context)
+        let_in = @gate.access_number
         case serve_code_verdict(context.request.headers[CODE_HEADER]?)
         in Gate::Verdict::Throttled
           refuse(context, 429, "too many attempts for this code; wait for it to change")
@@ -398,6 +399,7 @@ module Burl
           refuse_not_showing(context)
           true
         in Gate::Verdict::Admitted
+          by_code!(context, let_in)
           false
         end
       end
@@ -473,6 +475,7 @@ module Burl
       # as a code sent while none shows. A gate that is not on demand has one
       # showing, so its tokens last as long as `PairAsks` keeps them.
       private def pair_post_code(context : HTTP::Server::Context) : String?
+        let_in = @gate.access_number
         if held = pair_asks.ask_of(context.request.headers[PAIR_ASK_HEADER]?)
           code, showing = held
           # A token does not pass `#serve_code_verdict`, so a host that
@@ -489,6 +492,7 @@ module Burl
             refuse_not_showing(context)
             return nil
           end
+          by_code!(context, let_in)
           return code
         end
         return nil if pair_refused?(context)
@@ -552,6 +556,7 @@ module Burl
         held = @pair_requests.add(root, half, address) || return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
         id, secret = held
         pair_asks.used!(code, root.fingerprint)
+        code_did!(context, PAIR_ROUTE)
         log("202 #{PAIR_ROUTE} from #{address}: #{root.fingerprint}")
         context.response.status_code = 202
         context.response.content_type = "application/json"

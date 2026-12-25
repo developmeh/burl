@@ -519,8 +519,12 @@ module Burl
       end
 
       private def serving_status_text : String?
-        return nil unless host = @serve_host
-        return nil unless address = host.address
+        # The notice that a code was used takes the code's place, and stays
+        # after Stop (Paul, REVIEW 3026 item 4, drawing 8).
+        notice = code_use_footer
+        return notice unless host = @serve_host
+        return notice unless address = host.address
+        return "#{Footer.serving_status(address.address, address.port)}#{Footer::SEPARATOR}#{notice}" if notice
         # No code, so none in the line (REVIEW 2939).
         return Footer.serving_status(address.address, address.port) unless host.gate.showing?
         # The panel's placeholder, for the panel's reason

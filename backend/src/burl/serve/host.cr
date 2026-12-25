@@ -433,7 +433,7 @@ module Burl
       # could reach it, and neither does a stack with no multicast route.
       getter advert : Discovery::Advert?
       @responder : Discovery::Responder? = nil
-      @closed = false
+      getter? closed = false
 
       # Starts the responder, then serves. The responder is opened here
       # and nowhere else, so advertising starts with serving and not with
@@ -453,6 +453,7 @@ module Burl
       # removes the folder bytes sent ahead of an upload wait in.
       def close : Nil
         @closed = true
+        @gate.hide!
         if responder = @responder
           @responder = nil
           responder.close
@@ -717,6 +718,7 @@ module Burl
       # The second value is the signer whose signature verified, and nil
       # for every other credential; `#admitted_holder` reads it.
       private def admit(context : HTTP::Server::Context) : {Admission, String?}
+        let_in = @gate.access_number
         if bearer = bearer_token(context)
           # The two arms are `BEARER_ROUTES`, spelled out per route.
           admitted = case route_of(context.request.path)
@@ -724,9 +726,13 @@ module Burl
                      when "/burl" then @import_tokens.spend?(bearer)
                      else              false
                      end
+          by_code!(context, let_in) if admitted
           return {admitted ? Admission::Admitted : Admission::Denied, nil}
         end
-        return {Admission::Admitted, nil} if session_valid?(context)
+        if session_valid?(context)
+          by_code!(context, let_in)
+          return {Admission::Admitted, nil}
+        end
         if context.request.headers.has_key?(SignedRequest::SIGNER_HEADER)
           # Outside a push this arm covers the empty body only, so a signed
           # request that carries one is refused rather than its body taken
@@ -745,6 +751,7 @@ module Burl
                   in Gate::Verdict::Throttled  then Admission::Throttled
                   in Gate::Verdict::NotShowing then Admission::NotShowing
                   end
+        by_code!(context, let_in) if verdict.admitted? # rule:usecode
         {verdict, nil}
       end
 
@@ -761,36 +768,6 @@ module Burl
         context.response.content_type = "text/html; charset=utf-8"
         context.response.print(Web.login_page(mount: @mount))
         log("200 / (sign-in)")
-      end
-
-      # `POST /session`: the one route on this server that is not `GET`,
-      # and the one thing it is careful never to be despite that --
-      # `ROUTES`'s own comment says why this is an exception to §5
-      # rather than a relaxation of it. A code signs in one browser and is
-      # not taken again (`Gate#admit`'s `use_up`), and the sign-in works
-      # from the address it was made from.
-      private def serve_session_exchange(context : HTTP::Server::Context) : Nil
-        form = read_session_form(context) || return serve_session_refusal(context, 413, "that form is too large")
-        code = HTTP::Params.parse(form)["code"]?
-
-        case serve_code_verdict(code, use_up: true)
-        in Gate::Verdict::Throttled
-          serve_session_refusal(context, 429, "too many attempts for this code; wait for it to change")
-        in Gate::Verdict::Denied
-          serve_session_refusal(context, 401, "wrong code")
-        in Gate::Verdict::NotShowing
-          code_asked!(context)
-          context.response.headers[CODE_STATE_HEADER] = CODE_NOT_SHOWING
-          serve_session_refusal(context, 401, not_showing_sentence)
-        in Gate::Verdict::Admitted
-          if list = sign_ins
-            return serve_sign_in_wait(context, list)
-          end
-          context.response.cookies << session_cookie(@gate.mint_session(passing: @person_pairing, from: peer_of(context)))
-          context.response.status_code = 303
-          context.response.headers["Location"] = "#{@mount}/"
-          log("303 /session -> cookie minted")
-        end
       end
 
       private def serve_session_refusal(context : HTTP::Server::Context, status : Int32, message : String) : Nil
@@ -1135,6 +1112,7 @@ module Burl
 
         serve_ranged(context, etag, blob.size,
           subject: "attachment", label: "#{FILE_PREFIX}#{hash[0, 12]}...") do |first, last, sink|
+          code_did!(context, "/file/:hash")
           blob.copy_to(sink, first, last)
         end
       end
@@ -1173,6 +1151,7 @@ module Burl
           response.content_type = "application/octet-stream"
 
           serve_ranged(context, etag, size, subject: "snapshot", label: "/burl", gzip: true) do |first, last, sink|
+            code_did!(context, "/burl")
             file.seek(first)
             IO.copy(file, sink, last - first + 1)
           end
@@ -1219,6 +1198,7 @@ require "./host_call"
 require "./host_clear"
 require "./host_code_asked"
 require "./host_code_show"
+require "./host_code_uses"
 require "./host_code_phone"
 require "./host_own_page"
 require "./host_reads"

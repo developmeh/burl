@@ -56,6 +56,10 @@ module Burl
         @phone_starts = {} of String => Array(Time)
         # A notebook => the count of its held forks that is running, one at a time.
         @counts = {} of String => Fork::Count
+        # Each notebook's file and the uses of its code, kept here because a new
+        # host is made whenever the notebook is served again, its Receiving
+        # tick included. Another file under the same name starts a new one.
+        @code_uses = {} of String => {String, Serve::CodeUses}
         @bound = nil.as(Socket::IPAddress?)
       end
 
@@ -126,6 +130,7 @@ module Burl
           # resume, an attach or an upgrade serves the one stored for the
           # root this file reads.
           host.host_statement = stored_statement(database.path)
+          host.code_uses = uses_kept(notebook) # rule:useskept
           @entries[notebook.name] = Entry.new(host, database, gate)
           if bound = @bound
             host.announce(bound)
@@ -455,3 +460,4 @@ module Burl
 end
 
 require "./hosts_sign_in"
+require "./hosts_code_uses"

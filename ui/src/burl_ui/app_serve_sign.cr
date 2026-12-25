@@ -261,6 +261,7 @@ module Burl
         j.field "serve_code", @serve_code_drawn
         j.field "serve_code_button", @serve_code_button
         j.field "serve_asked", @serve_asked_drawn
+        j.field "code_uses", @code_uses_lines
         j.field "serve_sign_line", @sign_key_drawn.try(&.line)
         j.field "serve_sign_button", @sign_key_drawn.try(&.button)
       end

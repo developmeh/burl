@@ -28,6 +28,7 @@ module Burl
         return refuse(context, 404, "a notebook served under #{@mount} has no import link; fetch it with `burl-backend fetch` or Pull in burl-ui") unless @mount.empty?
         authority = import_authority(context.request.headers["Host"]?)
         return refuse(context, 400, "no usable Host header, so there is no address to put in a link") unless authority
+        code_still_open!(context)
         context.response.status_code = 302
         context.response.headers["Location"] = "burl://import/#{authority}/#{@import_tokens.mint}?key=#{@host_key.pair.public_key.hexstring}"
         context.response.headers["Cache-Control"] = "no-store"

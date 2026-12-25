@@ -281,18 +281,22 @@ module Burl
       # 2583, PF3), and for each waiting request, a device's or a browser's (PF5), Allow or Reject, for each browser
       # signed in Sign out (PF5), for each key Stop or Start and Remove link, whose confirmation (frame router-7) takes
       # the clicks while it is open, as the Held forks page does, and Sign this computer's key (plan 2745, HK6e), which
-      # only starts its job. A press the service does not allow leaves its sentence on the page. Returns whether the
-      # list should be asked for again now, because a link or a request just changed what it says.
+      # only starts its job. A button of the page is pressed when the mouse goes down and comes up on it. A press the
+      # service does not allow leaves its sentence on the page. Returns whether the list should be asked for again now,
+      # because a link or a request just changed what it says.
       private def self.interact_pairs(panels : Panels, page : PairsPage, state : State, buttons : Draw::Buttons,
                                       client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
-        return false unless clicked
         hits = buttons.pairs_hits
         if held = page.held
-          return interact_held(held, page, hits, client, mx, my)
+          return clicked && interact_held(held, page, hits, client, mx, my)
         end
         if removing = page.removing
-          return interact_removing(removing, page, hits, client, mx, my)
+          return clicked && interact_removing(removing, page, hits, client, mx, my)
         end
+        page.scroll!(Raylib.get_mouse_wheel_move, key_or_repeat?(Raylib::KeyboardKey::PageUp),
+          key_or_repeat?(Raylib::KeyboardKey::PageDown))
+        page.scroll_bar.update(page.scroll, mx, my, clicked, Raylib.mouse_button_down?(Raylib::MouseButton::Left.to_i))
+        return false unless page.press?(hits.at(mx, my), clicked, Raylib.mouse_button_released?(Raylib::MouseButton::Left.to_i))
         if PairsHits.inside?(hits.back, mx, my)
           panels.pairs = nil
         elsif PairsHits.inside?(hits.detach, mx, my)
@@ -304,6 +308,10 @@ module Burl
           page.show_code!(client)
         elsif PairsHits.inside?(hits.hide_code, mx, my)
           page.hide_code!(client)
+        elsif PairsHits.inside?(hits.end_access, mx, my)
+          return page.end_code_access!(client)
+        elsif PairsHits.inside?(hits.was_me, mx, my)
+          return page.code_was_me!(client)
         elsif PairsHits.inside?(hits.receive_tick, mx, my)
           return page.set_receive!(!page.receive, client)
         elsif PairsHits.inside?(hits.forks_open, mx, my)

@@ -3,6 +3,8 @@ require "./palette"
 require "./chrome"
 require "./router_pairs"
 require "./router_status"
+require "./router_code_uses"
+require "./router_page_view"
 
 module Burl
   module UI
@@ -11,8 +13,6 @@ module Burl
       # `PairsDraw.page` writes them while it draws). A box is {x, y, w, h}; a button of a waiting request or of
       # a key carries what it acts on (a request's id, a key's fingerprint).
       class PairsHits
-        alias Box = {Int32, Int32, Int32, Int32}
-
         property back : Box = {0, 0, 0, 0}
         property detach : Box = {0, 0, 0, 0}
         property copy_code : Box = {0, 0, 0, 0}
@@ -45,7 +45,7 @@ module Burl
         def clear : Nil
           @back = @detach = @copy_code = @remove_go = @remove_stop = @remove_cancel = {0, 0, 0, 0}
           @receive_tick = @forks_open = @held_back = @held_close = @held_cancel = @held_go = {0, 0, 0, 0}
-          @show_code = @hide_code = @sign_key = {0, 0, 0, 0}
+          @show_code = @hide_code = @sign_key = @end_access = @was_me = {0, 0, 0, 0}
           {@allow, @reject, @stop, @start, @remove, @held_forget, @allow_browser, @reject_browser, @sign_out}.each(&.clear)
         end
 
@@ -110,11 +110,21 @@ module Burl
           # Which phone asked for the code that shows (PHONECODE; frame home-1-router-page), beside the words.
           page.asked.try { |asked| text(faces.regular, asked, MARGIN + ASKED_X, y + 2, 13, Palette.text) }
           y += WORDS_H if words || page.asked
-          y = requests(page, y, bottom - (KEY_H + 56), w, faces, hits)
-          # Room under the keys for one row of "Browsers signed in" when any browser is (plan 2583, PF5).
-          browsers_h = page.browsers.empty? ? 0 : 28 + KEY_H + 12
-          y = keys(page, y, bottom - browsers_h, w, faces, hits, now)
-          browsers(page, y, bottom, w, faces, hits, now)
+          view = under_code(page, y, bottom)
+          page.placed!(view, notice_height(page, view))
+          if view.scrolls?
+            scrolled(page, view, width, faces, hits, now)
+          else
+            page.held_to!(0, 0)
+            page.scroll_bar.drawn(nil)
+            y = first_card(page, y, w, faces, hits)
+            y = code_uses(page, view, y, w, faces, hits, now)
+            y = requests(page, later_cards(page), y, bottom - (KEY_H + 56), w, faces, hits)
+            # Room under the keys for one row of "Browsers signed in" when any browser is (plan 2583, PF5).
+            browsers_h = page.browsers.empty? ? 0 : 28 + KEY_H + 12
+            y = keys(page, y, bottom - browsers_h, w, faces, hits, now)
+            browsers(page, y, bottom, w, faces, hits, now)
+          end
 
           error_lines.each_with_index { |line, i| text(faces.regular, line, MARGIN, bottom + 8 + i * 17, 13, Chrome.error) }
         end
@@ -210,9 +220,9 @@ module Burl
         # The waiting requests, each in its amber box, as many as fit above `limit`; the rest are counted. A device's
         # asks to pair; a browser's (plan 2583, PF5; frame f2-router-sign-in-request) asks to sign in, with the two words
         # its own page shows. Both on one list, the one dropped soonest first.
-        private def self.requests(page : PairsPage, y : Int32, limit : Int32, w : Int32, faces : Faces, hits : PairsHits) : Int32
+        private def self.requests(page : PairsPage, cards : Array(WaitingRequest | BrowserRequest), y : Int32, limit : Int32,
+                                  w : Int32, faces : Faces, hits : PairsHits) : Int32
           fit = [(limit - y) // (REQUEST_H + 10), 1].max
-          cards = page.cards
           cards.first(fit).each do |card|
             Raylib.draw_rectangle(MARGIN, y, w, REQUEST_H, Palette.embed_band)
             outline(MARGIN, y, w, REQUEST_H, Palette.remark)
