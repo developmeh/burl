@@ -71,3 +71,13 @@ describe "the recipes guide's examples" do
     end
   end
 end
+
+# The guide's table of contents is kept by itself: it watches the note it
+# lists.
+describe "the recipes guide's contents recipe" do
+  it "has a Trigger line for the note whose pages it lists" do
+    block = recipe_blocks(GUIDE).map { |_, lines| lines }.find! { |lines| lines.first.includes?("Contents of the projects") }
+    note = BurlRecipe::Parser.note(block.join('\n'))
+    BurlRecipe::Trigger.ref_of(note).try(&.target).should eq("Projects")
+  end
+end
