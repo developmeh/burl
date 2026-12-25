@@ -213,7 +213,7 @@ steady() {
   sed -E -e 's/(127\.0\.0\.1|localhost):[0-9]+/\1:PORT/g' \
     -e 's/v2:[A-Za-z0-9+\/_-]{20,}=*/v2:KEY/g' -e 's/SHA256:[A-Za-z0-9+\/]{20,}=*/SHA256:KEY/g' \
     -e 's/\b[0-9a-f]{12}…/HASH…/g' -e 's/\b([0-9a-f]{64}|[0-9a-f]{32})\b/ID/g' \
-    -e 's/[0-9]+ bytes/N bytes/g' -e 's/[[:space:]]+$//'
+    -e 's/[0-9]+ bytes/N bytes/g' -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z/TIME/g' -e 's/[[:space:]]+$//'
 }
 
 scenarios=(sc_home_updated sc_other_updated sc_new_other sc_new_home sc_router_old_files sc_window_upgrades
