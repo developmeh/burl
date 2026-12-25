@@ -6,13 +6,18 @@ module BurlRecipe
   # off an array which would still be an array of 1").
   module Find
     FIND = "find"
+    # `Find note linking to`, which needs no `in` (Paul, note 3043): the
+    # notes that link to a note.
+    FIND_LINKING = "find.linking"
+    # The words that bring archived notes back (Paul, note 3070).
+    ARCHIVED = "including archived"
     # The slot that says what to find and where.
     SLOT = "what"
 
     CUT_FIRST = "first.of"
     CUT_LAST  = "last.of"
     CUTS      = {CUT_FIRST => "First", CUT_LAST => "Last"}
-    STEPS     = [FIND, CUT_FIRST, CUT_LAST]
+    STEPS     = [FIND, FIND_LINKING, CUT_FIRST, CUT_LAST]
 
     # `Find`, whose result is what each step asks for (`Linter#giving`), and
     # each cut once for every kind of list, with a number and without, tasks
@@ -26,10 +31,21 @@ module BurlRecipe
            Signature.new("#{word} {n: text} of {x: #{list}}", name, kind, Origin::BuiltIn, shapes: {"n" => Shape::Number})]
         end
       end
-      [find] + cuts
+      [find] + linking + cuts
+    end
+
+    # With `in`, a find reads what is directly under, archived ones
+    # included, so it takes no `#{ARCHIVED}`.
+    private def self.linking : Array(Signature)
+      words = "Find note linking to {to: note}"
+      [words, "#{words} #{ARCHIVED}", "#{words} in {n: note}", "#{words} in {n: notes}"].map do |pattern|
+        Signature.new(pattern, FIND_LINKING, Kind::Notes, Origin::BuiltIn)
+      end
     end
 
     DOCS = {
+      FIND_LINKING => %(Gives the notes that link to a note, by title, as Find note linking to [[Roadmap]]. ) +
+                      %(Add #{ARCHIVED} for archived ones too, or in [[Projects]] for only those directly under it.),
       FIND => %(Gives what a note holds as a list: heading, h1 to h6, table, code, line, task, note or attachment, ) +
               %(told apart by named or like, as Find heading named "Log" in [[Plan]], ) +
               %(or by a query, as Find "h2[Costs] table" in [[Plan]].),

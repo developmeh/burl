@@ -123,6 +123,12 @@ module BurlRecipe
         raise Refused.new("this notebook cannot find things in a note")
       end
 
+      # Every note outside Deleted that links to `note`, by title and then
+      # stable id, so that two synced computers list them alike.
+      def linking(note : Int64) : Notes
+        raise Refused.new("this notebook cannot find what links to a note")
+      end
+
       # Each of `ids`, in their order, as the items a list of notes holds, by
       # one read. Raises `Refused` for a note that is gone; a host that holds
       # no notes refuses every one.
@@ -211,7 +217,8 @@ module BurlRecipe
     record Step, line : Int32, signature : Signature, slots : Array({Slot, Token}), bind : String?,
       verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step,
       local_line : Int32? = nil, split : Array(String) = [] of String,
-      list : ListCall? = nil, rest : Bool = false, cut : String? = nil, skip : Bool = false
+      list : ListCall? = nil, rest : Bool = false, cut : String? = nil, skip : Bool = false,
+      recipe : Int64? = nil
 
     # What one step did: its outcome, the reason when it failed, the
     # changes its preview named, what it could not predict, the
@@ -447,6 +454,7 @@ module BurlRecipe
     # `Tasks of` (ADR-0064, rulings 6 and 7; RL8 unit 5c).
     private def read_set(step : Step) : Value
       return read_find(step) if step.signature.name == Find::FIND
+      return read_linking(step) if step.signature.name == Find::FIND_LINKING
       return read_cut(step) if Find::CUTS.has_key?(step.signature.name)
       if Made.step?(step.signature.name)
         return Made.value(step.signature.name, step.slots.map { |slot, token| slot_value(slot, token) })

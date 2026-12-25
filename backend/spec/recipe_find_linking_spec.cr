@@ -1,8 +1,7 @@
 require "./spec_helper"
 
 # Note 3044, slice 1: what `Find note linking to` finds in a notebook.
-# Archived notes wait for Paul's words (note 3070), and so do the notes a
-# recipe writes into.
+# Archived notes come back with `including archived` (Paul, note 3070).
 
 private record Book, notes : Burl::Notes, recipe : Int64
 
@@ -25,16 +24,21 @@ private def linking_book(step : String, & : Book ->) : Nil
   end
 end
 
+private def running(book : Book) : Burl::Recipe::Run
+  vocabulary = Burl::Recipe::Vocabulary.of(book.notes)
+  body = book.notes.find(book.recipe).not_nil!.body
+  reads = BurlRecipe::Calls.step_reads(body, vocabulary.library, book.recipe)
+  # The note's own recipe is its first block; a `Verb:` block's steps run by call.
+  steps = BurlRecipe::Run.planned(reads.select(&.block.== reads[0].block), reads, vocabulary.library, book.recipe, body: body)
+  run = Burl::Recipe::Run.new(book.notes, steps, vocabulary, Time.utc(2026, 12, 25), pressed: true)
+  run.run!
+  run
+end
+
 private def found(step : String) : Array(String)
   titles = [] of String
   linking_book(step) do |book|
-    vocabulary = Burl::Recipe::Vocabulary.of(book.notes)
-    body = book.notes.find(book.recipe).not_nil!.body
-    reads = BurlRecipe::Calls.step_reads(body, vocabulary.library, book.recipe)
-    steps = BurlRecipe::Run.planned(reads, reads, vocabulary.library, book.recipe)
-    run = Burl::Recipe::Run.new(book.notes, steps, vocabulary, Time.utc(2026, 12, 25), pressed: true)
-    run.run!
-    titles = run.bindings["pages"].as(BurlRecipe::Notes).item_labels
+    titles = running(book).bindings["pages"].as(BurlRecipe::Notes).item_labels
   end
   titles
 end
@@ -50,6 +54,31 @@ describe "Find note linking to, in a notebook" do
   # under it, archived ones included, in tree order.
   it "narrows to the notes directly under a note" do
     found("  Find note linking to [[Roadmap]] in [[Projects]] as pages").should eq ["Alpha", "Old plan"]
+  end
+
+  it "brings archived notes back when the words ask" do
+    found("  Find note linking to [[Roadmap]] including archived as pages").should eq ["Alpha", "Meeting", "Old plan"]
+  end
+
+  # Two computers number their notes differently, so an order that falls
+  # back on the row id would differ between them.
+  it "orders two notes of one title by stable id, not by which is older" do
+    linking_book("  Find note linking to [[Roadmap]] as pages") do |book|
+      twin = book.notes.create(nil, "Alpha", body: "[[Roadmap]]")
+      host = Burl::Recipe::Run::VerbsHost.new(book.notes, Burl::Recipe::Vocabulary.of(book.notes))
+      roadmap = book.notes.all.find! { |n| n.title == "Roadmap" }.id
+      wanted = book.notes.backlinks(roadmap).select { |n| n.title == "Alpha" }.map(&.stable_id).sort!
+      got = host.linking(roadmap).items.select { |item| item.title == "Alpha" }
+      got.map { |item| book.notes.find(item.id).not_nil!.stable_id }.should eq wanted
+      got.map(&.id).should contain(twin.id)
+    end
+  end
+
+  it "leaves the recipe's own note out of a find inside a verb it calls" do
+    linking_book("  Point at it\n\nVerb: Point at it\n  Doc: d\n  Find note linking to [[Roadmap]] as all") do |book|
+      run = running(book)
+      run.records[0].children[0].bindings["all"].as(BurlRecipe::Notes).item_labels.should eq ["Alpha", "Meeting"]
+    end
   end
 
   # A list with nothing in it is not the whole notebook.

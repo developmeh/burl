@@ -164,6 +164,16 @@ module Burl
           given
         end
 
+        # The notes that link to `note`, as the backlinks panel has them,
+        # without those in Deleted and smart views, which are no notes of a
+        # list.
+        def linking(note : Int64) : BurlRecipe::Notes
+          found = @notes.backlinks(note).reject { |n| n.deleted? || n.format == Note::VIEW_FORMAT }
+          BurlRecipe::Notes.new(found.sort_by { |n| {n.title, n.stable_id} }.map do |n|
+            BurlRecipe::NoteItem.new(n.id, n.title, n.archived?, n.format, false)
+          end)
+        end
+
         # Each note of `ids`, in their order, by one query.
         def notes(ids : Array(Int64)) : BurlRecipe::Notes
           found = {} of Int64 => BurlRecipe::NoteItem

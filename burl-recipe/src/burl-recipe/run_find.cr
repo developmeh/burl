@@ -21,6 +21,29 @@ module BurlRecipe
       Run.joined(lists) || Run.nothing(want)
     end
 
+    # `Find note linking to`. Across the notebook, archived notes only when
+    # the words ask; with `in`, what is directly under, as `Find note named`
+    # reads a note. Never the recipe's own note.
+    private def read_linking(step : Step) : Value
+      given = step.slots.to_h { |slot, token| {slot.name, slot_value(slot, token)} }
+      target = given["to"]?.as?(Int64) || raise PathMissing.new("a note is needed here")
+      found = @host.linking(target).items
+      items = case within = given["n"]?
+              when Nil   then step.signature.pattern.ends_with?(Find::ARCHIVED) ? found : found.reject(&.archived)
+              when Int64 then under([within], found)
+              when Notes then under(within.items.map(&.id), found)
+              else            raise PathMissing.new("a note, or a list of notes, is needed here")
+              end
+      Notes.new(items.reject { |item| item.id == step.recipe })
+    end
+
+    # Of the notes directly under each of `parents`, in their order, those
+    # among `found`. No parents is no notes, never the whole notebook.
+    private def under(parents : Array(Int64), found : Array(NoteItem)) : Array(NoteItem)
+      wanted = found.map(&.id).to_set
+      parents.uniq.flat_map { |id| notes_of(id).items.select { |item| wanted.includes?(item.id) } }.uniq!(&.id)
+    end
+
     # The notes of a list `Find` looks in. Asked for by its words, a thing is
     # looked for only in the notes that can hold it. A query is read by every
     # note as its own format reads it.

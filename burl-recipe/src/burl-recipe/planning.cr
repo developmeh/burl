@@ -12,6 +12,8 @@ module BurlRecipe
     # steps as read, so a verb called often is read once.
     class Planning
       getter steps = 0
+      # The note whose recipe is planned, and not a verb note it calls.
+      property recipe : Int64? = nil
 
       def initialize
         @reads = {} of Int64 => Array(StepRead)

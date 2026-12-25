@@ -13,6 +13,7 @@ module BurlRecipe
     def self.planned(reads : Array(StepRead), all : Array(StepRead), vocabulary : Vocabulary,
                      own : Int64?, depth : Int32 = 0, body : String? = nil, list : ListCall? = nil,
                      made : Planning = Planning.new) : Array(Step)
+      made.recipe ||= own
       reads.map do |read|
         made.count
         sig = read.signature
@@ -33,7 +34,7 @@ module BurlRecipe
           reads_of = made.reads(id, text, vocabulary)
           planned_call(read, sig, bind, split, id, title, {reads_of, text, id}, vocabulary, depth, list, nil, made)
         in .built_in?
-          Step.new(read.line, sig, read.slots, bind, split: split, skip: read.skip)
+          Step.new(read.line, sig, read.slots, bind, split: split, skip: read.skip, recipe: made.recipe)
         end
       end
     end
