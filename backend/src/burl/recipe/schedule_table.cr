@@ -354,11 +354,13 @@ module Burl
       #     2026-11-26T07:00  ran      Tidy the inbox (2 changes)
       #     2026-11-26T07:00  skipped  Tidy the inbox (skip if missed)
       #     2026-11-26T07:00  failed   Tidy the inbox: 1 problem
-      def self.render_done(done : Array(Done)) : String
+      def self.render_done(done : Array(Done), notes : Notes? = nil) : String
         return "nothing is due\n" if done.empty?
         String.build do |io|
           done.each do |d|
-            io << d.scheduled_for << "  " << d.outcome.ljust(7) << "  " << d.title
+            note = notes.try { |all| all.resolve_stable_id(d.recipe).try { |id| all.find(id) } }
+            title = note ? listed_title(note, notes) : d.title
+            io << d.scheduled_for << "  " << d.outcome.ljust(7) << "  " << title
             case d.outcome
             when "ran"     then io << " (" << d.written << (d.written == 1 ? " change)" : " changes)")
             when "skipped" then io << " (" << d.reason << ")"

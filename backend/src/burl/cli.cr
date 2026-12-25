@@ -1379,7 +1379,7 @@ module Burl
           notes = Notes.new(db.db)
           done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes), Recipe::Schedule::TableRunLog.new(db.db), now)
           db.save
-          stdout.print Recipe::Schedule.render_done(done)
+          stdout.print Recipe::Schedule.render_done(done, notes)
         end
       end
       OK
