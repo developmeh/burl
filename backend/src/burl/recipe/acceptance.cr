@@ -243,27 +243,38 @@ module Burl
       # reaches is one this computer accepted as it now is.
       private def record_typed(note : Note) : Bool
         hash, reach = fingerprint(note.body)
-        row = stored(note)
-        before = row.try(&.[1])
+        before = stored(note).try(&.[1])
         covered = reach.all? do |stable, verb_hash|
           before.try(&.[stable]?) == verb_hash || own_hash(stable) == verb_hash
         end
         return false unless covered
-        @db.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(hash), reach.to_json)
-          INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach)
-          VALUES (?, ?, ?, ?)
+        sign_typed(note, Merkle.bin(hash), reach.to_json)
+      end
+
+      # The signed row of a typed save, at the time of the accept this computer
+      # already made of the note, else now. With no key to sign with there is
+      # no row, and the save goes through: the recipe asks, as before.
+      private def sign_typed(note : Note, hash : Bytes, reach : String) : Bool
+        notebook = @db.query_one?("SELECT id FROM notebook_identity", as: String) || return false
+        at = row(note.stable_id).try(&.[2]) || AcceptSignature.now
+        signature = AcceptSignature.sign(Acceptance.claim(notebook, note.stable_id, hash, reach, @device_id, at))
+        @db.exec(<<-SQL, note.stable_id, @device_id, hash, reach, at, signature)
+          INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at, signature)
+          VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(note_stable_id, device)
-            DO UPDATE SET recipe_hash = excluded.recipe_hash, reach = excluded.reach
+            DO UPDATE SET recipe_hash = excluded.recipe_hash,
+                          reach = excluded.reach,
+                          accepted_at = excluded.accepted_at,
+                          signature = excluded.signature
           SQL
-        # A line that was here before the first accept has no record.
-        WriteTransaction.open(@db) { |conn| TodoLines.passed!(conn, @device_id) } unless row
         true
+      rescue AcceptSignature::NoKey
+        false
       end
 
       # The hash this computer accepted for the note itself.
       private def own_hash(stable_id : String) : String?
-        @db.query_one?("SELECT recipe_hash FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?",
-          stable_id, @device_id, as: Bytes).try { |raw| Merkle.hex(raw) }
+        row(stable_id).try { |found| Merkle.hex(found[0]) }
       end
 
       # Runs the block, burl's own rewrite of the notes `changing`, and keeps the
