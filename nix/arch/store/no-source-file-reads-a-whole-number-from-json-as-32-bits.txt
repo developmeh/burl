@@ -1,5 +1,0 @@
-backend/src/burl/recipe/schedule_runs.cr: list.compact_map { |c| a = c.as_a?; a && {a[0].as_i, a[1].as_s} }
-backend/src/burl/recipe/schedule_runs.cr: written = detail["written"]?.try(&.as_i?) || 0
-backend/src/burl/recipe/schedule_table.cr: JSON.parse(detail)["written"]?.try(&.as_i?) || 0
-backend/src/burl/recipe/schedule_table.cr: record.outcome == "ran" && (JSON.parse(record.detail)["written"]?.try(&.as_i?) || 0).zero?
-backend/src/burl/recipe/trigger_run.cr: rows.count { |(outcome, detail)| outcome == "failed" || (JSON.parse(detail)["written"]?.try(&.as_i?) || 0) > 0 }
