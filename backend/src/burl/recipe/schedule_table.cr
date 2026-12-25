@@ -275,8 +275,9 @@ module Burl
       # `pass` keeps the run if the write lock stops it part way (`Pass`).
       def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note,
                               scheduled : String, ran_at : String, device : String, skip : Bool,
-                              late : Bool = false, pass : Pass = Pass.new, record_held : Bool = true) : Done?
-        ready = make_ready(notes, acceptance, log, due, scheduled, ran_at, device, skip, late, pass, record_held)
+                              late : Bool = false, pass : Pass = Pass.new, record_held : Bool = true,
+                              list : Array(Note)? = nil) : Done?
+        ready = make_ready(notes, acceptance, log, due, scheduled, ran_at, device, skip, late, pass, record_held, list)
         ready.is_a?(Started) ? pass.finish!(notes, log, ready) : ready
       end
 
@@ -287,9 +288,9 @@ module Burl
       # recorded in one write, which leaves another runner's claim as it is.
       private def self.make_ready(notes : Notes, acceptance : Acceptance, log : TableRunLog, due : Note, scheduled : String,
                                   ran_at : String, device : String, skip : Bool, late : Bool, pass : Pass,
-                                  record_held : Bool) : Started | Done | Nil
+                                  record_held : Bool, list : Array(Note)?) : Started | Done | Nil
         day = parse_now(scheduled.lchop(TRIGGERED)[0, 16]) || raise ArgumentError.new("#{scheduled} is not a time")
-        read = DueRead.new(notes, acceptance, due)
+        read = DueRead.new(notes, acceptance, due, list)
         note, hash, vocabulary = read.note, read.hash, read.vocabulary
         if why = read.held
           held = Done.new(note.title, scheduled, "skipped", 0, why, held: true)

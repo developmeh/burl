@@ -23,9 +23,12 @@ module Burl
       # uses (`TodoLint`), or nil when it may.
       getter held : String?
 
-      # `due` is the recipe as the due list read it.
-      def initialize(notes : Notes, acceptance : Acceptance, due : Note)
-        all = notes.all
+      # `due` is the recipe as the due list read it. `list` is every note as
+      # that list read them, when nothing but the list's own runs has written
+      # since (`DueList`): then only the recipe and the verb notes are read
+      # again, by id, and not the whole notebook.
+      def initialize(notes : Notes, acceptance : Acceptance, due : Note, list : Array(Note)? = nil)
+        all = list ? DueRead.again(notes, list, due.id) : notes.all
         # Every link in these texts keeps the answer it was compared with: the
         # note it found, or none, so a note made later under a missing name is
         # not taken for it. A link looked up only as the run goes, such as a
@@ -56,6 +59,14 @@ module Burl
                   "#{now.title} is not accepted on this machine"
                 end
         reading = false
+      end
+
+      # `list` with recipe `id` and every verb note as they are now.
+      def self.again(notes : Notes, list : Array(Note), id : Int64) : Array(Note)
+        list.compact_map do |note|
+          next note unless note.id == id || (note.format == FORMAT && Recipe.verb_body?(note.body))
+          notes.find(note.id)
+        end
       end
     end
   end

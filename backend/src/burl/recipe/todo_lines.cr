@@ -132,13 +132,17 @@ module Burl
       # that an untick from anywhere but the window makes the line wait. Each
       # due check calls it. It writes only when there is one to use up.
       def settle! : Nil
-        rows = @notes.session.query_all(<<-SQL, @device_id, PREFIX.size, PREFIX, PREFIX.size + 1, as: String)
+        unsettled.each { |id| ticked!(id) }
+      end
+
+      # The ticked lines whose record is not used up yet, by their ids.
+      def unsettled : Array(String)
+        @notes.session.query_all(<<-SQL, @device_id, PREFIX.size, PREFIX, PREFIX.size + 1, as: String)
           SELECT b.stable_id FROM recipe_acceptance a
           JOIN blocks b ON b.stable_id = substr(a.note_stable_id, ?4)
           WHERE a.device = ?1 AND substr(a.note_stable_id, 1, ?2) = ?3
             AND substr(b.text, 1, 2) = 'x ' AND instr(a.reach, '"used"') = 0
           SQL
-        rows.each { |id| ticked!(id) }
       end
 
       private def ticked?(text : String) : Bool

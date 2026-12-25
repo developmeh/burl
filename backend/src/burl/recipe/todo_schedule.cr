@@ -243,29 +243,40 @@ module Burl
         acceptance.lines.settle!
         entries(notes, acceptance, today, read || AcceptedRead.new(acceptance, notes)).each do |entry|
           break if pass.suspended?
-          next if held.includes?(entry.recipe.id) || !unchanged?(notes, entry)
-          unless log.recorded_on?(entry.recipe.stable_id, entry.due)
-            ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
-              Schedule.stamp(now), device, false, pass: pass, record_held: false)
-            # Its line is ticked once it has run and been recorded.
-            break if pass.suspended?
-            if ran.try(&.held)
-              held << entry.recipe.id
-              next
-            end
-          end
-          # Both lines or neither: a ticked line is no entry, so a next line
-          # the lock refused after the tick would never be written.
-          begin
-            notes.written_by(Attribution.recipe(entry.recipe.title)) do
-              notes.atomically { tick!(notes, acceptance.lines, entry, today) }
-            end
-          rescue ex
-            raise ex if Schedule.notebook_fault?(ex)
-            pass.line_failed!(entry.recipe.title, "#{entry.due}T00:00", ex)
-          end
+          next if held.includes?(entry.recipe.id)
+          run_entry!(notes, acceptance, log, entry, now, device, pass, held)
         end
         pass.done[told..]
+      end
+
+      # One due line's turn: its recipe runs for its date unless that date
+      # has a record, and the line is ticked. Nothing for a line that no
+      # longer stands as it was listed. `held` takes the recipe that may no
+      # longer run. `list` is `DueRead`'s.
+      def self.run_entry!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, entry : Entry,
+                          now : Time, device : String, pass : Schedule::Pass, held : Set(Int64),
+                          list : Array(Note)? = nil) : Nil
+        return unless unchanged?(notes, entry)
+        unless log.recorded_on?(entry.recipe.stable_id, entry.due)
+          ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
+            Schedule.stamp(now), device, false, pass: pass, record_held: false, list: list)
+          # Its line is ticked once it has run and been recorded.
+          return if pass.suspended?
+          if ran.try(&.held)
+            held << entry.recipe.id
+            return
+          end
+        end
+        # Both lines or neither: a ticked line is no entry, so a next line
+        # the lock refused after the tick would never be written.
+        begin
+          notes.written_by(Attribution.recipe(entry.recipe.title)) do
+            notes.atomically { tick!(notes, acceptance.lines, entry, now.to_s("%F")) }
+          end
+        rescue ex
+          raise ex if Schedule.notebook_fault?(ex)
+          pass.line_failed!(entry.recipe.title, "#{entry.due}T00:00", ex)
+        end
       end
 
       # Ticks the entry's line, which uses its record up, and writes the
