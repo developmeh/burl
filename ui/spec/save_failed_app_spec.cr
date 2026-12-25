@@ -3,8 +3,8 @@ require "./support/app_helpers"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
 
-# Plan SAVEKEEPS slice 1 (Paul, 2026-12-24): a save that fails keeps the
-# window and the text. The autosave and Ctrl+S, on a real `App` with no
+# Plan SAVEKEEPS slices 1 and 2 (Paul, 2026-12-24): a save that fails keeps the
+# window and the text. The autosave, Ctrl+S, a rename and leaving a note, on a real `App` with no
 # window, with the failure armed by the `save-fails:<kind>` script step.
 # The frame's clocks are driven directly, as `autosave_freeze_spec.cr` does.
 class Burl::UI::App
@@ -35,12 +35,38 @@ class Burl::UI::App
   def sk_begin_notebook_swap! : Nil
     begin_notebook_swap!
   end
+
+  def sk_go!(id : Int64) : Nil
+    @tree.select_item(id)
+    sync_body_to_selection!
+  end
+
+  def sk_shown : Int64?
+    @body_note_id
+  end
+
+  def sk_text : String
+    @body_editor.text
+  end
+
+  def sk_rename!(title : String) : Nil
+    begin_rename!
+    title.each_char { |ch| rename_type_char(ch) }
+  end
+
+  def sk_renaming? : Bool
+    @mode.rename?
+  end
 end
 
 private KEPT      = "could not save - your text is still here - Ctrl+S tries again"
 private KEPT_FULL = "could not save - the disk is full - your text is still here - Ctrl+S tries again"
 
-private record Kept, app : Burl::UI::App, notes : Burl::Notes, id : Int64, io : IO::Memory, recovered : String do
+private record Kept, app : Burl::UI::App, notes : Burl::Notes, id : Int64, other : Int64, io : IO::Memory, recovered : String do
+  def title : String
+    notes.find(id).not_nil!.title
+  end
+
   def body : String
     notes.find(id).not_nil!.body
   end
@@ -60,12 +86,13 @@ private def with_open_note(&)
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Typed", "first line", format: "markdown")
+        other = notes.create(nil, "Other", "other line", format: "markdown")
         db.save
         app = Burl::UI::App.new(notes, db).spec_without_queue!
         io = IO::Memory.new
         app.action_failure_io = io
         app.sk_open!(note.id)
-        yield Kept.new(app, notes, note.id, io, recovered)
+        yield Kept.new(app, notes, note.id, other.id, io, recovered)
       end
     ensure
       saved.each { |(name, value)| value ? (ENV[name] = value) : ENV.delete(name) }
@@ -227,6 +254,64 @@ describe "a save that fails keeps the window and the text" do
       t.app.sk_type!("one ")
       t.app.sk_begin_notebook_swap!
       expect_raises(Burl::UI::App::SaveFault) { t.app.sk_write!(4.0) }
+    end
+  end
+
+  it "keeps the rename field and the typed title when the rename fails" do
+    with_open_note do |t|
+      t.app.spec_run_script_step("save-fails:error")
+      t.app.sk_rename!("New name")
+      t.app.commit_rename!
+
+      t.app.sk_renaming?.should be_true
+      t.app.rename_text.should eq "New name"
+      t.app.footer_file_details.should eq KEPT
+      t.app.footer_save_state.should eq "not saved"
+      t.title.should eq "Typed"
+      t.kept_text.should contain "New name"
+
+      t.app.spec_run_script_step("save-works")
+      t.app.commit_rename!
+      t.title.should eq "New name"
+      t.app.sk_renaming?.should be_false
+      t.app.footer_save_state.should_not eq "not saved"
+    end
+  end
+
+  it "tries the rename again on Ctrl+S, and does not call it saved while it fails" do
+    with_open_note do |t|
+      t.app.spec_run_script_step("save-fails:full")
+      t.app.sk_rename!("New name")
+      t.app.commit_rename!
+      t.app.spec_run_script_step("save")
+
+      t.app.sk_renaming?.should be_true
+      t.app.footer_save_state.should eq "not saved"
+
+      t.app.spec_run_script_step("save-works")
+      t.app.spec_run_script_step("save")
+      t.title.should eq "New name"
+      t.app.sk_renaming?.should be_false
+    end
+  end
+
+  it "stays on a note that cannot be saved on the way out, until it can" do
+    with_open_note do |t|
+      t.app.spec_run_script_step("save-fails:full")
+      t.app.sk_type!("typed ")
+      t.app.sk_go!(t.other)
+
+      t.app.sk_shown.should eq t.id
+      t.app.sk_text.should eq "typed first line"
+      t.app.footer_file_details.should eq KEPT_FULL
+      t.body.should eq "first line"
+      t.kept_text.should contain "typed first line"
+
+      t.app.spec_run_script_step("save-works")
+      t.app.sk_go!(t.other)
+      t.app.sk_shown.should eq t.other
+      t.app.footer_save_state.should_not eq "not saved"
+      t.body.should eq "typed first line"
     end
   end
 end
