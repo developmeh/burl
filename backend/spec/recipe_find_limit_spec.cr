@@ -262,9 +262,10 @@ describe "an accept of a recipe that finds across the notebook" do
       acceptance.accepted?(recipe).should be_false
       log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
       ran = -> { Burl::Recipe::Schedule.run_due(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 12), "device-a") }
-      ran.call.map { |d| {d.outcome, d.reason} }.should eq([{"skipped", "Wide is not accepted on this machine"}])
+      ran.call.should be_empty
       acceptance.accept!(recipe)
       acceptance.accepted?(recipe).should be_true
+      ran.call.map(&.outcome).should eq(["ran"])
     end
   end
 
