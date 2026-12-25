@@ -89,7 +89,7 @@ module Burl
           narrow the query rather than reading that as an inconsistency.
 
           AND lines IS THE MATCHING TEXT ITSELF: the same envelope again, reporting
-          how many body lines matched and carrying none of them until you pass
+          how many lines, context too, and carrying none of them until you pass
           include_lines true. A row is {note_id, line, text, reasons, heading,
           heading_level}, addressed by the same note_id and line every task tool
           takes, so a hit can be read and then edited with no second lookup.

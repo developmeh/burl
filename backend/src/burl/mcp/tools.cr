@@ -991,7 +991,7 @@ module Burl
                        "words that exist rather than guessed; the count tells two " \
                        "near-identical tags apart.\n\n" \
                        "Read filter, not label: filter is the exact token to pass " \
-                       "to burl_search_query (in its tag, pair or prio array), and " \
+                       "to burl_search_query (in tag, pair, prio or group), and " \
                        "is null only for an entry this tool did not build. A " \
                        "pair_key filter is a WILDCARD, and a pair_value is one " \
                        "whole pair. label is the word as a person writes it, and " \
@@ -1002,7 +1002,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "family":{"type":"string","enum":#{FAMILY_ENUM},"description":"List only this family of word; omit for all five"},
+               "family":{"type":"string","enum":#{FAMILY_ENUM},"description":"List only this family of word; omit for all six"},
                "limit":{"type":"integer","description":"Maximum words to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_VOCABULARY_LIMIT}. count is always the full total and truncated says whether the listing was cut"},
                "offset":{"type":"integer","description":"Where this page starts in the most-used-first list, 0 or greater, default 0; pass offset + limit for the next page while truncated is true. An offset past the end answers with an empty page and an honest count, not an error"}},
              "required":[]}
@@ -1055,8 +1055,8 @@ module Burl
                        "answer in burl_search_query's shape: notes.notes as {id, title, archived}, " \
                        "open.tasks and done.tasks as burl_task_list's rows, query as the clause " \
                        "lines the view carries, plus searched, total, skipped and " \
-                       "widenings. A view is hidden from burl_tree and from every " \
-                       "search; the person who made it, or burl_note_read on an id " \
+                       "widenings. A view is hidden from burl_tree and burl_search_query; " \
+                       "the person who made it, or burl_note_read on an id " \
                        "you have, is how you learn its id.\n\n" \
                        "READ unsupported BEFORE TRUSTING THE RESULT. It lists the " \
                        "view's lines this build could not read, each with its line " \
@@ -1420,7 +1420,7 @@ module Burl
                        "delete a section without sending the rest of the note.\n\n" \
                        "base and force mean what they mean on burl_note_set_line: pass " \
                        "exactly one, and use base (the hash of the read you took from " \
-                       "and to from) unless you mean to throw away concurrent edits. " \
+                       "and to from): under force nothing goes, lines are added. " \
                        "Text somebody else wrote outside the run survives. A line in " \
                        "the run that somebody else changed since your read survives " \
                        "too, beside your replacement, because a deletion never wins " \
@@ -1437,7 +1437,7 @@ module Burl
                "to":{"type":"string","description":"The id of the run's last line; the same as from for one line"},
                "lines":{"type":"array","items":{"type":"string"},"description":"The lines that replace the run, in order, one string per line. Empty deletes the run; no newlines."},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version you took from and to from — the write is merged with concurrent writes. Exactly one of base or force is required."},
-               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force is required."}},
+               "force":{"type":"boolean","description":"true writes with no base and removes nothing: your lines are added beside the run, no proposal. Exactly one of base or force is required."}},
              "required":["id","from","to","lines"]}
             JSON
         ),
@@ -1678,9 +1678,9 @@ module Burl
           description: "Change parts of one todo.txt task in place, addressed by the note_id and line " \
                        "burl_task_list reports, with that task's raw (a line that moved is rejected, " \
                        "where without raw it edits whatever sits there); todotxt notes only. Every " \
-                       "field is optional and absent means untouched: text replaces the whole " \
-                       "sentence (restate its +tags; text may NOT carry a key:value pair, pass kv or " \
-                       "due), priority A-Z or null, due, kv, done, reopen. The line's leading " \
+                       "field is optional, absent untouched, but text replaces the whole sentence, " \
+                       "DROPPING key:value pairs: restate +tags in it, pass pairs in kv or due. " \
+                       "Also priority A-Z or null, done, reopen. The line's leading " \
                        "whitespace is NOT part of text: it is nesting, kept across the edit, and text " \
                        "beginning with whitespace is rejected; burl_task_move repositions. A priority " \
                        "change that would break an order the note already has is REJECTED: move the " \
@@ -1989,10 +1989,9 @@ module Burl
                        "burl never rewrites it and never adds a #version line, and " \
                        "nothing here can compile it, so nothing is validated. A shader " \
                        "that does not build on the machine drawing it is not fatal — " \
-                       "its notes fall back to the plain text marker. Writing a shader " \
-                       "changes the file's shader trust digest, so burl asks its owner " \
-                       "to approve running shaders from this file again and draws text " \
-                       "markers until they do; that is the trust model working, not a " \
+                       "its notes fall back to the plain text marker. A new or changed " \
+                       "source waits for the file's owner to allow it, its notes drawing " \
+                       "text markers until then; that is the trust model working, not a " \
                        "failure, and worth telling them to expect. This does not put the " \
                        "shader on any note — that is the icon picker, in burl itself.",
           input_schema: <<-JSON
@@ -2067,8 +2066,8 @@ module Burl
                        "it had before anything was bound. This is what 'bind none' means " \
                        "-- there is no off switch, the binding simply goes. The shader " \
                        "itself is untouched and stays in the file. Returns the shader " \
-                       "that was bound; passing it back to burl_binding_set under the " \
-                       "same region restores the decoration. Rejected if that region is " \
+                       "that was bound; burl_binding_set there again restores it, but not a " \
+                       "reach the person set on it. Rejected if that region is " \
                        "not bound.",
           input_schema: <<-JSON
             {"type":"object",
@@ -2264,7 +2263,7 @@ module Burl
                        "named by its stable_id from burl_board_read or by a name only one " \
                        "lane has; a name no lane has, or two do, is rejected. Either way " \
                        "every line keeps its stable_id, so a remark on the card stays on it. " \
-                       "A card already in that column is not written. Pass exactly one of " \
+                       "On a list board a card placed there stays. Pass exactly one of " \
                        "base (the hash burl_board_read or burl_note_read returned) or force, " \
                        "as for burl_note_set_line. The answer is burl_note_set_line's: the " \
                        "note's hash and the merge verdict. Where a card sits among its " \
@@ -2286,18 +2285,17 @@ module Burl
         Definition.new(
           name: "burl_verb_search",
           title: "Search burl's verbs",
-          description: "Search burl's verbs: the primitives a recipe step will call, each the " \
-                       "same operation as one of these tools. mode \"prefix\" matches a name or " \
+          description: "Search the verbs that are also tools here, each the same operation as " \
+                       "its tool; not every recipe step. mode \"prefix\" matches a name or " \
                        "pattern that starts with query, which is what to ask while a step is " \
                        "being typed; \"loose\" (the default) also matches a name or pattern that " \
                        "contains query or holds its letters in order, and a verb whose doc holds " \
                        "every word of it. Case is ignored. An empty query lists every verb. " \
-                       "Results come in a stable order: this notebook's verbs before built-in " \
-                       "ones; within each, names or patterns starting with query, then " \
+                       "Results come in a stable order: names or patterns starting with query, then " \
                        "containing it, then holding its letters, then doc matches; each group by " \
                        "name. Each result carries the verb's name, its pattern (the phrase a " \
                        "recipe step writes, with a typed slot {param: kind} per parameter), its " \
-                       "source (notebook or built-in), the tool that runs it, whether it writes, " \
+                       "source, the tool that runs it, whether it writes, " \
                        "params (name, kind: note, attachment, date or text, description and " \
                        "required), and summary (what it does), doc_writes and doc_preview.",
           input_schema: <<-JSON
@@ -2318,15 +2316,15 @@ module Burl
                        "for a verb note (a step other recipes call), \"Verb: <pattern>\" " \
                        "then a \"Doc:\" line and one \"<slot>: meaning\" line per slot. A " \
                        "markdown note's ```recipe fences are read, not its prose. Each " \
-                       "step is a verb's pattern (see burl_verb_search) with every {slot} " \
+                       "step is a verb's pattern (burl_recipe_steps, if there) with every {slot} " \
                        "filled by one value: a [[link]], a name bound earlier with " \
                        "\"as name\", or a \"quoted\" string (text, a filename, a date " \
                        "\"{today}\", or a note path \"Todo > {today}\"). Under Recipe: " \
                        "\"Doc: ...\", \"Schedule: every weekday at 07:00\" (or cron " \
                        "\\\"0 7 * * 1-5\\\"), \"Skip if missed\". Each issue has the 1-based line, " \
                        "character columns (end exclusive), message, and fix: true when it has " \
-                       "one right answer. fixed_body is the text with every fix applied (only " \
-                       "indents and moves lines), or null. Pass body to lint it in place of " \
+                       "one right answer. fixed_body is the text with every fix applied (lines " \
+                       "moved or added), or null. Pass body to lint it in place of " \
                        "the note's text; the format decides how it is read. Other formats are rejected.",
           input_schema: <<-JSON
             {"type":"object",

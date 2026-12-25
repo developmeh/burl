@@ -33,10 +33,10 @@ module Burl
         title: "Run a recipe",
         description: "Run a recipe you send, once, as one write: a `Recipe: <name>` line, then one " \
                      "indented step a line. It is linted first and runs nothing with a problem. A " \
-                     "failed step writes nothing. `preview` shows the changes and writes nothing. A run " \
-                     "that changes or removes text needs `base`, each such note's hash by its id: " \
-                     "without it the answer is the preview, with the base to send. A run that did what " \
-                     "its preview showed answers with counts and links.",
+                     "failed step writes nothing. `preview` only shows the changes. A run that " \
+                     "changes or removes text (archive and renames aside) needs `base`, each " \
+                     "note's hash by id: without it you get the preview and the base to send. A " \
+                     "run matching its preview answers counts and links.",
         input_schema: <<-JSON)
           {"type":"object","properties":{
             "recipe":{"type":"string","description":"The recipe's text, at most 64 KiB and 500 lines"},

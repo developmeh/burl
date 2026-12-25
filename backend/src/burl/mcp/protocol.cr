@@ -369,7 +369,7 @@ module Burl
         `burl_note_read`'s `hash` as `base` and send `lines` (each id paired with its
         line, `stable_id` null for a new line), never `body`: `body` with a `base` is
         rejected. `force: true` is for a write that read nothing and is not an overwrite:
-        a line that has text keeps it and yours is filed as a proposal; use `base`. A non-zero `write_conflicts` means the owner is owed an answer about
+        a line that has text keeps it (yours is proposed or added); use `base`. A non-zero `write_conflicts` means the owner is owed an answer about
         text in that note: say so, do not write it again. The six write tools (create,
         set_body, set_line, insert_lines, replace_lines, append) answer with `hash` and
         `merge` but not the text: chain on `hash`, and read again when `merge.diverged`.

@@ -28,14 +28,14 @@ private VERBS_MASTER_TOOLS = {
   "burl_note_archive" => {
     "Archive a note",
     "Archive a note AND EVERY NOTE UNDER IT: the note moves into the root Archive section " \
-    "with its descendants still under it, all of them become READ-ONLY to every other tool " \
-    "here, and each one's collapsed version history is dropped except for versions another " \
-    "file still needs. IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a person " \
+    "with its descendants under it, all of them become READ-ONLY to every other tool " \
+    "here, open questions in them close as stale, and collapsed history is dropped unless " \
+    "a file needs it. IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a person " \
     "moves the note back out of the Archive section in burl itself, and what they get back is " \
     "the note and everything under it, editable, with the collapsed history GONE and not " \
     "restored. Archiving is for a note somebody has finished with; ask before archiving " \
-    "anything you were not asked to archive. The note stays searchable, and burl_note_read " \
-    "still reads it.",
+    "anything you were not asked to archive. Search finds it with archived: true; " \
+    "burl_note_read still reads it.",
     %({"type":"object","properties":{"id":{"type":"integer","description":"The note to archive"}},) +
     %("required":["id"]}),
   },

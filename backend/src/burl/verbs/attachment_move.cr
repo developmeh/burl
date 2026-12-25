@@ -37,7 +37,7 @@ module Burl
         description: "Move one attachment, with its name and bytes, from one note to another. " \
                      "file is the filename exactly as burl_attachment_list reports it. A target " \
                      "note that already has an attachment of that name is rejected, and so is an " \
-                     "archived target; an archived source may give one up, as it may detach one. " \
+                     "archived target; an archived source may still give one up. " \
                      "A picture in the source's markdown body that showed the file becomes an " \
                      "embed of a line in the target that shows it, appended to the target when " \
                      "no line there does, so it still draws; a link to the file becomes a link " \

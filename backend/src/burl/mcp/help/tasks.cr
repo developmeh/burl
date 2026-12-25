@@ -14,9 +14,9 @@ module Burl
           item that wraps over several lines is addressed at the line carrying its
           checkbox. Paging does not change what `line` means.
 
-          Grammars. Tasks live in two note formats: every non-blank line of a
-          todotxt note, and every GFM checkbox item (- [ ] / - [x], nested ones
-          included) of a markdown note. A checkbox inside a code block is text,
+          Grammars. Tasks live in two note formats: each non-blank todotxt line,
+          and each markdown checkbox (- [ ], - [x], nested too); a question is one
+          read-only task, its heading. A checkbox inside a code block is text,
           not a task. A todotxt task reports every key:value pair its line carries
           in `pairs`, one value per key (`due` included; it keeps its own field
           too). A markdown checkbox item reports those fields only once burl has

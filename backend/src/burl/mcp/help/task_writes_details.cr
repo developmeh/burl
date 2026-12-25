@@ -12,9 +12,9 @@ module Burl
           that listing too: if the line has changed under the index, the call is
           rejected and nothing is written, where without raw it acts on whichever
           task sits there now. Every field is optional and absent means untouched:
-          text replaces the task's whole sentence (todo.txt keeps +tags and
-          key:value tokens inside it, so restate the ones you want to keep, or pass
-          due/kv in the same call -- they land after the text swap). The line's
+          text replaces the whole sentence, key:value pairs too: restate +tags in
+          it, and pass each pair to keep in due/kv in the same call -- they land
+          after the text swap. The line's
           leading whitespace is NOT part of text: burl reads it as nesting (see
           depth in burl_task_list) and keeps it across the edit, so text beginning
           with whitespace is rejected and nothing here re-indents or repositions a
@@ -180,8 +180,8 @@ module Burl
           plus searched, total, skipped and widenings. Everything
           burl_search_query's description says about those fields is true here;
           the difference is where the query came from. A view is hidden from
-          burl_tree and from every search, so a view never appears in its own
-          results and burl_search will not find one. The person who made it is how
+          burl_tree and burl_search_query, so it is not in its own results;
+          burl_search's titles and regexp modes do list it. The person who made it is how
           you learn its id, or burl_note_read on an id you already have. READ
           unsupported BEFORE TRUSTING THE RESULT. It lists the lines of this view
           that this build could not read, each with its line number, its exact
@@ -253,7 +253,7 @@ module Burl
           count is the useful half: two tags that differ by a letter look
           identical in a list, and the one on forty tasks and the one on two do
           not. READ filter, NOT label: filter is the exact token to pass to
-          burl_search_query (in its tag, pair or prio array). A pair_key filter is
+          burl_search_query (in tag, pair, prio or group). A pair_key filter is
           a WILDCARD -- due: matches every task carrying a due key, whatever its
           value -- and a pair_value is one whole pair, due:2026-09-12. filter is
           null only for an entry this tool did not build. label is how the word is
@@ -295,8 +295,8 @@ module Burl
           burl_note_read gave it, or at the top when after is omitted. You send
           only the new lines, never the rest of the note.  base and force mean
           what they mean on burl_note_set_line: pass exactly one, and use base
-          (the hash of the read you took after from) unless you mean to throw away
-          concurrent edits. Text somebody else wrote between your read and this
+          (the hash of the read you took after from); force discards no edit.
+          Text somebody else wrote between your read and this
           insert survives it.  after must still be a line of the note when you
           write. A line deleted or rewritten since your read is rejected, naming
           it, and nothing is inserted: read again and pick the line from that
