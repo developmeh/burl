@@ -12,7 +12,8 @@ module Burl
     # the import window's rows, `burl-backend report` and the footer's
     # sync line use.
     #
-    # The level is asked the way every reader asks it (`Trust.level_of`),
+    # The level is asked by the rule every reader goes by (`Trust.standings`,
+    # which is `Trust.level_of` for many keys in one pass),
     # before the rows land and after. So a record that does not count
     # here makes no change, and neither does one that leaves the level as
     # it is. A link half that completes a link and a revocation are
@@ -118,18 +119,25 @@ module Burl
           return [] of Change
         end
         asked = subjects(conn, arriving, home)
-        before = asked.to_h { |subject| {subject, seen(conn, subject, home)} }
+        before = seen(conn, asked, home)
         yield
-        changes = asked.compact_map do |subject|
-          change(conn, subject, home, before[subject], seen(conn, subject, home))
-        end
+        after = seen(conn, asked, home)
+        changes = asked.compact_map { |subject| change(conn, subject, home, before[subject], after[subject]) }
         changes.sort_by { |c| {c.name, c.key} }
       end
 
-      private def self.seen(conn : DB::Connection, subject : String, home : String) : Seen
-        decider = Trust.decided_by(conn, subject, home)
-        Seen.new(Trust.level_of(conn, subject, home), decider,
-          decider ? Link.revoked?(conn, decider) : false, Identity.root_name(conn, subject).presence)
+      # What each of `asked` reads as now, their records read in one pass
+      # (`Trust.standings`).
+      private def self.seen(conn : DB::Connection, asked : Array(String), home : String) : Hash(String, Seen)
+        ended = {} of String => Bool
+        Trust.standings(conn, asked, home).to_h do |subject, (level, decider)|
+          decider_ended = false
+          if decider
+            ended[decider] = Link.revoked?(conn, decider) unless ended.has_key?(decider)
+            decider_ended = ended[decider]
+          end
+          {subject, Seen.new(level, decider, decider_ended, Identity.root_name(conn, subject).presence)}
+        end
       end
 
       # The agent's words are used when the level now is `guidance`, or is

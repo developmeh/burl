@@ -1,4 +1,5 @@
 require "base64"
+require "json"
 require "./identity"
 require "./identity_alias"
 require "./identity_link"
@@ -98,10 +99,28 @@ module Burl
         winner(db, subject, home).try { |(level, _, _)| level unless level == "none" }
       end
 
-      # The machine whose record decides `subject`'s level as `home` reads
-      # it, a record of `none` included; nil when no record counts.
-      def self.decided_by(db : DB::Database | DB::Connection, subject : String, home : String) : String?
-        winner(db, subject, home).try { |(_, _, signer)| signer }
+      # `.level_of` for each of `subjects`, and the machine whose record
+      # decides it (a record of `none` included, nil when none counts), with their
+      # records read in one pass: a copy can hold very many, and the table is
+      # keyed by signer, so asking one key at a time reads it all each time.
+      def self.standings(db : DB::Database | DB::Connection, subjects : Array(String),
+                         home : String) : Hash(String, {String?, String?})
+        found = subjects.to_h { |subject| {subject, {nil.as(String?), nil.as(String?)}} }
+        notebook = Link.notebook_of(db) || return found
+        return found if Link.revoked?(db, home)
+        rows = Hash(String, Array({String, String, Int64, Bytes})).new
+        db.query_all(<<-SQL, subjects.to_json, as: {String, String, String, Int64, Bytes}).each do |(subject, signer, level, counter, signature)|
+          SELECT subject_fingerprint, signer_fingerprint, level, counter, signature FROM trust_records
+          WHERE subject_fingerprint IN (SELECT value FROM json_each(?))
+          SQL
+          (rows[subject] ||= [] of {String, String, Int64, Bytes}) << {signer, level, counter, signature}
+        end
+        rows.each do |subject, records|
+          held, ended = sorted(db, notebook, subject, home, records)
+          level, _, signer = winner_of(held, ended) || next
+          found[subject] = {level == "none" || Link.revoked?(db, subject) ? nil : level, signer}
+        end
+        found
       end
 
       # Whether some record `home` reads, a record by a machine ended since
@@ -191,6 +210,11 @@ module Burl
       # held adds them again, with a counter that is not below the removal's.
       private def self.winner(db : DB::Database | DB::Connection, subject : String, home : String) : {String, Int64, String}?
         held, ended = counting(db, subject, home)
+        winner_of(held, ended)
+      end
+
+      # `.winner`'s rule, over the records that count.
+      private def self.winner_of(held : Array(Counted), ended : Array(Counted)) : Counted?
         best = held.min_by? { |(level, counter, signer)| {-counter, RANK[level], signer} } || return nil
         cut = ended.select { |(_, counter, _)| counter > best[1] }
           .min_by? { |(level, counter, signer)| {RANK[level], -counter, signer} } # rule:trustendedlowers
@@ -231,6 +255,14 @@ module Burl
         rows = db.query_all(<<-SQL, subject, as: {String, String, Int64, Bytes})
           SELECT signer_fingerprint, level, counter, signature FROM trust_records WHERE subject_fingerprint = ?
           SQL
+        sorted(db, notebook, subject, home, rows)
+      end
+
+      # `rows` (signer, level, counter and signature of records for
+      # `subject`) as `.counting`'s two lists.
+      private def self.sorted(db : DB::Database | DB::Connection, notebook : String, subject : String, home : String,
+                              rows : Array({String, String, Int64, Bytes})) : {Array(Counted), Array(Counted)}
+        held, ended = [] of Counted, [] of Counted
         rows.each do |(signer, level, counter, signature)|
           next if signer == subject || !RANK.has_key?(level)
           into = if Link.revoked?(db, signer) # rule:trustendedsigner

@@ -189,6 +189,15 @@ describe "a copy's report names whose trust level changes" do
             "Cy #{gone.short}: removed by studio-mac",
           ])
           report.trust_line.should eq("3 trust change(s)")
+          # One pass over many keys reads what one key at a time reads,
+          # before the copy lands and after.
+          keys = [up, down, gone, studio, lenovo].map(&.fingerprint)
+          2.times do
+            many = Burl::Identity::Trust.standings(home.db, keys, lenovo.fingerprint)
+            keys.each { |key| many[key][0].should eq(tcr_level(home, lenovo, key)) }
+            home.import_from!(path)
+          end
+          Burl::Identity::Trust.standings(home.db, keys, lenovo.fingerprint)[gone.fingerprint].should eq({nil, studio.fingerprint})
         end
       end
     end
