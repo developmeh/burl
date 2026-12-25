@@ -159,7 +159,8 @@ module Burl
             Tasks.of_body(note.id, note.title, note.body, note.format,
               project: project, context: context, done: nil, due_before: due_before)
           else
-            @tasks.all(project: project, context: context, done: nil, due_before: due_before)
+            @tasks.all(project: project, context: context, done: nil, due_before: due_before,
+              archived: arg_b?(args, "archived") || false, deleted: false)
           end
 
         JSON.build do |json|

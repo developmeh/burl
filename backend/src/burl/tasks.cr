@@ -612,9 +612,13 @@ module Burl
     # the caller that renders todotxt vocabulary (the UI's task panel
     # colours `+tags` and cannot yet draw a task that has none) rather
     # than as a general filter; most callers should take both.
+    #
+    # `archived` and `deleted` false leave those notes' tasks out. Both
+    # default to true: the window's list and `burl tasks` read every note.
     def all(project : String? = nil, context : String? = nil,
             done : Bool? = nil, due_before : Time? = nil,
-            source : String? = nil) : Array(Task)
+            source : String? = nil,
+            archived : Bool = true, deleted : Bool = true) : Array(Task)
       found = [] of Task
       # Streamed rather than buffered into an array of bodies first,
       # unlike `Notes#each_referrer` next door: that one buffers because
@@ -625,7 +629,9 @@ module Burl
       # degenerates to an equality — one query shape for both cases.
       @db.query(<<-SQL, source || FORMAT, source || MARKDOWN_FORMAT) do |rs|
         SELECT id, title, body, format FROM notes
-        WHERE format IN (:todotxt, :markdown) ORDER BY id
+        WHERE format IN (:todotxt, :markdown)
+          #{"AND archived = 0" unless archived} #{"AND deleted = 0" unless deleted}
+        ORDER BY id
         SQL
         rs.each do
           id = rs.read(Int64)

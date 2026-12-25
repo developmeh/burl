@@ -1600,7 +1600,8 @@ module Burl
                        "checkbox items (source says which grammar); an unadopted markdown " \
                        "item is prose with a box on it (adopted false, pairs empty), so the " \
                        "project, context and due_before filters match todotxt and adopted markdown " \
-                       "tasks, never an unadopted item. " \
+                       "tasks, never an unadopted item. Archived notes only with archived " \
+                       "true; Deleted ones never. " \
                        "INDENTATION IS STRUCTURE: a task under another is its subtask " \
                        "(depth, parent_line, children, open_children), so never strip " \
                        "leading whitespace. The answer is two lists, open and done, each " \
@@ -1611,10 +1612,11 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "note_id":{"type":"integer","description":"List only this note's tasks; omit for every task in the database"},
+               "note_id":{"type":"integer","description":"List only this note's tasks; omit for all live notes'"},
                "limit":{"type":"integer","description":"Tasks per list per page, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}; count is always the full total"},
                "offset":{"type":"integer","description":"Where the page starts within each list, default 0; past the end is an empty page, not an error"},
-               "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count so you learn how many completed tasks matched"},
+               "include_done":{"type":"boolean","description":"true fills the done list with rows; default false. done.count is always reported"},
+               "archived":{"type":"boolean","description":"true lists archived notes' tasks too"},
                "project":{"type":"string","description":"Keep tasks with this +project tag, named without the +"},
                "context":{"type":"string","description":"Keep tasks with this @context tag, named without the @"},
                "due_before":{"type":"string","description":"Keep tasks whose due: date is strictly before this YYYY-MM-DD; drops tasks with no due date"}},
