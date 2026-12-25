@@ -66,6 +66,8 @@ module Burl
             answer
           end
           send(response) if response
+          # After the answer, and outside the lock: nothing waits on it.
+          @protocol.answered
           if swap_after && (swap = @swap)
             @lock.synchronize do
               if candidate = swap.file_candidate

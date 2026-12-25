@@ -6,7 +6,7 @@ burl-mcp - Model Context Protocol server for a .burl notes database
 
 # SYNOPSIS
 
-*burl-mcp* _PATH.burl_ [*--as* _NAME_] [*--attach-root* _DIR_]... [*--recipes*]++
+*burl-mcp* _PATH.burl_ [*--as* _NAME_] [*--attach-root* _DIR_]... [*--recipes* [*--count-recipes*]]++
 *burl-mcp* (*--version*|*-v*)
 
 # DESCRIPTION
@@ -46,6 +46,16 @@ With *--recipes* the server also speaks protocol revision 2026-07-28 to a
 client that asks in it, beside the older handshake, and serves one skill,
 _writing-burl-recipes_, which tells the assistant how to write a recipe.
 Its text is built into burl-mcp and holds nothing from the notebook.
+
+*--count-recipes*, beside *--recipes*, counts which kinds of steps the sent
+recipes use, never their text. It is off unless you give it. A step is
+counted by burl's own name for it; a verb note of yours is counted as "a
+verb". The counts are one file for a notebook, _recipe-counts/ID.json_ in
+burl's state folder (_~/.local/state/burl_, or under *XDG_STATE_HOME*),
+readable by you alone, with days and no times. A copy, a snapshot or a fork
+of a notebook has its id, so their counts go into the same file. Read them
+with *burl-backend recipe-counts* _PATH_, and delete them with its
+*--delete*. Without *--recipes* it does nothing.
 
 *burl_merge_report*, *burl_database_create* and *burl_attachment_add* take a
 path in any directory the user running *burl-mcp* can reach. *burl_merge_report*

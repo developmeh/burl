@@ -94,9 +94,9 @@ describe "burl-mcp --count-recipes" do
       c.run(recipe).status.should eq("ran")
       c.rows.size.should eq(3) # the whole, the pair and the three
       c.run(recipe)
-      c.rows.values.map { |r| {r.runs, r.sessions} }.uniq.should eq([{2, 1}])
+      c.rows.values.map { |r| {r.runs, r.sessions} }.uniq!.should eq([{2, 1}])
       c.another.run(recipe)
-      c.rows.values.map { |r| {r.runs, r.sessions} }.uniq.should eq([{3, 2}])
+      c.rows.values.map { |r| {r.runs, r.sessions} }.uniq!.should eq([{3, 2}])
     end
   end
 
@@ -119,7 +119,7 @@ describe "burl-mcp --count-recipes" do
       c.run(wire_recipe(add_step, add_step, %(Replace line like "zzz" in [[Log]] with "y"))).status.should eq("failed")
       c.wholes.map { |r| {r.runs, r.failed} }.should eq([{1, 1}])
       pairs = c.rows.select { |k, _| !k.starts_with?("whole: ") && k.split(" > ").size == 2 }
-      pairs.values.map { |r| {r.runs, r.failed} }.sort.should eq([{1, 0}, {1, 1}])
+      pairs.values.map { |r| {r.runs, r.failed} }.sort!.should eq([{1, 0}, {1, 1}])
     end
   end
 
@@ -128,7 +128,7 @@ describe "burl-mcp --count-recipes" do
       c.notes.create(nil, "Log")
       c.run(wire_recipe(add_step, "Frobnicate the log")).status.should eq("marked")
       c.rows.keys.all?(&.ends_with?(" > ?")).should be_true
-      c.rows.values.map { |r| {r.marked, r.runs} }.uniq.should eq([{1, 0}])
+      c.rows.values.map { |r| {r.marked, r.runs} }.uniq!.should eq([{1, 0}])
     end
   end
 
@@ -201,7 +201,8 @@ describe "burl-mcp --count-recipes" do
     with_counted do |c|
       c.notes.create(nil, "Log")
       call = {"jsonrpc" => "2.0", "id" => 2, "method" => "tools/call", "params" => {
-        "name" => "burl_recipe_run", "arguments" => {"recipe" => wire_recipe(add_step)}}}.to_json
+        "name" => "burl_recipe_run", "arguments" => {"recipe" => wire_recipe(add_step)},
+      }}.to_json
       probe = Probe.new(c.file)
       protocol = Burl::MCP::Protocol.new(c.tools, server_version: "t")
       Burl::MCP::Server.new(protocol, IO::Memory.new("#{call}\n"), probe).run

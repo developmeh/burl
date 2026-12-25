@@ -116,6 +116,11 @@ module Burl
       # The notification a client re-lists its tools on.
       LIST_CHANGED = %({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})
 
+      # The answer to the last line has gone: what it left to do after that.
+      def answered : Nil
+        @tools.count_now
+      end
+
       # One line in, one line out — or `nil`, meaning "say nothing", which
       # is a real and load-bearing answer rather than an error case.
       #

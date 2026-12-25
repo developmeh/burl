@@ -115,6 +115,7 @@ module Burl
 end
 
 require "../recipe_runs"
+require "../recipe_counting"
 require "../../recipe/complete"
 require "./recipe_run/sent_recipe"
 require "./recipe_run/steps"

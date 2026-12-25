@@ -28,6 +28,7 @@ require "./cli_guidance_sign"
 require "./cli_guidance_guard"
 require "./upgrade_drive"
 require "./cli_senders"
+require "./cli_recipe_counts"
 require "./sign_key_cli"
 
 module Burl
@@ -200,6 +201,7 @@ module Burl
              burl-backend audit-drains PATH
              burl-backend repair-guidance PATH [--keep=HASH]
              burl-backend stats PATH
+             burl-backend recipe-counts PATH [--json|--delete]
              burl-backend upgrade PATH [--yes] [--no-backup]
              burl-backend recipes (due|run-due) PATH [--now=YYYY-MM-DDTHH:MM]
              burl-backend recipes timer (on|off) PATH
@@ -520,6 +522,7 @@ module Burl
       when "repair-guidance" then repair_guidance(rest, stdout, stderr)
       when "stats"           then stats(rest, stdout, stderr)
       when "recipes"         then recipes(rest, stdout, stderr)
+      when "recipe-counts"   then recipe_counts(rest, stdout, stderr)
       when "tasks"           then tasks(rest, stdout, stderr)
       when "export"          then export(rest, stdout, stderr)
         # "Publish HTML..." in the File menu (Paul, REVIEW 1519: export is
@@ -1405,6 +1408,20 @@ module Burl
       when {"remove", 1} then RecipeTimer.remove(RecipeTimer.service, only_for, stdout)
       else                    usage(stderr)
       end
+    end
+
+    # Its options are read here, where burl-man-verbs looks for them; the
+    # rest is in `cli_recipe_counts.cr`.
+    private def self.recipe_counts(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      argv = argv.map { |argument| {"--json", "--delete"}.includes?(argument) ? "#{argument}=true" : argument }
+      paths, flags = options(argv, %w[json delete])
+      json = boolean(flags, "json") || false
+      delete = boolean(flags, "delete") || false
+      if paths.size != 1 || (json && delete)
+        stderr.puts RECIPE_COUNTS_USAGE
+        return REFUSED
+      end
+      recipe_counts_of(paths[0], json, delete, stdout, stderr)
     end
 
     private def self.stats(argv : Array(String), stdout : IO, stderr : IO) : Int32

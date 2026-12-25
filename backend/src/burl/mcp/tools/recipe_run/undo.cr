@@ -22,7 +22,7 @@ module Burl
           RecipeRuns::Step.new(taken.line, taken.verb, dones)
         end
         left = written.select { |id| put_away_words(id) }.map { |id| RecipeRuns::Left.new(id, note_stamp(id)) }
-        recipe_runs.keep(steps, left)
+        recipe_runs.keep(steps, left, @counting.try(&.tokens_of(run)) || [] of String)
       end
 
       private def note_stamp(id : Int64) : String
@@ -36,6 +36,7 @@ module Burl
         written = take_back(kept)
         recipe_runs.forget(id)
         recipe_committed
+        @counting.try(&.undone(kept.kinds))
         undone(id, written)
       rescue ex : Verbs::Refused | ReadOnly::Refused
         raise ToolFailure.new("#{ex.message}; nothing was written")

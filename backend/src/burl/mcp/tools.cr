@@ -270,7 +270,8 @@ module Burl
 
       def initialize(@notes : Notes, @db : Database, announcer : Announcer? = nil,
                      @recipes : Bool = false,
-                     @recipe_limits : RecipeLimits = RecipeLimits.new)
+                     @recipe_limits : RecipeLimits = RecipeLimits.new,
+                     @counting : RecipeCounting? = nil)
         @announcer = announcer || Announcer.new(@notes, @db)
         # Built here rather than injected, unlike `@notes`. There is
         # nothing to choose: `Attachments` is a stateless wrapper over
@@ -959,6 +960,15 @@ module Burl
 
       # Whether this server was started with `--recipes`.
       getter? recipes : Bool
+
+      # Set with `--count-recipes`.
+      getter counting : RecipeCounting?
+
+      # Writes what the calls so far added to the counts. The server asks
+      # this once an answer has gone.
+      def count_now : Nil
+        @counting.try(&.flush)
+      end
 
       # The table itself. A constant rather than a method because it is
       # fixed at compile time — which is also why `initialize`'s declared

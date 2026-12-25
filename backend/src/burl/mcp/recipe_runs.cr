@@ -47,7 +47,11 @@ module Burl
         # What taking it back may write though it is put away.
         getter put_away : Array(Left)
 
-        def initialize(@id, @steps, @put_away)
+        # The names its steps are counted by (`Counts.token`), none when
+        # nothing counts.
+        getter kinds : Array(String) = [] of String
+
+        def initialize(@id, @steps, @put_away, @kinds = [] of String)
         end
       end
 
@@ -58,8 +62,8 @@ module Burl
       end
 
       # The id to take the run back by, or nil when it is too big to keep.
-      def keep(steps : Array(Step), put_away : Array(Left)) : String?
-        kept = Kept.new("r#{Random::Secure.hex(4)}", steps, put_away)
+      def keep(steps : Array(Step), put_away : Array(Left), kinds = [] of String) : String?
+        kept = Kept.new("r#{Random::Secure.hex(4)}", steps, put_away, kinds)
         return if kept.to_json.bytesize > @bytes
         restore(@all + [kept])
         kept.id

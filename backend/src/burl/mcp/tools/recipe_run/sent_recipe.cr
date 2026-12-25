@@ -51,16 +51,19 @@ module Burl
           marks = RecipeMarks.of(@text, vocabulary, @limits.names)
           unless marks.empty?
             span.attributes["burl.mcp.recipe.outcome"] = "marked"
+            @tools.counting.try(&.marked(vocabulary, @text, marks.map(&.line).to_set))
             raise Tools::ToolFailure.new(RecipeAnswer.marked(marks, @limits.marks))
           end
           planned = Run.plan(@text, Burl::Recipe::FORMAT, vocabulary, nil)
           if planned.is_a?(String)
             span.attributes["burl.mcp.recipe.outcome"] = "marked"
+            @tools.counting.try(&.marked(vocabulary, @text, Set{1}))
             raise Tools::ToolFailure.new(RecipeAnswer.marked([RecipeMarks::Mark.new(1, 0, 0, planned)]))
           end
           run = started(vocabulary, planned)
           outcome = Outcome.new
           perform(run, planned, outcome)
+          @tools.counting.try(&.ran(run, outcome.status, outcome.line, @preview))
           said(span, run, outcome)
         end
       end

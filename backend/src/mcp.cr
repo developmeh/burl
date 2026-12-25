@@ -47,7 +47,7 @@ Log.setup do |c|
 end
 
 def usage
-  Burl::TerminalText::ERROR.puts "usage: burl-mcp PATH.burl [--as NAME] [--attach-root DIR]... [--recipes]"
+  Burl::TerminalText::ERROR.puts "usage: burl-mcp PATH.burl [--as NAME] [--attach-root DIR]... [--recipes [--count-recipes]]"
   Burl::TerminalText::ERROR.puts "       burl-mcp --version"
   Burl::TerminalText::ERROR.puts
   Burl::TerminalText::ERROR.puts "Serves the Model Context Protocol over stdin/stdout against"
@@ -55,6 +55,7 @@ def usage
   Burl::TerminalText::ERROR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
   Burl::TerminalText::ERROR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
   Burl::TerminalText::ERROR.puts "--recipes adds burl_recipe_run, burl_recipe_steps and burl_recipe_undo."
+  Burl::TerminalText::ERROR.puts "--count-recipes, with --recipes, counts the kinds of steps sent recipes use, never your text."
   Burl::TerminalText::ERROR.puts "--attach-root DIR is taken and does nothing: burl_merge_report, burl_database_create and burl_attachment_add take a path in any folder."
   exit 1
 end
@@ -68,7 +69,9 @@ if ARGV == ["--version"] || ARGV == ["-v"]
   exit 0
 end
 
-recipes, argv = Burl::MCP::RecipeFlag.split(ARGV)
+recipes, flagged = Burl::MCP::RecipeFlag.split(ARGV)
+counting, argv = Burl::MCP::RecipeFlag.split_counting(flagged)
+count_recipes = recipes && counting
 attach_roots, args = Burl::MCP::PathRoots.split(argv) || usage
 as_name, rest = Burl::Attribution.split_as(args) || usage
 path = rest[0]?
@@ -221,7 +224,11 @@ begin
   # Plan 285, A1b: notices a replacement while no tool is being called.
   Burl::MCP::ReplacementWatch.new(database).start
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database,
-    recipes: recipes)
+    recipes: recipes,
+    counting: count_recipes ? Burl::MCP::RecipeCounting.new(database) : nil)
+  if count_recipes
+    Burl::TerminalText::ERROR.puts "burl-mcp: counting the kinds of steps in sent recipes (--count-recipes)"
+  end
   # Plan 247, COMPACTMCP: compacts once this server has written and gone
   # quiet, holding the lock every request holds.
   request_lock = Mutex.new
@@ -233,7 +240,7 @@ begin
   # exec, started with these arguments. The notebook and attach roots are
   # absolute, because the client may have deleted the folder this process
   # was started in (BUG MCPDEADCWD).
-  exec_args = Burl::MCP.exec_args(path, as_name, attach_roots, recipes: recipes)
+  exec_args = Burl::MCP.exec_args(path, as_name, attach_roots, recipes: recipes, count_recipes: count_recipes)
   swap = Burl::MCP::Swap.new(Burl::VERSION, exec_args, protocol, tools, database, compactor,
     flush: -> { exporter.try(&.flush); nil })
 

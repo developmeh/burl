@@ -85,7 +85,7 @@ describe "burl-backend recipe-counts" do
     end
   end
 
-  it "cannot tell a notebook whose id burl did not make" do
+  it "has no counts for a notebook whose id is not one burl makes" do
     with_notebook do |path, _|
       db = Burl::Database.open(path)
       # 32 characters, as the schema asks, and not the hex burl makes.
@@ -96,7 +96,7 @@ describe "burl-backend recipe-counts" do
         args << flag unless flag.empty?
         out_io, err_io = IO::Memory.new, IO::Memory.new
         Burl::CLI.run(args, out_io, err_io).should eq(1)
-        err_io.to_s.should eq("burl made no id of this shape for the notebook, so its counts cannot be told.\n")
+        err_io.to_s.should eq("This notebook's id is not one that burl makes, so it has no counts.\n")
       end
     end
   end

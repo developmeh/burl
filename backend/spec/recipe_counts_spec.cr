@@ -133,14 +133,14 @@ describe Burl::Recipe::Counts do
          "previews" => 0, "first" => day, "last" => day}
       end
       File.write(File.join(dir, "#{ID}.json"), {"version" => 1, "since" => "a diary", "keys" => {
-        "whole: my secret plan"         => row.call(1_i64, "2026-12-25"),
-        "#{known[0]} > Frobnicate(z)"   => row.call(1_i64, "2026-12-25"),
-        key(1)                          => row.call(1_i64, "yesterday"),
-        key                             => row.call(Int64::MAX, "2026-12-25"),
-        "#{known[0]} > a verb > ?"      => row.call(-1_i64, "2026-12-25"),
+        "whole: my secret plan"       => row.call(1_i64, "2026-12-25"),
+        "#{known[0]} > Frobnicate(z)" => row.call(1_i64, "2026-12-25"),
+        key(1)                        => row.call(1_i64, "yesterday"),
+        key                           => row.call(Int64::MAX, "2026-12-25"),
+        "#{known[0]} > a verb > ?"    => row.call(-1_i64, "2026-12-25"),
       }}.to_json)
       read = Counts.new(dir).read(ID)
-      read.rows.keys.sort.should eq([key, "#{known[0]} > a verb > ?"].sort)
+      read.rows.keys.sort!.should eq([key, "#{known[0]} > a verb > ?"].sort)
       read.since.should eq("")
       read.rows[key].runs.should eq(1_000_000_000)
       {read.rows[key].sessions, read.rows[key].failed}.should eq({0, 0})

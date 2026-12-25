@@ -26,6 +26,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *audit-drains* _PATH_++
 *burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
 *burl-backend* *stats* _PATH_++
+*burl-backend* *recipe-counts* _PATH_ [--json|--delete]++
 *burl-backend* *upgrade* _PATH_ [--yes] [--no-backup]++
 *burl-backend* *recipes* (due|run-due) _PATH_ [--now=_YYYY-MM-DDTHH:MM_]++
 *burl-backend* *recipes* timer (on|off) _PATH_++
@@ -308,6 +309,17 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	*id*, *title*, a one-line *message*, the *reason*, and a *form* of
 	*damaged*, *older* or *newer*. The array is empty when every note
 	can be read, and *stats* exits 0 either way.
+
+*recipe-counts* _PATH_ [*--json*|*--delete*]
+	Print what *burl-mcp --count-recipes* counted for this notebook: for
+	each run of 2 to 5 steps, and for each whole recipe of up to 20, the
+	runs, the sessions, the runs that failed or were taken back, the
+	recipes marked by the lint, the previews, and the first and last day,
+	most runs first. Recipes you run yourself in burl are not counted, only
+	those an assistant sends. *--json* writes one JSON object per line,
+	the notebook first. *--delete* removes the counts. A copy, a snapshot or
+	a fork of a notebook has its id and shares its counts, so *--delete*
+	through one removes them for all. Of the notebook it reads the id only.
 
 *upgrade* _PATH_ [*--yes*] [*--no-backup*]
 	Bring a notebook in an older format up to this build's format, on

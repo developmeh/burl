@@ -29,6 +29,8 @@ The notebook is fixed by that configuration. An assistant cannot ask the server 
 
 Add `--as NAME` after the path to name the assistant. Its writes and remarks then carry that name; without it they read "burl-mcp on <host>".
 
+With `--count-recipes` beside `--recipes`, `burl-mcp` counts which kinds of steps sent recipes use, never your text, in a file on this computer. See them with `burl-backend recipe-counts PATH`, delete them with `--delete`, and leave out the flag to stop. It is off unless you turn it on.
+
 ## Which files an assistant can reach
 
 The assistant can attach any file that your user account can read, from any folder. The file then travels with the notebook when you sync or send it, so look at the path before you allow the call. The answer names the file that was attached, with links followed. A device or a pipe cannot be attached.
