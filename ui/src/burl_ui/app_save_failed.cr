@@ -149,6 +149,7 @@ module Burl
         @quit_save_refused = false
         return unless @save_failure
         @save_failure = nil
+        settle_kept_asks!
         async_changed!
       end
 

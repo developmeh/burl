@@ -1,6 +1,7 @@
 require "./app"
 require "./app_action_rescue"
 require "./app_save_failed"
+require "./app_kept_open"
 require "./app_action_input"
 require "./app_delete_guard"
 require "./app_next_action"

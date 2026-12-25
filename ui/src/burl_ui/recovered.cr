@@ -1,3 +1,4 @@
+require "json"
 require "./crash_report"
 
 module Burl
@@ -106,6 +107,61 @@ module Burl
       rescue error
         STDERR.puts "burl: could not keep the unsaved text: #{error.message}"
         nil
+      end
+
+      # A kept copy to offer at the next open (plan SAVEKEEPS slice 4):
+      # the file, and the note its text was typed in.
+      record Ask, copy : String, note : String?, title : String, at : Time
+
+      ASK_SUFFIX = ".ask"
+
+      # Marks the copy at *path* to be offered. False when the mark could not
+      # be written, and the copy is then not offered.
+      def self.ask!(path : String, notebook : String, note : String, title : String, at : Time = Time.utc) : Bool
+        mark = {notebook: File.expand_path(notebook), note: note, title: title, at: at.to_unix}
+        File.write(path + ASK_SUFFIX, mark.to_json, perm: Burl::Paths::PRIVATE_FILE)
+        true
+      rescue error
+        STDERR.puts "burl: could not mark the kept text to be offered: #{error.message}"
+        false
+      end
+
+      # The copies marked for *notebook*, oldest first. A mark this cannot
+      # read, or whose copy is gone, is passed over.
+      def self.asks(notebook : String) : Array(Ask)
+        wanted = File.expand_path(notebook)
+        folder = dir
+        return [] of Ask unless Dir.exists?(folder)
+        found = Dir.children(folder).select(&.ends_with?(".md#{ASK_SUFFIX}")).compact_map do |name|
+          read_ask(File.join(folder, name), wanted)
+        end
+        found.sort_by! { |ask| {ask.at, ask.copy} }
+      rescue File::Error
+        [] of Ask
+      end
+
+      private def self.read_ask(mark : String, notebook : String) : Ask?
+        copy = mark.chomp(ASK_SUFFIX)
+        return nil unless File.exists?(copy)
+        json = JSON.parse(File.read(mark))
+        return nil unless json["notebook"].as_s == notebook
+        Ask.new(copy, json["note"].as_s, json["title"].as_s, Time.unix(json["at"].as_i64))
+      rescue JSON::ParseException | KeyError | TypeCastError | File::Error
+        nil
+      end
+
+      # The copy at *path* is not to be offered any more; the copy stays.
+      def self.unask!(path : String) : Nil
+        File.delete?(path + ASK_SUFFIX)
+      rescue File::Error
+      end
+
+      # The copy and its mark, once a saved note holds the text.
+      def self.remove!(path : String) : Nil
+        File.delete?(path)
+        unask!(path)
+      rescue error : File::Error
+        STDERR.puts "burl: could not remove the kept text: #{error.message}"
       end
 
       private def self.fresh_path(folder : String, stem : String) : String

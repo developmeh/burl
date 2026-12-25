@@ -644,6 +644,14 @@ module Burl
           # Ctrl+S raises that failure until "save-works". See
           # `App#arm_save_fault!`.
           arm_save_fault!(step[11..])
+        when "kept-open"
+          kept_open!
+        when "kept-not-now"
+          kept_not_now!
+        when .starts_with?("kept-copy:")
+          # "kept-copy:<text>" -- plan SAVEKEEPS slice 4: a copy marked for
+          # the open note, as an earlier window's failed save leaves it.
+          script_kept_copy!(step[10..])
         when "save-works"
           arm_save_fault!(nil)
         when .starts_with?("action-fails:")

@@ -1515,6 +1515,7 @@ module Burl
         # screen that does (J1's rule, `#guidance_kept_this_frame?`).
         clear_status! unless db.path == @db.path || guidance_kept_this_frame?
         forget_queued_todo_lines! unless db.path == @db.path
+        forget_kept_offers! unless db.path == @db.path
         # The kept sentence was about the notebook going (WLOG-8).
         forget_kept!
         # ADR-0074: the outgoing notebook's queue file stays for its next
@@ -2468,6 +2469,8 @@ module Burl
         return keep_read_only_at_quit! if read_only?
         commit_table_cell! if table_cell_focused?
         flush_body! if @body_autosaver.dirty?
+        # What an earlier failure marked to be offered is saved now.
+        save_landed! unless @save_failure.try(&.disk?)
         # Kept mode (WLOG-8): the body went to the write log above, but a
         # guidance edit is not something the log keeps, and its refusal
         # is swallowed by `#write_guidance!`. So it goes to the recovered

@@ -314,6 +314,19 @@ module Burl
         "not quit#{SEPARATOR}a copy is in #{folder}#{SEPARATOR}your text could not be saved#{SEPARATOR}quit again to leave"
       end
 
+      # Plan SAVEKEEPS slice 4: the next open's offer of text kept when a save
+      # failed, its two links, and "Open it" that could not make the note.
+      KEPT_OPEN_LINK    = "[ Open it ]"
+      KEPT_NOT_NOW_LINK = "[ Not now ]"
+
+      def self.kept_offer(title : String) : String
+        %(text of "#{title}" was kept when it could not be saved)
+      end
+
+      def self.kept_not_opened(folder : String) : String
+        "could not make the note#{SEPARATOR}the text is still in #{folder}"
+      end
+
       # A switch to another notebook refused because a remark draft could
       # not be written (plan 285, burl-support2's M1). No line said this, so
       # these are the words REVIEW 1604's question 24 proposes, standing in

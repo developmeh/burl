@@ -176,6 +176,8 @@ module Burl
         return FooterTarget::Conflicts if in_footer_conflicts?(px, py)
         return FooterTarget::Sync if in_footer_sync?(px, py)
         return FooterTarget::Recipe if in_footer_recipe?(px, py)
+        return FooterTarget::KeptOpen if in_footer_link?(@footer_open_rect, px, py)
+        return FooterTarget::KeptNotNow if in_footer_link?(@footer_not_now_rect, px, py)
         nil
       end
 
@@ -183,12 +185,14 @@ module Burl
       # bell asks for (`#footer_bell_tab_at`), read where the press landed.
       private def press_footer_target!(target : FooterTarget, bell_tab : BellFace::Tab) : Nil
         case target
-        in .changes?   then @actions["toggle-changes"].call
-        in .bell?      then bell_footer_click!(bell_tab)
-        in .proposals? then @actions["open-proposals"].call
-        in .conflicts? then @actions["open-conflicts"].call # the Conflicts view (plan 2052 S7)
-        in .sync?      then @actions["sync"].call
-        in .recipe?    then @actions["open-running-recipe"].call
+        in .changes?      then @actions["toggle-changes"].call
+        in .bell?         then bell_footer_click!(bell_tab)
+        in .proposals?    then @actions["open-proposals"].call
+        in .conflicts?    then @actions["open-conflicts"].call # the Conflicts view (plan 2052 S7)
+        in .sync?         then @actions["sync"].call
+        in .recipe?       then @actions["open-running-recipe"].call
+        in .kept_open?    then kept_open!
+        in .kept_not_now? then kept_not_now!
         end
       end
 
@@ -386,7 +390,7 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       def footer_file_details : String
-        @recipe_finishing.try(&.line) || recipe_writing_text || drag_status_text || sign_refusal_text || save_failed_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || sync_hover_text || unreadable_text || queue_last_time_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text || recipe_running_text || sync_running_text ||
+        @recipe_finishing.try(&.line) || recipe_writing_text || drag_status_text || sign_refusal_text || save_failed_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || sync_hover_text || unreadable_text || queue_last_time_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text || recipe_running_text || sync_running_text || kept_offer_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || unreadable_note_text || Footer.file_details(
           file_zone_size ? File.basename(@db.path) : nil, file_zone_size, @note_count,
           proposal_footer_text ? 0 : @queued_conflicts, @remarked_lines, seen_footer_text) +

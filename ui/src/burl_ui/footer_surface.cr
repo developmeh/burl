@@ -69,6 +69,16 @@ module Burl
         # MR-PANE (note 1068): where the file zone drew "[ Proposals ]", or
         # nil when it did not, so a click goes where the link was drawn.
         abstract def footer_proposals_drawn(rect : RaylibCompose::Rect?) : Nil
+
+        # The end of the file zone that a narrow window does not cut, or nil
+        # (plan SAVEKEEPS slice 4), and where its two links were drawn.
+        def footer_file_tail : String?
+          nil
+        end
+
+        def footer_offer_drawn(open : RaylibCompose::Rect?, not_now : RaylibCompose::Rect?) : Nil
+        end
+
         # Where the file zone's line was drawn.
         abstract def footer_file_drawn(rect : RaylibCompose::Rect) : Nil
         # The bell (plan 369 slice 2, frames U2 and U3), drawn by the host
@@ -249,9 +259,12 @@ module Burl
           @host.footer_drawn(mode_text, save_text)
           return
         end
-        file_text = Footer.truncate(@host.footer_file_details, zone_end - PAD - file_x) do |s|
+        details = @host.footer_file_details
+        tail = @host.footer_file_tail || ""
+        room = zone_end - PAD - file_x - (tail.empty? ? 0 : canvas.measure(tail, @font_size))
+        file_text = Footer.truncate(details.rchop(tail), room) do |s|
           canvas.measure(s, @font_size)
-        end
+        end + tail
         canvas.text(file_text, file_x, text_y, @font_size,
           @host.footer_file_error? ? RaylibCompose::Role::Error : RaylibCompose::Role::Label)
         # The *truncated* string's width: the zone is as wide as what
@@ -267,6 +280,15 @@ module Burl
         end
         link.try { |r| canvas.record("footer.proposals", r) }
         @host.footer_proposals_drawn(link)
+        open, not_now = {Footer::KEPT_OPEN_LINK, Footer::KEPT_NOT_NOW_LINK}.map do |words|
+          at = tail.empty? ? nil : file_text.rindex(words)
+          next nil unless at
+          RaylibCompose::Rect.new(file_x + canvas.measure(file_text[0, at], @font_size), y + 2,
+            canvas.measure(words, @font_size), rect.h - 4)
+        end
+        open.try { |r| canvas.record("footer.kept-open", r) }
+        not_now.try { |r| canvas.record("footer.kept-not-now", r) }
+        @host.footer_offer_drawn(open, not_now)
 
         @host.footer_drawn(file_text, save_text)
       end

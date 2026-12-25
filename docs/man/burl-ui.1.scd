@@ -605,7 +605,10 @@ so none of them reach it; *settings.json* does.
 *XDG_STATE_HOME*
 	Where *burl/crashes/* keeps crash reports, *burl/* the shader
 	compile log, and *burl/recovered/* text burl could not write because
-	its notebook was replaced on disk. Default *~/.local/state*. On
+	its notebook was replaced on disk, or because a save failed. After a
+	failed save, the next open of that notebook offers the text: *Open it*
+	makes a note holding it beside the note it came from and then removes
+	the file; *Not now* asks again at the next open. Default *~/.local/state*. On
 	macOS the default is *~/Library/Logs*, and *~/Library/Application
 	Support* for the recovered text.
 *BURL_UI_SETTINGS*

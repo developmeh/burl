@@ -1,0 +1,4 @@
+# Plan SAVEKEEPS slice 4. Text kept when an earlier save failed is offered
+# in the footer's left zone; the two links are never cut.
+mode Tree
+footer_file text of "Getting started" was kept when it could not be saved  [ Open it ]  [ Not now ]
