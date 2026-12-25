@@ -48,6 +48,12 @@ fun main() {
     check("a saved place in a files folder is not resumed",
         ReadingPlace.resume(ReadingPlace.Saved("nb1", "notes/12-files/x.html", 7), "nb1", pages, index) { true } == index to -1)
 
+    val text = "$pages/notes/12-files/a.txt"
+    check("a text file is saved",
+        ReadingPlace.save("nb1", "file://$text", pages, 30) == ReadingPlace.Saved("nb1", "notes/12-files/a.txt", 30))
+    check("the new Activity opens at that text file",
+        ReadingPlace.resume(ReadingPlace.Saved("nb1", "notes/12-files/a.txt", 30), "nb1", pages, index) { true } == text to 30)
+
     if (failures > 0) { println("$failures reading-place check(s) failed"); kotlin.system.exitProcess(1) }
     println("reading place: all checks passed")
 }
