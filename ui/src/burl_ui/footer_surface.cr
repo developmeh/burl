@@ -73,6 +73,9 @@ module Burl
         # The end of the file zone that a narrow window does not cut, or nil
         # (plan SAVEKEEPS slice 4), and where its two links were drawn.
         abstract def footer_file_tail : String?
+        # A shorter form of the file zone's line `details`, used when the
+        # zone cannot hold it, or nil when it has none.
+        abstract def footer_file_short(details : String) : String?
         abstract def footer_offer_drawn(open : RaylibCompose::Rect?, not_now : RaylibCompose::Rect?) : Nil
 
         # Where the file zone's line was drawn.
@@ -283,6 +286,9 @@ module Burl
         room -= canvas.measure(tail, @font_size) unless tail.empty?
         words = details.rchop(tail)
         words = Footer::KEPT_OFFER_SHORT if !tail.empty? && canvas.measure(words, @font_size) > room
+        if tail.empty? && canvas.measure(words, @font_size) > room && (short = @host.footer_file_short(details))
+          words = short
+        end
         text = Footer.truncate(words, room) do |s|
           canvas.measure(s, @font_size)
         end

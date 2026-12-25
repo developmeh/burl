@@ -2208,8 +2208,9 @@ module Burl
       # lists five files that write these two; a sixth fails the check
       # (#538). Raising the baseline is the wrong answer: a baseline line
       # is permanent, and this helper is two lines.
-      private def say_status!(message : String) : Nil
+      private def say_status!(message : String, short : String? = nil) : Nil
         @link_status = message
+        @link_status_short = short ? {message, short} : nil
         @link_status_frame = @frame
         # Plan 1509 IDLECPU: often said from `#update` with no key behind it.
         async_changed!

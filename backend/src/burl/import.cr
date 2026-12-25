@@ -5,6 +5,7 @@ require "./drains"
 require "./meetings"
 require "./senders"
 require "./identity_root_sign"
+require "./identity_trust_changes"
 require "./conflict_answers"
 require "./private_temp"
 require "./merkle"
@@ -332,7 +333,10 @@ module Burl
       decoration_changed : Int32 = 0,
       # Plan 2542 REBUILDWAY: the copy did not match its own record, and
       # was taken with that record rebuilt (`import_rebuild.cr`).
-      rebuilt : Bool = false do
+      rebuilt : Bool = false,
+      # REVIEW 3054: each person or agent whose trust level the drain's
+      # identity rows changed, as `Report#identity_trust` predicts.
+      identity_trust : Array(Identity::TrustChanges::Change) = [] of Identity::TrustChanges::Change do
       # What receive and `burl-backend merge` say of a drain (ADR-0054,
       # *No window*): the notes it changed on arrival, the rows waiting,
       # and the proposal they wait in.
@@ -588,7 +592,11 @@ module Burl
       identity_kept : Array(IdentityKept) = [] of IdentityKept,
       # Plan 1857 FORKDECOR: one row of words per decoration change, from
       # `DecorDrain.plan`, the plan `Pass#apply!` applies.
-      decoration : Array(String) = [] of String do
+      decoration : Array(String) = [] of String,
+      # REVIEW 3054: each person or agent whose trust level is different
+      # after the drain's identity rows land, asked before and after the
+      # union `Pass#apply!` makes.
+      identity_trust : Array(Identity::TrustChanges::Change) = [] of Identity::TrustChanges::Change do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -611,7 +619,14 @@ module Burl
       def empty? : Bool
         notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? &&
           settings_count.zero? && identity_links.empty? && runs.zero? &&
-          revocations_arrived.zero? && identity_kept.empty? && decoration.empty?
+          revocations_arrived.zero? && identity_kept.empty? && decoration.empty? &&
+          identity_trust.empty?
+      end
+
+      # The preview's trust line, nil when no level changes: `2 trust
+      # change(s)`.
+      def trust_line : String?
+        Identity::TrustChanges.count_line(identity_trust)
       end
 
       # The preview's run-records line, nil when no run arrives.
@@ -1103,10 +1118,13 @@ module Burl
         # result counts it and is not `nothing_to_do`, which the host
         # reads as "no need to save".
         runs = 0
+        trust = [] of Identity::TrustChanges::Change
         if db.db.using_connection { |conn| Identity::Rows.missing?(conn, source.identity) }
           WriteTransaction.open(db.db) do |conn|
             runs = runs_missing(conn, source.identity)
-            Identity::Rows.union!(conn, source.identity)
+            trust = Identity::TrustChanges.around(conn, Identity::Rows.missing(conn, source.identity), home_key(db.path)) do
+              Identity::Rows.union!(conn, source.identity)
+            end
           end
         end
         # A "keep mine" answered on a copy changes no line, so a copy
@@ -1144,7 +1162,7 @@ module Burl
         already = Result.new(nil, nil, 0,
           nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero? && decorated.zero?, detail: detail,
           runs_carried: runs, answers_stamped: stamped, answers_conflicted: conflicted,
-          decoration_changed: decorated)
+          decoration_changed: decorated, identity_trust: trust)
         note_result(span, already)
         return already
       end
@@ -1157,6 +1175,7 @@ module Burl
       carried_settings = 0
       carried_runs = 0
       carried_decoration = 0
+      carried_trust = [] of Identity::TrustChanges::Change
       merged_root = ""
       note_count = 0
       block_count = 0
@@ -1224,6 +1243,7 @@ module Burl
           carried_settings = pass.settings_carried
           carried_runs = pass.runs_carried
           carried_decoration = pass.decoration.rows.size
+          carried_trust = pass.identity_trust
           # A line theirs answered differently from home's earlier
           # answer keeps home's text and waits as a write conflict,
           # which replaces any drain conflict the pass queued for it
@@ -1428,7 +1448,8 @@ module Burl
         note_count: note_count, block_count: block_count,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes,
         runs_carried: carried_runs, answers_stamped: answers_stamped,
-        answers_conflicted: answers_conflicted.size, decoration_changed: carried_decoration)
+        answers_conflicted: answers_conflicted.size, decoration_changed: carried_decoration,
+        identity_trust: carried_trust)
       note_result(span, result)
       result
     end
@@ -1485,7 +1506,7 @@ module Burl
           home.db.exec "VACUUM INTO :path", mirror_path
           mirror = Database.open(mirror_path)
           begin
-            report, rebuilt = report_on(mirror, source_path, device, rebuild_record)
+            report, rebuilt = report_on(mirror, source_path, device, rebuild_record, home.path)
             note_report(span, report)
             {report, rebuilt}
           ensure
@@ -1572,7 +1593,8 @@ module Burl
     # read" for a poisoned statement to pin, because there is no file
     # left to read.
     private def self.report_on(mirror : Database, source_path : String,
-                               device : String, rebuild_record : Bool = false) : {Report, Bool}
+                               device : String, rebuild_record : Bool = false,
+                               home_file : String? = nil) : {Report, Bool}
       prepared = prepare_file(mirror, source_path, rebuild_record: rebuild_record)
       source = prepared.source
       # Asked of the mirror, which is home's own `merkle_roots` — the
@@ -1602,6 +1624,7 @@ module Burl
       identity_links = [] of IdentityLink
       runs = 0
       identity_revocations = [] of IdentityRevocation
+      identity_trust = [] of Identity::TrustChanges::Change
       revocations_arrived = 0
       identity_kept = [] of IdentityKept
       decoration = [] of String
@@ -1626,6 +1649,7 @@ module Burl
 
         pass.attachment_origin = shortcut_origin(conn, source, File.basename(source_path, ".burl"))
         pass.byte_source = prepared.byte_source
+        pass.trust_file = home_file
         mark_skips(conn, store, pass, source, import_id, home_live)
         titles_before = rename_before(conn, pass)
         conn.exec "BEGIN IMMEDIATE"
@@ -1674,6 +1698,7 @@ module Burl
         identity_revocations = pass.identity_revocations
         revocations_arrived = pass.revocations_arrived
         identity_kept = pass.identity_kept
+        identity_trust = pass.identity_trust
         decoration = pass.decoration.rows
       end
 
@@ -1690,7 +1715,8 @@ module Burl
         base_created_at: chosen.try(&.created_at), fork: fork,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
         identity_links: identity_links, runs: runs, identity_revocations: identity_revocations,
-        revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration)
+        revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration,
+        identity_trust: identity_trust)
       {report, prepared.rebuilt}
     ensure
       prepared.try { |p| release(p) }
@@ -3094,6 +3120,13 @@ module Burl
     end
 
     # How many `recipe_runs` rows of `rows` home lacks (plan 430 slice 6).
+    # The key this computer uses for `file`, by its fingerprint: the one
+    # whose trust records and links a reader of that file goes by. Nil with
+    # identity off.
+    def self.home_key(file : String?) : String?
+      Attribution.identity.try(&.for_file(file)).try(&.fingerprint)
+    end
+
     def self.runs_missing(conn : DB::Connection, rows : IdentityRows) : Int32
       Identity::Rows.missing(conn, rows)["recipe_runs"]?.try { |(_, found)| found.size } || 0
     end
@@ -3681,6 +3714,11 @@ module Burl
       getter identity_revocations = [] of IdentityRevocation
       getter revocations_arrived = 0
       getter identity_kept = [] of IdentityKept
+      # Each person or agent whose trust level the rows `#apply!` unioned
+      # change (REVIEW 3054), and the file whose identity choice reads them:
+      # the connection's own, unless the pass runs on a copy of it.
+      getter identity_trust = [] of Identity::TrustChanges::Change
+      property trust_file : String? = nil
 
       def settings_carried : Int32
         settings_changes.size
@@ -4731,7 +4769,9 @@ module Burl
         arrived = missing["cross_signatures"]?
         arrived_revocations = missing["key_revocations"]?
         @runs_carried = Import.runs_missing(@conn, @source.identity)
-        Identity::Rows.union!(@conn, @source.identity)
+        @identity_trust = Identity::TrustChanges.around(@conn, missing, Import.home_key(@trust_file || Attribution.file_of(@conn))) do
+          Identity::Rows.union!(@conn, @source.identity)
+        end
         if arrived
           links, kept = Import.split_ended_halves(@conn, arrived)
           @identity_links = Import.identity_links(@conn, links)

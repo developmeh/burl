@@ -585,6 +585,14 @@ module Burl
       # the body memos set: this belongs beside the zone that shows it,
       # and neither needs a constructor argument.
       @link_status : String? = nil
+      # A message and the same in fewer words, for a footer too narrow for it.
+      @link_status_short : {String, String}? = nil
+
+      # `FooterSurface::Host`: the short form of the message being shown.
+      def footer_file_short(details : String) : String?
+        @link_status_short.try { |(message, short)| short if message == details }
+      end
+
       @link_status_frame = 0
 
       # Between the drag status and the external-change notice in the

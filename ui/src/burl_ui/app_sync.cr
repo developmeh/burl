@@ -71,6 +71,8 @@ module Burl
         property sent : Int32? = 0
         # How many of theirs wait in Proposals, which holds the send.
         property waiting = 0
+        # Each person or agent whose trust level their half changed here.
+        property trust = [] of Burl::Identity::TrustChanges::Change
 
         def initialize(@db, @computer)
         end
@@ -344,6 +346,7 @@ module Burl
         run = @sync || return
         return unless run.copy == path
         run.came_in = Burl::Drains.applied(@db.db, result.import_id)
+        run.trust = result.identity_trust
         run.copy = nil
         # Sync's own copy, and merged: a click a day would fill the folder.
         {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{path}#{suffix}") }
@@ -433,7 +436,8 @@ module Burl
         trace_sync(run, ended)
         return unless run.db.same?(@db)
         if ended.whole?
-          say_status!(Footer.sync_done(run.name, sync_time, run.came_in, run.sent))
+          done = Footer.sync_done(run.name, sync_time, run.came_in, run.sent)
+          say_status!(Footer.sync_with_trust(done, run.trust), Footer.sync_with_trust(done, run.trust, named: false))
         elsif ended.waits?
           say_status!(Footer.sync_waits(run.name, run.came_in, run.waiting))
         else

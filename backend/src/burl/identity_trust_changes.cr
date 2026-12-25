@@ -1,0 +1,225 @@
+require "json"
+require "./identity"
+require "./identity_alias"
+require "./identity_link"
+require "./identity_rows"
+require "./identity_trust"
+
+module Burl
+  module Identity
+    # Whose trust level is different after identity rows land than before
+    # (REVIEW 3054): one `Change` for each person or agent, in the words
+    # the import window's rows, `burl-backend report` and the footer's
+    # sync line use.
+    #
+    # The level is asked the way every reader asks it (`Trust.level_of`),
+    # before the rows land and after. So a record that does not count
+    # here makes no change, and neither does one that leaves the level as
+    # it is. A link half that completes a link and a revocation are
+    # covered too: the records the computer concerned signed are asked
+    # about as well.
+    module TrustChanges
+      # One person or agent whose level changed. `name` is cleaned and cut
+      # (`Link.display_name`); `key` is the short form of their key.
+      # `quoted`: no signature covers the name, so it is drawn in quotes
+      # (a person whose key this file did not hold before, or an agent
+      # with no certificate by this computer or one linked with it).
+      # `before` and `after` are levels, nil for none. `by` is the name of
+      # the computer whose record decides the level now, and `ended` is
+      # whose key ended when that is why the level fell ("studio-mac's").
+      record Change,
+        name : String,
+        key : String,
+        quoted : Bool,
+        agent : Bool,
+        before : String?,
+        after : String?,
+        by : String?,
+        ended : String? = nil do
+        # `Dana 1YRW...8LM`, `"Dana" 1YRW...8LM`, `lane-a (agent)` or
+        # `"lane-a" 1YRW...8LM (agent)`.
+        def who : String
+          if agent
+            quoted ? "#{name.inspect} #{key} (agent)" : "#{name} (agent)"
+          else
+            "#{quoted ? name.inspect : name} #{key}"
+          end
+        end
+
+        # `trusted by studio-mac`, `raised to trusted by studio-mac`,
+        # `removed, studio-mac's key ended`, `its guidance counts, by
+        # studio-mac`.
+        def what : String
+          words = if agent
+                    after ? "its guidance counts" : "its guidance stops counting"
+                  elsif (now = after).nil?
+                    "removed"
+                  elsif (was = before).nil?
+                    now
+                  elsif Trust::RANK[now] > Trust::RANK[was]
+                    "raised to #{now}"
+                  else
+                    "lowered to #{now}"
+                  end
+          if whose = ended
+            "#{words}, #{whose} key ended"
+          elsif computer = by
+            agent ? "#{words}, by #{computer}" : "#{words} by #{computer}"
+          else
+            words
+          end
+        end
+
+        # The row's words after `trust  `.
+        def row_text : String
+          "#{who}: #{what}"
+        end
+
+        # The words after `Trust: ` in the footer's sync line: `Dana trusted
+        # by studio-mac`, and for a name in quotes the key too. `named`
+        # false leaves the quoted name out and keeps the key, for a footer
+        # that cannot hold both.
+        def sync_text(named : Bool = true) : String
+          return row_text if agent
+          return "#{name} #{what}" unless quoted
+          named ? "#{name.inspect} #{key} #{what}" : "#{key} #{what}"
+        end
+
+        # A person added or raised to trusted: the window says what that
+        # gives.
+        def gains_trusted? : Bool
+          after == "trusted"
+        end
+      end
+
+      # `1YRW...8LM`: the key's fingerprint without its `SHA256:`, cut to
+      # its first four and last three characters.
+      def self.short_key(fingerprint : String) : String
+        body = fingerprint.lchop("SHA256:")
+        body.size <= 10 ? body : "#{body[0, 4]}...#{body[-3..]}"
+      end
+
+      # The count line, nil at zero: `2 trust change(s)`.
+      def self.count_line(changes : Array(Change)) : String?
+        changes.empty? ? nil : "#{changes.size} trust change(s)"
+      end
+
+      # What one key read as, before or after.
+      private record Seen, level : String?, decider : String?, decider_ended : Bool, held : Bool
+
+      # Runs the block, which adds `arriving` (the rows this file lacks) to
+      # `conn`, and answers each level `home` reads differently afterwards,
+      # by name. With `home` nil, identity off, nothing is read.
+      def self.around(conn : DB::Connection, arriving : Rows::Tables, home : String?, & : ->) : Array(Change)
+        unless home
+          yield
+          return [] of Change
+        end
+        asked = subjects(conn, arriving, home)
+        before = asked.to_h { |subject| {subject, seen(conn, subject, home)} }
+        yield
+        changes = asked.compact_map do |subject|
+          change(conn, subject, home, before[subject], seen(conn, subject, home))
+        end
+        changes.sort_by { |c| {c.name, c.key} }
+      end
+
+      private def self.seen(conn : DB::Connection, subject : String, home : String) : Seen
+        decider = Trust.decided_by(conn, subject, home)
+        Seen.new(Trust.level_of(conn, subject, home), decider,
+          decider ? Link.revoked?(conn, decider) : false, !Identity.keys_for(conn, subject).empty?)
+      end
+
+      private def self.change(conn : DB::Connection, subject : String, home : String, was : Seen, now : Seen) : Change?
+        return nil if was.level == now.level
+        agent = was.level == "guidance" || now.level == "guidance"
+        name, quoted = agent ? agent_name(conn, subject, home) : {Identity.root_name(conn, subject), !was.held}
+        Change.new(Link.display_name(name || ""), short_key(subject), quoted, agent, was.level, now.level,
+          now.decider.try { |signer| computer_name(conn, signer) },
+          fell?(was.level, now.level) ? ended(conn, subject, home, agent, was) : nil)
+      end
+
+      private def self.fell?(was : String?, now : String?) : Bool
+        Trust::RANK[now || "none"] < Trust::RANK[was || "none"]
+      end
+
+      # Whose key ended, when that is why a level fell: the key itself,
+      # this computer's, or the computer's whose record gave the level.
+      private def self.ended(conn : DB::Connection, subject : String, home : String, agent : Bool, was : Seen) : String?
+        return agent ? "its" : "their" if Link.revoked?(conn, subject)
+        return "this computer's" if Link.revoked?(conn, home)
+        decider = was.decider || return nil
+        "#{computer_name(conn, decider)}'s" if !was.decider_ended && Link.revoked?(conn, decider)
+      end
+
+      private def self.computer_name(conn : DB::Connection, fingerprint : String) : String
+        Link.display_name(Identity.root_name(conn, fingerprint) || "")
+      end
+
+      # An agent's name and whether it is drawn in quotes. A certificate
+      # signs the name with the agent's key, so a name certified by this
+      # computer or one linked with it is drawn plain; any other is the
+      # file's own word for the key.
+      private def self.agent_name(conn : DB::Connection, subject : String, home : String) : {String?, Bool}
+        names = conn.query_all(
+          "SELECT DISTINCT alias_name FROM alias_certificates WHERE alias_fingerprint = ? ORDER BY alias_name",
+          subject, as: String)
+        certified = names.find do |name|
+          Alias.certified_roots(conn, subject, name).any? { |root| root == home || Link.linked?(conn, home, root) }
+        end
+        return {certified, false} if certified
+        held = conn.query_one?(
+          "SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'alias' ORDER BY rowid LIMIT 1",
+          subject, as: String)
+        {held, true}
+      end
+
+      # The keys to ask about: those an arriving trust record names, when
+      # its signer is this computer or shares a link half with it, held or
+      # arriving; and, when a link half or a revocation arrives, those the
+      # computers it names have signed a record for, and those computers
+      # themselves. When this computer's own key is ended, every key with
+      # a record.
+      private def self.subjects(conn : DB::Connection, arriving : Rows::Tables, home : String) : Array(String)
+        concerned = Set(String).new
+        each_value(arriving, "cross_signatures", "signer_fingerprint", "signed_fingerprint") do |(signer, signed)|
+          concerned << signer << signed
+        end
+        ended = Set(String).new
+        each_value(arriving, "key_revocations", "revoked_fingerprint") { |values| ended << values[0] }
+        concerned.concat(ended)
+        near = concerned.dup << home
+        conn.query_all(<<-SQL, home, home, as: {String, String}).each { |(a, b)| near << a << b }
+          SELECT signer_fingerprint, signed_fingerprint FROM cross_signatures
+          WHERE signer_fingerprint = ? OR signed_fingerprint = ?
+          SQL
+        found = Set(String).new
+        each_value(arriving, "trust_records", "signer_fingerprint", "subject_fingerprint") do |(signer, subject)|
+          found << subject if near.includes?(signer)
+        end
+        if ended.includes?(home)
+          found.concat(conn.query_all("SELECT DISTINCT subject_fingerprint FROM trust_records", as: String))
+        elsif !concerned.empty?
+          list = concerned.to_a.to_json
+          found.concat(conn.query_all(<<-SQL, list, list, as: String))
+            SELECT DISTINCT subject_fingerprint FROM trust_records
+            WHERE signer_fingerprint IN (SELECT value FROM json_each(?))
+               OR subject_fingerprint IN (SELECT value FROM json_each(?))
+            SQL
+        end
+        found.to_a.sort!
+      end
+
+      # Each row of `table` in `arriving`, as the text of `columns`. A row
+      # with a value that is not text is left out.
+      private def self.each_value(arriving : Rows::Tables, table : String, *columns : String, & : Array(String) ->) : Nil
+        names, rows = arriving[table]? || return
+        at = columns.map { |column| names.index(column) || return }
+        rows.each do |row|
+          values = at.map { |i| row[i].as?(String) || break }
+          yield values.to_a if values
+        end
+      end
+    end
+  end
+end

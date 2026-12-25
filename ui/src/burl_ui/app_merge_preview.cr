@@ -536,6 +536,12 @@ module Burl
           row += MERGE_PREVIEW_LINE_H
           draw_preview_line(runs, left, row, MENU_FONT_SIZE, Palette.text)
         end
+        # REVIEW 3054: how many people or agents have a trust level that
+        # changes, on the same kind of line and left out at zero.
+        if trust = report.trust_line
+          row += MERGE_PREVIEW_LINE_H
+          draw_preview_line(trust, left, row, MENU_FONT_SIZE, Palette.text)
+        end
         row += MERGE_PREVIEW_LINE_H + MERGE_PREVIEW_LINE_H // 2
 
         row = draw_merge_preview_rows(report, left, row, text_w, limit)
@@ -561,8 +567,9 @@ module Burl
         # row fits they all draw; when not, the last line that fits is the
         # "and N more" line, so it is always visible. A count line that
         # wraps takes its second line out of the same space.
+        gives = MergePreviewFit.trusted_line(report, TrustedShaders.on?)
         fit = MergePreviewFit.fit(limit - row, MERGE_PREVIEW_LINE_H,
-          fork ? fork_outside_lines(fork, text_w).size : 0, !!fork.try(&.linked_unidentified))
+          fork ? fork_outside_lines(fork, text_w).size : 0, !!fork.try(&.linked_unidentified), !gives.nil?)
         rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
         shown, hidden = MergePreviewFit.shown(rows, fit)
         drawn = [] of String
@@ -581,8 +588,9 @@ module Burl
           row += MERGE_PREVIEW_LINE_H
         end
         if hidden > 0
-          drawn << "... and #{hidden} more"
-          draw_preview_line("  ... and #{hidden} more", left, row, MENU_FONT_SIZE, Palette.muted)
+          more = MergePreviewFit.more_line(rows, shown, hidden)
+          drawn << more
+          draw_preview_line(Footer.truncate("  #{more}", text_w) { |s| measure_text(s, MENU_FONT_SIZE) }, left, row, MENU_FONT_SIZE, Palette.muted)
           record_region("panel.merge_preview.more", left, row, text_w, MERGE_PREVIEW_LINE_H)
           row += MERGE_PREVIEW_LINE_H
         end
@@ -602,6 +610,13 @@ module Burl
       private def draw_merge_preview_tail(report : Burl::Import::Report,
                                           left : Int32, row : Int32, text_w : Int32) : Int32
         @merge_preview_count = [] of String
+        # REVIEW 3054: what trusted gives, first under the rows, when one of
+        # them adds or raises a person to it.
+        if gives = MergePreviewFit.trusted_line(report, TrustedShaders.on?)
+          draw_preview_line(Footer.truncate(gives, text_w) { |s| measure_text(s, MENU_FONT_SIZE) }, left, row, MENU_FONT_SIZE, Palette.muted)
+          record_region("panel.merge_preview.trusted", left, row, text_w, MERGE_PREVIEW_LINE_H)
+          row += MERGE_PREVIEW_LINE_H
+        end
         if fork = report.fork
           @merge_preview_count = fork_outside_lines(fork, text_w)
           @merge_preview_count.each do |line|

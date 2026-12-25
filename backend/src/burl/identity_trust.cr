@@ -98,6 +98,12 @@ module Burl
         winner(db, subject, home).try { |(level, _, _)| level unless level == "none" }
       end
 
+      # The machine whose record decides `subject`'s level as `home` reads
+      # it, a record of `none` included; nil when no record counts.
+      def self.decided_by(db : DB::Database | DB::Connection, subject : String, home : String) : String?
+        winner(db, subject, home).try { |(_, _, signer)| signer }
+      end
+
       # Whether some record `home` reads, a record by a machine ended since
       # included, put `subject` at a level whose guidance counts: `trusted`
       # for a person, `guidance` for an agent. True after the level was taken

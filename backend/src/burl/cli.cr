@@ -792,6 +792,12 @@ module Burl
       end
       report.identity_line.try { |line| stdout.puts line }
       report.runs_line.try { |line| stdout.puts line }
+      # REVIEW 3054: the trust line and one indented row per change, as the
+      # window's preview draws them.
+      report.trust_line.try do |line|
+        stdout.puts line
+        report.identity_trust.each { |change| stdout.puts "  trust  #{change.row_text}" }
+      end
       # Said outright rather than left to be inferred. The whole hazard of
       # a preview verb is that its output reads exactly like the real
       # one's, and the last line is the one a person scrolls back to.

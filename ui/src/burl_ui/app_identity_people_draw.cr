@@ -39,6 +39,20 @@ module Burl
         end
       end
 
+      # Whose record sets a person's level (REVIEW 3054): the linked
+      # computer by this computer's name for it, or "this machine".
+      def people_row_by(person : Burl::Identity::Trust::Person) : String
+        person.signer == link_home.try(&.fingerprint) ? "this machine" : person.signer_name
+      end
+
+      # A row's second line: `by studio-mac: ` and what the level means. A
+      # long computer name is cut; the words after it stay whole.
+      def people_row_text(person : Burl::Identity::Trust::Person, width : Int32) : String
+        Footer.truncate_keeping("by ", people_row_by(person), ": #{people_row_line(person.level)}", width) do |s|
+          measure_text(s, LINK_SMALL_SIZE + 1)
+        end
+      end
+
       def people_add_label : String
         PersonPairing.on? ? "Add a person..." : "Add a person's key..."
       end
@@ -70,9 +84,7 @@ module Burl
           if Raygui.button(button, trusted ? "Remove..." : "Trust...") != 0
             trusted ? open_trust_remove!(person.fingerprint) : trust_raise!(person.fingerprint)
           end
-          line = people_row_line(person.level)
-          draw_text(Footer.truncate(line, text_w - 10) { |s| measure_text(s, LINK_SMALL_SIZE + 1) },
-            left + 10, row + 20, LINK_SMALL_SIZE + 1, Palette.muted)
+          draw_text(people_row_text(person, text_w - 10), left + 10, row + 20, LINK_SMALL_SIZE + 1, Palette.muted)
           record_region("panel.identity.person", left, row - 2, text_w, LINK_ROW_H - 4)
           row += LINK_ROW_H
         end

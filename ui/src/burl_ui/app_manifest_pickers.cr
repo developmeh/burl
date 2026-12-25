@@ -169,6 +169,10 @@ module Burl
               j.field "decoration" { j.array { ([report.decoration_line].compact + report.decoration).each { |l| j.string l } } }
               # Plan 412 F4a: the link-statements line as drawn, or empty.
               j.field "identity", report.identity_line || ""
+              # REVIEW 3054: the trust line and the line of what trusted gives,
+              # as drawn, or empty.
+              j.field "trust", report.trust_line || ""
+              j.field "trusted", MergePreviewFit.trusted_line(report, TrustedShaders.on?) || ""
               # Each line's kind and text as the rows list draws them, notes
               # first, before the panel cuts them to width, so a rule can name
               # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1) or a
@@ -180,6 +184,7 @@ module Burl
                   report.identity_links.each { |link| j.string "link  #{link.name}: #{link.row_text}" }
                   report.identity_revocations.each { |revocation| j.string "revoked  #{revocation.row_text}" }
                   report.identity_kept.each { |kept| j.string "kept  #{kept.row_text}" }
+                  report.identity_trust.each { |change| j.string "trust  #{change.row_text}" }
                 end
               end
               # The rows as drawn after the fit, in drawing order: the heading
