@@ -3234,6 +3234,27 @@ module Burl
       Copies.recorded_base(conn, copy_id)
     end
 
+    # The merge results the other file carried from this one, by the same name,
+    # tree and time. Nothing else it says of results is added.
+    private def self.carried_results(conn : DB::Connection, theirs_rows : Array({String, String, String}),
+                                     theirs_results : Array({String, String, String})) : Array({String, String, String})
+      (Drains.result_names(conn).to_set & (theirs_rows + theirs_results).to_set).to_a
+    end
+
+    # The newest row both files hold the same: where the copy was taken.
+    private def self.fork_row(conn : DB::Connection, held_at_copy : Set({String, String, String}),
+                              home_with_rowid : Array({String, String, String, Int64})) : {String, String, String}?
+      rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid * 2} }
+      Drains.result_order(conn).each { |name, at| rowid_of[name] = at }                                  # rule:resultorder
+      voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) || Meetings.meeting?(row[0]) } # rule:recordsnotfork
+      voters = held_at_copy.select { |row| Meetings.own_tree?(row[0]) } if voters.empty?                 # rule:owntreefirst
+      # As `named_trees` does: a tree whose only shared rows are base pins still
+      # counts, so pins stand in when nothing else is shared verbatim (pins
+      # outlive checkpoint thinning), rather than the old rule.
+      voters = held_at_copy if voters.empty?
+      voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }
+    end
+
     # The base for a source burl never stamped: the newest tree this
     # database and `theirs.` **both name** (#195).
     #
@@ -3377,18 +3398,14 @@ module Burl
                                    theirs_results : Array({String, String, String}) = [] of {String, String, String}) : String
       # It names their live tree, as an upload pin does here.
       theirs_rows = theirs_rows.reject { |row| row[0].starts_with?(Meetings::PULLED_PREFIX) }
-      # The merge results the other file carried from this one, by the same
-      # name, tree and time. Nothing else it says of results is added.
-      results = Drains.result_names(conn)
-      carried_results = results.to_set & (theirs_rows + theirs_results).to_set
-      theirs_rows += carried_results.to_a.reject { |row| theirs_rows.includes?(row) } # rule:carriedresults
+      carried = carried_results(conn, theirs_rows, theirs_results)
+      theirs_rows += carried.reject { |row| theirs_rows.includes?(row) } # rule:carriedresults
       named = theirs_rows.map(&.[1]).to_set
       store = Merkle.new(conn)
       # By hash, not by `named_trees`' name: it keeps one root per tree,
       # and a tree a real row names too stays shared.
       home_with_rowid = store.named_rows.reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
-      merged = Drains.merged_names(conn)
-      merged |= carried_results.to_a
+      merged = Drains.merged_names(conn) | carried
       home_with_rowid += merged.map { |(name, hash, at)| {name, hash, at, 0_i64} } # rule:mergednames
       kept = home_with_rowid.map(&.[1]).to_set
       trees = store.named_trees.map { |root| {root.hash, root.created_at} } + merged.map { |(_, hash, at)| {hash, at} }
@@ -3396,15 +3413,7 @@ module Burl
       shared = ordered.select { |hash| named.includes?(hash) && kept.includes?(hash) }
       home_rows = home_with_rowid.map { |(name, hash, at, _)| {name, hash, at} }
       held_at_copy = theirs_rows.to_set & home_rows.to_set
-      rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid * 2} }
-      Drains.result_order(conn).each { |name, at| rowid_of[name] = at }                                  # rule:resultorder
-      voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) || Meetings.meeting?(row[0]) } # rule:recordsnotfork
-      voters = held_at_copy.select { |row| Meetings.own_tree?(row[0]) } if voters.empty?                 # rule:owntreefirst
-      # As `named_trees` does: a tree whose only shared rows are base pins
-      # still counts, so pins stand in when nothing else is shared verbatim
-      # (pins outlive checkpoint thinning), rather than the old rule.
-      voters = held_at_copy if voters.empty?
-      fork = voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} } # rule:forkorder
+      fork = fork_row(conn, held_at_copy, home_with_rowid) # rule:forkorder
       # A drain from before ADR-0055 left attachments out and says so nowhere
       # until the next drain settles it. The tree it took in is no meeting: from
       # there, what it left out reads as agreed on and never arrives.
