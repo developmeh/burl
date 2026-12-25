@@ -198,6 +198,8 @@ sc_fetch_and_type() {
   local url="http://127.0.0.1:$sport" f="$t/desk/whole.burl"
   as host peer new edit "$t/host/plain.burl" "home line" >/dev/null 2>&1
   row "fetch" "$f" "$t/host/plain.burl" as desk be old fetch "$url" "$f" --code="$(serve_code)"
+  # A release that cannot fetch from this home gets the file by hand: what it does with it is still to be seen.
+  [ -e "$f" ] || { cp "$t/host/plain.burl" "$f"; say "no file came, so it is copied by hand" "v$(ver "$f")"; }
   row "type a line on old" "$f" - as desk peer old edit "$f" "typed on old"
   say "files" "$(kept "$f")"
   say "old reads" "$(as desk peer old body "$f" Active 2>&1)"

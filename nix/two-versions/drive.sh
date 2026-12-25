@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Two versions of burl against each other, on 127.0.0.1, every file and every HOME under a new scratch directory.
+# Written for one pair and kept for it: an OLD before 1.85 against a NEW that is 1.85 (run.sh v1.84.0 v1.85.0). Its
+# expectations are not true of 1.86; for a later pair record a table (run.sh --table, table.sh).
 # OLD_BE, OLD_PEER, NEW_BE and NEW_PEER name the binaries of each version (run.nix sets them).
 #
 # Each round starts one version's router and serve, and has a computer and a phone of the same or the other version pair,
