@@ -24,8 +24,9 @@ Burl::WriteAudit.enabled = true
 Spec.before_suite { ENV.delete("SPEC_SPLIT") }
 
 # Puts the environment and `Burl::Attribution`'s process-wide writer,
-# identity and device signer back after every example. Every backend spec
-# file runs in one binary, so whatever one example sets is otherwise still
+# identity and device signer back after every example, and forgets the device
+# id, which may have been read under the example's own config folder. Every
+# backend spec file runs in one binary, so whatever one example sets is otherwise still
 # set in the files after it. `PhoneEngine.open` sets HOME, the XDG
 # directories, BURL_HOSTNAME and the writer for good, as it must on the
 # phone, and a file that called it without undoing all of that made 13
@@ -46,6 +47,7 @@ Spec.around_each do |example|
     Burl::Attribution.identity = identity
     Burl::Attribution.device_signer = device_signer
     Burl::AcceptSignature.keys = accept_keys
+    Burl::DeviceId.reset!
   end
 end
 
