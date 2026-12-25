@@ -70,6 +70,21 @@ describe "burl-backend recipes" do
     end
   end
 
+  it "names a recipe with no title by its path in what ran" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      notes = Burl::Notes.new(db.db)
+      plans = notes.create(notes.create(nil, "Work").id, "Plans")
+      recipe = notes.create(plans.id, "", body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]", format: "recipe")
+      notes.create(nil, "Inbox")
+      Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
+      db.save
+      db.close
+      ran = recipes_cli(["recipes", "run-due", path, "--now=2099-01-05T09:12"])
+      ran.stdout.should eq("2099-01-05T07:00  ran      Work > Plans > (untitled) (1 change)\n")
+    end
+  end
+
   # A title burl cleaned has no control character, so this one is written
   # around it. A step's reason can hold a file's name the same way.
   it "prints a control character in what ran as its escape" do
