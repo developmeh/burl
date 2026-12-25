@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "./support/app_helpers"
+require "./support/due_frames"
 
 # A run that falls due works its lists off the window, as a run by hand does
 # (note 2897 unit 10): nobody clicked it, so a freeze would take a person
@@ -24,7 +25,7 @@ class Burl::UI::App
     @elapsed += 1.0
     @frame += 1
     drain_queue!
-    run_due_recipes!
+    due_frames!
   end
 
   # One item of the lists being worked out.

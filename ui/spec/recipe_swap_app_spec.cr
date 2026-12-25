@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
 require "./support/app_helpers"
+require "./support/due_frames"
 
 # What the window keeps about recipes belongs to one notebook, and is replaced
 # when another one opens (plan 430).
@@ -35,7 +36,7 @@ class Burl::UI::App
     @frame += 1
     Burl::WriteTransaction.with_busy_timeout(0) do
       drain_queue!
-      run_due_recipes!
+      due_frames!
     end
   end
 

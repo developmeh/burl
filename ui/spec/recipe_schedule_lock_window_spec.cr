@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
 require "./support/app_helpers"
+require "./support/due_frames"
 
 # The due-check while changes wait for the write lock, or another process
 # holds it (plan 2623 slice 5b, R7): it waits, says nothing, puts none of a
@@ -55,7 +56,7 @@ class Burl::UI::App
     @frame += 1
     Burl::WriteTransaction.with_busy_timeout(0) do
       drain_queue!
-      run_due_recipes!
+      due_frames!
     end
   end
 

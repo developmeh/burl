@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
 require "./support/app_helpers"
+require "./support/due_frames"
 require "./support/todo_lines"
 
 # The window's half of REVIEW 2894: a due todo.txt line a person wrote here
@@ -10,7 +11,7 @@ require "./support/todo_lines"
 class Burl::UI::App
   def twa_due_check! : Nil
     @schedule_checked = nil
-    run_due_recipes!
+    due_frames!
   end
 
   # Buffer row `row` as a person's edit leaves it, not saved yet.

@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
 require "./support/app_helpers"
+require "./support/due_frames"
 require "./support/todo_lines"
 
 # Plan 430, slice DUEDATE: the window's once-a-minute due-check, with a
@@ -10,7 +11,7 @@ class Burl::UI::App
   # One due-check, as a frame of a new minute, or a new window, makes it.
   def dd_due_check! : Nil
     @schedule_checked = nil
-    run_due_recipes!
+    due_frames!
   end
 
   def dd_status : String?
