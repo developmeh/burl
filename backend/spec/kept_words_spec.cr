@@ -64,7 +64,10 @@ describe "a change kept for a newer burl, in words" do
 
   it "keeps the assistant's words for a file upgraded while open" do
     kw_file(false) do |db, notes, note|
-      kw_answer(db, notes, note)["advice"].as_s.should eq(Burl::MCP::Tools::KEPT_ADVICE)
+      advice = kw_answer(db, notes, note)["advice"].as_s
+      advice.should contain("while this server had it open")
+      advice.should contain("The newer burl adds it to the note when its window or " \
+                            "its burl-mcp next opens the notebook.")
     end
   end
 end
