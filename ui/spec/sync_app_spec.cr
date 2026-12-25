@@ -99,7 +99,7 @@ private class SynJobs < Burl::UI::Jobs
   end
 end
 
-private record SynPair, app : Burl::UI::App, db : Burl::Database, home : Burl::Database,
+record SynPair, app : Burl::UI::App, db : Burl::Database, home : Burl::Database,
   host : Burl::Serve::Host, store : Burl::Identity::Store, me : Burl::Identity::Root,
   root : Burl::Identity::Root, dir : String do
   def paired! : Nil
@@ -114,7 +114,7 @@ private def syn_key(agent : IdentityAppSpecAgent, name : String) : Burl::Identit
   Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
 end
 
-private def syn_id(db : Burl::Database) : Int64
+def syn_id(db : Burl::Database) : Int64
   db.db.query_one("SELECT id FROM notes WHERE title = 'Plan'", as: Int64)
 end
 
@@ -123,7 +123,7 @@ private def syn_body(db : Burl::Database) : String
 end
 
 # Types over line `at` of Plan, which keeps its id.
-private def syn_type(db : Burl::Database, at : Int32, text : String) : Nil
+def syn_type(db : Burl::Database, at : Int32, text : String) : Nil
   id = syn_id(db)
   lines = db.db.query_all("SELECT stable_id, text FROM blocks WHERE note_id = ? ORDER BY ordinal", id,
     as: {String, String}).map { |(sid, was)| {sid.as(String?), was} }
@@ -135,7 +135,7 @@ end
 # A window on a copy of home's notebook, linked with home both ways, with
 # home's host key kept under its root, as a pairing leaves them. The sync
 # record is the example's to write (`SynPair#paired!`).
-private def syn_pair(receive : Bool = true, &)
+def syn_pair(receive : Bool = true, &)
   agent = IdentityAppSpecAgent.new
   saved = {"HOME", "XDG_CONFIG_HOME", "BURL_UI_SETTINGS", "BURL_HOSTNAME"}.map { |k| {k, ENV[k]?} }
   saved_identity, saved_process = Burl::Attribution.identity, Burl::Attribution.process
