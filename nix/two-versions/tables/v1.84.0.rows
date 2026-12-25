@@ -146,15 +146,16 @@ ROW|new router, a notebook upgraded while it runs|home=new other=old|router resu
 ROW|new router, a notebook upgraded while it runs|home=new other=old|pull after pause and resume|FAILS(1)|target vnone->vnone unchanged|source vnone->vnone|Burl::Serve::Client::Refused: the host answered 426: Your burl is too old for localhost. Update it, then try again.
 FAIL|old computer fetches a whole notebook from a new home|the host signs its key (exit 0, wanted "Signed this computer's key")|No notebook is being served, so there is nothing to sign.
 ROW|old computer fetches a whole notebook from a new home|home=new other=old|fetch|FAILS(1)|target vnone->vnone unchanged|source v46->v46|burl-backend: the host answered 426: Your burl is too old for localhost. Update it, then try again.
-ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on old|FAILS(1)|target vnone->vnone unchanged|source vnone->vnone|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
-SAY|old computer fetches a whole notebook from a new home|files|
-SAY|old computer fetches a whole notebook from a new home|old reads|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
-SAY|old computer fetches a whole notebook from a new home|format on disk|vnone
-ROW|old computer fetches a whole notebook from a new home|home=new other=old|open on new as the window does|FAILS(1)|target vnone->vnone unchanged|source vnone->vnone|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
-ROW|old computer fetches a whole notebook from a new home|home=new other=old|open on new|FAILS(1)|target vnone->vnone unchanged|source vnone->vnone|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
-ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on new|FAILS(1)|target vnone->vnone unchanged|source vnone->vnone|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
-SAY|old computer fetches a whole notebook from a new home|new reads|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
-SAY|old computer fetches a whole notebook from a new home|files after|
+SAY|old computer fetches a whole notebook from a new home|no file came, so it is copied by hand|v46
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on old|FAILS(1)|target v46->v46 unchanged|source vnone->vnone|Burl::KeptInLog: a newer burl upgraded this file while it was open here, so this change was kept in the file's write log for that burl to add. Nothing else was written.
+SAY|old computer fetches a whole notebook from a new home|files|whole.burl whole.burl-shm whole.burl-wal
+SAY|old computer fetches a whole notebook from a new home|old reads|first line home line
+SAY|old computer fetches a whole notebook from a new home|format on disk|v46
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|open on new as the window does|WORKS|target v46->v46 changed|source vnone->vnone|replayed 1
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|open on new|WORKS|target v46->v46 unchanged|source vnone->vnone|first line home line typed on old
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on new|WORKS|target v46->v46 changed|source vnone->vnone|
+SAY|old computer fetches a whole notebook from a new home|new reads|first line home line typed on old typed on new
+SAY|old computer fetches a whole notebook from a new home|files after|whole.burl
 ROW|paired old, then both updated|home=new other=old|home: router upgrade shared --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v45 -> v46 shared: upgraded v45 -> v46; the file as it was is at T/host/shared.burl.v45-backup (to go back, rename it to T/host/shared.burl)
 ROW|paired old, then both updated|home=new other=old|home: router upgrade pocket --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v45 -> v46 pocket: upgraded v45 -> v46; the file as it was is at T/host/pocket.burl.v45-backup (to go back, rename it to T/host/pocket.burl)
 ROW|paired old, then both updated|home=new other=old|phone: answer No while only home is updated|FAILS(1)|target v46->v46 unchanged|source vnone->vnone|Burl::Serve::Client::Refused: the host answered 426: Your burl is too old for localhost. Update it, then try again.
