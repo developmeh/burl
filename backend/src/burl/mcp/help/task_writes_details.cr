@@ -14,7 +14,8 @@ module Burl
           task sits there now. Every field is optional and absent means untouched:
           text replaces the whole sentence, key:value pairs too: restate +tags in
           it, and pass each pair to keep in due/kv in the same call -- they land
-          after the text swap. The line's
+          after the text swap. The answer's dropped lists the pairs, and the
+          priority as "(A)", that the edit removed. The line's
           leading whitespace is NOT part of text: burl reads it as nesting (see
           depth in burl_task_list) and keeps it across the edit, so text beginning
           with whitespace is rejected and nothing here re-indents or repositions a

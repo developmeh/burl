@@ -938,6 +938,7 @@ module Burl
           json.object do
             json.field "changed", changed
             json.field "before", before
+            json.field "dropped", removed_by(task.todo!, todo)
             json.field("task") do
               write_task(json, Tasks::Task.new(
                 note_id: task.note_id, note_title: task.note_title,
@@ -946,6 +947,22 @@ module Burl
             write_merge_field(json, base, merge)
           end
         end
+      end
+
+      # What *before* carried and *after* does not: each key:value pair
+      # whose key is gone, and the priority as "(A)". A changed value is
+      # not a removal.
+      private def removed_by(before : Todotxt::TodoLine, after : Todotxt::TodoLine) : Array(String)
+        kept = Todotxt.pairs(after.text, after.reading)
+        gone = [] of String
+        if (priority = before.priority) && !after.priority
+          gone << "(#{priority})"
+        end
+        Todotxt.pairs(before.text, before.reading).each do |key, value|
+          # `pri:` is the priority's own spelling on a completed line.
+          gone << "#{key}:#{value}" unless key == "pri" || kept.has_key?(key)
+        end
+        gone
       end
 
       # **`text` may not set what `priority`, `done` and `reopen` model**

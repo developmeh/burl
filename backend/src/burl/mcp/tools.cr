@@ -1682,7 +1682,7 @@ module Burl
                        "where without raw it edits whatever sits there); todotxt notes only. Every " \
                        "field is optional, absent untouched, but text replaces the whole sentence, " \
                        "DROPPING key:value pairs: restate +tags in it, pass pairs in kv or due. " \
-                       "Also priority A-Z or null, done, reopen. The line's leading " \
+                       "Also priority A-Z or null, done, reopen; dropped names what an edit removed. The line's leading " \
                        "whitespace is NOT part of text: it is nesting, kept across the edit, and text " \
                        "beginning with whitespace is rejected; burl_task_move repositions. A priority " \
                        "change that would break an order the note already has is REJECTED: move the " \
