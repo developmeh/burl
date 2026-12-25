@@ -6,6 +6,7 @@ require "./notes"
 require "./attribution"
 require "./serve"
 require "./fork_fresh"
+require "./phone_kept_answers"
 
 lib LibSQLite3
   # The folder SQLite makes its temporary files in, read again each time it
@@ -103,7 +104,14 @@ module Burl
       app_dir.try { |dir| home!(dir) }
       ENV[Attribution::HOST_ENV_VAR] = name
       Attribution.process = Attribution.person("ui")
-      new(Database.open(path))
+      db = Database.open(path)
+      # Before anything else writes to it (`.set_aside`). A file that will not
+      # take the move keeps its rows for the next open.
+      begin
+        set_aside(db.db, db.path)
+      rescue SQLite3::Exception
+      end
+      new(db)
     end
 
     # The environment `Paths` reads, all inside `dir`.
@@ -271,7 +279,9 @@ module Burl
         previous = Attribution.device_signer
         Attribution.device_signer = signer
         begin
-          notes.set_body_lines(note_id, lines)
+          # With the lines it read as its base, so an entry kept from here on
+          # has one.
+          notes.merge_body_lines(note_id, lines, blocks, Blocks::Side::Theirs)
         ensure
           Attribution.device_signer = previous
         end
@@ -444,6 +454,15 @@ module Burl
       if waiting > 0 # rule:pullguard
         File.delete?(fresh)
         raise Waiting.new(waiting)
+      end
+      # The log of the fetched file is emptied, and what the old copy holds in
+      # its own is set aside, before anything is deleted or moved.
+      begin
+        empty_log!(fresh)
+        put_aside_closed(path)
+      rescue ex
+        File.delete?(fresh)
+        raise Refused.new("nothing was pulled, and the copy you had is kept: #{ex.message}")
       end
       carried = unsent_remarks(path)
       {path, "#{path}-wal", "#{path}-shm"}.each { |old| File.delete?(old) }

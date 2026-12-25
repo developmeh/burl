@@ -247,11 +247,11 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
   it "loses nothing when stopped after the entry is set aside, or before its row is deleted" do
     pka_copy do |copy|
       copy.keep(copy.with(2, "- [x] Yes"))
-      Burl::PhoneEngine.set_aside_at(copy.path)
+      Burl::PhoneEngine.put_aside_closed(copy.path)
       # Stopped before the delete: the same row is read again.
       copy.keep(copy.with(2, "- [x] Yes"))
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(copy.path))}") { |db| db.exec "UPDATE write_log SET seq = 1" }
-      Burl::PhoneEngine.set_aside_at(copy.path)
+      Burl::PhoneEngine.put_aside_closed(copy.path)
       Burl::PhoneEngine.kept_at(copy.path).size.should eq(1)
       # Stopped after the old copy was deleted and before the new one took its place.
       File.delete(copy.path)

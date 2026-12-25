@@ -29,18 +29,35 @@ module Burl
       notes = Notes.new(@db.db)
       notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       rows = notes.blocks.of(note_id).each_with_index.to_h { |block, i| {block.stable_id, i} }
-      WriteConflicts.pending_for_note(@db, note_id).group_by(&.block_stable_id).compact_map do |line, versions|
+      owed = WriteConflicts.pending_for_note(@db, note_id).group_by(&.block_stable_id).compact_map do |line, versions|
         row = rows[line]? || next
         first = versions.first
         ConflictLine.new(line, row, first.base_text, first.mine_text,
           versions.sort_by(&.number).map { |v| ConflictVersion.new(v.number, v.theirs_text, v.origin.label, v.created_at) })
-      end.sort_by!(&.row)
+      end
+      # A line with a write conflict is answered first; its kept answer is
+      # offered after.
+      sid = notes.find(note_id).not_nil!.stable_id
+      (kept_answers[sid]? || [] of Kept).group_by(&.line.not_nil!).each do |line, kept|
+        row = rows[line]? || next
+        next if owed.any? { |c| c.line == line }
+        owed << ConflictLine.new(line, row, nil, notes.blocks.of(note_id)[row].text,
+          kept.map_with_index { |k, i| ConflictVersion.new(i + 1, k.now, "kept", k.at, k.question) })
+      end
+      owed.sort_by!(&.row)
     end
 
     # How many lines owe an answer in each note that has one, by note id:
     # the strip's "8 write conflicts" (P5).
     def conflict_counts : Hash(Int64, Int32)
-      WriteConflicts.lines_by_note(@db.db).transform_values(&.size)
+      counts = WriteConflicts.lines_by_note(@db.db).transform_values(&.size)
+      kept_answers.each do |sid, kept|
+        id = @db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64) || next
+        taken = WriteConflicts.pending_for_note(@db, id).map(&.block_stable_id).to_set
+        lines = kept.compact_map(&.line).uniq!.count { |line| !taken.includes?(line) }
+        counts[id] = counts.fetch(id, 0) + lines if lines > 0
+      end
+      counts
     end
 
     # Answers line `line` of note `note_id`: version 0 keeps mine, N takes
@@ -56,6 +73,9 @@ module Burl
       published_dir
       owed = conflicts(note_id).find { |c| c.line == line } ||
              raise Refused.new("that line has no write conflict waiting")
+      if owed.versions.first.origin == "kept"
+        return answer_kept(note_id, line, version, signer)
+      end
       unless version.zero? || owed.versions.any? { |v| v.number == version }
         raise Refused.new("that line was not sent a version #{version}")
       end
