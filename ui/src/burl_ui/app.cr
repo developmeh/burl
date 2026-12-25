@@ -2492,14 +2492,14 @@ module Burl
         # text is kept as the read-only arm above keeps it; answered `true`
         # alone, as before, the text was dropped.
         keep_read_only_at_quit!
-      rescue Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
+      rescue Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReadOnly::FromHomeRefused | Burl::ReplacedRefused
         true
       rescue ex : Burl::Identity::SignRefused
         # Unsigned text is not waited for at quit: the agent may never
         # answer. It goes to the recovered folder (F2 residual).
         note_sign_refusal!(ex)
         keep_unsigned_at_quit!
-      rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
+      rescue ex : Burl::WriteRefused | Burl::QueueAhead | Burl::Database::CheckpointBusy
         note_write_refused!(ex)
         false
       rescue Burl::PathEmptyRefused
@@ -2509,7 +2509,10 @@ module Burl
         # Plan SAVEKEEPS: any other failure to write. The quit is refused once,
         # with the text in the recovered folder.
         raise ex if @notebook_swap_unfinished || loop_refusal?(ex)
-        keep_failed_at_quit!(ex)
+        return keep_failed_at_quit!(ex) unless save_refusal?(ex)
+        # Another program's lock: refused as `WriteRefused` is above.
+        note_write_refused!(ex)
+        false
       end
 
       def shutdown! : Nil
@@ -2592,6 +2595,7 @@ module Burl
         # quit has already kept what was unwritten (`#keep_edits_for_quit`).
         if @settings.save_on_close && db_on_disk? && !held_elsewhere? && !damaged? && !unwritable_on_disk? && !replaced_on_disk? && !@db.path_empty?
           begin
+            raise_armed_save_fault!
             if @db.needs_compaction?(walk: true)
               @db.compact!
             elsif dirty_needs_save?
@@ -2620,10 +2624,6 @@ module Burl
             # two stops before it. The edits are committed, in the WAL at
             # the old path, which the file reads again once it is back, and
             # the quit has already kept what was unwritten.
-          rescue ex : SQLite3::Exception | IO::Error | Burl::Merkle::Error
-            # Plan SAVEKEEPS: the edits are committed, and there is no window left
-            # to keep. Carry on to `@db.close`.
-            report_save_failure(ex, crash_report: true)
           rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
             # A newer burl upgraded the file while it was open here (BUG
             # STALEUI, plan 284). The save refuses a file already known to
@@ -2634,6 +2634,10 @@ module Burl
             # was written, and the quit has already kept what was unwritten.
             # What this session committed before the upgrade stays in the
             # WAL, as for `CheckpointBusy` above.
+          rescue ex : SQLite3::Exception | IO::Error | Burl::Merkle::Error
+            # Plan SAVEKEEPS: the edits are committed, and there is no window left
+            # to keep. Carry on to `@db.close`.
+            report_save_failure(ex, crash_report: true) unless save_refusal?(ex)
           end
         end
         # #394. Before `@db.close`, on `#open_database!`'s own reasoning:
@@ -3732,7 +3736,7 @@ module Burl
         # After a disk failure only Ctrl+S says the file is saved.
         save_landed! unless @save_failure.try(&.disk?)
         true
-      rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
+      rescue ex : Burl::WriteRefused | Burl::QueueAhead | Burl::Database::CheckpointBusy
         note_write_refused!(ex)
         false
       rescue ex

@@ -246,7 +246,7 @@ module Burl
         @queue_armed_edits = @tail_autosaver.edits if own
         settle_waiting_notes!(queue)
         reload_body_preserving_caret! if open_body && @mode == Mode::EditBody
-      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+      rescue Burl::WriteRefused | Burl::QueueAhead | Burl::Database::CheckpointBusy
         # The lock again, between the probe and the landing: the next
         # probe tries again.
         @write_queue.try { |held| settle_waiting_notes!(held) }

@@ -53,7 +53,8 @@ module Burl
       end
 
       # Test hook: `full`, `disk`, `tail` (the rewrite of the file's end),
-      # `damaged`, `busy` or `error`, raised by every autosave, Ctrl+S,
+      # `damaged`, `busy`, `queue-ahead`,
+      # `from-home` or `error`, raised by every autosave, Ctrl+S,
       # rename and leave
       # until `nil`. A script step, so no person can arm it.
       def arm_save_fault!(kind : String?) : Nil
@@ -62,12 +63,14 @@ module Burl
 
       private def raise_armed_save_fault! : Nil
         case @save_fault
-        when "full"    then raise SaveFaultSqlite.new(13)
-        when "disk"    then raise SaveFaultSqlite.new(10)
-        when "damaged" then raise SaveFaultSqlite.new(11)
-        when "busy"    then raise SaveFaultSqlite.new(5)
-        when "tail"    then raise Burl::MainFile::Error.new(@db.path, "write_at", 10)
-        when "error"   then raise SaveFault.new("injected by the save-fails:error script step")
+        when "full"        then raise SaveFaultSqlite.new(13)
+        when "disk"        then raise SaveFaultSqlite.new(10)
+        when "damaged"     then raise SaveFaultSqlite.new(11)
+        when "busy"        then raise SaveFaultSqlite.new(5)
+        when "queue-ahead" then raise Burl::QueueAhead.new
+        when "from-home"   then raise Burl::ReadOnly::FromHomeRefused.new(1_i64, "Typed")
+        when "tail"        then raise Burl::MainFile::Error.new(@db.path, "write_at", 10)
+        when "error"       then raise SaveFault.new("injected by the save-fails:error script step")
         end
       end
 
@@ -75,6 +78,7 @@ module Burl
       # process's lock.
       private def save_refusal?(ex : Exception) : Bool
         return true if loop_refusal?(ex)
+        return true if ex.is_a?(Burl::QueueAhead) || ex.is_a?(Burl::ReadOnly::FromHomeRefused)
         ex.is_a?(SQLite3::Exception) && NOT_DAMAGE_CODES.includes?(ex.code & 0xff)
       end
 
