@@ -95,11 +95,14 @@ object Pictures {
     fun html(picture: Picture, pagesDir: String): String {
         val meta = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" " +
             "content=\"width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=8, user-scalable=yes\">"
-        return if (picture.svg)
-            "$meta<style>html,body{margin:0;background:#fff}svg{display:block;width:100vw;height:100vh}</style>" + picture.value
-        else
-            "$meta<style>html,body{margin:0;background:#000}img{display:block;width:100vw;height:100vh;object-fit:contain}</style>" +
-                "<img src=\"${attr(picture.value)}\">"
+        if (picture.svg)
+            return "$meta<style>html,body{margin:0;background:#fff}svg{display:block;width:100vw;height:100vh}</style>" + picture.value
+        // An svg file's dark strokes need white behind them, as a diagram's do.
+        val drawing = picture.value.endsWith(".svg", ignoreCase = true)
+        val back = if (drawing) "#fff" else "#000"
+        val ink = if (drawing) "#000" else "#fff"
+        return "$meta<style>html,body{margin:0;background:$back;color:$ink}img{display:block;width:100vw;height:100vh;object-fit:contain}</style>" +
+            "<img src=\"${attr(picture.value)}\" alt=\"${HandOver.NO_DRAW}\">"
     }
 
     private fun attr(s: String): String =

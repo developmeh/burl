@@ -438,6 +438,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // notebook now has its own (pagesFor), so the old ones go, off the
         // UI thread since they can be a notebook's attachments over again.
         File(cacheDir, "pages").takeIf { it.exists() }?.let { old -> Thread { old.deleteRecursively() }.start() }
+        applicationContext.let { app -> Thread { HandedOut.sweep(app) }.start() }
         web = PageWebView(this, remarkable = { tree?.byPage(pageUrl) != null }, onRemark = ::remarkSelection)
         web.settings.javaScriptEnabled = true
         web.settings.allowFileAccess = true
@@ -448,7 +449,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
                 if (LinkPolicy.mayShow(url, pagesDir)) return false // NAV-POLICY
-                leave(url)
+                val tapped = request.isForMainFrame && request.hasGesture()
+                when (HandOver.route(url, pagesDir, tapped, pageUrl)) {
+                    HandOver.Route.ATTACHED -> openAttached(url)
+                    HandOver.Route.NOT_HERE -> Toast.makeText(this@MainActivity, HandOver.NOT_HERE, Toast.LENGTH_LONG).show()
+                    else -> leave(url)
+                }
                 return true
             }
 
@@ -2300,6 +2306,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val address = book(id).address
             if (wasOpen && opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
             nbDir(id).deleteRecursively(); pagesFor(id).parentFile?.deleteRecursively()
+            HandedOut.sweep(applicationContext, all = true)
             deleteSharedPreferences(Notebooks.prefsName(id))
             saveBooks(Notebooks.remove(books, id))
             // The last to use an address drops its pin, as Forget does.
@@ -3449,6 +3456,18 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         super.onDestroy()
     }
 
+    // A tapped file attached to a note (HandedOut.kt).
+    private fun openAttached(url: String) {
+        val dir = pagesDir
+        HandedOut.open(this, root, url, dir, stillHere = { pagesDir == dir }) { showPictures(listOf(Pictures.Picture(false, it)), 0) }
+    }
+
+    private fun showPictures(items: List<Pictures.Picture>, index: Int) {
+        val viewer = pictureViewer?.takeIf { pictureDir == pagesDir }
+            ?: PictureViewer(this, pagesDir) { }.also { pictureViewer = it; pictureDir = pagesDir }
+        viewer.show(root, items, index)
+    }
+
     // A link out of the notebook: the web and mail open in their own app,
     // anything else goes nowhere. The WebView itself never follows it.
     private fun leave(url: String) {
@@ -3600,11 +3619,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             }
             val opened = Pictures.parse(raw, pagesDir, index)
             if (opened.index < 0) return
-            runOnUiThread {
-                val viewer = pictureViewer?.takeIf { pictureDir == pagesDir }
-                    ?: PictureViewer(this@MainActivity, pagesDir) { }.also { pictureViewer = it; pictureDir = pagesDir }
-                viewer.show(root, opened.items, opened.index)
-            }
+            runOnUiThread { showPictures(opened.items, opened.index) }
         }
     }
 }

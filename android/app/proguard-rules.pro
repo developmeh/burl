@@ -38,3 +38,6 @@
 # instantiated", found on the phone: the first Sync tap crashed the app).
 -keep class co.burl.droid.SyncJobService { <init>(); }
 -keep class co.burl.droid.SyncCancelReceiver { <init>(); }
+
+# The provider of handed files, named in AndroidManifest.xml.
+-keep class co.burl.droid.HandedOut$Provider { <init>(); }

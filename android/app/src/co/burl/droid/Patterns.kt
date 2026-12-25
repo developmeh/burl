@@ -52,7 +52,10 @@ object Patterns {
     // nothing, as the end of a sentence or as one of its own.
     const val NOT_SENT = ":? nothing was sent( or fetched)?(?=\\.)|(?<=\\.) Nothing was sent( or fetched)?\\."
 
+    // HandOver: the folder a note's attached files are exported to.
+    const val FILES_DIR = "[0-9]+-files"
+
     val ALL = listOf(SID, BURL_LINK, HEADING, QUOTE, LIST_ITEM, QUESTION_MARKER, WIKILINK, MD_LINK,
         EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL, NOTEBOOK_ID, ROUTER_PATH, STATED_KEY, LINK_EIGHT,
-        NUMERIC_HOST, UNSHOWN, NOT_SENT)
+        NUMERIC_HOST, UNSHOWN, NOT_SENT, FILES_DIR)
 }

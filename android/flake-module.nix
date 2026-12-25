@@ -237,6 +237,7 @@
           xmlstarlet ed -d '//intent-filter[data]' app/AndroidManifest.xml > manifest-dev.xml
           mv manifest-dev.xml app/AndroidManifest.xml
           ! grep -q 'android:scheme' app/AndroidManifest.xml
+          substituteInPlace app/AndroidManifest.xml --replace-fail 'android:authorities="co.burl.droid.files"' 'android:authorities="co.burl.droid.dev.files"'
         '' + lib.optionalString (fault == "debuggable") ''
           substituteInPlace app/AndroidManifest.xml --replace-fail 'android:allowBackup="false"' 'android:allowBackup="false" android:debuggable="true"'
         '' + lib.optionalString (fault == "backup") ''
@@ -301,7 +302,7 @@
             test/HandOverTest.kt -d handover-test.jar
           java -cp handover-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar HandOverTestKt
           # DROID-IMAGE's decisions (which pictures, what a swipe means).
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Pictures.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt \
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Pictures.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt app/src/co/burl/droid/HandOver.kt app/src/co/burl/droid/Patterns.kt \
             test/PicturesTest.kt -d pictures-test.jar
           java -cp pictures-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar PicturesTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TapGate.kt test/TapGateTest.kt -d tapgate-test.jar

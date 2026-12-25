@@ -23,6 +23,13 @@
          constraint from an app that cannot read the network state (found on the phone:
          without this the first Sync tap crashed). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- To say "no app opens this file" burl has to see which apps view files. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="*/*"/>
+        </intent>
+    </queries>
     <application android:label="burl" android:extractNativeLibs="false"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
@@ -56,6 +63,10 @@
              they arrive through this alias, which no other app can start. -->
         <activity-alias android:name=".SyncEntry" android:targetActivity=".MainActivity"
             android:exported="false"/>
+        <!-- A copy of an attached file, for the app a person hands it to
+             (HandedOut.kt). Not exported: only a grant reaches it. -->
+        <provider android:name=".HandedOut$Provider" android:authorities="co.burl.droid.files"
+            android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".SyncJobService" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name=".SyncCancelReceiver" android:exported="false"/>
