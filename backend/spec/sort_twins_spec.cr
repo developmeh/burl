@@ -173,6 +173,52 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
     end
   end
 
+  it "leaves a file in a newer format as it found it" do
+    tw_two_copies do |one, _two|
+      DB.open("sqlite3://#{one}") do |raw|
+        raw.exec("PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}")
+      end
+      tw_reopen(one) { |db| tw_twins(db).should eq(1) }
+    end
+  end
+
+  # An older burl's copy holds the pair; this file has neither note yet.
+  it "moves a pair apart that a merge brings in" do
+    tw_file do |db, _path|
+      with_scratch_path do |copy_path|
+        db.publish_snapshot_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          tw_child(copy, "A")
+          tw_child(copy, "B")
+          tw_twin(copy, "A", "B")
+          expected = tw_repaired(copy, tw_key(copy, "A"), ["A", "B"])
+          db.import_from!(copy_path)
+          tw_keys(db, ["A", "B"]).should eq(expected)
+          db.merkle.consistent?.should be_true
+        ensure
+          copy.close
+        end
+      end
+    end
+  end
+
+  it "gives a fork no pair" do
+    tw_file do |db, _path|
+      tw_child(db, "A")
+      tw_child(db, "B")
+      tw_twin(db, "A", "B")
+      with_scratch_path do |fork_path|
+        Burl::Fork.write!(db, tw_note(db, "Work").id, fork_path)
+        fork = Burl::Database.open_reader(fork_path)
+        begin
+          tw_twins(fork).should eq(0)
+        ensure
+          fork.close
+        end
+      end
+    end
+  end
   # Two computers open the same pair and sync.
   it "repairs two copies alike, so that a merge asks nothing" do
     tw_two_copies do |one, two|
