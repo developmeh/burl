@@ -107,7 +107,11 @@ describe "a drain's discovered base (plan 280, BUG BASEREVERT)" do
   # drain's `import:<id>:base` pin strictly newest, which only parking it
   # keeps out. (A `history` row newer than the drain's pins is not drawn:
   # `retain!` runs first in the same transaction.)
-  [{false, :as_written}, {false, :tie}, {true, :as_written}, {true, :tie}, {true, :base_newest}].each do |(conflicted, order)|
+  # :noresult and :noresult_tie are a drain that stored no result (one from
+  # before the column, or a result since collected): its pins then vote as
+  # they did, also in one millisecond with the `history` row.
+  [{false, :as_written}, {false, :tie}, {true, :as_written}, {true, :tie}, {true, :base_newest},
+   {false, :noresult}, {false, :noresult_tie}, {true, :noresult}, {true, :noresult_tie}].each do |(conflicted, order)|
     begin
       it "keeps a deletion the snapshot made of a note the drain just changed#{conflicted ? " (conflicted drain)" : ""} (#{order})" do
         with_scratch_path do |home_path|
@@ -145,7 +149,14 @@ describe "a drain's discovered base (plan 280, BUG BASEREVERT)" do
                 [home_path, snap_path].each do |path|
                   raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
                   begin
+                    if order.in?(:noresult, :noresult_tie)
+                      raw.exec "UPDATE imports SET merged_root = NULL"
+                      next if order == :noresult
+                    end
                     stamp = "2099-01-01T00:00:00.500Z"
+                    if order == :noresult_tie
+                      stamp = raw.scalar("SELECT created_at FROM merkle_roots WHERE kind = 'history' AND reason LIKE 'import %'").as(String)
+                    end
                     raw.exec "UPDATE merkle_roots SET created_at = ? WHERE name LIKE 'history:%' OR name LIKE 'import:%' " \
                              "OR name LIKE 'fork:%' OR name = 'live'", stamp
                     if order == :base_newest

@@ -1,5 +1,8 @@
 require "./spec_helper"
 require "../src/burl/serve"
+require "../src/burl/archive"
+require "../src/burl/checkout"
+require "../src/burl/proposals"
 # `IdentitySpecAgent`, a real OpenSSH agent.
 require "./identity_spec"
 require "./support/channel_rig"
@@ -1991,6 +1994,19 @@ private def tie_set(db : Burl::Database, title : String, body : String) : Nil
   db.save
 end
 
+# `title`'s body as `lines`, each keeping the id of the line in its place.
+private def tie_edit(db : Burl::Database, title : String, lines : Array(String)) : Nil
+  notes = Burl::Notes.new(db.db)
+  id = tie_note(db, title).id
+  ids = notes.blocks.of(id).map(&.stable_id.as(String?))
+  notes.set_body_lines(id, lines.map_with_index { |text, i| {ids[i]?, text} })
+  db.save
+end
+
+private def tie_last_drain(db : Burl::Database) : String
+  db.db.scalar("SELECT import_id FROM imports ORDER BY rowid DESC LIMIT 1").as(String)
+end
+
 private def tie_file_merge(into : Burl::Database, from : Burl::Database) : Nil
   with_scratch_path do |path|
     from.publish_snapshot_to(path)
@@ -2252,10 +2268,9 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
     end
   end
 
-  # A compaction collects the trees no root names, the merge's result among
-  # them once home has edited again. What is left is the tree before the
-  # merge, so both lines stay; nothing is lost.
-  it "keeps both lines, never fewer, once a compaction has collected the merged tree" do
+  # A compaction keeps a merge's result while the history row of that merge
+  # is kept and it is one of the newest that changed something.
+  it "keeps the replaced lines replaced after a compaction" do
     tie_home do |s, a, _a_key, _b_key|
       home = s.db
       tie_set(home, "Plan", "home plan")
@@ -2268,13 +2283,191 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
           tie_set(home, "Home note", "edited since")
           tie_thin([home, b], 1.day)
           home.compact!
-          tie_set(b, "Plan", "b plan")
-          tie_set(b, "Other", "b other")
-          tie_file_merge(home, b)
-          tie_note(home, "Plan").body.should eq("b plan")
-          tie_note(home, "Other").body.should eq("a other\nb other")
+          tie_b_replaces(home, b, -> { tie_file_merge(home, b) })
         ensure
           b.close
+        end
+      end
+    end
+  end
+
+  # Past the bound the result goes, and the tree from before the merge is
+  # what is left: both lines stay.
+  it "keeps both lines once the result is past the newest that are kept" do
+    tie_after_merge(false, false) do |home, a, b|
+      Burl::Notes.new(a.db).create(nil, "Busy", body: "busy")
+      a.save
+      33.times do |i|
+        tie_set(a, "Busy", "busy #{i}")
+        tie_file_merge(home, a)
+      end
+      home.compact!
+      tie_set(b, "Other", "b other")
+      tie_file_merge(home, b)
+      tie_note(home, "Other").body.should eq("a other\nb other")
+    end
+  end
+
+  # Archiving deletes the old versions of a note that nothing keeps, and can
+  # leave a merge's result naming one. Such a result is no base.
+  {true, false}.each do |with_history|
+    it "merges a copy that comes back after a note it holds was archived#{with_history ? "" : ", its merge's history row gone"}" do
+      tie_home do |s, a, _a_key, _b_key|
+        home = s.db
+        Burl::Notes.new(a.db).create(nil, "Brought", body: "brought by a")
+        a.save
+        tie_file_merge(home, a)
+        with_scratch_path do |b_path|
+          home.publish_snapshot_to(b_path)
+          b = Burl::Database.open(b_path)
+          begin
+            home.db.exec("DELETE FROM merkle_roots WHERE kind = 'history'") unless with_history
+            Burl::Archive.archive!(Burl::Notes.new(home.db), tie_note(home, "Brought").id)
+            home.save
+            tie_set(b, "Plan", "b plan")
+            tie_file_merge(home, b)
+            tie_note(home, "Plan").body.should eq("b plan")
+          ensure
+            b.close
+          end
+        end
+      end
+    end
+  end
+end
+
+# What a person does on the way: goes back, or takes an arrival back.
+describe "going back before a merge (TIEBASE)" do
+  # The sync of a paired computer is from the last tree the two exchanged.
+  it "carries home what a paired computer went back on" do
+    tie_home do |s, a, a_key, _b_key|
+      home = s.db
+      tie_set(a, "Other", "a one")
+      tie_push(s, a_key, a)
+      before = a.merkle.retain!("before")
+      tie_set(a, "Other", "a two")
+      tie_push(s, a_key, a)
+      Burl::Checkout.revert!(a, before)
+      a.save
+      tie_push(s, a_key, a)
+      tie_note(home, "Other").body.should eq("a one")
+    end
+  end
+
+  # A copy taken after a merge and put back to before it: what it took back
+  # arrives, home's own earlier lines included.
+  it "carries home what a whole copy went back on, merged by file" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      before = home.merkle.retain!("before")
+      tie_set(home, "Plan", "home plan")
+      tie_set(a, "Other", "a other")
+      tie_file_merge(home, a)
+      with_scratch_path do |b_path|
+        home.publish_snapshot_to(b_path)
+        b = Burl::Database.open(b_path)
+        begin
+          Burl::Checkout.revert!(b, before)
+          b.save
+          tie_file_merge(home, b)
+          {tie_note(home, "Plan").body, tie_note(home, "Other").body}.should eq({"plan", "other"})
+        ensure
+          b.close
+        end
+      end
+    end
+  end
+
+  it "keeps a line home edited after the merge, as two versions beside the copy's older wording" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      before = home.merkle.retain!("before")
+      tie_edit(home, "Plan", ["home plan"])
+      tie_set(a, "Other", "a other")
+      tie_file_merge(home, a)
+      with_scratch_path do |b_path|
+        home.publish_snapshot_to(b_path)
+        b = Burl::Database.open(b_path)
+        begin
+          Burl::Checkout.revert!(b, before)
+          b.save
+          tie_edit(home, "Plan", ["home plan, edited since"])
+          tie_file_merge(home, b)
+          tie_note(home, "Plan").body.should eq("home plan, edited since")
+          Burl::Conflicts.pending(home).size.should eq(1)
+        ensure
+          b.close
+        end
+      end
+    end
+  end
+
+  # Home's edit beats the copy's removal: the line stays, and nothing waits.
+  it "keeps a line home edited after the merge that the copy no longer has" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      before = home.merkle.retain!("before")
+      tie_edit(home, "Plan", ["plan", "added"])
+      tie_set(a, "Other", "a other")
+      tie_file_merge(home, a)
+      with_scratch_path do |b_path|
+        home.publish_snapshot_to(b_path)
+        b = Burl::Database.open(b_path)
+        begin
+          Burl::Checkout.revert!(b, before)
+          b.save
+          tie_edit(home, "Plan", ["plan", "added, edited since"])
+          tie_file_merge(home, b)
+          tie_note(home, "Plan").body.should eq("plan\nadded, edited since")
+          Burl::Conflicts.pending(home).size.should eq(0)
+        ensure
+          b.close
+        end
+      end
+    end
+  end
+
+  it "brings every line back when a clean arrival is undone" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      before = tie_note(home, "Other").body
+      tie_set(a, "Other", "a other")
+      tie_file_merge(home, a)
+      Burl::Proposals.undo_arrival!(home, tie_last_drain(home))
+      home.save
+      tie_note(home, "Other").body.should eq(before)
+    end
+  end
+
+  # Undoing moves a stamped copy's pin back and keeps the undone drain's
+  # time on it.
+  it "keeps a replaced line replaced after a second drain of one copy was undone" do
+    tie_home do |s, _plain, _a_key, _b_key|
+      home = s.db
+      with_scratch_path do |a_path|
+        home.publish_copy_to(a_path)
+        a = Burl::Database.open(a_path)
+        begin
+          tie_set(a, "Other", "a one")
+          tie_file_merge(home, a)
+          tie_set(home, "Plan", "home plan")
+          tie_set(a, "Other", "a two")
+          tie_file_merge(home, a)
+          Burl::Proposals.undo_arrival!(home, tie_last_drain(home))
+          home.save
+          with_scratch_path do |b_path|
+            home.publish_snapshot_to(b_path)
+            b = Burl::Database.open(b_path)
+            begin
+              tie_set(b, "Plan", "b plan")
+              tie_file_merge(home, b)
+              tie_note(home, "Plan").body.should eq("b plan")
+            ensure
+              b.close
+            end
+          end
+        ensure
+          a.close
         end
       end
     end
@@ -2332,6 +2525,18 @@ describe "the rows a merge writes after its result (TIEBASE)" do
           tie_note(home, "Plan").body.should eq("b plan")
         end
       end
+    end
+  end
+
+  # A second drain moves a stamped copy's pin before the copy taken between
+  # the two comes back.
+  it "keeps B's replaced line replaced after the merged copy was drained again" do
+    tie_after_merge(true, false) do |home, a, b|
+      tie_set(a, "Other", "a again")
+      tie_file_merge(home, a)
+      tie_set(b, "Plan", "b plan")
+      tie_file_merge(home, b)
+      tie_note(home, "Plan").body.should eq("b plan")
     end
   end
 

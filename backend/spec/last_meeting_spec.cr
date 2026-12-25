@@ -238,7 +238,10 @@ describe Burl::Drains, ".merged_names (plan 2622, OLDBASE)" do
 
       pair.elsewhere(:home, "moved on")
       Burl::Drains.merged_names(pair.home.db).map(&.[1]).should eq([result])
+      # Kept by a compaction while the drain's history row is, and no longer.
       pair.home.compact!
+      Burl::Drains.merged_names(pair.home.db).map(&.[1]).should eq([result])
+      pair.home.compact!(history_keep: 0)
       Burl::Drains.merged_names(pair.home.db).should be_empty
     end
   end
