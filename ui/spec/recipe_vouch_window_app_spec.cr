@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "./support/app_helpers"
+require "./support/key_input_stub"
 
 # Plan 430, slice OWNRECIPE: which saves of the window vouch for a recipe
 # (security-coordinator's condition a on note 2979). Every `vouchwin_` name is
@@ -32,7 +33,86 @@ class Burl::UI::App
   end
 end
 
+class Burl::UI::App
+  # The caret after the last character of the last line.
+  # The words at the right of the RUN bar.
+  def vouchwin_bar : String
+    recipe_run_bar_parts[2]
+  end
+
+  def vouchwin_caret_end! : Nil
+    at = @body_editor.line_count - 1
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(at, @body_editor.line(at).size))
+  end
+
+  def vouchwin_window! : Nil
+    @window_w = 1280
+    @window_h = 800
+    apply_pane_row!(@splitter.position)
+  end
+
+  # One editor frame's chords, through the keymap, as a person's keys go.
+  def vouchwin_chord!(chord : String) : Nil
+    @key_input = KmStubInput.new(*km_chord(chord))
+    update_editor_chords(true)
+  ensure
+    @key_input = nil
+  end
+
+  # The completer brought up to date, as a frame's end does.
+  def vouchwin_complete! : Nil
+    sync_recipe_complete!
+  end
+
+  # A click on the completer's selected row.
+  def vouchwin_complete_click! : Nil
+    recipe_click_row!(@rc_selected)
+  end
+
+  def vouchwin_links! : Nil
+    sync_link_picker!
+  end
+
+  # Enter over the open link list, through the keymap.
+  def vouchwin_link_enter! : Nil
+    @key_input = KmStubInput.new(*km_chord("Enter"))
+    update_link_picker
+  ensure
+    @key_input = nil
+  end
+
+  # The spell menu's one suggestion for `word`, at `col` of the first line,
+  # picked as a click and Return pick a row. The menu itself opens from a
+  # pixel hit test and a dictionary, which need a window.
+  def vouchwin_spell_pick!(col : Int32, word : String, suggestion : String) : Nil
+    @spell_target = SpellTarget.new(0, Spell::Word.new(col, col + word.size, word))
+    @spell_suggestions = [suggestion]
+    @mode = Mode::SpellMenu
+    pick_spell_menu_row!(App.spell_suggest_action(0))
+  end
+
+  # A tree drag of `id` released at the top of the tree.
+  def vouchwin_drag_to_top!(id : Int64) : Nil
+    vouchwin_reveal!(id)
+    commit_drag(@tree.drop_target(id, 0, 0))
+  end
+
+  def vouchwin_reveal!(id : Int64) : Nil
+    reload_from_disk!
+    @tree.reveal(id)
+    @tree.select_item(id)
+  end
+
+  def vouchwin_merge_type!(text : String) : Nil
+    @merge_editor.not_nil!.resolution.insert_text(text)
+  end
+end
+
 private record VouchWin, app : Burl::UI::App, db : Burl::Database, notes : Burl::Notes do
+  def body(note : Burl::Note) : String
+    notes.find(note.id).not_nil!.body
+  end
+
   def recipe : Burl::Note
     notes.create(nil, "Count", body: "", format: "recipe")
   end
@@ -66,6 +146,18 @@ end
 private VOUCHWIN_TEXT = "Recipe: Count\n"
 
 describe "which saves of the window vouch for a recipe" do
+  # Condition d of note 2979: the bar's own words say the save let it start.
+  it "says on the run bar that the schedule is accepted, at the save that accepts it" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!("Recipe: Count\n  Schedule: every day at 07:00\n  Add text \"ran\" to [[Log]]")
+      win.app.vouchwin_bar.should eq("schedule not accepted")
+      win.app.vouchwin_save!
+      win.app.vouchwin_bar.should match(/\Anext \w{3} 07:00 - not run yet\z/)
+    end
+  end
+
   it "vouches for what a person types, save after save" do
     vouch_window do |win|
       recipe = win.recipe
@@ -100,6 +192,315 @@ describe "which saves of the window vouch for a recipe" do
       win.app.vouchwin_script_paste!
       win.app.vouchwin_save!
       win.accepted?(recipe).should be_false
+    end
+  end
+end
+
+# A person opens the note, types at its end and saves: the recipe still asks.
+private def vouchwin_still_asks_after_typing(win : VouchWin, recipe : Burl::Note) : Nil
+  win.app.vouchwin_reveal!(recipe.id)
+  win.app.vouchwin_open!(recipe.id)
+  win.app.vouchwin_caret_end!
+  win.app.vouchwin_type!(" Typed.")
+  win.app.vouchwin_save!
+  win.body(recipe).should contain("Typed.")
+  win.accepted?(recipe).should be_false
+end
+
+# A recipe the person typed here, so this computer has accepted it.
+private def vouchwin_typed_recipe(win : VouchWin, text : String) : Burl::Note
+  recipe = win.recipe
+  win.app.vouchwin_reveal!(recipe.id)
+  win.app.vouchwin_open!(recipe.id)
+  win.app.vouchwin_type!(text)
+  win.app.vouchwin_save!
+  win.accepted?(recipe).should be_true
+  recipe
+end
+
+# A published copy of the notebook with `edit` made in it, and its path.
+private def vouchwin_copy(win : VouchWin, &edit : Burl::Database ->) : String
+  win.db.save
+  path = File.join(File.dirname(ENV["BURL_UI_SETTINGS"]), "copy.burl")
+  win.db.publish_copy_to(path)
+  copy = Burl::Database.open(path)
+  begin
+    edit.call(copy)
+    copy.save
+  ensure
+    copy.close
+  end
+  path
+end
+
+# The received copy at `path`, previewed and applied in the window.
+private def vouchwin_apply(win : VouchWin, path : String) : Nil
+  win.app.preview_copy!(path)
+  win.app.apply_merge_preview!
+end
+
+# A recipe the person typed, whose line 2 both they and a received copy then
+# changed: the copy's change waits for an answer.
+private def vouchwin_contested(win : VouchWin) : Burl::Note
+  recipe = vouchwin_typed_recipe(win, "Recipe: Count\nDoc: Base.")
+  path = vouchwin_copy(win) do |copy|
+    blocks = Burl::Blocks.new(copy.db)
+    blocks.set_text(blocks.of(recipe.id)[1].stable_id, "Doc: Base. Theirs.")
+    nil
+  end
+  win.app.vouchwin_open!(recipe.id)
+  win.app.vouchwin_caret_end!
+  win.app.vouchwin_type!(" Mine.")
+  win.app.vouchwin_save!
+  win.accepted?(recipe).should be_true
+  vouchwin_apply(win, path)
+  win.body(recipe).should eq("Recipe: Count\nDoc: Base. Mine.")
+  recipe
+end
+
+describe "text the window writes that no person typed vouches for no recipe" do
+  it "asks after a waiting proposal is taken in the proposals pane" do
+    vouch_window do |win|
+      recipe = vouchwin_contested(win)
+      win.app.spec_run_script_step("open-proposals")
+      row = win.app.proposal_waiting.find! { |r| r.theirs_text == "Doc: Base. Theirs." }
+      win.app.proposal_answer!(row.id, Burl::Conflicts::Resolution::Theirs)
+      win.body(recipe).should eq("Recipe: Count\nDoc: Base. Theirs.")
+      win.accepted?(recipe).should be_false
+      win.app.close_proposals!
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  it "asks after theirs is taken in the conflicts panel" do
+    vouch_window do |win|
+      recipe = vouchwin_contested(win)
+      win.db.db.exec("UPDATE imports SET state = 'accepted' WHERE state = 'open'")
+      win.app.open_conflicts!
+      win.app.spec_actions["conflict-take-theirs"].call
+      win.body(recipe).should eq("Recipe: Count\nDoc: Base. Theirs.")
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  it "asks after a merge is confirmed, though a person typed in the merge" do
+    vouch_window do |win|
+      recipe = vouchwin_contested(win)
+      win.db.db.exec("UPDATE imports SET state = 'accepted' WHERE state = 'open'")
+      win.app.open_conflicts!
+      win.app.spec_actions["conflict-edit"].call
+      win.app.vouchwin_merge_type!(" Merged.")
+      win.app.spec_actions["merge-confirm"].call
+      win.body(recipe).should contain("Merged.")
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  # An assistant's write from a stale reading is filed beside the person's
+  # line, and the line's card takes it.
+  it "asks after another writer's filed line is taken from the line's card" do
+    vouch_window do |win|
+      recipe = vouchwin_typed_recipe(win, "Recipe: Count\nDoc: Base.")
+      base = win.notes.blocks.of(recipe.id)
+      win.app.vouchwin_caret_end!
+      win.app.vouchwin_type!(" Mine.")
+      win.app.vouchwin_save!
+      win.accepted?(recipe).should be_true
+      win.notes.merge_body(recipe.id, "Recipe: Count\nDoc: Base. Theirs.", base)
+      win.app.vouchwin_reveal!(recipe.id)
+      win.app.vouchwin_open!(recipe.id)
+      win.app.open_line_conflict!(base[1].stable_id)
+      win.app.resolve_line_conflict!(1)
+      win.body(recipe).should eq("Recipe: Count\nDoc: Base. Theirs.")
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  it "asks after a saved version of the note is rolled back to" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.notes.set_body(recipe.id, "Recipe: Count\nDoc: Theirs.")
+      seq = Burl::NoteHistory.list(win.db.db, win.db.merkle, recipe.stable_id).first.entry.seq
+      win.notes.set_body(recipe.id, "")
+      win.app.vouchwin_reveal!(recipe.id)
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!("Recipe: Count\nDoc: Mine.")
+      win.app.vouchwin_save!
+      win.accepted?(recipe).should be_true
+      item = win.app.history_items.find! { |i| i.entry.seq == seq }
+      win.app.roll_back_history_entry!(item)
+      win.body(recipe).should eq("Recipe: Count\nDoc: Theirs.")
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  # A restore writes no text: what it must not do is accept what comes back.
+  it "asks after a note is restored from Deleted by its menu" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.notes.set_body(recipe.id, "Recipe: Count\nDoc: Theirs.")
+      Burl::Deleted.trash!(win.notes, recipe.id)
+      win.app.vouchwin_reveal!(recipe.id)
+      win.app.spec_context_menu_action!("restore-deleted")
+      Burl::Deleted.deleted?(win.notes, recipe.id).should be_false
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  it "asks after a note is dragged out of the Archive" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.notes.set_body(recipe.id, "Recipe: Count\nDoc: Theirs.")
+      Burl::Archive.archive!(win.notes, recipe.id)
+      win.app.vouchwin_drag_to_top!(recipe.id)
+      win.notes.find(recipe.id).not_nil!.archived?.should be_false
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  # The window makes a note from a template only as a recipe's step, which is
+  # also a run that writes a recipe's text.
+  it "asks of a recipe note that a run made from a template" do
+    vouch_window do |win|
+      win.notes.create(nil, "Place")
+      win.notes.create(nil, "Tmpl", "Recipe: Count\nDoc: Copied.", format: "recipe")
+      runner = win.notes.create(nil, "Runner",
+        "Recipe: Runner\n  Make note \"Copy\" under [[Place]] from template [[Tmpl]]", format: "recipe")
+      win.app.vouchwin_window!
+      win.app.vouchwin_reveal!(runner.id)
+      win.app.vouchwin_open!(runner.id)
+      win.app.recipe_bar_act!("recipe-run")
+      made = win.notes.all.find! { |n| n.title == "Copy" }
+      made.format.should eq("recipe")
+      made.body.should contain("Doc: Copied.")
+      win.accepted?(made).should be_false
+      vouchwin_still_asks_after_typing(win, made)
+    end
+  end
+
+  it "asks of a recipe whose link a run's rename rewrote" do
+    vouch_window do |win|
+      win.notes.create(nil, "Z")
+      other = win.notes.create(nil, "Other", "Recipe: Other\n  Archive [[Z]]", format: "recipe")
+      runner = win.notes.create(nil, "Runner", "Recipe: Runner\n  Rename [[Z]] to \"Z2\"", format: "recipe")
+      before = win.body(other)
+      win.app.vouchwin_window!
+      win.app.vouchwin_reveal!(runner.id)
+      win.app.vouchwin_open!(runner.id)
+      win.app.recipe_bar_act!("recipe-run")
+      win.notes.all.any? { |n| n.title == "Z2" }.should be_true
+      win.body(other).should_not eq(before)
+      win.accepted?(other).should be_false
+      vouchwin_still_asks_after_typing(win, other)
+    end
+  end
+
+  it "asks after a received copy's recipe text is applied" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.app.vouchwin_reveal!(recipe.id)
+      path = vouchwin_copy(win) do |copy|
+        Burl::Notes.new(copy.db).set_body(recipe.id, "Recipe: Count\nDoc: Theirs.")
+      end
+      vouchwin_apply(win, path)
+      win.body(recipe).should contain("Doc: Theirs.")
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  it "asks after a file dropped on the window puts its tag into the recipe" do
+    vouch_window do |win|
+      recipe = vouchwin_typed_recipe(win, VOUCHWIN_TEXT)
+      path = File.join(File.dirname(ENV["BURL_UI_SETTINGS"]), "dropped.png")
+      File.write(path, "png")
+      win.app.drop_file!(path)
+      win.body(recipe).should contain("dropped.png")
+      win.accepted?(recipe).should be_false
+      vouchwin_still_asks_after_typing(win, recipe)
+    end
+  end
+
+  # Undo is a person's key, but what it brings back here no person typed: a
+  # script put it there, the person cut it, saved the empty note, and undid.
+  it "vouches for nothing an undo brings back that no person typed" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.app.vouchwin_open!(recipe.id)
+      RaylibWidgets::Clipboard.write("Recipe: Count\nDoc: Pasted by a script.")
+      win.app.vouchwin_script_paste!
+      win.app.vouchwin_save!
+      win.accepted?(recipe).should be_false
+      win.app.vouchwin_chord!("accel+A")
+      win.app.vouchwin_chord!("accel+X")
+      win.app.vouchwin_save!
+      win.body(recipe).should eq("")
+      win.app.vouchwin_chord!("accel+Z")
+      win.app.vouchwin_save!
+      win.body(recipe).should contain("Pasted by a script.")
+      win.accepted?(recipe).should be_false
+    end
+  end
+end
+
+describe "what a person pastes or picks in the window vouches for a recipe" do
+  it "vouches for a paste by its key" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.app.vouchwin_open!(recipe.id)
+      RaylibWidgets::Clipboard.write("Recipe: Count\nDoc: Pasted.")
+      win.app.vouchwin_chord!("accel+V")
+      win.app.vouchwin_save!
+      win.body(recipe).should contain("Doc: Pasted.")
+      win.accepted?(recipe).should be_true
+    end
+  end
+
+  it "vouches for a step picked from the recipe completer" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.app.vouchwin_window!
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!(VOUCHWIN_TEXT + "  Arch")
+      win.app.vouchwin_complete!
+      win.app.recipe_complete_open?.should be_true
+      win.app.vouchwin_complete_click!
+      win.app.vouchwin_save!
+      win.body(recipe).should contain("Archive")
+      win.accepted?(recipe).should be_true
+    end
+  end
+
+  it "vouches for a note picked from the link list" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.app.vouchwin_window!
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!(VOUCHWIN_TEXT + "  Archive [[Lo")
+      win.app.vouchwin_links!
+      win.app.link_picker_open?.should be_true
+      win.app.vouchwin_link_enter!
+      win.app.vouchwin_save!
+      win.body(recipe).should contain("[[Log")
+      win.accepted?(recipe).should be_true
+    end
+  end
+
+  it "vouches for a word picked from the spell menu" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!("Recipe: Cuont")
+      win.app.vouchwin_spell_pick!(8, "Cuont", "Count")
+      win.app.vouchwin_save!
+      win.body(recipe).should eq("Recipe: Count")
+      win.accepted?(recipe).should be_true
     end
   end
 end
