@@ -35,6 +35,11 @@ module Burl
       getter words : String = ""
       property? told : Bool = false
 
+      # What makes two entries the same one, read twice.
+      def tapped
+        {seq, at, note, line, option, want?, typed, words}
+      end
+
       def initialize(@seq, @at, @note, @line = nil, @now = "", @option = "", @question = "",
                      @question_line = "", @want = false, @typed = nil, @words = "")
       end
@@ -114,10 +119,11 @@ module Burl
         as: {Int64, String, String, String, String?, String})
       return if rows.empty?
       kept = kept_at(path)
-      before = kept.map { |k| {k.seq, k.at, k.note} }.to_set
+      # By what was tapped too: the log numbers its rows from 1 again once it
+      # is emptied.
+      before = kept.map(&.tapped).to_set
       rows.each do |(seq, at, kind, note, base, change)|
-        next if before.includes?({seq, at, note})
-        found = read_entry(db, seq, at, kind, note, base, change)
+        found = read_entry(db, seq, at, kind, note, base, change).reject { |one| before.includes?(one.tapped) }
         # Under {single} the latest tap of a question is the answer.
         found.each do |one|
           next if one.question_line.empty?
