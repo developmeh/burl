@@ -20,9 +20,13 @@ module Burl
       end
 
       # Runs the block, a change a person made at the keyboard or by a click.
-      def as_typed(&) : Nil
+      def as_typed(history : Bool = false, &) : Nil
         return yield unless @mode == Mode::EditBody
-        @typed_buffer.typed(-> { @body_editor.text }) { yield }
+        @typed_buffer.typed(-> { @body_editor.text }, history) { yield }
+      end
+
+      private def history_action?(action : String) : Bool
+        action == "editor-undo" || action == "editor-redo"
       end
 
       # One character a person typed.

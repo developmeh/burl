@@ -7,17 +7,33 @@ module Burl
     class TypedBuffer
       @seen : String? = nil
       @spoiled = false
+      # Text no person typed has been in this editor, so its undo history,
+      # which outlives a save, may bring it back.
+      @foreign = false
+      @editor = 0_u64
 
-      # The buffer holds `text` as the file has it.
-      def loaded(text : String) : Nil
+      # The buffer holds `text` as the file has it. `editor` names the
+      # editor, whose history is new with it; `before` is `text` without
+      # what burl itself added at a save.
+      def loaded(text : String, editor : UInt64 = 0_u64, before : String = text) : Nil
+        if editor != @editor
+          @foreign = false
+          @editor = editor
+        elsif @seen && before != @seen
+          @foreign = true
+        end
         @seen = text
         @spoiled = false
       end
 
       # Runs the block, one change a person made. `read` gives the buffer's
-      # text, before and after.
-      def typed(read : -> String, &) : Nil
-        @spoiled ||= read.call != @seen
+      # text, before and after. `history` says the change is an undo or a
+      # redo.
+      def typed(read : -> String, history : Bool = false, &) : Nil
+        if read.call != @seen
+          @spoiled = @foreign = true
+        end
+        @spoiled ||= history && @foreign
         yield
         @seen = read.call
       end

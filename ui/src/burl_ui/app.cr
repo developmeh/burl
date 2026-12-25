@@ -3831,7 +3831,7 @@ module Burl
         @body_autosaver.saved
         # What is saved unvouched is not accepted, so the next save can be
         # judged on its own.
-        @typed_buffer.loaded(@body_editor.text)
+        @typed_buffer.loaded(@body_editor.text, @body_editor.object_id, unpinned || @body_editor.text)
         @tail_autosaver.edited
         # `Note` is an immutable struct and `@tree` holds a snapshot of
         # them taken at load time, so a body written to SQLite leaves the
@@ -4688,7 +4688,7 @@ module Burl
         # only when it does not, and an offset measured against the wrong
         # one of those is an offset into a different string.
         @body_text_at_load = @body_editor.text
-        @typed_buffer.loaded(@body_text_at_load)
+        @typed_buffer.loaded(@body_text_at_load, @body_editor.object_id)
         refresh_dangling_links!
         restore_read_line_anchor!(read_at)
         # The position the last Escape kept is held by line, so the rebuild

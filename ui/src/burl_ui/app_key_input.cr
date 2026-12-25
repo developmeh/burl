@@ -60,7 +60,7 @@ module Burl
       # runs (`#new_action_table`), so an action that sets a tint keeps it.
       private def fire!(row : Keys::Binding) : Nil
         with_action_input("key:#{row.chord.key}") do
-          typed_action?(row.action) ? as_typed { @actions[row.action].call } : @actions[row.action].call
+          typed_action?(row.action) ? as_typed(history_action?(row.action)) { @actions[row.action].call } : @actions[row.action].call
         end
         @key_trace.try(&.<< row.action)
       end
