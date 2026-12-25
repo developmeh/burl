@@ -1016,8 +1016,8 @@ module Burl
                        "It is the engine behind burl's search drawer; burl_search is the older, " \
                        "simpler tool over titles and bodies, and this is the one that can filter. " \
                        "EXECUTED, NEVER STORED: nothing here writes. Ask burl_search_vocabulary " \
-                       "first for the words this file uses. Two answers: notes (the notes that " \
-                       "matched) and tasks (the task lines that matched, in burl_task_list's row " \
+                       "first for the words this file uses. Matched notes are in notes.notes, " \
+                       "matched task lines in open.tasks and done.tasks (burl_task_list's row " \
                        "shape, addressed by the same note_id and line). Every filter value is a " \
                        "token spelled as a saved view spells it: tag takes +project or @context, " \
                        "pair takes key:value, prio takes (A), and a leading - excludes. " \
@@ -1052,8 +1052,8 @@ module Burl
           name: "burl_view_run",
           title: "Run a saved view",
           description: "Run a saved view, a note the person kept a search as, and " \
-                       "answer in burl_search_query's shape: notes as {id, title}, " \
-                       "tasks in burl_task_list's row shape, query as the clause " \
+                       "answer in burl_search_query's shape: notes.notes as {id, title, archived}, " \
+                       "open.tasks and done.tasks as burl_task_list's rows, query as the clause " \
                        "lines the view carries, plus searched, total, skipped and " \
                        "widenings. A view is hidden from burl_tree and from every " \
                        "search; the person who made it, or burl_note_read on an id " \
@@ -1192,7 +1192,7 @@ module Burl
                        "compile is rejected with the reason. case is " \
                        "burl_search's. A grep that costs more than 2 seconds is " \
                        "rejected as too expensive.\n\n" \
-                       "The answer is hunks of {line, stable_id, text}, line being " \
+                       "The answer is hunks, each a list of {line, stable_id, text}, line being " \
                        "0-based. No match is an empty hunks list, not an error. " \
                        "hash names the version; pass it as base when you write. A " \
                        "large result is paged: next is ALWAYS PRESENT, null when " \
@@ -1214,9 +1214,9 @@ module Burl
         Definition.new(
           name: "burl_tree",
           title: "List the note tree",
-          description: "List notes as a flat array of {id, parent_id, title, format}, " \
-                       "without bodies — build the tree from parent_id. With no id, " \
-                       "returns every note; with an id, that note and its descendants.",
+          description: "List notes, without bodies, as {count, notes: [{id, parent_id, title, format, " \
+                       "...}]}, a flat list: build the tree from parent_id. With no id, every " \
+                       "note; with an id, that note and its descendants.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -2298,9 +2298,8 @@ module Burl
                        "name. Each result carries the verb's name, its pattern (the phrase a " \
                        "recipe step writes, with a typed slot {param: kind} per parameter), its " \
                        "source (notebook or built-in), the tool that runs it, whether it writes, " \
-                       "each parameter with its kind (note, attachment, date or text) and " \
-                       "meaning, and its doc: what it does, what it writes and what its preview " \
-                       "lists.",
+                       "params (name, kind: note, attachment, date or text, description and " \
+                       "required), and summary (what it does), doc_writes and doc_preview.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

@@ -135,7 +135,7 @@ describe "what a tool's description says its answer is" do
         db.save
         db.publish_copy_to(copy)
         shaped(tools, "burl_merge_report", {path: copy},
-          %w(nothing_to_do detail clean empty conflict_count attachment_count attachment_bytes settings_count fork line outside linked note_count block_count truncated notes blocks),
+          %w(base_name base_kind base_created_at theirs_root nothing_to_do detail clean empty conflict_count attachment_count attachment_bytes settings_count fork note_count block_count truncated notes blocks),
           at: {"clean" => "clean", "settings_count" => "settings_count"})
       ensure
         File.delete(copy) if File.exists?(copy)
