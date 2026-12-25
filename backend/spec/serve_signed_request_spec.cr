@@ -391,7 +391,10 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       seen = Burl::Recipe::Trigger::Seen.new("/pushed.burl", state)
       Burl::Recipe::Trigger.accepted!(notes, seen, recipe)
       check = -> do
-        Burl::Recipe::Trigger.run_due!(notes, acceptance, Burl::Recipe::Trigger::RunLog.new(s.db.db), seen, Time.utc,
+        # A check takes this computer's wall time as if it were UTC. A second
+        # on, the wait after a pushed note is over.
+        now = Time.utc + Time.local.offset.seconds + 1.second
+        Burl::Recipe::Trigger.run_due!(notes, acceptance, Burl::Recipe::Trigger::RunLog.new(s.db.db), seen, now,
           "device-a").map(&.title)
       end
       upload = sreq_upload(s.db, under: trial.stable_id)
