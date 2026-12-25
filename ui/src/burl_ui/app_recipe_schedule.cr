@@ -55,7 +55,7 @@ module Burl
       # stops that run before its next step, and none of its steps goes to
       # the queue; the run finishes once the lock frees.
       private def run_due_recipes! : Nil
-        return if read_only? || held_elsewhere? || damaged? || editing_body? || @body_autosaver.dirty?
+        return if read_only? || held_elsewhere? || damaged? || recipe_editor_open? || @body_autosaver.dirty?
         return if queue_waiting? || elapsed < @due_retry_at
         # A list being worked out, a person's or a due one, is waited for: its
         # writes are queued meanwhile, and a due run would be refused.

@@ -148,8 +148,18 @@ module Burl
         recipe_history_rows.flat_map { |row| recipe_because_lines(row) }
       end
 
+      # The editor is open until the window is back at the tree: a menu, a
+      # search or a panel over it is not the person leaving the note.
+      @editor_open = false
+
+      private def recipe_editor_open? : Bool
+        return @editor_open = true if editing_body?
+        @editor_open = false if @mode == Mode::Tree
+        @editor_open
+      end
+
       private def trigger_held? : Bool
-        read_only? || held_elsewhere? || damaged? || queue_waiting? || editing_body? || @body_autosaver.dirty? ||
+        read_only? || held_elsewhere? || damaged? || queue_waiting? || recipe_editor_open? || @body_autosaver.dirty? ||
           !@recipe_kept.working.empty? || !@recipe_kept.starting.nil? || !@due_pass.started.nil? || !@due_list.nil?
       end
 
