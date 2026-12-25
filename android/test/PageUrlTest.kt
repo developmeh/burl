@@ -17,7 +17,7 @@ fun main() {
         "7-100%.html", "8-a+b & c.html", "9-Seedlings \uD83C\uDF31.html", "10-the -north- bed.html", "11-%.html",
         "12-Plain.html")
     val tree = TreeModel(names.mapIndexed { i, name ->
-        TreeModel.Row(id = i + 1L, parent = null, title = name, sid = "s$i", page = "notes/$name")
+        TreeModel.Row(id = i + 1L, sid = "s$i", parent = null, title = name, open = 0, page = "notes/$name")
     }, 0)
     for ((i, name) in names.withIndex()) {
         val file = "$pages/notes/$name"
