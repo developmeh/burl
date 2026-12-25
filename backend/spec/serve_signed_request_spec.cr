@@ -2344,13 +2344,19 @@ describe "a merge's result that is short of a part, or only kept (TIEBASE)" do
   it "merges a copy whose record names a result that an archive holed" do
     tie_home do |s, a, _a_key, _b_key|
       home = s.db
+      Burl::Notes.new(home.db).create(nil, "Home note", body: "home note")
+      home.save
       Burl::Notes.new(a.db).create(nil, "Brought", body: "brought by a")
       a.save
       tie_file_merge(home, a)
       tie_file_merge(a, home)
-      home.db.exec("DELETE FROM merkle_roots WHERE kind = 'history'")
+      result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
+      # Home moves on, and no row of its own names the result any more.
+      tie_set(home, "Home note", "edited since")
+      home.db.exec("DELETE FROM merkle_roots WHERE kind = 'history' OR hash = ?", result)
       Burl::Archive.archive!(Burl::Notes.new(home.db), tie_note(home, "Brought").id)
       home.save
+      home.merkle.whole?(result).should be_false
       tie_set(a, "Plan", "a plan")
       tie_file_merge(home, a)
       tie_note(home, "Plan").body.should eq("a plan")
@@ -2365,7 +2371,8 @@ describe "a merge's result that is short of a part, or only kept (TIEBASE)" do
       tie_file_merge(home, a)
       result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
       tie_set(home, "Plan", "home plan, edited since")
-      tie_thin([home], 1.day)
+      home.db.exec("DELETE FROM merkle_roots WHERE kind <> 'history' AND hash = ?", result)
+      home.merkle.roots.map(&.hash).should_not contain(Burl::Merkle.hex(result))
       home.merkle.retain!("probe", Burl::Merkle.hex(result))
       home.merkle.held_only_by("probe").should eq({0_i64, 0_i64})
     end
