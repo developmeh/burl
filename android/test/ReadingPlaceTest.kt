@@ -42,6 +42,12 @@ fun main() {
     check("a negative scroll saves as the top",
         ReadingPlace.save("nb1", "file://$index", pages, -5)?.scroll == 0)
 
+    val attached = "$pages/notes/12-files/x.html"
+    check("a file in a files folder is not saved",
+        ReadingPlace.save("nb1", "file://$attached", pages, 0) == null)
+    check("a saved place in a files folder is not resumed",
+        ReadingPlace.resume(ReadingPlace.Saved("nb1", "notes/12-files/x.html", 7), "nb1", pages, index) { true } == index to -1)
+
     if (failures > 0) { println("$failures reading-place check(s) failed"); kotlin.system.exitProcess(1) }
     println("reading place: all checks passed")
 }

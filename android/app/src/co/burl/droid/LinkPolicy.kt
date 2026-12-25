@@ -35,6 +35,12 @@ object LinkPolicy {
         }
     }
 
+    // True when `url` is an exported page.
+    fun isPage(url: String?, pagesDir: String): Boolean = isLocal(url, pagesDir)
+
+    // True when a link may open `url` in the page view.
+    fun mayShow(url: String?, pagesDir: String): Boolean = isLocal(url, pagesDir)
+
     // Where a link that is not local may go: the browser, for the web and
     // mail only. Everything else (file:, content:, intent:, javascript: and
     // so on) goes nowhere.

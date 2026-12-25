@@ -31,6 +31,31 @@ fun main() {
     check("about:blank is not local", !LinkPolicy.isLocal("about:blank", pages))
     check("no page at all is not local", !LinkPolicy.isLocal(null, pages))
 
+    // The page view opens the exported pages and text files.
+    fun page(p: String) = LinkPolicy.isPage("file://$pages/$p", pages)
+    fun shows(p: String) = LinkPolicy.mayShow("file://$pages/$p", pages)
+    check("index.html is a page", page("index.html"))
+    check("a .html file directly in notes is a page", page("notes/12-Title.html"))
+    check("a page with a line anchor is a page", page("notes/12-Title.html#L3"))
+    for (name in listOf("x.html", "x.htm", "x.svg", "x.xhtml", "X.HTML", "x%2Ehtml", "x.%68tml", "x.%73vg", "x.%78html", "X%2EHTML")) {
+        check("notes/12-files/$name is not a page", !page("notes/12-files/$name"))
+        check("notes/12-files/$name is not shown", !shows("notes/12-files/$name"))
+    }
+    check("an encoded slash into a files folder is not a page", !page("notes/12-files%2Fx.html"))
+    check("a picture is not a page", !page("notes/1-files/card.png"))
+    check("a picture is not shown by a link", !shows("notes/1-files/card.png"))
+    check("another .html file at the top is not a page", !page("other.html"))
+    check("another extension in notes is not a page", !page("notes/x.svg"))
+    check("a page outside the pages is not a page", !page("../files/index.html"))
+    check("a web address is not a page", !LinkPolicy.isPage("https://example.com/index.html", pages))
+    check("a text file is not a page", !page("notes/12-files/a.txt"))
+    check("a page is shown", shows("notes/12-Title.html"))
+    check("a text file is shown", shows("notes/12-files/a.txt"))
+    check("a text file with an upper-case ending is shown", shows("notes/12-files/A.TXT"))
+    check("a .txt in the query does not count", !shows("notes/12-files/x.html?a.txt"))
+    check("a .txt in the anchor does not count", !shows("notes/12-files/x.html#a.txt"))
+    check("a text file outside the pages is not shown", !shows("../files/a.txt"))
+
     check("the web opens in the browser", LinkPolicy.opensOutside("https://example.com/"))
     check("mail opens outside", LinkPolicy.opensOutside("mailto:paul@example.com"))
     check("intent: goes nowhere", !LinkPolicy.opensOutside("intent://x#Intent;end"))
