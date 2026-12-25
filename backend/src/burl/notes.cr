@@ -304,8 +304,9 @@ module Burl
       end
     end
 
+    # Crystal's `control?` takes in every format character, the joiners too.
     private def self.title_break?(ch : Char) : Bool
-      ch.control? || ch == ' ' || ch == ' '
+      (ch.control? && !Joiners.joiner?(ch)) || ch == ' ' || ch == ' '
     end
 
     # The Merkle tree over this database (ADR-0016 part 5, ticket #45).
