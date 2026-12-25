@@ -197,6 +197,8 @@ module Burl
 
       private def collect_link_edges(notes : Notes) : Nil
         notes.ref_links.each do |(src_id, dst_id)|
+          # A saved view is no node, so its links are no edges.
+          next unless @by_id.has_key?(src_id) && @by_id.has_key?(dst_id)
           @edges << Edge.new("link", @by_id[src_id].stable_id, @by_id[dst_id].stable_id)
         end
       end

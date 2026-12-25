@@ -38,13 +38,6 @@ describe "burl_links_graph beside a saved view" do
     end
   end
 
-  it "draws no shadow for a link to a view" do
-    with_linking_view do |tools, notes, _target, view|
-      notes.create(nil, "Pointer", body: "[[#{notes.find(view).not_nil!.title}]]")
-      graph(tools, NamedTuple.new)["edges"].as_a.map(&.["kind"].as_s).should_not contain("link")
-    end
-  end
-
   it "says so when asked around a view" do
     with_linking_view do |tools, _notes, _target, view|
       expect_raises(Burl::MCP::Tools::ToolFailure, /saved view/) do

@@ -780,7 +780,9 @@ module Burl
 
         graph =
           if root_id
-            fetch(root_id)
+            if fetch(root_id).format == Note::VIEW_FORMAT
+              raise ToolFailure.new("note #{root_id} is a saved view; the graph holds no views")
+            end
             LinksGraph.around(@notes, root_id, depth)
           else
             LinksGraph.build(@notes)
