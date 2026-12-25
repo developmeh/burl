@@ -51,7 +51,7 @@ module Burl
           io << "<button type=\"submit\">Enter</button>\n"
           io << "</form>\n"
         end
-        HtmlExport.document("Serve this database", body, scripts: true)
+        HtmlExport.document("Serve this database", body, scripts: false)
       end
 
       # A browser's sign-in on a router, waiting for Allow (plan 2583, PF4;
@@ -69,7 +69,7 @@ module Burl
           io << "<p>Allow on the router only if it shows these words.</p>\n"
           io << "<p class=\"burl-meta\">This page goes on by itself after Allow.</p>\n"
         end
-        HtmlExport.document("Waiting for Allow", body, scripts: true)
+        HtmlExport.document("Waiting for Allow", body, scripts: false)
       end
 
       # The authenticated `/` (#448): what replaces the browsable index
@@ -197,7 +197,7 @@ module Burl
           end
           io << "<p><a href=\"" << mount << "/\">Back</a></p>\n"
         end
-        HtmlExport.document("Received", body, scripts: true)
+        HtmlExport.document("Received", body, scripts: false)
       end
     end
   end
