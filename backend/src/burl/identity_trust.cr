@@ -1,6 +1,7 @@
 require "base64"
 require "json"
 require "./identity"
+require "./identity_agent"
 require "./identity_alias"
 require "./identity_link"
 require "./identity_words"
@@ -96,7 +97,18 @@ module Burl
       # winning record says `none`, or when `subject`'s key is ended.
       def self.level_of(db : DB::Database | DB::Connection, subject : String, home : String) : String?
         return nil if Link.revoked?(db, subject)
-        winner(db, subject, home).try { |(level, _, _)| level unless level == "none" }
+        winner(db, subject, home).try { |(level, _, _)| read_as(db, subject, home, level) }
+      end
+
+      # A winning record's level as a reader gets it: nil for `none`, and
+      # nil for `guidance` unless `subject` is an agent of `home` or of a
+      # machine linked with it now (`Agent.agent?`). An agent's key file is
+      # on the machine that certified it, so its guidance counts only while
+      # that machine is yours.
+      private def self.read_as(db : DB::Database | DB::Connection, subject : String, home : String, level : String) : String?
+        return nil if level == "none"
+        return nil if level == "guidance" && !Agent.agent?(db, subject, home) # rule:trustagentstanding
+        level
       end
 
       # `.level_of` for each of `subjects`, and the machine whose record
@@ -118,7 +130,7 @@ module Burl
         rows.each do |subject, records|
           held, ended = sorted(db, notebook, subject, home, records)
           level, _, signer = winner_of(held, ended) || next
-          found[subject] = {level == "none" || Link.revoked?(db, subject) ? nil : level, signer}
+          found[subject] = {Link.revoked?(db, subject) ? nil : read_as(db, subject, home, level), signer}
         end
         found
       end
@@ -183,18 +195,13 @@ module Burl
         if by = Link.ended_by(db, subject)
           raise Refused.new("that key was ended by #{Link.display_name(Identity.root_name(db, by) || by)}; it cannot be trusted.")
         end
-        alias_subject = alias?(db, subject)
+        alias_subject = Agent.agent?(db, subject, home.fingerprint)
         allowed = alias_subject ? ALIAS_LEVELS : PERSON_LEVELS
         raise ArgumentError.new("#{level.inspect} is not a level for this key; it takes #{allowed.join(", ")}") unless allowed.includes?(level)
         if !alias_subject && Link.linked?(db, home.fingerprint, subject)
           raise Refused.new("#{Link.display_name(Identity.root_name(db, subject) || subject)} is one of your linked machines. Nothing to add.")
         end
         raise Refused.new("this file holds no key for #{subject}") if key.nil? && Identity.keys_for(db, subject).empty?
-      end
-
-      # Whether `fingerprint` is an agent alias's key in this file.
-      private def self.alias?(db : DB::Database | DB::Connection, fingerprint : String) : Bool
-        !db.query_one?("SELECT 1 FROM identity_keys WHERE fingerprint = ? AND kind = 'alias' LIMIT 1", fingerprint, as: Int64).nil?
       end
 
       # The record that decides `subject`'s level as `home` reads it: its

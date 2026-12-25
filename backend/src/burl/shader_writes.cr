@@ -153,19 +153,16 @@ module Burl
     end
 
     # Why `fingerprint`'s signature lets a shader draw as `home` reads this
-    # file, or nil when it does not. Never an agent alias's key, whatever
+    # file, or nil when it does not. This machine's key and a linked
+    # machine's count whatever else the file says of them. Never an agent's key
+    # (`Identity::Agent.agent?`), whatever
     # level it holds; never `verified`; never an ended key.
     private def self.counts(db : DB::Database | DB::Connection, home : String, fingerprint : String) : String?
       return nil if Identity::Link.revoked?(db, fingerprint) # rule:shaderended
-      return nil if alias_key?(db, fingerprint)              # rule:shaderalias
       return "yours" if fingerprint == home
       return "linked" if Identity::Link.linked?(db, home, fingerprint)
+      return nil if Identity::Agent.agent?(db, fingerprint, home)               # rule:shaderalias
       "trusted" if Identity::Trust.level_of(db, fingerprint, home) == "trusted" # rule:shadertrusted
-    end
-
-    private def self.alias_key?(db : DB::Database | DB::Connection, fingerprint : String) : Bool
-      !db.query_one?("SELECT 1 FROM identity_keys WHERE fingerprint = ? AND kind = 'alias' LIMIT 1",
-        fingerprint, as: Int64).nil?
     end
 
     private def self.verified?(db : DB::Database | DB::Connection, hash : Bytes, author : String, client : String,

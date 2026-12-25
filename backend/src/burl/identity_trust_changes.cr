@@ -169,12 +169,27 @@ module Burl
       end
 
       # Whose key ended, when that is why a level fell: the key itself,
-      # this computer's, or the computer's whose record gave the level.
+      # this computer's, the computer's whose record gave the level, or for an
+      # agent the computer's that certified it.
       private def self.ended(conn : DB::Connection, subject : String, home : String, agent : Bool, was : Seen) : String?
         return agent ? "its" : "their" if Link.revoked?(conn, subject)
         return "this computer's" if Link.revoked?(conn, home)
-        decider = was.decider || return nil
-        "#{computer_name(conn, decider)}'s" if !was.decider_ended && Link.revoked?(conn, decider)
+        if (decider = was.decider) && !was.decider_ended && Link.revoked?(conn, decider)
+          return "#{computer_name(conn, decider)}'s"
+        end
+        certifier_ended(conn, subject, home) if agent
+      end
+
+      # The machine that certified the agent `subject` and was linked with
+      # `home` before its key was ended, by name: an agent's guidance counts
+      # only while such a machine is yours.
+      private def self.certifier_ended(conn : DB::Connection, subject : String, home : String) : String?
+        roots = conn.query_all("SELECT DISTINCT root_fingerprint FROM alias_certificates WHERE alias_fingerprint = ? ORDER BY 1",
+          subject, as: String)
+        gone = roots.find do |root|
+          Link.revoked?(conn, root) && Link.half?(conn, home, root) && Link.half?(conn, root, home)
+        end
+        gone.try { |root| "#{computer_name(conn, root)}'s" }
       end
 
       private def self.computer_name(conn : DB::Connection, fingerprint : String) : String
@@ -236,6 +251,8 @@ module Burl
         each_value(arriving, "trust_records", "signer_fingerprint", "subject_fingerprint") do |(signer, subject)|
           found << subject if near.includes?(signer)
         end
+        # A certificate that arrives can make a held tick count.
+        each_value(arriving, "alias_certificates", "alias_fingerprint") { |values| found << values[0] }
         if concerned.empty?
           # Nothing arrives that could change which held record counts.
         elsif ended.includes?(home) || own_revocation_held?(conn, home)
@@ -246,6 +263,12 @@ module Burl
             SELECT DISTINCT subject_fingerprint FROM trust_records
             WHERE signer_fingerprint IN (SELECT value FROM json_each(?))
                OR subject_fingerprint IN (SELECT value FROM json_each(?))
+            SQL
+          # An agent's level also goes by the machine that certified it.
+          found.concat(conn.query_all(<<-SQL, list, as: String))
+            SELECT DISTINCT alias_fingerprint FROM alias_certificates
+            WHERE root_fingerprint IN (SELECT value FROM json_each(?))
+              AND alias_fingerprint IN (SELECT subject_fingerprint FROM trust_records)
             SQL
         end
         found.to_a.sort!
