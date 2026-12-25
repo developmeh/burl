@@ -195,6 +195,7 @@
       # one failure for a guard to catch (its passthru.faults, never checks):
       #   "big-dex"       R8 keeps all of kotlin-stdlib: the size limit fails
       #   "dropped-keep"  the sync job's keep rule removed: its constructor goes
+      #   "any-local-page" every local file counts as a page: LinkPolicyTest fails
       #   "failing-test"  a c6 sentence changed: MobileTest fails
       #   "wrong-badging" linked with versionCode 1: the badging read back fails
       #   "debuggable"    the release manifest sets debuggable: the badging read back fails
@@ -218,11 +219,11 @@
         postPatch = lib.optionalString (mutant != null) ''
           f=app/src/co/burl/droid/MainActivity.kt
           substituteInPlace $f \
-            --replace-fail 'if (LinkPolicy.isLocal(url, pagesDir)) return false // NAV-POLICY' 'return false // NAV-POLICY off (mutant)' \
+            --replace-fail 'if (LinkPolicy.mayShow(url, pagesDir)) return false // NAV-POLICY' 'return false // NAV-POLICY off (mutant)' \
             --replace-fail 'web.settings.blockNetworkLoads = true // NET-BLOCK' 'web.settings.blockNetworkLoads = false // NET-BLOCK off (mutant)'
         '' + lib.optionalString (mutant == "no-defences") ''
           substituteInPlace $f \
-            --replace-fail 'if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)'
+            --replace-fail 'if (!LinkPolicy.isPage(page, pagesDir)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)'
         '' + lib.optionalString dev ''
           # The label, and no burl:// handler (the only intent-filter with
           # data): two apps answering the scheme would split Paul's links.
@@ -248,6 +249,9 @@
           grep -q '^-keep class co.burl.droid.SyncJobService' app/proguard-rules.pro
           sed -i '/^-keep class co.burl.droid.SyncJobService/d' app/proguard-rules.pro
           ! grep -q 'SyncJobService' app/proguard-rules.pro
+        '' + lib.optionalString (fault == "any-local-page") ''
+          substituteInPlace app/src/co/burl/droid/LinkPolicy.kt \
+            --replace-fail 'fun isPage(url: String?, pagesDir: String): Boolean {' 'fun isPage(url: String?, pagesDir: String): Boolean { if (true) return isLocal(url, pagesDir)'
         '' + lib.optionalString (fault == "failing-test") ''
           substituteInPlace app/src/co/burl/droid/SyncWords.kt \
             --replace-fail '"The code changed: type the one $home shows now."' '"The code changed (fault)."'
@@ -566,7 +570,7 @@
       });
       apkDev = mkApk null true;
       guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
-        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" ]
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" ]
           (fault: mkApkWith { guards = true; inherit fault; });
       });
     in

@@ -25,7 +25,7 @@ object ReadingPlace {
     // What to save for the page showing: null when it is not one of the
     // notebook's own pages (an error message, a page still loading).
     fun save(notebook: String?, url: String?, pagesDir: String, scroll: Int): Saved? {
-        if (notebook == null || !LinkPolicy.isLocal(url, pagesDir)) return null
+        if (notebook == null || !LinkPolicy.isPage(url, pagesDir)) return null
         val path = Paths.get(java.net.URI(url).path).normalize()
         val page = Paths.get(pagesDir).normalize().relativize(path).toString()
         if (page.isEmpty()) return null
@@ -41,8 +41,8 @@ object ReadingPlace {
         val root = Paths.get(pagesDir).normalize()
         val path = root.resolve(saved.page).normalize()
         // A saved page is ours, but it is read back from outside the
-        // process: it still has to land inside the notebook's pages.
-        if (path == root || !path.startsWith(root) || !exists(path.toString())) return index to -1
+        // process: it still has to be one of the notebook's exported pages.
+        if (!LinkPolicy.isPage(path.toUri().toString(), pagesDir) || !exists(path.toString())) return index to -1
         return path.toString() to saved.scroll
     }
 }

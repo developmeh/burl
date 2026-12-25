@@ -444,7 +444,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
-                if (LinkPolicy.isLocal(url, pagesDir)) return false // NAV-POLICY
+                if (LinkPolicy.mayShow(url, pagesDir)) return false // NAV-POLICY
                 leave(url)
                 return true
             }
@@ -3504,24 +3504,25 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // Called by the page's script on WebView's own thread; hands the tap to
     // the engine thread and returns at once. It refuses unless the page
-    // showing is part of the published notebook, so a page that got in by
+    // showing is one of the exported pages, so a page that got in by
     // some other road still cannot answer.
     //
     // **This check is not enough on its own, and it relies on the pages.**
     // Chromium does not promise onPageStarted reaches us before a new
     // document's first script runs, so for a moment pageUrl can still name
     // the last local page (burl-support2's second look, 2026-11-19). That is
-    // safe only because no published page can lead anywhere non-local:
+    // safe because the view opens the exported pages and .txt files and
+    // nothing else (NAV-POLICY), and no exported page leads elsewhere:
     // publish never passes cmark UNSAFE, so raw HTML, iframes and
     // javascript:/data:/file: links are stripped; a todo.txt word becomes a
     // link only for https?://; and every other href is one burl writes to its
-    // own pages. A change that lets raw HTML or an arbitrary href into a page
-    // must add a defence here first.
+    // own pages and files. A change that lets raw HTML or an arbitrary href into
+    // a page must add a defence here first.
     inner class Bridge {
         @JavascriptInterface
         fun answer(generation: Int, note: String, question: Int, option: Int, want: Boolean) {
             val page = pageUrl
-            if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD
+            if (!LinkPolicy.isPage(page, pagesDir)) { // BRIDGE-GUARD
                 Log.w(TAG, "bridge refused: $page is not the published notebook")
                 return
             }
@@ -3551,7 +3552,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         @JavascriptInterface
         fun remarks(first: Int, last: Int) {
             val page = pageUrl
-            if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD
+            if (!LinkPolicy.isPage(page, pagesDir)) { // BRIDGE-GUARD
                 Log.w(TAG, "bridge refused: $page is not the published notebook")
                 return
             }
@@ -3564,7 +3565,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         @JavascriptInterface
         fun pictures(index: Int, raw: String) {
             val page = pageUrl
-            if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD
+            if (!LinkPolicy.isPage(page, pagesDir)) { // BRIDGE-GUARD
                 Log.w(TAG, "bridge refused: $page is not the published notebook")
                 return
             }
