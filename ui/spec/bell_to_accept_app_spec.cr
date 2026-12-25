@@ -268,7 +268,9 @@ describe "REVIEW 3022: the bell's To accept tab" do
       guidance.accept!(rules.id)
       db.save
       app = Burl::UI::App.new(notes, db)
+      app.bta_refresh!
       app.bta_open_tab!
+      app.mode.bell?.should be_true
       app.bta_note_id.should_not eq(rules.id)
       app.bta_rows.should be_empty
       app.close_bell!
@@ -278,6 +280,7 @@ describe "REVIEW 3022: the bell's To accept tab" do
       body = Burl::Merkle.serialize_block(block.stable_id, "Write at length.", block.rich_spans)
       db.db.exec("UPDATE objects SET body = ?, size = ? WHERE hash = ?", body, body.bytesize, Burl::Merkle.bin(key))
       app.bta_open_tab!
+      app.mode.bell?.should be_true
       app.bta_rows.should eq(["GUIDANCE", "Rules|"])
     end
   end
