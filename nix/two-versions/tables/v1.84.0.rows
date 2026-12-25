@@ -43,7 +43,7 @@ ROW|paired old, then other updated|home=old other=new|file: other merges home's 
 FMT|paired old, then other updated|home: plain v45 shared v45 pocket v45|other: plain v46 shared v46 phone v46
 FMT|never paired, home old|home: plain v45 shared v45 pocket v45|other: plain v45 shared v45 phone vnone
 ROW|never paired, home old|home=old other=new|pair|FAILS(1)|host/shared v45|desk/shared v45|Burl::Serve::Client::OlderHome: Update burl on 127.0.0.1, then pull again.
-ROW|never paired, home old|home=old other=new|phone: add|WORKS|host/pocket v45|desk/pocket v45|stopped: Update burl on 127.0.0.1, then add it again.
+ROW|never paired, home old|home=old other=new|phone: add|FAILS(stopped)|host/pocket v45|desk/pocket v45|stopped: Update burl on 127.0.0.1, then add it again.
 ROW|never paired, home old|home=old other=new|signed sync: pull|FAILS(1)|target vnone->vnone unchanged|source v45->v45|Exception: nothing pinned
 ROW|never paired, home old|home=old other=new|signed sync: merge what came|FAILS(1)|target v46->v46 unchanged|source vnone->vnone|burl-backend: T/desk/s-got.burl does not exist
 ROW|never paired, home old|home=old other=new|signed sync: send|FAILS(1)|target v45->v45 unchanged|source v46->v46|Exception: nothing pinned
@@ -155,3 +155,12 @@ ROW|old computer fetches a whole notebook from a new home|home=new other=old|ope
 ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on new|FAILS(1)|target vnone->vnone unchanged|source vnone->vnone|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
 SAY|old computer fetches a whole notebook from a new home|new reads|Burl::Database::NotFoundError: T/desk/whole.burl does not exist
 SAY|old computer fetches a whole notebook from a new home|files after|
+ROW|paired old, then both updated|home=new other=old|home: router upgrade shared --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v45 -> v46 shared: upgraded v45 -> v46; the file as it was is at T/host/shared.burl.v45-backup (to go back, rename it to T/host/shared.burl)
+ROW|paired old, then both updated|home=new other=old|home: router upgrade pocket --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v45 -> v46 pocket: upgraded v45 -> v46; the file as it was is at T/host/pocket.burl.v45-backup (to go back, rename it to T/host/pocket.burl)
+ROW|paired old, then both updated|home=new other=old|phone: answer No while only home is updated|FAILS(1)|target v46->v46 unchanged|source vnone->vnone|Burl::Serve::Client::Refused: the host answered 426: Your burl is too old for localhost. Update it, then try again.
+ROW|paired old, then both updated|home=new other=new|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|paired old, then both updated|home=new other=new|signed sync: merge what came|WORKS|target v46->v46 unchanged|source v46->v46|kept 1 of home's root(s) as history nothing to do: import successful, no changes
+ROW|paired old, then both updated|home=new other=new|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s)
+ROW|paired old, then both updated|home=new other=new|phone: first sync once updated|WORKS|target v46->v46 changed|source vnone->vnone|sent 1 answer(s), pulled
+SAY|paired old, then both updated|home Question|## Ship it? {single}  - [ ] Yes - [x] No
+FMT|paired old, then both updated|home: plain v46 shared v46 pocket v46|other: plain v45 shared v46 phone v46

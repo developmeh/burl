@@ -155,3 +155,12 @@ ROW|old computer fetches a whole notebook from a new home|home=new other=old|ope
 ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on new|WORKS|target v46->v46 changed|source vnone->vnone|
 SAY|old computer fetches a whole notebook from a new home|new reads|first line home line typed on old typed on new
 SAY|old computer fetches a whole notebook from a new home|files after|whole.burl
+ROW|paired old, then both updated|home=new other=old|home: router upgrade shared --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v45 -> v46 shared: upgraded v45 -> v46; the file as it was is at T/host/shared.burl.v45-backup (to go back, rename it to T/host/shared.burl)
+ROW|paired old, then both updated|home=new other=old|home: router upgrade pocket --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v45 -> v46 pocket: upgraded v45 -> v46; the file as it was is at T/host/pocket.burl.v45-backup (to go back, rename it to T/host/pocket.burl)
+ROW|paired old, then both updated|home=new other=old|phone: answer No while only home is updated|WORKS|target v46->v46 changed|source vnone->vnone|sent 1 answer(s), pulled
+ROW|paired old, then both updated|home=new other=new|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|paired old, then both updated|home=new other=new|signed sync: merge what came|WORKS|target v46->v46 unchanged|source v46->v46|kept 1 of home's root(s) as history nothing to do: import successful, no changes
+ROW|paired old, then both updated|home=new other=new|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s)
+ROW|paired old, then both updated|home=new other=new|phone: first sync once updated|WORKS|target v46->v46 unchanged|source vnone->vnone|sent 0 answer(s), nothing new to pull
+SAY|paired old, then both updated|home Question|## Ship it? {single}  - [ ] Yes - [x] No
+FMT|paired old, then both updated|home: plain v46 shared v46 pocket v46|other: plain v45 shared v46 phone v46
