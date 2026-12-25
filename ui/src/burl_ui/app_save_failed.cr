@@ -4,8 +4,8 @@ require "./crash_report"
 module Burl
   module UI
     # **A save that fails keeps the window and the text** (plan SAVEKEEPS,
-    # slices 1 and 2; Paul, 2026-12-24): the autosave, Ctrl+S, a rename by
-    # Enter and leaving a note.
+    # Paul, 2026-12-24): the autosave, Ctrl+S, a rename by Enter, leaving a
+    # note, the queue of waiting changes and Quit.
     #
     # An error there no longer ends the window. The editor stays dirty, the
     # unsaved text is also written to the recovered folder, the footer says
@@ -37,6 +37,9 @@ module Burl
       # What the `save-fails:<kind>` script step armed. Unlike
       # `action-fails:`, it stays until `save-works`.
       @save_fault : String? = nil
+
+      # Whether a quit has been refused for the failure in hand.
+      @quit_save_refused = false
 
       # What `save-fails:error` raises: a class no rescue names.
       class SaveFault < Exception
@@ -85,6 +88,24 @@ module Burl
         !(body_due && @body_autosaver.edits != @save_failed_edits)
       end
 
+      # Whether the queue waits to be landed, on the retry's own terms.
+      private def queue_retry_held? : Bool
+        kind = @save_failure || return false
+        kind.disk? || @elapsed < @save_retry_at
+      end
+
+      # A quit that cannot save: refused the first time, with the footer
+      # saying so, and let go the second (the text is in the recovered folder).
+      private def keep_failed_at_quit!(ex : Exception) : Bool
+        save_failed!(ex)
+        return true if @quit_save_refused
+        @quit_save_refused = true
+        withdraw_quit_request!
+        withdraw_window_close!
+        say_refusal!(Footer::QUIT_NOT_KEPT)
+        false
+      end
+
       private def save_failed!(ex : Exception) : Nil
         @saving = false
         keep_away_edits!(Recovered::Why::Failed)
@@ -116,6 +137,7 @@ module Burl
 
       # A save landed, so the failure is over.
       private def save_landed! : Nil
+        @quit_save_refused = false
         return unless @save_failure
         @save_failure = nil
         async_changed!
@@ -143,6 +165,8 @@ module Burl
       # The footer's left line while a save has failed.
       private def save_failed_text : String?
         kind = @save_failure || return nil
+        # A refused quit's own line comes first, for as long as it lasts.
+        return if live_refusal_text == Footer::QUIT_NOT_KEPT
         redraw_by(@save_retry_at) unless kind.disk?
         Footer.save_failed(full: kind.full?)
       end

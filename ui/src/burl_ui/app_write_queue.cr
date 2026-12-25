@@ -213,11 +213,13 @@ module Burl
         # result does (note 2897 unit 4).
         return if queue.held?
         return if held_elsewhere?
+        return if queue_retry_held?
         return if elapsed < @queue_probe_at
         @queue_probe_at = elapsed + HELD_PROBE_SECONDS
         open_body = @mode == Mode::EditBody ? @body_note_id : nil
         # The buffer's newest text goes in first, so what lands is what
         # the editor holds, and the reload below changes no text.
+        raise_armed_save_fault!
         flush_body! if open_body && @body_autosaver.dirty?
         aside = [] of Burl::WriteQueue::Line
         keep = ->(lines : Array(Burl::WriteQueue::Line)) { keep_set_aside!(lines).tap { |kept| aside.concat(lines) if kept } }
@@ -248,6 +250,10 @@ module Burl
         # The lock again, between the probe and the landing: the next
         # probe tries again.
         @write_queue.try { |held| settle_waiting_notes!(held) }
+      rescue ex
+        # Plan SAVEKEEPS: the change stays in the queue file.
+        raise ex if @notebook_swap_unfinished || save_refusal?(ex)
+        save_failed!(ex)
       end
 
       # After a landing, the tree reads the notebook again, and the notes

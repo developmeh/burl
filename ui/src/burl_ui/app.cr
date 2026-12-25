@@ -2452,6 +2452,8 @@ module Burl
         # Asked first rather than rescued: a refused guidance write is
         # swallowed by `#write_guidance!`, so it never reaches the rescue.
         return keep_read_only_at_quit! if read_only?
+        # Plan SAVEKEEPS: the armed failure, only where something is to be written.
+        raise_armed_save_fault! if @body_autosaver.dirty? || @mode.rename?
         case @mode
         when Mode::Rename then write_rename!
         when Mode::EditGuidance
@@ -2503,6 +2505,11 @@ module Burl
       rescue Burl::PathEmptyRefused
         # Moved away between the check above and a write.
         keep_unwritten_at_quit!
+      rescue ex
+        # Plan SAVEKEEPS: any other failure to write. The quit is refused once,
+        # with the text in the recovered folder.
+        raise ex if @notebook_swap_unfinished || loop_refusal?(ex)
+        keep_failed_at_quit!(ex)
       end
 
       def shutdown! : Nil
@@ -2613,6 +2620,10 @@ module Burl
             # two stops before it. The edits are committed, in the WAL at
             # the old path, which the file reads again once it is back, and
             # the quit has already kept what was unwritten.
+          rescue ex : SQLite3::Exception | IO::Error | Burl::Merkle::Error
+            # Plan SAVEKEEPS: the edits are committed, and there is no window left
+            # to keep. Carry on to `@db.close`.
+            report_save_failure(ex, crash_report: true)
           rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
             # A newer burl upgraded the file while it was open here (BUG
             # STALEUI, plan 284). The save refuses a file already known to

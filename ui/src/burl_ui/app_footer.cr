@@ -282,6 +282,12 @@ module Burl
           return held_failure_text(reason)
         end
         return Footer.waiting(held_waiting_seconds) if held_read_only?
+        # Plan SAVEKEEPS: the save failed, and the text is still here. Ahead of
+        # the queue's counts, which would say the changes are only waiting.
+        if @save_failure
+          @footer_save_error = true
+          return Footer::SAVE_FAILED
+        end
         # Plan 2623 slice 4 (frames q4-1, q4-2): closing while changes wait.
         if line = queue_close_line
           return line
@@ -306,11 +312,6 @@ module Burl
         # because nothing could be signed. Ahead of `waiting N s`, which a
         # run of refused autosaves would otherwise show: nobody else holds
         # the file, so there is nothing to wait for but ssh-add.
-        # Plan SAVEKEEPS: the save failed, and the text is still here.
-        if @save_failure
-          @footer_save_error = true
-          return Footer::SAVE_FAILED
-        end
         if sign_refused?
           @footer_save_error = true
           return "not saved"
