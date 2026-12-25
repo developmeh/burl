@@ -320,8 +320,9 @@ module Burl
       # Serves each notebook left for its format that would now be opened,
       # and gives the others today's reason. One header read for each.
       private def look_again : Nil
+        return if @behind.empty?
         @settings.notebooks.each do |notebook|
-          next unless @behind.includes?(notebook.name) && @failed.has_key?(notebook.name)
+          next unless @behind.includes?(notebook.name) && File.file?(notebook.path)
           if why = @hosting.refusal(notebook)
             @failed[notebook.name] = why
           else
@@ -637,6 +638,7 @@ module Burl
         notebook = @settings.detach(name)
         @hosting.unserve(name)
         @failed.delete(name)
+        @behind.delete(name)
         row(notebook)
       end
 
@@ -644,6 +646,7 @@ module Burl
         notebook = @settings.pause!(name, true)
         @hosting.unserve(name)
         @failed.delete(name)
+        @behind.delete(name)
         row(notebook)
       end
 

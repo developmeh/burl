@@ -753,6 +753,10 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	each notebook's format and the router's own, and says which to run
 	this for. A newer notebook is never touched; update burl to serve it.
 
+	A running router looks again at a notebook it left for its format,
+	every few seconds and when asked to list, and serves it once something
+	else has upgraded it.
+
 *router* *compact* [*--force*] [_NAME_]
 	Tell the running router to compact _NAME_'s notebook, or every notebook
 	it serves, now, and print how long each took. Each is compacted only
