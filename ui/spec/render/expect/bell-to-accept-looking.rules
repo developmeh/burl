@@ -1,0 +1,6 @@
+# The bell's To accept tab while its first read is out (bell-to-accept-looking).
+mode Bell
+bell_popup true
+bell_tab to_accept
+bell_rows Looking...
+region_count panel.bell.tab 4
