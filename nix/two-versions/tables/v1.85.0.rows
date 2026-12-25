@@ -128,13 +128,13 @@ SAY|old phone paired with a new home, then updated|phone files|phone.burl phone.
 ROW|old phone paired with a new home, then updated|home=new other=new|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=none  3=- [x] Yes
 ROW|old phone paired with a new home, then updated|home=new other=new|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=none  3=- [x] Yes
 SAY|old phone paired with a new home, then updated|phone Question 2 after|## Ship it? {single}  - [ ] Yes - [ ] No
-SAY|old phone paired with a new home, then updated|phone write log after updating|save|dev
-SAY|old phone paired with a new home, then updated|a copy of it, replayed|replayed 1 ## Ship it? {single}  - [ ] Yes - [ ] No
-SAY|old phone paired with a new home, then updated|questions that replay leaves its owner|1
+SAY|old phone paired with a new home, then updated|phone write log after updating|0 row(s)
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: take the kept answer|WORKS|target v46->v46 changed|source v46->v46|took 1 kept answer(s)
+SAY|old phone paired with a new home, then updated|phone Question 2 once taken|## Ship it? {single}  - [x] Yes - [ ] No
 SAY|old phone paired with a new home, then updated|home imports|1
-ROW|old phone paired with a new home, then updated|home=new other=new|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=none  3=- [x] Yes  4=- [x] Yes
-ROW|old phone paired with a new home, then updated|home=new other=new|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=none  3=- [x] Yes  4=- [x] Yes
-SAY|old phone paired with a new home, then updated|phone files after|phone.burl phone.burl-shm phone.burl-wal phone.burl.queue phone.burl.remarks phone.burl.retire
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 2 answer(s), pulled |home's answers: 2=- [x] Yes  3=- [x] Yes  4=- [x] Yes
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes  3=- [x] Yes  4=- [x] Yes
+SAY|old phone paired with a new home, then updated|phone files after|phone.burl phone.burl-shm phone.burl-wal phone.burl.kept phone.burl.queue phone.burl.remarks phone.burl.retire
 ROW|new router, a notebook upgraded while it runs|home=new other=old|pull before|FAILS(1)|target vnone->vnone unchanged|source vnone->vnone|Burl::Serve::Client::Refused: the host answered 404: no notebook is served at this address; a router answers /n/<name>/
 SAY|new router, a notebook upgraded while it runs|home shared now|v46
 ROW|new router, a notebook upgraded while it runs|home=new other=old|pull within 10 s of a window upgrading it|WORKS|target vnone->v45 changed|source vnone->vnone|pulled the changes, Matched

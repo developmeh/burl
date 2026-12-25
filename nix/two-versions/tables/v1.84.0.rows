@@ -128,9 +128,9 @@ SAY|old phone paired with a new home, then updated|phone files|
 ROW|old phone paired with a new home, then updated|home=new other=new|phone: answer and sync|FAILS(1)|target v46->v46 unchanged|source vnone->vnone|Burl::Database::NotFoundError: T/phone/notebook/phone.burl does not exist |home's answers: 2=none  3=none
 ROW|old phone paired with a new home, then updated|home=new other=new|phone: sync again|FAILS(1)|target vnone->vnone unchanged|source v46->v46|Burl::Database::NotFoundError: T/phone/notebook/phone.burl does not exist |home's answers: 2=none  3=none
 SAY|old phone paired with a new home, then updated|phone Question 2 after|Burl::Database::NotFoundError: T/phone/notebook/phone.burl does not exist
-SAY|old phone paired with a new home, then updated|phone write log after updating|Error: unable to open database "file:T/phone/notebook/phone.burl?mode=ro": unable to open database file
-SAY|old phone paired with a new home, then updated|a copy of it, replayed|SQLite3::Exception: no such table: notes SQLite3::Exception: no such table: notes
-SAY|old phone paired with a new home, then updated|questions that replay leaves its owner|Parse error in 2nd command line argument: no such table: write_conflicts
+SAY|old phone paired with a new home, then updated|phone write log after updating|Error: unable to open database "file:T/phone/notebook/phone.burl?mode=ro": unable to open database file row(s)
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: take the kept answer|FAILS(1)|target vnone->vnone unchanged|source v46->v46|Burl::Database::NotFoundError: T/phone/notebook/phone.burl does not exist
+SAY|old phone paired with a new home, then updated|phone Question 2 once taken|Burl::Database::NotFoundError: T/phone/notebook/phone.burl does not exist
 SAY|old phone paired with a new home, then updated|home imports|0
 ROW|old phone paired with a new home, then updated|home=new other=new|phone: answer and sync|FAILS(1)|target v46->v46 unchanged|source vnone->vnone|Burl::Database::NotFoundError: T/phone/notebook/phone.burl does not exist |home's answers: 2=none  3=none  4=none
 ROW|old phone paired with a new home, then updated|home=new other=new|phone: sync again|FAILS(1)|target vnone->vnone unchanged|source v46->v46|Burl::Database::NotFoundError: T/phone/notebook/phone.burl does not exist |home's answers: 2=none  3=none  4=none
