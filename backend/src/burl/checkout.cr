@@ -120,7 +120,7 @@ module Burl
           order = apply!(conn, target, device, attachments)
           before_rebuild.call(conn)
           store = Merkle.new(conn)
-          rebuilt = store.rebuild!(order) # rule:targetorder
+          rebuilt = store.rebuild_ordered!(order) # rule:targetorder
           unless rebuilt == target
             # Ticket #479. The cheap comparison has failed, which used
             # to end the verb. It has two causes and they deserve

@@ -4147,8 +4147,17 @@ module Burl
     # recorded. Used by `Burl::Migrate` to give an existing `.burl` its
     # first tree, and as the repair for a database something wrote behind
     # `Burl::Notes`' back.
-    def rebuild!(ties : Hash(String, Int32)? = nil) : String
-      computed = compute(ties)
+    def rebuild! : String
+      publish!(compute)
+    end
+
+    # `#rebuild!`, with equal sort keys in the order `ties` gives. A method
+    # of its own: a spec reopens `#rebuild!` as it is written above.
+    def rebuild_ordered!(ties : Hash(String, Int32)) : String
+      publish!(compute(ties))
+    end
+
+    private def publish!(computed : Computed) : String
       transactional do
         # Block objects have no edges, so the whole run of them goes in a
         # handful of statements; everything else keeps the one-at-a-time
