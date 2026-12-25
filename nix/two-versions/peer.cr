@@ -4,6 +4,7 @@
 require "./src/burl"
 require "./src/burl/serve"
 require "./src/burl/phone_engine"
+require "./src/burl/phone_conflicts"
 require "./src/burl/phone_pair"
 
 alias Client = Burl::Serve::Client
@@ -137,6 +138,21 @@ module Phone
     until_answered { Burl::PhoneEngine.pair_poll(store, dir, asking, signer(key)) }
   end
 
+  # What the person does on the conflicts sheet with an answer an older app
+  # kept in the copy: takes it.
+  def self.take(store : String, title : String) : String
+    engine = Burl::PhoneEngine.open(File.join(store, "notebook", "phone.burl"), "pixel", store)
+    begin
+      engine.publish(File.join(store, "pages"))
+      id = note(Burl::Notes.new(engine.db.db), title).id
+      kept = engine.conflicts(id).select { |line| line.versions.first.origin == "kept" }
+      kept.each { |line| engine.answer_conflict(id, line.line, 1) }
+      "took #{kept.size} kept answer(s)"
+    ensure
+      engine.close
+    end
+  end
+
   # Change home's address, before anything is synced.
   def self.move(store : String, url : String, key : String) : String
     "home's address: #{Burl::PhoneEngine.move_address(File.join(store, "notebook"), store, url, signer(key))}"
@@ -192,6 +208,7 @@ begin
   when "send"  then puts Desk.send(ARGV[1], ARGV[2], ARGV[3])                                                # send FILE URL KEY
   when "add"   then puts Phone.add(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5])                              # add STORE URL CODE TITLE KEY
   when "phone" then puts Phone.sync(ARGV[1], ARGV[2], ARGV[3], ARGV[4]?.try(&.to_i), ARGV[5]? || "Question") # phone STORE URL KEY [OPTION [TITLE]]
+  when "take"  then puts Phone.take(ARGV[1], ARGV[2])                                                        # take STORE TITLE
   when "move"  then puts Phone.move(ARGV[1], ARGV[2], ARGV[3])                                               # move STORE URL KEY
   else
     abort "peer: what to do is #{ARGV[0]?.inspect}, which this does not know"

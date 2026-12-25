@@ -196,11 +196,10 @@ sc_stuck_phone() {
   c=new
   phone_ops
   say "phone Question 2 after" "$(as desk peer new body "$ph" "Question 2" 2>&1)"
-  # An answer the old phone kept in its write log: whether it is still there, and what replaying it on a copy gives.
-  say "phone write log after updating" "$(sqlite3 "file:$ph?mode=ro" 'select kind, writer from write_log' 2>&1)"
-  sqlite3 "file:$ph?mode=ro" ".backup $t/kept.burl" 2>/dev/null
-  say "a copy of it, replayed" "$(as desk peer new replay "$t/kept.burl" 2>&1) $(as desk peer new body "$t/kept.burl" "Question 2" 2>&1)"
-  say "questions that replay leaves its owner" "$(sqlite3 "file:$t/kept.burl?mode=ro" 'select count(*) from write_conflicts' 2>&1)"
+  # The answer the old phone kept in its write log: after the update it waits on the sheet, and is taken there.
+  say "phone write log after updating" "$(sqlite3 "file:$ph?mode=ro" 'select count(*) from write_log' 2>&1) row(s)"
+  row "phone: take the kept answer" "$ph" "$t/host/pocket.burl" as desk peer new take "$t/phone" "Question 2"
+  say "phone Question 2 once taken" "$(as desk peer new body "$ph" "Question 2" 2>&1)"
   say "home imports" "$(sqlite3 "file:$t/host/pocket.burl?mode=ro" 'select count(*) from imports' 2>&1)"
   phone_ops
   say "phone files after" "$(kept "$ph")"
