@@ -516,6 +516,21 @@ describe Burl::CLI do
       buffer.to_s.should contain("\n1 attachment, 51 B\n")
     end
 
+    # So is a drain that changes only shaders or bindings.
+    it "prints the decoration rows for a drain that changes nothing else" do
+      report = Burl::Import::Report.new(
+        copy_id: nil, base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [] of Burl::Import::NoteChange, blocks: [] of Burl::Import::BlockChange,
+        conflict_count: 0, attachment_count: 0, attachment_bytes: 0_i64,
+        decoration: ["drift changed"])
+      report.empty?.should be_false
+      buffer = IO::Memory.new
+      Burl::CLI.render_report(report, "home.burl", "copy.burl", buffer)
+      buffer.to_s.should_not contain("nothing would change")
+      buffer.to_s.should contain("\n1 decoration change:\n  drift changed\n")
+    end
+
     it "exits 0 when nothing it found would conflict" do
       report = Burl::Import::Report.new(
         copy_id: "c", base_root: "a" * 64, theirs_root: "b" * 64,
