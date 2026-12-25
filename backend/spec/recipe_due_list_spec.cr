@@ -18,6 +18,16 @@ end
 
 private DL_NOW = Time.utc(2099, 1, 5, 7, 1)
 
+# A log that hands over once a run has claimed, in the middle of a landing.
+private class DlLog < Burl::Recipe::Schedule::TableRunLog
+  property after_claim : Proc(Nil)? = nil
+
+  def claim!(recipe_stable_id : String, scheduled_for : String, device : String,
+             ran_at : String, recipe_hash : String) : Bool
+    super.tap { @after_claim.try(&.call) }
+  end
+end
+
 private record DlWorld, db : Burl::Database, notes : DlNotes, acceptance : Burl::Recipe::Acceptance,
   log : Burl::Recipe::Schedule::TableRunLog, recipe : Burl::Note, log_note : Burl::Note do
   def read : Burl::Recipe::DueList
@@ -55,6 +65,16 @@ private record DlWorld, db : Burl::Database, notes : DlNotes, acceptance : Burl:
 
   def rows : Int64
     db.db.scalar("SELECT count(*) FROM recipe_runs").as(Int64)
+  end
+
+  # Another program writes: a second handle on the same file.
+  def elsewhere : Nil
+    other = Burl::Database.open(db.path)
+    begin
+      Burl::Notes.new(other.db).create(nil, "Elsewhere")
+    ensure
+      other.close
+    end
   end
 end
 
@@ -119,14 +139,47 @@ describe "a due list" do
     dl_world do |w|
       w.lines("2099-01-05")
       list = w.read
-      other = Burl::Database.open(w.db.path)
-      begin
-        Burl::Notes.new(other.db).create(nil, "Elsewhere")
-      ensure
-        other.close
-      end
+      w.elsewhere
       w.land(list).should eq(Burl::Recipe::DueList::Landed::Stale)
       w.runs.should eq(0)
+    end
+  end
+
+  # The list is taken as current after each of its own runs: what the person
+  # writes between two of them moves `total_changes`, and what another
+  # program writes moves `data_version`, which the list keeps from its read.
+  it "runs no more once the person has written between two landings" do
+    dl_world do |w|
+      w.lines("2099-01-03", "2099-01-04")
+      list = w.read
+      w.land(list).ran?.should be_true
+      w.notes.create(nil, "Typed")
+      w.land(list).should eq(Burl::Recipe::DueList::Landed::Stale)
+      w.runs.should eq(1)
+    end
+  end
+
+  it "runs no more once another program has written between two landings" do
+    dl_world do |w|
+      w.lines("2099-01-03", "2099-01-04")
+      list = w.read
+      w.land(list).ran?.should be_true
+      w.elsewhere
+      w.land(list).should eq(Burl::Recipe::DueList::Landed::Stale)
+      w.runs.should eq(1)
+    end
+  end
+
+  it "runs no more once another program has written while a run was landing" do
+    dl_world do |w|
+      w.lines("2099-01-03", "2099-01-04")
+      list = w.read
+      log = DlLog.new(w.db.db)
+      log.after_claim = -> { log.after_claim = nil; w.elsewhere }
+      pass = Burl::Recipe::Schedule::Pass.new
+      list.land_next!(w.notes, w.acceptance, log, DL_NOW, pass).ran?.should be_true
+      w.land(list).should eq(Burl::Recipe::DueList::Landed::Stale)
+      w.runs.should eq(1)
     end
   end
 
