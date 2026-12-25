@@ -100,4 +100,28 @@ describe "a router and a notebook it refused" do
       hosts.state("kitchen").should eq("serving")
     end
   end
+
+  # A migration is one transaction with the format set inside it.
+  it "does not open a file whose upgrade has not committed" do
+    with_refused(RLA_OLD) do |service, hosts, path, _control|
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |raw|
+        raw.using_connection do |conn|
+          conn.exec "BEGIN IMMEDIATE"
+          conn.exec "PRAGMA user_version = #{RLA_NOW}"
+          rla_row(service).state.should eq("failed")
+          hosts.state("kitchen").should be_nil
+          conn.exec "ROLLBACK"
+        end
+      end
+    end
+  end
+
+  it "stops looking at a notebook that is paused" do
+    with_refused(RLA_OLD) do |_service, hosts, path, control|
+      control.call("pause", {"name" => "kitchen"})
+      rla_stamp(path, RLA_NOW)
+      sleep Burl::Router::Service::LOOK_EVERY + 1.second
+      hosts.state("kitchen").should be_nil
+    end
+  end
 end
