@@ -8,8 +8,9 @@ module Burl
   # What waits for an accept on this machine, for the bell to list: notes
   # whose guidance is not accepted here, recipes that would start by
   # themselves and are not accepted here, and due todo.txt lines that wait
-  # for a press. It decides nothing about what counts: the guidance set is
-  # the tree's, a recipe is asked through `Recipe::Acceptance#accepted?`
+  # for a press. It decides nothing about what counts: guidance is asked
+  # through `Guidance#accepted?` by the text read, a recipe through
+  # `Recipe::Acceptance` by the texts of one read (`Recipe::AcceptedRead`),
   # and a line through `Recipe::TodoLines#yours?`. It writes nothing.
   #
   # A row is a note's title and one word of burl's. The title is text from

@@ -15,10 +15,12 @@ module Burl
       RECIPES  = "RECIPES THAT START BY THEMSELVES"
       LINES    = "DATED TODO LINES"
       EMPTY    = "Nothing waits for your accept on this computer."
-      HINT     = "A row opens its note. You accept there, with the text on screen."
-      NOT_NOW  = "Not now"
-      SHOW     = "Show them"
-      FAILED   = "Not put off: burl could not write its state folder."
+      # Said while a read of what waits is out.
+      LOOKING = "Looking..."
+      HINT    = "A row opens its note. You accept there, with the text on screen."
+      NOT_NOW = "Not now"
+      SHOW    = "Show them"
+      FAILED  = "Not put off: burl could not write its state folder."
 
       # The width kept for Not now at a row's right end, and for Show them
       # in the foot: fixed, so the press and the draw agree without a font.
@@ -48,8 +50,9 @@ module Burl
         end
       end
 
-      def self.label(waiting : Int32) : String
-        waiting.zero? ? "To accept" : "To accept #{waiting}"
+      # `waiting` is nil before the first read: no number then.
+      def self.label(waiting : Int32?) : String
+        waiting.nil? || waiting.zero? ? "To accept" : "To accept #{waiting}"
       end
 
       def self.line(waiting : Int32) : String

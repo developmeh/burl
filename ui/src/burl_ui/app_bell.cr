@@ -171,7 +171,7 @@ module Burl
         @bell_engine = nil
         @bell_memo = nil
         @bell = nil
-        forget_to_accept!
+        drop_to_accept!
       end
 
       # --- the bell (U2, U3) -------------------------------------------------
@@ -427,7 +427,7 @@ module Burl
         if bell_row_ids(bell).empty? && !(@bell_tab.to_accept? && to_accept_put_off > 0)
           draw_bell_empty(bell, x, y)
         else
-          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked, to_accept_count)
+          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked, to_accept_count || 0)
           room = w - 20 - (bell_clear_place(bell) ? measure_text(CLEAR_ALL, BELL_FONT) + 12 : 0)
           bell_text(Footer.truncate(line, room) { |s| measure_text(s, 13) }, x + 10, y + 40, 13, Palette.text)
           if bell_clear_place(bell)
@@ -476,7 +476,7 @@ module Burl
         elsif @bell_tab.questions?
           bell_text("No open questions.", x + 10, y + 46, 13, Palette.text)
         elsif @bell_tab.to_accept?
-          bell_text(ToAcceptFace::EMPTY, x + 10, y + 46, 13, Palette.text)
+          bell_text(to_accept_looking? ? ToAcceptFace::LOOKING : ToAcceptFace::EMPTY, x + 10, y + 46, 13, Palette.text)
         elsif @bell_tab.remarks?
           bell_text("No new remarks.", x + 10, y + 46, 13, Palette.text)
         else
@@ -704,7 +704,7 @@ module Burl
                          in .questions? then bell.asking.map(&.title)
                          in .remarks?   then bell.remarking.map { |r| "#{r.title}: #{r.line_text}" }
                          in .changes?   then bell.tracking ? bell.updates.map(&.title) : [] of String
-                         in .to_accept? then to_accept_items.map { |item| item.kind.row? ? "#{item.text} #{item.word}".rstrip : item.text }
+                         in .to_accept? then to_accept_row_words
                          end
                 titles.each { |t| j.string t }
               end

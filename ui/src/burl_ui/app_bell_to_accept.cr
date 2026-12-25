@@ -12,9 +12,10 @@ module Burl
     #   and one word of burl's. No other text of the notebook is drawn.
     # - The footer's bell has no number for this tab and is not lit by it;
     #   `Bell::Summary` does not know of it.
-    # - The list is read when the popup asks for it and kept until the
-    #   notebook is refreshed or the popup opens again, never per frame
-    #   and never while the popup is closed.
+    # - The list is read off the frame when the popup asks for it, and
+    #   again after the notebook is refreshed or the popup opens again,
+    #   never per frame and never while the popup is closed. Until a read
+    #   lands the tab shows the last one and says it is looking.
     # - Not now, at a row's right end, puts the row off on this computer
     #   until what it asks for changes (`Burl::ToAccept::NotNow`). It
     #   writes burl's state folder, never the notebook, and is no accept.
@@ -22,67 +23,170 @@ module Burl
     #   puts it off. Show them, in the foot, lists the rows put off until
     #   the popup opens again.
     class App
-      # The whole list, and what of it is shown.
+      TO_ACCEPT_JOB = "to-accept"
+
+      # What the last read found: the whole list, and what of it is shown.
+      # Nil until a read of this notebook has landed.
       @to_accept : {Burl::ToAccept::List, Burl::ToAccept::Visible}? = nil
+      # Counts each time the notebook may have moved under the list.
+      @to_accept_turn = 0_i64
+      # The turn the list was asked at; it is the notebook's as it is now
+      # only while this is `@to_accept_turn`.
+      @to_accept_read_at : Int64? = nil
       # Show them was pressed in this opening of the popup.
       @to_accept_all = false
       # The last Not now could not be written, said in the foot.
       @to_accept_failed = false
 
       def to_accept_list : Burl::ToAccept::List
-        full, seen = to_accept_state
+        state = to_accept_state
+        return App.to_accept_nothing[0] unless state
+        full, seen = state
         @to_accept_all ? full : seen.list
       end
 
-      def to_accept_count : Int32
-        to_accept_list.count
+      # How many rows wait, as the last read found; nil before the first.
+      def to_accept_count : Int32?
+        to_accept_state ? to_accept_list.count : nil
+      end
+
+      # Whether a read is out: no list yet, or the one shown was read
+      # before the notebook last moved. The tab says so while it is.
+      def to_accept_looking? : Bool
+        to_accept_state.nil? || @to_accept_read_at != @to_accept_turn
       end
 
       # How many rows are put off and not shown.
       def to_accept_put_off : Int32
-        @to_accept_all ? 0 : to_accept_state[1].hidden.size
+        state = to_accept_state
+        state && !@to_accept_all ? state[1].hidden.size : 0
       end
 
-      private def to_accept_state : {Burl::ToAccept::List, Burl::ToAccept::Visible}
-        @to_accept ||= read_to_accept
+      # The list as last read, after asking for a new read when that one
+      # is not the notebook's as it is now.
+      private def to_accept_state : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
+        to_accept_ask!
+        @to_accept
       end
 
+      # The notebook may have moved: the list stays until a new read lands.
       private def forget_to_accept! : Nil
+        @to_accept_turn += 1
+      end
+
+      # Another notebook is open: its list is not this one's.
+      private def drop_to_accept! : Nil
         @to_accept = nil
+        @to_accept_read_at = nil
+        @to_accept_turn += 1
       end
 
       private def to_accept_opened! : Nil
         forget_to_accept!
         @to_accept_all = false
         @to_accept_failed = false
+        to_accept_ask!
       end
 
       private def to_accept_store : Burl::ToAccept::NotNow
         Burl::ToAccept::NotNow.new
       end
 
-      # Whatever goes wrong while reading lists nothing and says so once
-      # in the log: the list is a way to find notes, not a gate, and it is
-      # read from the popup's draw.
+      # Starts a read, off the frame, unless the list shown is current or a
+      # read is already out; that one's landing asks again when the notebook
+      # moved meanwhile. About a quarter second on a notebook of 3,000
+      # notes (measured 2026-12-24), so not work for a frame. A notebook in
+      # memory has no file to open a second handle on and is read here.
       #
       # The notes that carry guidance are the window's own set, brought up
       # to date first, since the tab can be asked before the frame that makes
-      # it; which of them wait is asked here by the text each holds.
-      private def read_to_accept : {Burl::ToAccept::List, Burl::ToAccept::Visible}
+      # it; which of them wait is asked in the read, by the text each holds.
+      private def to_accept_ask! : Nil
+        return if @to_accept && @to_accept_read_at == @to_accept_turn
+        return if @jobs.busy?(TO_ACCEPT_JOB)
         refresh_guidance_marks_if_moved!
-        acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
-        guidance = Burl::Guidance.new(@db.db)
-        waiting = Burl::ToAccept.unaccepted_guidance(@notes, guidance, @guided_notes)
-        full = Burl::ToAccept.read(@notes, waiting, acceptance, schedule_today)
-        seen = Burl::ToAccept.visible(full, to_accept_store, @db.notebook_id) do |row|
-          Burl::ToAccept.key(row, @notes, guidance, acceptance)
+        db, turn, guided, today, store = @db, @to_accept_turn, @guided_notes.dup, schedule_today, to_accept_store
+        book = db.notebook_id
+        if db.in_memory?
+          read = App.to_accept_read_guarded { App.to_accept_read(db.db, guided, today, book, store) }
+          return to_accept_landed!(db, turn, read)
         end
-        {full, seen}
+        path = db.path
+        @jobs.submit(TO_ACCEPT_JOB) do
+          read = App.to_accept_job(path, guided, today, book, store)
+          -> { to_accept_landed!(db, turn, read) }
+        end
+      rescue ex
+        STDERR.puts "burl: what waits for an accept could not be asked for: #{ex.class}"
+      end
+
+      # The work, off the frame, on a read-only handle of its own (ADR-0050
+      # B). A class method, so it cannot reach an `App` ivar by accident:
+      # what it reads is the file, and the values copied in when it was
+      # asked. Nil when the read failed, which is said once in the log.
+      def self.to_accept_job(path : String, guided : Set(Int64), today : String, book : String,
+                             store : Burl::ToAccept::NotNow) : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
+        to_accept_read_guarded do
+          reader = Burl::Database.open_reader(path)
+          begin
+            to_accept_read(reader.db, guided, today, book, store)
+          ensure
+            reader.close
+          end
+        end
+      end
+
+      def self.to_accept_read_guarded(&) : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
+        yield
       rescue ex
         STDERR.puts "burl: what waits for an accept could not be listed: #{ex.class}"
+        nil
+      end
+
+      # One read: the notes of `guided` whose guidance waits, by the text
+      # each holds, the recipes and the dated lines, and which rows are put
+      # off in `book` under the name they have now.
+      def self.to_accept_read(db, guided : Set(Int64), today : String, book : String,
+                              store : Burl::ToAccept::NotNow) : {Burl::ToAccept::List, Burl::ToAccept::Visible}
+        notes = Burl::Notes.new(db)
+        acceptance = Burl::Recipe::Acceptance.new(db, notes)
+        guidance = Burl::Guidance.new(db)
+        waiting = Burl::ToAccept.unaccepted_guidance(notes, guidance, guided)
+        full = Burl::ToAccept.read(notes, waiting, acceptance, today)
+        seen = Burl::ToAccept.visible(full, store, book) do |row|
+          Burl::ToAccept.key(row, notes, guidance, acceptance)
+        end
+        {full, seen}
+      end
+
+      # A list that says nothing waits.
+      def self.to_accept_nothing : {Burl::ToAccept::List, Burl::ToAccept::Visible}
         none = [] of Burl::ToAccept::Row
         empty = Burl::ToAccept::List.new(none, none, none)
         {empty, Burl::ToAccept::Visible.new(empty, none, [] of Burl::ToAccept::NotNow::Entry)}
+      end
+
+      # On the frame. An answer for a notebook that is no longer the open
+      # one is dropped, and so is one asked no later than the list shown.
+      # A read that failed lists nothing: the list is a way to find notes,
+      # not a gate. When the notebook moved while the read was out and the
+      # popup is open, the next read is asked for at once.
+      private def to_accept_landed!(db : Burl::Database, turn : Int64,
+                                    read : {Burl::ToAccept::List, Burl::ToAccept::Visible}?) : Nil
+        return unless db.same?(@db)
+        shown = @to_accept_read_at
+        return if @to_accept && shown && turn <= shown
+        @to_accept = read || App.to_accept_nothing
+        @to_accept_read_at = turn
+        to_accept_ask! if @mode == Mode::Bell
+      end
+
+      # The tab's lines as the manifest names them: its rows, or the one
+      # line it says while a read is out and it has no row.
+      private def to_accept_row_words : Array(String)
+        items = to_accept_items
+        return [ToAcceptFace::LOOKING] if items.empty? && to_accept_looking?
+        items.map { |item| item.kind.row? ? "#{item.text} #{item.word}".rstrip : item.text }
       end
 
       private def to_accept_items : Array(ToAcceptFace::Item)
@@ -96,18 +200,32 @@ module Burl
 
       # Not now on the row a target carried: the row is put off under the
       # name it has now, and entries whose rows changed since go with the
-      # same write. The list is read again for the next draw. A row that is
-      # no longer listed is not put off, and neither is another in its
-      # place; whatever goes wrong puts nothing off and says so.
+      # same write. The row leaves the list shown at once, and the list is
+      # asked for again. A row that is no longer listed is not put off, and
+      # neither is another in its place; whatever goes wrong puts nothing
+      # off and says so.
       def to_accept_not_now!(carried : Int64) : Nil
+        state = @to_accept || return
         row = ToAcceptFace.rows(to_accept_list).find { |one| to_accept_press_of(one) == carried } || return
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
         key = Burl::ToAccept.key(row, @notes, Burl::Guidance.new(@db.db), acceptance) || return
         entry = Burl::ToAccept::NotNow::Entry.new(@db.notebook_id, row.stable_id, row.kind, key)
-        @to_accept_failed = !to_accept_store.put!(entry, drop: to_accept_state[1].stale)
+        @to_accept_failed = !to_accept_store.put!(entry, drop: state[1].stale)
+        @to_accept = to_accept_less(state, row) unless @to_accept_failed
         forget_to_accept!
+        to_accept_ask!
       rescue
         @to_accept_failed = true
+      end
+
+      # `state` with `row` among the rows put off and no longer shown.
+      private def to_accept_less(state : {Burl::ToAccept::List, Burl::ToAccept::Visible},
+                                 row : Burl::ToAccept::Row) : {Burl::ToAccept::List, Burl::ToAccept::Visible}
+        full, seen = state
+        list = seen.list
+        shown = Burl::ToAccept::List.new(list.guidance.reject(&.==(row)), list.recipes.reject(&.==(row)), list.lines.reject(&.==(row)))
+        hidden = seen.hidden.includes?(row) ? seen.hidden : seen.hidden + [row]
+        {full, Burl::ToAccept::Visible.new(shown, hidden, seen.stale)}
       end
 
       def to_accept_show_put_off! : Nil
@@ -166,6 +284,10 @@ module Burl
       end
 
       private def draw_bell_to_accept(x : Int32, y : Int32, w : Int32) : Nil
+        if to_accept_looking?
+          looking_w = measure_text(ToAcceptFace::LOOKING, BELL_FONT)
+          bell_text(ToAcceptFace::LOOKING, x + w - 10 - looking_w, y + 40, BELL_FONT, Chrome.hint)
+        end
         px, py = @body_pointer_pinned || {Raylib.get_mouse_x, Raylib.get_mouse_y}
         bottom = y + TO_ACCEPT_TOP
         to_accept_places(y).each do |(item, top)|

@@ -91,7 +91,7 @@ module Burl
       # Changes has no number to carry (item 3, option B). Remarks carries
       # how many remarks are new.
       def self.tab_label(tab : Tab, tracking : Bool, changed : Int32, open : Int32, remarks : Int32 = 0,
-                         waiting : Int32 = 0) : String
+                         waiting : Int32? = 0) : String
         case tab
         in .changes?   then tracking ? "Changes #{changed}" : "Changes"
         in .remarks?   then "Remarks #{remarks}"
