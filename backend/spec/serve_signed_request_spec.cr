@@ -2007,6 +2007,18 @@ private def tie_last_drain(db : Burl::Database) : String
   db.db.scalar("SELECT import_id FROM imports ORDER BY rowid DESC LIMIT 1").as(String)
 end
 
+# Home goes back to the tree from before drain `import_id`, by the checkout
+# History and checkpoints use.
+private def tie_revert_before_drain(home : Burl::Database, import_id : String) : Nil
+  name = "spec:before-drain"
+  home.merkle.pin!(name, Burl::Drains.pre_import_of(home.db, import_id).not_nil!)
+  begin
+    Burl::Checkout.revert!(home, name)
+  ensure
+    home.merkle.unpin!(name)
+  end
+end
+
 private def tie_file_merge(into : Burl::Database, from : Burl::Database) : Nil
   with_scratch_path do |path|
     from.publish_snapshot_to(path)
@@ -2445,7 +2457,8 @@ describe "choosing a base past a result that is short of a part (TIEBASE)" do
   end
 end
 
-# What a person does on the way: goes back, or takes an arrival back.
+# What a person does on the way: goes back to an earlier tree, the one from
+# before an arrival among them.
 describe "going back before a merge (TIEBASE)" do
   # The sync of a paired computer is from the last tree the two exchanged.
   it "carries home what a paired computer went back on" do
@@ -2560,21 +2573,21 @@ describe "going back before a merge (TIEBASE)" do
     end
   end
 
-  it "brings every line back when a clean arrival is undone" do
+  it "brings every line back when home goes back to before a clean arrival" do
     tie_home do |s, a, _a_key, _b_key|
       home = s.db
       before = tie_note(home, "Other").body
       tie_set(a, "Other", "a other")
       tie_file_merge(home, a)
-      Burl::Proposals.undo_arrival!(home, tie_last_drain(home))
+      tie_revert_before_drain(home, tie_last_drain(home))
       home.save
       tie_note(home, "Other").body.should eq(before)
     end
   end
 
-  # Undoing moves a stamped copy's pin back and keeps the undone drain's
-  # time on it.
-  it "keeps a replaced line replaced after a second drain of one copy was undone" do
+  # Going back moves a stamped copy's pin back and keeps that drain's time
+  # on it.
+  it "keeps a replaced line replaced after home went back on a second drain of one copy" do
     tie_home do |s, _plain, _a_key, _b_key|
       home = s.db
       with_scratch_path do |a_path|
@@ -2586,7 +2599,7 @@ describe "going back before a merge (TIEBASE)" do
           tie_set(home, "Plan", "home plan")
           tie_set(a, "Other", "a two")
           tie_file_merge(home, a)
-          Burl::Proposals.undo_arrival!(home, tie_last_drain(home))
+          tie_revert_before_drain(home, tie_last_drain(home))
           home.save
           with_scratch_path do |b_path|
             home.publish_snapshot_to(b_path)
