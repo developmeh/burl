@@ -468,3 +468,19 @@ def spec_phone_send(connected : Burl::PhoneEngine::Connected, signer : Burl::Ide
   home = checking.home
   Burl::PhoneEngine.pair_send(checking, Burl::Identity::Words.list(home.fingerprint).not_nil![home.position], signer)
 end
+
+# What an archive did to a note in a build up to 1.85: its unreachable
+# versions deleted at once, its surviving deltas rewritten first. Files
+# written by those builds can still hold an older tree that names a version
+# it deleted. Answers how many objects went.
+def squash_as_1_85(db : Burl::Database, stable_id : String) : Int32
+  reached = -> { db.db.query_all("#{Burl::Merkle::REACHABLE_CTE} SELECT hash FROM reachable", as: Bytes).map(&.hexstring).to_set }
+  mine = db.merkle.note_object_hashes(stable_id).to_set
+  Burl::EdgeLists.flatten!(db.db, only: reached.call.select { |hash| mine.includes?(hash) }.map(&.hexbytes))
+  kept = reached.call
+  gone = mine.reject { |hash| kept.includes?(hash) }
+  db.db.exec "INSERT INTO object_delete_allowed DEFAULT VALUES"
+  gone.each { |hash| db.db.exec "DELETE FROM objects WHERE hash = ?", hash.hexbytes }
+  db.db.exec "DELETE FROM object_delete_allowed"
+  gone.size
+end

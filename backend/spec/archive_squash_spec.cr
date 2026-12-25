@@ -7,16 +7,6 @@ require "./spec_helper"
 # pin, a queued conflict, a checkpoint, a history point or the note log
 # names is kept, and no drain is refused because somebody archived a note.
 
-# What an archive did at the click until this ruling, one note at a time,
-# in SQL of its own: the oracle for what a compaction must still drop.
-private def old_squash(db : Burl::Database, stable_id : String) : Nil
-  mine = db.merkle.note_object_hashes(stable_id).to_set
-  surviving = reachable(db).select { |hash| mine.includes?(hash.hexstring) }
-  Burl::EdgeLists.flatten!(db.db, only: surviving)
-  kept = reachable(db).map(&.hexstring).to_set
-  delete_objects(db, mine.reject { |hash| kept.includes?(hash) })
-end
-
 # What a compaction collected before it rewrote any delta, which is what
 # an older burl still does to a file this one archived a note in.
 private def old_gc(db : Burl::Database) : Nil
@@ -96,6 +86,28 @@ private def with_copy(db : Burl::Database, &)
   end
 end
 
+# What the store names a version by (every root: live, checkpoint, history
+# point, pin; and the note log), and what each name reads as. Lists are
+# read as a reader reads them (`Merkle#edges_of` resolves a delta), never
+# through a delta's base.
+private def named(db : Burl::Database) : Hash(String, Hash(String, Array(String)))
+  names = db.db.query_all("SELECT kind || ' ' || name, hash FROM merkle_roots", as: {String, Bytes}) +
+          db.db.query_all("SELECT 'log ' || rowid, version FROM note_log WHERE version IS NOT NULL", as: {String, Bytes})
+  names.to_h { |name, hash| {name, read_as(db, Burl::Merkle.hex(hash))} }
+end
+
+private def read_as(db : Burl::Database, root : String) : Hash(String, Array(String))
+  seen = {} of String => Array(String)
+  queue = [root]
+  while hash = queue.pop?
+    next if seen.has_key?(hash)
+    db.merkle.object(hash).should_not be_nil
+    seen[hash] = db.merkle.edges_of(hash)
+    queue.concat(seen[hash])
+  end
+  seen
+end
+
 describe "#538: an archive reads no history, and a compaction drops it" do
   it "drops no object and rewrites no delta at the archive" do
     with_test_db do |db|
@@ -118,7 +130,7 @@ describe "#538: an archive reads no history, and a compaction drops it" do
         Burl::Archive.archive!(notes, family.first.id)
         with_copy(db) do |click|
           with_copy(db) do |plain|
-            family.each { |n| old_squash(click, n.stable_id) }
+            family.each { |n| squash_as_1_85(click, n.stable_id) }
             old_gc(click)
             old_gc(plain)
 
@@ -180,6 +192,31 @@ describe "#538: an archive reads no history, and a compaction drops it" do
       # Every version is in the note log, so every base is held.
       db.merkle.gc!
       deltas(db).should eq(chains)
+    end
+  end
+
+  it "reads every version History, a pin or a sync names the same, before and after" do
+    with_test_db do |db|
+      with_scratch_path do |copy_path|
+        with_family(db) do |notes, family|
+          edit(db, family[1], 4, "before the history point")
+          db.merkle.retain!("before")
+          db.save
+          db.publish_copy_to(copy_path)
+          edit(db, family[1], 4, "after the copy was published")
+          db.save
+
+          Burl::Archive.archive!(notes, family.first.id)
+          before = named(db)
+          %w(live checkpoint history pin log).each do |kind|
+            before.keys.any?(&.starts_with?("#{kind} ")).should be_true
+          end
+
+          db.merkle.gc!.should be > 0
+
+          named(db).should eq(before)
+        end
+      end
     end
   end
 

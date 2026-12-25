@@ -2191,7 +2191,7 @@ private def tie_thin(dbs : Array(Burl::Database), later : Time::Span) : Nil
 end
 
 # Home edits the note `title`, which the only merge here brought, and archives
-# it when the rows it has left are the one from before the merge and, if it
+# it, as a build up to 1.85 did, when the rows it has left are the one from before the merge and, if it
 # still has it, the merge's history row: the merge's result names the version
 # from before the edit.
 private def tie_hole_result(home : Burl::Database, title : String) : Nil
@@ -2200,7 +2200,9 @@ private def tie_hole_result(home : Burl::Database, title : String) : Nil
   home.db.exec(<<-SQL)
     DELETE FROM merkle_roots WHERE kind <> 'live' AND coalesce(reason, '') <> 'before' AND coalesce(reason, '') NOT LIKE 'import %'
     SQL
-  Burl::Archive.archive!(Burl::Notes.new(home.db), tie_note(home, title).id)
+  note = tie_note(home, title)
+  Burl::Archive.archive!(Burl::Notes.new(home.db), note.id)
+  squash_as_1_85(home, note.stable_id)
   home.save
 end
 
@@ -2337,7 +2339,8 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
     end
   end
 
-  # Archiving deletes the old versions of a note that nothing keeps, and can
+  # An archive in a build up to 1.85 deleted the old versions of a note that
+  # nothing kept, and could
   # leave a merge's result naming one. Such a result is no base.
   {true, false}.each do |with_history|
     it "merges a copy that comes back after a note it holds was archived#{with_history ? "" : ", its merge's history row gone"}" do
