@@ -307,6 +307,8 @@ module Burl
       # The wording is a draft, awaiting his answer on the REVIEW under
       # plan 285.
       QUIT_NOT_KEPT = "not quit#{SEPARATOR}your text could not be saved#{SEPARATOR}quit again to leave without it"
+      # The same, where the recovered folder holds the text as it is now.
+      QUIT_KEPT = "not quit#{SEPARATOR}your text could not be saved#{SEPARATOR}quit again to leave; a copy is kept"
 
       # A switch to another notebook refused because a remark draft could
       # not be written (plan 285, burl-support2's M1). No line said this, so

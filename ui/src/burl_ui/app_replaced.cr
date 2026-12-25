@@ -322,6 +322,11 @@ module Burl
         end
       end
 
+      # Whether the recovered folder holds the unwritten text as it is now.
+      private def away_copy_current? : Bool
+        unwritten_entries + remark_draft_entries + stranded_entries == @away_kept
+      end
+
       # How many times `#keep_away_edits!` wrote the recovered file this
       # run, for the render manifest: the keep that saves the text from a
       # crash or a kill, which the quit's own keep would otherwise hide
