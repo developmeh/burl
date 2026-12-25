@@ -409,3 +409,55 @@ describe "a save that fails keeps the window and the text" do
     end
   end
 end
+
+private def sk_reports : Array(String)
+  Dir.glob(File.join(ENV["BURL_UI_CRASH_DIR"], "*"))
+end
+
+# burl's own refusals are errors of SQLite's class, so an arm that takes
+# every such error takes them too.
+describe "a refusal is not a save that failed" do
+  {"busy", "queue-ahead", "from-home"}.each do |kind|
+    it "says no failure and writes no report when an autosave or Ctrl+S meets #{kind}" do
+      with_open_note do |t|
+        t.app.sk_type!("typed ")
+        t.app.spec_run_script_step("save-fails:#{kind}")
+        t.app.sk_write!(4.0)
+        t.app.spec_run_script_step("save")
+        t.app.footer_save_state.should_not eq "not saved"
+        t.io.to_s.should_not contain "could not save"
+        sk_reports.should be_empty
+      end
+    end
+
+    it "writes no report when the save at the close meets #{kind}" do
+      with_open_note do |t|
+        t.app.spec_run_script_step("save-fails:#{kind}")
+        t.app.close_database!
+        t.io.to_s.should_not contain "could not save"
+        sk_reports.should be_empty
+      end
+    end
+  end
+
+  # The control: the same close, on a full disk, does leave its one report.
+  it "writes one report when the save at the close meets a full disk" do
+    with_open_note do |t|
+      t.app.spec_run_script_step("save-fails:full")
+      t.app.close_database!
+      sk_reports.size.should eq 1
+    end
+  end
+
+  {"busy", "queue-ahead"}.each do |kind|
+    it "refuses a quit that meets #{kind} without calling it a failure" do
+      with_open_note do |t|
+        t.app.sk_type!("typed ")
+        t.app.spec_run_script_step("save-fails:#{kind}")
+        t.app.ready_to_quit?.should be_false
+        t.io.to_s.should_not contain "could not save"
+        sk_reports.should be_empty
+      end
+    end
+  end
+end

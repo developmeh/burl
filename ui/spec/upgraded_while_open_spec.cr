@@ -37,7 +37,7 @@ rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
   app.note_read_only_refusal!
 end
 
-private def su_app(db : Burl::Database, &)
+private def su_app_window(db : Burl::Database, &)
   previous = ENV["BURL_UI_SETTINGS"]?
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
@@ -49,6 +49,21 @@ private def su_app(db : Burl::Database, &)
     ensure
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
       ENV.delete(Burl::UI::Recovered::DIR_ENV)
+    end
+  end
+end
+
+# Every example here is a refusal and no failed save, so none leaves a crash
+# report or says it could not save.
+private def su_app(db : Burl::Database, &)
+  previous = ENV["BURL_UI_CRASH_DIR"]?
+  with_test_dir do |dir|
+    ENV["BURL_UI_CRASH_DIR"] = crashes = File.join(dir, "crashes")
+    begin
+      su_app_window(db) { |app, recovered| yield app, recovered }
+      Dir.glob(File.join(crashes, "*")).should be_empty
+    ensure
+      previous ? (ENV["BURL_UI_CRASH_DIR"] = previous) : ENV.delete("BURL_UI_CRASH_DIR")
     end
   end
 end
