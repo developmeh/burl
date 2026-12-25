@@ -149,10 +149,12 @@ module Burl
       end
     end
 
-    # Every named root as {name, tree, created_at, rowid}.
+    # Every named root as {name, tree, created_at, rowid}, but for the pins
+    # of an arrival, which name no tree to merge from (`ArrivalPins`).
     def named_rows : Array({String, String, String, Int64})
       @db.query_all("SELECT name, hash, created_at, rowid FROM merkle_roots",
         as: {String, Bytes, String, Int64}).map { |(name, hash, at, rowid)| {name, Merkle.hex(hash), at, rowid} }
+        .reject { |row| ArrivalPins.name?(row[0]) } # rule:arrivalpinrows
     end
 
     # Whether this store keeps any list rows for `hash`: edge rows, a base
@@ -244,7 +246,10 @@ module Burl
 
     # The names of every root but the live one that name the tree `hash`.
     def root_names_for(hash : String) : Array(String)
-      @db.query_all("SELECT name FROM merkle_roots WHERE hash = ? AND name <> ?", Merkle.bin(hash), LIVE_ROOT, as: String)
+      @db.query_all(<<-SQL, Merkle.bin(hash), LIVE_ROOT, as: String)
+        SELECT name FROM merkle_roots
+         WHERE hash = ? AND name <> ? AND name NOT LIKE '#{ArrivalPins::PREFIX}%'
+        SQL
     end
 
     # Points the root `name` at the tree `hash`, keeping its kind, reason,

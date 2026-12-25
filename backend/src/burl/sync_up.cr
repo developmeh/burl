@@ -345,7 +345,7 @@ module Burl
     # from home ('synced'), which names home's versions under wrappers
     # home never held.
     private def self.up_roots(db : Database) : Array(RootRow)
-      rows = db.merkle.roots_written.reject { |r| r.reason == "synced" }.map_with_index do |r, i|
+      rows = db.merkle.roots_written.reject { |r| r.reason == "synced" || ArrivalPins.name?(r.name) }.map_with_index do |r, i|
         # What this side recorded as home of other computers is not home's to
         # know. That it still has the tree is.
         RootRow.new(Meetings.sent_up(r.name, i), r.hash, r.kind, r.created_at)

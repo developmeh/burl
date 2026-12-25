@@ -1277,6 +1277,7 @@ module Burl
           # `state` is open while a row this drain queued is unanswered;
           # the last answer closes it (`Conflicts.resolve!`).
           Drains.finish!(conn, import_id, merged_root, open: Conflicts.unresolved_for?(conn, import_id))
+          ArrivalPins.drain!(store, import_id, base, home_live, merged_root) # rule:arrivalpins
 
           # The pin advance — to theirs' drained root, never the merged
           # root; the module comment carries the argument. A conflicted
@@ -3501,7 +3502,7 @@ module Burl
                                    theirs_unsettled : Array({String, String}) = [] of {String, String},
                                    theirs_results : Array({String, String, String}) = [] of {String, String, String}) : String
       # It names their live tree, as an upload pin does here.
-      theirs_rows = theirs_rows.reject { |row| row[0].starts_with?(Meetings::PULLED_PREFIX) }
+      theirs_rows = theirs_rows.reject { |row| row[0].starts_with?(Meetings::PULLED_PREFIX) || ArrivalPins.name?(row[0]) }
       brought = carried_results(conn, theirs_rows, theirs_results)
       theirs_rows += brought.reject { |row| theirs_rows.includes?(row) } # rule:carriedresults
       named = theirs_rows.map(&.[1]).to_set

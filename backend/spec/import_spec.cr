@@ -1360,7 +1360,7 @@ describe Burl::Import do
             # still there because dropping a name frees nothing on its
             # own. Both halves stated, because the second is what makes
             # the compact below the thing under test.
-            home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE hash = :h",
+            home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE hash = :h AND name NOT LIKE 'arrival-pin:%'",
               hash_bin(first_root)).should eq(0)
             home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h",
               hash_bin(first_root)).should eq(1)

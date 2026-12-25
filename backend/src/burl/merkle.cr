@@ -2,6 +2,7 @@ require "digest/sha256"
 require "db"
 require "uuid"
 require "./write_transaction"
+require "./arrival_pins"
 require "./blocks"
 
 module Burl
@@ -3191,7 +3192,12 @@ module Burl
                        location : Time::Location = Time::Location.load_local) : Int64
       transactional do
         NoteLog.thin!(@db, now, location)
-        @db.exec(<<-SQL, max_age_days, keep).rows_affected
+        @db.exec(<<-SQL, max_age_days)
+          DELETE FROM merkle_roots
+          WHERE name LIKE '#{ArrivalPins::PREFIX}%'
+            AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+          SQL
+        dropped = @db.exec(<<-SQL, max_age_days, keep).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'history'
           AND (created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
@@ -3200,6 +3206,8 @@ module Burl
                                ORDER BY created_at DESC, name DESC
                                LIMIT :keep))
         SQL
+        ArrivalPins.drop_orphans!(@db)
+        dropped
       end
     end
 
@@ -3523,11 +3531,14 @@ module Burl
 
     # Every named root, newest first, optionally filtered by kind --
     # what a history browser lists, and what the specs read back.
+    # The trees kept for an undo (`ArrivalPins`) are not among them: they
+    # name a tree for nobody.
     def roots(kind : String? = nil) : Array(Root)
       rows = [] of Root
       sql = String.build do |io|
         io << "SELECT name, hash, kind, reason, created_at FROM merkle_roots"
-        io << " WHERE kind = :kind" if kind
+        io << " WHERE name NOT LIKE '#{ArrivalPins::PREFIX}%'" # rule:arrivalpinroots
+        io << " AND kind = :kind" if kind
         io << " ORDER BY created_at DESC, name DESC"
       end
       if kind
@@ -3649,7 +3660,10 @@ module Burl
     def named_trees : Array(Root)
       voting = {} of String => {Root, Int64}
       parked = {} of String => {Root, Int64}
-      @db.query("SELECT name, hash, kind, reason, created_at, rowid FROM merkle_roots") do |rs|
+      @db.query(<<-SQL) do |rs|
+        SELECT name, hash, kind, reason, created_at, rowid FROM merkle_roots
+         WHERE name NOT LIKE '#{ArrivalPins::PREFIX}%'
+        SQL
         rs.each do
           root = read_root(rs)
           rowid = rs.read(Int64)

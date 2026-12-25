@@ -136,7 +136,7 @@ module Burl
     end
 
     private def self.results(session : DB::Database | DB::Connection, unnamed : Bool) : Array({String, String, String})
-      unnamed_only = unnamed ? "AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:')" : ""
+      unnamed_only = unnamed ? "AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:' AND r.name NOT LIKE '#{ArrivalPins::PREFIX}%')" : ""
       session.query_all(<<-SQL, unnamed ? MERGED_NAMES_MAX : -1, as: {String, Bytes, String}).map { |(name, hash, at)| {name, Merkle.hex(hash), at} }
         SELECT 'import:' || i.import_id || ':merged', i.merged_root, i.finished_at
         FROM imports i

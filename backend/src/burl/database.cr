@@ -3263,6 +3263,7 @@ module Burl
         NoteLog.strip_copy!(path)
         # ADR-0070: and with no write-log entries (WLOG-4).
         WriteLog.strip_copy!(path)
+        ArrivalPins.strip_copy!(path) # rule:arrivalpinunsent
         report = strip_attachments ? Strip.apply!(path) : nil
         Database.mark_as_copy(path, mark_copy) if mark_copy
         # The tail is read from the COPY, not from this handle: off the

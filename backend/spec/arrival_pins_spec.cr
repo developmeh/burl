@@ -166,10 +166,18 @@ describe "the trees kept for taking an arrival back" do
     apn_arrived do |home, _, _, _|
       trees = apn_names(home).map { |name| apn_tree(home, name) }
       trees.size.should eq(3)
-      home.merkle.prune_history!(0, 90)
+      home.merkle.prune_history!(200, 90)
       home.merkle.gc!
       trees.each { |tree| home.merkle.object(tree).should_not be_nil }
       apn_names(home).size.should eq(3)
+    end
+  end
+
+  it "go when History drops the arrival, an undo's pins staying" do
+    apn_arrived do |home, _, _, _|
+      home.merkle.pin!("arrival-pin:pressed:x", home.merkle.root_hash)
+      home.merkle.prune_history!(0, 90)
+      apn_names(home).should eq(["arrival-pin:pressed:x"])
     end
   end
 
