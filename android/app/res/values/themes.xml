@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app is light whatever the phone's theme is, and from targetSdk 35 it
+     draws behind the status bar, so it asks for dark icons there. -->
+<resources>
+    <style name="Burl" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

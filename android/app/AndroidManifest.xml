@@ -26,7 +26,7 @@
     <application android:label="burl" android:extractNativeLibs="false"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
-        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        android:theme="@style/Burl">
         <!-- ROTATEROOT (2026-12-02): turning the phone made a new Activity,
              which opened the notebook at its index page (Paul: "it changes
              to the root note of my fork") and dropped an open sheet and

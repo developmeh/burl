@@ -196,6 +196,7 @@
       #   "big-dex"       R8 keeps all of kotlin-stdlib: the size limit fails
       #   "dropped-keep"  the sync job's keep rule removed: its constructor goes
       #   "any-local-page" every local file counts as a page: LinkPolicyTest fails
+      #   "white-status-icons" the theme does not ask for dark icons: the resources read back fails
       #   "failing-test"  a c6 sentence changed: MobileTest fails
       #   "wrong-badging" linked with versionCode 1: the badging read back fails
       #   "debuggable"    the release manifest sets debuggable: the badging read back fails
@@ -252,6 +253,9 @@
         '' + lib.optionalString (fault == "any-local-page") ''
           substituteInPlace app/src/co/burl/droid/LinkPolicy.kt \
             --replace-fail 'fun isPage(url: String?, pagesDir: String): Boolean {' 'fun isPage(url: String?, pagesDir: String): Boolean { if (true) return isLocal(url, pagesDir)'
+        '' + lib.optionalString (fault == "white-status-icons") ''
+          substituteInPlace app/res/values/themes.xml \
+            --replace-fail 'windowLightStatusBar">true<' 'windowLightStatusBar">false<'
         '' + lib.optionalString (fault == "failing-test") ''
           substituteInPlace app/src/co/burl/droid/SyncWords.kt \
             --replace-fail '"The code changed: type the one $home shows now."' '"The code changed (fault)."'
@@ -578,7 +582,7 @@
       });
       apkDev = mkApk null true;
       guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
-        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" ]
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "any-local-page" "white-status-icons" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" ]
           (fault: mkApkWith { guards = true; inherit fault; });
       });
     in
