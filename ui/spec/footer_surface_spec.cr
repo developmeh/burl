@@ -370,7 +370,11 @@ describe "Burl::UI::FooterSurface's changes chip" do
 
     shown = host.drawn.not_nil![0]
     shown.should end_with "..  [ Open it ]  [ Not now ]"
-    shown.size.should be <= (587 - 8 - 72) // 7
+    # No wider than a plain long line is cut to in the same zone.
+    plain = FakeHost.new
+    plain.details = "x" * 200
+    draw(plain)
+    shown.size.should be <= plain.drawn.not_nil![0].size
     open, not_now = host.offer_rects.not_nil!
     open.not_nil!.x.should be < not_now.not_nil!.x
   end
