@@ -45,7 +45,7 @@ module BurlRecipe
 
     DOCS = {
       FIND_LINKING => %(Gives the notes that link to a note, by title, as Find note linking to [[Roadmap]]. ) +
-                      %(Add #{ARCHIVED} for archived ones too, or in [[Projects]] for only those directly under it.),
+                      %(Add #{ARCHIVED} to get those in Archive too, or in [[Home]] to get only the notes just under it.),
       FIND => %(Gives what a note holds as a list: heading, h1 to h6, table, code, line, task, note or attachment, ) +
               %(told apart by named or like, as Find heading named "Log" in [[Plan]], ) +
               %(or by a query, as Find "h2[Costs] table" in [[Plan]].),
