@@ -59,16 +59,40 @@ module Burl
         # A list being worked out, a person's or a due one, is waited for: its
         # writes are queued meanwhile, and a due run would be refused.
         return unless @recipe_kept.working.empty? && @recipe_kept.starting.nil?
+        # A run the lock or a list stopped is finished first, whether or not a
+        # read is out.
+        return dispatch_guarded("run due recipes", -> { resume_due!; nil }) if @due_pass.started
         now = schedule_now
         @due_list.try { |list| return land_due!(list, now) }
         return if @jobs.busy?(DUE_JOB)
         stamp = Burl::Recipe::Schedule.stamp(now)
-        return if stamp == @schedule_checked && @due_pass.started.nil?
+        return if stamp == @schedule_checked
         @schedule_checked = stamp
         # An error in the check is a failed action's (`#dispatch_guarded`):
-        # said in the footer and on stderr, and the window goes on. A run the
-        # lock or a list stopped is finished before the next read.
-        dispatch_guarded("run due recipes", -> { @due_pass.started ? check_due!(now) : ask_due!(now); nil })
+        # said in the footer and on stderr, and the window goes on.
+        dispatch_guarded("run due recipes", -> { ask_due!(now); nil })
+      end
+
+      # Finishes the run the pass holds, and no other: what else is due is
+      # read again, so it lands one run a frame.
+      private def resume_due! : Nil
+        @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
+        refusing("run due recipes") do
+          run = -> { record_given_up! }
+          (queue = @write_queue) ? queue.refusing { run.call } : run.call
+          next recipe_work_due! if @due_pass.suspended?
+          recipe_due_recheck!
+          # A line's run is told after its line is ticked, by the next list; a
+          # triggered run has no line, and what it wrote is taken as seen now.
+          next unless @due_pass.done.all?(&.scheduled_for.starts_with?(Burl::Recipe::Schedule::TRIGGERED))
+          say_due!(@due_pass.take_done!.reject(&.held), false)
+        rescue ex
+          unless Burl::WriteQueue.lock?(ex)
+            @due_pass.started = nil
+            raise ex
+          end
+          due_after_lock!
+        end
       end
 
       # The due-check at once, for a todo.txt line a person pressed run on
