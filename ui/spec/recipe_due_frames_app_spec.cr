@@ -111,7 +111,7 @@ describe "a due check in the window" do
       win.app.due_frames!
       win.runs.should eq(3)
       win.ticked.should eq(3)
-      win.app.dfr_status.not_nil!.should contain("Count")
+      win.app.dfr_status.not_nil!.should contain("Ran 3")
     end
   end
 

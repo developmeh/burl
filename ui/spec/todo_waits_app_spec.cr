@@ -133,6 +133,7 @@ describe "a due todo.txt line in the window" do
       w.app.twa_due_check!
       w.inbox_archived?.should be_false
       w.app.run_waiting_todo!(0)
+      w.app.due_frames!
       w.inbox_archived?.should be_true
       w.lines[0].should start_with "x "
       w.app.twa_status.should eq "Ran Tidy"
@@ -147,6 +148,7 @@ describe "a due todo.txt line in the window" do
       w.notes.set_body(tidy.id, "Recipe: Tidy\n  Archive [[Nowhere]]")
       Burl::Recipe::Acceptance.new(w.db.db, w.notes).accept!(tidy.id)
       w.app.run_waiting_todo!(0)
+      w.app.due_frames!
       w.app.twa_status.should eq "Tidy failed"
     end
   end
@@ -220,6 +222,7 @@ describe "a due todo.txt line in the window" do
       Burl::Notes.new(other.db).set_body_lines(w.todo, [{w.line_id.as(String?), "Run [[Tidy]] due:2026-01-04"}])
       other.close
       w.app.run_waiting_todo!(0)
+      w.app.due_frames!
       w.inbox_archived?.should be_false
       w.lines.should eq ["Run [[Tidy]] due:2026-01-04"]
     end
