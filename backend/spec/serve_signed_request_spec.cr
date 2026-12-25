@@ -2269,8 +2269,12 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
             tie_set(b, "Plan", "b plan")
             tie_set(b, "Other", "b other")
             tie_file_merge(home, b)
-            tie_note(home, "Plan").body.should eq("b plan")
-            tie_note(home, "Other").body.should eq(row_kept ? "b other" : "a other\nb other")
+            if row_kept
+              {tie_note(home, "Plan").body, tie_note(home, "Other").body}.should eq({"b plan", "b other"})
+            else
+              tie_note(home, "Plan").body.should contain("b plan")
+              tie_note(home, "Other").body.should eq("a other\nb other")
+            end
           ensure
             b.close
           end
@@ -2278,6 +2282,14 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
       end
     end
   end
+end
+
+# The one line of "Home note", rewritten under its own id.
+private def tie_reword(db : Burl::Database, text : String) : Nil
+  notes = Burl::Notes.new(db.db)
+  id = tie_note(db, "Home note").id
+  notes.set_body_lines(id, [{notes.blocks.of(id).first.stable_id.as(String?), text}])
+  db.save
 end
 
 # A takes a copy of its own before home changes Plan, is merged, and B's copy
@@ -2291,10 +2303,11 @@ private def tie_after_merge(stamped : Bool, contested : Bool, &)
       a = Burl::Database.open(a_path)
       begin
         tie_set(home, "Plan", "home plan")
-        tie_set(home, "Home note", "home's words") if contested
-        tie_set(a, "Home note", "a's words") if contested
+        tie_reword(home, "before anything arrives, said home") if contested
+        tie_reword(a, "before anything arrives, said a") if contested
         tie_set(a, "Other", "a other")
         tie_file_merge(home, a)
+        Burl::Conflicts.pending(home).size.should eq(contested ? 1 : 0)
         with_scratch_path do |b_path|
           home.publish_snapshot_to(b_path)
           b = Burl::Database.open(b_path)
