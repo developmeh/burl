@@ -62,6 +62,7 @@ module Burl
 
       private def pick_bell_tab!(tab : BellFace::Tab) : Nil
         @bell_tab = tab
+        to_accept_ask! if tab.to_accept?
       end
 
       # The two tabs in the header row, left to right, each its label and

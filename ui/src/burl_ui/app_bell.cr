@@ -423,6 +423,9 @@ module Burl
         record_thin_outline("panel.bell.border", x, y, w, h)
         rule = Raylib::Color.new(r: 0xD0, g: 0xD0, b: 0xD0, a: 255)
         # The tabs, where the title was (REVIEW 1165 item 1).
+        # The To accept tab's number is on every tab row: asked for here, off
+        # the frame, and drawn when it lands.
+        to_accept_ask!
         draw_bell_tabs(bell)
         if bell_row_ids(bell).empty? && !(@bell_tab.to_accept? && to_accept_put_off > 0)
           draw_bell_empty(bell, x, y)

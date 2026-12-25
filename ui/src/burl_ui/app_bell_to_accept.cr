@@ -62,10 +62,9 @@ module Burl
         state && !@to_accept_all ? state[1].hidden.size : 0
       end
 
-      # The list as last read, after asking for a new read when that one
-      # is not the notebook's as it is now.
+      # The list as last read. Asking for it starts nothing: the popup's
+      # draw, a press on the tab and a Not now ask for a read (`#to_accept_ask!`).
       private def to_accept_state : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
-        to_accept_ask!
         @to_accept
       end
 
@@ -85,7 +84,6 @@ module Burl
         forget_to_accept!
         @to_accept_all = false
         @to_accept_failed = false
-        to_accept_ask!
       end
 
       private def to_accept_store : Burl::ToAccept::NotNow
