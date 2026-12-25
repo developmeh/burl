@@ -102,7 +102,7 @@ module Burl
         @quit_save_refused = true
         withdraw_quit_request!
         withdraw_window_close!
-        say_refusal!(away_copy_current? ? Footer::QUIT_KEPT : Footer::QUIT_NOT_KEPT)
+        say_refusal!(away_copy_current? ? quit_kept_text : Footer::QUIT_NOT_KEPT)
         false
       end
 
@@ -162,11 +162,15 @@ module Burl
         CrashReport.write!(ex, context)
       end
 
+      private def quit_kept_text : String
+        Footer.quit_kept(Recovered.dir_for_footer)
+      end
+
       # The footer's left line while a save has failed.
       private def save_failed_text : String?
         kind = @save_failure || return nil
         # A refused quit's own line comes first, for as long as it lasts.
-        return if live_refusal_text.in?(Footer::QUIT_KEPT, Footer::QUIT_NOT_KEPT)
+        return if live_refusal_text.in?(quit_kept_text, Footer::QUIT_NOT_KEPT)
         redraw_by(@save_retry_at) unless kind.disk?
         Footer.save_failed(full: kind.full?)
       end
