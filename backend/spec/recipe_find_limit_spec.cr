@@ -218,7 +218,8 @@ describe "a scheduled recipe that finds across the notebook, its later steps" do
       ids = (1..101).map { |i| notes.create(nil, "Page #{i}", body: "see [[Roadmap]]", format: "todotxt").id }
       verb = "Verb: Rank {x: notes}\n  Doc: Ranks.\n  x: The notes.\n  Limit: 500 found notes\n" \
              "  Find task in x as calls\n  Set priority of calls to \"A\""
-      notes.create(nil, "Rank", body: verb, format: "recipe")
+      made = notes.create(nil, "Rank", body: verb, format: "recipe")
+      Burl::Recipe.lint(verb, "recipe", Burl::Recipe::Vocabulary.of(notes), made.id).map { |m| {m.line, m.message} }.should be_empty
       text = "Recipe: Rank them\n  Schedule: every day at 07:00\n  Find note linking to [[Roadmap]] as pages\n  Rank pages"
       recipe = notes.create(nil, "Rank them", body: text, format: "recipe")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
