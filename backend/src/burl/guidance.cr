@@ -891,10 +891,14 @@ module Burl
     # Once per object, on `.warn_superseded_once`'s reason: the frame asks
     # every frame. Per hash rather than once per process, because two
     # damaged notes are two things to repair.
+    #
+    # Asked from more than one thread: the window reads guidance on its
+    # frame and in a job off it, so the set is changed under a lock.
     @@warned_unreadable = Set(String).new
+    @@warned_lock = Mutex.new
 
     def self.warn_unreadable_once(hash : String, reason : String, io : IO = TerminalText::ERROR) : Bool
-      return false unless @@warned_unreadable.add?(hash)
+      return false unless @@warned_lock.synchronize { @@warned_unreadable.add?(hash) }
       io.puts "burl: note object #{hash[0, 12]}... cannot be read, so its guidance is not shown: #{reason}"
       true
     end
