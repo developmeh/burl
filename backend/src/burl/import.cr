@@ -1831,7 +1831,7 @@ module Burl
     private def self.own_names(conn : DB::Connection, store : Merkle,
                                theirs_rows : Array({String, String, String})) : Set(String)
       mine = store.named_rows.map { |(name, hash, at, _)| {name, hash, at} }.to_set
-      mine.concat(Drains.merged_names(conn))
+      mine.concat(Drains.result_names(conn))
       theirs_rows.reject { |row| mine.includes?(row) }.map(&.[1]).to_set
     end
 
@@ -3373,15 +3373,22 @@ module Burl
     private def self.discover_base(conn : DB::Connection, theirs_root : String,
                                    theirs_rows : Array({String, String, String}),
                                    peer : String? = nil,
-                                   theirs_unsettled : Array({String, String}) = [] of {String, String}) : String
+                                   theirs_unsettled : Array({String, String}) = [] of {String, String},
+                                   theirs_results : Array({String, String, String}) = [] of {String, String, String}) : String
       # It names their live tree, as an upload pin does here.
       theirs_rows = theirs_rows.reject { |row| row[0].starts_with?(Meetings::PULLED_PREFIX) }
+      # The merge results the other file carried from this one, by the same
+      # name, tree and time. Nothing else it says of results is added.
+      results = Drains.result_names(conn)
+      carried_results = results.to_set & (theirs_rows + theirs_results).to_set
+      theirs_rows += carried_results.to_a.reject { |row| theirs_rows.includes?(row) } # rule:carriedresults
       named = theirs_rows.map(&.[1]).to_set
       store = Merkle.new(conn)
       # By hash, not by `named_trees`' name: it keeps one root per tree,
       # and a tree a real row names too stays shared.
       home_with_rowid = store.named_rows.reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
       merged = Drains.merged_names(conn)
+      merged |= carried_results.to_a
       home_with_rowid += merged.map { |(name, hash, at)| {name, hash, at, 0_i64} } # rule:mergednames
       kept = home_with_rowid.map(&.[1]).to_set
       trees = store.named_trees.map { |root| {root.hash, root.created_at} } + merged.map { |(_, hash, at)| {hash, at} }

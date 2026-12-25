@@ -320,8 +320,9 @@ module Burl
       vouched = nil.as(Vouched?)
       unless copy_id
         begin
-          discovered = discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} } + Drains.merged_names(tconn), # rule:theirsresults
-            theirs_unsettled: Import.unsettled_old_drains(tconn, "main", ""))
+          discovered = discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} },
+            theirs_unsettled: Import.unsettled_old_drains(tconn, "main", ""),
+            theirs_results: Drains.result_names(tconn)) # rule:theirsresults
         rescue ex : NoCommonRoot
           raise ex if unstamped
           pins = rows.to_h { |row| {row[0], row[1]} }

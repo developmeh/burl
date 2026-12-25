@@ -2267,10 +2267,11 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
           tie_set(home, "Home note", "edited since")
           tie_thin([home, b], 1.day)
           home.compact!
+          tie_set(b, "Plan", "b plan")
           tie_set(b, "Other", "b other")
           tie_file_merge(home, b)
-          tie_note(home, "Plan").body.should eq("home plan")
-          tie_note(home, "Other").body.should contain("b other")
+          tie_note(home, "Plan").body.should eq("b plan")
+          tie_note(home, "Other").body.should eq("a other\nb other")
         ensure
           b.close
         end

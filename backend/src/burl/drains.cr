@@ -101,18 +101,32 @@ module Burl
     # The most results `.merged_names` gives.
     MERGED_NAMES_MAX = 64
 
-    # The trees this file's drains ended in, newest first, as (name, hash,
-    # time): `import:<id>:merged`. Only those still stored, since a compaction
-    # collects a tree no root names, and not one a revert took back. They are
-    # names for a base to be found by (`Import.discover_base`); nothing is
-    # written, and they keep nothing. Each is given whatever else names the
-    # tree: a copy carries the drain's row, so it gives the same name.
+    # The trees this file's drains ended in that no root but `live` names,
+    # newest first, as (name, hash, time): `import:<id>:merged`. Only those
+    # still stored, since a compaction collects a tree no root names, and
+    # not one a revert took back. They are names for a base to be found by
+    # (`Import.discover_base`); nothing is written, and they keep nothing. A
+    # pin kept for another computer does not count as a name: no other sees it
+    # (`Meetings.shown_to`).
     def self.merged_names(session : DB::Database | DB::Connection) : Array({String, String, String})
+      results(session, unnamed: true)
+    end
+
+    # Every such result, whatever else names its tree. A copy carries the
+    # drain's row, so where both files give one the same, the copy was taken
+    # with that tree in hand (`Import.discover_base`).
+    def self.result_names(session : DB::Database | DB::Connection) : Array({String, String, String})
+      results(session, unnamed: false)
+    end
+
+    private def self.results(session : DB::Database | DB::Connection, unnamed : Bool) : Array({String, String, String})
+      unnamed_only = unnamed ? "AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:')" : ""
       session.query_all(<<-SQL, MERGED_NAMES_MAX, as: {String, Bytes, String}).map { |(name, hash, at)| {name, Merkle.hex(hash), at} }
         SELECT 'import:' || i.import_id || ':merged', i.merged_root, i.finished_at
         FROM imports i
         JOIN objects o ON o.hash = i.merged_root AND o.kind = 'root'
         WHERE i.finished_at IS NOT NULL AND i.state IS NOT 'declined'
+          #{unnamed_only}
         ORDER BY i.finished_at DESC, i.rowid DESC
         LIMIT ?
         SQL
