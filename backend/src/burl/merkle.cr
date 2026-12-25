@@ -4278,11 +4278,6 @@ module Burl
     # is a root, as a history point's tree is, so `#gc!` and `#squash_note!`
     # keep it. `#root_hashes` lists the same roots for the garbage memo.
     #
-    # The eighth is a merge's result, for as long as the history row that merge
-    # wrote is kept: a copy taken after the merge is merged from it
-    # (`Import.discover_base`), and that history row, which it holds too, would
-    # stand in as the base once the result was collected.
-    #
     # The sixth and seventh are guidance (format v45, REVIEW 2561): every
     # hash a `guidance_acceptance` or `guidance_writes` row names, whatever
     # the row's counter, key or signature. When a note's guidance is
@@ -4310,9 +4305,6 @@ module Burl
           SELECT guidance_hash FROM guidance_acceptance
           UNION
           SELECT guidance_hash FROM guidance_writes
-          UNION
-          SELECT merged_root FROM imports i WHERE merged_root IS NOT NULL
-            AND EXISTS (SELECT 1 FROM merkle_roots h WHERE h.kind = 'history' AND h.reason = 'import ' || i.import_id) -- rule:resultrooted
           UNION
           SELECT e.child_hash
           FROM object_edges e
@@ -4557,8 +4549,6 @@ module Burl
         UNION SELECT version FROM note_log WHERE version IS NOT NULL
         UNION SELECT guidance_hash FROM guidance_acceptance
         UNION SELECT guidance_hash FROM guidance_writes
-        UNION SELECT merged_root FROM imports i WHERE merged_root IS NOT NULL
-          AND EXISTS (SELECT 1 FROM merkle_roots h WHERE h.kind = 'history' AND h.reason = 'import ' || i.import_id)
         SQL
       roots
     end
