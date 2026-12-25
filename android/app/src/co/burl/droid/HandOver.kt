@@ -3,7 +3,6 @@ package co.burl.droid
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.net.URI
 import java.nio.charset.CodingErrorAction
 import java.util.zip.ZipFile
 
@@ -30,12 +29,7 @@ object HandOver {
         return if (!file.exists() && file.canonicalPath.startsWith(notes)) Route.NOT_HERE else Route.LEAVE
     }
 
-    private fun local(url: String): File? = try {
-        val uri = URI(url)
-        if (uri.scheme != "file" || uri.rawAuthority != null) null else uri.path?.let { File(it) }
-    } catch (e: Exception) {
-        null
-    }
+    private fun local(url: String): File? = PageUrl.path(url)?.let { File(it) }
 
     private val FILES_DIR = Regex(Patterns.FILES_DIR)
 

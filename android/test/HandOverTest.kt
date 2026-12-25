@@ -40,6 +40,15 @@ fun main() {
     check("a link out of the folder has no file", HandOver.source(url("notes/3-files/out.pdf"), pages.path), null)
     check("a page has no attached file", HandOver.source(page, pages.path), null)
 
+    // A name may hold #, ? or %: the export writes them escaped, and an
+    // address that holds them bare names no file.
+    for ((name, written) in listOf("50% off.pdf" to "50%25%20off.pdf", "list #2.pdf" to "list%20%232.pdf")) {
+        val file = put("pages/notes/3-files/$name", "%PDF-1.7".toByteArray())
+        check("$name is opened", route(url("notes/3-files/$written")), HandOver.Route.ATTACHED)
+        check("$name is the file", HandOver.source(url("notes/3-files/$written"), pages.path), file.canonicalFile)
+    }
+    check("a bare % names no file", HandOver.source(url("notes/3-files/50% off.pdf"), pages.path), null)
+
     // --- the name the other app sees ---
     check("a plain name stays", HandOver.cleanName("Soup notes.pdf"), "Soup notes.pdf")
     check("only the last part", HandOver.cleanName("../../a/b\\c.pdf"), "c.pdf")
