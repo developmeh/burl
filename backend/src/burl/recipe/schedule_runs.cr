@@ -81,6 +81,14 @@ module Burl
         end
       end
 
+      # How a list in a terminal names a recipe's note: its title, or for one
+      # with none the titles above it, so that it can be found.
+      def self.listed_title(note : Note, notes : Notes?) : String
+        return note.title unless notes && ToAccept.title(note.title) == ToAccept::UNTITLED
+        # `ancestors` ends with the note itself.
+        notes.ancestors(note.id).map { |one| ToAccept.title(one.title) }.join(" > ")
+      end
+
       # How many of them `recipes due` names, and how much of a title.
       UNACCEPTED_LINES     = 20
       UNACCEPTED_TITLE_MAX = 80
@@ -89,10 +97,10 @@ module Burl
       # how many more there are. A title is text from the file: it is cut,
       # then its control, format and line or paragraph separator characters
       # become spaces, so it cannot move the cursor or draw over a line.
-      def self.render_unaccepted(list : Array(Note)) : String
+      def self.render_unaccepted(list : Array(Note), notes : Notes? = nil) : String
         String.build do |io|
           list.first(UNACCEPTED_LINES).each do |note|
-            title = note.title.scrub
+            title = listed_title(note, notes).scrub
             title = title[0, UNACCEPTED_TITLE_MAX - 3] + "..." if title.size > UNACCEPTED_TITLE_MAX
             io << Joiners.tidy(title).gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
             io << " is not accepted on this machine. Open it in burl to accept it.\n"
@@ -113,12 +121,12 @@ module Burl
       #     2026-11-26T07:00  run   late     Tidy the inbox
       #
       # the occurrence, what would be done (`run` or `skip`), `late` or `on time`, and the title.
-      def self.render_pending(list : Array(Pending)) : String
+      def self.render_pending(list : Array(Pending), notes : Notes? = nil) : String
         return "nothing is due\n" if list.empty?
         String.build do |io|
           list.each do |p|
             io << p.due.scheduled_for << "  " << p.due.action.to_s.downcase.ljust(4) << "  "
-            io << (p.due.late ? "late   " : "on time") << "  " << p.note.title << '\n'
+            io << (p.due.late ? "late   " : "on time") << "  " << listed_title(p.note, notes) << '\n'
           end
         end
       end

@@ -1363,8 +1363,8 @@ module Burl
           todos = Recipe::TodoSchedule.render_due(notes, acceptance, log, now.to_s("%F"))
           # A recipe that would start by itself and is not accepted here is
           # named after them.
-          waits = Recipe::Schedule.render_unaccepted(Recipe::Schedule.unaccepted(notes, acceptance))
-          listed = (whens.empty? ? "" : Recipe::Schedule.render_pending(whens)) + todos + waits
+          waits = Recipe::Schedule.render_unaccepted(Recipe::Schedule.unaccepted(notes, acceptance), notes)
+          listed = (whens.empty? ? "" : Recipe::Schedule.render_pending(whens, notes)) + todos + waits
           stdout.print(listed.empty? ? "nothing is due\n" : listed)
         end
       else

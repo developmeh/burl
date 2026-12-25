@@ -182,7 +182,7 @@ module Burl
       def self.render_due(notes : Notes, acceptance : Acceptance, log : Schedule::RunLog, today : String) : String
         String.build do |io|
           entries(notes, acceptance, today).each do |e|
-            io << e.due << "T00:00  " << (log.recorded_on?(e.recipe.stable_id, e.due) ? "tick " : "run  ") << "  todo.txt  " << e.recipe.title << '\n'
+            io << e.due << "T00:00  " << (log.recorded_on?(e.recipe.stable_id, e.due) ? "tick " : "run  ") << "  todo.txt  " << Schedule.listed_title(e.recipe, notes) << '\n'
           end
         end
       end
