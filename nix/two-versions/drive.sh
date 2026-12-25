@@ -35,8 +35,10 @@ apart() {
 }
 
 update_host() { h=new; echo "-- the host is updated"; start_host new; }
-# A code an older burl sent is used up, so the next one is waited for.
-update_client() { c=new; echo "-- the desk and the phone are updated"; sleep 61; }
+# A code an older burl sent is used up, so the next one is waited for: the one shown changes within 30 seconds.
+other_code() { local now; now=$(serve_code); [ -n "$now" ] && [ "$now" != "$1" ]; }
+next_code() { local was i; was=$(serve_code); for i in $(seq 1 180); do other_code "$was" && return 0; sleep 0.5; done; bad "no new code in 90 s"; }
+update_client() { c=new; echo "-- the desk and the phone are updated"; next_code; }
 
 # Both sides go back to the older version, with the files the newer one wrote.
 go_back() { h=old c=old; echo "-- the host, the desk and the phone go back"; start_host old; }
