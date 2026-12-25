@@ -72,12 +72,8 @@ module Burl
 
         # The end of the file zone that a narrow window does not cut, or nil
         # (plan SAVEKEEPS slice 4), and where its two links were drawn.
-        def footer_file_tail : String?
-          nil
-        end
-
-        def footer_offer_drawn(open : RaylibCompose::Rect?, not_now : RaylibCompose::Rect?) : Nil
-        end
+        abstract def footer_file_tail : String?
+        abstract def footer_offer_drawn(open : RaylibCompose::Rect?, not_now : RaylibCompose::Rect?) : Nil
 
         # Where the file zone's line was drawn.
         abstract def footer_file_drawn(rect : RaylibCompose::Rect) : Nil
