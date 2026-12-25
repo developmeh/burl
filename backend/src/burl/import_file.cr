@@ -322,9 +322,7 @@ module Burl
         begin
           discovered = discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} },
             theirs_unsettled: Import.unsettled_old_drains(tconn, "main", ""),
-            # A pulled file is rebuilt from this notebook, imports rows and
-            # all: they say nothing of what home had. Home's come as rows.
-            theirs_results: Meetings.pulled_from(rows.map { |(name, hash, at, _)| {name, hash, at} }) ? [] of {String, String, String} : Drains.result_names(tconn)) # rule:theirsresults
+            theirs_results: Drains.result_names(tconn)) # rule:theirsresults
         rescue ex : NoCommonRoot
           raise ex if unstamped
           pins = rows.to_h { |row| {row[0], row[1]} }

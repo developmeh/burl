@@ -276,6 +276,9 @@ module Burl
         # The checkout took back the merges this side made since, and with
         # them home's rows about those trees (`Meetings.untook!`).
         rows.each { |row| merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at) } # rule:homerows
+        # The desk's own merge results are no names of home's either. Left
+        # in, each matched the desk's own row and passed for one home gave.
+        conn.exec("UPDATE imports SET merged_root = NULL") # rule:pulledresults
       end
     end
 
