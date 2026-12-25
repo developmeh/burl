@@ -45,6 +45,10 @@ class Burl::UI::App
     @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(at, @body_editor.line(at).size))
   end
 
+  def vouchwin_caret_first_line_end! : Nil
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, @body_editor.line(0).size))
+  end
+
   def vouchwin_window! : Nil
     @window_w = 1280
     @window_h = 800
@@ -534,6 +538,84 @@ describe "what a person pastes or picks in the window vouches for a recipe" do
       win.app.vouchwin_save!
       win.body(recipe).should eq("Recipe: Count")
       win.accepted?(recipe).should be_true
+    end
+  end
+end
+
+class Burl::UI::App
+  # The editor left, then the triggered check's frames, far enough apart to
+  # pass any wait and floor.
+  def vouchwin_leave_and_check! : Nil
+    @mode = Mode::Tree
+    vouchwin_check!
+  end
+
+  def vouchwin_check! : Nil
+    5.times do
+      @elapsed += 60.0
+      @trigger_wake = 0_i64
+      drain_queue!
+      run_due_recipes!
+      run_triggered_recipes!
+    end
+  end
+end
+
+private def vouchwin_watching(&)
+  state = ENV["XDG_STATE_HOME"]?
+  vouch_window do |win|
+    ENV["XDG_STATE_HOME"] = File.join(File.dirname(ENV["BURL_UI_SETTINGS"]), "state")
+    trial = win.notes.create(nil, "Trial").id
+    win.notes.create(trial, "Before", body: "there already")
+    log = win.notes.children(nil).find! { |n| n.title == "Log" }
+    yield win, win.recipe, log, trial
+  ensure
+    state ? (ENV["XDG_STATE_HOME"] = state) : ENV.delete("XDG_STATE_HOME")
+  end
+end
+
+private VOUCHWIN_TRIGGERED = "Recipe: Count\n  Trigger: the notes under [[Trial]] change\n  Add text \"ran\" to [[Log]]"
+
+describe "a recipe a typed save accepted, and what it watches" do
+  # As at a read and accept: what was there starts nothing.
+  it "runs for nothing that was there when it was accepted" do
+    vouchwin_watching do |win, recipe, log, _|
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!(VOUCHWIN_TRIGGERED)
+      win.app.vouchwin_save!
+      win.accepted?(recipe).should be_true
+      win.app.vouchwin_leave_and_check!
+      win.body(log).should eq("")
+    end
+  end
+
+  it "runs for nothing that was there when its Trigger line was typed into an accepted recipe" do
+    vouchwin_watching do |win, recipe, log, _|
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!("Recipe: Count\n  Add text \"ran\" to [[Log]]")
+      win.app.vouchwin_save!
+      win.app.vouchwin_caret_first_line_end!
+      # The new line takes the first line's indent, which is none.
+      win.app.vouchwin_type!("\n  Trigger: the notes under [[Trial]] change")
+      win.app.vouchwin_save!
+      win.body(recipe).should eq(VOUCHWIN_TRIGGERED)
+      win.accepted?(recipe).should be_true
+      win.app.vouchwin_leave_and_check!
+      win.body(log).should eq("")
+    end
+  end
+
+  it "runs after a change made under the watched note once it was accepted, and not before the note is left" do
+    vouchwin_watching do |win, recipe, log, trial|
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_type!(VOUCHWIN_TRIGGERED)
+      win.app.vouchwin_save!
+      win.notes.create(trial, "After", body: "new")
+      sleep 500.milliseconds # past the wait after a change
+      win.app.vouchwin_check!
+      win.body(log).should eq("")
+      win.app.vouchwin_leave_and_check!
+      win.body(log).should eq("ran")
     end
   end
 end
