@@ -20,6 +20,15 @@ private def mpf_report(notes : Array(Burl::Import::NoteChange),
   Burl::Import::Report.new(nil, "b", "t", false, nil, notes, blocks, 0)
 end
 
+private def mpf_trust(name : String, before : String? = nil, after : String? = "trusted") : Burl::Identity::TrustChanges::Change
+  Burl::Identity::TrustChanges::Change.new(name, "1YRW...8LM", false, false, before, after, "studio-mac")
+end
+
+private def mpf_trust_report(notes : Array(Burl::Import::NoteChange), blocks : Array(Burl::Import::BlockChange),
+                             trust : Array(Burl::Identity::TrustChanges::Change)) : Burl::Import::Report
+  Burl::Import::Report.new(nil, "b", "t", false, nil, notes, blocks, 0, identity_trust: trust)
+end
+
 private def mpf_rows(report : Burl::Import::Report) : Array(Burl::UI::MergePreviewFit::Row)
   Burl::UI::MergePreviewFit.rows(report) { |change| "#{change.note_title}: #{change.preview}" }
 end
@@ -132,6 +141,79 @@ describe Burl::UI::MergePreviewFit do
     it "gives the linked line one more" do
       space = 9 + 2 * 18 + 5 * 18
       Burl::UI::MergePreviewFit.fit(space, 18, 1, true).should eq(4)
+    end
+
+    it "gives the line of what trusted gives one more" do
+      space = 9 + 2 * 18 + 5 * 18
+      Burl::UI::MergePreviewFit.fit(space, 18, 1, false, true).should eq(4)
+    end
+  end
+
+  # REVIEW 3054: a row for each person or agent whose trust level changes.
+  describe "trust rows" do
+    it "puts them first among the rows inside, under a fork's rows outside it" do
+      report = mpf_trust_report(
+        [mpf_note("Inside", "renamed"), mpf_note("Made", "created", outside: true)],
+        [mpf_line("Inside", "one")], [mpf_trust("Dana"), mpf_trust("Eve")])
+      mpf_rows(report).should eq([
+        Burl::UI::MergePreviewFit::Mark::Heading,
+        {"created", "Made"},
+        Burl::UI::MergePreviewFit::Mark::Gap,
+        {"trust", "Dana 1YRW...8LM: trusted by studio-mac"},
+        {"trust", "Eve 1YRW...8LM: trusted by studio-mac"},
+        {"renamed", "Inside"},
+        {"added", "Inside: one"},
+      ])
+    end
+
+    it "hides other rows before a trust row, and keeps the outside rows only with their heading and blank row" do
+      report = mpf_trust_report(
+        [mpf_note("Made", "created", outside: true), mpf_note("More", "created", outside: true), mpf_note("Inside", "renamed")],
+        [mpf_line("Inside", "one")], [mpf_trust("Dana"), mpf_trust("Eve")])
+      rows = mpf_rows(report)
+      # Six lines: two trust rows, the line for the rows hidden, and three
+      # for the heading, one row outside and the blank row.
+      shown, hidden = Burl::UI::MergePreviewFit.shown(rows, 6)
+      shown.should eq([
+        Burl::UI::MergePreviewFit::Mark::Heading,
+        {"created", "Made"},
+        Burl::UI::MergePreviewFit::Mark::Gap,
+        {"trust", "Dana 1YRW...8LM: trusted by studio-mac"},
+        {"trust", "Eve 1YRW...8LM: trusted by studio-mac"},
+      ])
+      hidden.should eq(3)
+      Burl::UI::MergePreviewFit.more_line(rows, shown, hidden).should eq("... and 3 more")
+      # Five lines: no room for the three, so a row inside takes the one left.
+      shown, hidden = Burl::UI::MergePreviewFit.shown(rows, 5)
+      shown.should eq([
+        {"trust", "Dana 1YRW...8LM: trusted by studio-mac"},
+        {"trust", "Eve 1YRW...8LM: trusted by studio-mac"},
+        {"renamed", "Inside"},
+      ])
+      hidden.should eq(3)
+    end
+
+    it "says how many of the rows hidden are trust changes when the box cannot hold them all" do
+      report = mpf_trust_report([mpf_note("Inside", "renamed")], [] of Burl::Import::BlockChange,
+        [mpf_trust("Ana"), mpf_trust("Ben"), mpf_trust("Cy"), mpf_trust("Dana")])
+      rows = mpf_rows(report)
+      shown, hidden = Burl::UI::MergePreviewFit.shown(rows, 3)
+      shown.should eq([
+        {"trust", "Ana 1YRW...8LM: trusted by studio-mac"},
+        {"trust", "Ben 1YRW...8LM: trusted by studio-mac"},
+      ])
+      hidden.should eq(3)
+      Burl::UI::MergePreviewFit.more_line(rows, shown, hidden).should eq("... and 3 more, 2 of them trust changes")
+    end
+
+    it "says what trusted gives only when a row adds or raises a person to it" do
+      added = mpf_trust_report([] of Burl::Import::NoteChange, [] of Burl::Import::BlockChange, [mpf_trust("Dana")])
+      Burl::UI::MergePreviewFit.trusted_line(added, true).should eq("trusted: their guidance counts, and their shaders run")
+      Burl::UI::MergePreviewFit.trusted_line(added, false).should eq("trusted: their guidance counts")
+      lowered = mpf_trust_report([] of Burl::Import::NoteChange, [] of Burl::Import::BlockChange,
+        [mpf_trust("Dana", before: "trusted", after: "verified")])
+      Burl::UI::MergePreviewFit.trusted_line(lowered, true).should be_nil
+      Burl::UI::MergePreviewFit.trusted_line(mpf_report([] of Burl::Import::NoteChange, [] of Burl::Import::BlockChange), true).should be_nil
     end
   end
 end

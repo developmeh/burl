@@ -85,6 +85,10 @@ private class FakeHost
     @tail
   end
 
+  def footer_file_short(details : String) : String?
+    nil
+  end
+
   def footer_offer_drawn(open : RaylibCompose::Rect?, not_now : RaylibCompose::Rect?) : Nil
     @offer_rects = {open, not_now}
   end

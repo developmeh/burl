@@ -425,6 +425,21 @@ describe "Burl::UI::Footer's words for a sync (plan 411)" do
     footer.sync_done("Studio Mac", "14:32", 0, 0).should eq("Synced with Studio Mac at 14:32: no changes")
     footer.sync_waits("Studio Mac", 7, 2).should eq("Studio Mac: 7 changes applied, 2 wait for you  [ Proposals ]  Yours are sent after you answer.")
   end
+
+  # REVIEW 3054: the line also says what the sync did to whose trust.
+  it "says a trust change after the line, and counts more than one" do
+    footer = Burl::UI::Footer
+    line = footer.sync_done("studio-mac", "14:32", 2, nil)
+    held = Burl::Identity::TrustChanges::Change.new("Dana", "1YRW...8LM", false, false, nil, "trusted", "studio-mac")
+    seen = Burl::Identity::TrustChanges::Change.new("Dana", "1YRW...8LM", true, false, nil, "trusted", "studio-mac")
+    agent = Burl::Identity::TrustChanges::Change.new("lane-a", "9abc...xyz", false, true, nil, "guidance", "studio-mac")
+    footer.sync_with_trust(line, [] of Burl::Identity::TrustChanges::Change).should eq(line)
+    footer.sync_with_trust(line, [held]).should eq("#{line}. Trust: Dana trusted by studio-mac.")
+    footer.sync_with_trust(line, [seen]).should eq(%(#{line}. Trust: "Dana" 1YRW...8LM trusted by studio-mac.))
+    footer.sync_with_trust(line, [seen], named: false).should eq("#{line}. Trust: 1YRW...8LM trusted by studio-mac.")
+    footer.sync_with_trust(line, [held, seen, held]).should eq("#{line}. Trust: 3 people changed, see Identity.")
+    footer.sync_with_trust(line, [held, agent]).should eq("#{line}. Trust: 2 changes, see Identity.")
+  end
 end
 
 # Serve shows the computers this notebook syncs with (plan 411, SLICE
