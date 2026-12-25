@@ -3255,7 +3255,7 @@ module Burl
       end
       given = voters.to_h { |row| {row[0], row[1]} }
       voters.reject do |(name, hash, _)|
-        next false unless taken.includes?(hash) && !mine.includes?(hash)
+        next false if !taken.includes?(hash) || mine.includes?(hash)
         result = Drains.result_of_pin(conn, name, hash) || next false
         given[result]?.try { |tree| usable.call(tree) } || false # rule:pinstoodfor
       end
