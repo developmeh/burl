@@ -3244,14 +3244,14 @@ module Burl
     # `rows` without those naming a tree a drain took in and this file never had as
     # its own: a drain's pins (`import:<id>:theirs`, `fork:<copy_id>`) name the
     # other file's tree. A result, checkpoint or history row makes it this file's.
-    private def self.own_rows(conn : DB::Connection, rows : Set({String, String, String}),
-                              home_with_rowid : Array({String, String, String, Int64})) : Set({String, String, String})
+    private def self.own_rows(conn : DB::Connection, rows : Array({String, String, String}),
+                              home_with_rowid : Array({String, String, String, Int64})) : Array({String, String, String})
       taken = Drains.taken_in(conn).to_set
       mine = Drains.result_names(conn).map(&.[1]).to_set
       home_with_rowid.each do |(name, hash, _, _)|
         mine << hash if name.starts_with?("checkpoint:") || name.starts_with?("history:")
       end
-      rows.reject { |row| taken.includes?(row[1]) && !mine.includes?(row[1]) }.to_set # rule:takenpin
+      rows.reject { |row| taken.includes?(row[1]) && !mine.includes?(row[1]) } # rule:takenpin
     end
 
     # The newest row both files hold the same: where the copy was taken.
@@ -3265,7 +3265,7 @@ module Burl
       # As `named_trees` does: a tree whose only shared rows are base pins still
       # counts, so pins stand in when nothing else is shared verbatim (pins
       # outlive checkpoint thinning), rather than the old rule.
-      voters = held_at_copy if voters.empty?
+      voters = held_at_copy.to_a if voters.empty?
       voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }
     end
 
