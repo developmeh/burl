@@ -111,8 +111,11 @@ module Burl
 
       # What one key read as, before or after: its level, the computer
       # whose record decides it, whether that computer's key was ended, and
-      # the name this file has for the key.
-      private record Seen, level : String?, decider : String?, decider_ended : Bool, name : String?
+      # the name this file has for the key. `certified`, for a key at
+      # `guidance`: each computer of yours that certifies it, with the name
+      # it certifies.
+      private record Seen, level : String?, decider : String?, decider_ended : Bool, name : String?,
+        certified : Array({String, String})
 
       # Runs the block, which adds `arriving` (the rows this file lacks) to
       # `conn`, and answers each level `home` reads differently afterwards,
@@ -140,7 +143,8 @@ module Burl
             ended[decider] = Link.revoked?(conn, decider) unless ended.has_key?(decider)
             decider_ended = ended[decider]
           end
-          {subject, Seen.new(level, decider, decider_ended, Identity.root_name(conn, subject).presence)}
+          certified = level == "guidance" ? yours_certified(conn, subject, home) : [] of {String, String}
+          {subject, Seen.new(level, decider, decider_ended, Identity.root_name(conn, subject).presence, certified)}
         end
       end
 
@@ -153,7 +157,7 @@ module Burl
         words = now.level == "guidance" || (now.level.nil? && was.level == "guidance")
         agent = words || was.level == "guidance"
         name, quoted = if agent
-                         agent_name(conn, subject, home)
+                         agent_name(conn, subject, home, was)
                        elsif held = was.name
                          {held, false}
                        else
@@ -177,19 +181,17 @@ module Burl
         if (decider = was.decider) && !was.decider_ended && Link.revoked?(conn, decider)
           return "#{computer_name(conn, decider)}'s"
         end
-        certifier_ended(conn, subject, home) if agent
+        certifier_ended(conn, subject, home, was) if agent
       end
 
-      # The machine that certified the agent `subject` and was linked with
-      # `home` before its key was ended, by name: an agent's guidance counts
-      # only while such a machine is yours.
-      private def self.certifier_ended(conn : DB::Connection, subject : String, home : String) : String?
-        roots = conn.query_all("SELECT DISTINCT root_fingerprint FROM alias_certificates WHERE alias_fingerprint = ? ORDER BY 1",
-          subject, as: String)
-        gone = roots.find do |root|
-          Link.revoked?(conn, root) && Link.half?(conn, home, root) && Link.half?(conn, root, home)
-        end
-        gone.try { |root| "#{computer_name(conn, root)}'s" }
+      # The computer of yours that certified the agent `subject` before the
+      # rows landed and whose key is ended now, by name. Only when no
+      # computer of yours certifies the key any more: while one does, an
+      # end is not why the level fell.
+      private def self.certifier_ended(conn : DB::Connection, subject : String, home : String, was : Seen) : String?
+        return nil if Agent.agent?(conn, subject, home)
+        gone = was.certified.find { |(root, _)| Link.revoked?(conn, root) }
+        gone.try { |(root, _)| "#{computer_name(conn, root)}'s" }
       end
 
       private def self.computer_name(conn : DB::Connection, fingerprint : String) : String
@@ -198,20 +200,28 @@ module Burl
 
       # An agent's name and whether it is drawn in quotes. A certificate
       # signs the name with the agent's key, so a name certified by this
-      # computer or one linked with it is drawn plain; any other is the
-      # file's own word for the key.
-      private def self.agent_name(conn : DB::Connection, subject : String, home : String) : {String?, Bool}
-        names = conn.query_all(
-          "SELECT DISTINCT alias_name FROM alias_certificates WHERE alias_fingerprint = ? ORDER BY alias_name",
-          subject, as: String)
-        certified = names.find do |name|
-          Alias.certified_roots(conn, subject, name).any? { |root| root == home || Link.linked?(conn, home, root) }
-        end
-        return {certified, false} if certified
+      # computer or one linked with it, now or before the rows landed, is
+      # drawn plain; any other is the file's own word for the key.
+      private def self.agent_name(conn : DB::Connection, subject : String, home : String, was : Seen) : {String?, Bool}
+        certified = yours_certified(conn, subject, home).first? || was.certified.first?
+        return {certified[1], false} if certified
         held = conn.query_one?(
           "SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'alias' ORDER BY rowid LIMIT 1",
           subject, as: String)
         {held, true}
+      end
+
+      # Each certificate of `subject` that verifies and is signed by `home`
+      # or a computer linked with it: the computer and the name, ordered by
+      # name.
+      private def self.yours_certified(conn : DB::Connection, subject : String, home : String) : Array({String, String})
+        names = conn.query_all(
+          "SELECT DISTINCT alias_name FROM alias_certificates WHERE alias_fingerprint = ? ORDER BY alias_name",
+          subject, as: String)
+        names.flat_map do |name|
+          roots = Alias.certified_roots(conn, subject, name).select { |root| root == home || Link.linked?(conn, home, root) }
+          roots.sort!.map { |root| {root, name} }
+        end
       end
 
       # The keys to ask about. Those an arriving trust record names, when
