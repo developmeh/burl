@@ -1,0 +1,7 @@
+# Plan SAVEKEEPS. The full-disk line in a window too narrow for it: the
+# left line is cut from its end, so it still begins "could not save", and
+# the right end still says "not saved".
+mode EditBody
+footer_file could not save - the disk is full - your t..
+footer_save not saved
+recovered_contains Not saved yet.

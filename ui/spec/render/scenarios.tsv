@@ -8368,6 +8368,7 @@ action-failed-survived	expand-all,down,action-fails:create-sibling,create-siblin
 # save lands. `save-fails:full` makes every save raise until `save-works`.
 save-failed-footer	expand-all,down,edit-body,type:Not saved yet. ,save-fails:full,save	4	1280x800
 save-failed-lands	expand-all,down,edit-body,type:Not saved yet. ,save-fails:full,save,save-works,save	4	1280x800
+save-failed-narrow	expand-all,down,edit-body,type:Not saved yet. ,save-fails:full,save	4	500x300
 
 # Plan 285, TREEOVERFLOW (Paul, note 919): the tree stops where the
 # editor keeps 90 px and both its gaps before the CONTEXT column, so
