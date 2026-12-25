@@ -480,8 +480,8 @@ module Burl
       # 2026-12-07).
       KEPT_ADVICE = "kept: a newer burl upgraded this notebook while this server had it open, so " \
                     "this change was saved in the notebook's write log. The newer burl adds it to " \
-                    "the note the next time it opens the notebook. Do not send it again. To write " \
-                    "normally, upgrade burl and restart this burl-mcp."
+                    "the note when its window or its burl-mcp next opens the notebook. Do not send " \
+                    "it again. To write normally, upgrade burl and restart this burl-mcp."
 
       # The same for a notebook that was newer before this server opened it.
       KEPT_ADVICE_NEWER = "kept: a newer burl than this burl-mcp wrote this notebook, so this change " \
