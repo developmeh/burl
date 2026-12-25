@@ -152,6 +152,28 @@ describe "a due list" do
     end
   end
 
+  # A check settles the record of a line ticked by hand, so unticking it does
+  # not run it again. The read writes nothing, so the landing does it.
+  it "settles the record of a line a person ticked, with nothing else due" do
+    dl_world do |w|
+      todo = w.lines("2099-01-05")
+      line = w.body(todo)
+      w.notes.set_body(todo.id, "x #{line}")
+      list = w.read
+      list.idle?.should be_false
+      w.land(list).should eq(Burl::Recipe::DueList::Landed::Done)
+      w.notes.set_body(todo.id, line)
+      w.read.size.should eq(0)
+    end
+  end
+
+  it "is idle when nothing is due and nothing is to settle" do
+    dl_world do |w|
+      w.lines("2099-02-01")
+      w.read.idle?.should be_true
+    end
+  end
+
   it "leaves the lines it has not run due, so a later check runs them" do
     dl_world do |w|
       todo = w.lines("2099-01-03", "2099-01-04")
