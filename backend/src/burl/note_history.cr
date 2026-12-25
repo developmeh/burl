@@ -85,7 +85,11 @@ module Burl
         live = current(entry.note)
         name = name_of(entry)
         title, detail = words(entry, name, location, now)
-        if entry.version.nil? && !entry.kind.in?("delete", "purge")
+        # A repair's row says why, with or without a version: a merge logs
+        # it before the tree is hashed.
+        if parted = parted_from(entry)
+          detail = parted # rule:repairworded
+        elsif entry.version.nil? && !entry.kind.in?("delete", "purge")
           detail = "version not kept"
         elsif (by = entry.by) && entry.kind.in?("save", "create", "rename", "move")
           detail = detail.empty? ? "by #{agent(by)}" : "#{detail} -- #{agent(by)}"
@@ -136,6 +140,24 @@ module Burl
         parent = entry.version.try { |v| object(v).try(&.parent_stable_id) }
         here = entry.note != @viewed && parent == @viewed
         {here ? "#{name} moved here" : "#{name} moved", "from #{from}"}
+      end
+
+      # For a `move` row `SortTwins` wrote, what to say; nil for any other.
+      # Known by the key the note has now, so a note moved again since says
+      # only where it came from.
+      private def parted_from(entry : NoteLog::Entry) : String?
+        return unless entry.kind == "move"
+        from = entry.from_sort_key || return
+        key = @db.query_one?(<<-SQL, entry.note, entry.from_parent, as: String) || return
+          SELECT n.sort_key FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
+           WHERE n.stable_id = ? AND p.stable_id IS ?
+          SQL
+        return unless SortTwins.repair_of?(from, key, entry.note)
+        other = @db.query_one?(<<-SQL, from, entry.note, as: String)
+          SELECT o.stable_id FROM notes n JOIN notes o ON o.parent_id IS n.parent_id AND o.sort_key = ?
+           WHERE n.stable_id = ?
+          SQL
+        "had the same place as #{other ? place(other) : "another note"}"
       end
 
       private def place(stable_id : String?) : String

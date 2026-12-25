@@ -71,7 +71,7 @@ end
 private def tw_wind_forward(db : DB::Database) : Nil
   future = "burl-note-v#{Burl::Merkle.note_tags.max_of { |t| Burl::Merkle.split_tag(t).not_nil![1] } + 1}"
   db.query_all("SELECT hex(hash), body FROM objects WHERE kind = 'note'", as: {String, String}).each do |(hex, body)|
-    ahead = "#{future.bytesize}:#{future}," + body.byte_slice(body.index(',').not_nil! + 1)
+    ahead = "#{future.bytesize}:#{future}," + body.byte_slice(body.index!(',') + 1)
     hash = Burl::Merkle.digest(ahead)
     db.exec "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
       Burl::Merkle.bin(hash), ahead.bytesize, ahead
@@ -206,6 +206,10 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
           db.import_from!(copy_path)
           tw_keys(db, ["A", "B"]).should eq(expected)
           db.merkle.consistent?.should be_true
+          moved = {"A", "B"}.map { |title| tw_note(db, title) }.max_by(&.stable_id)
+          rows = Burl::NoteHistory.list(db.db, db.merkle, moved.stable_id)
+          rows.select { |row| row.entry.kind == "move" }.map(&.detail)
+            .should eq(["had the same place as \"#{moved.title == "A" ? "B" : "A"}\""])
         ensure
           copy.close
         end
@@ -226,6 +230,16 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
         ensure
           fork.close
         end
+      end
+    end
+  end
+  it "says in the moved note's history why it moved" do
+    tw_two_copies do |one, _two|
+      tw_reopen(one) do |db|
+        moved = {"A", "B"}.map { |title| tw_note(db, title) }.max_by(&.stable_id)
+        keeper = moved.title == "A" ? "B" : "A"
+        entry = Burl::NoteHistory.list(db.db, db.merkle, moved.stable_id).first
+        {entry.title, entry.detail}.should eq({"#{moved.title} moved", "had the same place as \"#{keeper}\""})
       end
     end
   end
