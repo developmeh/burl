@@ -93,7 +93,8 @@ module Burl
         note = @notes.find(id) || return
         at = Time.local(2026, 12, 24, 22, 10)
         entry = Recovered::Entry.new(%(The text of "#{note.title}"), text)
-        path = Recovered.write!(@db.path, [entry], at, why: Recovered::Why::Failed) || return
+        # A fixed path for the text it names, so a golden is the same each run.
+        path = Recovered.write!("/notes/scenario.burl", [entry], at, why: Recovered::Why::Failed) || return
         Recovered.ask!(path, @db.path, note.stable_id, note.title, at)
         @kept_offers = nil
       end

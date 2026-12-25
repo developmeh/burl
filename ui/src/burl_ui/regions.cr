@@ -358,6 +358,8 @@ module Burl
         footer.conflicts
         footer.sync
         footer.proposals
+        footer.kept-open
+        footer.kept-not-now
         footer.mode
         menu
         drawer
