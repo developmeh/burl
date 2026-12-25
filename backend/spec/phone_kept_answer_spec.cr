@@ -1,0 +1,300 @@
+require "./spec_helper"
+require "../src/burl/phone_conflicts"
+
+# Plan note 3067, PHONE-KEPT-ANSWER: a phone still on 1.85 that fetched a
+# notebook from a newer home kept a tapped answer in the copy's write log
+# and nothing ever added it. The updated engine sets such entries aside
+# beside the copy, shows each on the conflicts sheet, and writes one only
+# on a tap. Helpers are prefixed `pka_`, since every backend spec shares one
+# binary.
+
+private PKA_BODY = <<-MD
+  ## Ship it? {single}
+
+  - [ ] Yes
+  - [ ] No
+
+  ## Which days? {multi}
+
+  - [ ] Monday
+  - [ ] Friday
+  - [ ] Other: ___
+  MD
+
+private def pka_env(&)
+  saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
+           Burl::Attribution::HOST_ENV_VAR}.map { |v| {v, ENV[v]?} }
+  previous_process = Burl::Attribution.process
+  with_scratch_path(".app") do |app|
+    begin
+      Burl::PhoneEngine.home!(app)
+      yield app
+    ensure
+      saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+      Burl::Attribution.process = previous_process
+    end
+  end
+end
+
+# A home with note "Review", and a phone copy of it at `path`, closed, its
+# baseline recorded as a pull records it.
+private record PkaCopy, home : Burl::Database, note : Int64, sid : String, path : String,
+  lines : Array({String?, String}) do
+  # The note's lines with line `row` reading `text`: what a tap on 1.85 kept.
+  def with(row : Int32, text : String) : Array({String?, String})
+    changed = lines.dup
+    changed[row] = {changed[row][0], text}
+    changed
+  end
+
+  def keep(change : Array({String?, String}), kind : String = "save", raw : String? = nil) : Nil
+    DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+      db.exec "INSERT INTO write_log (at, note, kind, base, change, writer) VALUES (?, ?, ?, ?, ?, '1.85.0')",
+        "2026-12-20T10:00:00.000Z", sid, kind, Burl::WriteLog::UNKNOWN_BASE, raw || change.to_json
+    end
+  end
+
+  def logged : Int64
+    DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") { |db| db.scalar("SELECT count(*) FROM write_log").as(Int64) }
+  end
+end
+
+private def pka_copy(&)
+  pka_env do |app|
+    with_test_db do |home|
+      note = Burl::Notes.new(home.db).create(nil, "Review", body: PKA_BODY)
+      home.save
+      path = File.join(app, "phone.burl")
+      home.publish_copy_to(path)
+      Burl::PhoneEngine.confirm!(path, Burl::PhoneEngine.last_write(path))
+      lines = Burl::Blocks.new(home.db).of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+      yield PkaCopy.new(home, note.id, note.stable_id, path, lines)
+    end
+  end
+end
+
+# The copy, open and published as the app has it.
+private def pka_open(copy : PkaCopy, &)
+  with_scratch_path(".pages") do |pages|
+    engine = Burl::PhoneEngine.open(copy.path, "SM-S921U")
+    begin
+      engine.publish(pages)
+      id = engine.db.db.query_one("SELECT id FROM notes WHERE stable_id = ?", copy.sid, as: Int64)
+      yield engine, id
+    ensure
+      engine.close unless engine.closed?
+    end
+  end
+end
+
+# The kept lines on the sheet: {row, what the note reads, what was kept, the question}.
+private def pka_owed(engine : Burl::PhoneEngine, id : Int64) : Array({Int32, String, String, String?})
+  engine.conflicts(id).flat_map do |line|
+    line.versions.map { |v| {line.row, line.mine, v.text, v.about} }
+  end
+end
+
+private def pka_take(engine : Burl::PhoneEngine, id : Int64, row : Int32, version : Int32 = 1) : String
+  line = engine.conflicts(id).find! { |c| c.row == row }
+  engine.answer_conflict(id, line.line, version)
+end
+
+describe "an answer a 1.85 phone kept in its copy's write log" do
+  it "is set aside at open and shown, and nothing is written until a tap" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      pka_open(copy) do |engine, id|
+        copy.logged.should eq(0)
+        pka_owed(engine, id).should eq([{2, "- [ ] Yes", "- [x] Yes", "Ship it?"}])
+        engine.conflicts(id)[0].versions[0].origin.should eq("kept")
+        engine.conflict_counts.should eq({id => 1})
+        engine.lines(id)[2][1].should eq("- [ ] Yes")
+        Burl::PhoneEngine.pending_at(copy.path).should eq(0)
+        engine.kept_untold.should eq({1, [] of String})
+        engine.kept_untold.should eq({0, [] of String})
+      end
+    end
+  end
+
+  it "is written once by the tap that takes it, and is not offered again" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      pka_open(copy) do |engine, id|
+        line = engine.conflicts(id)[0].line
+        engine.answer_conflict(id, line, 1)
+        engine.lines(id)[2][1].should eq("- [x] Yes")
+        engine.conflicts(id).should be_empty
+        Burl::PhoneEngine.pending_at(copy.path).should eq(1)
+        expect_raises(Burl::PhoneEngine::Refused) { engine.answer_conflict(id, line, 1) }
+      end
+      pka_open(copy) do |engine, id|
+        engine.conflicts(id).should be_empty
+        Burl::PhoneEngine.pending_at(copy.path).should eq(1)
+      end
+    end
+  end
+
+  it "leaves the note as it is when that is what is chosen" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      pka_open(copy) do |engine, id|
+        pka_take(engine, id, 2, 0)
+        engine.conflicts(id).should be_empty
+        engine.lines(id)[2][1].should eq("- [ ] Yes")
+        Burl::PhoneEngine.pending_at(copy.path).should eq(0)
+      end
+    end
+  end
+
+  it "keeps only the latest tap of a single question, and every tap of a multi" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      copy.keep(copy.with(7, "- [x] Monday"))
+      copy.keep(copy.with(3, "- [x] No"))
+      copy.keep(copy.with(8, "- [x] Friday"))
+      pka_open(copy) do |engine, id|
+        pka_owed(engine, id).map(&.[2]).should eq(["- [x] No", "- [x] Monday", "- [x] Friday"])
+        pka_take(engine, id, 3)
+        pka_take(engine, id, 7)
+        pka_take(engine, id, 8)
+        engine.lines(id).map(&.[1]).select(&.starts_with?("- [x]")).should eq(["- [x] No", "- [x] Monday", "- [x] Friday"])
+      end
+    end
+  end
+
+  it "writes a typed Other answer" do
+    pka_copy do |copy|
+      copy.keep(copy.with(9, "- [x] Other: Sunday"))
+      pka_open(copy) do |engine, id|
+        pka_owed(engine, id).map(&.[2]).should eq(["- [x] Other: Sunday"])
+        pka_take(engine, id, 9)
+        engine.lines(id)[9][1].should eq("- [x] Other: Sunday")
+      end
+    end
+  end
+
+  it "counts and words an entry that is more than answers, and never offers it" do
+    pka_copy do |copy|
+      copy.keep(copy.lines + [{nil.as(String?), "a new line"}])
+      copy.keep(copy.with(0, "## Ship it today? {single}"))
+      copy.keep([] of {String?, String}, kind: "delete", raw: "{}")
+      copy.keep([] of {String?, String}, raw: "not json")
+      pka_open(copy) do |engine, id|
+        engine.conflicts(id).should be_empty
+        answers, words = engine.kept_untold
+        answers.should eq(0)
+        words.size.should eq(4)
+        words[0].should contain("a new line")
+        words[3].should contain("not json")
+      end
+      copy.logged.should eq(0)
+      Burl::PhoneEngine.kept_at(copy.path).size.should eq(4)
+    end
+  end
+
+  it "refuses a tap when the option changed since, and keeps it" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      pka_open(copy) do |engine, id|
+        notes = Burl::Notes.new(engine.db.db)
+        changed = notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
+        changed[2] = {changed[2][0], "- [ ] Yes, on Monday"}
+        notes.set_body_lines(id, changed)
+        expect_raises(Burl::PhoneEngine::Refused, /changed under the answer/) { pka_take(engine, id, 2) }
+        engine.lines(id)[2][1].should eq("- [ ] Yes, on Monday")
+        engine.conflicts(id).size.should eq(1)
+      end
+    end
+  end
+
+  it "refuses a tap on a question closed since, and keeps it" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      pka_open(copy) do |engine, id|
+        notes = Burl::Notes.new(engine.db.db)
+        changed = notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
+        changed[0] = {changed[0][0], "## Ship it? {single stale}"}
+        notes.set_body_lines(id, changed)
+        expect_raises(Burl::PhoneEngine::Refused, /closed/) { pka_take(engine, id, 2) }
+        engine.conflicts(id).size.should eq(1)
+      end
+    end
+  end
+
+  it "starts a fetched file with an empty write log" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      Burl::PhoneEngine.empty_log!(copy.path)
+      copy.logged.should eq(0)
+      File.exists?("#{copy.path}-wal").should be_false
+    end
+  end
+
+  it "keeps the old copy's entries across a pull into the same path, and none the fetched file brought" do
+    pka_copy do |copy|
+      fresh = "#{copy.path}.pulling"
+      copy.home.publish_copy_to(fresh)
+      PkaCopy.new(copy.home, copy.note, copy.sid, fresh, copy.lines).keep(copy.with(3, "- [x] No"))
+      copy.keep(copy.with(2, "- [x] Yes"))
+      Burl::PhoneEngine.replace!(fresh, copy.path)
+      copy.logged.should eq(0)
+      pka_open(copy) do |engine, id|
+        pka_owed(engine, id).map(&.[2]).should eq(["- [x] Yes"])
+      end
+    end
+  end
+
+  it "loses nothing when stopped after the entry is set aside, or before its row is deleted" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      Burl::PhoneEngine.set_aside_at(copy.path)
+      # Stopped before the delete: the same row is read again.
+      copy.keep(copy.with(2, "- [x] Yes"))
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(copy.path))}") { |db| db.exec "UPDATE write_log SET seq = 1" }
+      Burl::PhoneEngine.set_aside_at(copy.path)
+      Burl::PhoneEngine.kept_at(copy.path).size.should eq(1)
+      # Stopped after the old copy was deleted and before the new one took its place.
+      File.delete(copy.path)
+      Burl::PhoneEngine.kept_at(copy.path).size.should eq(1)
+    end
+  end
+
+  it "waits through a sync, and once taken reaches home once" do
+    pka_env do |app|
+      with_test_db do |home|
+        notes = Burl::Notes.new(home.db)
+        review = notes.create(nil, "Review", body: PKA_BODY)
+        home.save
+        gate = Burl::Serve::Gate.new
+        with_scratch_path(".spool") do |spool|
+          Dir.mkdir_p(spool)
+          host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil, host_key: Burl::Serve::HostKey.generate,
+            receive_enabled: true, forks_enabled: true)
+          host.sync_enabled = true
+          host.bind("127.0.0.1", 0)
+          spawn { host.listen }
+          Fiber.yield
+          begin
+            path = File.join(app, "phone.burl")
+            Burl::PhoneEngine.pull_first(host.base_url, gate.code, review.stable_id, path)
+            lines = Burl::Blocks.new(home.db).of(review.id).map { |b| {b.stable_id.as(String?), b.text} }
+            copy = PkaCopy.new(home, review.id, review.stable_id, path, lines)
+            copy.keep(copy.with(2, "- [x] Yes"))
+            pka_open(copy) do |engine, _|
+              engine.sync(host.base_url, gate.code, review.stable_id).sent.should be_nil
+              id = engine.db.db.query_one("SELECT id FROM notes WHERE stable_id = ?", review.stable_id, as: Int64)
+              pka_take(engine, id, 2)
+              engine.sync(host.base_url, gate.code, review.stable_id).answers.should eq(1)
+              engine.sync(host.base_url, gate.code, review.stable_id).answers.should eq(0)
+            end
+            home_lines = Burl::Blocks.new(home.db).of(review.id).map(&.text)
+            home_lines.count("- [x] Yes").should eq(1)
+            home_lines.size.should eq(lines.size)
+          ensure
+            host.close
+          end
+        end
+      end
+    end
+  end
+end

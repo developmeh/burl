@@ -1,5 +1,6 @@
 require "./phone_engine"
 require "./conflict_answers"
+require "./phone_kept_answers"
 
 module Burl
   # Write conflicts on the phone (plan 2052 PHONEQUEUE P4; the design is
@@ -12,7 +13,7 @@ module Burl
     # One version a line was sent: its number, which `#answer_conflict`
     # takes, its whole text, where it came from ("sent" or "saved", the
     # desktop card's words) and when it arrived.
-    record ConflictVersion, number : Int32, text : String, origin : String, at : String
+    record ConflictVersion, number : Int32, text : String, origin : String, at : String, about : String? = nil
 
     # One line owed an answer, as the desktop card reads top to bottom
     # (`app_conflict_card.cr`): what the line said before both edits
