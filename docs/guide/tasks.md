@@ -44,7 +44,7 @@ To find tasks across the notebook, search with **tasks** switched on: see [Searc
 
 ## From the command line
 
-`burl-backend tasks FILE.burl` prints tasks as JSON lines. See [settings and command line](settings-and-command-line.md) and `man burl-backend` for the filters.
+`burl-backend tasks FILE.burl` prints tasks as JSON lines, leaving out those in archived and Deleted notes. See [settings and command line](settings-and-command-line.md) and `man burl-backend` for the filters.
 
 ## Questions this page answers
 

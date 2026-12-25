@@ -336,6 +336,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	*--source=*(*todotxt*|*markdown*). *--note* takes the integer id
 	only.
 
+	Tasks in archived and Deleted notes are not listed. *--note* lists the
+	note it names wherever it is.
+
 *export* _PATH_ _NOTE_ [*--depth=*_N_|*--depth=all*]
 	Write _NOTE_ and, if *--depth* is given, its descendants that many
 	levels deep (or all of them), one JSON object per note, to

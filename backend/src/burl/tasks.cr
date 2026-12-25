@@ -613,12 +613,12 @@ module Burl
     # colours `+tags` and cannot yet draw a task that has none) rather
     # than as a general filter; most callers should take both.
     #
-    # `archived` and `deleted` false leave those notes' tasks out. Both
-    # default to true: the window's list and `burl tasks` read every note.
+    # Archived and Deleted notes' tasks are left out (note 2078) unless
+    # `archived` or `deleted` asks for them.
     def all(project : String? = nil, context : String? = nil,
             done : Bool? = nil, due_before : Time? = nil,
             source : String? = nil,
-            archived : Bool = true, deleted : Bool = true) : Array(Task)
+            archived : Bool = false, deleted : Bool = false) : Array(Task)
       found = [] of Task
       # Streamed rather than buffered into an array of bodies first,
       # unlike `Notes#each_referrer` next door: that one buffers because

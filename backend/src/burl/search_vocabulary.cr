@@ -160,7 +160,8 @@ module Burl
       # would move the row under the pointer.
       def self.of(tasks : Tasks) : Array(Entry)
         counts = Hash({Family, String}, Int32).new(0)
-        tasks.all.each do |task|
+        # Every word in the file, put-away notes' too.
+        tasks.all(archived: true, deleted: true).each do |task|
           # A question is one task on its heading line (plan 308), and
           # its state is `Search.question_state`, the reading the search's
           # questions arm filters on -- so the count beside `?open` is

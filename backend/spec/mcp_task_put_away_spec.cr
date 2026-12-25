@@ -24,7 +24,7 @@ private def with_put_away(&)
     gone = notes.create(nil, "Gone", body: "deleted task +p", format: Burl::Tasks::FORMAT)
     tools.call("burl_note_archive", put_away_args({id: old.id}))
     tools.call("burl_note_delete", put_away_args({id: gone.id}))
-    yield tools, old.id, gone.id, db
+    yield tools, old.id, gone.id
   end
 end
 
@@ -56,14 +56,6 @@ describe "burl_task_list and notes that are put away" do
       tool = tools.definitions.find! { |definition| definition.name == "burl_task_list" }
       tool.description.should contain("Deleted ones never")
       tool.input_schema.should contain(%("archived":))
-    end
-  end
-
-  # The window's task list and `burl tasks` read this scan too, and they
-  # answer as before.
-  it "leaves the scan itself as it was for its other readers" do
-    with_put_away do |_tools, _old, _gone, db|
-      Burl::Tasks.new(db.db).all.size.should eq(3)
     end
   end
 end
