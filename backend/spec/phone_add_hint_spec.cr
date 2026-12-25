@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/phone_engine"
+require "../src/burl/phone_pair"
 
 # Plan 187, LINKHOME part 6: a phone that found a computer on its network
 # adds from it only when that computer proves the key its answer stated, and

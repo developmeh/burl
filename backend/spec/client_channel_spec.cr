@@ -1,5 +1,6 @@
 require "./support/channel_rig"
 require "../src/burl/cli"
+require "../src/burl/phone_pair"
 
 # Plan 2622, CH7: what a burl sends to a computer that is not updated, to one
 # that answers under another key than the one kept, and what it does when a

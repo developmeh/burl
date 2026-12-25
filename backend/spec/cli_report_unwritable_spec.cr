@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "../src/burl/cli"
 
 # Plan 285, REVIEW 1604 Q20 (Paul, 2026-11-22): `burl-backend report` on a
 # file this build cannot write refuses, with the one-line reason `merge`

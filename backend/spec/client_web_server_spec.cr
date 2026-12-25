@@ -1,6 +1,7 @@
 require "./support/channel_rig"
 require "./support/web_server_rig"
 require "../src/burl/cli"
+require "../src/burl/phone_pair"
 
 # Plan 2622, CH8: a computer behind a web server, at an `https://` address
 # (Paul, REVIEW 2916). Helpers are prefixed `cws_`.

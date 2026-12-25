@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "../src/burl/cli"
 
 # `burl-backend guidance PATH NOTE accept|unaccept|stop|unstop|enable|disable`
 # asks before it writes (plan 411 GUIDE-CLI, REVIEW 2187 items 5 to 7, frame

@@ -2,6 +2,7 @@ require "./spec_helper"
 require "file_utils"
 require "../src/burl/serve"
 require "../src/burl/phone_engine"
+require "../src/burl/phone_pair"
 
 # Plan 2622, CH3: the pin and pairing files burl 1.84.0 leaves behind are
 # read as they are. The texts below were written by the 1.84.0 release's own

@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "../src/burl/cli"
 # `IdentitySpecAgent`, a real OpenSSH agent per machine.
 require "./identity_spec"
 
