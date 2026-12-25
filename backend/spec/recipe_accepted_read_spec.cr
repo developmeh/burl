@@ -107,10 +107,10 @@ describe "the passes over one read of the notebook" do
     ar_world do |notes, acceptance, _|
       notes.create(nil, "Chores", "Sweep [[Plain]] due:2099-01-05\nMop [[Never]] due:2099-01-05", format: "todotxt")
       read = Burl::Recipe::AcceptedRead.new(acceptance, notes)
-      with = Burl::Recipe::TodoSchedule.due_lines(notes, acceptance, AR_TODAY, read)
-      without = Burl::Recipe::TodoSchedule.due_lines(notes, acceptance, AR_TODAY)
-      with.map { |entry| {entry.note.id, entry.line, entry.recipe.id} }.should eq(without.map { |entry| {entry.note.id, entry.line, entry.recipe.id} })
-      with.size.should eq(1)
+      handed = Burl::Recipe::TodoSchedule.due_lines(notes, acceptance, AR_TODAY, read)
+      bare = Burl::Recipe::TodoSchedule.due_lines(notes, acceptance, AR_TODAY)
+      handed.map { |entry| {entry.note.id, entry.line, entry.recipe.id} }.should eq(bare.map { |entry| {entry.note.id, entry.line, entry.recipe.id} })
+      handed.size.should eq(1)
     end
   end
 end
