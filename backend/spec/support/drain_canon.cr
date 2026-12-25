@@ -13,6 +13,10 @@
 # the digest. One that swaps two ids no row tells apart does not: such
 # ids are symmetric, and no labelling can see the swap.
 #
+# A key that a repair of shared sort keys wrote ends in a suffix of the
+# note's own stable id (`SortTwins`), so it differs from run to run though
+# no id token shows it. It is written `<repair>`.
+#
 # Clock times and the device names are blanked, since the rows give them
 # no structure to label. A clock column is written as `<time>` when it is
 # set and `<null>` when it is not, and never left out (plan 2184
@@ -45,6 +49,7 @@ module DrainCanon
   # `<null>`.
   def self.rows(db : Burl::Database, prefix : String = "") : Array(Row)
     out = [] of Row
+    repaired = repair_suffixes(db)
     db.db.query_all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       as: String).each do |table|
       columns = db.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
@@ -63,11 +68,19 @@ module DrainCanon
           text = columns.map { (v = rs.read).is_a?(Bytes) ? v.hexstring : v.to_s }.join("|")
           # An arrival's pins hold trees and are part of no record.
           next if table == "merkle_roots" && columns.first == "name" && text.starts_with?("arrival-pin:")
+          repaired.each { |suffix| text = text.gsub(suffix, "<repair>") }
           out << row("#{prefix}#{table}", text)
         end
       end
     end
     out
+  end
+
+  private def self.repair_suffixes(db : Burl::Database) : Array(String)
+    db.db.query_all("SELECT stable_id, sort_key FROM notes", as: {String, String}).compact_map do |(id, key)|
+      suffix = Burl::SortKey.suffix_for(id)
+      suffix if key.ends_with?(suffix)
+    end
   end
 
   # `text` as a row of `table`, for a value that is not a table's: a
