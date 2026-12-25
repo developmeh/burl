@@ -2412,6 +2412,23 @@ describe "going back before a merge (TIEBASE)" do
     end
   end
 
+  # The same two edits from a paired computer that went back.
+  it "keeps home's edit of a line a paired computer went back on" do
+    tie_home do |s, a, a_key, _b_key|
+      home = s.db
+      before = a.merkle.retain!("before")
+      tie_edit(home, "Plan", ["home plan"])
+      tie_pull(s, a_key, a)
+      tie_push(s, a_key, a)
+      Burl::Checkout.revert!(a, before)
+      a.save
+      tie_edit(home, "Plan", ["home plan, edited since"])
+      tie_push(s, a_key, a)
+      tie_note(home, "Plan").body.should eq("plan, edited since")
+      Burl::Conflicts.pending(home).size.should eq(0)
+    end
+  end
+
   # Home's edit beats the copy's removal: the line stays, and nothing waits.
   it "keeps a line home edited after the merge that the copy no longer has" do
     tie_home do |s, a, _a_key, _b_key|
