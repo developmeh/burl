@@ -348,7 +348,7 @@ describe "a save that fails keeps the window and the text" do
       t.app.sk_type!("typed ")
 
       t.app.ready_to_quit?.should be_false
-      t.app.footer_file_details.should eq "not quit - your text could not be saved - quit again to leave; a copy is kept"
+      t.app.footer_file_details.should eq "not quit - a copy is in #{Burl::UI::Recovered.dir_for_footer} - your text could not be saved - quit again to leave"
       t.app.footer_save_state.should eq "not saved"
       t.kept_text.should contain "typed first line"
 
