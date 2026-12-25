@@ -38,6 +38,10 @@ module Burl
       SYNC         = "queue-sync"
       SYNC_CONTEXT = Fiber::ExecutionContext::Concurrent.new("burl-queue-sync")
 
+      # The read behind a due check, which a long export must not hold up.
+      DUE         = "due-read"
+      DUE_CONTEXT = Fiber::ExecutionContext::Concurrent.new("burl-due-read")
+
       # A finished job: its name, and the proc the frame runs.
       record Done, name : String, apply : Proc(Nil)
 
@@ -48,7 +52,11 @@ module Burl
 
       # Starts `body`, the work of the job called `name`, off the caller.
       def self.launch(name : String, body : Proc(Nil)) : Nil
-        context = name == SYNC ? SYNC_CONTEXT : CONTEXT
+        context = case name
+                  when SYNC then SYNC_CONTEXT
+                  when DUE  then DUE_CONTEXT
+                  else           CONTEXT
+                  end
         context.spawn(name: "burl-job") { body.call }
       end
 

@@ -150,7 +150,7 @@ module Burl
 
       private def trigger_held? : Bool
         read_only? || held_elsewhere? || damaged? || queue_waiting? || editing_body? || @body_autosaver.dirty? ||
-          !@recipe_kept.working.empty? || !@recipe_kept.starting.nil? || !@due_pass.started.nil?
+          !@recipe_kept.working.empty? || !@recipe_kept.starting.nil? || !@due_pass.started.nil? || !@due_list.nil?
       end
 
       # True when a run started.

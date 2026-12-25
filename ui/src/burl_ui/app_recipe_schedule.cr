@@ -1,4 +1,5 @@
 require "./app"
+require "./app_recipe_due"
 
 module Burl
   module UI
@@ -31,11 +32,14 @@ module Burl
       @due_pass = Burl::Recipe::Schedule::Pass.new
       # After a held lock, when to look again, on `#elapsed`'s clock.
       @due_retry_at = 0.0
+      # A person pressed a line's run: the next list is theirs (frame due-2).
+      @due_by_hand = false
 
       # From `#attach_queue!`: the pass is of the notebook being closed.
       private def reset_due_pass! : Nil
         @due_pass = Burl::Recipe::Schedule::Pass.new
         @due_retry_at = 0.0
+        forget_due_list!
       end
 
       # Once a frame: run what is due, at most once a minute. It waits for a
@@ -56,20 +60,24 @@ module Burl
         # writes are queued meanwhile, and a due run would be refused.
         return unless @recipe_kept.working.empty? && @recipe_kept.starting.nil?
         now = schedule_now
+        @due_list.try { |list| return land_due!(list, now) }
+        return if @jobs.busy?(DUE_JOB)
         stamp = Burl::Recipe::Schedule.stamp(now)
         return if stamp == @schedule_checked && @due_pass.started.nil?
         @schedule_checked = stamp
         # An error in the check is a failed action's (`#dispatch_guarded`):
-        # said in the footer and on stderr, and the window goes on.
-        dispatch_guarded("run due recipes", -> { check_due!(now); nil })
+        # said in the footer and on stderr, and the window goes on. A run the
+        # lock or a list stopped is finished before the next read.
+        dispatch_guarded("run due recipes", -> { @due_pass.started ? check_due!(now) : ask_due!(now); nil })
       end
 
       # The due-check at once, for a todo.txt line a person pressed run on
       # (app_todo_waits.cr).
       private def run_pressed_due! : Nil
-        now = schedule_now
-        @schedule_checked = Burl::Recipe::Schedule.stamp(now)
-        check_due!(now, by_hand: true)
+        @due_by_hand = true
+        forget_due_list!
+        @schedule_checked = nil
+        async_changed!
       end
 
       # `by_hand` after a press: the footer leaves out the time (frame
@@ -79,16 +87,31 @@ module Burl
         @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
         refusing("run due recipes") do
           done = run_due_unqueued(now).try(&.reject(&.held)) || next
-          settle_triggered!(done)
-          # A triggered run finished here says nothing when it wrote nothing.
-          done = done.reject { |ran| triggered_silent?(ran) }
-          next if done.empty? && !by_hand
-          reload_from_disk!
-          next if done.empty?
-          message = recipe_timer_ran_message(done) || Burl::RecipeTimer::Notice.due_check_text(done, timed: !by_hand)
-          done.any?(&.outcome.==("failed")) ? say_refusal!(message) : say_status!(message)
+          say_due!(done, by_hand)
         end
         recipe_work_due! if @due_pass.suspended?
+      end
+
+      private def say_due!(done : Array(Burl::Recipe::Schedule::Done), by_hand : Bool) : Nil
+        settle_triggered!(done)
+        # A triggered run finished here says nothing when it wrote nothing.
+        done = done.reject { |ran| triggered_silent?(ran) }
+        return if done.empty? && !by_hand
+        reload_from_disk!
+        return if done.empty?
+        message = recipe_timer_ran_message(done) || Burl::RecipeTimer::Notice.due_check_text(done, timed: !by_hand)
+        done.any?(&.outcome.==("failed")) ? say_refusal!(message) : say_status!(message)
+      end
+
+      # The lock is held: this minute is looked at again on the probe's cadence.
+      private def due_after_lock! : Nil
+        recipe_due_recheck!
+        @due_retry_at = elapsed + HELD_PROBE_SECONDS
+      end
+
+      private def take_due_by_hand! : Bool
+        by_hand, @due_by_hand = @due_by_hand, false
+        by_hand
       end
 
       # A due run that ended is recorded by looking again, this frame's next.
@@ -110,8 +133,7 @@ module Burl
         (queue = @write_queue) ? queue.refusing { run.call } : run.call
       rescue ex
         raise ex unless Burl::WriteQueue.lock?(ex)
-        @schedule_checked = nil
-        @due_retry_at = elapsed + HELD_PROBE_SECONDS
+        due_after_lock!
         nil
       end
 
