@@ -1,3 +1,4 @@
+require "./discovery/advert"
 require "json"
 require "./phone_engine"
 
@@ -16,6 +17,8 @@ module Burl
     KEPT_SUFFIX = ".kept"
     # How much of an entry's words the dialog shows.
     KEPT_WORDS_SHOWN = 200
+    # And of a note's title.
+    KEPT_TITLE_SHOWN = 60
 
     # One thing kept: an answer (`line` set), or words for an entry that is
     # more than an answer, which is shown and never offered. `seq` and `at`
@@ -224,11 +227,14 @@ module Burl
     # What was set aside since this was last asked: how many answers wait,
     # and the words of each entry that is not an answer, or whose line or note
     # is gone, which is shown nowhere else. Long words are cut here; the file
+    # keeps them whole. Third, each note the counted answers are on, once: its
+    # title as the dialog shows it, and its page.
     # keeps them whole.
-    def kept_untold : {Int32, Array(String)}
+    def kept_untold : {Int32, Array(String), Array({String, String})}
       kept = PhoneEngine.kept_at(@db.path)
       answers = 0
       words = [] of String
+      on = [] of String
       said = false
       kept.each do |k|
         line = k.line
@@ -243,13 +249,26 @@ module Burl
             words << k.words
           elsif text != k.now
             answers += 1
+            on << k.note
           end
         end
         k.told = true
         said = true
       end
       PhoneEngine.keep!(@db.path, kept) if said
-      {answers, words.map { |w| w.size > KEPT_WORDS_SHOWN ? "#{w[0, KEPT_WORDS_SHOWN]}..." : w }}
+      {answers, words.map { |w| cut(w, KEPT_WORDS_SHOWN) }, on.uniq.compact_map { |sid| kept_note(sid) }}
+    end
+
+    private def cut(words : String, at : Int32) : String
+      words.size > at ? "#{words[0, at]}..." : words
+    end
+
+    # A title is somebody's text: cleaned as a stated name is, and cut.
+    private def kept_note(sid : String) : {String, String}?
+      id = @db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64) || return
+      note = Notes.new(@db.db).find(id) || return
+      title = Discovery::Advert.clean(note.title.gsub(/[\x00-\x1F\x7F-\x9F]/, " ")).presence || "(no name)"
+      {cut(title, KEPT_TITLE_SHOWN), File.join(HtmlExport::NOTES_DIR, HtmlExport.filename_for(note))}
     end
 
     # `#answer_conflict` on a line a kept answer waits on. 0 leaves the note

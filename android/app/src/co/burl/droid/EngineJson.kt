@@ -73,10 +73,12 @@ object EngineJson {
 
     // Engine.kept: how many kept answers are new, and the words of each kept
     // entry that is not an answer.
-    fun kept(json: String): Pair<Int, List<String>> {
+    fun kept(json: String): Triple<Int, List<String>, List<Pair<String, String>>> {
         val o = JSONObject(json)
         val words = o.getJSONArray("words")
-        return o.getInt("answers") to (0 until words.length()).map { words.getString(it) }
+        val notes = o.getJSONArray("notes")
+        return Triple(o.getInt("answers"), (0 until words.length()).map { words.getString(it) },
+            (0 until notes.length()).map { i -> notes.getJSONObject(i).let { it.getString("title") to it.getString("page") } })
     }
 
     // Engine.conflictCounts (P4): lines owed an answer, by note id.

@@ -35,12 +35,24 @@ object ConflictModel {
     fun keep(c: Line): String = if (c.kept) "Leave the note as it is" else KEEP
 
     // Said once, when the app first opens a copy holding kept entries.
-    fun notice(answers: Int, words: List<String>): String? {
+    fun notice(answers: Int, words: List<String>, titles: List<String> = emptyList()): String? {
+        val where = if (titles.isEmpty()) "" else ", in ${named(titles)}"
         val parts = mutableListOf<String>()
-        if (answers == 1) parts += "1 answer from before the update is $KEPT_WORDS. Open its note to take it or leave it."
-        if (answers > 1) parts += "$answers answers from before the update are $KEPT_WORDS. Open their notes to take or leave each one."
+        if (answers == 1) parts += "1 answer from before the update is $KEPT_WORDS$where. Open ${if (titles.isEmpty()) "its" else "that"} note to take it or leave it."
+        val open = when (titles.size) { 0 -> "their notes"; 1 -> "that note"; else -> "those notes" }
+        if (answers > 1) parts += "$answers answers from before the update are $KEPT_WORDS$where. Open $open to take or leave each one."
         if (words.isNotEmpty()) parts += "Also $KEPT_WORDS, and not added: ${words.joinToString("; ")}"
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+    }
+
+    // Up to three notes by name, then how many more.
+    private fun named(titles: List<String>): String {
+        val said = titles.take(3).map { "\"$it\"" }
+        return when {
+            titles.size > 3 -> "${said.joinToString(", ")} and ${titles.size - 3} more"
+            said.size == 1 -> said[0]
+            else -> "${said.dropLast(1).joinToString(", ")} and ${said.last()}"
+        }
     }
 
     // --- the words (cl-7d-one-strip, cl-6b-phone-sheet) ---

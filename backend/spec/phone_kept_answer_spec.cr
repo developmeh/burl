@@ -95,6 +95,12 @@ private def pka_owed(engine : Burl::PhoneEngine, id : Int64) : Array({Int32, Str
   end
 end
 
+# What the dialog counts and quotes.
+private def pka_said(engine : Burl::PhoneEngine) : {Int32, Array(String)}
+  said = engine.kept_untold
+  {said[0], said[1]}
+end
+
 private def pka_take(engine : Burl::PhoneEngine, id : Int64, row : Int32, version : Int32 = 1) : String
   line = engine.conflicts(id).find! { |c| c.row == row }
   engine.answer_conflict(id, line.line, version)
@@ -139,8 +145,8 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
         engine.conflict_counts.should eq({id => 1})
         engine.lines(id)[2][1].should eq("- [ ] Yes")
         Burl::PhoneEngine.pending_at(copy.path).should eq(0)
-        engine.kept_untold.should eq({1, [] of String})
-        engine.kept_untold.should eq({0, [] of String})
+        pka_said(engine).should eq({1, [] of String})
+        pka_said(engine).should eq({0, [] of String})
       end
     end
   end
@@ -361,12 +367,12 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
       copy.keep(copy.with(7, "- [x] Monday"))
       pka_open(copy) do |engine, id|
         engine.db.db.exec "DELETE FROM blocks WHERE stable_id = ?", copy.lines[2][0]
-        engine.kept_untold.should eq({1, ["Ship it? - [x] Yes"]})
-        engine.kept_untold.should eq({0, [] of String})
+        pka_said(engine).should eq({1, ["Ship it? - [x] Yes"]})
+        pka_said(engine).should eq({0, [] of String})
         # Gone after it was counted: said then, once.
         engine.db.db.exec "DELETE FROM blocks WHERE stable_id = ?", copy.lines[7][0]
-        engine.kept_untold.should eq({0, ["Which days? - [x] Monday"]})
-        engine.kept_untold.should eq({0, [] of String})
+        pka_said(engine).should eq({0, ["Which days? - [x] Monday"]})
+        pka_said(engine).should eq({0, [] of String})
       end
     end
   end
@@ -379,6 +385,19 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
         engine.kept_untold[1].should eq(["#{"append: #{long}"[0, 200]}..."])
       end
       Burl::PhoneEngine.kept_at(copy.path).map(&.words).should eq(["append: #{long}"])
+    end
+  end
+
+  it "names each note its counted answers are on, once, its title cleaned and cut" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      copy.keep(copy.with(7, "- [x] Monday"))
+      pka_open(copy) do |engine, id|
+        engine.db.db.exec "UPDATE notes SET title = ? WHERE id = ?", "Re\u{202E}view\n" + "x" * 80, id
+        notes = engine.kept_untold[2]
+        notes.map(&.[0]).should eq(["Review #{"x" * 53}..."])
+        notes[0][1].should eq(engine.tree.find! { |r| r.id == id }.page)
+      end
     end
   end
 

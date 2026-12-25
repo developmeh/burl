@@ -2334,9 +2334,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun tellKept() {
         val kept = Engine.kept()
         if (!kept.startsWith("ok:")) { Log.w(TAG, "kept: $kept"); return }
-        val (answers, words) = EngineJson.kept(kept.removePrefix("ok:"))
-        val notice = ConflictModel.notice(answers, words) ?: return
-        runOnUiThread { android.app.AlertDialog.Builder(this).setMessage(notice).setPositiveButton("OK", null).show() }
+        val (answers, words, notes) = EngineJson.kept(kept.removePrefix("ok:"))
+        val notice = ConflictModel.notice(answers, words, notes.map { it.first }) ?: return
+        runOnUiThread {
+            val dialog = android.app.AlertDialog.Builder(this).setMessage(notice).setPositiveButton("OK", null)
+            // One answer: its note is one tap away.
+            if (answers == 1) notes.singleOrNull()?.let { (_, page) ->
+                dialog.setNeutralButton("Open the note") { _, _ -> web.loadUrl("file://" + File(pagesDir, page).path) }
+            }
+            dialog.show()
+        }
     }
 
     // On the engine thread. Runs after every open and every sync, which
