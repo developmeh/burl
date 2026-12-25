@@ -7,130 +7,7 @@
 # From 1.85 on burls talk on an encrypted connection only (plan 2622), so where one side is older nothing goes through:
 # each command must say which burl to update, and never that a key needs signing. Once the other side is updated too,
 # everything works, with the files the older version wrote and no new pairing where there was one.
-set -uo pipefail
-root=$(mktemp -d) || exit 1
-fails=0 host_pids=()
-stop_host() { for p in "${host_pids[@]}"; do kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; done; host_pids=(); }
-trap 'stop_host; rm -rf "${root:?}"' EXIT
-unset SSH_AUTH_SOCK
-ok() { echo "  ok    $1"; }
-bad() { echo "  FAIL  $1"; fails=$((fails + 1)); }
-be() { local v=$1; shift; if [ "$v" = old ]; then "$OLD_BE" "$@"; else "$NEW_BE" "$@"; fi; }
-# The same, in place of the shell that calls it, so that $! of a background call is burl itself.
-in_place() { local v=$1; shift; if [ "$v" = old ]; then exec "$OLD_BE" "$@"; else exec "$NEW_BE" "$@"; fi; }
-peer() { local v=$1; shift; if [ "$v" = old ]; then "$OLD_PEER" "$@"; else "$NEW_PEER" "$@"; fi; }
-# as WHO COMMAND...: with a home of WHO's own; WHO is host or desk. The phone's home is its store (PhoneEngine.home!).
-as() {
-  local who=$1; shift
-  HOME="$t/$who" XDG_CONFIG_HOME="$t/$who/config" XDG_CACHE_HOME="$t/$who/cache" XDG_STATE_HOME="$t/$who/state" \
-    XDG_DATA_HOME="$t/$who/data" XDG_RUNTIME_DIR="$t/$who/run" BURL_ROUTER_SOCKET="$t/$who/run/router.sock" "$@"
-}
-await() { local i; for i in $(seq 1 60); do "$@" && return 0; sleep 0.5; done; return 1; }
-# says WANT WHAT COMMAND...: the command succeeds and its words hold WANT; both are printed.
-says() {
-  local want=$1 what=$2 out rc=0; shift 2
-  out=$("$@" 2>&1) || rc=$?
-  if [ "$rc" = 0 ] && [[ $out == *"$want"* ]]; then ok "$what: $(tail -n 1 <<<"$out")"
-  else bad "$what (exit $rc, wanted \"$want\")"; sed 's/^/          /' <<<"$out"; fi
-}
-# told WANT WHAT COMMAND...: the command's words hold WANT, and do not send the person to sign a key.
-told() {
-  local want=$1 what=$2 out; shift 2
-  out=$("$@" 2>&1)
-  if [[ $out == *"$want"* && $out != *"has not signed its key"* ]]; then ok "$what is told: $(grep -F -m 1 -- "$want" <<<"$out")"
-  else bad "$what is told (wanted \"$want\")"; sed 's/^/          /' <<<"$out"; fi
-}
-has() { as "$1" peer "$2" body "$3" "$4" 2>&1 | grep -qF -- "$5"; }
-holds() { if has "$1" "$2" "$3" "$4" "$5"; then ok "$6"; else bad "$6"; as "$1" peer "$2" body "$3" "$4" 2>&1 | sed 's/^/          /'; fi; }
-
-serve_port() { sed -n 's/^serving .* on http:\/\/127\.0\.0\.1:\([0-9]*\)$/\1/p' "$t/serve.log"; }
-router_port() { sed -n 's/^router on http:\/\/127\.0\.0\.1:\([0-9]*\),.*/\1/p' "$t/router.log"; }
-started() { [ -n "$(serve_port)" ] && [ -n "$(router_port)" ]; }
-# start_host VERSION: the router with two notebooks and a serve with a third, at the ports they had before.
-start_host() {
-  stop_host; : >"$t/serve.log"; : >"$t/router.log"
-  as host in_place "$1" router --bind=127.0.0.1 --port="${rport:-0}" >"$t/router.log" 2>&1 & host_pids+=($!)
-  as host in_place "$1" serve "$t/host/plain.burl" --port="${sport:-0}" --receive=true >"$t/serve.log" 2>&1 & host_pids+=($!)
-  await started || { bad "the $1 host did not start"; cat "$t/router.log" "$t/serve.log"; return 1; }
-  rport=$(router_port) sport=$(serve_port)
-}
-router_code() { as host be "$h" code "$1" 2>&1 | sed -n 's/^code \([0-9]*\) .*/\1/p'; }
-serve_code() { as host be "$h" code 2>&1 | sed -n 's/^code \([0-9]*\) .*plain\.burl.*/\1/p'; }
-# Allow, on the host, for the one request waiting for NOTEBOOK.
-waiting() { as host be "$h" router pairs 2>/dev/null | awk -v n="$1" '$1 == n { print $2; exit }'; }
-is_waiting() { [ -n "$(waiting "$1")" ]; }
-allow() { await is_waiting "$1" && as host be "$h" router accept "$(waiting "$1")"; }
-# paired NOTEBOOK WHAT COMMAND...: the command asks, the host allows it, and the command hears "accepted".
-paired() {
-  local name=$1 what=$2; shift 2
-  "$@" >"$t/asked" 2>&1 & local asked=$!
-  says accepted "the host allows $what" allow "$name"
-  local rc=0; wait "$asked" || rc=$?
-  says accepted "$what hears it" cat "$t/asked"
-  [ "$rc" = 0 ] || bad "$what exited $rc"
-}
-
-setup() { # a new scratch directory; the files are made by the host's version, copied for the desk before anything listens
-  t=$(mktemp -d "$root/XXXXXX"); rport="" sport="" step=0
-  for who in host desk; do mkdir -p "$t/$who/.ssh" "$t/$who/config" "$t/$who/run"; chmod 700 "$t/$who/run"; done
-  mkdir -p "$t/phone"
-  for k in host desk phone; do ssh-keygen -q -t ed25519 -N "" -C "$k" -f "$t/${k}_key" || exit 1; done
-  as host peer "$h" identity "$t/host_key" || exit 1
-  as desk peer "$c" identity "$t/desk_key" || exit 1
-  for n in plain shared pocket; do
-    as host be "$h" create "$t/host/$n.burl" >/dev/null && as host peer "$h" seed "$t/host/$n.burl" || { echo "cannot make $n"; exit 1; }
-    cp "$t/host/$n.burl" "$t/desk/$n.burl"
-  done
-  for n in shared pocket; do
-    as host be "$h" router attach "$t/host/$n.burl" >/dev/null && as host be "$h" router receive "$n" on >/dev/null || { echo "cannot attach $n"; exit 1; }
-  done
-}
-
-# With a code, as burl-backend pull and send do.
-by_code() {
-  local url="http://127.0.0.1:$sport" code
-  step=$((step + 1))
-  as host peer "$h" edit "$t/host/plain.burl" "host by code $step"
-  code=$(serve_code)
-  says "shared root" "related, with a code" as desk be "$c" related "$t/desk/plain.burl" "$url" --code="$code"
-  says "to apply it" "pull, with a code" as desk be "$c" pull "$t/desk/plain.burl" "$url" "$t/desk/plain-$step.burl" --code="$code"
-  says "" "merge what came" as desk be "$c" merge "$t/desk/plain.burl" "$t/desk/plain-$step.burl"
-  holds desk "$c" "$t/desk/plain.burl" Active "host by code $step" "the desk holds the host's line"
-  as desk peer "$c" edit "$t/desk/plain.burl" "desk by code $step"
-  says "" "send, with a code" as desk be "$c" send "$t/desk/plain.burl" "$url" --code="$(serve_code)"
-  holds host "$h" "$t/host/plain.burl" Active "desk by code $step" "the host holds the desk's line"
-  says "sha256 verified" "fetch the whole file, with a code" as desk be "$c" fetch "$url" "$t/desk/whole-$step.burl" --code="$(serve_code)"
-}
-# Signed, as the Serve panel does once two computers are paired.
-by_key() {
-  local url="http://127.0.0.1:$rport/n/shared"
-  step=$((step + 1))
-  as host peer "$h" edit "$t/host/shared.burl" "host by key $step"
-  says pulled "pull, signed" as desk peer "$c" pull "$t/desk/shared.burl" "$url" "$t/desk/shared-$step.burl" "$t/desk_key"
-  says "" "merge what came" as desk be "$c" merge "$t/desk/shared.burl" "$t/desk/shared-$step.burl"
-  holds desk "$c" "$t/desk/shared.burl" Active "host by key $step" "the desk holds the host's line"
-  as desk peer "$c" edit "$t/desk/shared.burl" "desk by key $step"
-  says sent "send, signed" as desk peer "$c" send "$t/desk/shared.burl" "$url" "$t/desk_key"
-  holds host "$h" "$t/host/shared.burl" Active "desk by key $step" "the host holds the desk's line"
-}
-# The phone answers a question (OPTION 0 is Yes, 1 is No) and syncs, then syncs again with nothing new.
-by_phone() {
-  local url="http://127.0.0.1:$rport/n/pocket" option=$1 line="- [x] Yes"
-  [ "$option" = 0 ] || line="- [x] No"
-  step=$((step + 1))
-  as host peer "$h" edit "$t/host/pocket.burl" "host for the phone $step"
-  says ", pulled" "the phone answers and syncs" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key" "$option"
-  holds host "$h" "$t/host/pocket.burl" Question "$line" "the host holds the phone's answer"
-  holds desk "$c" "$t/phone/notebook/phone.burl" Active "host for the phone $step" "the phone holds the host's line"
-  says "sent 0 answer(s)" "the phone syncs again" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key"
-}
-# Home got another address with the update, and the phone is told before its first sync there. Its pairing goes on.
-moved_first() {
-  local url="http://localhost:$rport/n/pocket"
-  says "address: Same" "the phone takes home's new address" as desk peer "$c" move "$t/phone" "$url" "$t/phone_key"
-  says "sent 0 answer(s)" "the phone syncs there" as desk peer "$c" phone "$t/phone" "$url" "$t/phone_key"
-}
-everything() { by_code; by_key; by_phone "$1"; }
+. "$LIB"
 
 # What an older side is told, or is the reason for: h and c are of different versions. PAIRED says whether they paired before.
 apart() {
@@ -157,16 +34,6 @@ apart() {
   fi
 }
 
-begin() { # HOST CLIENT: new files, the host serving, its key signed
-  h=$1 c=$2
-  echo; echo "== host $h, desk and phone $c"
-  setup; start_host "$h" || return
-  says "Signed this computer's key" "the host signs its key" as host be "$h" router sign-key
-}
-pair_both() {
-  paired shared "the desk" as desk peer "$c" pair "$t/desk/shared.burl" "http://127.0.0.1:$rport/n/shared" "$(router_code shared)" "$t/desk_key"
-  paired pocket "the phone" as desk peer "$c" add "$t/phone" "http://127.0.0.1:$rport/n/pocket" "$(router_code pocket)" Active "$t/phone_key"
-}
 update_host() { h=new; echo "-- the host is updated"; start_host new; }
 # A code an older burl sent is used up, so the next one is waited for.
 update_client() { c=new; echo "-- the desk and the phone are updated"; sleep 61; }

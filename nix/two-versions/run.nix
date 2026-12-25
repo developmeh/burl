@@ -1,6 +1,6 @@
 # One run of drive.sh: a released version against this tree, both named by flake URL (run.sh). A failing run is stored
 # too, with its log: `$out/rc` is drive.sh's exit status.
-{ tool, old, new, rerun ? "" }:
+{ tool, old, new, rerun ? "", script ? "drive", oldName ? "older", newName ? "newer" }:
 let
   system = builtins.currentSystem;
   of = url: builtins.getFlake url;
@@ -18,16 +18,19 @@ let
 in
 pkgs.runCommand "burl-two-versions"
 {
-  nativeBuildInputs = [ pkgs.openssh pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.gawk ];
+  nativeBuildInputs = [ pkgs.openssh pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.gawk pkgs.sqlite ];
   OLD_BE = "${backend old}/bin/burl-backend";
   NEW_BE = "${backend new}/bin/burl-backend";
   OLD_PEER = "${peer old}/bin/phone";
   NEW_PEER = "${peer new}/bin/phone";
+  LIB = "${./lib.sh}";
+  OLD_NAME = oldName;
+  NEW_NAME = newName;
   inherit rerun;
 } ''
   mkdir -p $out
   rc=0
-  bash ${./drive.sh} > $out/log 2>&1 || rc=$?
+  bash ${./. + "/${script}.sh"} > $out/log 2>&1 || rc=$?
   cat $out/log
   echo $rc > $out/rc
 ''

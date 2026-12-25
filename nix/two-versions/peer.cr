@@ -174,6 +174,11 @@ begin
       notes.set_body(active.id, "#{active.body}\n#{ARGV[2]}")
       db.save
     end
+  when "replay" # replay FILE: what the window and burl-mcp do with the write log when they open a notebook
+    with_file(ARGV[1]) do |db, _|
+      puts "replayed #{Burl::WriteLog.replay!(db.db)}"
+      db.save
+    end
   when "body" # body FILE TITLE
     with_file(ARGV[1]) { |_, notes| puts note(notes, ARGV[2]).body }
   when "pair"  then puts Desk.pair(ARGV[1], ARGV[2], ARGV[3], ARGV[4])               # pair FILE URL CODE KEY
