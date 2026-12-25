@@ -14,6 +14,8 @@ module Burl
   # it, and only the person's tap writes it, through `#answer`.
   class PhoneEngine
     KEPT_SUFFIX = ".kept"
+    # How much of an entry's words the dialog shows.
+    KEPT_WORDS_SHOWN = 200
 
     # One thing kept: an answer (`line` set), or words for an entry that is
     # more than an answer, which is shown and never offered. `seq` and `at`
@@ -34,6 +36,8 @@ module Burl
       getter typed : String? = nil
       getter words : String = ""
       property? told : Bool = false
+      # Said since its line or note went: its words, once.
+      property? gone_told : Bool = false
 
       # What makes two entries the same one, read twice.
       def tapped
@@ -218,14 +222,34 @@ module Burl
     end
 
     # What was set aside since this was last asked: how many answers wait,
-    # and the words of each entry that is not an answer.
+    # and the words of each entry that is not an answer, or whose line or note
+    # is gone, which is shown nowhere else. Long words are cut here; the file
+    # keeps them whole.
     def kept_untold : {Int32, Array(String)}
       kept = PhoneEngine.kept_at(@db.path)
-      untold = kept.reject(&.told?)
-      return {0, [] of String} if untold.empty?
-      untold.each { |k| k.told = true }
-      PhoneEngine.keep!(@db.path, kept)
-      {untold.count(&.line), untold.reject(&.line).map(&.words)}
+      answers = 0
+      words = [] of String
+      said = false
+      kept.each do |k|
+        line = k.line
+        text = line && @db.db.query_one?("SELECT text FROM blocks WHERE stable_id = ?", line, as: String)
+        if line && text.nil?
+          next if k.gone_told?
+          k.gone_told = true
+          words << k.now
+        else
+          next if k.told?
+          if line.nil?
+            words << k.words
+          elsif text != k.now
+            answers += 1
+          end
+        end
+        k.told = true
+        said = true
+      end
+      PhoneEngine.keep!(@db.path, kept) if said
+      {answers, words.map { |w| w.size > KEPT_WORDS_SHOWN ? "#{w[0, KEPT_WORDS_SHOWN]}..." : w }}
     end
 
     # `#answer_conflict` on a line a kept answer waits on. 0 leaves the note

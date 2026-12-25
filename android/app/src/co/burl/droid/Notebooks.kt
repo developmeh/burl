@@ -163,7 +163,9 @@ object Notebooks {
 
     // Beside it: answers kept in the copy that were never taken or left.
     fun removeKeptLoss(kept: Int): Pair<String, String>? = when {
-        kept <= 0 -> null
+        // Not read, which must not read as none.
+        kept < 0 -> "burl could not read whether answers are kept in this copy." to "Removing the notebook would lose them."
+        kept == 0 -> null
         kept == 1 -> "1 answer kept in this copy was never taken." to "Removing the notebook loses it."
         else -> "$kept answers kept in this copy were never taken." to "Removing the notebook loses them."
     }
