@@ -98,4 +98,11 @@ describe "Find note linking to, in a notebook" do
   it "gives an empty list for a note nothing links to" do
     found("  Find note linking to [[Meeting]] as pages").should be_empty
   end
+
+  # Read once, before the first step (note 3044): the step before this find
+  # makes the Roadmap link itself.
+  it "does not see what an earlier step of the run wrote" do
+    found("  Add text \"see [[Roadmap]]\" to [[Roadmap]]\n  Find note linking to [[Roadmap]] as pages")
+      .should eq ["Alpha", "Meeting"]
+  end
 end

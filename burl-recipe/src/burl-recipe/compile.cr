@@ -205,9 +205,11 @@ module BurlRecipe
     end
 
     # A read of a note an earlier step writes waits on that step; any
-    # other read is read now.
+    # other read is read now. A find across the notebook is read now too,
+    # before any step writes, so the list is the same on every run (note
+    # 3044).
     private def compile_read(step : Step) : Plan::Node
-      line = slot_notes(step).compact_map { |note| written_line(note) }.max?
+      line = slot_notes(step).compact_map { |note| written_line(note) }.max? unless Find.across?(step.signature)
       line = {line || 0, skipped_line(step) || 0}.max
       return Plan::Deferred.new(step, line) unless line.zero?
       @passed = nil
