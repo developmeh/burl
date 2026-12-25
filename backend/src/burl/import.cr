@@ -2551,7 +2551,10 @@ module Burl
           changes << NoteChange.new(sid, now.title, "created")
           next
         end
-        if was.parent_stable_id != now.parent_stable_id || was.sort_key != now.sort_key
+        # A repair's suffix on the key is not a move anyone made (`SortTwins`).
+        rekeyed = was.sort_key != now.sort_key &&
+                  !SortTwins.repair_of?(was.sort_key, now.sort_key, sid) # rule:repairquiet
+        if was.parent_stable_id != now.parent_stable_id || rekeyed
           changes << NoteChange.new(sid, now.title, "moved")
         end
         changes << NoteChange.new(sid, now.title, "renamed") if was.title != now.title
