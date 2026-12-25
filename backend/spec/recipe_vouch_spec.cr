@@ -33,6 +33,16 @@ private class VouchRig
     end
   end
 
+  # The row as another computer's file brings it: no signature of this one.
+  def unsign(note : Burl::Note) : Nil
+    @db.exec("UPDATE recipe_acceptance SET signature = NULL WHERE note_stable_id = ?", note.stable_id)
+  end
+
+  def arrived(note : Burl::Note, at : String) : Nil
+    @db.exec("INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at) " \
+             "VALUES (?, 'device-a', x'00', '{}', ?)", note.stable_id, at)
+  end
+
   def accepted?(note : Burl::Note) : Bool
     @acceptance.accepted?(note.id)
   end
@@ -138,6 +148,47 @@ describe "what a typed save vouches for" do
       rig.notes.set_body(verb.id, VOUCH_VERB.sub("Tidies.", "Theirs."))
       rig.typed(verb, VOUCH_VERB.sub("Tidies.", "Mine."))
       rig.accepted?(recipe).should be_false
+    end
+  end
+
+  # A row that arrived in a notebook file is nobody's accept here: it covers
+  # no verb, and its time is not taken.
+  it "counts no row this computer did not sign" do
+    with_vouch_rig do |rig|
+      verb = rig.note("", "Tidy")
+      rig.typed(verb, VOUCH_VERB)
+      rig.unsign(verb)
+      recipe = rig.note("", "Call")
+      rig.typed(recipe, VOUCH_CALLER)
+      rig.accepted?(recipe).should be_false
+    end
+  end
+
+  it "takes no time from a row this computer did not sign" do
+    with_vouch_rig do |rig|
+      recipe = rig.note("")
+      rig.arrived(recipe, "2001-01-01T00:00:00.000Z")
+      rig.typed(recipe, VOUCH_RECIPE)
+      rig.accepted?(recipe).should be_true
+      rig.accepted_at(recipe).should_not start_with "2001"
+    end
+  end
+
+  it "keeps the save and accepts nothing when this computer has no key to sign with" do
+    with_vouch_rig do |rig|
+      recipe = rig.note("")
+      with_scratch_path(".file") do |blocker|
+        File.write(blocker, "")
+        saved = Burl::AcceptSignature.keys
+        Burl::AcceptSignature.keys = Burl::AcceptSignature::FileKeys.new(File.join(blocker, "serve_host_key_ed25519"))
+        begin
+          rig.typed(recipe, VOUCH_RECIPE)
+          rig.notes.find(recipe.id).not_nil!.body.should_not be_empty
+          rig.accepted?(recipe).should be_false
+        ensure
+          Burl::AcceptSignature.keys = saved
+        end
+      end
     end
   end
 
