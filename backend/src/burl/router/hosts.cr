@@ -70,6 +70,18 @@ module Burl
         Migrate.no_migrate_refusal(notebook.path, "burl-backend router upgrade #{notebook.name}")
       end
 
+      def locked?(notebook : Notebook) : Bool
+        DB.open("sqlite3://#{URI.encode_path(File.expand_path(notebook.path))}?busy_timeout=0") do |raw|
+          raw.using_connection do |conn|
+            conn.exec "BEGIN IMMEDIATE"
+            conn.exec "ROLLBACK"
+          end
+        end
+        false
+      rescue ex : SQLite3::Exception
+        ex.code == Database::SQLITE_BUSY
+      end
+
       # Opens `notebook` and starts answering it. A notebook in another
       # format than this build's is refused before it is opened, because
       # opening migrates it (`Migrate.no_migrate_refusal`).

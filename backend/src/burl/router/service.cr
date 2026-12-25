@@ -30,6 +30,12 @@ module Burl
         nil
       end
 
+      # Whether another process holds the notebook's write lock now, asked
+      # without waiting for it.
+      def locked?(notebook : Notebook) : Bool
+        false
+      end
+
       # Compacts NAME's notebook (every served one when nil), when it needs
       # it or when `force`, and says what happened to each. The default
       # serves nothing, so it compacts nothing.
@@ -267,6 +273,7 @@ module Burl
                      @socket_path : String = SocketPath.default, @log : IO? = TerminalText::ERROR)
         @failed = {} of String => String
         @behind = Set(String).new
+        @busy = Set(String).new
         @stop_requested = false
         @started = nil.as(Time::Instant?)
         @server = nil.as(UNIXServer?)
@@ -308,8 +315,8 @@ module Burl
         @settings.notebooks.map { |notebook| row(notebook) }
       end
 
-      # A refused notebook may be upgraded by a window at any time, and
-      # nothing tells this service.
+      # A refused notebook may be upgraded, or a locked one let go, at any
+      # time, and nothing tells this service.
       private def look_on(server : UNIXServer) : Nil
         while @server == server
           sleep LOOK_EVERY
@@ -317,8 +324,10 @@ module Burl
         end
       end
 
-      # Serves each notebook left for its format that would now be opened,
-      # and gives the others today's reason. One header read for each.
+      # Serves each notebook left for its format or a lock that would now open,
+      # and gives the others today's reason. One header read for each, and for a
+      # locked one a try at its lock that does not wait: an open would hold this
+      # thread for the whole busy timeout.
       private def look_again : Nil
         return if @behind.empty?
         @settings.notebooks.each do |notebook|
@@ -326,6 +335,7 @@ module Burl
           if why = @hosting.refusal(notebook)
             @failed[notebook.name] = why
           else
+            next if @busy.includes?(notebook.name) && @hosting.locked?(notebook)
             serve!(notebook)
           end
         end
@@ -659,8 +669,13 @@ module Burl
       private def serve!(notebook : Notebook) : Nil
         @failed.delete(notebook.name)
         @behind.delete(notebook.name)
+        @busy.delete(notebook.name)
         return if notebook.paused || !File.file?(notebook.path)
         @hosting.serve(notebook)
+      rescue ex : Database::OpenBusy
+        @behind << notebook.name
+        @busy << notebook.name
+        not_served(notebook, ex)
       rescue ex : OtherFormat
         @behind << notebook.name
         not_served(notebook, ex)
