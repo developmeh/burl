@@ -99,6 +99,8 @@ pairrow() { # LABEL NOTEBOOK COMMAND...
   is_waiting "$name" && allow "$name" >/dev/null 2>&1
   wait "$asked" || rc=$?
   local res=WORKS; [ "$rc" = 0 ] || res="FAILS($rc)"
+  # The phone says why it stopped and exits 0.
+  [[ $(<"$t/asked") != stopped:* ]] || res="FAILS(stopped)"
   echo "ROW|$SCEN|home=$h other=$c|$label|$res|host/$name v$(ver "$t/host/$name.burl")|desk/$name v$(ver "$t/desk/$name.burl")|$(words <"$t/asked")"
 }
 pairs() {
@@ -206,6 +208,22 @@ sc_fetch_and_type() {
   say "new reads" "$(as desk peer new body "$f" Active 2>&1)"
   say "files after" "$(kept "$f")"
 }
+# The way most people go: home first, its notebooks upgraded, then the rest. What the phone was given while only home
+# was updated has to arrive afterwards, with the pairings as they were.
+sc_both_updated() {
+  SCEN="paired old, then both updated"
+  met || return
+  local url
+  h=new; start_host new; upgrade_home --yes
+  url="http://127.0.0.1:$rport/n/pocket"
+  row "phone: answer No while only home is updated" "$t/host/pocket.burl" - as desk peer old phone "$t/phone" "$url" "$t/phone_key" 1
+  c=new
+  quiet=1
+  signed_ops
+  row "phone: first sync once updated" "$t/host/pocket.burl" - as desk peer new phone "$t/phone" "$url" "$t/phone_key"
+  say "home Question" "$(qbody host new "$t/host/pocket.burl")"
+  formats
+}
 
 # What differs from one run to the next says nothing about either version. A trailing space goes too: the log the rows
 # are recorded from drops it.
@@ -217,7 +235,7 @@ steady() {
 }
 
 scenarios=(sc_home_updated sc_other_updated sc_new_other sc_new_home sc_router_old_files sc_window_upgrades
-  sc_stuck_phone sc_router_notices sc_fetch_and_type)
+  sc_stuck_phone sc_router_notices sc_fetch_and_type sc_both_updated)
 echo "old: $OLD_BE"; echo "new: $NEW_BE"
 pids=() i=0
 for s in "${scenarios[@]}"; do
