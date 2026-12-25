@@ -1,0 +1,10 @@
+# REVIEW 3054: six trust rows and a note's row, more than the box holds.
+# The trust rows are kept first, and the line for the rows hidden says how
+# many of them are trust changes.
+mode MergePreview
+merge_preview_title Import from a fork
+merge_preview_trust 6 trust change(s)
+merge_preview_trusted trusted: their guidance counts
+region_above panel.merge_preview.line panel.merge_preview.buttons
+region_count panel.merge_preview.more 1
+region_count panel.merge_preview.trusted 1

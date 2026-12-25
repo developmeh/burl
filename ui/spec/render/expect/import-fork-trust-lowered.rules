@@ -1,0 +1,11 @@
+# REVIEW 3054: this file already holds Dana and Jo as trusted. The fork
+# carries studio-mac's later records: Dana at verified, Jo removed. Their
+# names are drawn without quotes, and no row adds or raises a person to
+# trusted, so the line of what trusted gives is not drawn.
+mode MergePreview
+merge_preview_title Import from a fork
+merge_preview_trust 2 trust change(s)
+merge_preview_trusted
+merge_preview_shown trust  Dana wn3N...HHg: lowered to verified by studio-mac | trust  Jo H4f/...ztI: removed by studio-mac | merged  Second root note: edited in the fork
+region_above panel.merge_preview.line panel.merge_preview.buttons
+region_count panel.merge_preview.trusted 0

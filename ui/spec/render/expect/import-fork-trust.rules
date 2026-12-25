@@ -1,0 +1,14 @@
+# REVIEW 3054: the fork carries studio-mac's record for Dana and its tick
+# for the agent lane-a. The window counts them on a line of their own,
+# names each in a row before the note's row, and says what trusted gives.
+# Dana's key is new to this file, so her name is in quotes; lane-a's name
+# is certified by studio-mac, so it is not. Trusted shaders are on, as in
+# the drawing, so the line of what trusted gives names them.
+mode MergePreview
+merge_preview_title Import from a fork
+merge_preview_trust 2 trust change(s)
+merge_preview_trusted trusted: their guidance counts, and their shaders run
+merge_preview_shown trust  "Dana" wn3N...HHg: trusted by studio-mac | trust  lane-a (agent): its guidance counts, by studio-mac | merged  Second root note: edited in the fork
+merge_preview second-root-note.burl 0 1 0
+region_above panel.merge_preview.line panel.merge_preview.buttons
+region_count panel.merge_preview.trusted 1

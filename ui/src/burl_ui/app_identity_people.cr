@@ -308,7 +308,9 @@ module Burl
       # level, signed by this machine; `trust-paste:<name>` opens T2 with that
       # person's key line pasted; `trust-remove:<n>` presses Remove... on the nth person;
       # `alias-guidance:<n>` ticks the nth alias's box; `link-with:<name>`
-      # links a machine minted from that name, both halves.
+      # links a machine minted from that name, both halves; `trust-by:` and
+      # `agent-by:` are such a machine's records (`#script_trust_by!`,
+      # `#script_agent_by!`).
       def run_trust_step(step : String) : Bool
         name, _, arg = step.partition(':')
         case name
@@ -328,6 +330,10 @@ module Burl
           entry ? toggle_alias_guidance!(entry.fingerprint) : identity_say!(LINK_LIST_CHANGED)
         when "link-with"
           script_link_with!(arg)
+        when "trust-by"
+          script_trust_by!(arg)
+        when "agent-by"
+          script_agent_by!(arg)
         when "person-pin"
           run_person_pin(arg)
         when "person-copy-code"
@@ -340,14 +346,51 @@ module Burl
 
       private def script_link_with!(name : String) : Nil
         home = link_home || raise "link-with: identity is off for this file"
-        key = App.scenario_person_key(name)
-        public_key = key.raw_public_key
-        other = Burl::Identity::Root.new(Burl::Identity.fingerprint(public_key), public_key, name, "")
-        signer = Burl::Identity::DeviceSigner.new(other, ->(data : Bytes) { key.sign(data) })
+        signer = script_machine(name)
+        other = signer.root
         Burl::WriteTransaction.open(@db.db) { |tx| Burl::Identity.record_root!(tx, other) }
         Burl::Identity::Link.sign_half!(@db.db, identity_store.signer(home), other.fingerprint)
         Burl::Identity::Link.sign_half!(@db.db, signer, home.fingerprint)
         link_forget!
+      end
+
+      # A machine minted from its name, as `link-with:` links it, signing
+      # with its own key.
+      private def script_machine(name : String) : Burl::Identity::DeviceSigner
+        key = App.scenario_person_key(name)
+        public_key = key.raw_public_key
+        root = Burl::Identity::Root.new(Burl::Identity.fingerprint(public_key), public_key, name, "")
+        Burl::Identity::DeviceSigner.new(root, ->(data : Bytes) { key.sign(data) })
+      end
+
+      # `trust-by:<machine>:<person>:<level>`: that machine's record for the
+      # named person's key, in the open file, as its own burl would write it.
+      private def script_trust_by!(spec : String) : Nil
+        machine, person, level = (spec.split(':') + [""] * 3).first(3)
+        key = App.scenario_person_key(person).raw_public_key
+        Burl::Identity::Trust.record!(@db.db, script_machine(machine), Burl::Identity.fingerprint(key), level, key, person)
+        trust_forget!
+      end
+
+      # `agent-by:<machine>:<agent>`: an agent's key minted from its name,
+      # certified by that machine under the name, with the machine's tick
+      # that its guidance counts.
+      private def script_agent_by!(spec : String) : Nil
+        machine, _, agent = spec.partition(':')
+        signer = script_machine(machine)
+        public_key = App.scenario_person_key("agent #{agent}").raw_public_key
+        fingerprint = Burl::Identity.fingerprint(public_key)
+        certificate = signer.sign(Burl::Identity::Alias.statement(signer.root.fingerprint, public_key, agent))
+        Burl::WriteTransaction.open(@db.db) do |tx|
+          tx.exec("INSERT OR IGNORE INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, ?, 'alias')",
+            fingerprint, public_key, agent)
+          tx.exec(<<-SQL, fingerprint, signer.root.fingerprint, agent, certificate)
+            INSERT OR IGNORE INTO alias_certificates (alias_fingerprint, root_fingerprint, alias_name, signature)
+            VALUES (?, ?, ?, ?)
+            SQL
+        end
+        Burl::Identity::Trust.record!(@db.db, signer, fingerprint, "guidance")
+        trust_forget!
       end
 
       # What a rule reads while the dialog is open (as `#manifest_link`,

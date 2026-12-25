@@ -675,6 +675,10 @@ class Manifest
   getter merge_preview_attachments : String
   getter merge_preview_settings : String
   getter merge_preview_identity : String
+  # REVIEW 3054: the trust line and the line of what trusted gives, each
+  # "" when the panel draws none.
+  getter merge_preview_trust : String
+  getter merge_preview_trusted : String
   getter merge_preview_decoration : String
   getter merge_preview_title : String
   getter merge_preview_fork : String
@@ -1263,6 +1267,8 @@ class Manifest
     @merge_preview_attachments = preview.try(&.["attachments"]?.try(&.as_s)) || ""
     @merge_preview_settings = preview.try(&.["settings"]?.try(&.as_s)) || ""
     @merge_preview_identity = preview.try(&.["identity"]?.try(&.as_s)) || ""
+    @merge_preview_trust = preview.try(&.["trust"]?.try(&.as_s)) || ""
+    @merge_preview_trusted = preview.try(&.["trusted"]?.try(&.as_s)) || ""
     @merge_preview_decoration = preview.try(&.["decoration"]?.try(&.as_a.map(&.as_s).join(" | "))) || ""
     @merge_preview_lines = preview.try(&.["lines"]?.try(&.as_a.map(&.as_s))) || [] of String
     @merge_preview_shown = preview.try(&.["shown"]?.try(&.as_a.map(&.as_s))) || [] of String
@@ -6623,7 +6629,7 @@ class Rules
         end
       when "merge_preview_title", "merge_preview_fork", "merge_preview_outside", "merge_preview_linked",
            "merge_preview_attachments", "merge_preview_settings", "merge_preview_identity",
-           "merge_preview_decoration"
+           "merge_preview_decoration", "merge_preview_trust", "merge_preview_trusted"
         # `merge_preview_identity` is plan 412 F4a's link-statements line,
         # and with nothing after it asserts the panel draws none.
         # Plan 412 F2: the panel's title, and a fork's file line and the
@@ -6637,6 +6643,9 @@ class Rules
         # SETTINGSCOUNT) as drawn, after fitting, the same way.
         # `merge_preview_decoration` is plan 1857 FORKDECOR's head and rows,
         # joined by " | ", and empty when the panel draws none.
+        # `merge_preview_trust` is the trust line (REVIEW 3054) and
+        # `merge_preview_trusted` the line of what trusted gives, each as
+        # drawn, and with nothing after it asserts the panel draws none.
         want = line.split(' ', 2)[1]? || ""
         got = case parts[0]
               when "merge_preview_title"       then @manifest.merge_preview_title
@@ -6646,6 +6655,8 @@ class Rules
               when "merge_preview_settings"    then @manifest.merge_preview_settings
               when "merge_preview_identity"    then @manifest.merge_preview_identity
               when "merge_preview_decoration"  then @manifest.merge_preview_decoration
+              when "merge_preview_trust"       then @manifest.merge_preview_trust
+              when "merge_preview_trusted"     then @manifest.merge_preview_trusted
               else                                  @manifest.merge_preview_linked
               end
         check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" do

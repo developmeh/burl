@@ -10191,3 +10191,13 @@ bell-to-accept-looking	hold:to-accept,expand-all,enable-changes,remote-insert:-1
 kept-offer	expand-all,down,kept-copy:Typed and never saved.	4	1280x800
 kept-offer-narrow	expand-all,down,kept-copy:Typed and never saved.	4	500x300
 kept-opened	expand-all,down,kept-copy:Typed and never saved.,kept-open	4	1280x800
+
+# REVIEW 3054: the import window names each person or agent whose trust
+# level changes when the copy lands. studio-mac is linked with this
+# computer; in the fork it adds Dana as trusted and ticks the agent lane-a.
+# Home first sees Dana's key in this copy, so her name is in quotes. The
+# second has more trust rows than the box holds, and the third lowers one
+# person and removes another, with no line of what trusted gives.
+import-fork-trust	trusted-shaders-on,link-with:studio-mac,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,trust-by:studio-mac:Dana:trusted,agent-by:studio-mac:lane-a,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1280x800
+import-fork-trust-many	link-with:studio-mac,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,trust-by:studio-mac:Ana:trusted,trust-by:studio-mac:Ben:trusted,trust-by:studio-mac:Cy:trusted,trust-by:studio-mac:Dana:trusted,trust-by:studio-mac:Eve:trusted,trust-by:studio-mac:Jo:verified,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1280x800
+import-fork-trust-lowered	link-with:studio-mac,trust-person:Dana:trusted,trust-person:Jo:trusted,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,trust-by:studio-mac:Dana:verified,trust-by:studio-mac:Jo:none,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1280x800
