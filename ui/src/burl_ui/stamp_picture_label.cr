@@ -20,7 +20,7 @@ module Burl
       # not in `taken`. A control character becomes `-`, since a picture
       # already stored may have one and a new attachment's name cannot.
       def self.free_name(filename : String, taken : Set(String)) : String
-        filename = filename.gsub { |char| char.control? ? '-' : char }
+        filename = Burl::Joiners.tidy(filename).gsub { |char| char.control? && !Burl::Joiners.joiner?(char) ? '-' : char }
         return filename unless taken.includes?(filename)
         ext = File.extname(filename)
         stem = File.basename(filename, ext)
