@@ -35,4 +35,13 @@ describe Burl::Serve::Web do
     Burl::Serve::Web.login_page.should_not contain("<script")
     Burl::Serve::Web.login_page("wrong").should_not contain("<script")
   end
+
+  it "gives the code form, the waiting page and the result page a policy that runs no script" do
+    nothing = Burl::Import::Result.new(import_id: nil, merged_root: nil, conflict_count: 0, nothing_to_do: true, detail: "nothing new")
+    pages = [Burl::Serve::Web.login_page, Burl::Serve::Web.login_page("wrong"),
+             Burl::Serve::Web.sign_in_waiting_page("notes.burl", "host", "three small words"),
+             Burl::Serve::Web.receive_result_page(nothing)]
+    pages.each { |page| page.should contain(%(<meta http-equiv="Content-Security-Policy" content="script-src 'none'">)) }
+    home.should_not contain("Content-Security-Policy")
+  end
 end
