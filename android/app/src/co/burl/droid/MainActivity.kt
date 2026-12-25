@@ -1956,8 +1956,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (!withCode && keptRows[row.baseUrl] == true) { offerKept(row); return }
         stopBrowse()
         prefs.edit().putString("address", row.baseUrl).apply()
+        val asked = KeyWords.addCheckMaybe(row.machine, canSign = appPrefs.getString("nokey", null) == null,
+            kept = keptRows[row.baseUrl] == true)
         showScreen(screens.connect(row.baseUrl, Purpose.Offer, null, back = { showFound() },
-            onConnect = { addr, code -> localNetwork.beforeConnect { offer(addr, code, "Add ${row.title}") } }, from = row)) { showFound() }
+            onConnect = { addr, code -> localNetwork.beforeConnect { offer(addr, code, "Add ${row.title}") } }, from = row, asked = asked)) { showFound() }
     }
 
     // On the engine thread, after an added notebook's pull worked: it joins

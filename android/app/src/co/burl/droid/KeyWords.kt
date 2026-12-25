@@ -230,13 +230,17 @@ object KeyWords {
     // until then home has seen the code on /host and /pair alone.
     fun titlesAtConnect(next: AddNext): Boolean = next == AddNext.PULL
 
-    // The steps under a found notebook's code boxes (f2r, step 2): the
-    // check first, then today's three.
-    fun addSteps(machine: String, title: String): List<String> = listOf(
-        "Check ${machine.ifEmpty { "home" }}’s words.",
+    // The steps under a found notebook's code boxes (f2r, step 2) that
+    // always follow Connect.
+    fun addSteps(): List<String> = listOf(
         "Pick the note to carry.",
-        "The phone pulls it as a new notebook.",
-        "It asks $title to pair.")
+        "The phone pulls it as a new notebook.")
+
+    // What may come before them, or null when it cannot: a phone that cannot
+    // sign is asked nothing, and nor is one that keeps a pairing for the
+    // notebook (`addNext`). Otherwise it is not known until home answers.
+    fun addCheckMaybe(machine: String, canSign: Boolean, kept: Boolean): String? =
+        if (canSign && !kept) "You may be asked to check ${machine.ifEmpty { "home" }}’s words first." else null
 
     // A word that did not match: the code screen again, with this above
     // the code boxes. `add` is an add's check, where nothing was pulled.

@@ -283,7 +283,7 @@ class Screens(private val a: Activity) {
 
     fun connect(address: String, purpose: Purpose, problem: String?, back: () -> Unit,
                 onConnect: (address: String, code: String) -> Unit, from: Found.Row? = null,
-                warning: Pair<String, String>? = null): View {
+                warning: Pair<String, String>? = null, asked: String? = null): View {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(16)) }
         // A computer a link's look found and this phone never met: said above
         // everything else on the screen the code is typed on.
@@ -339,7 +339,8 @@ class Screens(private val a: Activity) {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             }
             then.addView(text("Then, with this one code", 14f, bold = true))
-            for ((i, step) in KeyWords.addSteps(from.machine, from.title).withIndex()) {
+            if (asked != null) then.addView(text(asked, 13f, Palette.MUTED), lp(top = 8, side = 0))
+            for ((i, step) in KeyWords.addSteps().withIndex()) {
                 then.addView(text("${i + 1}  $step", 13f), lp(top = 8, side = 0))
             }
             body.addView(then, lp(top = 20))
