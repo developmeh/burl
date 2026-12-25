@@ -72,6 +72,21 @@ The brackets hold a name or a pattern. A space means anywhere under that heading
 
 A note that cannot hold what you ask for, such as a plain note when you ask for tasks, is passed over. The preview counts those: `gives 1 task from 2 notes: Call; 1 cannot hold tasks`.
 
+### Find the notes that link to a note
+
+`Find note linking to` looks across the notebook and takes no `in`:
+
+    Recipe: What points at the roadmap
+      Find note linking to [[Roadmap]] as pages
+      Rows from pages taking .link and .updated as found
+      Replace rows of table named "Linked from" in [[Roadmap]] with found
+
+It gives every note that links to the Roadmap, by title, and writes nothing itself. Notes in Archive are left out unless you write `including archived` at the end. Notes in Deleted are never found, and neither is the note the recipe is written in. A note the recipe writes into is found like any other.
+
+To look only at the notes directly under one note, say so: `Find note linking to [[Roadmap]] in [[Projects]] as pages`. That reads archived notes too, as `Find note named` does.
+
+The list is the same each time the notebook is the same, on each of your computers.
+
 To read a table other than a note's first, name it by the heading above it: `Find table named "Filed calls" in [[Calls log]] as filed`, in any mix of capitals. The heading needs no mark. The table is the first one between that heading and the next heading of its level or higher. When the recipe is saved, burl ties the step to that heading, so the step keeps finding the table after you change the heading's words, and burl writes the new words into the step. A table cut and pasted elsewhere in the same note is found again, and so is one you delete and make again under the same name. If another table with that name was already in the note, the step does not switch to it. A step is marked when its name finds no heading, when two headings with that name each have a table, or when the heading has no table, and the recipe does not run until that is fixed.
 
 A step that names a heading, a table or a code block in full remembers what it found in the same way: `Find heading named "Log" in [[Plan]]`, `Find "h2[Costs] table" in [[Plan]]`, and the places in steps such as `Add text to` and `Delete`. The recipe has to link the note, and `like`, `*` and words in braces remember nothing. Neither does a name the recipe makes itself: where one of its steps, or a verb it calls, adds a table or writes a heading of that name in that note, the step looks for the words each time, so a recipe that deletes a section and makes it again keeps running.
