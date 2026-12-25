@@ -187,12 +187,12 @@ begin
     end
   when "body" # body FILE TITLE
     with_file(ARGV[1]) { |_, notes| puts note(notes, ARGV[2]).body }
-  when "pair"  then puts Desk.pair(ARGV[1], ARGV[2], ARGV[3], ARGV[4])               # pair FILE URL CODE KEY
-  when "pull"  then puts Desk.pull(ARGV[1], ARGV[2], ARGV[3], ARGV[4])               # pull FILE URL DESTINATION KEY
-  when "send"  then puts Desk.send(ARGV[1], ARGV[2], ARGV[3])                        # send FILE URL KEY
-  when "add"   then puts Phone.add(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5])      # add STORE URL CODE TITLE KEY
+  when "pair"  then puts Desk.pair(ARGV[1], ARGV[2], ARGV[3], ARGV[4])                                       # pair FILE URL CODE KEY
+  when "pull"  then puts Desk.pull(ARGV[1], ARGV[2], ARGV[3], ARGV[4])                                       # pull FILE URL DESTINATION KEY
+  when "send"  then puts Desk.send(ARGV[1], ARGV[2], ARGV[3])                                                # send FILE URL KEY
+  when "add"   then puts Phone.add(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5])                              # add STORE URL CODE TITLE KEY
   when "phone" then puts Phone.sync(ARGV[1], ARGV[2], ARGV[3], ARGV[4]?.try(&.to_i), ARGV[5]? || "Question") # phone STORE URL KEY [OPTION [TITLE]]
-  when "move"  then puts Phone.move(ARGV[1], ARGV[2], ARGV[3])                       # move STORE URL KEY
+  when "move"  then puts Phone.move(ARGV[1], ARGV[2], ARGV[3])                                               # move STORE URL KEY
   else
     abort "peer: what to do is #{ARGV[0]?.inspect}, which this does not know"
   end
