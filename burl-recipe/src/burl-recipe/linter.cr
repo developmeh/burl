@@ -210,12 +210,14 @@ module BurlRecipe
       condition_note(link, meta.line)
     end
 
-    # A `Wait:` or `Limit:` line: in a recipe with a `Trigger:` line, in one
-    # of its forms, and one of its kind.
+    # A `Wait:` or `Limit:` line: in a recipe with a `Trigger:` line, but for
+    # a limit of found notes, which any recipe may say; in one of its forms,
+    # and one of its kind.
     private def pace(block : Block, meta : Meta, tokens : Array(Token)) : Nil
       span = {tokens[0].start, tokens[-1].stop}
       metas = block.lines.compact_map(&.as?(Meta))
-      unless metas.any? { |m| m.key == "Trigger" }
+      found = meta.key == "Limit" && Trigger.limit_of(meta.value).is_a?(Trigger::Found)
+      unless found || metas.any? { |m| m.key == "Trigger" }
         return add(meta.line, span[0], span[1], "#{meta.key}: is for a recipe with a Trigger: line.")
       end
       earlier = metas.take_while { |m| m.line != meta.line }

@@ -39,6 +39,7 @@ module Burl
 
       def initialize(@tools : Tools, @notes : Notes, @db : Database, @limits : RecipeLimits,
                      @text : String, @preview : Bool, @base : Hash(Int64, String), @author : String)
+        @across = false
         # The 2 s run from here, so the lint and the plan count too.
         @began = @limits.clock.call
       end
@@ -109,6 +110,7 @@ module Burl
       # Runs it: in one write window when a step writes, and with no lock
       # when none does.
       private def perform(run : Run, planned : Array(Run::Step), outcome : Outcome) : Nil
+        @across = BurlRecipe::Find.across?(planned)
         return drive(run, outcome) unless SentRecipe.writes?(planned)
         begin
           @notes.atomically do |conn|
@@ -205,11 +207,24 @@ module Burl
           return fail(outcome, nil, "the run would write #{outcome.written.size} notes, and the limit is " \
                                     "#{@limits.notes_written}; it wrote nothing")
         end
+        # A recipe that finds across the notebook counts the notes under one
+        # it moves or archives too (note 3044).
+        if @across && (found = found_changed(run, outcome)) > @limits.notes_written
+          outcome.limit = "notes"
+          return fail(outcome, nil, "the run would change #{found} notes, and the limit is " \
+                                    "#{@limits.notes_written}; it wrote nothing")
+        end
         if failed = run.records.find(&.outcome.failed?)
           return fail(outcome, failed.step.line, failed.reason || "refused")
         end
         return outcome.status = "skipped" if run.status.skipped?
         based(run, outcome)
+      end
+
+      private def found_changed(run : Run, outcome : Outcome) : Int32
+        changed = Set(Int64).new
+        Burl::Recipe::FoundLimit.changed(@notes, run, changed)
+        changed.count { |id| outcome.stood.includes?(id) }
       end
 
       private def based(run : Run, outcome : Outcome) : Nil

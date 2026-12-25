@@ -87,6 +87,14 @@ module Burl
 
       # An occurrence this machine has claimed, and its run.
       class Started
+        OVER = "it would change more than %d notes, the limit for a recipe that finds across the notebook, so it wrote nothing"
+
+        private class OverLimit < Exception
+        end
+
+        # Why the run's one write was taken back.
+        @taken_back = false
+
         getter run : Run
 
         def note_id : Int64
@@ -188,7 +196,7 @@ module Burl
         # The record of a run that raised: failed, with what it wrote. A step
         # that raised after its write landed is counted by the claim alone.
         private def record_stopped!(log : TableRunLog) : Done
-          written = Math.max(@run.steps_written, log.landed(@note.stable_id, @scheduled, @device))
+          written = @taken_back ? 0 : Math.max(@run.steps_written, log.landed(@note.stable_id, @scheduled, @device))
           record!(log, "failed", written, @stopped_by, {reason: @stopped_by, written: written}.to_json)
         end
 
@@ -198,11 +206,13 @@ module Burl
           end
           # In the recipe's own name, a run that goes on after a lock too.
           waits = notes.written_by(Attribution.recipe(@note.title)) do
+            next run_whole!(notes) if BurlRecipe::Find.across?(@run.records.map(&.step))
             next run_to_list! if off_window
             @run.run!
             false
           end
           return nil if waits
+          return record!(log, "failed", 0, @stopped_by, {reason: @stopped_by, written: 0}.to_json) if @taken_back
           if by = @run.skipped_by
             return record!(log, "skipped", 0, by.verdict.past, {reason: by.verdict.past}.to_json)
           end
@@ -211,6 +221,38 @@ module Burl
           reason = failed.try { |r| "line #{r.step.line}: #{r.reason}" }
           reason ||= "stopped part way" if @run.status.stopped?
           record!(log, reason ? "failed" : "ran", written, reason, Schedule.detail(@run, written, reason, notes))
+        end
+
+        # A recipe that finds across the notebook writes all of it or nothing
+        # (note 3044): its steps run in one write, taken back when they change
+        # more notes than its limit. A note the run makes is not counted.
+        # False: there is no list it stops before.
+        private def run_whole!(notes : Notes) : Bool
+          limit = BurlRecipe::Trigger.found_of(BurlRecipe::Parser.note(@note.body)) || BurlRecipe::Trigger::FOUND_NOTES
+          began = false
+          notes.atomically do |conn|
+            began = true
+            stood = Set(Int64).new
+            conn.query_each("SELECT id FROM notes") { |row| stood << row.read(Int64) }
+            changed = Set(Int64).new
+            while @run.step!
+              FoundLimit.changed(notes, @run, changed)
+              raise OverLimit.new if (changed & stood).size > limit
+              break if @run.finished?
+            end
+          end
+          false
+        rescue OverLimit
+          @taken_back = true
+          @stopped_by = OVER % limit
+          false
+        rescue ex
+          # The window took back the steps that ran, so this run cannot go on.
+          if began
+            @taken_back = true
+            @stopped_by = Schedule.stopped_by(ex)
+          end
+          raise ex
         end
 
         # Runs on the window up to a list it can work out off it. True when it

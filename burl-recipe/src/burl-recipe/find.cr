@@ -36,6 +36,21 @@ module BurlRecipe
 
     # With `in`, a find reads what is directly under, archived ones
     # included, so it takes no `#{ARCHIVED}`.
+    # Whether a step finds across the whole notebook: a find with no `in`.
+    def self.across?(signature : Signature) : Bool
+      signature.name == FIND_LINKING && !signature.pattern.split.includes?("in")
+    end
+
+    # Whether any of `steps`, or of the steps a verb among them runs, does.
+    def self.across?(steps : Array(Run::Step)) : Bool
+      waiting = steps.dup
+      while step = waiting.pop?
+        return true if across?(step.signature)
+        waiting.concat(step.inner)
+      end
+      false
+    end
+
     private def self.linking : Array(Signature)
       words = "Find note linking to {to: note}"
       [words, "#{words} #{ARCHIVED}", "#{words} in {n: note}", "#{words} in {n: notes}"].map do |pattern|
