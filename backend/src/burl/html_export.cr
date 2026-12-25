@@ -9,6 +9,7 @@ require "./citations"
 require "./attachment"
 require "./attachment_destinations"
 require "./export_name"
+require "./joiners"
 require "./html_export_questions"
 require "./html_export_todo"
 require "./html_export_page"
@@ -568,8 +569,8 @@ module Burl
     # (burl-support's X2, a 300-character name).
     def self.clean_file_name(name : String) : String
       cleaned = String.build do |io|
-        name.each_char do |char|
-          io << (RESERVED_FILENAME_CHARS.includes?(char) || char.control? ? '-' : char)
+        Joiners.tidy(name).each_char do |char|
+          io << (RESERVED_FILENAME_CHARS.includes?(char) || (char.control? && !Joiners.joiner?(char)) ? '-' : char)
         end
       end
       cleaned = cap_bytes(cleaned.rstrip(" .")).rstrip(" .")
@@ -624,8 +625,8 @@ module Burl
     # than an implementation detail.
     def self.filename_for(note : Note) : String
       cleaned = String.build do |io|
-        note.title.each_char do |char|
-          io << (RESERVED_FILENAME_CHARS.includes?(char) || char.control? ? '-' : char)
+        Joiners.tidy(note.title).each_char do |char|
+          io << (RESERVED_FILENAME_CHARS.includes?(char) || (char.control? && !Joiners.joiner?(char)) ? '-' : char)
         end
       end
       # Trailing dots and spaces are legal on POSIX and silently

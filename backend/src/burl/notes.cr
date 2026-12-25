@@ -10,6 +10,7 @@ require "./attribution"
 require "./write_transaction"
 require "./write_log"
 require "./write_queue"
+require "./joiners"
 require "./force_align"
 require "./blocks"
 require "./merkle"
@@ -272,6 +273,9 @@ module Burl
           clean.each_char { |ch| io << ch unless title_invisible?(ch) }
         end
       end
+      # The joiners that do something stay (REVIEW JOINERS), judged once the
+      # other invisible characters are gone.
+      clean = Joiners.tidy(clean)
       if clean.each_char.any? { |ch| title_break?(ch) }
         clean = String.build do |io|
           folding = false
@@ -291,13 +295,12 @@ module Burl
       kept
     end
 
-    # Bidi marks, embeddings, overrides and isolates, the zero-width space
-    # and joiners, the word joiner and the BOM. A joiner inside an emoji
-    # sequence goes too, so such a sequence is stored as its parts.
+    # Bidi marks, embeddings, overrides and isolates, the zero-width space,
+    # the word joiner and the BOM. U+200C and U+200D are `Joiners`'s.
     private def self.title_invisible?(ch : Char) : Bool
       case ch.ord
-      when 0x061C, 0x200B..0x200F, 0x202A..0x202E, 0x2060, 0x2066..0x2069, 0xFEFF then true
-      else                                                                             false
+      when 0x061C, 0x200B, 0x200E, 0x200F, 0x202A..0x202E, 0x2060, 0x2066..0x2069, 0xFEFF then true
+      else                                                                                     false
       end
     end
 

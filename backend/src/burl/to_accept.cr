@@ -79,7 +79,7 @@ module Burl
     def self.title(text : String) : String
       text = text.scrub
       text = text[0, TITLE_MAX - 3] + "..." if text.size > TITLE_MAX
-      text = text.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").strip
+      text = Joiners.tidy(text).gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").strip
       text.empty? ? UNTITLED : text
     end
 

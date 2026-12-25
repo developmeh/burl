@@ -1,5 +1,6 @@
 require "./identity"
 require "./meetings"
+require "./joiners"
 require "./identity_device_signer"
 
 module Burl
@@ -329,7 +330,7 @@ module Burl
         # raises on those (burl-support2's re-break of 880abd5d).
         name = name.scrub
         cut = name.size > NAME_MAX ? name[0, NAME_MAX - 1] + "…" : name
-        clean = cut.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").strip
+        clean = Joiners.tidy(cut).gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").strip
         clean.empty? ? "(no name)" : clean
       end
 

@@ -131,7 +131,9 @@ module Burl
     # the whole sync.
     def self.check_new_filename!(name : String) : Nil
       check_filename!(name)
-      return unless name.each_char.any?(&.control?)
+      # A joiner that changes the writing is part of the name; a stray one
+      # is refused like any other character that cannot be seen.
+      return if Joiners.tidy(name) == name && name.each_char.none? { |c| c.control? && !Joiners.joiner?(c) }
       raise Refused.new("#{name.inspect} holds a control character, such as a tab or a line break, " \
                         "which an attachment's name cannot have")
     end

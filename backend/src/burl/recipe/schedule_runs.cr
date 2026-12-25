@@ -94,7 +94,7 @@ module Burl
           list.first(UNACCEPTED_LINES).each do |note|
             title = note.title.scrub
             title = title[0, UNACCEPTED_TITLE_MAX - 3] + "..." if title.size > UNACCEPTED_TITLE_MAX
-            io << title.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
+            io << Joiners.tidy(title).gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
             io << " is not accepted on this machine. Open it in burl to accept it.\n"
           end
           more = list.size - UNACCEPTED_LINES

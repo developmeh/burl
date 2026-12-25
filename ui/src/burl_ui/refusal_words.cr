@@ -36,7 +36,7 @@ module Burl
       # sentence that starts with a notebook's name. Empty when nothing
       # drawable is left.
       def self.sentence(said : String, capital : Bool = true) : String
-        line = said.gsub(/[\p{Cc}\p{Cf}]+/) { |run| run.matches?(/[\t\n\r]/) ? " " : "" }
+        line = Burl::Joiners.tidy(said).gsub(/(?:(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}])+/) { |run| run.matches?(/[\t\n\r]/) ? " " : "" }
         line = line.gsub(/\s+/, " ").strip
         return "" if line.empty?
         if line.size > MAX_CHARS
