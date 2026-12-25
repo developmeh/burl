@@ -346,6 +346,42 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
     end
   end
 
+  it "cannot count for the remove sheet when the kept file cannot be written, and says so" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      Dir.mkdir("#{copy.path}.kept.part")
+      expect_raises(File::Error) { Burl::PhoneEngine.kept_waiting_at(copy.path) }
+      Dir.delete("#{copy.path}.kept.part")
+    end
+  end
+
+  it "says the words of an answer whose line is gone, and does not count it" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      copy.keep(copy.with(7, "- [x] Monday"))
+      pka_open(copy) do |engine, id|
+        engine.db.db.exec "DELETE FROM blocks WHERE stable_id = ?", copy.lines[2][0]
+        engine.kept_untold.should eq({1, ["- [x] Yes"]})
+        engine.kept_untold.should eq({0, [] of String})
+        # Gone after it was counted: said then, once.
+        engine.db.db.exec "DELETE FROM blocks WHERE stable_id = ?", copy.lines[7][0]
+        engine.kept_untold.should eq({0, ["- [x] Monday"]})
+        engine.kept_untold.should eq({0, [] of String})
+      end
+    end
+  end
+
+  it "cuts very long words for the dialog, and keeps them whole in the file" do
+    pka_copy do |copy|
+      long = "a" * 500
+      copy.keep([] of {String?, String}, "append", long)
+      pka_open(copy) do |engine, id|
+        engine.kept_untold[1].should eq(["#{"append: #{long}"[0, 200]}..."])
+      end
+      Burl::PhoneEngine.kept_at(copy.path).map(&.words).should eq(["append: #{long}"])
+    end
+  end
+
   it "is counted apart from conflicts, in the counts and the tree" do
     pka_copy do |copy|
       copy.keep(copy.with(2, "- [x] Yes"))
