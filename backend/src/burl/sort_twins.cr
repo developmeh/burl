@@ -20,8 +20,16 @@ module Burl
 
     # The key `stable_id` takes under `parent_id` when it asks for `key`.
     def self.free(conn : DB::Connection, parent_id : Int64?, key : String, stable_id : String) : String
-      while conn.query_one?("SELECT 1 FROM notes WHERE parent_id IS ? AND sort_key = ? AND stable_id <> ? LIMIT 1",
-              parent_id, key, stable_id, as: Int64)
+      suffixed(key, stable_id) do |asked|
+        !conn.query_one?("SELECT 1 FROM notes WHERE parent_id IS ? AND sort_key = ? AND stable_id <> ? LIMIT 1",
+          parent_id, asked, stable_id, as: Int64).nil?
+      end
+    end
+
+    # `key`, lengthened until the block says nothing holds it. Each try is
+    # longer than the last, so it ends within one try per key held.
+    private def self.suffixed(key : String, stable_id : String, & : String -> Bool) : String
+      while yield key
         key += SortKey.suffix_for(stable_id) # rule:freekey
       end
       key
@@ -43,15 +51,24 @@ module Burl
       loop do
         groups = conn.query_all(GROUPS, as: {Int64?, String})
         break if groups.empty?
-        groups.each do |(parent_id, key)|
-          rows = conn.query_all("SELECT id, stable_id FROM notes WHERE parent_id IS ? AND sort_key = ? " \
-                                "ORDER BY stable_id", parent_id, key, as: {Int64, String})
-          rows.skip(1).each do |(id, stable_id)| # rule:firstkeeps
-            conn.exec("UPDATE notes SET sort_key = ? WHERE id = ?", free(conn, parent_id, key, stable_id), id)
-            store.touch!(id) if rehash
-            NoteLog.append!(conn, id, "move", parent_id, key)
-            moved += 1
+        groups.group_by(&.first).each do |parent_id, shared|
+          # Read once for all of a parent's twins: the index is by parent
+          # alone, so asking per note would read every sibling each time.
+          held = conn.query_all("SELECT sort_key FROM notes WHERE parent_id IS ?", parent_id, as: String).to_set
+          shared.each do |(_, key)|
+            rows = conn.query_all("SELECT id, stable_id FROM notes WHERE parent_id IS ? AND sort_key = ? " \
+                                  "ORDER BY stable_id", parent_id, key, as: {Int64, String})
+            rows.skip(1).each do |(id, stable_id)| # rule:firstkeeps
+              taken = suffixed(key, stable_id) { |asked| held.includes?(asked) }
+              held << taken
+              conn.exec("UPDATE notes SET sort_key = ? WHERE id = ?", taken, id)
+              store.recompute!(id) if rehash
+              NoteLog.append!(conn, id, "move", parent_id, key)
+              moved += 1
+            end
           end
+          # Once for the parent and what is above it, however many moved.
+          store.touch!(parent_id) if rehash
         end
       end
       moved

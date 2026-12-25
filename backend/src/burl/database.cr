@@ -886,7 +886,10 @@ module Burl
     # `defensive` opens every connection with `SQLITE_DBCONFIG_DEFENSIVE`
     # (`SchemaTrust`), for a file another program wrote that is about to
     # be migrated: the import's copy.
-    def self.open(path : String, defensive : Bool = false) : Database
+    #
+    # `repair` false leaves sibling notes under one sort key where they are,
+    # for a file that is somebody else's.
+    def self.open(path : String, defensive : Bool = false, repair : Bool = true) : Database
       Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "open"}) do |span|
         # The identity goes on before anything can raise, so a refused
         # open still names which notebook was refused -- hashed, per
@@ -928,7 +931,7 @@ module Burl
           # instead of `PRAGMA user_version`.
           SchemaKnowledge.remember!(database.db)
           settle_write_conflicts(database) unless defensive
-          repaired = !defensive && repair_sort_twins(database)
+          repaired = !defensive && repair && repair_sort_twins(database)
           # #563: recorded whether or not the save below succeeds. What a
           # report wants to know is that the ladder wrote to this file under
           # this binary; a busy checkpoint afterwards leaves that true.

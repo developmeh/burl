@@ -35,7 +35,7 @@ module Burl
           was = entry.children[child.stable_id]?
           next if was && was.hash == child.hash
           now = seen_of(notes, child) || next
-          if was && was.body == now.body && was.place == now.place
+          if was && was.body == now.body && (was.place == now.place || repaired_from?(notes, child, was))
             entry.children[child.stable_id] = now
           else
             found[child.stable_id] = now
@@ -98,8 +98,20 @@ module Burl
       # its text. Not what is under it.
       private def self.seen_of(notes : Notes, child : Under) : Seen::Child?
         note = notes.find(child.id) || return nil
-        place = {note.title, note.sort_key, note.archived?, note.format}.to_json
-        Seen::Child.new(child.hash, Digest::SHA256.hexdigest(note.body), Digest::SHA256.hexdigest(place))
+        Seen::Child.new(child.hash, Digest::SHA256.hexdigest(note.body), place_of(note, note.sort_key))
+      end
+
+      private def self.place_of(note : Note, sort_key : String) : String
+        Digest::SHA256.hexdigest({note.title, sort_key, note.archived?, note.format}.to_json)
+      end
+
+      # Whether all that changed in its place is a repair of a shared sort
+      # key (`SortTwins`), which nobody asked for and nothing is to run on.
+      private def self.repaired_from?(notes : Notes, child : Under, was : Seen::Child) : Bool
+        note = notes.find(child.id) || return false
+        before = note.sort_key.rchop(SortKey.suffix_for(note.stable_id))
+        SortTwins.repair_of?(before, note.sort_key, note.stable_id) &&
+          was.place == place_of(note, before) # rule:repairunseen
       end
     end
   end

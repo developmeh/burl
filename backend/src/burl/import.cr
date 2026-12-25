@@ -3667,7 +3667,7 @@ module Burl
       # beside the copy, they wedge the next *writable* open. Skipping
       # is the documented behaviour anyway.
       return unless File::Info.writable?(source_path)
-      copy = Database.open(source_path)
+      copy = Database.open(source_path, repair: false) # rule:theirsasis
       begin
         WriteTransaction.open(copy.db) do |conn|
           # `AND is_copy = 1` — the mirror of the home-side scope in

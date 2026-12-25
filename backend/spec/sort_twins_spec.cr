@@ -281,4 +281,98 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
       end
     end
   end
+
+  it "lengthens a repaired key again when a sibling holds it already" do
+    tw_file do |db, path|
+      %w(A B C).each { |title| tw_child(db, title) }
+      tw_twin(db, "A", "B")
+      key = tw_key(db, "A")
+      moved = {"A", "B"}.map { |title| tw_note(db, title) }.max_by(&.stable_id)
+      suffix = Burl::SortKey.suffix_for(moved.stable_id)
+      db.db.exec("UPDATE notes SET sort_key = ? WHERE title = 'C'", key + suffix)
+      db.merkle.rebuild!
+      db.save
+      db.close
+      tw_reopen(path) do |again|
+        tw_key(again, moved.title).should eq(key + suffix + suffix)
+        tw_key(again, "C").should eq(key + suffix)
+        tw_twins(again).should eq(0)
+      end
+    end
+  end
+
+  # A twin under a twin: both parents are rehashed, and the one above twice.
+  it "repairs pairs at two depths and leaves the tree consistent" do
+    tw_file do |db, path|
+      tw_child(db, "A")
+      tw_child(db, "B")
+      notes = Burl::Notes.new(db.db)
+      %w(C D).each { |title| notes.create(tw_note(db, "B").id, title) }
+      tw_twin(db, "A", "B")
+      tw_twin(db, "C", "D")
+      db.close
+      tw_reopen(path) do |again|
+        tw_twins(again).should eq(0)
+        again.merkle.consistent?.should be_true
+      end
+    end
+  end
+
+  # Signed rows are for lines of text, and a repair changes none, so it has
+  # no signature, and a phone does not count it as waiting to be sent.
+  it "records no write of its own" do
+    tw_two_copies do |one, _two|
+      before = DB.open("sqlite3://#{one}") { |raw| Burl::Attribution.last_write(raw) }
+      was = Burl::Attribution.process
+      begin
+        Burl::Attribution.process = Burl::Attribution.person("ui")
+        tw_reopen(one) do |db|
+          tw_twins(db).should eq(0)
+          Burl::Attribution.last_write(db.db).should eq(before)
+        end
+      ensure
+        Burl::Attribution.process = was
+      end
+    end
+  end
+
+  it "starts no triggered recipe" do
+    tw_two_copies do |one, _two|
+      reader = Burl::Database.open_reader(one)
+      entry = begin
+        notes = Burl::Notes.new(reader.db)
+        Burl::Recipe::Trigger.look(notes, notes.all.find! { |note| note.title == "Work" })
+      ensure
+        reader.close
+      end
+      tw_reopen(one) do |db|
+        tw_twins(db).should eq(0)
+        Burl::Recipe::Trigger.changes(Burl::Notes.new(db.db), entry).should be_empty
+      end
+    end
+  end
+
+  it "leaves a copy's notes where they are when an import records itself on it" do
+    tw_file do |db, _path|
+      with_scratch_path do |copy_path|
+        db.publish_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          tw_child(copy, "A")
+          tw_child(copy, "B")
+          tw_twin(copy, "A", "B")
+        ensure
+          copy.close
+        end
+        db.import_from!(copy_path)
+        tw_twins(db).should eq(0)
+        theirs = Burl::Database.open_reader(copy_path)
+        begin
+          tw_twins(theirs).should eq(1)
+        ensure
+          theirs.close
+        end
+      end
+    end
+  end
 end
