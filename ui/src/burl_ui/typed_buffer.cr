@@ -12,6 +12,13 @@ module Burl
       @foreign = false
       @editor = 0_u64
 
+      # What the file had when the buffer was last loaded or saved.
+      def built_on : String
+        @seen_on
+      end
+
+      @seen_on = ""
+
       # The buffer holds `text` as the file has it. `editor` names the
       # editor, whose history is new with it; `before` is `text` without
       # what burl itself added at a save.
@@ -22,7 +29,7 @@ module Burl
         elsif @seen && before != @seen
           @foreign = true
         end
-        @seen = text
+        @seen = @seen_on = text
         @spoiled = false
       end
 

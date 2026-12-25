@@ -221,10 +221,13 @@ module Burl
       # another writer's lines vouches for nothing. Every verb note it reaches
       # has to be accepted or typed here already. The time of the first accept
       # stays, since a schedule counts from it.
-      def vouching(note_id : Int64, typed : String, &) : Nil
+      def vouching(note_id : Int64, typed : String, built_on : String, &) : Nil
         before = @notes.find(note_id)
-        stood = !before.nil? && accepted?(note_id)
-        may = !before.nil? && before.format == FORMAT && (stood || before.body.blank?)
+        # A note changed under the buffer is merged by this save, and no
+        # part of a merge is vouched for, whoever's lines win.
+        same = !before.nil? && hash_of(before.body) == hash_of(built_on)
+        stood = same && accepted?(note_id)
+        may = same && !before.nil? && before.format == FORMAT && (stood || before.body.blank?)
         # The recipes accepted here as they stand that reach this note.
         held = stood && before ? holding(Set{before.stable_id}) : [] of {Int64, Set(String)}
         yield

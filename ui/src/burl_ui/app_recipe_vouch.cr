@@ -43,7 +43,7 @@ module Burl
           return writing.call
         end
         written = nil.as(Burl::Blocks::BufferMerge?)
-        Burl::Recipe::Acceptance.new(@notes.session, @notes).vouching(id, @body_editor.text) do
+        Burl::Recipe::Acceptance.new(@notes.session, @notes).vouching(id, @body_editor.text, @typed_buffer.built_on) do
           written = writing.call
         end
         written.not_nil!
