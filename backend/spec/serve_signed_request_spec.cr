@@ -2428,6 +2428,21 @@ describe "choosing a base past a result that is short of a part (TIEBASE)" do
       end
     end
   end
+
+  # A base pin is no tree of either computer, and this one is the newest row
+  # both hold. The record of what was sent is asked first.
+  it "asks this file's own trees before every shared row" do
+    tie_holed_result do |home, _result, before, row|
+      home.merkle.pin!("met:sent", before)
+      home.merkle.pin!("import:later:base", home.merkle.root_hash)
+      home.db.exec("UPDATE merkle_roots SET created_at = '2099-01-01T00:00:00.000Z' WHERE name = 'import:later:base'")
+      sent, later = {"met:sent", "import:later:base"}.map do |name|
+        found = home.merkle.named_rows.find! { |each| each[0] == name }
+        {found[0], found[1], found[2]}
+      end
+      tie_base(home, [sent, row, later]).should eq(before)
+    end
+  end
 end
 
 # What a person does on the way: goes back, or takes an arrival back.
