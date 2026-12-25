@@ -67,6 +67,18 @@ private def tw_reopen(path : String, &)
   end
 end
 
+# Rewrites the note objects under a tag a later build would use.
+private def tw_wind_forward(db : DB::Database) : Nil
+  future = "burl-note-v#{Burl::Merkle.note_tags.max_of { |t| Burl::Merkle.split_tag(t).not_nil![1] } + 1}"
+  db.query_all("SELECT hex(hash), body FROM objects WHERE kind = 'note'", as: {String, String}).each do |(hex, body)|
+    ahead = "#{future.bytesize}:#{future}," + body.byte_slice(body.index(',').not_nil! + 1)
+    hash = Burl::Merkle.digest(ahead)
+    db.exec "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
+      Burl::Merkle.bin(hash), ahead.bytesize, ahead
+    db.exec "UPDATE note_hashes SET hash = ? WHERE hex(hash) = ?", Burl::Merkle.bin(hash), hex
+  end
+end
+
 # A file holding a pair, and two snapshots of it, none of them opened since.
 private def tw_two_copies(&)
   tw_file do |db, _path|
@@ -175,9 +187,7 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
 
   it "leaves a file in a newer format as it found it" do
     tw_two_copies do |one, _two|
-      DB.open("sqlite3://#{one}") do |raw|
-        raw.exec("PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}")
-      end
+      DB.open("sqlite3://#{one}") { |raw| tw_wind_forward(raw) }
       tw_reopen(one) { |db| tw_twins(db).should eq(1) }
     end
   end
