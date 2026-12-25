@@ -2339,6 +2339,39 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
   end
 end
 
+describe "a merge's result that is short of a part, or only kept (TIEBASE)" do
+  # A took the result in afterward, so its record of that names it.
+  it "merges a copy whose record names a result that an archive holed" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      Burl::Notes.new(a.db).create(nil, "Brought", body: "brought by a")
+      a.save
+      tie_file_merge(home, a)
+      tie_file_merge(a, home)
+      home.db.exec("DELETE FROM merkle_roots WHERE kind = 'history'")
+      Burl::Archive.archive!(Burl::Notes.new(home.db), tie_note(home, "Brought").id)
+      home.save
+      tie_set(a, "Plan", "a plan")
+      tie_file_merge(home, a)
+      tie_note(home, "Plan").body.should eq("a plan")
+    end
+  end
+
+  it "does not count what a kept result holds as freed with a root" do
+    tie_home do |s, a, _a_key, _b_key|
+      home = s.db
+      tie_set(home, "Plan", "home plan")
+      tie_set(a, "Other", "a other")
+      tie_file_merge(home, a)
+      result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
+      tie_set(home, "Plan", "home plan, edited since")
+      tie_thin([home], 1.day)
+      home.merkle.retain!("probe", Burl::Merkle.hex(result))
+      home.merkle.held_only_by("probe").should eq({0_i64, 0_i64})
+    end
+  end
+end
+
 # What a person does on the way: goes back, or takes an arrival back.
 describe "going back before a merge (TIEBASE)" do
   # The sync of a paired computer is from the last tree the two exchanged.
