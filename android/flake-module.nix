@@ -346,6 +346,9 @@
             || { echo 'the kept-answers notice is said before the pages are written'; exit 1; }
           grep -q 'if (offerNote && answers == 1)' app/src/co/burl/droid/MainActivity.kt \
             || { echo 'the kept-answers notice offers a page on a quiet open'; exit 1; }
+          # A title may hold #, ? or %: the button's address is escaped.
+          grep -q 'web.loadUrl(android.net.Uri.fromFile(File(pages, page)).toString())' app/src/co/burl/droid/MainActivity.kt \
+            || { echo 'the kept-answers button does not escape the page address'; exit 1; }
           # Item 6: Remark stays in the page's text menu through the WebView's rebuilds (run (d)).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/RemarkMenu.kt test/RemarkMenuTest.kt -d remarkmenu-test.jar
           java -cp remarkmenu-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar RemarkMenuTestKt

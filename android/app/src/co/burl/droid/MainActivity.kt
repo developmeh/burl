@@ -2345,7 +2345,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val dialog = android.app.AlertDialog.Builder(this).setMessage(notice).setPositiveButton("OK", null)
             // One answer: its note is one tap away.
             if (offerNote && answers == 1) notes.singleOrNull()?.let { (_, page) ->
-                dialog.setNeutralButton("Open the note") { _, _ -> web.loadUrl("file://" + File(pages, page).path) }
+                // Escaped: a title may hold #, ? or %.
+                dialog.setNeutralButton("Open the note") { _, _ -> web.loadUrl(android.net.Uri.fromFile(File(pages, page)).toString()) }
             }
             dialog.show()
         }
