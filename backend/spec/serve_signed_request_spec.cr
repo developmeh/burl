@@ -1981,3 +1981,172 @@ end
 private def sreq_waiting(s : SignedHome, holder : String, digest : String) : String
   File.join(s.host.@up_bytes_root.not_nil!, Digest::SHA256.hexdigest(holder)[0, 16], digest)
 end
+
+private def tie_note(db : Burl::Database, title : String) : Burl::Note
+  Burl::Notes.new(db.db).all.find! { |note| note.title == title }
+end
+
+private def tie_set(db : Burl::Database, title : String, body : String) : Nil
+  Burl::Notes.new(db.db).set_body(tie_note(db, title).id, body)
+  db.save
+end
+
+private def tie_file_merge(into : Burl::Database, from : Burl::Database) : Nil
+  with_scratch_path do |path|
+    from.publish_snapshot_to(path)
+    into.import_from!(path)
+    into.save
+  end
+end
+
+private def tie_push(s : SignedHome, code, sender : Burl::Database, held : Array(String)? = nil) : Nil
+  held ||= s.db.merkle.roots.map(&.hash).uniq.select { |hash| sender.merkle.object_kind(hash) }
+  Burl::Serve::Client.send_up(s.host.base_url, code, sender, held).should_not be_nil
+end
+
+private def tie_pull(s : SignedHome, code, desk : Burl::Database) : Nil
+  url = s.host.base_url
+  with_scratch_path do |pulled|
+    identity = Burl::Serve::Client.identify(url, code)
+    Burl::Serve::Client.pull_by_diff(desk, url, code, identity, Burl::Serve::Client.roots(url, code, identity), pulled).should_not be_nil
+    desk.import_from!(pulled, from_network: true)
+    desk.save
+  end
+end
+
+# A serving home with three notes, a second paired key for B, and A, a whole
+# copy taken now. Yields the two signing credentials.
+private def tie_home(&)
+  ChannelRig.config do
+    with_signed_home do |s|
+      home = s.db
+      Burl::Identity::Link.sign_half!(home.db, s.agent.store.signer(s.home), s.stranger.fingerprint)
+      Burl::Identity::Link.sign_half!(home.db, s.agent.store.signer(s.stranger), s.home.fingerprint)
+      {"Plan", "Other"}.each { |title| Burl::Notes.new(home.db).create(nil, title, body: title.downcase) }
+      home.save
+      pair = s.host.host_key.pair
+      signs = Burl::Serve::HostStatement.make(s.agent.store.signer(s.home), pair, 1_800_000_000_i64)
+      Burl::Serve::KnownHosts.pin!("127.0.0.1", pair.fingerprint)
+      Burl::Serve::KnownHostKeys.meet!(s.host.base_url, Burl::Serve::Client::Identity.new(nil, pair.fingerprint, "home", nil, pair.public_key, signs), [s.home])
+      a_key = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), pair.fingerprint)
+      b_key = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), pair.fingerprint)
+      with_scratch_path do |a_path|
+        home.publish_snapshot_to(a_path)
+        a = Burl::Database.open(a_path)
+        begin
+          yield s, a, a_key, b_key
+        ensure
+          a.close
+        end
+      end
+    end
+  end
+end
+
+# B's line replaced, for a line home changed before the merge (Plan) and one
+# the merged sender A changed (Other).
+private def tie_b_replaces(home : Burl::Database, b : Burl::Database, come_back : -> Nil) : Nil
+  tie_note(b, "Plan").body.should eq("home plan")
+  tie_note(b, "Other").body.should eq("a other")
+  tie_set(b, "Plan", "b plan")
+  tie_set(b, "Other", "b other")
+  come_back.call
+  {tie_note(home, "Plan").body, tie_note(home, "Other").body}.should eq({"b plan", "b other"})
+end
+
+describe "a merge's record of a meeting is not the base for another copy (TIEBASE)" do
+  {"by a file merge", "sending with a code", "sending for the first time after pairing",
+   "paired and synced before"}.each do |way|
+    {false, true}.each do |edit_between|
+      between = edit_between ? ", home edited after the merge" : ""
+      it "keeps B's replaced lines replaced, B coming back #{way}#{between}" do
+        tie_home do |s, a, a_key, b_key|
+          home = s.db
+          with_scratch_path do |b_path|
+            b = nil.as(Burl::Database?)
+            if way == "paired and synced before"
+              home.publish_snapshot_to(b_path)
+              b = first = Burl::Database.open(b_path)
+              Burl::Notes.new(first.db).create(nil, "B was here", body: "x")
+              first.save
+              tie_pull(s, b_key, first)
+              tie_push(s, b_key, first)
+            end
+            tie_set(home, "Plan", "home plan")
+            tie_set(a, "Other", "a other")
+            way == "by a file merge" ? tie_file_merge(home, a) : tie_push(s, a_key, a)
+            tie_set(home, "Home note", "home edited since") if edit_between
+            if synced = b
+              tie_pull(s, b_key, synced)
+            else
+              home.publish_snapshot_to(b_path)
+              b = Burl::Database.open(b_path)
+            end
+            copy = b.not_nil!
+            begin
+              tie_b_replaces(home, copy, -> do
+                case way
+                when "by a file merge"     then tie_file_merge(home, copy)
+                when "sending with a code" then tie_push(s, s.gate.code, copy)
+                else                            tie_push(s, b_key, copy)
+                end
+              end)
+            ensure
+              copy.close
+            end
+          end
+        end
+      end
+    end
+  end
+
+  # The merge's record and home's next edit in one millisecond, and a clock
+  # that steps back between them: the record's time is then not before the
+  # edit's. Written here, since no run can be made to tick that way.
+  {0, 5}.each do |ahead_ms|
+    it "keeps B's replaced line replaced when the record is #{ahead_ms} ms ahead of home's next edit" do
+      tie_home do |s, a, _a_key, _b_key|
+        home = s.db
+        tie_set(home, "Plan", "home plan")
+        tie_set(a, "Other", "a other")
+        tie_file_merge(home, a)
+        tie_set(home, "Home note", "home edited since")
+        home.db.exec(<<-SQL, "+#{ahead_ms / 1000.0} seconds")
+          UPDATE merkle_roots SET created_at = (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', max(created_at), ?)
+            FROM merkle_roots WHERE kind = 'checkpoint') WHERE name LIKE 'import:%:consumed'
+          SQL
+        with_scratch_path do |b_path|
+          home.publish_snapshot_to(b_path)
+          b = Burl::Database.open(b_path)
+          begin
+            tie_b_replaces(home, b, -> { tie_file_merge(home, b) })
+          ensure
+            b.close
+          end
+        end
+      end
+    end
+  end
+
+  # A phone carries one note and below, as a fork home recorded.
+  it "keeps a phone's replaced line replaced when the phone forked after the merge" do
+    tie_home do |s, a, a_key, _b_key|
+      home = s.db
+      tie_set(home, "Plan", "home plan")
+      tie_set(a, "Other", "a other")
+      tie_push(s, a_key, a)
+      with_scratch_path do |path|
+        Burl::Fork.write!(home, tie_note(home, "Plan").id, path)
+        phone = Burl::Database.open(path)
+        begin
+          held = [Burl::Merkle.hex(phone.db.query_one("SELECT fork_root FROM published_copies WHERE is_copy = 1", as: Bytes))]
+          tie_set(phone, "Plan", "phone plan")
+          tie_push(s, s.gate.code, phone, held)
+          tie_note(home, "Plan").body.should eq("phone plan")
+        ensure
+          phone.close
+        end
+      end
+    end
+  end
+end
