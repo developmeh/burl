@@ -2373,6 +2373,63 @@ describe "a merge's result that is only kept (TIEBASE)" do
   end
 end
 
+# A merge whose result has lost a part and is named by no row, and the tree
+# from before it, which is whole. Yields home, the result, that tree, and the
+# result's row as `.merged_names` gives it.
+private def tie_holed_result(&)
+  tie_home do |s, a, _a_key, _b_key|
+    home = s.db
+    Burl::Notes.new(a.db).create(nil, "Brought", body: "brought by a")
+    a.save
+    before = home.merkle.root_hash
+    home.merkle.retain!("before")
+    tie_file_merge(home, a)
+    home.db.exec("DELETE FROM merkle_roots WHERE reason LIKE 'import %'")
+    result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
+    tie_hole_result(home, "Brought")
+    home.merkle.whole?(result).should be_false
+    row = Burl::Drains.merged_names(home.db).first
+    yield home, Burl::Merkle.hex(result), before, row
+  end
+end
+
+# The base chosen for a file that shows `rows` and is in no other way known.
+private def tie_base(home : Burl::Database, rows : Array({String, String, String})) : String
+  home.db.using_connection { |conn| Burl::Import.spec_base(conn, rows) }
+end
+
+module Burl::Import
+  def self.spec_base(conn : DB::Connection, rows : Array({String, String, String})) : String
+    discover_base(conn, rows.first[1], rows)
+  end
+end
+
+describe "choosing a base past a result that is short of a part (TIEBASE)" do
+  # A pull: the records are the host's, and the newest names the result.
+  it "takes an older record where the newest names such a result" do
+    tie_holed_result do |home, result, before, _row|
+      rows = [{"met:took", result, "2099-01-01T00:00:00.000Z"}, {"met:sent", before, "2000-01-01T00:00:00.000Z"}]
+      tie_base(home, rows).should eq(before)
+    end
+  end
+
+  # The result is the only shared row that votes. The next to be asked are
+  # this file's own trees, and then every shared row. Home names a newer tree
+  # that the other file names otherwise: the old rule would take it.
+  {"met:offered", "import:earlier:base"}.each do |name|
+    it "chooses again from #{name} where the only vote is such a result" do
+      tie_holed_result do |home, _result, before, row|
+        home.merkle.pin!(name, before)
+        shared = home.merkle.named_rows.find! { |each| each[0] == name }
+        newer = home.merkle.retain!("later")
+        home.db.exec("UPDATE merkle_roots SET created_at = '2099-01-01T00:00:00.000Z' WHERE name = ?", newer)
+        other = {"checkpoint:elsewhere", home.merkle.root_hash, "2000-01-01T00:00:00.000Z"}
+        tie_base(home, [{shared[0], shared[1], shared[2]}, row, other]).should eq(before)
+      end
+    end
+  end
+end
+
 # What a person does on the way: goes back, or takes an arrival back.
 describe "going back before a merge (TIEBASE)" do
   # The sync of a paired computer is from the last tree the two exchanged.
