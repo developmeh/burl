@@ -489,6 +489,14 @@
           (( (''${changes:-0} & 0x480) == 0x480 )) \
             || { echo "the activity is recreated when the phone turns: configChanges is ''${changes:-unset}, not orientation|screenSize"; exit 1; }
           echo "the activity keeps itself through a rotation (configChanges $changes)"
+          # The app is light and draws behind the status bar, so the theme its
+          # manifest names asks for dark status bar icons (0x010104e0 is
+          # windowLightStatusBar).
+          theme=$(grep -o 'android:theme(0x01010000)=@0x[0-9a-f]*' manifest.txt | head -n 1 | grep -o '0x[0-9a-f]*$' || true)
+          $BT/aapt2 dump resources burl.apk > resources.txt
+          awk -v id="$theme" '$1 == "resource" { on = ($2 == id) } on' resources.txt | grep -q '0x010104e0=true' \
+            || { echo "the app's theme ($theme) does not ask for dark status bar icons"; exit 1; }
+          echo "the status bar's icons are dark"
         '';
         installPhase = if guards
           then "mkdir -p $out && { echo \"classes.dex: $dex bytes\"; grep -E '^(package|application):' badging.txt; } > $out/guards.txt"
