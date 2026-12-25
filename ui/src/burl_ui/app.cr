@@ -2231,8 +2231,8 @@ module Burl
       # it goes when they do.
       @link_status_refusal : String? = nil
 
-      private def say_refusal!(message : String) : Nil
-        say_status!(message)
+      private def say_refusal!(message : String, short : String? = nil) : Nil
+        say_status!(message, short)
         @link_status_refusal = message
       end
 

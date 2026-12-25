@@ -435,14 +435,8 @@ module Burl
         async_changed!
         trace_sync(run, ended)
         return unless run.db.same?(@db)
-        if ended.whole?
-          done = Footer.sync_done(run.name, sync_time, run.came_in, run.sent)
-          say_status!(Footer.sync_with_trust(done, run.trust), Footer.sync_with_trust(done, run.trust, named: false))
-        elsif ended.waits?
-          say_status!(Footer.sync_waits(run.name, run.came_in, run.waiting))
-        else
-          say_refusal!(Footer.sync_unfinished(ended))
-        end
+        line, short, refusal = Footer.sync_ended(ended, run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust)
+        refusal ? say_refusal!(line, short) : say_status!(line, short)
         follow_awaited_link! if run.landed?
       end
 

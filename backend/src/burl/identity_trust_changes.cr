@@ -22,7 +22,7 @@ module Burl
       # One person or agent whose level changed. `name` is cleaned and cut
       # (`Link.display_name`); `key` is the short form of their key.
       # `quoted`: no signature covers the name, so it is drawn in quotes
-      # (a person whose key this file did not hold before, or an agent
+      # (a person this file had no name for before, or an agent
       # with no certificate by this computer or one linked with it).
       # `before` and `after` are levels, nil for none. `by` is the name of
       # the computer whose record decides the level now, and `ended` is
@@ -104,8 +104,10 @@ module Burl
         changes.empty? ? nil : "#{changes.size} trust change(s)"
       end
 
-      # What one key read as, before or after.
-      private record Seen, level : String?, decider : String?, decider_ended : Bool, held : Bool
+      # What one key read as, before or after: its level, the computer
+      # whose record decides it, whether that computer's key was ended, and
+      # the name this file has for the key.
+      private record Seen, level : String?, decider : String?, decider_ended : Bool, name : String?
 
       # Runs the block, which adds `arriving` (the rows this file lacks) to
       # `conn`, and answers each level `home` reads differently afterwards,
@@ -127,13 +129,23 @@ module Burl
       private def self.seen(conn : DB::Connection, subject : String, home : String) : Seen
         decider = Trust.decided_by(conn, subject, home)
         Seen.new(Trust.level_of(conn, subject, home), decider,
-          decider ? Link.revoked?(conn, decider) : false, !Identity.keys_for(conn, subject).empty?)
+          decider ? Link.revoked?(conn, decider) : false, Identity.root_name(conn, subject).presence)
       end
 
+      # The agent's words are used when the level now is `guidance`, or is
+      # gone and was `guidance`; any other change reads as a person's. A
+      # person's name is the one this file had before the rows landed;
+      # when it had none, the name is the arriving rows' and is quoted.
       private def self.change(conn : DB::Connection, subject : String, home : String, was : Seen, now : Seen) : Change?
         return nil if was.level == now.level
-        agent = was.level == "guidance" || now.level == "guidance"
-        name, quoted = agent ? agent_name(conn, subject, home) : {Identity.root_name(conn, subject), !was.held}
+        agent = now.level == "guidance" || (now.level.nil? && was.level == "guidance")
+        name, quoted = if agent
+                         agent_name(conn, subject, home)
+                       elsif held = was.name
+                         {held, false}
+                       else
+                         {now.name, true}
+                       end
         Change.new(Link.display_name(name || ""), short_key(subject), quoted, agent, was.level, now.level,
           now.decider.try { |signer| computer_name(conn, signer) },
           fell?(was.level, now.level) ? ended(conn, subject, home, agent, was) : nil)
@@ -174,21 +186,35 @@ module Burl
         {held, true}
       end
 
-      # The keys to ask about: those an arriving trust record names, when
+      # The keys to ask about. Those an arriving trust record names, when
       # its signer is this computer or shares a link half with it, held or
-      # arriving; and, when a link half or a revocation arrives, those the
-      # computers it names have signed a record for, and those computers
-      # themselves. When this computer's own key is ended, every key with
-      # a record.
+      # arriving. And, when a link half, a revocation or a key arrives
+      # (a held row can start to count when the key that verifies it
+      # comes), those the computers concerned have signed a record for,
+      # and those computers themselves. When this file holds or gets a
+      # revocation of this computer's own key and any such row arrives,
+      # every key with a record.
       private def self.subjects(conn : DB::Connection, arriving : Rows::Tables, home : String) : Array(String)
         concerned = Set(String).new
+        near = Set{home}
         each_value(arriving, "cross_signatures", "signer_fingerprint", "signed_fingerprint") do |(signer, signed)|
           concerned << signer << signed
+          near << signer << signed if signer == home || signed == home
         end
         ended = Set(String).new
         each_value(arriving, "key_revocations", "revoked_fingerprint") { |values| ended << values[0] }
         concerned.concat(ended)
-        near = concerned.dup << home
+        each_value(arriving, "identity_keys", "fingerprint") { |values| concerned << values[0] }
+        # A held revocation can start to count when its revoker's key or a
+        # half arrives, so the key it names is concerned too.
+        unless concerned.empty?
+          named = concerned.to_a.to_json
+          conn.query_all(<<-SQL, named, named, as: String).each { |revoked| concerned << revoked }
+            SELECT revoked_fingerprint FROM key_revocations
+            WHERE revoker_fingerprint IN (SELECT value FROM json_each(?))
+               OR revoked_fingerprint IN (SELECT value FROM json_each(?))
+            SQL
+        end
         conn.query_all(<<-SQL, home, home, as: {String, String}).each { |(a, b)| near << a << b }
           SELECT signer_fingerprint, signed_fingerprint FROM cross_signatures
           WHERE signer_fingerprint = ? OR signed_fingerprint = ?
@@ -197,9 +223,11 @@ module Burl
         each_value(arriving, "trust_records", "signer_fingerprint", "subject_fingerprint") do |(signer, subject)|
           found << subject if near.includes?(signer)
         end
-        if ended.includes?(home)
+        if concerned.empty?
+          # Nothing arrives that could change which held record counts.
+        elsif ended.includes?(home) || own_revocation_held?(conn, home)
           found.concat(conn.query_all("SELECT DISTINCT subject_fingerprint FROM trust_records", as: String))
-        elsif !concerned.empty?
+        else
           list = concerned.to_a.to_json
           found.concat(conn.query_all(<<-SQL, list, list, as: String))
             SELECT DISTINCT subject_fingerprint FROM trust_records
@@ -208,6 +236,12 @@ module Burl
             SQL
         end
         found.to_a.sort!
+      end
+
+      # Whether this file holds a revocation row that names `home`'s key,
+      # counting or not.
+      private def self.own_revocation_held?(conn : DB::Connection, home : String) : Bool
+        !conn.query_one?("SELECT 1 FROM key_revocations WHERE revoked_fingerprint = ? LIMIT 1", home, as: Int64).nil?
       end
 
       # Each row of `table` in `arriving`, as the text of `columns`. A row

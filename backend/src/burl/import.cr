@@ -1076,7 +1076,7 @@ module Burl
             nil
           end
           result = drain!(db, span, prepared, device, origin || File.basename(source_path, ".burl"), stamp,
-            source_name: File.basename(source_path))
+            source_name: File.basename(source_path), trust_asked: !from_network)
           prepared.rebuilt ? result.copy_with(rebuilt: true) : result
         ensure
           prepared.try { |p| release(p) }
@@ -1093,9 +1093,12 @@ module Burl
     # the window) or from objects already ingested (`.apply_objects!`, with
     # no scratch). `committed` runs after the commit and before the result is
     # reported, and only when the window ran, which is when `.apply!`
-    # stamps the copy. `origin` names where a shortcut points.
+    # stamps the copy. `origin` names where a shortcut points. With
+    # `trust_asked` the result names each trust level the copy's identity
+    # rows change; a road nobody reads the result of leaves it off.
     private def self.drain!(db : Database, span : Burl::OTel::Span, prepared : Prepared,
-                            device : String, origin : String, committed : Proc(Nil)? = nil, source_name : String? = nil) : Result
+                            device : String, origin : String, committed : Proc(Nil)? = nil, source_name : String? = nil,
+                            trust_asked : Bool = false) : Result
       source = prepared.source
       base = prepared.base
       # Which way the base was chosen is a decision, so the span says when it
@@ -1122,7 +1125,7 @@ module Burl
         if db.db.using_connection { |conn| Identity::Rows.missing?(conn, source.identity) }
           WriteTransaction.open(db.db) do |conn|
             runs = runs_missing(conn, source.identity)
-            trust = Identity::TrustChanges.around(conn, Identity::Rows.missing(conn, source.identity), home_key(db.path)) do
+            trust = Identity::TrustChanges.around(conn, Identity::Rows.missing(conn, source.identity), trust_asked ? home_key(db.path) : nil) do
               Identity::Rows.union!(conn, source.identity)
             end
           end
@@ -1160,7 +1163,9 @@ module Burl
           end
         end
         already = Result.new(nil, nil, 0,
-          nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero? && decorated.zero?, detail: detail,
+          nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero? && decorated.zero? &&
+                         trust.empty?,
+          detail: detail,
           runs_carried: runs, answers_stamped: stamped, answers_conflicted: conflicted,
           decoration_changed: decorated, identity_trust: trust)
         note_result(span, already)
@@ -1221,6 +1226,7 @@ module Burl
           before_asides = aside_snapshot(conn)
           pass.attachment_origin = shortcut_origin(conn, source, origin)
           pass.byte_source = prepared.byte_source
+          pass.trust_asked = trust_asked
           settled = mark_skips(conn, store, pass, source, import_id, home_live)
           titles_before = rename_before(conn, pass)
           # Home's text on the lines theirs answered, before the pass
@@ -1607,11 +1613,24 @@ module Burl
         # lacks (plan 430 slice 6), and then it is not nothing to do.
         runs = mirror.db.using_connection { |conn| runs_missing(conn, source.identity) }
         decoration = mirror.db.using_connection { |conn| decoration_plan(conn, source) }.rows
+        # Its identity rows land too, so the levels they change are asked
+        # here as the drain asks them (REVIEW 3054), on this copy of home.
+        trust = [] of Identity::TrustChanges::Change
+        if mirror.db.using_connection { |conn| Identity::Rows.missing?(conn, source.identity) }
+          mirror.db.using_connection do |conn|
+            conn.transaction do
+              trust = Identity::TrustChanges.around(conn, Identity::Rows.missing(conn, source.identity), home_key(home_file)) do
+                Identity::Rows.union!(conn, source.identity)
+              end
+            end
+          end
+        end
         report = Report.new(source.copy_id, prepared.base, source.theirs_root,
-          nothing_to_do: runs.zero? && decoration.empty?, detail: detail,
+          nothing_to_do: runs.zero? && decoration.empty? && trust.empty?, detail: detail,
           notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration)
+          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration,
+          identity_trust: trust)
         return {report, prepared.rebuilt}
       end
 
@@ -3719,6 +3738,9 @@ module Burl
       # the connection's own, unless the pass runs on a copy of it.
       getter identity_trust = [] of Identity::TrustChanges::Change
       property trust_file : String? = nil
+      # False for a copy that arrived over the network: nobody reads the
+      # rows there, so the levels are not asked.
+      property? trust_asked = true
 
       def settings_carried : Int32
         settings_changes.size
@@ -4769,7 +4791,8 @@ module Burl
         arrived = missing["cross_signatures"]?
         arrived_revocations = missing["key_revocations"]?
         @runs_carried = Import.runs_missing(@conn, @source.identity)
-        @identity_trust = Identity::TrustChanges.around(@conn, missing, Import.home_key(@trust_file || Attribution.file_of(@conn))) do
+        home = trust_asked? ? Import.home_key(@trust_file || Attribution.file_of(@conn)) : nil
+        @identity_trust = Identity::TrustChanges.around(@conn, missing, home) do
           Identity::Rows.union!(@conn, @source.identity)
         end
         if arrived

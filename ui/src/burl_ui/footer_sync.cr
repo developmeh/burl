@@ -38,7 +38,7 @@ module Burl
                else
                  changes.any?(&.agent) ? "#{changes.size} changes, see Identity" : "#{changes.size} people changed, see Identity"
                end
-        "#{line}. Trust: #{said}."
+        "#{line.rchop('.')}. Trust: #{said}."
       end
 
       # As the standing line for a proposal says it (`#refresh_proposal_footer!`).
@@ -49,6 +49,26 @@ module Burl
 
       def self.sync_unfinished(ended : Burl::Serve::SyncRecord::Ended) : String
         ended.half? ? SYNC_HALF : SYNC_FAILED
+      end
+
+      # What the footer says when a sync is over: the line, the same in
+      # fewer words for a footer too narrow for it (nil when there is none),
+      # and whether it is said as a refusal. `trust` is what their half did
+      # to whose trust here; it landed when their copy was merged, so it is
+      # said however the sync ended.
+      def self.sync_ended(ended : Burl::Serve::SyncRecord::Ended, name : String, at : String, came_in : Int32,
+                          sent : Int32?, waiting : Int32,
+                          trust : Array(Burl::Identity::TrustChanges::Change)) : {String, String?, Bool}
+        line, refusal = if ended.whole?
+                          {sync_done(name, at, came_in, sent), false}
+                        elsif ended.waits?
+                          {sync_waits(name, came_in, waiting), false}
+                        else
+                          {sync_unfinished(ended), true}
+                        end
+        full = sync_with_trust(line, trust)
+        short = sync_with_trust(line, trust, named: false)
+        {full, short == full ? nil : short, refusal}
       end
 
       private def self.sync_changes(count : Int32) : String
