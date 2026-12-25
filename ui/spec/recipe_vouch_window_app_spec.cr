@@ -50,6 +50,10 @@ class Burl::UI::App
     @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, @body_editor.line(0).size))
   end
 
+  def vouchwin_path : String
+    @db.path
+  end
+
   def vouchwin_window! : Nil
     @window_w = 1280
     @window_h = 800
@@ -701,6 +705,30 @@ describe "a recipe still open in the editor" do
       win.app.link_picker_open?.should be_true
       win.app.vouchwin_frames!
       win.body(log).should eq("")
+    end
+  end
+
+  it "does not start under search opened while a save waited for the lock" do
+    vouchwin_due_in_editor do |win, log|
+      DB.open("sqlite3://#{URI.encode_path(win.app.vouchwin_path)}") do |holder|
+        holder.using_connection do |conn|
+          conn.exec "BEGIN IMMEDIATE"
+          # A write to another note waits: the recipe stays accepted.
+          begin
+            Burl::WriteTransaction.with_busy_timeout(0) { win.notes.create(nil, "Other") }
+          rescue Burl::Queued
+          end
+          win.app.queue_waiting?.should be_true
+          win.app.vouchwin_frames!
+          win.app.vouchwin_over!(:search)
+          conn.exec "ROLLBACK"
+        end
+      end
+      win.app.vouchwin_frames!
+      win.app.queue_waiting?.should be_false
+      win.body(log).should eq("")
+      win.app.vouchwin_leave_and_check!
+      win.body(log).lines.uniq.should eq(["ran"])
     end
   end
 
