@@ -200,7 +200,8 @@ module Burl
       private def judge(run : Run, outcome : Outcome, over : Bool) : Nil
         if over
           outcome.limit = "hold"
-          return fail(outcome, nil, "the run took longer than #{@limits.hold.total_seconds} s, so it wrote nothing")
+          fewer = @across ? "; find fewer notes" : ""
+          return fail(outcome, nil, "the run took longer than #{@limits.hold.total_seconds} s, so it wrote nothing#{fewer}")
         end
         if outcome.written.size > @limits.notes_written
           outcome.limit = "notes"

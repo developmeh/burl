@@ -132,7 +132,7 @@ module Burl
       steps = BurlRecipe::Run.planned(reads.select(&.block.== recipe.line), reads, library, note_id, body: body)
       step = BurlRecipe::Find.not_by_itself(steps) || return none
       text = body.split('\n')[step.line - 1]
-      [Issue.new(step.line, text.size - text.lstrip.size, text.rstrip.size, BurlRecipe::Find::PRESS_RUN, true, nil)]
+      [Issue.new(step.line, text.size - text.lstrip.size, text.rstrip.size, BurlRecipe::Find::PRESS_RUN_MARK, true, nil)]
     end
 
     # Every ```recipe fence in a markdown body, its lines numbered as the

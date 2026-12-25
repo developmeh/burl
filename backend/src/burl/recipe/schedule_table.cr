@@ -311,7 +311,7 @@ module Burl
         run.late = late
         # Another runner on this computer has it (backlog (T1-a)): run nothing.
         return nil unless log.claim!(note.stable_id, scheduled, device, ran_at, hash)
-        Started.new(read, scheduled, device, ran_at, run)
+        Started.new(read, scheduled, device, ran_at, run, acceptance)
       rescue ex
         raise ex if notebook_fault?(ex)
         reason = stopped_by(ex)

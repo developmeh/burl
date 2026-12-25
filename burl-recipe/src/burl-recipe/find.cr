@@ -54,9 +54,12 @@ module BurlRecipe
     # Until many writes make one tree update (BATCH-TREE, note 3044), a run
     # nobody pressed that finds across the notebook takes none of these.
     NOT_BY_ITSELF = {"delete.note", "note.archive", "note.move"}
-    # What such a run records, and the mark on its step says.
+    # What such a run records.
     PRESS_RUN = "This recipe finds notes across the whole notebook and deletes, moves or archives. " \
                 "It cannot do that by itself yet. Press run."
+
+    # The mark on that step, true of a recipe whatever runs it.
+    PRESS_RUN_MARK = "This works when you press run. A schedule, a trigger or a to-do line cannot run it yet."
 
     # The first of a recipe's `steps` that keeps it from running by itself,
     # nil when none does. A call to a verb note is named for what it runs.

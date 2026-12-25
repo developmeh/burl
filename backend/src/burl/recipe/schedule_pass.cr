@@ -118,8 +118,10 @@ module Burl
         @skipped_why : String? = nil
 
         # `read` is the one reading of the recipe that was compared with what
-        # was accepted, and `run` was planned from it.
-        def initialize(@read : DueRead, @scheduled : String, @device : String, @ran_at : String, @run : Run)
+        # was accepted, and `run` was planned from it; `acceptance` is what it
+        # was compared with.
+        def initialize(@read : DueRead, @scheduled : String, @device : String, @ran_at : String, @run : Run,
+                       @acceptance : Acceptance)
           @note = @read.note
           @hash = @read.hash
         end
@@ -216,6 +218,10 @@ module Burl
             false
           end
           return nil if waits
+          # Put away or changed before the one write began.
+          if why = @held
+            return record!(log, "skipped", 0, why, {reason: why}.to_json)
+          end
           return record!(log, "failed", 0, @stopped_by, {reason: @stopped_by, written: 0}.to_json) if @taken_back
           if by = @run.skipped_by
             return record!(log, "skipped", 0, by.verdict.past, {reason: by.verdict.past}.to_json)
@@ -236,6 +242,9 @@ module Burl
           began = false
           notes.atomically do |conn|
             began = true
+            # Read again under the lock: what runs is still what was accepted.
+            look_again!(notes, @acceptance.on(conn))
+            next if @run.finished?
             stood = Set(Int64).new
             conn.query_each("SELECT id FROM notes") { |row| stood << row.read(Int64) }
             changed = Set(Int64).new

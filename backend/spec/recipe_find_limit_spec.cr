@@ -11,6 +11,17 @@ private MORE = "it would change more than 100 notes, the limit for a recipe that
 private record Limited, notes : Burl::Notes, linking : Array(Int64), shelf : Int64,
   done : Array(Burl::Recipe::Schedule::Done)
 
+# A run log that lets a spec write between a run's claim, made once the
+# recipe was read, and the run itself.
+private class Meddled < Burl::Recipe::Schedule::TableRunLog
+  property meddle : Proc(Nil)? = nil
+
+  def claim!(recipe_stable_id : String, scheduled_for : String, device : String,
+             ran_at : String, recipe_hash : String) : Bool
+    super.tap { meddle.try(&.call) }
+  end
+end
+
 # `linking` notes in Box hold one task that links the Roadmap. A scheduled
 # recipe of `lines` is accepted and run.
 private def limited(linking : Int32, lines : Array(String), & : Limited ->) : Nil
@@ -105,7 +116,7 @@ describe "a scheduled recipe that finds across the notebook" do
       recipe = notes.create(nil, "Shelve", body: body, format: "recipe")
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       marks = Burl::Recipe.marks(body, "recipe", vocabulary, recipe.id)
-      marks.map { |m| {m.line, m.message, m.info} }.should eq([{3, BurlRecipe::Find::PRESS_RUN, true}])
+      marks.map { |m| {m.line, m.message, m.info} }.should eq([{3, BurlRecipe::Find::PRESS_RUN_MARK, true}])
       Burl::Recipe.lint(body, "recipe", vocabulary, recipe.id).should be_empty
     end
   end
@@ -125,6 +136,45 @@ describe "a sent recipe that finds across the notebook" do
       answer.status.should eq("failed")
       answer.reason.should eq("the run would change 3 notes, and the limit is 2; it wrote nothing")
       notes.children(shelf.id).should be_empty
+    end
+  end
+end
+
+# A sent recipe may delete what it finds, and its own time limit holds it
+# (note 2955). Each look at this clock is 100 ms later than the last, so the
+# 2 s run out part way through the list.
+describe "a sent recipe that deletes what it finds and takes too long" do
+  it "writes nothing, and says which limit and what to do" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      now = Time.instant
+      clock = -> { now += 100.milliseconds }
+      tools = wire_tools(notes, db, Burl::MCP::RecipeLimits.new(clock: clock))
+      notes.create(nil, "Roadmap", body: "the plan")
+      ids = (1..100).map { |i| notes.create(nil, "Page #{i}", body: "see [[Roadmap]]").id }
+      answer = wire_run(tools, wire_recipe(MOVE[0], "Delete pages"))
+      answer.status.should eq("failed")
+      answer.reason.should eq("the run took longer than 2.0 s, so it wrote nothing; find fewer notes")
+      ids.count { |id| Burl::Deleted.deleted?(notes, id) }.should eq(0)
+    end
+  end
+end
+
+describe "a scheduled recipe that finds across the notebook, changed after it was read" do
+  it "writes nothing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Roadmap", body: "the plan")
+      page = notes.create(nil, "Page", body: "see [[Roadmap]]", format: "todotxt")
+      text = (["Recipe: Rank them", "  Schedule: every day at 07:00"] + rank.map { |l| "  #{l}" }).join('\n')
+      recipe = notes.create(nil, "Rank them", body: text, format: "recipe")
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
+      acceptance.accept!(recipe.id)
+      log = Meddled.new(db.db)
+      log.meddle = -> { notes.set_body(recipe.id, "#{text}\n  Add text \"more\" to [[Roadmap]]") }
+      done = Burl::Recipe::Schedule.run_due(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 12), "device-a")
+      done.map { |d| {d.outcome, d.reason} }.should eq([{"skipped", "Rank them is not accepted on this machine"}])
+      notes.find(page.id).not_nil!.body.should eq("see [[Roadmap]]")
     end
   end
 end

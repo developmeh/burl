@@ -431,6 +431,11 @@ module Burl
         {Merkle.hex(hash), raw ? parse_reach(raw) : {} of String => String}
       end
 
+      # The same reading on `conn`, for a caller inside its own write.
+      def on(conn : DB::Connection) : Acceptance
+        Acceptance.new(conn, @notes, @device_id)
+      end
+
       # This computer's row under `stable_id`, as its hash, its reach as
       # stored and its time, when this computer's host key signed it as a
       # recipe's accept for this notebook, this note and exactly those three
