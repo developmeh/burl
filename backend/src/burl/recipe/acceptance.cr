@@ -257,7 +257,8 @@ module Burl
       private def sign_typed(note : Note, hash : Bytes, reach : String) : Bool
         notebook = @db.query_one?("SELECT id FROM notebook_identity", as: String) || return false
         at = row(note.stable_id).try(&.[2]) || AcceptSignature.now
-        signature = AcceptSignature.sign(Acceptance.claim(notebook, note.stable_id, hash, reach, @device_id, at))
+        signature = AcceptSignature.sign(Acceptance.claim(notebook, note.stable_id, hash, reach, @device_id, at,
+          AcceptSignature::Kind::Typed))
         @db.exec(<<-SQL, note.stable_id, @device_id, hash, reach, at, signature)
           INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach, accepted_at, signature)
           VALUES (?, ?, ?, ?, ?, ?)
@@ -307,11 +308,13 @@ module Burl
           # read is what keeps a rewrite from ever making this computer's
           # key: it is false without one. `sign_again` cannot make one
           # either, as a second guard.
-          at = row(note.stable_id).try(&.[2]) || next
+          found = signed_row(note.stable_id) || next
+          at = found[2]
           notebook = @db.query_one?("SELECT id FROM notebook_identity", as: String) || next
           hash = Merkle.bin(now[0])
           carried = now[1].to_json
-          signature = AcceptSignature.sign_again(Acceptance.claim(notebook, note.stable_id, hash, carried, @device_id, at)) || next
+          signature = AcceptSignature.sign_again(Acceptance.claim(notebook, note.stable_id, hash, carried, @device_id, at,
+            found[3])) || next
           @db.exec("UPDATE recipe_acceptance SET recipe_hash = ?, reach = ?, signature = ? WHERE note_stable_id = ? AND device = ?",
             hash, carried, signature, note.stable_id, @device_id)
         end
@@ -433,21 +436,36 @@ module Burl
       # since, and a todo.txt line's record moved under a note's id. This is
       # the one read of a recipe's accept that decides anything.
       private def row(stable_id : String) : {Bytes, String?, String}?
+        signed_row(stable_id).try { |(hash, reach, at, _)| {hash, reach, at} }
+      end
+
+      # How the recipe's row was accepted: `Kind::Recipe` by read and accept,
+      # `Kind::Typed` by a typed save; nil when there is no accept.
+      def accepted_how(note_id : Int64) : AcceptSignature::Kind?
+        note = @notes.find(note_id) || return nil
+        signed_row(note.stable_id).try(&.[3])
+      end
+
+      # The row, and the way its signature says it was made.
+      private def signed_row(stable_id : String) : {Bytes, String?, String, AcceptSignature::Kind}?
         found = @db.query_one?(<<-SQL, stable_id, @device_id, as: {Bytes, String?, String, Bytes?})
           SELECT recipe_hash, reach, accepted_at, signature FROM recipe_acceptance
            WHERE note_stable_id = ? AND device = ?
           SQL
         hash, raw, at, signature = found || return nil
         notebook = @db.query_one?("SELECT id FROM notebook_identity", as: String) || return nil
-        {hash, raw, at} if AcceptSignature.signed?(Acceptance.claim(notebook, stable_id, hash, raw, @device_id, at), signature)
+        kind = {AcceptSignature::Kind::Recipe, AcceptSignature::Kind::Typed}.find do |way|
+          AcceptSignature.signed?(Acceptance.claim(notebook, stable_id, hash, raw, @device_id, at, way), signature)
+        end
+        kind ? {hash, raw, at, kind} : nil
       end
 
       # What a recipe's accept says, as its signature covers it. The reach
       # is the stored text itself, so a verb note added to it, taken from it
       # or given another hash is another accept.
       def self.claim(notebook : String, note_stable_id : String, hash : Bytes, reach : String?, device : String,
-                     at : String) : AcceptSignature::Claim
-        AcceptSignature::Claim.new(AcceptSignature::Kind::Recipe, notebook, note_stable_id, hash, reach || "", device, at)
+                     at : String, kind : AcceptSignature::Kind = AcceptSignature::Kind::Recipe) : AcceptSignature::Claim
+        AcceptSignature::Claim.new(kind, notebook, note_stable_id, hash, reach || "", device, at)
       end
 
       private def parse_reach(raw : String) : Hash(String, String)?

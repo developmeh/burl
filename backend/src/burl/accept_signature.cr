@@ -31,6 +31,10 @@ module Burl
       Recipe
       # A burl on this computer wrote one todo.txt line that asks for a recipe.
       Line
+      # A person's typed save in the window accepted a recipe (`Recipe`'s
+      # row, by another way). A burl that does not know the word reads such
+      # a row as no accept, and asks.
+      Typed
 
       def word : String
         to_s.downcase
