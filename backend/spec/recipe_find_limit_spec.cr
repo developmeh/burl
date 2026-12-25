@@ -101,7 +101,7 @@ describe "a scheduled recipe that finds across the notebook" do
         run.done[0].written.should eq(0)
         run.notes.children(run.shelf).should be_empty
         note = run.notes.find(run.linking[0]).not_nil!
-        note.archived.should be_false
+        note.archived?.should be_false
         Burl::Deleted.deleted?(run.notes, note.id).should be_false
       end
     end
