@@ -243,7 +243,8 @@ private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, m
       begin
         yield signed
       ensure
-        signed.host.close
+        # An example may have stopped it.
+        signed.host.close unless signed.host.closed?
         FileUtils.rm_rf(signed.spool)
       end
     end
@@ -269,6 +270,20 @@ private def sreq_upload(home : Burl::Database, under : String? = nil) : Bytes
 end
 
 describe "Serve::Host's signed requests (ID1-PAIR)" do
+  it "answers none once it has stopped, on a connection from before" do
+    with_signed_home do |s|
+      headers = {s.nonce, s.nonce}.map { |nonce| s.signed(s.phone, "GET", "/roots", nonce) }
+      client = OnChannel.new(URI.parse(s.host.base_url))
+      begin
+        client.get("/roots", headers[0]).status_code.should eq(200)
+        s.host.close
+        client.get("/roots", headers[1]).status_code.should eq(503)
+      ensure
+        client.close
+      end
+    end
+  end
+
   it "issues a fresh nonce on GET /nonce, without a code" do
     with_signed_home do |s|
       first = s.nonce

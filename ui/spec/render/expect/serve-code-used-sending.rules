@@ -1,0 +1,12 @@
+# The same while a download that began before goes on.
+mode Serve
+
+code_use 0 A code was used here
+code_use 1 14:32  192.168.1.77 fetched this whole notebook
+code_use 2 An address does not prove which computer it was.
+code_use 3 Not you? This stops what is still being sent.
+code_use 4 What it fetched stays with it.
+code_use 5 End access
+code_use 6 It was me
+
+serve_code No code showing.

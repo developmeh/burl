@@ -1,0 +1,12 @@
+# Sign-ins from two addresses: End access ends every one there is.
+mode Serve
+
+code_use 0 A code was used here
+code_use 1 14:32  192.168.1.77 fetched this whole notebook
+code_use 2 14:33  192.168.1.77 signed in with a browser
+code_use 3 14:40  192.168.1.80 signed in with a browser
+code_use 4 An address does not prove which computer it was.
+code_use 5 Not you? This ends the code and every browser sign-in to this notebook.
+code_use 6 What it fetched stays with it.
+code_use 7 End access
+code_use 8 It was me

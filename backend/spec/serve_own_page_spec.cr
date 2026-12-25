@@ -64,12 +64,13 @@ describe "a post to a host, and the page it came from" do
     end
   end
 
-  it "counts no try for one from another page" do
+  it "counts no try and lists no use for one from another page" do
     own_page_host do |host, gate, _|
       5.times do
         OnChannel.post("#{host.base_url}/session", headers: said({"Origin" => "http://example.com"}), form: {"code" => "000000"}).status_code.should eq(403)
       end
       gate.failures.should eq(0)
+      host.code_uses.empty?.should be_true
       OnChannel.post("#{host.base_url}/session", form: {"code" => gate.code}).status_code.should eq(303)
     end
   end

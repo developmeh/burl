@@ -50,6 +50,18 @@ private class FakeHost
     @file_error
   end
 
+  # The notice that a code was used, and what of it was drawn, where.
+  property notice : String? = nil
+  getter notice_drawn : {String, Int32}? = nil
+
+  def footer_file_notice : String?
+    @notice
+  end
+
+  def footer_notice_draw(text : String, x : Int32, y : Int32, size : Int32) : Nil
+    @notice_drawn = {text, x}
+  end
+
   def footer_save_error? : Bool
     @asked << "save_error"
     @save_error

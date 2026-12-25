@@ -93,6 +93,9 @@ beside() { # <png> <n>: the n-th grey button to the right of the primary one, on
 }
 key_toggle() { regions "$1" "$GREY" | tail -2 | head -1; }         # Stop / Start, on the key's row: the last two greys are its pair
 key_remove() { regions "$1" "$GREY" | tail -1; }                   # Revoke key...
+# The notice that a code was used: its two buttons are the lowest greys in their columns under the code.
+end_access() { regions "$1" "$GREY" | awk '$1 > 60 && $1 < 126 && $2 > 230' | tail -1; }
+was_me() { regions "$1" "$GREY" | awk '$1 > 180 && $1 < 246 && $2 > 230' | tail -1; }
 press() { # <what> <x y read off a frame>
   local what="$1"; shift
   [ -n "$*" ] || { fail "$what: not found in the frame, so it was not pressed"; return 1; }
@@ -132,6 +135,12 @@ back_to() { # <ref.png> <name>: waits for a frame like <ref> (a confirmation clo
   while :; do snap "$t/m.png"; same "$1" "$t/m.png" && break; [ "$SECONDS" -ge "$until" ] && break; reclick; sleep 0.5; done
   : > "$t/pending"
   settle "$2"
+}
+pressed() { # <command...>: waits until it holds, pressing the pending click again as `moved` does
+  local until=$((SECONDS + AWAIT_S)) held=1
+  while :; do "$@" 2>/dev/null && { held=0; break; }; [ "$SECONDS" -ge "$until" ] && break; reclick; sleep 0.5; done
+  : > "$t/pending"
+  return $held
 }
 await_roots() { await bash -c '[ "$(phone roots recipes "$HOME/.ssh/$0_ed25519" 2>&1 | tail -1)" = "$1" ]' "$1" "$2"; }
 await_boot() { local until=$((SECONDS + AWAIT_S)); while :; do snap "$t/boot.png"; [ -n "$(regions "$t/boot.png" "$GREY")" ] && return 0; [ "$SECONDS" -ge "$until" ] && return 1; sleep 0.5; done; }
@@ -302,10 +311,10 @@ await grep -q "^accepted" "$t/ask1.log" && ok "the phone read \"accepted\"" || f
 expect_roots phone1 "200" "after Allow"
 p2="$(settle after-allow-and-read)"
 # The mask has to hide a changed "last synced" line and nothing else: a copy of this frame with that line painted over
-# is the same frame (the minute rolling over), and a copy with the Stop button painted over is not (a real change).
-magick "$p2" -fill white -draw "rectangle 38,302 230,320" "$t/minute.png"
+# is the same frame (the minute rolling over; the key's row is under the notice that a code was used), and a copy with the Stop button painted over is not (a real change).
+magick "$p2" -fill white -draw "rectangle 38,446 230,464" "$t/minute.png"
 same "$p2" "$t/minute.png" && ok "control: a changed last-synced line is not a difference" || fail "control: the mask did not hide a changed last-synced line"
-magick "$p2" -fill white -draw "rectangle 566,288 666,310" "$t/button.png"
+magick "$p2" -fill white -draw "rectangle 566,434 666,456" "$t/button.png"
 same "$p2" "$t/button.png" && fail "control: a changed button was not seen as a difference" || ok "control: a changed button is a difference"
 
 # --- Stop and Start ------------------------------------------------------------------------------------------
@@ -363,10 +372,26 @@ same "$p11" "$p12" && fail "Reject changed nothing" || ok "Reject changed the pa
 await grep -q "^refused" "$t/ask2.log" && ok "the phone read the answer \"refused\" (its wording is the phone's)" || fail "the phone did not read refused: $(cat "$t/ask2.log")"
 expect_roots phone2 "401 unlinked" "after Reject"
 
+# --- It was me: the notice that a code was used goes, and the code goes on -----------------------------------------
+# Both requests were uses of the code, which the page says until it is answered. `phone roots` types the code too, which is
+# a line of its own when that address has no other: so this comes after the last of those.
+p12="$(settle before-was-me)"
+expect_ctl code-uses '"kind":"asked_to_link"' "the phones' requests are uses of the code"
+press "It was me" $(was_me "$p12")
+p13="$(moved "$p12" after-was-me)"
+expect_ctl code-uses '"lines":[]' "after It was me"
+[ -z "$(was_me "$p13")" ] && ok "It was me took the notice off the page" || fail "the notice is still on the page after It was me"
+ctl_has code-state '"showing":true' && ok "after It was me the code still shows" || fail "It was me ended the code: $(ctl code-state)"
+
 # --- A browser's sign-in: Allow, then Sign out (plan 2583, PF5) ----------------------------------------------------
 # A browser (`phone browser`, against this check's own service on 127.0.0.1) types the code and waits; it reads nothing
 # until Allow, reads after it, and stops reading at once on Sign out. Each press is judged by what the browser can read.
-# No key is linked any more, so the browsers' Sign out is the page's last grey button.
+# No key is linked any more, so the browsers' Sign out is the page's last grey button, once the page is scrolled to its end:
+# the notice that a code was used takes room above it. Each read is one more use, so the notice counts up while the browser
+# reads, and a changed frame says nothing about a press here: the steps wait for what the press does.
+card_gone() { snap "$t/m.png"; [ -z "$(primary "$t/m.png")" ]; }
+buttons() { regions "$1" "$GREY" | wc -l; }
+to_end() { xdotool mousemove $((wx + 420)) $((wy + 400)); for _ in 1 2 3 4 5 6 7 8; do xdotool click 5; sleep 0.3; done; sleep 1; }
 b0="$(settle before-browser)"
 phone browser recipes > "$t/browser.log" 2>&1 &
 pids+=($!)
@@ -378,14 +403,23 @@ sleep 1.5; b1b="$(shot browser-waiting-after-hold)"
 same "$b1" "$b1b" && ok "absence: the browser's card holds with no press" || fail "the browser's card changed with no press"
 grep -q "^allowed" "$t/browser.log" && fail "the browser reads before Allow" || ok "absence: no read before Allow"
 press "Allow (browser)" $(primary "$b1")
-b2="$(moved "$b1" browser-allowed)"
-same "$b1" "$b2" && fail "Allow changed nothing on the page" || ok "Allow changed the page (the card is gone, the browser is listed)"
+pressed card_gone && ok "Allow took the browser's card off the page" || fail "the browser's card is still there after Allow"
 await grep -q "^allowed" "$t/browser.log" && ok "after Allow the browser reads" || fail "the browser did not read after Allow: $(cat "$t/browser.log")"
 grep -q "^signed out" "$t/browser.log" && fail "the browser stopped reading with no Sign out" || ok "absence: still reading before Sign out"
-press "Sign out" $(regions "$b2" "$GREY" | tail -1)
-b3="$(moved "$b2" browser-signed-out)"
-same "$b2" "$b3" && fail "Sign out changed nothing on the page" || ok "Sign out changed the page (the browser is gone from the list)"
-await grep -q "^signed out 401" "$t/browser.log" && ok "after Sign out the browser reads nothing (401)" || fail "the browser still reads after Sign out: $(cat "$t/browser.log")"
+to_end
+b2="$(shot browser-allowed)"
+press "Sign out" $(regions "$b2" "$GREY" | awk '$1 > 700 && $2 > 230' | tail -1)
+pressed grep -q "^signed out 401" "$t/browser.log" && ok "after Sign out the browser reads nothing (401)" || fail "the browser still reads after Sign out: $(cat "$t/browser.log")"
+b3="$(settle browser-signed-out)"
+[ "$(buttons "$b3")" -lt "$(buttons "$b2")" ] && ok "Sign out took the browser off the page" || fail "the page has as many buttons after Sign out"
+# --- End access: the notice's other button ends the code ------------------------------------------------------------
+expect_ctl code-uses '"kind":"fetched"' "the browser's reads are uses of the code"
+ctl_has code-state '"showing":true' && ok "before End access the code shows" || fail "no code shows before End access: $(ctl code-state)"
+press "End access" $(end_access "$b3")
+b4="$(moved "$b3" access-ended)"
+expect_ctl code-state '"showing":false' "after End access"
+expect_ctl code-uses '"lines":[]' "after End access"
+[ -z "$(end_access "$b4")" ] && ok "End access took the notice off the page" || fail "the notice is still on the page after End access"
 # A browser's sign-in uses up its code, and the pushes below ask for the code that shows. In the same 30-second step
 # that is still the browser's, so the next section starts once another one shows.
 browser_code="$(sed -n 's/^code //p' "$t/browser.log")"

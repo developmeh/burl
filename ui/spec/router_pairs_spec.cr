@@ -78,7 +78,7 @@ describe Burl::UI::RouterWindow::PairsPage do
     page.error.should be_nil
 
     # It asked each question of this notebook.
-    client.asked.map(&.first).sort.should eq(["code-state", "links", "pairs", "receiving", "sign-in-requests", "sign-ins"])
+    client.asked.map(&.first).sort.should eq(["code-state", "code-uses", "links", "pairs", "receiving", "sign-in-requests", "sign-ins"])
     client.asked.find! { |(cmd, _)| cmd == "links" }[1].should eq({"name" => "recipes"})
   end
 

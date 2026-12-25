@@ -1,0 +1,14 @@
+# The notice under the code (REVIEW 3026 item 4, drawing 7), and no part of
+# it in the footer while the panel is open.
+mode Serve
+
+footer_file serving 127.0.0.1:7373 - code ###### (18s)
+
+code_use 0 A code was used here
+code_use 1 14:32  192.168.1.77 fetched this whole notebook
+code_use 2 14:33  192.168.1.77 signed in with a browser
+code_use 3 An address does not prove which computer it was.
+code_use 4 Not you? This ends the code and that sign-in.
+code_use 5 What it fetched stays with it.
+code_use 6 End access
+code_use 7 It was me

@@ -79,3 +79,12 @@ router-hk6e-sign-did-not-sign	840x560
 router-hk6e-sign-no-agent	840x560
 router-hk6e-sign-long-refusal	840x560
 router-hk6e-sign-with-request	840x560
+# The notice that a code was used (REVIEW 3026 item 4, drawing 9): one use; more than fit, with a device waiting for Allow
+# above it; and after End access.
+router-code-used	840x560
+router-code-used-many	840x560
+router-code-used-ended	840x560
+router-code-used-over	840x560
+router-code-used-crowded	840x560
+# The same page scrolled to the notice.
+router-code-used-crowded-notice	840x560

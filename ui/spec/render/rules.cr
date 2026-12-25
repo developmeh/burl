@@ -669,6 +669,9 @@ class Manifest
   getter serve_code : String
   getter serve_code_button : String
   getter serve_asked : String
+  # The notice that a code was used, each line then its two buttons; nil
+  # when the panel drew none.
+  getter code_uses : Array(String)?
   # #434's merge preview, as the panel states it. A frame with no
   # preview open reads as empty strings and zeroes, which is what those
   # frames mean -- and is why `merge_preview_source` on a frame that
@@ -1264,6 +1267,7 @@ class Manifest
     @serve_code = j["serve_code"]?.try(&.as_s?) || ""
     @serve_code_button = j["serve_code_button"]?.try(&.as_s?) || ""
     @serve_asked = j["serve_asked"]?.try(&.as_s?) || ""
+    @code_uses = j["code_uses"]?.try(&.as_a?).try(&.map(&.as_s))
     held = j["held_forks"]?
     @held_forks_rows = held.try(&.["rows"]?.try(&.as_a.map(&.as_s))) || [] of String
     @held_forks_confirm = held.try(&.["confirm"]?.try(&.as_s?)) || ""
@@ -6619,6 +6623,16 @@ class Rules
                    end
         check "#{line.split(' ', 2)[0]}: expected #{code_want.inspect}, got #{code_got.inspect}" do
           code_got == code_want
+        end
+      when "code_use"
+        # `code_use N TEXT`: the Nth line of the notice that a code was used,
+        # its buttons last; `code_use none` says it was not drawn.
+        parts = line.split(' ', 3)
+        if parts[1]? == "none"
+          check "code_use: expected no notice, got #{@manifest.code_uses.inspect}" { @manifest.code_uses.nil? }
+        else
+          use_got = @manifest.code_uses.try(&.[parts[1].to_i]?)
+          check "code_use #{parts[1]}: expected #{parts[2]?.inspect}, got #{use_got.inspect}" { use_got == parts[2]? }
         end
       when "serve_sign_button"
         # The button under that line, by its label, `!` before a greyed

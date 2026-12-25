@@ -1,0 +1,12 @@
+# The code stopped, no browser is signed in and nothing is being sent: there
+# is nothing to end, so one button.
+mode Serve
+
+code_use 0 A code was used here
+code_use 1 14:32  192.168.1.77 fetched this whole notebook
+code_use 2 An address does not prove which computer it was.
+code_use 3 Not you? The code has stopped and no browser is signed in.
+code_use 4 What it fetched stays with it.
+code_use 5 OK
+
+serve_code No code showing.
