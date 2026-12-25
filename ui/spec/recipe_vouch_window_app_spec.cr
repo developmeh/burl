@@ -449,6 +449,39 @@ describe "text the window writes that no person typed vouches for no recipe" do
   end
 end
 
+# Condition b: the note was changed or blanked under the open buffer. What the
+# person typed lands, over text they were never asked about.
+describe "a save over a note that is no longer what the buffer was built on" do
+  it "vouches for nothing when another writer blanked the note" do
+    vouch_window do |win|
+      recipe = win.recipe
+      win.notes.set_body(recipe.id, "Recipe: Count\nDoc: Theirs.")
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_chord!("accel+A")
+      win.app.vouchwin_type!("Recipe: Tally\nDoc: Theirs, edited.")
+      win.notes.set_body(recipe.id, "")
+      win.app.vouchwin_save!
+      win.body(recipe).should eq("Recipe: Tally\nDoc: Theirs, edited.")
+      win.accepted?(recipe).should be_false
+    end
+  end
+
+  it "vouches for nothing when another writer put the accepted text back" do
+    vouch_window do |win|
+      recipe = vouchwin_typed_recipe(win, "Recipe: Count\nDoc: Base.")
+      win.notes.set_body(recipe.id, "Recipe: Count\nDoc: Theirs.")
+      win.app.vouchwin_reveal!(recipe.id)
+      win.app.vouchwin_open!(recipe.id)
+      win.app.vouchwin_chord!("accel+A")
+      win.app.vouchwin_type!("Recipe: Tally\nDoc: Theirs, edited.")
+      win.notes.set_body(recipe.id, "Recipe: Count\nDoc: Base.")
+      win.app.vouchwin_save!
+      win.body(recipe).should contain("edited.")
+      win.accepted?(recipe).should be_false
+    end
+  end
+end
+
 describe "what a person pastes or picks in the window vouches for a recipe" do
   it "vouches for a paste by its key" do
     vouch_window do |win|
