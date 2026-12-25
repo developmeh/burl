@@ -4287,6 +4287,25 @@ module Burl
     # machine reading, and nothing a row says may unroot another row's
     # object. A row can only root an object this file already holds.
 
+    # The newest merge results that changed something and whose merge's
+    # history row is kept: roots, so that a copy taken after such a merge
+    # still finds the tree it was taken at (`Import.discover_base`). One that
+    # changed nothing is the tree its own history row holds. One string for
+    # the collection and the garbage memo, which must agree.
+    RESULTS_KEPT = 32
+
+    RESULT_ROOTS = <<-SQL
+      SELECT merged_root FROM (
+        SELECT i.merged_root FROM imports i
+        WHERE i.merged_root IS NOT NULL AND i.merged_root IS NOT i.pre_import_root
+          AND i.finished_at IS NOT NULL AND i.state IS NOT 'declined'
+          AND EXISTS (SELECT 1 FROM merkle_roots h WHERE h.kind = 'history' AND h.reason = 'import ' || i.import_id)
+        GROUP BY i.merged_root
+        ORDER BY max(i.finished_at) DESC, max(i.rowid) DESC
+        LIMIT #{RESULTS_KEPT}
+      )
+      SQL
+
     REACHABLE_CTE = <<-SQL
       WITH RECURSIVE reachable(hash) AS (
           SELECT hash FROM merkle_roots
@@ -4305,6 +4324,8 @@ module Burl
           SELECT guidance_hash FROM guidance_acceptance
           UNION
           SELECT guidance_hash FROM guidance_writes
+          UNION
+          SELECT merged_root FROM (#{RESULT_ROOTS}) -- rule:resultrooted
           UNION
           SELECT e.child_hash
           FROM object_edges e
@@ -4549,6 +4570,7 @@ module Burl
         UNION SELECT version FROM note_log WHERE version IS NOT NULL
         UNION SELECT guidance_hash FROM guidance_acceptance
         UNION SELECT guidance_hash FROM guidance_writes
+        UNION SELECT merged_root FROM (#{RESULT_ROOTS})
         SQL
       roots
     end

@@ -92,10 +92,25 @@ module Burl
     # Where each result stands among home's rows in one millisecond: just after
     # the history row its own drain wrote, before every row written later. Rows
     # are numbered by twice their rowid, so a result takes the odd number above.
-    def self.result_order(session : DB::Database | DB::Connection) : Array({String, Int64})
-      session.query_all(<<-SQL, as: {String, Int64}).map { |(id, rowid)| {"import:#{id}:merged", rowid * 2 + 1} }
-    SELECT substr(reason, 8), rowid FROM merkle_roots WHERE kind = 'history' AND reason LIKE 'import %'
+    def self.result_order(session : DB::Database | DB::Connection) : Array({String, String, Int64})
+      session.query_all(<<-SQL, as: {String, String, Int64}).map { |(id, at, rowid)| {"import:#{id}:merged", at, rowid * 2 + 1} }
+    SELECT substr(reason, 8), created_at, rowid FROM merkle_roots WHERE kind = 'history' AND reason LIKE 'import %'
     SQL
+    end
+
+    # The result's name for the drain whose pin `name`, over `theirs_root`,
+    # is: `import:<id>:theirs`, or `fork:<copy_id>`, which is the newest drain
+    # of that copy that took that tree. Nil for any other name.
+    def self.result_of_pin(session : DB::Database | DB::Connection, name : String, theirs_root : String) : String?
+      if id = name.lchop?("import:").try(&.rchop?(":theirs"))
+        return "import:#{id}:merged"
+      end
+      copy_id = name.lchop?("fork:") || return nil
+      session.query_one?(<<-SQL, copy_id, Merkle.bin(theirs_root), as: String).try { |found| "import:#{found}:merged" }
+        SELECT import_id FROM imports
+         WHERE copy_id = ? AND theirs_root = ? AND finished_at IS NOT NULL AND state IS NOT 'declined'
+         ORDER BY finished_at DESC, rowid DESC LIMIT 1
+        SQL
     end
 
     # The most results `.merged_names` gives.

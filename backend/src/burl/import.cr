@@ -3241,32 +3241,67 @@ module Burl
       (Drains.result_names(conn).to_set & (theirs_rows + theirs_results).to_set).to_a
     end
 
-    # `rows` without those naming a tree a drain took in and this file never had as
-    # its own: a drain's pins (`import:<id>:theirs`, `fork:<copy_id>`) name the
-    # other file's tree. A result, checkpoint or history row makes it this file's.
-    private def self.own_rows(conn : DB::Connection, rows : Array({String, String, String}),
-                              home_with_rowid : Array({String, String, String, Int64})) : Array({String, String, String})
+    # `voters` without a drain's pins where the drain's result is there to
+    # stand for them. `import:<id>:theirs` and `fork:<copy_id>` name the tree
+    # taken in from the other file; where both files give what that drain made
+    # of it, and this file holds all of it, the other file was taken later.
+    private def self.drop_stood_for(conn : DB::Connection, voters : Array({String, String, String}),
+                                    home_with_rowid : Array({String, String, String, Int64}),
+                                    usable : Proc(String, Bool)) : Array({String, String, String})
       taken = Drains.taken_in(conn).to_set
       mine = Drains.result_names(conn).map(&.[1]).to_set
       home_with_rowid.each do |(name, hash, _, _)|
         mine << hash if name.starts_with?("checkpoint:") || name.starts_with?("history:")
       end
-      rows.reject { |row| taken.includes?(row[1]) && !mine.includes?(row[1]) } # rule:takenpin
+      given = voters.to_h { |row| {row[0], row[1]} }
+      voters.reject do |(name, hash, _)|
+        next false unless taken.includes?(hash) && !mine.includes?(hash)
+        result = Drains.result_of_pin(conn, name, hash) || next false
+        given[result]?.try { |tree| usable.call(tree) } || false # rule:pinstoodfor
+      end
     end
 
-    # The newest row both files hold the same: where the copy was taken.
+    # The newest row both files hold the same: where the copy was taken. A
+    # drain's result ranks just above that drain's history row. Its time in
+    # the answer is that rank's.
     private def self.fork_row(conn : DB::Connection, held_at_copy : Set({String, String, String}),
-                              home_with_rowid : Array({String, String, String, Int64})) : {String, String, String}?
+                              home_with_rowid : Array({String, String, String, Int64}),
+                              usable : Proc(String, Bool)) : {String, String, String}?
       rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid * 2} }
-      Drains.result_order(conn).each { |name, at| rowid_of[name] = at }                                  # rule:resultorder
+      history_at = {} of String => String
+      Drains.result_order(conn).each do |name, at, order|
+        history_at[name] = at
+        rowid_of[name] = order # rule:resultorder
+      end
+      ranked = ->(row : {String, String, String}) do
+        at = history_at[row[0]]?
+        {row[0], row[1], at && at > row[2] ? at : row[2]} # rule:resulttime
+      end
       voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) || Meetings.meeting?(row[0]) } # rule:recordsnotfork
       voters = held_at_copy.select { |row| Meetings.own_tree?(row[0]) } if voters.empty?                 # rule:owntreefirst
-      voters = own_rows(conn, voters, home_with_rowid)
+      voters = drop_stood_for(conn, voters, home_with_rowid, usable)
       # As `named_trees` does: a tree whose only shared rows are base pins still
       # counts, so pins stand in when nothing else is shared verbatim (pins
       # outlive checkpoint thinning), rather than the old rule.
       voters = held_at_copy.to_a if voters.empty?
-      voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }
+      candidates = voters.map { |row| ranked.call(row) }
+        .sort_by! { |row| {row[2], rowid_of[row[0]]? || 0_i64} }
+      while fork = candidates.pop?
+        return fork if usable.call(fork[1])
+      end
+      nil
+    end
+
+    # Whether a tree can be merged from: all of it is held. Only a merge's
+    # result that no row names can be short of a part, and each is walked once.
+    private def self.usable_base(conn : DB::Connection, store : Merkle) : Proc(String, Bool)
+      results = Drains.result_names(conn).map(&.[1]).to_set
+      rooted = store.named_rows.map { |(_, hash, _, _)| hash }.to_set
+      seen = {} of String => Bool
+      ->(hash : String) do
+        !results.includes?(hash) || rooted.includes?(hash) ||
+          seen.put_if_absent(hash) { store.whole?(Merkle.bin(hash)) } # rule:wholebase
+      end
     end
 
     # The base for a source burl never stamped: the newest tree this
@@ -3427,7 +3462,8 @@ module Burl
       shared = ordered.select { |hash| named.includes?(hash) && kept.includes?(hash) }
       home_rows = home_with_rowid.map { |(name, hash, at, _)| {name, hash, at} }
       held_at_copy = theirs_rows.to_set & home_rows.to_set
-      fork = fork_row(conn, held_at_copy, home_with_rowid) # rule:forkorder
+      usable = usable_base(conn, store)
+      fork = fork_row(conn, held_at_copy, home_with_rowid, usable) # rule:forkorder
       # A drain from before ADR-0055 left attachments out and says so nowhere
       # until the next drain settles it. The tree it took in is no meeting: from
       # there, what it left out reads as agreed on and never arrives.
@@ -3450,7 +3486,7 @@ module Burl
         since_fork = shared.select do |hash|
           hash == fork[1] || (home_after.includes?(hash) && theirs_after.includes?(hash)) # rule:baserevert
         end
-        if base = since_fork.find { |hash| !store.root_children(hash).empty? }
+        if base = since_fork.find { |hash| usable.call(hash) && !store.root_children(hash).empty? }
           return base
         end
         # The fork's tree is the empty forest and nothing since converged:
@@ -3459,7 +3495,7 @@ module Burl
           "no common root: the only tree in common since the copy is the empty one, " \
           "which every database passes through")
       end
-      if base = shared.find { |hash| !store.root_children(hash).empty? }
+      if base = shared.find { |hash| usable.call(hash) && !store.root_children(hash).empty? }
         return base
       end
       # **Both of these are written to a length budget**, which is not
