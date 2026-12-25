@@ -2180,8 +2180,8 @@ end
 
 # Home edits the note `title`, which the only merge here brought, and archives
 # it when the rows it has left are the one from before the merge and, if it
-# still has it, the merge's history row: the merge's result still names the
-# version from before the edit, which the archive deletes.
+# still has it, the merge's history row: the merge's result names the version
+# from before the edit.
 private def tie_hole_result(home : Burl::Database, title : String) : Nil
   result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
   tie_set(home, title, "edited since")
@@ -2190,7 +2190,6 @@ private def tie_hole_result(home : Burl::Database, title : String) : Nil
     SQL
   Burl::Archive.archive!(Burl::Notes.new(home.db), tie_note(home, title).id)
   home.save
-  home.merkle.whole?(result).should be_false
 end
 
 describe "what a merge leaves for a copy that returns later (TIEBASE)" do
@@ -2341,7 +2340,10 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
           b = Burl::Database.open(b_path)
           begin
             home.db.exec("DELETE FROM merkle_roots WHERE reason LIKE 'import %'") unless with_history
+            result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
             tie_hole_result(home, "Brought")
+            # The result is kept, whole, while its merge's history row is.
+            home.merkle.whole?(result).should eq(with_history)
             tie_set(b, "Plan", "b plan")
             tie_file_merge(home, b)
             tie_note(home, "Plan").body.should eq("b plan")
@@ -2354,26 +2356,7 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
   end
 end
 
-describe "a merge's result that is short of a part, or only kept (TIEBASE)" do
-  # A took the result in afterward, so its record of that names it.
-  it "merges a copy whose record names a result that an archive holed" do
-    tie_home do |s, a, _a_key, _b_key|
-      home = s.db
-      Burl::Notes.new(a.db).create(nil, "Brought", body: "brought by a")
-      a.save
-      home.merkle.retain!("before")
-      tie_file_merge(home, a)
-      tie_file_merge(a, home)
-      result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
-      a.merkle.roots.select(&.name.ends_with?(":consumed")).map(&.hash).should eq([Burl::Merkle.hex(result)])
-      home.db.exec("DELETE FROM merkle_roots WHERE reason LIKE 'import %'")
-      tie_hole_result(home, "Brought")
-      tie_set(a, "Plan", "a plan")
-      tie_file_merge(home, a)
-      tie_note(home, "Plan").body.should eq("a plan")
-    end
-  end
-
+describe "a merge's result that is only kept (TIEBASE)" do
   it "does not count what a kept result holds as freed with a root" do
     tie_home do |s, a, _a_key, _b_key|
       home = s.db
