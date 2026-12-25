@@ -69,9 +69,11 @@ module Burl
       # what `recipes due` names beside what is due. One that only runs by
       # hand asks when it is run and is not here, nor is one in Archive or
       # Deleted. Nothing is read of an accept but whether it counts.
-      def self.unaccepted(notes : Notes, acceptance : Acceptance) : Array(Note)
-        notes.all.select do |note|
-          next false if note.format != FORMAT || note.read_only? || acceptance.accepted?(note.id)
+      # `read` is the one read of the notebook the answer is made from.
+      def self.unaccepted(notes : Notes, acceptance : Acceptance,
+                          read : AcceptedRead = AcceptedRead.new(acceptance, notes)) : Array(Note)
+        read.all.select do |note|
+          next false if note.format != FORMAT || note.read_only? || read.accepted?(note.id)
           parsed = BurlRecipe::Parser.note(note.body)
           !BurlRecipe::Schedule.rule_of(parsed).nil? || !BurlRecipe::Trigger.ref_of(parsed).nil?
         end

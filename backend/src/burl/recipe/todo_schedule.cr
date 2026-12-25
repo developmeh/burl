@@ -37,17 +37,22 @@ module Burl
       # The unticked todo.txt lines due on or before `today` (YYYY-MM-DD)
       # that link a recipe accepted on this machine. A line whose date does not
       # exist, or whose `rec:` leads to no date, is not due (`.dated?`).
-      def self.due_lines(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
+      #
+      # With `read`, the notes and each recipe's answer are that one read's
+      # (`AcceptedRead`): a pass that lists and runs nothing. Without, each
+      # recipe is asked of the notebook as it is, once a pass.
+      def self.due_lines(notes : Notes, acceptance : Acceptance, today : String,
+                         read : AcceptedRead? = nil) : Array(Entry)
         found = [] of Entry
         known = {} of Int64 => Bool
-        notes.all.each do |note|
+        (read.try(&.all) || notes.all).each do |note|
           next if note.format != "todotxt" || note.read_only?
           ids = nil.as(Array(Blocks::Block)?)
           Blocks.split(note.body).each_with_index do |text, i|
             next if text.starts_with?("x ")
             due = text.match(DUE).try(&.[1]) || next
             next if due > today || !dated?(text, due, today)
-            recipe = recipe_in(notes, acceptance, text, known) || next
+            recipe = recipe_in(notes, acceptance, text, known, read) || next
             ids ||= notes.blocks.of(note.id)
             block = ids[i]?
             found << Entry.new(note, i, text, recipe, due, block.try { |b| b.stable_id if b.text == text })
@@ -88,12 +93,18 @@ module Burl
       # whether a recipe is accepted is the same for every line of a pass,
       # and asking costs a signature check and a read of what it reaches.
       def self.recipe_in(notes : Notes, acceptance : Acceptance, text : String,
-                         known : Hash(Int64, Bool)? = nil) : Note?
+                         known : Hash(Int64, Bool)? = nil, read : AcceptedRead? = nil) : Note?
         WikiLinks.extract(text).each do |ref|
           id = notes.resolve_ref(ref) || next
           note = notes.find(id) || next
           next if note.format != FORMAT || note.read_only?
-          accepted = known ? known.put_if_absent(id) { acceptance.accepted?(id) } : acceptance.accepted?(id)
+          accepted = if read
+                       read.accepted?(id)
+                     elsif known
+                       known.put_if_absent(id) { acceptance.accepted?(id) }
+                     else
+                       acceptance.accepted?(id)
+                     end
           return note if accepted
         end
         nil

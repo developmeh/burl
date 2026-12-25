@@ -41,15 +41,17 @@ module Burl
     # `guided` is the notes whose own guidance is not accepted here, as
     # `.unaccepted_guidance` gives them. A note in Archive or Deleted is on no list, and
     # nor is a recipe that only runs by hand: it asks when it is run.
+    # Every note is read once, and the recipes are asked of that read.
     def self.read(notes : Notes, guided : Set(Int64), acceptance : Recipe::Acceptance, today : String) : List
-      all = notes.all
+      once = Recipe::AcceptedRead.new(acceptance, notes)
+      all = once.all
       place = Place.new(all)
       guidance = all.select { |note| guided.includes?(note.id) && !note.read_only? }
-      recipes = Recipe::Schedule.unaccepted(notes, acceptance)
+      recipes = Recipe::Schedule.unaccepted(notes, acceptance, once)
       List.new(
         place.sorted(guidance).map { |note| row(note, "", note.id, Kind::Guidance) },
         place.sorted(recipes).map { |note| row(note, scheduled?(note) ? "schedule" : "trigger", note.id) },
-        waiting_lines(notes, acceptance, today, place))
+        waiting_lines(notes, acceptance, today, place, once))
     end
 
     # The notes of `guided` whose own guidance is not accepted here, each
@@ -90,10 +92,11 @@ module Burl
 
     # The due lines no person here wrote, counted under the recipe each
     # links; only an accepted recipe has any (`TodoSchedule.due_lines`).
-    private def self.waiting_lines(notes : Notes, acceptance : Recipe::Acceptance, today : String, place : Place) : Array(Row)
+    private def self.waiting_lines(notes : Notes, acceptance : Recipe::Acceptance, today : String, place : Place,
+                                   once : Recipe::AcceptedRead) : Array(Row)
       held = {} of Int64 => {Note, Int32, Note}
       texts = Hash(Int64, Array(String)).new { |hash, id| hash[id] = [] of String }
-      Recipe::TodoSchedule.due_lines(notes, acceptance, today).each do |entry|
+      Recipe::TodoSchedule.due_lines(notes, acceptance, today, once).each do |entry|
         next if acceptance.lines.yours?(entry.id, entry.text)
         was = held[entry.recipe.id]?
         held[entry.recipe.id] = {entry.recipe, (was ? was[1] : 0) + 1, was ? was[2] : entry.note}
