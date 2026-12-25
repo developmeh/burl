@@ -201,7 +201,10 @@ module Burl
         SELECT seq, at, note, kind, base, change, by, from_parent FROM write_log ORDER BY at, seq
         SQL
       return 0 if entries.empty?
-      notes = Notes.new(session)
+      # A kept change is added without a writer, as at launch: no write
+      # row, whichever open replays it. History keeps the entry's own `by`
+      # and `at`, with via 'log'.
+      notes = Notes.new(session, writer: nil)
       # A kept move the notebook cannot take is not made, and why is kept
       # for the window to say once (WLOG-7, `.take_not_moved`).
       not_moved = {} of String => WriteQueue::NotMoved
