@@ -26,8 +26,11 @@ module Burl
       # (a person this file had no name for before, or an agent
       # with no certificate by this computer or one linked with it).
       # `before` and `after` are levels, nil for none. `by` is the name of
-      # the computer whose record decides the level now, and `ended` is
-      # whose key ended when that is why the level fell ("studio-mac's").
+      # the computer whose record decides the level now, `ended` is
+      # whose key ended when that is why the level fell ("studio-mac's"), and
+      # `person_words` is a key that was at `guidance` and is now at a
+      # level that is a person's:
+      # named as the agent it is, in a person's words.
       record Change,
         name : String,
         key : String,
@@ -36,7 +39,8 @@ module Burl
         before : String?,
         after : String?,
         by : String?,
-        ended : String? = nil do
+        ended : String? = nil,
+        person_words : Bool = false do
         # `Dana 1YRW...8LM`, `"Dana" 1YRW...8LM`, `lane-a (agent)` or
         # `"lane-a" 1YRW...8LM (agent)`.
         def who : String
@@ -51,7 +55,7 @@ module Burl
         # `removed, studio-mac's key ended`, `its guidance counts, by
         # studio-mac`.
         def what : String
-          words = if agent
+          words = if agent && !person_words
                     after ? "its guidance counts" : "its guidance stops counting"
                   elsif (now = after).nil?
                     "removed"
@@ -65,7 +69,7 @@ module Burl
           if whose = ended
             "#{words}, #{whose} key ended"
           elsif computer = by
-            agent ? "#{words}, by #{computer}" : "#{words} by #{computer}"
+            agent && !person_words ? "#{words}, by #{computer}" : "#{words} by #{computer}"
           else
             words
           end
@@ -146,7 +150,8 @@ module Burl
       # when it had none, the name is the arriving rows' and is quoted.
       private def self.change(conn : DB::Connection, subject : String, home : String, was : Seen, now : Seen) : Change?
         return nil if was.level == now.level
-        agent = now.level == "guidance" || (now.level.nil? && was.level == "guidance")
+        words = now.level == "guidance" || (now.level.nil? && was.level == "guidance")
+        agent = words || was.level == "guidance"
         name, quoted = if agent
                          agent_name(conn, subject, home)
                        elsif held = was.name
@@ -156,7 +161,7 @@ module Burl
                        end
         Change.new(Link.display_name(name || ""), short_key(subject), quoted, agent, was.level, now.level,
           now.decider.try { |signer| computer_name(conn, signer) },
-          fell?(was.level, now.level) ? ended(conn, subject, home, agent, was) : nil)
+          fell?(was.level, now.level) ? ended(conn, subject, home, agent, was) : nil, agent && !words)
       end
 
       private def self.fell?(was : String?, now : String?) : Bool

@@ -417,7 +417,7 @@ describe "a copy's report names whose trust level changes" do
     end
   end
 
-  it "uses a person's words for an agent's key raised past guidance" do
+  it "names an agent's key raised past guidance as the agent, in a person's words" do
     lenovo, studio = TcrKey.new("lenovo"), TcrKey.new("studio-mac")
     tcr_home do |home, note_id|
       tcr_link(home, lenovo, studio)
@@ -436,8 +436,7 @@ describe "a copy's report names whose trust level changes" do
         tcr_as(lenovo) do
           tcr_level(home, lenovo, agent).should eq("guidance")
           report = home.import_report(path)
-          short = Burl::Identity::TrustChanges.short_key(agent)
-          tcr_rows(report).should eq([%("(no name)" #{short}: raised to trusted by studio-mac)])
+          tcr_rows(report).should eq(["lane-a (agent): raised to trusted by studio-mac"])
           report.identity_trust.first.gains_trusted?.should be_true
         end
       end
