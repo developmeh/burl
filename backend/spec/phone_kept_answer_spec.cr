@@ -288,6 +288,64 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
     end
   end
 
+  it "keeps the later of two taps on a {single} question when stopped before the rows are deleted" do
+    pka_copy do |copy|
+      2.times do
+        copy.keep(copy.with(2, "- [x] Yes"))
+        copy.keep(copy.with(3, "- [x] No"))
+        Burl::PhoneEngine.put_aside_closed(copy.path)
+      end
+      Burl::PhoneEngine.kept_at(copy.path).map(&.line).should eq([copy.lines[3][0]])
+    end
+  end
+
+  it "writes the answer that was shown when an earlier one on the line is already true" do
+    pka_copy do |copy|
+      copy.keep(copy.with(7, "- [x] Monday"))
+      pka_open(copy) { |engine, id| engine.answer(id, 1, 0) }
+      copy.keep(copy.lines)
+      pka_open(copy) do |engine, id|
+        pka_owed(engine, id).map(&.[2]).should eq(["- [ ] Monday"])
+        pka_take(engine, id, 7)
+        engine.lines(id)[7][1].should eq("- [ ] Monday")
+      end
+    end
+  end
+
+  it "reads nothing from a log left beside an earlier download" do
+    pka_copy do |copy|
+      fresh = "#{copy.path}.pulling"
+      copy.home.publish_copy_to(fresh)
+      stale = Bytes.empty
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(fresh))}") do |db|
+        db.using_connection do |on|
+          on.scalar "PRAGMA journal_mode = WAL"
+          on.scalar "PRAGMA wal_autocheckpoint = 0"
+          on.exec "CREATE TABLE from_a_stale_log (x INTEGER)"
+          stale = File.open("#{fresh}-wal", &.getb_to_end)
+        end
+      end
+      {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{fresh}#{suffix}") }
+      copy.home.publish_copy_to(fresh)
+      File.write("#{fresh}-wal", stale)
+      Burl::PhoneEngine.empty_log!(fresh)
+      File.exists?("#{fresh}-wal").should be_false
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(fresh))}") do |db|
+        db.query_one?("SELECT 1 FROM sqlite_master WHERE name = 'from_a_stale_log'", as: Int64).should be_nil
+      end
+    end
+  end
+
+  it "opens the copy and leaves the rows when the kept file cannot be written" do
+    pka_copy do |copy|
+      copy.keep(copy.with(2, "- [x] Yes"))
+      Dir.mkdir("#{copy.path}.kept.part")
+      pka_open(copy) { |engine, id| engine.lines(id)[2][1].should eq("- [ ] Yes") }
+      copy.logged.should eq(1)
+      Dir.delete("#{copy.path}.kept.part")
+    end
+  end
+
   it "is counted apart from conflicts, in the counts and the tree" do
     pka_copy do |copy|
       copy.keep(copy.with(2, "- [x] Yes"))
