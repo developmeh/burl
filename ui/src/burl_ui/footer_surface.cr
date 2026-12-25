@@ -259,12 +259,7 @@ module Burl
           @host.footer_drawn(mode_text, save_text)
           return
         end
-        details = @host.footer_file_details
-        tail = @host.footer_file_tail || ""
-        room = zone_end - PAD - file_x - (tail.empty? ? 0 : canvas.measure(tail, @font_size))
-        file_text = Footer.truncate(details.rchop(tail), room) do |s|
-          canvas.measure(s, @font_size)
-        end + tail
+        file_text, tail = file_zone_text(canvas, zone_end - PAD - file_x)
         canvas.text(file_text, file_x, text_y, @font_size,
           @host.footer_file_error? ? RaylibCompose::Role::Error : RaylibCompose::Role::Label)
         # The *truncated* string's width: the zone is as wide as what
@@ -280,17 +275,34 @@ module Burl
         end
         link.try { |r| canvas.record("footer.proposals", r) }
         @host.footer_proposals_drawn(link)
+        draw_kept_links(canvas, rect, file_x, file_text, tail)
+
+        @host.footer_drawn(file_text, save_text)
+      end
+
+      # The file zone's line, cut to `room`, and the end of it that is never cut.
+      private def file_zone_text(canvas : RaylibCompose::Canvas, room : Int32) : {String, String}
+        details = @host.footer_file_details
+        tail = @host.footer_file_tail || ""
+        room -= canvas.measure(tail, @font_size) unless tail.empty?
+        text = Footer.truncate(details.rchop(tail), room) do |s|
+          canvas.measure(s, @font_size)
+        end
+        {text + tail, tail}
+      end
+
+      # The two links at the end of a kept text's offer (plan SAVEKEEPS slice 4).
+      private def draw_kept_links(canvas : RaylibCompose::Canvas, rect : RaylibCompose::Rect,
+                                  file_x : Int32, file_text : String, tail : String) : Nil
         open, not_now = {Footer::KEPT_OPEN_LINK, Footer::KEPT_NOT_NOW_LINK}.map do |words|
           at = tail.empty? ? nil : file_text.rindex(words)
           next nil unless at
-          RaylibCompose::Rect.new(file_x + canvas.measure(file_text[0, at], @font_size), y + 2,
+          RaylibCompose::Rect.new(file_x + canvas.measure(file_text[0, at], @font_size), rect.y + 2,
             canvas.measure(words, @font_size), rect.h - 4)
         end
         open.try { |r| canvas.record("footer.kept-open", r) }
         not_now.try { |r| canvas.record("footer.kept-not-now", r) }
         @host.footer_offer_drawn(open, not_now)
-
-        @host.footer_drawn(file_text, save_text)
       end
     end
   end
