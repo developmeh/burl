@@ -39,6 +39,7 @@ module Burl
       private def reset_due_pass! : Nil
         @due_pass = Burl::Recipe::Schedule::Pass.new
         @due_retry_at = 0.0
+        @due_by_hand = false
         forget_due_list!
       end
 

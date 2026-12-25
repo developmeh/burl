@@ -5,8 +5,9 @@ module Burl
     # read-only handle of its own, and `#land_next!` runs one thing a call on
     # the handle that writes.
     #
-    # A list is good only while nothing has written since it was read but its
-    # own runs (`Stamp`). A run still reads its recipe and verb notes again,
+    # A list is good only within the minute it was read for, since what it says
+    # of an occurrence (skip it, late) was true then, and only while nothing
+    # has written since but its own runs (`Stamp`). A run still reads its recipe and verb notes again,
     # by id, and its accept (`DueRead`), and a line still has to stand as it
     # was listed. A claim is made when a run lands and not before, so a list
     # that is dropped leaves everything due.
@@ -39,11 +40,11 @@ module Burl
         read = AcceptedRead.new(acceptance, notes)
         scheduled = Schedule.pending(notes, acceptance, log, now, read)
         lines = TodoSchedule.entries(notes, acceptance, now.to_s("%F"), read)
-        new(read.all, scheduled, lines, !acceptance.lines.unsettled.empty?, device, stamp)
+        new(read.all, scheduled, lines, !acceptance.lines.unsettled.empty?, device, stamp, Schedule.stamp(now))
       end
 
       def initialize(@all : Array(Note), @scheduled : Array(Schedule::Pending), @lines : Array(TodoSchedule::Entry),
-                     @settle : Bool, @device : String, @stamp : Stamp)
+                     @settle : Bool, @device : String, @stamp : Stamp, @minute : String)
         @held = Set(Int64).new
       end
 
@@ -62,7 +63,7 @@ module Burl
       # rest of the list is dropped then, and the next check reads again.
       def land_next!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
                      pass : Schedule::Pass) : Landed
-        unless DueList.stamp(notes) == @stamp
+        unless Schedule.stamp(now) == @minute && DueList.stamp(notes) == @stamp
           drop!
           return Landed::Stale
         end

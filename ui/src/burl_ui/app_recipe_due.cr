@@ -97,7 +97,7 @@ module Burl
           in .ran?
             @due_reload = true
           in .stale?
-            # Something else wrote: what is due is read again.
+            # Something else wrote, or the minute passed: it is read again.
             forget_due_list!
             recipe_due_recheck!
           in .done?
