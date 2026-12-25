@@ -4,7 +4,8 @@ require "./crash_report"
 module Burl
   module UI
     # **A save that fails keeps the window and the text** (plan SAVEKEEPS,
-    # slice 1; Paul, 2026-12-24): the autosave and Ctrl+S.
+    # slices 1 and 2; Paul, 2026-12-24): the autosave, Ctrl+S, a rename by
+    # Enter and leaving a note.
     #
     # An error there no longer ends the window. The editor stays dirty, the
     # unsaved text is also written to the recovered folder, the footer says
@@ -49,7 +50,8 @@ module Burl
       end
 
       # Test hook: `full`, `disk`, `tail` (the rewrite of the file's end),
-      # `damaged`, `busy` or `error`, raised by every autosave and Ctrl+S
+      # `damaged`, `busy` or `error`, raised by every autosave, Ctrl+S,
+      # rename and leave
       # until `nil`. A script step, so no person can arm it.
       def arm_save_fault!(kind : String?) : Nil
         @save_fault = kind

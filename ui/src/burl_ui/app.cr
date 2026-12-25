@@ -2048,6 +2048,9 @@ module Burl
         # opened Save As -- whose open then met the refused switch. What
         # was typed is kept in the away file as a refused flush keeps it.
         return if refuse_while_away!
+        # Plan SAVEKEEPS: Ctrl+S tries a rename that failed again, and
+        # nothing is saved while its title is only in the field.
+        return commit_rename! if @mode.rename? && @save_failure
         # The one flush that asks a silent agent again (F2; `#sign_paused?`).
         clear_sign_refusal!
         raise_armed_save_fault!
@@ -3711,10 +3714,20 @@ module Burl
       # did after a 5 s freeze, crossed out of a gesture whose edit was
       # already made.
       private def flush_body_or_defer! : Bool
-        Burl::WriteTransaction.with_busy_timeout(0) { flush_body! }
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          raise_armed_save_fault!
+          flush_body!
+        end
+        # After a disk failure only Ctrl+S says the file is saved.
+        save_landed! unless @save_failure.try(&.disk?)
         true
       rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
         note_write_refused!(ex)
+        false
+      rescue ex
+        # Plan SAVEKEEPS: a leave that cannot save stays on the note.
+        raise ex if @notebook_swap_unfinished || save_refusal?(ex)
+        save_failed!(ex)
         false
       end
 
@@ -7116,8 +7129,17 @@ module Burl
       # rename, to the title that still resolves (notes.cr's
       # `bind_referrers!`, argued convergent).
       def commit_rename! : Nil
-        return unless refusing("rename", Footer::RETRY_WITH_ENTER) { write_rename! }
+        renamed = refusing("rename", Footer::RETRY_WITH_ENTER) do
+          raise_armed_save_fault!
+          write_rename!
+        end
+        return unless renamed
+        save_landed! unless @body_autosaver.dirty?
         @mode = Mode::Tree
+      rescue ex
+        # Plan SAVEKEEPS: the field stays open with what was typed.
+        raise ex if @notebook_swap_unfinished || save_refusal?(ex)
+        save_failed!(ex)
       end
 
       # Enter's write, without leaving the field: `#commit_rename!`'s
@@ -7162,6 +7184,13 @@ module Burl
         @tail_autosaver.edited
       end
 
+      # Escape gives up the typed title, and with it a failure that was
+      # only about the rename.
+      private def cancel_rename! : Nil
+        save_landed! unless @body_autosaver.dirty?
+        @mode = Mode::Tree
+      end
+
       private def update_rename : Nil
         # Enter commits through `#commit_rename!` and not
         # `@actions["rename-commit"].call`, for the reason `build_actions`'
@@ -7169,7 +7198,7 @@ module Burl
         # input path, and reaching into the table from inside it would make
         # the table its own caller. Escape leaves the field.
         done = dispatch_keys(Keys::Chain::RenameCommit) do |row|
-          row.action == "direct-rename-commit" ? commit_rename! : (@mode = Mode::Tree)
+          row.action == "direct-rename-commit" ? commit_rename! : cancel_rename!
           traced!(row)
           true
         end
@@ -7189,7 +7218,11 @@ module Burl
           # real anchor it is the same verb, and `LineEdit#copy` keeps
           # the same "an empty selection copies nothing" rule #8 gave
           # the editor.
-          update_text_field_accel
+          if @save_failure && key_input.pressed?(Keys::Key::S)
+            commit_rename!
+          else
+            update_text_field_accel
+          end
         else
           # Left/Right/Home/End, Shift+those, Backspace and Delete --
           # also shared, and also #188. What used to be here was one
