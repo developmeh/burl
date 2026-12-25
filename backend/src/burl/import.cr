@@ -611,7 +611,7 @@ module Burl
       def empty? : Bool
         notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? &&
           settings_count.zero? && identity_links.empty? && runs.zero? &&
-          revocations_arrived.zero? && identity_kept.empty?
+          revocations_arrived.zero? && identity_kept.empty? && decoration.empty?
       end
 
       # The preview's run-records line, nil when no run arrives.
