@@ -1772,7 +1772,8 @@ module Burl
                        "added, removed, merged, conflict), plus clean (true when " \
                        "nothing would conflict) and empty (true when nothing would " \
                        "change). attachment_count, attachment_bytes and " \
-                       "settings_count say what the drain would bring. A copy not " \
+                       "settings_count say what the drain would bring, and decoration names " \
+                       "shader and binding changes. A copy not " \
                        "moved since its last drain has " \
                        "nothing_to_do true.\n\n" \
                        "burl_help topic \"tool-details\" has the rest.",

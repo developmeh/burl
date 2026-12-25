@@ -204,7 +204,10 @@ module Burl
             # booleans so they cannot be got wrong by counting: would
             # anything conflict, and would anything change at all.
             json.field "clean", report.clean?
-            json.field "empty", report.empty?
+            # `Report#empty?` leaves decoration out, and the app and CLI read
+            # it; here a drain that changes it is not empty.
+            json.field "empty", report.empty? && report.decoration.empty?
+            json.field "decoration", report.decoration
             json.field "conflict_count", report.conflict_count
             json.field "attachment_count", report.attachment_count
             json.field "attachment_bytes", report.attachment_bytes
