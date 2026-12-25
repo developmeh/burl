@@ -178,3 +178,19 @@ describe "a scheduled recipe that finds across the notebook, changed after it wa
     end
   end
 end
+
+describe "a scheduled recipe that finds across the notebook and holds it too long" do
+  it "writes nothing and says so" do
+    most = Burl::Recipe::Schedule::Started.held_most
+    begin
+      Burl::Recipe::Schedule::Started.held_most = Time::Span.zero
+      limited(3, rank) do |run|
+        outcome(run).should eq([{"failed", "it kept the notebook busy for more than 0 seconds, so it wrote nothing. Find fewer notes, or press run."}])
+        run.done[0].written.should eq(0)
+        ranked(run).should eq(0)
+      end
+    ensure
+      Burl::Recipe::Schedule::Started.held_most = most
+    end
+  end
+end

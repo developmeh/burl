@@ -89,6 +89,15 @@ module Burl
       class Started
         OVER = "it would change more than %d notes, the limit for a recipe that finds across the notebook, so it wrote nothing"
 
+        # The longest the one write may hold the notebook: the other writers
+        # wait 5 s. A spec shortens it.
+        class_property held_most : Time::Span = 4.seconds
+
+        SLOW = "it kept the notebook busy for more than %d seconds, so it wrote nothing. Find fewer notes, or press run."
+
+        private class OverTime < Exception
+        end
+
         private class OverLimit < Exception
         end
 
@@ -248,12 +257,21 @@ module Burl
             stood = Set(Int64).new
             conn.query_each("SELECT id FROM notes") { |row| stood << row.read(Int64) }
             changed = Set(Int64).new
+            held_from = Time.instant
+            over = -> { Time.instant - held_from > Started.held_most }
+            asked = @run.room
+            @run.room = -> { !over.call && (asked.nil? || asked.call) }
             while @run.step!
               FoundLimit.changed(conn, @run, changed)
               raise OverLimit.new if (changed & stood).size > limit
-              break if @run.finished?
+              break if @run.finished? || over.call
             end
+            raise OverTime.new if over.call
           end
+          false
+        rescue OverTime
+          @taken_back = true
+          @stopped_by = SLOW % Started.held_most.total_seconds.to_i
           false
         rescue OverLimit
           @taken_back = true

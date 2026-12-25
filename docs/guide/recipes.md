@@ -87,7 +87,7 @@ To look only at the notes directly under one note, say so: `Find note linking to
 
 The list is the same each time the notebook is the same, on each of your computers. It is read before the first step runs, so it does not show what an earlier step of the same run wrote.
 
-A recipe that runs on a schedule, on a trigger or from a todo.txt line, and finds across the notebook, changes at most 100 notes in one run. A run that would change more writes nothing and says so. To allow more, write the number under the `Recipe:` line, as `Limit: 500 found notes`. A recipe an assistant sends stays at 100, and the notes under one it moves, archives or deletes count too.
+A recipe that runs on a schedule, on a trigger or from a todo.txt line, and finds across the notebook, changes at most 100 notes in one run. A run that would change more writes nothing and says so. To allow more, write the number under the `Recipe:` line, as `Limit: 500 found notes`. A run that would keep the notebook busy for more than 4 seconds also writes nothing, whatever the number. A recipe an assistant sends stays at 100, and the notes under one it moves, archives or deletes count too.
 
 Such a recipe cannot yet delete, move or archive notes when it runs by itself: the step says so, and you press run.
 
