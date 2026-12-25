@@ -47,6 +47,29 @@ describe "burl-backend recipes" do
     end
   end
 
+  # A recipe with no title is named by where it is, so it can be found.
+  it "names a recipe with no title by its path, in what is due and in what waits" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      notes = Burl::Notes.new(db.db)
+      plans = notes.create(notes.create(nil, "Work").id, "Plans")
+      body = "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]"
+      recipe = notes.create(plans.id, "", body: body, format: "recipe")
+      notes.create(plans.id, "", body: body, format: "recipe")
+      notes.create(nil, "Inbox")
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+      acceptance.accept!(recipe.id)
+      chores = notes.create(nil, "Chores", body: "Do [[it::#{recipe.stable_id}]] due:2099-01-05", format: "todotxt")
+      spec_typed!(notes, acceptance, chores.id) # a line a person wrote
+      db.save
+      db.close
+      due = recipes_cli(["recipes", "due", path, "--now=2099-01-05T09:12"])
+      due.stdout.should eq("2099-01-05T07:00  run   late     Work > Plans > (untitled)\n" \
+                           "2099-01-05T00:00  run    todo.txt  Work > Plans > (untitled)\n" \
+                           "Work > Plans > (untitled) is not accepted on this machine. Open it in burl to accept it.\n")
+    end
+  end
+
   # A title burl cleaned has no control character, so this one is written
   # around it. A step's reason can hold a file's name the same way.
   it "prints a control character in what ran as its escape" do
