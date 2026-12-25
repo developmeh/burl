@@ -29,7 +29,7 @@ module Burl
       private def ask_due!(now : Time) : Nil
         db = @db
         stamp = Burl::Recipe::DueList.stamp(@notes)
-        if db.path == ":memory:"
+        if db.in_memory?
           list = Burl::Recipe::DueList.read(@notes, Burl::Recipe::Acceptance.new(db.db, @notes),
             Burl::Recipe::Schedule::TableRunLog.new(db.db), now, stamp: stamp)
           return due_read_landed!(db, list)
