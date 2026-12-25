@@ -1308,6 +1308,16 @@ module Burl
             "is changing")
         end
 
+        # Two tasks as deep as each other may still sit under different
+        # parents.
+        if reference.parent_line != task.parent_line
+          raise ToolFailure.new(
+            "line #{line} and before_line #{before_line} are under different parents, and " \
+            "burl_task_move never re-parents a task. Name a task under the same parent " \
+            "(see parent_line in burl_task_list), or rewrite the section with " \
+            "burl_note_set_body")
+        end
+
         lines = Blocks.split(note.body)
         base_blocks = task_base_blocks(note_id, base)
         blocks = base_blocks || @notes.blocks.of(note_id)
