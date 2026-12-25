@@ -74,6 +74,17 @@ private def rcs_stores(home : Burl::Database, copy_path : String, & : DB::Connec
   end
 end
 
+# Deletes the objects of one note that nothing reaches, and no one else's,
+# so an older object is left naming what is gone.
+private def rcs_drop_unreached(db : Burl::Database, stable_id : String) : Int32
+  kept = db.db.query_all("#{Burl::Merkle::REACHABLE_CTE} SELECT hash FROM reachable", as: Bytes).map(&.hexstring).to_set
+  gone = db.merkle.note_object_hashes(stable_id).reject { |hash| kept.includes?(hash) }
+  db.db.exec "INSERT INTO object_delete_allowed DEFAULT VALUES"
+  gone.each { |hash| db.db.exec "DELETE FROM objects WHERE hash = ?", hash.hexbytes }
+  db.db.exec "DELETE FROM object_delete_allowed"
+  gone.size
+end
+
 describe "Reachable objects stay closed (SENDINGEST, plan 411)" do
   it "after gc!, and after each of its batches" do
     rcs_with_history do |db, _|
@@ -86,10 +97,11 @@ describe "Reachable objects stay closed (SENDINGEST, plan 411)" do
     end
   end
 
-  it "after squash_note!" do
+  it "after gc! of an archived note" do
     rcs_with_history do |db, notes|
       kept = notes.all.find! { |n| n.title == "Kept" }
-      db.merkle.squash_note!(kept.stable_id)
+      Burl::Archive.archive!(notes, kept.id)
+      db.merkle.gc!
       rcs_dangling_reachable(db).should eq(0)
     end
   end
@@ -197,16 +209,16 @@ describe "Reachable objects stay closed (SENDINGEST, plan 411)" do
   # The counterexample. A held object nothing reaches can name a child
   # the store lacks, so a walk that stopped at any held object would be
   # unsound: only a root (or what a root reaches) vouches for its tree.
-  it "does not hold for an object nothing reaches: squash_note! leaves an older parent naming a deleted child" do
+  it "does not hold for an object nothing reaches: dropping one note's garbage leaves an older parent naming a deleted child" do
     rcs_with_history do |db, notes|
       parent = notes.all.find! { |n| n.title == "Parent" }
       kept = notes.all.find! { |n| n.title == "Kept" }
       db.db.exec "DELETE FROM merkle_roots WHERE name <> 'live'"
       db.db.exec "UPDATE note_log SET version = NULL"
       rcs_dangling_held(db).should eq(0)
-      db.merkle.squash_note!(kept.stable_id).should be > 0
+      rcs_drop_unreached(db, kept.stable_id).should be > 0
       rcs_dangling_reachable(db).should eq(0)
-      # An older version of Parent survives (squash takes only Kept's),
+      # An older version of Parent survives (only Kept's went),
       # and still names a version of Kept that is gone.
       rcs_dangling_held(db).should be > 0
       older_parents = db.db.query_all(<<-SQL, as: Bytes)
@@ -224,7 +236,7 @@ describe "Import.file_scope (SENDINGEST, plan 411)" do
     rcs_with_history do |home, notes|
       with_scratch_path do |copy_path|
         # The copy is a plain file copy, so its live tree is home's as it
-        # stands now; then home moves on and squashes Kept, and the tree
+        # stands now; then home moves on and drops Kept's garbage, and the tree
         # the copy holds becomes garbage at home with a child gone.
         home.db.exec "PRAGMA wal_checkpoint(TRUNCATE)"
         File.copy(home.path, copy_path)
@@ -234,7 +246,7 @@ describe "Import.file_scope (SENDINGEST, plan 411)" do
         home.save
         home.db.exec "DELETE FROM merkle_roots WHERE name <> 'live'"
         home.db.exec "UPDATE note_log SET version = NULL"
-        home.merkle.squash_note!(kept.stable_id).should be > 0
+        rcs_drop_unreached(home, kept.stable_id).should be > 0
         rcs_stores(home, copy_path) do |_, home_store, store|
           home_store.holds?(Burl::Merkle.bin(root)).should be_true
           home_store.rooted?(Burl::Merkle.bin(root)).should be_false

@@ -18,14 +18,13 @@ end
 # model half.
 describe "the archive gesture" do
   describe Burl::UI::EditController do
-    it "archives the selected note and reports how many objects went" do
+    it "archives the selected note" do
       with_test_db do |db|
         ctl = controller_over(db)
         note = ctl.create_sibling_after_selected("Q3 notes").not_nil!
         ctl.tree.select_item(note.id)
 
-        dropped = ctl.archive_selected
-        dropped.should_not be_nil
+        ctl.archive_selected.should_not be_nil
 
         notes = Burl::Notes.new(db.db)
         notes.find(note.id).not_nil!.archived?.should be_true
@@ -96,11 +95,9 @@ describe "the archive gesture" do
 
   describe Burl::UI::Footer do
     # **These examples used to assert a count**, in both the non-zero and
-    # the affirmative-zero form, and were mutation-verified. The premise
-    # was false: the archive's squash is a strict subset of the
-    # collection `Database#compact!` performs unasked, so no version is
-    # lost to the gesture and a count shown at that moment attributed a
-    # price to it that it does not have.
+    # the affirmative-zero form, and were mutation-verified. An archive
+    # drops no version, so a count shown at that moment attributed a
+    # price to the gesture that it does not have.
     #
     # What replaces them is smaller and asserts the correction rather
     # than only the new text: the messages must **not** mention versions.

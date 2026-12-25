@@ -429,7 +429,7 @@ ENV["XDG_CACHE_HOME"] = (ENV["BURL_SPEC_CACHE"] ||= File.tempname("bc").tap { |c
 
 # ADR-0067, HV1: every create and save keeps its version in the note log
 # for 30 days, and one a day after that. A spec about what collection,
-# compaction or an Archive squash frees, rather than about the log, lets
+# compaction frees, rather than about the log, lets
 # those versions go first, as their aging out would.
 def release_note_log!(db : Burl::Database) : Nil
   db.db.exec "UPDATE note_log SET version = NULL"

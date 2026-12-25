@@ -8,9 +8,8 @@ require "../src/burl/mcp"
 #
 # Predicted before the first run: for every verb but note.archive, run
 # then undo leaves the Merkle root and every note's title, body, parent,
-# archived flag and attachment names exactly as before. note.archive
-# leaves them all as before too, except that its squash drops history,
-# which the root does not cover, so its root is predicted equal as well.
+# archived flag and attachment names exactly as before.
+# note.archive too.
 # Every undo after a later edit to a note it wrote is refused and
 # changes nothing.
 

@@ -314,22 +314,27 @@ describe "ADR-0052: annotations travel" do
       end
     end
 
-    # MUTANT: a v7-only prefix squashes nothing of an annotated note and
-    # reports success.
-    it "squash_note! drops an annotated note's old v8 versions" do
+    # MUTANT: a v7-only prefix finds no delta of an annotated note, and
+    # a compaction keeps its whole chain.
+    it "a compaction drops an archived annotated note's old v8 versions" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
-        note = notes.create(nil, "A", body: "one\ntwo")
+        note = notes.create(nil, "A", body: (1..60).map { |i| "line #{i}" }.join('\n'))
         line = notes.blocks.of(note.id)[1].stable_id
         notes.annotate(note.id, line, "x", AUTHOR)
-        5.times { |i| notes.blocks.set_text(line, "two, take #{i}") }
+        8.times { |i| notes.blocks.set_text(line, "two, take #{i}") }
+        Burl::Archive.archive!(notes, note.id)
         db.merkle.prune_checkpoints!(0, 0, 0)
+        release_note_log!(db)
+        live = db.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?", note.id, as: Bytes)
+        # The fixture fired: the live version is a delta.
+        db.db.scalar("SELECT count(*) FROM object_edges WHERE parent_hash = ? AND seq = -1", live).as(Int64).should eq(1)
         before = db.merkle.note_object_hashes(note.stable_id)
-        before.size.should be > 1
 
-        db.merkle.squash_note!(note.stable_id).should be > 0
+        db.merkle.gc!
 
         db.merkle.note_object_hashes(note.stable_id).size.should be < before.size
+        db.db.scalar("SELECT count(*) FROM object_edges WHERE parent_hash = ? AND seq = -1", live).as(Int64).should eq(0)
       end
     end
 

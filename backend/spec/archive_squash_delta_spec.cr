@@ -1,12 +1,11 @@
 require "./spec_helper"
 
-# Archiving squashes a note's history (#538): it drops every old version
-# nothing names. A version stored as a delta (ADR-0063) names its base
+# A compaction drops an archived note's old versions that nothing names
+# (#538). A version stored as a delta (ADR-0063) names its base
 # through a `seq = -1` edge, which the reachability every collector uses
 # follows, so an archived note whose surviving version is a delta kept
 # its whole chain of older versions, named by nothing but that chain.
-# The squash now rewrites the note's surviving deltas as full lists
-# first. Helpers are prefixed `asd_`, since every backend spec shares one
+# `Merkle#gc!` rewrites those deltas as full lists first. Helpers are prefixed `asd_`, since every backend spec shares one
 # binary.
 
 # Every object the store's roots and queued conflicts reach through their
@@ -25,9 +24,9 @@ private def asd_by_content(db : Burl::Database) : Set(String)
   seen
 end
 
-describe "Burl::Archive's squash over deltas (ADR-0063)" do
+describe "An archived note's deltas at compaction (ADR-0063)" do
   # Predicted: a long note edited by appends stores its versions as
-  # deltas, and archiving leaves only versions the roots reach by
+  # deltas, and compacting after the archive leaves only versions the roots reach by
   # content, with the archived version reading back whole.
   it "keeps no version of the archived note that only a delta's base names" do
     with_test_db do |db|
@@ -41,6 +40,7 @@ describe "Burl::Archive's squash over deltas (ADR-0063)" do
       db.db.scalar("SELECT count(*) FROM object_edges WHERE parent_hash = ? AND seq = -1", live).as(Int64).should eq(1)
 
       Burl::Archive.archive!(notes, note.id)
+      db.merkle.gc!
 
       kept = db.merkle.note_object_hashes(note.stable_id)
       kept.size.should be >= 1

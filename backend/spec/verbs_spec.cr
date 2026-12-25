@@ -29,10 +29,10 @@ private VERBS_MASTER_TOOLS = {
     "Archive a note",
     "Archive a note AND EVERY NOTE UNDER IT: the note moves into the root Archive section " \
     "with its descendants under it, all of them become READ-ONLY to every other tool " \
-    "here, open questions in them close as stale, and collapsed history is dropped unless " \
-    "a file needs it. IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a person " \
+    "here, open questions in them close as stale, and their old versions are dropped at a " \
+    "later compaction unless something still needs them. IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a person " \
     "moves the note back out of the Archive section in burl itself, and what they get back is " \
-    "the note and everything under it, editable, with the collapsed history GONE and not " \
+    "the note and everything under it, editable. Old versions already dropped are not " \
     "restored. Archiving is for a note somebody has finished with; ask before archiving " \
     "anything you were not asked to archive. Search finds it with archived: true; " \
     "burl_note_read still reads it.",
@@ -288,7 +288,7 @@ describe "a verb's preview (plan 430, slice 0)" do
     end
   end
 
-  it "predicts what archiving a folder flags, moves and closes, and names the squash it cannot count" do
+  it "predicts what archiving a folder flags, moves and closes, and predicts all of it" do
     # Predicted: the folder moves under the existing section, it and its
     # live child are flagged, the child's open question is closed stale.
     with_test_db do |db|
@@ -301,7 +301,7 @@ describe "a verb's preview (plan 430, slice 0)" do
       observed.should eq(predicted)
       observed[folder.id][2].should eq(section.id)
       observed[child.id][1].should contain("{single stale}")
-      preview.unpredicted.join(' ').should contain("squash")
+      preview.unpredicted.should be_empty
     end
   end
 
