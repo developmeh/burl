@@ -43,7 +43,7 @@ end
 private def nn_rewrite_stored!(db : Burl::Database, note : Burl::Note, was : String, now : String) : Nil
   store = Burl::Merkle.new(db.db)
   object = Burl::Guidance.new(db.db).object_for(note.id).not_nil!
-  key = object.blocks.find { |hash| store.block_object(hash).text == was }.not_nil!
+  key = object.blocks.find! { |hash| store.block_object(hash).text == was }
   block = store.block_object(key)
   body = Burl::Merkle.serialize_block(block.stable_id, now, block.rich_spans)
   db.db.exec("UPDATE objects SET body = ?, size = ? WHERE hash = ?", body, body.bytesize, Burl::Merkle.bin(key))
