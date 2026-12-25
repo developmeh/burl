@@ -66,7 +66,7 @@ describe "a tool's words, held to what it does" do
     with_words do |tools, notes|
       notes.create(nil, "Q", body: "## Ship? {single}\n\n- [ ] yes\n- [ ] no")
       words_call(tools, "burl_task_list", NamedTuple.new)["open"]["tasks"].as_a.size.should eq(1)
-      Burl::MCP::Tools::HELP_TOPICS["tasks"].should contain("a question is one read-only task")
+      Burl::MCP::Tools::HELP_TOPICS["tasks"].should contain("read-only task, its heading")
     end
   end
 
