@@ -711,8 +711,8 @@ module Burl
                  "deletes it for good, in burl. burl_note_restore with its id puts back a note at " \
                  "the top of Deleted. Nothing was written."
         end
-        "note #{id} (#{row[0].inspect}) is archived: it is read-only, and its " \
-        "history was collapsed when it was archived. Archiving is one-way from here " \
+        "note #{id} (#{row[0].inspect}) is archived: it is read-only. " \
+        "Archiving is one-way from here " \
         "-- a person moves a note back out of the Archive section in burl itself. " \
         "Read it with burl_note_read; nothing was written."
       end
@@ -993,7 +993,7 @@ module Burl
                "query":{"type":"string","description":"Plain words in text mode, where nothing is syntax; a regular expression when mode is regexp; part of a title when mode is titles"},
                "mode":{"type":"string","enum":["text","regexp","titles"],"description":"Search strategy; defaults to text"},
                "limit":{"type":"integer","description":"Maximum results, default 20"},
-               "archived":{"type":"boolean","description":"Include archived notes too. Default false: archived notes are settled, history-collapsed facts and a search leaves them out unless asked. When true they come back AFTER the live ones, each row flagged archived, with live_count and archived_count saying where the boundary is."}},
+               "archived":{"type":"boolean","description":"Include archived notes too. Default false: archived notes are settled facts and a search leaves them out unless asked. When true they come back AFTER the live ones, each row flagged archived, with live_count and archived_count saying where the boundary is."}},
              "required":["query"]}
             JSON
         ),
@@ -1057,7 +1057,7 @@ module Burl
                "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio, or a question state: ?open, ?done or ?stale, which turns the questions kind on"}},"required":["join"]}},
                "lines":{"type":"integer","description":"Context lines reported around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"},
                "include_done":{"type":"boolean","description":"true makes the done list carry rows; default false (done.count is still reported)"},
-               "archived":{"type":"boolean","description":"Include archived notes too. Default false: archived notes are settled, history-collapsed facts and a query leaves them out unless asked. When true they come back AFTER the live ones, each row flagged archived, with archived_count and archived_band saying where the boundary is and whether to draw one"},
+               "archived":{"type":"boolean","description":"Include archived notes too. Default false: archived notes are settled facts and a query leaves them out unless asked. When true they come back AFTER the live ones, each row flagged archived, with archived_count and archived_band saying where the boundary is and whether to draw one"},
                "include_lines":{"type":"boolean","description":"true makes the lines list carry rows as well as its count; default false, which still reports lines.count. A row is {note_id, line, text, reasons, heading, heading_level} -- the matching body lines themselves, plus the context lines the lines argument asks for"},
                "offset":{"type":"integer","description":"Where the page starts within each of notes, open and done, 0 or greater, default 0. Compare fingerprint across pages: it is a digest of the matched task lines, and a change means the population moved and the pages no longer partition"},
                "limit":{"type":"integer","description":"Maximum notes and maximum tasks per page, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. Each listing's count is always the full total it matched"}},

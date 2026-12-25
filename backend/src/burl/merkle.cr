@@ -1827,11 +1827,11 @@ module Burl
     # constant for the same reason -- the day `NOTE_TAG` moves, every
     # reader of this moves with it rather than silently matching
     # nothing. A prefix that matches nothing is the failure mode worth
-    # naming here, because the caller is a DELETE: it would quietly
-    # squash zero objects and report success.
+    # naming here, because the caller picks what a compaction rewrites: it
+    # would quietly keep every old version.
     #
     # **Plural since ADR-0052**: one note's versions may be in either
-    # note tag -- it was v7 until it was annotated -- and a squash that
+    # note tag -- it was v7 until it was annotated -- and a compaction that
     # matched only one would silently keep every version in the other.
     # `(substr(body, 1, ?) = ? OR ...)` over `prefixes`, with its bound
     # values. Exact prefixes rather than `LIKE`, for `#note_object_hashes`'
@@ -4301,8 +4301,8 @@ module Burl
     # term that names `reachable` may follow them.
     #
     # The fifth is the note log (ADR-0067): a version a `note_log` row names
-    # is a root, as a history point's tree is, so `#gc!` and `#squash_note!`
-    # keep it. `#root_hashes` lists the same roots for the garbage memo.
+    # is a root, as a history point's tree is, so `#gc!`
+    # keeps it. `#root_hashes` lists the same roots for the garbage memo.
     #
     # The sixth and seventh are guidance (format v45, REVIEW 2561): every
     # hash a `guidance_acceptance` or `guidance_writes` row names, whatever
@@ -4332,7 +4332,9 @@ module Burl
       )
       SQL
 
-    REACHABLE_CTE = <<-SQL
+    # `REACHABLE_CTE` without its closing parenthesis, so `#gc!`
+    # can put a condition on the recursive step.
+    REACHABLE_OPEN = <<-SQL
       WITH RECURSIVE reachable(hash) AS (
           SELECT hash FROM merkle_roots
           UNION
@@ -4356,8 +4358,9 @@ module Burl
           SELECT e.child_hash
           FROM object_edges e
           JOIN reachable r ON e.parent_hash = r.hash
-      )
       SQL
+
+    REACHABLE_CTE = "#{REACHABLE_OPEN}\n)\n"
 
     # Storage a single `object_edges` row occupies: two 32-byte hashes
     # and a small integer, in a fixed-width record.
@@ -4480,7 +4483,7 @@ module Burl
     #    *new* roots that descends only into those two kinds visits
     #    exactly what changed -- tens of objects per autosave, not 262k.
     # 3. **Nothing was deleted or renumbered**, which is what would make
-    #    the rowid test lie. `#gc!` and `#squash_note!` forget the memo
+    #    the rowid test lie. `#gc!` forgets the memo
     #    themselves; for everything else -- another process's `gc!` or
     #    `VACUUM`, which can renumber rowids -- the count of rows at or
     #    below the remembered maximum, and the hash at it, must both be
@@ -4714,6 +4717,16 @@ module Burl
 
     # Delete every unreached object. Returns how many went.
     #
+    # ## An archived note's old versions (#538, Paul 2026-12-25)
+    #
+    # An archive reads no history; this is where its old versions go. A
+    # delta names its base through an edge, and reachability follows edges,
+    # so a held delta keeps its whole chain of older versions, which
+    # nothing else may name. For an archived note, such a delta is first
+    # rewritten as a full list (ADR-0063). One whose base something else
+    # holds is left as it is: rewriting it would free nothing and store
+    # more. The same walk finds both and the garbage (`#gc_hold_archived`).
+    #
     # Deleting rows does not shrink a SQLite file — it moves pages onto the
     # freelist — so this is only half an answer on its own and is called
     # from inside `Database#compact!`, immediately before the `VACUUM`
@@ -4772,7 +4785,8 @@ module Burl
       session.using_connection do |conn|
         begin
           loop do
-            version = gc_mark!(conn)
+            version, flat = gc_mark!(conn)
+            next unless gc_flatten!(conn, version, flat)
             swept, restart = gc_sweep!(conn, version, batch, on_batch)
             deleted += swept
             break unless restart
@@ -4784,7 +4798,7 @@ module Burl
       deleted
     end
 
-    private GC_TEMP_TABLES = %w(gc_g gc_in gc_batch gc_kids)
+    private GC_TEMP_TABLES = %w(gc_g gc_in gc_batch gc_kids gc_reach gc_archived gc_prefix)
 
     # Never raises: on the way out of a refused batch it must not replace
     # the refusal. A statement left active by that refusal would make a
@@ -4807,8 +4821,9 @@ module Burl
 
     # The garbage, as `temp.gc_g`, with each object's count of edges from
     # other garbage (`indeg`) and its rows: itself and its own edges
-    # (`rows`). Answers the `data_version` the walk saw.
-    private def gc_mark!(conn : DB::Connection) : Int64
+    # (`rows`). Answers the `data_version` the walk saw, and the deltas of
+    # archived notes to rewrite before anything is deleted.
+    private def gc_mark!(conn : DB::Connection) : {Int64, Array(Bytes)}
       gc_drop_temp_tables(conn)
       conn.exec "CREATE TEMP TABLE gc_g (hash BLOB PRIMARY KEY, indeg INTEGER NOT NULL DEFAULT 0, " \
                 "rows INTEGER NOT NULL DEFAULT 1) WITHOUT ROWID"
@@ -4824,8 +4839,16 @@ module Burl
       # temp tables, it takes no write lock on the notebook.
       conn.exec "BEGIN"
       begin
-        conn.exec "#{REACHABLE_CTE} INSERT INTO temp.gc_g (hash) " \
-                  "SELECT hash FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)"
+        deltas = gc_archived_deltas(conn)
+        flat = [] of Bytes
+        if deltas.empty?
+          conn.exec "#{REACHABLE_CTE} INSERT INTO temp.gc_g (hash) " \
+                    "SELECT hash FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)"
+        else
+          flat = gc_hold_archived(conn, deltas)
+          conn.exec "INSERT INTO temp.gc_g (hash) " \
+                    "SELECT hash FROM objects WHERE hash NOT IN (SELECT hash FROM temp.gc_reach)"
+        end
         version = conn.scalar("PRAGMA data_version").as(Int64)
         conn.exec "INSERT INTO temp.gc_in SELECT e.child_hash, count(*) " \
                   "FROM temp.gc_g p CROSS JOIN object_edges e ON e.parent_hash = p.hash " \
@@ -4836,11 +4859,105 @@ module Burl
                   "FROM temp.gc_g p CROSS JOIN object_edges e ON e.parent_hash = p.hash GROUP BY e.parent_hash"
         conn.exec "UPDATE temp.gc_g SET rows = 1 + i.n FROM temp.gc_in i WHERE i.hash = gc_g.hash"
         conn.exec "COMMIT"
-        version
+        {version, flat}
       rescue ex
         gc_rollback(conn)
         raise ex
       end
+    end
+
+    # The versions of archived notes stored as deltas, from one scan of
+    # the note objects. Empty, at the cost of one query, when the notebook
+    # holds no archived note.
+    private def gc_archived_deltas(conn : DB::Connection) : Set(Bytes)
+      deltas = Set(Bytes).new
+      stable_ids = conn.query_all("SELECT stable_id FROM notes WHERE archived = 1", as: String)
+      return deltas if stable_ids.empty?
+      conn.exec "CREATE TEMP TABLE gc_prefix (prefix TEXT PRIMARY KEY) WITHOUT ROWID"
+      lengths = Set(Int32).new
+      stable_ids.each do |stable_id|
+        Merkle.note_prefixes(stable_id).each do |prefix|
+          lengths << prefix.bytesize
+          conn.exec "INSERT OR IGNORE INTO temp.gc_prefix (prefix) VALUES (?)", prefix
+        end
+      end
+      # A prefix is matched as `#note_object_hashes` matches it, looked up
+      # in a set rather than tested one at a time.
+      tests = lengths.map { |length| "substr(o.body, 1, #{length}) IN (SELECT prefix FROM temp.gc_prefix)" }
+      conn.query_each("SELECT o.hash FROM objects o WHERE o.kind = 'note' AND (#{tests.join(" OR ")}) " \
+                      "AND EXISTS (SELECT 1 FROM object_edges e WHERE e.parent_hash = o.hash AND e.seq = -1)") do |rs|
+        deltas << rs.read(Bytes)
+      end
+      deltas
+    end
+
+    # Fills `temp.gc_reach` with what is reachable once the deltas this
+    # answers are rewritten as full lists. The walk does not follow the
+    # base edge of an archived note's delta. For each such delta it
+    # reaches, a base reached some other way keeps the delta; otherwise
+    # the delta is to be rewritten, and the walk follows its full list.
+    # Those are the notes' few held versions, so that second part is small.
+    private def gc_hold_archived(conn : DB::Connection, deltas : Set(Bytes)) : Array(Bytes)
+      conn.exec "CREATE TEMP TABLE gc_reach (hash BLOB PRIMARY KEY) WITHOUT ROWID"
+      conn.exec "CREATE TEMP TABLE gc_archived (hash BLOB PRIMARY KEY) WITHOUT ROWID"
+      deltas.each { |hash| conn.exec "INSERT INTO temp.gc_archived (hash) VALUES (?)", hash }
+      conn.exec <<-SQL
+        #{REACHABLE_OPEN}
+          WHERE NOT (e.seq = -1 AND e.parent_hash IN (SELECT hash FROM temp.gc_archived))
+        )
+        INSERT OR IGNORE INTO temp.gc_reach SELECT hash FROM reachable WHERE hash IS NOT NULL
+        SQL
+
+      flat = [] of Bytes
+      frontier = [] of Bytes
+      held = conn.query_all("SELECT hash FROM temp.gc_archived WHERE hash IN (SELECT hash FROM temp.gc_reach)", as: Bytes)
+      held.each { |hash| gc_follow_delta(conn, hash, flat, frontier) }
+      until frontier.empty?
+        hash = frontier.pop
+        next if conn.exec("INSERT OR IGNORE INTO temp.gc_reach (hash) VALUES (?)", hash).rows_affected == 0
+        if deltas.includes?(hash)
+          gc_follow_delta(conn, hash, flat, frontier)
+        else
+          conn.query_each("SELECT child_hash FROM object_edges WHERE parent_hash = ?", hash) { |rs| frontier << rs.read(Bytes) }
+        end
+      end
+      flat
+    end
+
+    # What a reached delta of an archived note adds to the walk.
+    private def gc_follow_delta(conn : DB::Connection, hash : Bytes, flat : Array(Bytes), frontier : Array(Bytes)) : Nil
+      base_held = conn.query_one?("SELECT 1 FROM object_edges e JOIN temp.gc_reach r ON r.hash = e.child_hash " \
+                                  "WHERE e.parent_hash = ? AND e.seq = -1", hash, as: Int32)
+      if base_held
+        conn.query_each("SELECT child_hash FROM object_edges WHERE parent_hash = ? AND seq >= 0", hash) { |rs| frontier << rs.read(Bytes) }
+      else
+        flat << hash
+        frontier.concat(EdgeLists.resolve(conn, hash))
+      end
+    end
+
+    # How many deltas `#gc_flatten!` rewrites in one write transaction.
+    GC_FLATTEN_BATCH = 50
+
+    # Rewrites `flat` as full lists, before the sweep, in short write
+    # transactions. Each checks `data_version` as a batch of the sweep
+    # does; false means another connection committed, so walk again.
+    private def gc_flatten!(conn : DB::Connection, version : Int64, flat : Array(Bytes)) : Bool
+      flat.each_slice(GC_FLATTEN_BATCH) do |slice|
+        gc_begin_immediate(conn)
+        begin
+          if conn.scalar("PRAGMA data_version").as(Int64) != version
+            gc_rollback(conn)
+            return false
+          end
+          EdgeLists.write_in_full!(conn, slice)
+          conn.exec "COMMIT"
+        rescue ex
+          gc_rollback(conn)
+          raise ex
+        end
+      end
+      true
     end
 
     # Deletes `temp.gc_g` top-down, `batch` rows at a time. Answers how many
@@ -4900,7 +5017,8 @@ module Burl
       # Nothing was open to roll back.
     end
 
-    # The form before plan 247, for a caller already inside a transaction.
+    # The form before plan 247, for a caller already inside a transaction. It
+    # rewrites no delta; compaction never takes it.
     private def gc_in_one_statement! : Int64
       deleting_objects do
         @db.exec(<<-SQL).rows_affected
@@ -4934,34 +5052,12 @@ module Burl
         args: args, as: Bytes).map { |bin| Merkle.hex(bin) }
     end
 
-    # Drop this note's old versions, keeping every object something
-    # still points at (#538, Paul's "squash A").
-    #
-    # **What survives is not decided here.** `REACHABLE_CTE` is the same
-    # reachability `#gc!` and `Database#needs_compaction?` already use --
-    # every `merkle_roots` row (the live tree, fork pins, retained
-    # history and checkpoints) plus the three hashes of every unresolved
-    # `merge_conflicts` row. So an old version that a published copy's
-    # fork pin still needs as a merge base is kept, and
-    # `Import.require_base!` cannot start refusing a drain because
-    # somebody archived a note. **The shrink therefore arrives as pins
-    # and roots age out rather than at the click**, which is the
-    # property that makes this fail safe.
-    #
-    # Rows, not bytes: SQLite moves freed pages onto the freelist and
-    # `Database#compact!`'s `VACUUM` is what turns them back into file
-    # size. This is deliberately not that -- a whole-database rewrite on
-    # every archive would be a cost nobody asked for.
-    #
-    # `object_edges` follows by `ON DELETE CASCADE`, exactly as in
-    # `#gc!`; one statement, so the reachable set is computed against
-    # the store as it stands.
     # ADR-0052's delete guard, opened for one statement. `schema.sql`'s
     # `objects_keep_annotated` refuses to delete a v8 note or an
     # annotation object unless a row is in `object_delete_allowed`, so an
     # OLDER build -- which cannot read those objects and would sweep them
     # as superseded on a bare open (measured against 1.59.0) -- aborts
-    # instead. This build's two collectors put the row in and take it out
+    # instead. This build's collector puts the row in and takes it out
     # **inside their own transaction**, so a crash between the two rolls
     # back to guarded. `Migrate`'s drop never calls this: if this build
     # ever judged a current object superseded, the guard refuses rather
@@ -4969,7 +5065,7 @@ module Burl
     #
     # **The reset is an `ensure`** (burl-ff, 2026-10-05). Inside an outer
     # transaction -- `#transactional` only yields when `@db` is already a
-    # connection, as for `squash_note!` from `Archive` -- a raise here does
+    # connection, as for a caller of `#gc!` that owns one -- a raise here does
     # not roll anything back by itself, and a caller that rescued and then
     # committed would commit the row and disarm the guard for good.
     private def deleting_objects(&block : -> T) : T forall T
@@ -4978,38 +5074,6 @@ module Burl
         block.call
       ensure
         @db.exec "DELETE FROM object_delete_allowed"
-      end
-    end
-
-    #
-    # The note's surviving deltas are rewritten as full lists first
-    # (ADR-0063). A delta names its base through an edge, and the
-    # reachability above follows edges, so a surviving delta would keep
-    # its whole chain of older versions, which nothing else names: the
-    # very versions the squash exists to drop.
-    def squash_note!(stable_id : String) : Int64
-      prefixes = Merkle.note_prefixes(stable_id)
-      clause = "(#{Array.new(prefixes.size, PREFIX_TEST).join(" OR ")})"
-      args = Merkle.prefix_args(prefixes)
-      transactional do
-        forget_garbage_memo!
-        surviving = @db.query_all(<<-SQL, args: args, as: Bytes)
-          #{REACHABLE_CTE}
-          SELECT hash FROM objects
-           WHERE kind = 'note'
-             AND #{clause}
-             AND hash IN (SELECT hash FROM reachable)
-          SQL
-        EdgeLists.flatten!(@db, only: surviving)
-        deleting_objects do
-          @db.exec(<<-SQL, args: args).rows_affected
-            #{REACHABLE_CTE}
-            DELETE FROM objects
-             WHERE kind = 'note'
-               AND #{clause}
-               AND hash NOT IN (SELECT hash FROM reachable)
-            SQL
-        end
       end
     end
   end

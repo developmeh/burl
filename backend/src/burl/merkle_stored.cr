@@ -43,7 +43,8 @@ module Burl
     end
 
     # Whether everything under `hash` is held. A root's tree always is; a tree
-    # nothing roots can have lost a note's version to `#squash_note!`.
+    # nothing roots can have lost a note's version to an archive in a build
+    # up to 1.85.
     def whole?(hash : Bytes) : Bool
       @db.query_one?(<<-SQL, hash, as: Int64).nil?
         WITH RECURSIVE under(hash) AS (

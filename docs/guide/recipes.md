@@ -399,7 +399,7 @@ In the preview, a step that reads says what it gives, as `gives 2 notes: Inbox, 
 - `would add 2 lines to New, which line 2 makes:` is for a note that an earlier step makes, and the lines are listed under it.
 - `would leave Weekly without the table Notes of Pay` names another recipe that would stop working.
 
-A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. The one thing it does not bring back is the version history of a note the run archived. It refuses if a note the run wrote has changed since, or if you have done something else after the run. A run that a schedule started has no undo.
+A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. It refuses if a note the run wrote has changed since, or if you have done something else after the run. A run that a schedule started has no undo.
 
 A list can be of any length. When going through one needs more memory than the computer has free, the preview or the run stops at that step and says `this step needs more memory than the computer has free, so burl stopped it. It wrote nothing.` What the steps before it wrote stays.
 

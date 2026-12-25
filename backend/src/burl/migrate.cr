@@ -1440,7 +1440,7 @@ module Burl
     # Built from `Merkle`'s constants rather than spelled out here, so
     # the day a tag moves this moves with it. A literal would silently
     # stop matching -- and the failure mode of *this* caller is a
-    # `DELETE` that squashes nothing and reports success, which is the
+    # `DELETE` that drops nothing and reports success, which is the
     # hazard `Merkle.note_prefix` names in its own header.
     #
     # **Eight, not seven, since ADR-0052**: a note has two current tags,

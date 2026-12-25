@@ -641,38 +641,8 @@ module Burl
 
       # `archived "Q3 notes"` (#538).
       #
-      # The acknowledgement for the archive gesture, and it says nothing
-      # about versions -- which is a correction rather than a choice.
-      #
-      # ## What this method used to say, and why it was false
-      #
-      # It reported a count: `dropped 12 older versions`, with
-      # `no older versions to drop` for the zero case. The reasoning was
-      # that `Archive.archive!` ends in `Merkle#squash_note!`, so
-      # archiving costs history and a person should be told.
-      #
-      # Both halves of that are wrong, and the second one is the
-      # interesting one. `#squash_note!` deletes
-      # `WHERE kind = 'note' AND <this note> AND hash NOT IN reachable`.
-      # `Merkle#gc!` deletes `WHERE hash NOT IN reachable` -- **the same
-      # CTE with no filter at all** -- and `Database#compact!` calls
-      # `gc!`, which `App#save_or_compact!` calls whenever
-      # `needs_compaction?`. So the squash's deleted set is a strict
-      # subset of what the app already deletes, unasked, on its own
-      # schedule. Archiving does not cost a version that was not already
-      # going; it only brings one note's collection forward.
-      #
-      # A count here therefore attributed a loss to the gesture that the
-      # gesture does not cause, and it did so **in the one place a
-      # person is watching** -- which is worse than silence, because a
-      # number shown at the moment of an action reads as that action's
-      # price.
-      #
-      # It is worth keeping the shape of how that error survived: the
-      # count was true, the measurement behind it was real, the zero
-      # case was reasoned about carefully and ruled on, and a spec
-      # asserted both branches and was mutation-verified. Everything
-      # downstream of the premise was sound. Nobody read `gc!`.
+      # The acknowledgement for the archive gesture. It says nothing about
+      # versions: an archive drops none.
       def self.archived_note(title : String) : String
         %(archived "#{title}")
       end

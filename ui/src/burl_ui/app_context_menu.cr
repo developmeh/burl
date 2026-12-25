@@ -101,20 +101,9 @@ module Burl
       #
       # ## Why `Archive` asks and `Delete` does not
       #
-      # **CORRECTED.** This comment used to say that `Delete` is undoable
-      # and `Archive` is not, because the archive squashes the note's
-      # history. That was false, and it is worth saying what was wrong
-      # rather than quietly replacing it: `Merkle#squash_note!` deletes
-      # `<this note> AND hash NOT IN reachable`, while `Merkle#gc!`
-      # deletes `hash NOT IN reachable` -- the same CTE, no filter -- and
-      # `Database#compact!` calls `gc!` behind `App#save_or_compact!`.
-      # The squash is a strict subset of collection the app already does
-      # unasked. An archive's undo restores everything a delete's undo
-      # restores.
-      #
-      # So the arm is **not** here because archiving destroys something
-      # `Delete` does not. It is here for what archiving does that has
-      # no other gesture behind it:
+      # The arm is not here because archiving destroys something: it
+      # drops nothing. It is here for what archiving does that has no
+      # other gesture behind it:
       #
       # - it **reparents** the note into the `Archive` section, out of
       #   wherever the person had filed it, and

@@ -201,6 +201,13 @@ module Burl
         wanted = only.map(&.hexstring).to_set
         deltas.select! { |hash| wanted.includes?(hash.hexstring) }
       end
+      write_in_full!(conn, deltas)
+      deltas.size
+    end
+
+    # Rewrites each of these deltas as its full list. The caller has
+    # already found them to be deltas.
+    def self.write_in_full!(conn : Session, deltas : Array(Bytes)) : Nil
       deltas.each do |hash|
         list = resolve(conn, hash)
         conn.exec "DELETE FROM edge_copies WHERE parent_hash = ?", hash
@@ -209,7 +216,6 @@ module Burl
           conn.exec "INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)", hash, i.to_i64, child
         end
       end
-      deltas.size
     end
 
     private def self.resolve_at(db : Session, hash : Bytes, schema : String, depth : Int32) : Array(Bytes)

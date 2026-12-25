@@ -405,15 +405,15 @@ module Burl
     # Why that is sound: everything reachable from home's roots
     # (`Merkle::REACHABLE_CTE`, which starts from `merkle_roots`) is held
     # with every object under it, because every path that deletes an
-    # object deletes only unreachable ones -- `Merkle#gc!`,
-    # `#squash_note!` and the migrations' `delete_doomed!` -- and
-    # `EdgeLists.flatten!` rewrites a list only to children it already
+    # object deletes only unreachable ones -- `Merkle#gc!`
+    # and the migrations' `delete_doomed!` -- and both rewrites of a list
+    # (`EdgeLists.flatten!`, `.write_in_full!`) name only children already
     # reached. `reachable_closed_spec.cr` holds that after each of them.
     #
     # Why only a root, and not any object home holds: an object home
-    # holds that nothing reaches need not have its children.
-    # `#squash_note!` deletes a note's unreachable versions and leaves an
-    # older version of its parent that still names one
+    # holds that nothing reaches need not have its children. An
+    # archive in a build up to 1.85 dropped a note's unreachable versions
+    # and left an older version of its parent that still names one
     # (`reachable_closed_spec.cr`'s counterexample). A walk that stopped
     # there would merge a tree naming an object home lacks.
     #
@@ -527,8 +527,8 @@ module Burl
     #
     # **The scope is found again first, under the write lock.** It was
     # found before the checks, seconds earlier on a large store, and
-    # nothing serializes a drain against another process's `Merkle#gc!` or
-    # `#squash_note!` but SQLite's own lock. An object home held then,
+    # nothing serializes a drain against another process's `Merkle#gc!`
+    # but SQLite's own lock. An object home held then,
     # unreachable, can be collected in between, and the copy's tree may
     # name it (a note edited back to old text). The scope has to see that
     # home no longer holds it, or the merged tree names an object home

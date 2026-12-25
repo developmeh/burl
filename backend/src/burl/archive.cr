@@ -90,8 +90,7 @@ module Burl
     end
 
     # The transition (#538): the section exists, the note moves into it,
-    # the flag goes on it and on every note under it, and each one's
-    # unpinned history goes (#564).
+    # and the flag goes on it and on every note under it (#564).
     # **The one write an archived note accepts.**
     #
     # It is **not** the only thing that sets the flag. A drain
@@ -126,49 +125,20 @@ module Burl
     # a live note under `Archive`, or -- on the un-archive side -- a
     # flagged note outside it, which nothing can reach.
     #
-    # **The squash is last, and it has to be.** `#set_archived` ends in
-    # `Merkle#touch!`, which rehashes the path and publishes a new live
-    # root -- so only after it is the pre-archive object unreachable and
-    # the post-archive one live. Squashing first would either delete
-    # nothing or delete the version the tree still names.
-    #
-    # `#squash_note!` keeps every object something still points at, so
-    # what this drops is the note's old versions **that nothing else
-    # needs**: a version a published copy's fork pin holds as a merge
-    # base survives, and the bytes come back when that pin ages out and
-    # the next compaction runs. That is Paul's "squash A" and it is why
-    # archiving can never make `Import.require_base!` refuse a drain.
-    #
-    # **Returns how many objects the squashes collected**, summed over the
-    # notes it flagged, as `Archived#dropped`, beside the ids it flagged
-    # (#538, #564).
-    #
-    # **Nothing in the UI displays it, deliberately.** #538's gesture
-    # reported it in the footer until the premise behind that report was
-    # refuted: this count is a strict subset of what `#gc!` deletes on
-    # the same reachability, and `Database#compact!` runs `#gc!` unasked
-    # behind `App#save_or_compact!`. So the squash collects nothing that
-    # was not already going -- it brings one note's collection forward
-    # -- and a figure shown at the moment of the gesture attributed a
-    # loss to it that it does not cause.
-    #
-    # The value is still worth returning. It distinguishes "archived,
-    # collected nothing" from "did not archive", which a caller reading
-    # the tree cannot, and it is the honest measure of what this call
-    # freed for anybody counting bytes rather than warning a person.
+    # **It reads no history.** "Squash A" (#538) used to drop the notes'
+    # old versions here, one walk of the whole store per note. Paul ruled
+    # on 2026-12-25 that archiving does not wait for it
+    # (burl://note/01a2af41ad437d8f88c6d681c76ce421): `Merkle#gc!` drops
+    # them at the next compaction.
     def self.archive!(notes : Notes, id : Int64) : Archived
-      # Plan 285 (lane-busywrites; the audit, note 404): still more than
-      # one window -- the section (when it is new), the move and the
-      # subtree's flags (one window since lane-unarchiveone), then the
-      # squashes. A squash refused after the flags have committed would leave the note archived
-      # with its undo never pushed (the caller raises before `push_edit`),
-      # so this waits for the lock even inside a caller's refuse-at-once
-      # scope (the UI's frame).
+      # Plan 285 (lane-busywrites; the audit, note 404): two windows, the
+      # section (when it is new) and then the move and the flags (one
+      # window since lane-unarchiveone). This waits for the lock even
+      # inside a caller's refuse-at-once scope (the UI's frame).
       WriteTransaction.waiting do
         section = notes.archive_section!
         raise Error.new("the Archive section cannot be archived") if id == section.id
-        stable_id = notes.find(id).try(&.stable_id) ||
-                    raise Error.new("no note #{id} to archive")
+        raise Error.new("no note #{id} to archive") unless notes.find(id)
         # The flag goes on the whole subtree: `ReadOnly.check!` reads each
         # row's own flag, so a folder flagged alone would leave its
         # children writable (#564, Paul's ruling 2026-09-16). Only the
@@ -187,11 +157,7 @@ module Burl
           notes.archive_into!(id, section.id, notes.next_sort_key(section.id))
           flagged = notes.archive_descendants!(id)
         end
-        # One squash per note this call flagged: the expensive half of a
-        # cascade. A descendant flagged before was not changed here.
-        dropped = notes.merkle.squash_note!(stable_id) +
-                  flagged.sum(0_i64) { |d| notes.merkle.squash_note!(d.stable_id) }
-        Archived.new(dropped, [id] + flagged.map(&.id), closed.marked, closed.unmarked)
+        Archived.new([id] + flagged.map(&.id), closed.marked, closed.unmarked)
       end
     end
 
@@ -317,11 +283,10 @@ module Burl
       end
     end
 
-    # What `.archive!` did: the objects its squashes collected, and every
-    # note it flagged, the target first. An undo clears exactly `flagged`,
+    # What `.archive!` did: every note it flagged, the target first. An undo clears exactly `flagged`,
     # so it needs no second read of a subtree another process may have
     # changed since.
-    record Archived, dropped : Int64, flagged : Array(Int64), marked : Array(Marked) = [] of Marked,
+    record Archived, flagged : Array(Int64), marked : Array(Marked) = [] of Marked,
       unmarked : Array(String) = [] of String
 
     # One heading line `.close_questions!` closed as stale: its note, the

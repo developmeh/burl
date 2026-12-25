@@ -2354,8 +2354,8 @@ CREATE TRIGGER annotations_revive_ai AFTER INSERT ON blocks
 -- What an older build DOES run is a trigger stored in the file. This
 -- one aborts any delete of those objects unless a row is in
 -- `object_delete_allowed`, and the older build's migration rolls back:
--- it refuses to open the file, and nothing is lost. This build's two
--- collectors (`Merkle#gc!`, `#squash_note!`) put a row in and take it out
+-- it refuses to open the file, and nothing is lost. This build's
+-- collector (`Merkle#gc!`) puts a row in and takes it out
 -- inside their own transaction, so an empty table -- the state any crash
 -- rolls back to -- is the guarded one.
 CREATE TABLE object_delete_allowed (

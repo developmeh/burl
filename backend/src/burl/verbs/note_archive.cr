@@ -13,11 +13,12 @@ module Burl
         description: "Archive a note AND EVERY NOTE UNDER IT: the note moves into the root " \
                      "Archive section with its descendants under it, all of them " \
                      "become READ-ONLY to every other tool here, open questions in them " \
-                     "close as stale, and collapsed history is dropped unless a file needs it. " \
+                     "close as stale, and their old versions are dropped at a later compaction " \
+                     "unless something still needs them. " \
                      "IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a " \
                      "person moves the note back out of the Archive section in burl " \
                      "itself, and what they get back is the note and everything under it, " \
-                     "editable, with the collapsed history GONE and not restored. Archiving is for a note " \
+                     "editable. Old versions already dropped are not restored. Archiving is for a note " \
                      "somebody has finished with; ask before archiving anything you " \
                      "were not asked to archive. Search finds it with archived: true; " \
                      "burl_note_read still reads it.",
@@ -33,8 +34,8 @@ module Burl
                    "person moves a note back out of the Archive section.",
           writes: "The note's parent (the Archive section, made if there is none), the " \
                   "archived flag on it and on every note under it that is not archived " \
-                  "yet, each unanswered question in them closed as stale, and their " \
-                  "collapsed version history, which is dropped.",
+                  "yet, and each unanswered question in them closed as stale. A later " \
+                  "compaction drops their old versions that nothing else needs.",
           preview: "The note's new parent, each note that would be flagged, and the body " \
                    "of each note whose questions would be closed as stale."),
       )
@@ -68,11 +69,7 @@ module Burl
       # The app's own archive undo (`EditController#archive_selected`), as
       # one window: the note moved back where it was, the flag cleared on
       # exactly the notes this archive flagged, and the questions it closed
-      # reopened. **What it cannot give back is the collapsed history the
-      # archive dropped** (`Merkle#squash_note!`): the notes read as they
-      # did, but their older versions are gone, so a checkout to a moment
-      # before the archive no longer has them. A section the archive made
-      # stays, empty.
+      # reopened. A section the archive made stays, empty.
       def undo(notes : Notes, undo : JSON::Any) : Nil
         Verbs.check!(notes, undo)
         data = undo["data"]
@@ -112,8 +109,7 @@ module Burl
         plan.bodies.keys.sort!.each do |note_id|
           changes << Change.new(note_id, "body", notes.find(note_id).try(&.body), plan.bodies[note_id])
         end
-        unpredicted = ["how many collapsed versions the history squash drops; " \
-                       "it is counted only as it runs"]
+        unpredicted = [] of String
         unpredicted << "the new #{Archive::SECTION_TITLE} section note itself" if plan.section.nil?
         unpredicted.concat(plan.unpredicted)
         Preview.new(changes, unpredicted)
