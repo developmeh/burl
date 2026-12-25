@@ -145,3 +145,21 @@ describe "a due check in the window" do
     end
   end
 end
+
+# The notebook of a window opened with no file: its path names where a save
+# would go, and nothing is there to open a second handle on.
+describe "a due check on a notebook with no file" do
+  it "says nothing and fails nothing" do
+    with_test_dir do |dir|
+      db = Burl::Database.in_memory(File.join(dir, "untitled.burl"))
+      app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+      begin
+        app.dfr_setup!(DFR_NOW)
+        app.due_frames!
+        app.dfr_status.should be_nil
+      ensure
+        app.close_database!
+      end
+    end
+  end
+end
