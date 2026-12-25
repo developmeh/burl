@@ -1,0 +1,4 @@
+# Plan SAVEKEEPS. The next Ctrl+S that works: the failure is gone from
+# both footer ends.
+mode EditBody
+footer_save saved 14:32

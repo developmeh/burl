@@ -8363,6 +8363,11 @@ drop-line-depth-left-of-3	expand-all,drag-hover:100:204:53:154
 # the footer says which action failed, and the two steps after it
 # (`escape` closing the rename field, `down` moving the selection) work.
 action-failed-survived	expand-all,down,action-fails:create-sibling,create-sibling,escape,down
+# Plan SAVEKEEPS slice 1 (Paul, 2026-12-24): a save that fails keeps the
+# window and the text. The full-disk footer, and the one after a later
+# save lands. `save-fails:full` makes every save raise until `save-works`.
+save-failed-footer	expand-all,down,edit-body,type:Not saved yet. ,save-fails:full,save	4	1280x800
+save-failed-lands	expand-all,down,edit-body,type:Not saved yet. ,save-fails:full,save,save-works,save	4	1280x800
 
 # Plan 285, TREEOVERFLOW (Paul, note 919): the tree stops where the
 # editor keeps 90 px and both its gaps before the CONTEXT column, so

@@ -1,0 +1,7 @@
+# Plan SAVEKEEPS. The window is still open and still editing after a
+# Ctrl+S that hit a full disk: both footer ends say so, and the typed
+# text is in the recovered folder.
+mode EditBody
+footer_file could not save - the disk is full - your text is still here - Ctrl+S tries again
+footer_save not saved
+recovered_contains Not saved yet.
