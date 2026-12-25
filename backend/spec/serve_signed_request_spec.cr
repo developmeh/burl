@@ -2179,12 +2179,15 @@ private def tie_thin(dbs : Array(Burl::Database), later : Time::Span) : Nil
 end
 
 # Home edits the note `title`, which the only merge here brought, and archives
-# it once no row names the merge's result or what it took in: the result still
-# names the version from before the edit, which the archive deletes.
+# it when the rows it has left are the one from before the merge and, if it
+# still has it, the merge's history row: the merge's result still names the
+# version from before the edit, which the archive deletes.
 private def tie_hole_result(home : Burl::Database, title : String) : Nil
-  result, theirs = home.db.query_one("SELECT merged_root, theirs_root FROM imports", as: {Bytes, Bytes})
+  result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
   tie_set(home, title, "edited since")
-  home.db.exec("DELETE FROM merkle_roots WHERE kind <> 'live' AND hash IN (?, ?)", result, theirs)
+  home.db.exec(<<-SQL)
+    DELETE FROM merkle_roots WHERE kind <> 'live' AND coalesce(reason, '') <> 'before' AND coalesce(reason, '') NOT LIKE 'import %'
+    SQL
   Burl::Archive.archive!(Burl::Notes.new(home.db), tie_note(home, title).id)
   home.save
   home.merkle.whole?(result).should be_false
@@ -2331,12 +2334,13 @@ describe "what a merge leaves for a copy that returns later (TIEBASE)" do
         home = s.db
         Burl::Notes.new(a.db).create(nil, "Brought", body: "brought by a")
         a.save
+        home.merkle.retain!("before")
         tie_file_merge(home, a)
         with_scratch_path do |b_path|
           home.publish_snapshot_to(b_path)
           b = Burl::Database.open(b_path)
           begin
-            home.db.exec("DELETE FROM merkle_roots WHERE kind = 'history'") unless with_history
+            home.db.exec("DELETE FROM merkle_roots WHERE reason LIKE 'import %'") unless with_history
             tie_hole_result(home, "Brought")
             tie_set(b, "Plan", "b plan")
             tie_file_merge(home, b)
@@ -2357,9 +2361,12 @@ describe "a merge's result that is short of a part, or only kept (TIEBASE)" do
       home = s.db
       Burl::Notes.new(a.db).create(nil, "Brought", body: "brought by a")
       a.save
+      home.merkle.retain!("before")
       tie_file_merge(home, a)
       tie_file_merge(a, home)
-      home.db.exec("DELETE FROM merkle_roots WHERE kind = 'history'")
+      result = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
+      a.merkle.roots.select(&.name.ends_with?(":consumed")).map(&.hash).should eq([Burl::Merkle.hex(result)])
+      home.db.exec("DELETE FROM merkle_roots WHERE reason LIKE 'import %'")
       tie_hole_result(home, "Brought")
       tie_set(a, "Plan", "a plan")
       tie_file_merge(home, a)
