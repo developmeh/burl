@@ -87,7 +87,9 @@ To look only at the notes directly under one note, say so: `Find note linking to
 
 The list is the same each time the notebook is the same, on each of your computers. It is read before the first step runs, so it does not show what an earlier step of the same run wrote.
 
-A recipe that runs on a schedule, on a trigger or from a todo.txt line, and finds across the notebook, changes at most 100 notes in one run. The notes under one it moves, archives or deletes count too. A run that would change more writes nothing and says so. To allow more, write the number under the `Recipe:` line, as `Limit: 500 found notes`. A recipe an assistant sends stays at 100.
+A recipe that runs on a schedule, on a trigger or from a todo.txt line, and finds across the notebook, changes at most 100 notes in one run. A run that would change more writes nothing and says so. To allow more, write the number under the `Recipe:` line, as `Limit: 500 found notes`. A recipe an assistant sends stays at 100, and the notes under one it moves, archives or deletes count too.
+
+Such a recipe cannot yet delete, move or archive notes when it runs by itself: the step says so, and you press run.
 
 To read a table other than a note's first, name it by the heading above it: `Find table named "Filed calls" in [[Calls log]] as filed`, in any mix of capitals. The heading needs no mark. The table is the first one between that heading and the next heading of its level or higher. When the recipe is saved, burl ties the step to that heading, so the step keeps finding the table after you change the heading's words, and burl writes the new words into the step. A table cut and pasted elsewhere in the same note is found again, and so is one you delete and make again under the same name. If another table with that name was already in the note, the step does not switch to it. A step is marked when its name finds no heading, when two headings with that name each have a table, or when the heading has no table, and the recipe does not run until that is fixed.
 

@@ -201,6 +201,10 @@ module Burl
         end
 
         private def run_and_record!(notes : Notes, log : TableRunLog, off_window : Bool) : Done?
+          if step = BurlRecipe::Find.not_by_itself(@run.records.map(&.step))
+            reason = "line #{step.line}: #{BurlRecipe::Find::PRESS_RUN}"
+            return record!(log, "failed", 0, reason, {reason: reason, written: 0}.to_json)
+          end
           @run.landing = ->(conn : DB::Connection) do
             log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
           end

@@ -51,6 +51,24 @@ module BurlRecipe
       false
     end
 
+    # Until many writes make one tree update (BATCH-TREE, note 3044), a run
+    # nobody pressed that finds across the notebook takes none of these.
+    NOT_BY_ITSELF = {"delete.note", "note.archive", "note.move"}
+    # What such a run records, and the mark on its step says.
+    PRESS_RUN = "This recipe finds notes across the whole notebook and deletes, moves or archives. " \
+                "It cannot do that by itself yet. Press run."
+
+    # The first of a recipe's `steps` that keeps it from running by itself,
+    # nil when none does. A call to a verb note is named for what it runs.
+    def self.not_by_itself(steps : Array(Run::Step)) : Run::Step?
+      return unless across?(steps)
+      steps.find { |step| deletes_or_moves?(step) }
+    end
+
+    private def self.deletes_or_moves?(step : Run::Step) : Bool
+      NOT_BY_ITSELF.includes?(step.signature.name) || step.inner.any? { |inner| deletes_or_moves?(inner) }
+    end
+
     private def self.linking : Array(Signature)
       words = "Find note linking to {to: note}"
       [words, "#{words} #{ARCHIVED}", "#{words} in {n: note}", "#{words} in {n: notes}"].map do |pattern|

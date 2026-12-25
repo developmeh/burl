@@ -109,6 +109,7 @@ module Burl
                  else                 [] of BurlRecipe::Problem
                  end
       issues = problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info, p.fix) }
+      issues += by_itself_marks(body, library, note_id) if format == FORMAT
       # The tables and the notes its steps name, where the notebook can be
       # read (RL9a; `NoteMarks`).
       if notes = vocabulary.notes
@@ -119,6 +120,19 @@ module Burl
         issues += NoteMarks.marks(notes, body, reads, vocabulary)
       end
       issues
+    end
+
+    # The mark on the step that keeps a recipe from running by itself (note
+    # 3044). It is no problem: a run by hand takes the step.
+    private def self.by_itself_marks(body : String, library : BurlRecipe::Vocabulary, note_id : Int64?) : Array(Issue)
+      none = [] of Issue
+      recipe = BurlRecipe::Parser.note(body).blocks.first?
+      return none unless recipe && recipe.kind.recipe?
+      reads = BurlRecipe::Calls.step_reads(body, library, note_id)
+      steps = BurlRecipe::Run.planned(reads.select(&.block.== recipe.line), reads, library, note_id, body: body)
+      step = BurlRecipe::Find.not_by_itself(steps) || return none
+      text = body.split('\n')[step.line - 1]
+      [Issue.new(step.line, text.size - text.lstrip.size, text.rstrip.size, BurlRecipe::Find::PRESS_RUN, true, nil)]
     end
 
     # Every ```recipe fence in a markdown body, its lines numbered as the
