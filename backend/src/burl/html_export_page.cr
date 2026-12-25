@@ -136,11 +136,15 @@ module Burl
     # `stylesheet` is the href of the site's own stylesheet, linked after
     # burl's so its rules win. `page` names what the page is, `note` or
     # `index`, as the body's `data-page`, for a site to style the two apart.
+    #
+    # `scripts` says whether the page has a script of its own. Without one it
+    # carries `script-src 'none'`, ahead of the title. Every caller says which.
     def self.document(title : String, body : String, stylesheet : String? = nil, page : String? = nil,
                       *, scripts : Bool) : String
       String.build do |io|
         io << "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
         io << "<meta charset=\"utf-8\">\n"
+        io << "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none'\">\n" unless scripts
         io << "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
         io << "<title>" << HTML.escape(title) << "</title>\n"
         io << "<style>\n" << STYLE << "\n</style>\n"
