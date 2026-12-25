@@ -348,6 +348,152 @@ describe "a copy's report names whose trust level changes" do
     end
   end
 
+  it "names them in the report of a copy whose notes have not changed, which is then more than nothing to do" do
+    lenovo, studio, dana = TcrKey.new("lenovo"), TcrKey.new("studio-mac"), TcrKey.new("Dana")
+    tcr_home do |home, note_id|
+      tcr_link(home, lenovo, studio)
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path, edit: nil) { |fork| tcr_trust(fork, studio, dana, "trusted") }
+        tcr_as(lenovo) do
+          report = home.import_report(path)
+          tcr_rows(report).should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
+          report.nothing_to_do.should be_false
+          report.notes.should be_empty
+          report.blocks.should be_empty
+          tcr_level(home, lenovo, dana.fingerprint).should be_nil
+          home.import_from!(path).nothing_to_do.should be_false
+        end
+      end
+      # With identity off such a copy is nothing to do, as before.
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path, edit: nil) { |fork| tcr_trust(fork, studio, TcrKey.new("Eve"), "trusted") }
+        tcr_store(->(_config : Burl::Identity::Config) { nil }) do
+          home.import_report(path).nothing_to_do.should be_true
+        end
+      end
+    end
+  end
+
+  it "names them beside a run record in a copy whose notes have not changed" do
+    lenovo, studio, dana = TcrKey.new("lenovo"), TcrKey.new("studio-mac"), TcrKey.new("Dana")
+    tcr_home do |home, note_id|
+      tcr_link(home, lenovo, studio)
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path, edit: nil) do |fork|
+          tcr_trust(fork, studio, dana, "trusted")
+          fork.db.exec "INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
+                       "VALUES ('rid', '2026-11-26T07:00', 'studio', 'ran', '2026-11-26T07:00:01.000Z', x'01', '')"
+        end
+        tcr_as(lenovo) do
+          report = home.import_report(path)
+          report.runs.should eq(1)
+          tcr_rows(report).should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
+          report.trust_line.should eq("1 trust change(s)")
+        end
+      end
+    end
+  end
+
+  it "asks nothing for a copy that arrives over the network, and the records land" do
+    lenovo, studio, dana = TcrKey.new("lenovo"), TcrKey.new("studio-mac"), TcrKey.new("Dana")
+    tcr_home do |home, note_id|
+      tcr_link(home, lenovo, studio)
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path) { |fork| tcr_trust(fork, studio, dana, "trusted") }
+        tcr_as(lenovo) do
+          home.import_from!(path, from_network: true).identity_trust.should be_empty
+          tcr_level(home, lenovo, dana.fingerprint).should eq("trusted")
+        end
+      end
+    end
+  end
+
+  it "uses a person's words for an agent's key raised past guidance" do
+    lenovo, studio = TcrKey.new("lenovo"), TcrKey.new("studio-mac")
+    tcr_home do |home, note_id|
+      tcr_link(home, lenovo, studio)
+      agent = tcr_agent(home, "lane-a", studio)
+      Burl::Identity::Trust.record!(home.db, studio, agent, "guidance")
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path) do |fork|
+          # No burl writes this level for an agent's key; a copy can hold it.
+          notebook = Burl::Identity::Link.notebook_of(fork.db).not_nil!
+          signature = studio.sign(Burl::Identity::Trust.statement(notebook, studio.fingerprint, agent, "trusted", 2_i64))
+          fork.db.exec(<<-SQL, studio.fingerprint, agent, signature)
+            INSERT INTO trust_records (signer_fingerprint, subject_fingerprint, level, counter, signature)
+            VALUES (?, ?, 'trusted', 2, ?)
+            SQL
+        end
+        tcr_as(lenovo) do
+          tcr_level(home, lenovo, agent).should eq("guidance")
+          report = home.import_report(path)
+          short = Burl::Identity::TrustChanges.short_key(agent)
+          tcr_rows(report).should eq([%("(no name)" #{short}: raised to trusted by studio-mac)])
+          report.identity_trust.first.gains_trusted?.should be_true
+        end
+      end
+    end
+  end
+
+  it "quotes a name the copy gives a key this file held only as an agent's" do
+    lenovo, studio, dana = TcrKey.new("lenovo"), TcrKey.new("studio-mac"), TcrKey.new("Dana")
+    tcr_home do |home, note_id|
+      tcr_link(home, lenovo, studio)
+      home.db.exec("INSERT INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, 'lane-d', 'alias')",
+        dana.fingerprint, dana.root.public_key)
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path) do |fork|
+          fork.db.exec("DELETE FROM identity_keys WHERE fingerprint = ? AND kind = 'alias'", dana.fingerprint)
+          tcr_trust(fork, studio, dana, "trusted")
+        end
+        tcr_as(lenovo) do
+          tcr_rows(home.import_report(path)).should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
+        end
+      end
+    end
+  end
+
+  it "names a level that falls when a copy brings the key that makes a held revocation count" do
+    lenovo, studio, laptop, dana = TcrKey.new("lenovo"), TcrKey.new("studio-mac"), TcrKey.new("laptop-2"), TcrKey.new("Dana")
+    tcr_home do |home, note_id|
+      tcr_link(home, lenovo, studio)
+      tcr_link(home, lenovo, laptop)
+      tcr_link(home, laptop, studio)
+      tcr_trust(home, studio, dana, "trusted")
+      Burl::Identity::Link.revoke_key!(home.db, laptop, studio.fingerprint)
+      # Home holds the revocation and not the key of the computer that made it.
+      home.db.exec("DELETE FROM identity_keys WHERE fingerprint = ?", laptop.fingerprint)
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path) { |fork| tcr_roots(fork, laptop) }
+        tcr_as(lenovo) do
+          tcr_level(home, lenovo, dana.fingerprint).should eq("trusted")
+          tcr_rows(home.import_report(path)).should eq(["Dana #{dana.short}: removed, studio-mac's key ended"])
+        end
+      end
+    end
+  end
+
+  it "names everybody when a copy brings the key that makes a held revocation of this computer's key count" do
+    lenovo, laptop, dana, eve = TcrKey.new("lenovo"), TcrKey.new("laptop-2"), TcrKey.new("Dana"), TcrKey.new("Eve")
+    tcr_home do |home, note_id|
+      tcr_link(home, lenovo, laptop)
+      tcr_trust(home, lenovo, dana, "trusted")
+      tcr_trust(home, lenovo, eve, "verified")
+      Burl::Identity::Link.revoke_key!(home.db, laptop, lenovo.fingerprint)
+      home.db.exec("DELETE FROM identity_keys WHERE fingerprint = ?", laptop.fingerprint)
+      with_scratch_path do |path|
+        tcr_fork(home, note_id, path) { |fork| tcr_roots(fork, laptop) }
+        tcr_as(lenovo) do
+          tcr_level(home, lenovo, dana.fingerprint).should eq("trusted")
+          tcr_rows(home.import_report(path)).should eq([
+            "Dana #{dana.short}: removed, this computer's key ended",
+            "Eve #{eve.short}: removed, this computer's key ended",
+          ])
+        end
+      end
+    end
+  end
+
   it "prints the trust line and its rows in the terminal's report" do
     lenovo, studio, dana = TcrKey.new("lenovo"), TcrKey.new("studio-mac"), TcrKey.new("Dana")
     tcr_home do |home, note_id|

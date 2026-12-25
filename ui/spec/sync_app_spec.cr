@@ -440,6 +440,24 @@ describe "Burl::UI::Footer's words for a sync (plan 411)" do
     footer.sync_with_trust(line, [held, seen, held]).should eq("#{line}. Trust: 3 people changed, see Identity.")
     footer.sync_with_trust(line, [held, agent]).should eq("#{line}. Trust: 2 changes, see Identity.")
   end
+
+  it "says the trust change when the sync waits for answers, and when their half landed and yours was not sent" do
+    footer = Burl::UI::Footer
+    held = [Burl::Identity::TrustChanges::Change.new("Dana", "1YRW...8LM", false, false, nil, "trusted", "studio-mac")]
+    none = [] of Burl::Identity::TrustChanges::Change
+    footer.sync_ended(Burl::Serve::SyncRecord::Ended::Waits, "studio-mac", "14:32", 7, 0, 2, held).should eq({
+      "studio-mac: 7 changes applied, 2 wait for you  [ Proposals ]  Yours are sent after you answer. Trust: Dana trusted by studio-mac.", nil, false,
+    })
+    footer.sync_ended(Burl::Serve::SyncRecord::Ended::Half, "studio-mac", "14:32", 7, 0, 0, held).should eq({
+      "Got their changes. Yours were not sent. Open Serve for details. Trust: Dana trusted by studio-mac.", nil, true,
+    })
+    footer.sync_ended(Burl::Serve::SyncRecord::Ended::Whole, "studio-mac", "14:32", 7, 3, 0, held).should eq({
+      "Synced with studio-mac at 14:32: 7 changes came in, 3 sent. Trust: Dana trusted by studio-mac.", nil, false,
+    })
+    # With no trust change each line is as it was.
+    footer.sync_ended(Burl::Serve::SyncRecord::Ended::Waits, "studio-mac", "14:32", 7, 0, 2, none)[0].should eq(footer.sync_waits("studio-mac", 7, 2))
+    footer.sync_ended(Burl::Serve::SyncRecord::Ended::Half, "studio-mac", "14:32", 7, 0, 0, none).should eq({Burl::UI::Footer::SYNC_HALF, nil, true})
+  end
 end
 
 # Serve shows the computers this notebook syncs with (plan 411, SLICE
