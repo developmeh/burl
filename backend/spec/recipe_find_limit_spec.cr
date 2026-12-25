@@ -95,14 +95,15 @@ describe "a scheduled recipe that finds across the notebook" do
   end
 
   it "does not delete, move or archive by itself, and names the step" do
-    # There is no archive of a list, so it takes the first one found.
-    [{["Delete pages"], 4}, {["Move pages under [[Shelf]]"], 4}, {["First of pages as one", "Archive one"], 5}].each do |steps, line|
-      limited(1, ["Find note linking to [[Roadmap]] as pages"] + steps) do |run|
-        outcome(run).should eq([{"failed", "line #{line}: #{BurlRecipe::Find::PRESS_RUN}"}])
+    # Archive takes one note, not a list, so it names one.
+    ["Delete pages", "Move pages under [[Shelf]]", "Archive [[Shelf]]"].each do |step|
+      limited(1, ["Find note linking to [[Roadmap]] as pages", step]) do |run|
+        outcome(run).should eq([{"failed", "line 4: #{BurlRecipe::Find::PRESS_RUN}"}])
         run.done[0].written.should eq(0)
         run.notes.children(run.shelf).should be_empty
         note = run.notes.find(run.linking[0]).not_nil!
         note.archived?.should be_false
+        run.notes.find(run.shelf).not_nil!.archived?.should be_false
         Burl::Deleted.deleted?(run.notes, note.id).should be_false
       end
     end
