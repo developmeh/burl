@@ -451,18 +451,26 @@ module Burl
         @actions["undo"].call
       end
 
-      # "read and accept". A recipe that calls no verb note is accepted at
-      # once, as in slice 3: the recipe on screen is all there is to read.
-      # One that calls verb notes opens the panel on everything the
-      # acceptance covers first (REVIEW 1528, vn-accept-transitive), and
-      # its "accept" is `#recipe_accept_confirm!`.
+      # Why accept waits for the panel, or nil when the recipe on screen is
+      # all there is to read: the panel says what it does not.
+      private def recipe_must_read(id : Int64) : String?
+        acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
+        return "Open read and accept first: it shows the verb notes this accepts." unless acceptance.reach_report(id).empty?
+        return "Open read and accept first: it says when this recipe runs by itself." if recipe_trigger_parent
+        return unless Burl::Recipe::Acceptance.reads_notebook?(acceptance.reach_of(@body_editor.text))
+        "This recipe reads the whole notebook. Read it to the end, then accept."
+      end
+
+      # "read and accept". A recipe with nothing more to read is accepted at
+      # once, as in slice 3. One that calls verb notes, runs by itself or
+      # reads the whole notebook opens the panel on everything the
+      # acceptance covers first (REVIEW 1528, vn-accept-transitive; note
+      # 3044), and its "accept" is `#recipe_accept_confirm!`.
       def recipe_accept! : Nil
         id = @body_note_id || return
         return unless recipe_run_bar?
         flush_body! if @body_autosaver.dirty?
-        if Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty? && !recipe_trigger_parent
-          return recipe_accept_confirm!
-        end
+        return recipe_accept_confirm! unless recipe_must_read(id)
         recipe_accept_open!
       end
 
@@ -490,9 +498,9 @@ module Burl
       # run however the acceptance came; this keeps the bar from offering
       # one.
       #
-      # For the same reason it refuses, on a recipe that reaches verb notes,
-      # until the accept panel is open and the end of what it accepts has
-      # been on screen (F3, Paul: "accept is dimmed and refused until the
+      # For the same reason it refuses, on a recipe the panel has more to say
+      # about (`#recipe_must_read`), until the accept panel is open and
+      # the end of what it accepts has been on screen (F3, Paul: "accept is dimmed and refused until the
       # end has been drawn once"): what it accepts is everything the panel
       # lists, so none of it may be accepted unseen.
       def recipe_accept_confirm! : Nil
@@ -503,10 +511,8 @@ module Burl
         end
         flush_body! if @body_autosaver.dirty?
         shown = nil
-        reaches = !Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
-        if reaches || recipe_trigger_parent
-          shows = reaches ? "it shows the verb notes this accepts" : "it says when this recipe runs by itself"
-          return say_status!("Open read and accept first: #{shows}.") unless recipe_run_state.try(&.panel.accept?)
+        if why = recipe_must_read(id)
+          return say_status!(why) unless recipe_run_state.try(&.panel.accept?)
           shown = recipe_run_state.try(&.accept_shown)
           return say_status!("Read to the end to accept: scroll the panel down.") unless recipe_accept_end_seen? && shown
         end

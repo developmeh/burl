@@ -193,7 +193,7 @@ module Burl
       # raised one reads as a change does.
       private def recipe_accept_reading_lines(lines) : Nil
         lines << {0, "Reads the whole notebook.", :ink}
-        limit = BurlRecipe::Trigger.found_of(BurlRecipe::Parser.note(recipe_subject_text)) || return
+        limit = BurlRecipe::Trigger.found_of(BurlRecipe::Parser.note(@body_editor.text)) || return
         usual = BurlRecipe::Trigger::FOUND_NOTES
         lines << {0, "It may change #{limit} found #{limit == 1 ? "note" : "notes"} in one run. The usual limit is #{usual}.",
                   limit > usual ? :changed : :ink}
