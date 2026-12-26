@@ -287,8 +287,6 @@ module Burl
           x, y, LINK_FONT_SIZE, Palette.text)
       end
 
-      # link-dialog: this machine and its words, the linked and pending
-      # machines, and Link a machine....
       # What the machines step draws in a box `room` pixels tall, from its
       # first line down: how many agents and linked machines get a row, and
       # the pixels left under them. `home_extra` is what this machine's row
@@ -319,6 +317,8 @@ module Burl
         LinkLayout.new(aliases, machines, room - row - machines * LINK_ROW_H)
       end
 
+      # link-dialog: this machine and its words, the linked and pending
+      # machines, and Link a machine....
       private def draw_link_machines_step(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
         right = left + text_w - 10
         home = link_home
