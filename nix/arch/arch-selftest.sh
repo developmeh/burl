@@ -1101,6 +1101,36 @@ echo "$work/shape/whole.cr" >"$work/shape/whole.list"
 expect 3 "whole numbers read as 32 bits: as_i and as_i? are rows; as_i64, the bounded reader and a comment are not" -- \
   shape_narrow_whole_numbers "$work/shape/whole.list" "$work/out"
 
+# The levels last seen in Identity: named under backend/src by their own
+# file only, and in the two Identity files of ui/src for the stamp only.
+mkdir -p "$work/shape/seen/backend/src/burl" "$work/shape/seen/ui/src/burl_ui"
+cat >"$work/shape/seen/backend/src/burl/identity_trust_seen.cr" <<'EOF'
+class TrustSeen
+end
+EOF
+cat >"$work/shape/seen/backend/src/burl/identity_trust.cr" <<'EOF'
+require "./identity_trust_seen"
+# TrustSeen is named in this comment.
+level = TrustSeen.new(notebook, file).read(home)
+EOF
+cat >"$work/shape/seen/ui/src/burl_ui/app_identity_people.cr" <<'EOF'
+require "burl-backend/burl/identity_trust_seen"
+key = {home, Burl::Identity::TrustSeen.stamp(@db.db)}
+kept = Burl::Identity::TrustSeen.new(id, path).read(home)
+EOF
+cat >"$work/shape/seen/ui/src/burl_ui/app_trust_since.cr" <<'EOF'
+store = Burl::Identity::TrustSeen.new(id, path)
+EOF
+printf '%s\n' "$work/shape/seen/backend/src/burl/identity_trust_seen.cr" "$work/shape/seen/ui/src/burl_ui/app_trust_since.cr" >"$work/shape/seen/own.list"
+expect 0 "levels last seen: their own file and the window's file may name them" -- \
+  shape_trust_seen_readers "$work/shape/seen/own.list" "$work/out"
+echo "$work/shape/seen/backend/src/burl/identity_trust.cr" >"$work/shape/seen/backend.list"
+expect 2 "levels last seen: another backend file that requires and reads them is two rows, its comment none" -- \
+  shape_trust_seen_readers "$work/shape/seen/backend.list" "$work/out"
+echo "$work/shape/seen/ui/src/burl_ui/app_identity_people.cr" >"$work/shape/seen/people.list"
+expect 1 "levels last seen: an Identity file may name the stamp and its require, and a read is a row" -- \
+  shape_trust_seen_readers "$work/shape/seen/people.list" "$work/out"
+
 # Counting by comment marker. Both fixtures have 4 code lines and 2
 # comment lines, so a limit of 4 passes them and a limit of 3 fails them.
 # The TypeScript one has a `#private` field, which is code there: counted

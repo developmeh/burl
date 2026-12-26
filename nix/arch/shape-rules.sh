@@ -251,3 +251,39 @@ shape_narrow_whole_numbers() {
       }' "$f"
   done <"$list" | sort -u >"$out"
 }
+
+# `<file>: <line>` for each line of the listed Crystal files that names the
+# levels last seen in Identity (`Burl::Identity::TrustSeen`, or its file by
+# a require) where it may not. That file records a look; nothing that
+# decides a level reads it. So under `backend/src` only
+# `identity_trust_seen.cr` names it. In `ui/src` the window's own two
+# files do, and `app_identity_people.cr` and `app_identity_link.cr` may
+# name its require and `TrustSeen.stamp`, which reads the notebook and not
+# the file, and nothing else of it.
+#
+# A comment line is not asked. Which way it fails: a name put together
+# from pieces reads as nothing (toward green), and a second thing named on
+# a line with `TrustSeen.stamp` is a row (toward red).
+shape_trust_seen_readers() {
+  local list="$1" out="$2" f stamp
+  while IFS= read -r f; do
+    stamp=0
+    case "$f" in
+      *backend/src/burl/identity_trust_seen.cr) continue ;;
+      *ui/src/burl_ui/app_trust_since.cr | *ui/src/burl_ui/trust_since_reads.cr) continue ;;
+      *ui/src/burl_ui/app_identity_people.cr | *ui/src/burl_ui/app_identity_link.cr) stamp=1 ;;
+    esac
+    awk -v F="$f" -v STAMP="$stamp" '
+      /^[[:space:]]*#/ { next }
+      /TrustSeen|identity_trust_seen/ {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        rest = line
+        if (STAMP == 1) {
+          gsub(/TrustSeen\.stamp\(/, "", rest)
+          if (rest ~ /^require "burl-backend\/burl\/identity_trust_seen"$/) next
+        }
+        if (rest ~ /TrustSeen|identity_trust_seen/) print F ": " line
+      }' "$f"
+  done <"$list" | sort -u >"$out"
+}

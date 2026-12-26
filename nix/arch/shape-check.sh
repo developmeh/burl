@@ -158,4 +158,13 @@ arch_population "bounded reads of a whole number" "$work/wholes"
 shape_narrow_whole_numbers "$work/wholefiles" "$work/narrow"
 arch_rule "no source file reads a whole number from JSON as 32 bits" "$work/narrow"
 
+# The levels last seen in Identity record a look, and nothing that decides
+# a level reads them (see `shape_trust_seen_readers`). Specs are not asked.
+echo "rule: nothing that decides a trust level names the levels last seen"
+grep -E '^(backend|ui)/src/' "$work/files" >"$work/seenfiles"
+while IFS= read -r f; do grep -Hn 'TrustSeen' "$f"; done <"$work/seenfiles" >"$work/seennames"
+arch_population "lines naming the levels last seen in backend/src and ui/src" "$work/seennames"
+shape_trust_seen_readers "$work/seenfiles" "$work/seenreaders"
+arch_rule "nothing that decides a trust level names the levels last seen" "$work/seenreaders"
+
 exit "$arch_rc"
