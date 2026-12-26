@@ -222,6 +222,7 @@ module Burl
       # written. The pin `ingest_up!` set goes on every path.
       private def drain_up(context : HTTP::Server::Context, up : SyncExchange::Up, spool : String?,
                            signer : String?) : Import::Result?
+        wait_for_writes
         pin = begin
           SyncExchange.ingest_up!(@database, up)
         rescue ex : SyncExchange::Error | Merkle::Error
