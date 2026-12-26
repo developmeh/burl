@@ -279,7 +279,7 @@ describe "a scheduled run across the notebook, on the window" do
 
   it "keeps the objects a sync sends part way, and takes them once the run has ended" do
     duewhole_window do |win|
-      held = Burl::Merkle.new(win.db.db).roots.map(&.hash).uniq
+      held = Burl::Merkle.new(win.db.db).roots.map(&.hash).uniq!
       duewhole_sent(win) { |url, code, sender| Burl::Serve::Client.send_up(url, code, sender, held).not_nil!.nothing_to_do.should be_false }
     end
   end
@@ -292,7 +292,7 @@ describe "a scheduled run across the notebook, on the window" do
 
   it "takes no sync's objects that waited once the host has stopped" do
     duewhole_window do |win|
-      held = Burl::Merkle.new(win.db.db).roots.map(&.hash).uniq
+      held = Burl::Merkle.new(win.db.db).roots.map(&.hash).uniq!
       duewhole_sent(win, stop: true) { |url, code, sender| Burl::Serve::Client.send_up(url, code, sender, held) }
     end
   end
