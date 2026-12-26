@@ -112,7 +112,7 @@ describe Burl::Attachments do
       # Forcing tier 1 hits schema.sql's `CHECK (sz <= 67108864)` -- the
       # schema is the validator, so there is no Crystal-side check to
       # duplicate it (the same division `Notes#set_format` keeps).
-      expect_raises(SQLite3::Exception) { attachments.add_sqlar(note.id, "huge.bin", too_big) }
+      expect_raises(SQLite3::Exception) { attachments.add_sqlar(note.id, "huge2.bin", too_big) }
 
       # ...and exactly at the ceiling is tier 1, matching the CHECK's `<=`.
       attachments.add(note.id, "exact.bin", Bytes.new(Burl::Attachments::SQLAR_MAX_BYTES.to_i))
@@ -245,11 +245,11 @@ describe Burl::Attachments do
       bytes = compressible_bytes(100)
 
       attachments.add(note.id, "dup.txt", bytes)
-      # sqlar's own `name TEXT PRIMARY KEY`, not a Crystal-side check.
-      expect_raises(SQLite3::Exception) { attachments.add(note.id, "dup.txt", bytes) }
+      # Refused by name, whichever table holds the first.
+      expect_raises(Burl::Attachments::Refused) { attachments.add(note.id, "dup.txt", bytes) }
       # ...and the same shape one tier up, on `note_files`' primary key.
       attachments.add_chunked(note.id, "dup2.bin", bytes)
-      expect_raises(SQLite3::Exception) { attachments.add_chunked(note.id, "dup2.bin", bytes) }
+      expect_raises(Burl::Attachments::Refused) { attachments.add_chunked(note.id, "dup2.bin", bytes) }
     end
   end
 
