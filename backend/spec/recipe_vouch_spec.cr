@@ -102,6 +102,21 @@ describe "what a typed save vouches for" do
     end
   end
 
+  # Note 3044, ruled with 2979: what a person types is accepted, the reading
+  # of the whole notebook included, a verb note's too.
+  it "keeps a recipe accepted when the verb note it calls is typed into a find across the notebook" do
+    with_vouch_rig do |rig|
+      verb = rig.note("", "Tidy")
+      rig.typed(verb, VOUCH_VERB)
+      caller = rig.note("", "Call")
+      rig.typed(caller, VOUCH_CALLER)
+      rig.accepted?(caller).should be_true
+      rig.typed(verb, VOUCH_VERB + "\n  Find note linking to [[Log]] as pages")
+      Burl::Recipe::Acceptance.reads_notebook?(rig.acceptance.reach_of(VOUCH_CALLER)).should be_true
+      rig.accepted?(caller).should be_true
+    end
+  end
+
   # Another writer's text is then what the person typed onto.
   it "does not end the asking once another writer has changed the recipe" do
     with_vouch_rig do |rig|
