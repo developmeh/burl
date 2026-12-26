@@ -950,7 +950,7 @@ private def tsa_changed_notes(db : Burl::Database, notes : Burl::Notes, count : 
   db.save
 end
 
-private TSA_BELL = Burl::UI::App::BellTarget
+private alias TsaBell = Burl::UI::App::BellTarget
 
 describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
   it "names one change in the footer's words and counts more, as changes when an agent is among them" do
@@ -983,7 +983,7 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       app.tsa_refresh!
       app.tsa_bell_number.should eq(2)
       app.tsa_open_bell!.changes?.should be_true
-      app.tsa_bell_targets.first(2).should eq([TSA_BELL::Row, TSA_BELL::Row])
+      app.tsa_bell_targets.first(2).should eq([TsaBell::Row, TsaBell::Row])
       app.close_bell!
 
       tsa_trust(db, studio, dana, "trusted")
@@ -993,7 +993,7 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       app.tsa_open_bell!.changes?.should be_true
       app.tsa_bell_rows.size.should eq(3)
       app.tsa_bell_rows.first.should eq(%(Trust: "Dana" #{dana.short} trusted by studio-mac))
-      app.tsa_bell_targets.first(3).should eq([TSA_BELL::TrustRow, TSA_BELL::Row, TSA_BELL::Row])
+      app.tsa_bell_targets.first(3).should eq([TsaBell::TrustRow, TsaBell::Row, TsaBell::Row])
       app.tsa_bell_line.should eq("2 notes changed since you looked")
     end
   end
@@ -1010,7 +1010,7 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       rows = app.tsa_bell_rows
       rows.size.should eq(6)
       rows.first.should start_with("Trust: ")
-      app.tsa_bell_targets.first(6).should eq([TSA_BELL::TrustRow] + [TSA_BELL::Row] * 5)
+      app.tsa_bell_targets.first(6).should eq([TsaBell::TrustRow] + [TsaBell::Row] * 5)
     end
   end
 
@@ -1031,8 +1031,8 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       app.tsa_bell_untracked?.should be_true
       app.tsa_bell_rows.size.should eq(1)
       app.tsa_bell_line.should eq("")
-      app.tsa_bell_targets.first(2).should eq([TSA_BELL::TrustRow, TSA_BELL::TurnOn])
-      app.tsa_bell_offers?(TSA_BELL::ClearAll).should be_false
+      app.tsa_bell_targets.first(2).should eq([TsaBell::TrustRow, TsaBell::TurnOn])
+      app.tsa_bell_offers?(TsaBell::ClearAll).should be_false
     end
   end
 
@@ -1044,14 +1044,14 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       tsa_trust(db, studio, TsaKey.new("Dana"), "trusted")
       app.tsa_refresh!
       app.tsa_open_bell!
-      app.tsa_bell_press!(TSA_BELL::ClearAll)
+      app.tsa_bell_press!(TsaBell::ClearAll)
       app.tsa_bell_strip.should eq("Cleared 2 notes")
       app.tsa_bell_number.should eq(1)
       app.tsa_bell_rows.size.should eq(1)
       app.tsa_bell_rows.first.should start_with("Trust: ")
-      app.tsa_bell_offers?(TSA_BELL::ClearAll).should be_false
+      app.tsa_bell_offers?(TsaBell::ClearAll).should be_false
       app.tsa_since.size.should eq(1)
-      app.tsa_bell_press!(TSA_BELL::Undo)
+      app.tsa_bell_press!(TsaBell::Undo)
       app.tsa_bell_number.should eq(3)
     end
   end
@@ -1068,7 +1068,7 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       app.tsa_bell_number.should eq(1)
       app.tsa_open_bell!
       app.tsa_bell_rows.should eq(["Trust: Dana removed by studio-mac"])
-      app.tsa_bell_press!(TSA_BELL::TrustRow)
+      app.tsa_bell_press!(TsaBell::TrustRow)
       app.tsa_identity_open?.should be_true
       # Opened and not yet drawn: the bell still counts it.
       app.tsa_bell_number.should eq(1)
