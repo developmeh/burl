@@ -8,10 +8,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 
 // DROID-IMAGE (plan 1507, note 1673): the full-screen viewer over a note.
 // Pictures.kt decides which pictures, which one a swipe means and what the
@@ -67,6 +69,12 @@ class PictureViewer(
         w.webViewClient = object : WebViewClient() {
             // Nothing a picture's page does leads anywhere.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            // The picture's renderer can die as the page's can (PageGone).
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                close()
+                Toast.makeText(a, PageGone.WORDS, Toast.LENGTH_LONG).show()
+                return true
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 // After layout, as the page's scroll restore waits for.
                 view.postDelayed({ fitScale = view.scale }, 200)

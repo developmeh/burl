@@ -49,7 +49,14 @@ object LinkPolicy {
 
     // True when a link may open `url` in the page view.
     fun mayShow(url: String?, pagesDir: String): Boolean =
-        isPage(url, pagesDir) || localPath(url, pagesDir)?.toString()?.endsWith(".txt", ignoreCase = true) == true
+        isPage(url, pagesDir) || localPath(url, pagesDir)?.let { path ->
+            path.toString().endsWith(".txt", ignoreCase = true) && path.toFile().length() <= TEXT_LIMIT
+        } == true
+
+    // A longer text file goes to another app, like any other file: from 16 MB
+    // the page view's process died on a small phone and took the app with it
+    // (measured 2026-12-25; 8 MB held).
+    const val TEXT_LIMIT = 1_000_000L
 
     // Where a link the page view does not open may go: the browser, for the web and
     // mail only. Everything else (file:, content:, intent:, javascript: and

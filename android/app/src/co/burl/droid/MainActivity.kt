@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.window.OnBackInvokedDispatcher
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -267,6 +268,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // The page the WebView is showing, as of its last navigation: the
     // bridge answers only while this is part of the published notebook.
     @Volatile private var pageUrl: String? = null
+    // The page whose renderer died, for the gone page's "Try again".
+    private var goneUrl: String? = null
     // Where the reader was when an answer redrew the page; -1 for none.
     // Without it the redraw jumped back to the top (seen on the S24).
     private var restoreScroll = -1
@@ -439,54 +442,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // UI thread since they can be a notebook's attachments over again.
         File(cacheDir, "pages").takeIf { it.exists() }?.let { old -> Thread { old.deleteRecursively() }.start() }
         applicationContext.let { app -> Thread { HandedOut.sweep(app) }.start() }
-        web = PageWebView(this, remarkable = { tree?.byPage(pageUrl) != null }, onRemark = ::remarkSelection)
-        web.settings.javaScriptEnabled = true
-        web.settings.allowFileAccess = true
-        web.settings.allowContentAccess = false
-        web.settings.blockNetworkLoads = true // NET-BLOCK
-        web.addJavascriptInterface(Bridge(), "burl")
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val url = request.url.toString()
-                if (LinkPolicy.mayShow(url, pagesDir)) return false // NAV-POLICY
-                val tapped = request.isForMainFrame && request.hasGesture()
-                when (HandOver.route(url, pagesDir, tapped, pageUrl)) {
-                    HandOver.Route.ATTACHED -> openAttached(url)
-                    HandOver.Route.NOT_HERE -> Toast.makeText(this@MainActivity, HandOver.NOT_HERE, Toast.LENGTH_LONG).show()
-                    else -> leave(url)
-                }
-                return true
-            }
-
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                pageUrl = url
-                // A page's remarks are its own: until paintRemarks reads
-                // the new page's, none are known (M7: it may be another
-                // notebook's page, read before the engine has it open).
-                remarkNote = null; pageLines = emptyList(); pageRemarks = emptyList()
-                if (stripView != null && !samePage(url, landedPage)) dropStrip()
-            }
-
-            override fun onPageFinished(view: WebView, url: String) {
-                pageUrl = url
-                paintCounts()
-                view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
-                view.evaluateJavascript(Pictures.CLICK_JS, null)
-                paintRemarks()
-                val js = landingJs
-                if (js != null && samePage(url, landedPage)) {
-                    landingJs = null
-                    // After layout, as the scroll restore below waits for.
-                    view.postDelayed({ view.evaluateJavascript(js) { found -> Log.i(TAG, "landed, line found: $found") } }, 150)
-                }
-                val y = restoreScroll
-                if (y >= 0) {
-                    restoreScroll = -1
-                    // After layout: the page's height is not known yet here.
-                    view.postDelayed({ view.scrollTo(0, y) }, 150)
-                }
-            }
-        }
+        web = makeWeb()
         // targetSdk 35+ draws edge to edge: keep the page out from under
         // the status and navigation bars (found on Paul's S24, 2026-11-18).
         // The padding goes on a frame around the WebView, because a WebView
@@ -628,6 +584,101 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun systemGestures(): android.graphics.Insets =
         root.rootWindowInsets?.getInsets(WindowInsets.Type.systemGestures()) ?: android.graphics.Insets.NONE
 
+    // The page view. Made again when its renderer process dies (PageGone).
+    private fun makeWeb(): PageWebView {
+        val web = PageWebView(this, remarkable = { tree?.byPage(pageUrl) != null }, onRemark = ::remarkSelection)
+        web.settings.javaScriptEnabled = true
+        web.settings.allowFileAccess = true
+        web.settings.allowContentAccess = false
+        web.settings.blockNetworkLoads = true // NET-BLOCK
+        web.addJavascriptInterface(Bridge(), "burl")
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                if (url == PageGone.AGAIN || url == PageGone.INDEX) {
+                    val again = goneUrl.takeIf { url == PageGone.AGAIN }
+                    view.loadUrl(again ?: PageUrl.of(File(pagesDir, "index.html").path))
+                    return true
+                }
+                if (LinkPolicy.mayShow(url, pagesDir)) return false // NAV-POLICY
+                val tapped = request.isForMainFrame && request.hasGesture()
+                when (HandOver.route(url, pagesDir, tapped, pageUrl)) {
+                    HandOver.Route.ATTACHED -> openAttached(url)
+                    HandOver.Route.NOT_HERE -> Toast.makeText(this@MainActivity, HandOver.NOT_HERE, Toast.LENGTH_LONG).show()
+                    else -> leave(url)
+                }
+                return true
+            }
+
+            // Unhandled, a dead renderer ends the app. Every view in the
+            // app answers this: one that does not is enough.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (view === web) pageDied(detail.didCrash()) else view.destroy()
+                return true
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                pageUrl = url
+                // A page's remarks are its own: until paintRemarks reads
+                // the new page's, none are known (M7: it may be another
+                // notebook's page, read before the engine has it open).
+                remarkNote = null; pageLines = emptyList(); pageRemarks = emptyList()
+                if (stripView != null && !samePage(url, landedPage)) dropStrip()
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                pageUrl = url
+                ReadingPlace.save(nb, url, pagesDir, 0)?.let {
+                    if (prefs.getString(PageGone.KEY, null) == it.page) prefs.edit().remove(PageGone.KEY).apply()
+                }
+                paintCounts()
+                view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
+                view.evaluateJavascript(Pictures.CLICK_JS, null)
+                paintRemarks()
+                val js = landingJs
+                if (js != null && samePage(url, landedPage)) {
+                    landingJs = null
+                    // After layout, as the scroll restore below waits for.
+                    view.postDelayed({ view.evaluateJavascript(js) { found -> Log.i(TAG, "landed, line found: $found") } }, 150)
+                }
+                val y = restoreScroll
+                if (y >= 0) {
+                    restoreScroll = -1
+                    // After layout: the page's height is not known yet here.
+                    view.postDelayed({ view.scrollTo(0, y) }, 150)
+                }
+            }
+        }
+        return web
+    }
+
+    // On the UI thread. The dead view can only be thrown away: a new one
+    // takes its place and says so. The page is remembered, so that neither
+    // a new Activity nor the next start walks into it again by itself.
+    private fun pageDied(crashed: Boolean) {
+        val url = pageUrl
+        Log.w(TAG, "page view gone (crashed=$crashed) on $url")
+        ReadingPlace.save(nb, url, pagesDir, 0)?.let {
+            goneUrl = url
+            prefs.edit().putString(PageGone.KEY, it.page).commit()
+        }
+        val dead = web
+        val holder = dead.parent as? ViewGroup
+        val at = holder?.indexOfChild(dead) ?: -1
+        val params = dead.layoutParams
+        holder?.removeView(dead)
+        dead.destroy()
+        web = makeWeb()
+        pageGestures()
+        holder?.addView(web, at, params)
+        pageUrl = null
+        restoreScroll = -1
+        landingJs = null
+        remarkNote = null; pageLines = emptyList(); pageRemarks = emptyList()
+        if (stripView != null) dropStrip()
+        taps.newPage()
+        web.loadDataWithBaseURL(null, PageGone.html(), "text/html", "utf-8", null)
+    }
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun pageGestures() {
         val density = resources.displayMetrics.density
@@ -2885,7 +2936,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         carryFoot(frame)
         // Back goes note -> tree -> out of the app (Paul, 2026-11-19, on
         // note 1564: "Note → tree → exit").
-        showScreen(frame) { if (drawerView != null) finish() else openDrawer() }
+        showScreen(frame) {
+            when {
+                drawerView != null -> finish()
+                PageGone.backReturns(pageUrl, pagesDir, web.canGoBack()) -> web.goBack()
+                else -> openDrawer()
+            }
+        }
         paintCounts()
         if (syncing) frame.post { paintSync() }
     }
@@ -3521,7 +3578,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun loadResuming(index: String) {
         val saved = resumeAt
         resumeAt = null
-        val (page, scroll) = ReadingPlace.resume(saved, nb, pagesDir, index) { File(it).isFile }
+        val (saidPage, saidScroll) = ReadingPlace.resume(saved, nb, pagesDir, index) { File(it).isFile }
+        val page = PageGone.instead(saidPage, pagesDir, prefs.getString(PageGone.KEY, null))
+        val scroll = if (page == saidPage) saidScroll else -1
         if (saved != null) Log.i(TAG, "resume: ${saved.page} at ${saved.scroll} -> $page at $scroll")
         runOnUiThread {
             if (scroll >= 0) restoreScroll = scroll

@@ -389,7 +389,7 @@
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SheetGeometry.kt test/SheetGeometryTest.kt -d sheet-test.jar
           java -cp sheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SheetGeometryTestKt
           # ROTATEROOT: a new Activity opens at the note the old one saved.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ReadingPlace.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt \
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ReadingPlace.kt app/src/co/burl/droid/PageGone.kt app/src/co/burl/droid/PageUrl.kt app/src/co/burl/droid/LinkPolicy.kt \
             test/ReadingPlaceTest.kt -d readingplace-test.jar
           java -cp readingplace-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar ReadingPlaceTestKt
           # Every regex the app compiles, compiled again with ICU4C, the
