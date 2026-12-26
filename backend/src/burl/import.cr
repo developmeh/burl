@@ -2940,13 +2940,26 @@ module Burl
     # as the ordinals are, for a column holding a BLOB or a number.
     private def self.refuse_bad_note_keys!(conn : DB::Connection, schema : String) : Nil
       groups = Hash(String?, Array(String)).new { |h, k| h[k] = [] of String }
+      long = nil.as(String?)
       Notes.each_sort_key(conn, schema) do |parent, sid, kind, text|
         unless kind == "text" && text # rule:notekeytext
           raise Refused.new("the source's note #{sid} has a sort key of type #{kind}, which SortKey never writes, so nothing was drained")
         end
+        long ||= sid if text.size > SortKey::NOTE_LIMIT # rule:filenotelimit
         groups[parent] << text
       end
+      if long
+        refuse_long_note_key!(conn.query_one("SELECT CAST(title AS TEXT) FROM #{Sql.quote_identifier(schema)}.notes " \
+                                             "WHERE stable_id = ?", long, as: String))
+      end
       refuse_bad_key_groups!(groups)
+    end
+
+    # A note's key cannot be replaced on the way in, being in its hash. The
+    # note is named, since moving it where it came from gives it a short one.
+    def self.refuse_long_note_key!(title : String) : NoReturn
+      raise Refused.new("the source's note #{title.inspect} sorts by a key over #{SortKey::NOTE_LIMIT} characters, " \
+                        "so nothing was drained; move it there and try again")
     end
 
     # One refusal for a copy's and an upload's note keys: `groups` maps a

@@ -5603,7 +5603,8 @@ module Burl
       private def commit_drag(target : RaylibWidgets::TreeView::DropTarget(Note)?) : Nil
         return unless target
         return if (row = @tree.selected_row) && drop_in_place?(row.item, target)
-        key = @notes.sort_key_between(target.prev_sibling.try(&.sort_key), target.next_sibling.try(&.sort_key))
+        key = @notes.sort_key_between(target.prev_sibling.try(&.sort_key), target.next_sibling.try(&.sort_key),
+          under: target.parent_id)
         begin
           @tail_autosaver.edited if @ctl.move_selected_to(target.parent_id, key)
         rescue Notes::CycleError

@@ -690,7 +690,7 @@ module Burl
       waiting_children(parent_id).each do |note|
         max = note.sort_key if note.sort_key > (max || "")
       end
-      SortKey.key_between(max, nil, @device_id)
+      short_key(parent_id, max, nil)
     end
 
     # A `sort_key` strictly between two siblings' keys. Either bound may
@@ -702,8 +702,30 @@ module Burl
     # in the gap, plus this device's suffix. Two devices calling this with
     # the same neighbours get two different keys, both inside the gap, in
     # an order both of them compute the same way — see `Burl::SortKey`.
-    def sort_key_between(before : String?, after : String?) : String
-      SortKey.key_between(before, after, @device_id)
+    #
+    # `under` is the parent of the two: a key over `SortKey::NOTE_MADE` is
+    # given up for one in another of its gaps (`#short_key`).
+    def sort_key_between(before : String?, after : String?, *, under parent_id : Int64?) : String
+      short_key(parent_id, before, after)
+    end
+
+    # A key between `before` and `after`. One over `SortKey::NOTE_MADE` comes
+    # of a sibling with a very long key, and the answer is then the nearest
+    # gap under `parent_id`, between two siblings or before the first, whose
+    # key is not over it. With no such gap it is the long one.
+    private def short_key(parent_id : Int64?, before : String?, after : String?) : String
+      asked = SortKey.key_between(before, after, @device_id)
+      return asked if asked.size <= SortKey::NOTE_MADE # rule:shortkey
+      keys = @db.query_all("SELECT sort_key FROM notes WHERE parent_id IS ?", parent_id, as: String)
+      keys.concat(waiting_children(parent_id).map(&.sort_key)) # rule:shortwaiting
+      keys = keys.uniq!.sort!
+      # Gap `g` is below `keys[g]`; the one asked for is above `before`.
+      wanted = before ? keys.count { |key| key <= before } : 0
+      (0..keys.size).to_a.sort_by! { |g| {(g - wanted).abs, g} }.each do |g| # rule:nearest
+        key = SortKey.key_between(g > 0 ? keys[g - 1] : nil, keys[g]?, @device_id)
+        return key if key.size <= SortKey::NOTE_MADE
+      end
+      asked
     end
 
     # A fresh `notes.stable_id`: 32 lowercase hex characters, no dashes.

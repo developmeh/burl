@@ -102,8 +102,12 @@ module Burl
         Seen::Child.new(child.hash, Digest::SHA256.hexdigest(note.body), place_of(note, note.sort_key))
       end
 
+      # A key counts as far as a repair keeps it (`SortTwins.head`), so a
+      # repaired note keeps its place. Two things follow for a key over that
+      # length: a move between two that begin alike is not seen, and a place
+      # recorded whole by an earlier release reads as changed once.
       private def self.place_of(note : Note, sort_key : String) : String
-        Digest::SHA256.hexdigest({note.title, sort_key, note.archived?, note.format}.to_json)
+        Digest::SHA256.hexdigest({note.title, SortTwins.head(sort_key), note.archived?, note.format}.to_json) # rule:placehead
       end
 
       # Whether all that changed in its place is a repair of a shared sort

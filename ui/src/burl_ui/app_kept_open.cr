@@ -132,7 +132,7 @@ module Burl
         key = original.try do |from|
           siblings = @notes.children(parent)
           after = siblings.index { |note| note.id == from.id }.try { |at| siblings[at + 1]? }
-          @notes.sort_key_between(from.sort_key, after.try(&.sort_key))
+          @notes.sort_key_between(from.sort_key, after.try(&.sort_key), under: parent)
         end
         title = "#{offer.title} - kept #{offer.at.to_local.to_s("%-d %b %H:%M")}"
         made = @notes.create(parent, title, body: text, sort_key: key)

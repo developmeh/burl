@@ -999,7 +999,7 @@ module Burl
           # restored with a new `stable_id` has genuinely lost its
           # relationships — which is why `#write_note` emits the real one
           # and this line is a floor, not a design.
-          sort_key: arg_s?(row, "sort_key") || @notes.sort_key_between(nil, nil),
+          sort_key: arg_s?(row, "sort_key") || @notes.sort_key_between(nil, nil, under: arg_i64?(row, "parent_id")),
           stable_id: arg_id?(row, "stable_id") || Notes.new_stable_id,
           title: arg_s(row, "title"),
           body: arg_s?(row, "body") || "",

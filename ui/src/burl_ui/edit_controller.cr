@@ -211,7 +211,7 @@ module Burl
         after_key = row.try(&.item.sort_key)
         idx = row ? siblings.index { |n| n.id == row.item.id } : nil
         following_key = (idx && siblings[idx + 1]?) ? siblings[idx + 1].sort_key : nil
-        key = @notes.sort_key_between(after_key, following_key)
+        key = @notes.sort_key_between(after_key, following_key, under: parent_id)
         note = perform_create(parent_id, key, title, row.try(&.item.id))
         @tree.select_item(note.id)
         note
@@ -316,7 +316,7 @@ module Burl
         grandparent_siblings = @notes.children(parent.parent_id)
         idx = grandparent_siblings.index { |n| n.id == parent.id }
         following_key = (idx && grandparent_siblings[idx + 1]?) ? grandparent_siblings[idx + 1].sort_key : nil
-        key = @notes.sort_key_between(parent.sort_key, following_key)
+        key = @notes.sort_key_between(parent.sort_key, following_key, under: parent.parent_id)
         moved = perform_move(row.item, parent.parent_id, key)
         @tree.select_item(row.item.id)
         moved
@@ -363,7 +363,8 @@ module Burl
         # "insert after the last". Same negative-index care as above.
         beyond_index = target + direction
         beyond = (beyond_index < 0 || beyond_index >= siblings.size) ? nil : siblings[beyond_index]
-        key = direction < 0 ? @notes.sort_key_between(beyond.try(&.sort_key), neighbour.sort_key) : @notes.sort_key_between(neighbour.sort_key, beyond.try(&.sort_key))
+        low, high = direction < 0 ? {beyond.try(&.sort_key), neighbour.sort_key} : {neighbour.sort_key, beyond.try(&.sort_key)}
+        key = @notes.sort_key_between(low, high, under: row.item.parent_id)
         move_selected_to(row.item.parent_id, key)
       end
 

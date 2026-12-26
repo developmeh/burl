@@ -159,6 +159,7 @@ module Burl
       # The whole live tree's note keys, as a file's are (REVIEW 1990 D4):
       # the hash covers a key, so a key SortKey never writes is only
       # caught by reading it.
+      notes.each_value.find { |n| n.sort_key.size > SortKey::NOTE_LIMIT }.try { |n| refuse_long_note_key!(n.title) } # rule:upnotelimit
       groups = Hash(String?, Array(String)).new { |h, k| h[k] = [] of String }
       notes.each_value { |n| groups[n.parent_stable_id] << n.sort_key }
       refuse_bad_key_groups!(groups)

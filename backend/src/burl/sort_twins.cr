@@ -8,9 +8,9 @@ module Burl
   # file, and one file's tree cannot then be checked out in another. No
   # write leaves two, and a pair already in a file is moved apart.
   #
-  # The key a twin takes is its old key with the suffix of its own stable id.
-  # It depends on nothing else, so two copies repaired apart write the same
-  # key, and it sorts beside the old one.
+  # The key a twin takes is its old key, cut to `SortKey::NOTE_MADE`, with the
+  # suffix of its own stable id. It depends on nothing else, so two copies
+  # repaired apart write the same key.
   module SortTwins
     GROUPS = "SELECT parent_id, sort_key FROM notes GROUP BY parent_id, sort_key HAVING count(*) > 1"
 
@@ -26,9 +26,22 @@ module Burl
       end
     end
 
-    # `key`, lengthened until the block says nothing holds it. Each try is
-    # longer than the last, so it ends within one try per key held.
+    # What a repair keeps of a key.
+    def self.head(key : String) : String
+      key.size > SortKey::NOTE_MADE ? key[0, SortKey::NOTE_MADE] : key # rule:repairhead
+    end
+
+    # The key a repair of `stable_id` under `key` writes first.
+    def self.repaired(key : String, stable_id : String) : String
+      head(key) + SortKey.suffix_for(stable_id)
+    end
+
+    # `key` while nothing holds it, else its repair, lengthened until the
+    # block says nothing holds that. Each try after the first is longer than
+    # the last, so it ends within one try per key held.
     private def self.suffixed(key : String, stable_id : String, & : String -> Bool) : String
+      return key unless yield key
+      key = repaired(key, stable_id)
       while yield key
         key += SortKey.suffix_for(stable_id) # rule:freekey
       end
@@ -38,7 +51,7 @@ module Burl
     # Whether `key` is what a repair of `stable_id` under `base` writes.
     def self.repair_of?(base : String?, key : String?, stable_id : String) : Bool
       return false unless base && key
-      key == base + SortKey.suffix_for(stable_id)
+      key == repaired(base, stable_id)
     end
 
     # Moves every twin apart: the smallest stable id keeps the key, and each

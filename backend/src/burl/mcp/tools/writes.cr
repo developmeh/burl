@@ -618,7 +618,7 @@ module Burl
             end
             following = @notes.children(parent_id)
               .find { |sibling| sibling.sort_key > after.sort_key }
-            @notes.sort_key_between(after.sort_key, following.try(&.sort_key))
+            @notes.sort_key_between(after.sort_key, following.try(&.sort_key), under: parent_id)
           else
             @notes.next_sort_key(parent_id)
           end
@@ -768,6 +768,7 @@ module Burl
           )
         end
 
+        refuse_bad_line_keys!(by_note)
         by_note.transform_values! { |lines| within_line_limit(lines) } # rule:longrestore
 
         notes = rows.map do |row|
@@ -793,6 +794,15 @@ module Burl
         return lines unless SortKey.over_limit?(lines.map(&.ordinal))
         ordered = lines.sort_by(&.ordinal)
         ordered.zip(SortKey.fresh(ordered.size, DeviceId.current)).map { |line, key| line.copy_with(ordinal: key) }
+      end
+
+      # A payload's line keys are judged as a copy's are: the next insert
+      # beside one `SortKey` could not have written raises.
+      private def refuse_bad_line_keys!(by_note : Hash(Int64, Array(Blocks::Block))) : Nil
+        by_note.each do |note_id, lines|
+          problem = Import.ordinal_problem(lines.map(&.ordinal), unique: false) || next # rule:restorekeys
+          raise ToolFailure.new("The blocks of note #{note_id} have #{problem}, which burl never writes. Nothing was restored.")
+        end
       end
 
       # The note `#note_restore` takes out of Deleted, or nil for a

@@ -99,6 +99,14 @@ module Burl
       table
     end
 
+    # The most digits `#after` and `#before` count in one run (below).
+    BLOCK_MAX = 8
+
+    # The longest note key burl makes where a shorter one is to be had, and
+    # the longest taken from outside this file.
+    NOTE_MADE  = 1024
+    NOTE_LIMIT = 4096
+
     @@suffixes = {} of String => String
 
     # The six-character suffix for a device id.
@@ -201,50 +209,86 @@ module Burl
       end
     end
 
-    # The shortest string strictly greater than `key` — the open end of
-    # the sibling list, i.e. what appending a new last child asks for.
+    # A string strictly greater than `key`: the open end of the sibling
+    # list, which appending a new last child or line asks for.
     #
-    # Scanned from the **left**, not the right. Bumping the last digit
-    # would return a key as long as the one it followed, so appending N
-    # children in a row would carry every previous key's length forward;
-    # bumping the leftmost digit that has room gives `V` -> `W` -> `X`,
-    # one character each, and only lengthens when a whole prefix of the
-    # alphabet is exhausted. That difference is the whole cost model of
-    # the common case.
+    # With `m` leading `z` and `w = min(m + 1, BLOCK_MAX)`, the `w` digits
+    # after the run are counted up as one number and the rest is dropped.
+    # When they would start with `z` the run is one longer and its digits
+    # start from the bottom. So the position is `2m + 1` characters: 1 for
+    # about 30 appends, 3 for thousands, 5 for hundreds of thousands. Below
+    # `z` it is the key's first digit raised by one.
     def self.after(key : String?) : String
       return MID_DIGIT.to_s if key.nil? || key.empty?
-      key.size.times do |i|
-        r = rank(key[i])
-        return key[0, i] + DIGITS[r + 1] if r + 1 < DIGITS.size
+      run = leading(key, MAX_DIGIT)
+      block = block_after(key, run, 0)
+      count!(block, 1)
+      count!(block, 1) if block.last == 0 # rule:afterzero
+      if block.first == DIGITS.size - 1   # rule:afterlonger
+        run += 1
+        block = Array(Int32).new(Math.min(run + 1, BLOCK_MAX), 0)
+        block[-1] = 1
       end
-      # Every digit is already the maximum, so there is nothing to bump:
-      # go one character longer instead, which is greater by extension.
-      key + MID_DIGIT
+      spell(MAX_DIGIT, run, block)
     end
 
-    # The shortest string strictly less than `key`, and never a prefix of
-    # it — the closed-below end, i.e. inserting before the first sibling.
+    # A string strictly less than `key`, and never a prefix of it: the
+    # closed-below end, i.e. inserting before the first. `#after`'s mirror,
+    # over the run of leading `0`.
     #
     # "Never a prefix" is not a nicety: it is what lets `#key_between`
     # append a device suffix without re-checking the upper bound.
     def self.before(key : String) : String
-      first = (0...key.size).find { |i| key[i] != MIN_DIGIT }
-      unless first
+      run = leading(key, MIN_DIGIT)
+      if run == key.size
         raise Error.new(
           "sort key #{key.inspect} is all #{MIN_DIGIT.inspect} digits: nothing sorts below it. " \
           "Keys are only produced by Burl::SortKey, and every key it produces ends in a " \
           "device suffix drawn from an alphabet without #{MIN_DIGIT.inspect} in it.")
       end
-      r = rank(key[first])
-      if r >= 2
-        # A digit below it exists at this position, so one character is
-        # enough and the result differs from `key` right here.
-        key[0, first] + DIGITS[r - 1]
-      else
-        # `key[first]` is the lowest non-zero digit, so step down into a
-        # longer string: `0` here is below it, and a middle digit after
-        # that keeps the result above nothing at all.
-        key[0, first] + MIN_DIGIT + MID_DIGIT
+      block = block_after(key, run, 0)
+      count!(block, -1)
+      count!(block, -1) if block.last == 0 && block.first > 0 # rule:beforezero
+      if block.first == 0                                     # rule:beforelonger
+        run += 1
+        block = Array(Int32).new(Math.min(run + 1, BLOCK_MAX), DIGITS.size - 1)
+      end
+      spell(MIN_DIGIT, run, block)
+    end
+
+    private def self.leading(key : String, digit : Char) : Int32
+      run = 0
+      while run < key.size && key[run] == digit
+        run += 1
+      end
+      run
+    end
+
+    # The digits of `key` that a run of `run` counts in, `pad` where the
+    # key has ended.
+    private def self.block_after(key : String, run : Int32, pad : Int32) : Array(Int32)
+      Array(Int32).new(Math.min(run + 1, BLOCK_MAX)) do |i|
+        at = run + i
+        at < key.size ? rank(key[at]) : pad
+      end
+    end
+
+    # Adds `by`, 1 or -1, to the number `block` spells.
+    private def self.count!(block : Array(Int32), by : Int32) : Nil
+      (block.size - 1).downto(0) do |i|
+        digit = block[i] + by
+        if 0 <= digit < DIGITS.size
+          block[i] = digit
+          return
+        end
+        block[i] = by > 0 ? 0 : DIGITS.size - 1
+      end
+    end
+
+    private def self.spell(fill : Char, run : Int32, block : Array(Int32)) : String
+      String.build(run + block.size) do |io|
+        run.times { io << fill }
+        block.each { |digit| io << DIGITS[digit] }
       end
     end
 
