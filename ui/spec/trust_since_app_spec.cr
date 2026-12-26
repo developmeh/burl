@@ -142,6 +142,13 @@ class Burl::UI::App
     @browse_notice
   end
 
+  # The footer's line as a footer `room` characters wide draws it.
+  def tsa_footer(room : Int32) : String
+    line = @link_status.to_s
+    return line if line.size <= room
+    footer_file_fit(line, room, ->(text : String) { text.size }) || footer_file_short(line) || line
+  end
+
   def tsa_error : String?
     @identity_error
   end
@@ -250,6 +257,34 @@ describe "the footer's line for trust changed since the last look (REVIEW 3080)"
     footer.trust_since(three, named: false).should eq(footer.trust_since(three))
     with_agent = [three[0], tsa_change("lane-a", false, nil, "guidance", agent: true)]
     footer.trust_since(with_agent).should eq("Trust changed since you last looked: 2 changes. See Identity.")
+  end
+
+  it "shortens a long name and then the computer's name for a narrow footer, and keeps the key part and the level" do
+    footer = Burl::UI::Footer
+    lead = "Trust changed since you last looked: "
+    long = Burl::Identity::TrustChanges::Change.new("D" * 300, "wn3N...HHg", true, false, nil, "trusted", "g" * 300)
+    footer.trust_since_fitted([long], 2000, &.size).should eq(footer.trust_since([long]))
+    footer.trust_since_fitted([long], 90, &.size).should eq(%(#{lead}"D.." wn3N...HHg trusted by gggggggg... See Identity.))
+    known = Burl::Identity::TrustChanges::Change.new("S" * 300, "Qb7x...2Lk", false, false, "verified", "trusted", "galaxy-s24")
+    footer.trust_since_fitted([known], 90, &.size).should eq("#{lead}SSSS.. raised to trusted by galaxy-s24. See Identity.")
+    two = [long, known]
+    footer.trust_since_fitted(two, 90, &.size).should eq(footer.trust_since(two))
+  end
+
+  it "fits the line it said to the footer's width" do
+    tsa_notebook do |db, notes, _root, studio|
+      long = TsaKey.new("D" * 40)
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, long, "trusted")
+      app.tsa_refresh!
+      lead = "Trust changed since you last looked: "
+      app.tsa_footer(2000).should eq(%(#{lead}"#{"D" * 40}" #{long.short} trusted by studio-mac. See Identity.))
+      app.tsa_footer(100).should eq(%(#{lead}"#{"D" * 11}.." #{long.short} trusted by studio-mac. See Identity.))
+      # Another message has no fitting of its own.
+      app.tsa_quiet!
+      app.tsa_footer(10).should eq("")
+    end
   end
 
   it "says nothing the first time the notebook is opened, and keeps what stands" do
