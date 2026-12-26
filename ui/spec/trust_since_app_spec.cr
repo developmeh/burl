@@ -62,8 +62,38 @@ class Burl::UI::App
     trust_look_read(home) { yield }
   end
 
-  def tsa_look_keep!(home : String, standing : Array(Burl::Identity::TrustChanges::Kept)) : Nil
-    trust_look_keep!(home, standing)
+  # A frame of Identity with `room` pixels under Other people's heading:
+  # what the plan draws is kept as seen, as `#draw_people_section` does
+  # it. Lines are `width` characters wide. Answers the marks and lines
+  # drawn, and the line that counts the rest.
+  def tsa_frame!(room : Int32 = 100_000, width : Int32 = 1000) : Array(String)
+    plan = trust_look_plan(room)
+    said = plan.people.compact_map { |person| people_row_mark(person).try { |mark| "#{person.name}: #{mark}" } }
+    drawn = plan.people.compact_map { |person| person.fingerprint if people_row_mark(person) }
+    plan.unlisted.each do |change|
+      text, readable = trust_look_line(change, width, &.size)
+      drawn << change.subject if readable
+      said << text
+    end
+    said << trust_look_more(plan.more) if plan.more > 0
+    trust_look_drawn!(drawn)
+    said
+  end
+
+  def tsa_held : Int32
+    trust_look_held
+  end
+
+  # Esc, and the frame after it.
+  def tsa_close_identity! : Nil
+    @actions["escape"].call
+    raise "Identity is still open" if @mode == Mode::Identity
+    trust_look_tick!
+    @jobs.drain
+  end
+
+  def tsa_people_names : Array(String)
+    trust_people.map { |person| "#{person.name}:#{person.level}" }
   end
 
   def tsa_marks : Array(String)
@@ -75,7 +105,7 @@ class Burl::UI::App
   end
 
   def tsa_unlisted : Array(String)
-    trust_look_unlisted
+    trust_look_unlisted.map(&.row_text)
   end
 
   def tsa_raise!(fingerprint : String) : Nil
@@ -324,6 +354,26 @@ describe Burl::UI::TrustSinceReads do
   end
 end
 
+# An agent's key in `db` under `name`, certified by this computer's own key.
+private def tsa_own_agent(db : Burl::Database, name : String, root : Burl::Identity::Root) : String
+  public_key = OpenSSL::PKey::Ed25519.generate.raw_public_key
+  fingerprint = Burl::Identity.fingerprint(public_key)
+  signer = Burl::Attribution.identity.not_nil!.signer(root)
+  Burl::WriteTransaction.open(db.db) do |conn|
+    conn.exec("INSERT INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, ?, 'alias')",
+      fingerprint, public_key, name)
+    signature = signer.sign(Burl::Identity::Alias.statement(root.fingerprint, public_key, name))
+    conn.exec(<<-SQL, fingerprint, root.fingerprint, name, signature)
+      INSERT INTO alias_certificates (alias_fingerprint, root_fingerprint, alias_name, signature)
+      VALUES (?, ?, ?, ?)
+      SQL
+  end
+  fingerprint
+end
+
+private TSA_ROW  = Burl::UI::App::LINK_ROW_H
+private TSA_LINE = Burl::UI::App::IDENTITY_LINE_H
+
 describe "Identity and the trust levels changed since it was last opened (REVIEW 3080)" do
   it "marks a new person and a changed one, lists who has no row, and shows none of it the next time" do
     tsa_notebook do |db, notes, _root, studio|
@@ -345,9 +395,15 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_marks.should eq(["Dana: changed: new. ", "Jo: changed: was trusted. "])
       app.tsa_row("Jo", 2000).should eq("changed: was trusted. by studio-mac: #{app.people_row_line("verified")}")
       app.tsa_unlisted.should eq(["Cy #{cy.short}: removed by studio-mac", "lane-a (agent): its guidance counts, by studio-mac"])
-      # Opening it is the look: nothing is left to say.
+      # Opening it keeps nothing; the frame that draws it does.
+      app.tsa_since.size.should eq(4)
+      app.tsa_frame!.should eq(["Dana: changed: new. ", "Jo: changed: was trusted. ",
+                                "Cy #{cy.short}: removed by studio-mac", "lane-a (agent): its guidance counts, by studio-mac"])
       app.tsa_since.should be_empty
+      # The marks stay for this opening.
+      app.tsa_marks.size.should eq(2)
       app.tsa_quiet!
+      app.tsa_close_identity!
       app.tsa_refresh!
       app.tsa_status.should eq("")
 
@@ -371,18 +427,145 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
     end
   end
 
-  it "still says a change that lands between Identity's read and its write" do
+  it "puts changed people first, counts what a small box leaves out, and says and marks the rest afterwards" do
+    tsa_notebook do |db, notes, _root, studio|
+      abe, bea, dana, zed, cy = TsaKey.new("Abe"), TsaKey.new("Bea"), TsaKey.new("Dana"), TsaKey.new("Zed"), TsaKey.new("Cy")
+      tsa_trust(db, studio, abe, "trusted")
+      tsa_trust(db, studio, bea, "trusted")
+      tsa_trust(db, studio, cy, "trusted")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, dana, "trusted")
+      tsa_trust(db, studio, zed, "trusted")
+      tsa_trust(db, studio, cy, "none")
+      app.tsa_refresh!
+      app.tsa_since.size.should eq(3)
+
+      app.tsa_open_identity!
+      # Room for one row, the heading with one line, and the count.
+      app.tsa_frame!(TSA_ROW + 3 * TSA_LINE).should eq(["Dana: changed: new. ", "Cy #{cy.short}: removed by studio-mac", "... and 1 more"])
+      app.tsa_since.should eq([%("Zed" #{zed.short}: trusted by studio-mac)])
+      # The same frame again writes nothing new.
+      kept = tsa_kept_text
+      app.tsa_frame!(TSA_ROW + 3 * TSA_LINE).size.should eq(3)
+      tsa_kept_text.should eq(kept)
+
+      app.tsa_quiet!
+      app.tsa_close_identity!
+      app.tsa_status.should eq(%(Trust changed since you last looked: "Zed" #{zed.short} trusted by studio-mac. See Identity.))
+
+      app.tsa_open_identity!
+      app.tsa_marks.should eq(["Zed: changed: new. "])
+      app.tsa_frame!(TSA_ROW).should eq(["Zed: changed: new. "])
+      app.tsa_since.should be_empty
+    end
+  end
+
+  it "keeps nothing in a box too small for a row, and counts what is left" do
+    tsa_notebook do |db, notes, _root, studio|
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, TsaKey.new("Dana"), "trusted")
+      app.tsa_refresh!
+      kept = tsa_kept_text
+      app.tsa_open_identity!
+      app.tsa_frame!(TSA_ROW - 1).should eq(["... and 1 more"])
+      tsa_kept_text.should eq(kept)
+      app.tsa_since.size.should eq(1)
+    end
+  end
+
+  it "holds room for a change under the rows drawn above Other people, and none when nothing changed" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana, cy = TsaKey.new("Dana"), TsaKey.new("Cy")
+      tsa_trust(db, studio, cy, "trusted")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      app.tsa_open_identity!
+      app.tsa_held.should eq(0)
+      app.tsa_close_identity!
+
+      # A removed person alone: the section's heading, the list's heading and a line.
+      tsa_trust(db, studio, cy, "none")
+      app.tsa_open_identity!
+      app.tsa_held.should eq(Burl::UI::App::TRUST_LOOK_HEAD + 2 * TSA_LINE)
+      app.tsa_frame!(2 * TSA_LINE).should eq(["Cy #{cy.short}: removed by studio-mac"])
+      app.tsa_close_identity!
+
+      # A changed row, and with a second change the line that counts.
+      tsa_trust(db, studio, dana, "trusted")
+      tsa_trust(db, studio, cy, "verified")
+      app.tsa_open_identity!
+      app.tsa_held.should eq(Burl::UI::App::TRUST_LOOK_HEAD + TSA_ROW + TSA_LINE)
+    end
+  end
+
+  it "does not keep a line too narrow for what changed, and keeps it once it can be read" do
+    tsa_notebook do |db, notes, _root, studio|
+      long = TsaKey.new("C" * 40)
+      tsa_trust(db, studio, long, "trusted")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, long, "none")
+      app.tsa_refresh!
+      app.tsa_open_identity!
+      # Too narrow for the key part and the change: drawn cut, and not seen.
+      app.tsa_frame!(width: 12).size.should eq(1)
+      app.tsa_since.size.should eq(1)
+      # Wide enough for a cut name, the key part and the change.
+      said = app.tsa_frame!(width: 60)
+      said.should eq(["#{"C" * 24}.. #{long.short}: removed by studio-mac"])
+      app.tsa_since.should be_empty
+    end
+  end
+
+  it "reads the people fresh when a key that decided a level is ended" do
     tsa_notebook do |db, notes, root, studio|
+      dana = TsaKey.new("Dana")
+      tsa_trust(db, studio, dana, "trusted")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      app.tsa_open_identity!
+      app.tsa_people_names.should eq(["Dana:trusted"])
+      app.tsa_close_identity!
+
+      Burl::Identity::Link.revoke_key!(db.db, Burl::Attribution.identity.not_nil!.signer(root), studio.fingerprint)
+      app.tsa_open_identity!
+      app.tsa_people_names.should be_empty
+      app.tsa_marks.should be_empty
+      app.tsa_frame!.should eq(["Dana #{dana.short}: removed, studio-mac's key ended"])
+      app.tsa_since.should be_empty
+    end
+  end
+
+  it "lists this computer's own agent when a linked computer ticks it" do
+    tsa_notebook do |db, notes, root, studio|
+      bot = tsa_own_agent(db, "lane-b", root)
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      Burl::Identity::Trust.record!(db.db, studio, bot, "guidance")
+      app.tsa_refresh!
+      app.tsa_since.should eq(["lane-b (agent): its guidance counts, by studio-mac"])
+      app.tsa_open_identity!
+      app.tsa_frame!.should eq(["lane-b (agent): its guidance counts, by studio-mac"])
+      app.tsa_since.should be_empty
+    end
+  end
+
+  it "still says a change that lands between Identity's read and the frame that draws it" do
+    tsa_notebook do |db, notes, _root, studio|
       dana, erin = TsaKey.new("Dana"), TsaKey.new("Erin")
       app = Burl::UI::App.new(notes, db)
       app.tsa_refresh!
       tsa_trust(db, studio, dana, "trusted")
-      changes, standing = app.tsa_look_read(root.fingerprint).not_nil!
-      changes.map(&.name).should eq(["Dana"])
+      app.tsa_open_identity!
       tsa_trust(db, studio, erin, "trusted")
-      app.tsa_look_keep!(root.fingerprint, standing)
-      app.tsa_refresh!
-      app.tsa_status.should eq(%(Trust changed since you last looked: "Erin" #{erin.short} trusted by studio-mac. See Identity.))
+      tsa_trust(db, studio, dana, "verified")
+      app.tsa_frame!.should eq(["Dana: changed: new. "])
+      app.tsa_quiet!
+      app.tsa_close_identity!
+      # Dana is kept as the look read her, so her second change is said too.
+      app.tsa_status.should eq("Trust changed since you last looked: 2 people. See Identity.")
     end
   end
 
@@ -397,21 +580,25 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
     end
   end
 
-  it "goes on saying the change when the look cannot be written" do
+  it "goes on saying the change when what was drawn cannot be written" do
     tsa_notebook do |db, notes, _root, studio|
+      pending!("permissions do not hold this user back") if LibC.getuid == 0
       dana = TsaKey.new("Dana")
       app = Burl::UI::App.new(notes, db)
       app.tsa_refresh!
       tsa_trust(db, studio, dana, "trusted")
       app.tsa_refresh!
       folder = File.join(ENV["XDG_STATE_HOME"], "burl", "trust-seen")
-      beside = File.join(folder, "#{Dir.children(folder).first}.#{Process.pid}.tmp")
-      Dir.mkdir(beside)
+      kept = tsa_kept_text
+      File.chmod(folder, 0o500)
       begin
         app.tsa_open_identity!
+        app.tsa_frame!.should eq(["Dana: changed: new. "])
       ensure
-        Dir.delete(beside)
+        File.chmod(folder, 0o700)
       end
+      tsa_kept_text.should eq(kept)
+      tsa_kept_files.size.should eq(1)
       app.tsa_marks.should eq(["Dana: changed: new. "])
       app.tsa_since.size.should eq(1)
       again = Burl::UI::App.new(notes, db)
@@ -420,19 +607,23 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
     end
   end
 
-  it "keeps a level changed in Identity for that person only" do
+  it "keeps a level changed in Identity for that person only, and no later frame writes over it" do
     tsa_notebook do |db, notes, root, studio|
       dana, erin = TsaKey.new("Dana"), TsaKey.new("Erin")
-      tsa_trust(db, studio, dana, "verified")
       app = Burl::UI::App.new(notes, db)
       app.tsa_refresh!
-      app.tsa_open_identity!
-
+      tsa_trust(db, studio, dana, "verified")
       tsa_trust(db, studio, erin, "trusted")
+      app.tsa_open_identity!
+      app.tsa_marks.should eq(["Dana: changed: new. ", "Erin: changed: new. "])
+
+      # Raised before any frame drew her row: her mark goes, Erin's stays.
       app.tsa_raise!(dana.fingerprint)
       app.tsa_error.should be_nil
       Burl::Identity::Trust.level_of(db.db, dana.fingerprint, root.fingerprint).should eq("trusted")
-      app.tsa_refresh!
+      app.tsa_marks.should eq(["Erin: changed: new. "])
+      app.tsa_frame!(0).should eq(["... and 1 more"])
+      app.tsa_close_identity!
       app.tsa_since.should eq([%("Erin" #{erin.short}: trusted by studio-mac)])
     end
   end
@@ -444,8 +635,39 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_refresh!
       app.tsa_open_identity!
       app.tsa_marks.should be_empty
-      app.tsa_unlisted.should be_empty
+      app.tsa_frame!.should be_empty
       tsa_kept_files.should be_empty
+    end
+  end
+end
+
+describe "reading whose trust changed when the kept file cannot be read (REVIEW 3080)" do
+  it "leaves the file as it was, tries again at the next refresh, and says the change once it reads" do
+    tsa_notebook do |db, notes, _root, studio|
+      pending!("permissions do not hold this user back") if LibC.getuid == 0
+      dana = TsaKey.new("Dana")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      kept = tsa_kept_text
+      folder = File.join(ENV["XDG_STATE_HOME"], "burl", "trust-seen")
+      file = File.join(folder, Dir.children(folder).first)
+      tsa_trust(db, studio, dana, "trusted")
+      File.chmod(file, 0o000)
+      begin
+        app.tsa_refresh!
+        app.tsa_status.should_not contain("Trust changed")
+        app.tsa_busy?.should be_false
+        # Nothing moved, and the next refresh asks again all the same.
+        app.tsa_hold!
+        app.tsa_refresh_only!
+        app.tsa_busy?.should be_true
+        app.tsa_release!
+      ensure
+        File.chmod(file, 0o600)
+      end
+      tsa_kept_text.should eq(kept)
+      app.tsa_refresh!
+      app.tsa_status.should eq(%(Trust changed since you last looked: "Dana" #{dana.short} trusted by studio-mac. See Identity.))
     end
   end
 end
