@@ -134,6 +134,12 @@ module Burl
       # `Database#import_report` is the whole of the work; this is
       # argument shape, a refusal channel and JSON, which is what every
       # tool in this table is over the method it wraps.
+      # `burl_merge_report`'s `trust` when this computer has no key for the
+      # notebook: levels are read as a key, so there is none to read them as.
+      TRUST_NOT_ASKED = "Not asked: this computer has no key for this notebook, so the " \
+                        "trust levels this copy changes are not known here. burl's " \
+                        "import preview names them."
+
       private def merge_report(args : JSON::Any) : String
         path = arg_s(args, "path")
 
@@ -174,6 +180,10 @@ module Burl
             raise ToolFailure.new(error.message || "the copy could not be read")
           end
 
+        # Asked as the key `Import.report` read the levels as. With none, the
+        # report's list is empty because nothing was asked (REVIEW 3054).
+        trust_asked = !Import.home_key(@db.path).nil?
+        trust = report.identity_trust
         notes = report.notes
         blocks = report.blocks
 
@@ -206,6 +216,18 @@ module Burl
             json.field "clean", report.clean?
             json.field "empty", report.empty?
             json.field "decoration", report.decoration
+            # The terminal report's words: the count line, then a row for each
+            # person or agent. Null rows when nothing was asked.
+            json.field "trust_asked", trust_asked
+            json.field "trust", trust_asked ? report.trust_line : TRUST_NOT_ASKED
+            json.field "trust_count", trust_asked ? trust.size : nil
+            json.field "trust_rows" do
+              if trust_asked
+                json.array { trust.first(limit).each { |change| json.string change.row_text } }
+              else
+                json.null
+              end
+            end
             json.field "conflict_count", report.conflict_count
             json.field "attachment_count", report.attachment_count
             json.field "attachment_bytes", report.attachment_bytes
@@ -228,7 +250,7 @@ module Burl
             end
             json.field "note_count", notes.size
             json.field "block_count", blocks.size
-            json.field "truncated", notes.size > limit || blocks.size > limit
+            json.field "truncated", notes.size > limit || blocks.size > limit || trust.size > limit
             json.field "notes" do
               json.array do
                 notes.first(limit).each do |change|

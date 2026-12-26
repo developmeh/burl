@@ -289,7 +289,11 @@ module Burl
           settings_count is how many of the file's pinned settings the drain would
           change at home. A copy that has not moved since it was last drained
           comes back with nothing_to_do true and detail naming the import that
-          consumed it.
+          consumed it. trust_rows names each person or agent whose trust level the
+          drain would change, as burl's import preview words them; trust is the
+          count line and trust_count the full number. With trust_asked false this
+          computer has no key for the notebook, so nothing was asked: trust says
+          so, trust_rows is null, and that is not a report that nobody changes.
 
           burl_note_insert_lines:
           Insert one or more lines after a line of a note, named by the stable_id
