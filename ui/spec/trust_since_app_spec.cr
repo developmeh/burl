@@ -829,6 +829,29 @@ private def tsa_fork(db : Burl::Database, notes : Burl::Notes, studio : TsaKey, 
   end
 end
 
+describe "the sync line's trust half in a narrow footer (REVIEW 3080)" do
+  it "shortens the name and keeps the notes counted in front, the level and the computer" do
+    footer = Burl::UI::Footer
+    whole = Burl::Serve::SyncRecord::Ended::Whole
+    lead = "Synced with galaxy-s24 at 14:32: 3 changes came in, 2 sent. Trust: "
+    known = Burl::Identity::TrustChanges::Change.new("S" * 300, "Qb7x...2Lk", false, false, "verified", "trusted", "galaxy-s24")
+    full, _, refusal = footer.sync_ended(whole, "galaxy-s24", "14:32", 3, 2, 0, [known])
+    refusal.should be_false
+    footer.sync_ended_fitted(whole, "galaxy-s24", "14:32", 3, 2, 0, [known], 2000, &.size).should eq(full)
+    footer.sync_ended_fitted(whole, "galaxy-s24", "14:32", 3, 2, 0, [known], 120, &.size).should eq(
+      "#{lead}#{"S" * 18}.. raised to trusted by galaxy-s24.")
+    seen = Burl::Identity::TrustChanges::Change.new("D" * 300, "wn3N...HHg", true, false, nil, "trusted", "g" * 300)
+    footer.sync_ended_fitted(whole, "galaxy-s24", "14:32", 3, 2, 0, [seen], 110, &.size).should eq(
+      %(#{lead}"D.." wn3N...HHg trusted by #{"g" * 12}...))
+    two = [known, seen]
+    counted, _, _ = footer.sync_ended(whole, "galaxy-s24", "14:32", 3, 2, 0, two)
+    footer.sync_ended_fitted(whole, "galaxy-s24", "14:32", 3, 2, 0, two, 60, &.size).should eq(counted)
+    none = [] of Burl::Identity::TrustChanges::Change
+    plain, _, _ = footer.sync_ended(whole, "galaxy-s24", "14:32", 3, 2, 0, none)
+    footer.sync_ended_fitted(whole, "galaxy-s24", "14:32", 3, 2, 0, none, 20, &.size).should eq(plain)
+  end
+end
+
 describe "the import window with no key for the notebook (REVIEW 3080)" do
   it "says trust was not asked on the preview's trust line" do
     tsa_notebook(keyed: false) do |db, notes, _root, studio|
