@@ -29,10 +29,6 @@ module Burl
   # held, and for which note (plan 280, ORPHANFORKS). Here rather than in
   # `fork.cr` for that file's length.
   module Fork
-    {% unless flag?(:without_mt) && !flag?(:execution_context) %}
-      @@aside : Fiber::ExecutionContext::Concurrent? = nil
-    {% end %}
-
     # The note a fork was forked from, quoted, read off the `fork_of` pin
     # (plan 412 F2; Paul, item 2: "Command line only"). Home's title when
     # home has the note, else the fork's, said as such. Nil for a
@@ -105,31 +101,59 @@ module Burl
       end
     end
 
-    # `.held_forks` of the notebook at `path`, read on a thread of its own and
-    # a read-only handle, in one snapshot: the calling fiber waits, and every
-    # other fiber of its thread goes on meanwhile. For the router service,
-    # which answers its window and serves phones from one thread.
-    def self.held_forks_aside(path : String) : Array(Held)
-      done = Channel(Array(Held) | Exception).new(1)
-      work = -> { done.send(read_held_forks(path)) }
-      {% if flag?(:without_mt) && !flag?(:execution_context) %}
-        spawn { work.call }
-      {% else %}
-        (@@aside ||= Fiber::ExecutionContext::Concurrent.new("burl-forks")).spawn { work.call }
+    # One `.held_forks` of the notebook at a path, read on a thread of its own
+    # and a read-only handle, in one snapshot: a fiber that `#wait`s is all
+    # that stands, and every other fiber of its thread goes on. For the router
+    # service, which answers its window and serves phones from one thread, and
+    # stops the count before the notebook closes or is compacted.
+    class Count
+      {% unless flag?(:without_mt) && !flag?(:execution_context) %}
+        @@aside : Fiber::ExecutionContext::Concurrent? = nil
       {% end %}
-      found = done.receive
-      found.is_a?(Exception) ? raise(found) : found
-    end
 
-    private def self.read_held_forks(path : String) : Array(Held) | Exception
-      reader = Database.open_reader(path, read_only: true)
-      begin
-        reader.snapshot { held_forks(reader) }
-      ensure
-        reader.close
+      getter? stopped = false
+
+      @stop = Atomic(Bool).new(false)
+      @done = Channel(Nil).new
+      @found : Array(Held) | Exception = [] of Held
+
+      def initialize(path : String, count : Proc(Database, Array(Held)))
+        work = -> do
+          @found = read(path, count)
+          @done.close
+        end
+        {% if flag?(:without_mt) && !flag?(:execution_context) %}
+          spawn { work.call }
+        {% else %}
+          (@@aside ||= Fiber::ExecutionContext::Concurrent.new("burl-forks")).spawn { work.call }
+        {% end %}
       end
-    rescue ex
-      ex
+
+      # What was counted; raises what stopped the count.
+      def wait : Array(Held)
+        @done.receive?
+        found = @found
+        found.is_a?(Exception) ? raise(found) : found
+      end
+
+      # Ends the count, and returns once its handle on the notebook is closed.
+      def stop : Nil
+        @stopped = true
+        @stop.set(true)
+        @done.receive?
+      end
+
+      private def read(path : String, count : Proc(Database, Array(Held))) : Array(Held) | Exception
+        reader = Database.open_reader(path, read_only: true)
+        begin
+          reader.stop_reads_when { @stop.get }
+          reader.snapshot { count.call(reader) }
+        ensure
+          reader.close
+        end
+      rescue ex
+        ex
+      end
     end
   end
 end

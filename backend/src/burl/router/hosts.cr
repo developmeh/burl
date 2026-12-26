@@ -45,11 +45,15 @@ module Burl
                      @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
                      # The `burl-backend` that builds a phone's fork in a child process, as the
                      # app's panel finds it (`Hosts.fork_exe`); nil builds it in this process.
-                     @fork_exe : String? = nil)
+                     @fork_exe : String? = nil,
+                     # What a count of held forks reads off its own handle, which a spec replaces.
+                     @count_forks : Proc(Database, Array(Fork::Held)) = ->(home : Database) { Fork.held_forks(home) })
         @entries = {} of String => Entry
         # A notebook no longer served => the showings phones started there, so
         # that pausing and resuming it gives no more of them (PHONECODE).
         @phone_starts = {} of String => Array(Time)
+        # A notebook => the count of its held forks that is running, one at a time.
+        @counts = {} of String => Fork::Count
         @bound = nil.as(Socket::IPAddress?)
       end
 
@@ -319,7 +323,20 @@ module Burl
         unless sized
           return Fork.listed_forks(entry.database).map { |fork| HeldFork.new(fork.copy_id, fork.note, fork.created_at, fork.consumed_at, nil) }
         end
-        Fork.held_forks_aside(entry.database.path).map { |held| HeldFork.new(held.copy_id, held.note, held.created_at, held.consumed_at, held.bytes) }
+        count = @counts[name]? || (@counts[name] = Fork::Count.new(entry.database.path, @count_forks))
+        found = begin
+          count.wait
+        rescue ex
+          ex
+        end
+        @counts.delete(name) if @counts[name]?.same?(count)
+        # Another file may stand at the path by now, under a new entry.
+        raise Refused.new("#{name} is not being served, so it holds no forks") if @entries[name]?.try(&.database) != entry.database
+        if found.is_a?(Exception)
+          why = count.stopped? ? "the count was stopped to compact it; ask again" : found.message
+          raise Refused.new("what #{name}'s forks hold could not be counted: #{why}")
+        end
+        found.map { |held| HeldFork.new(held.copy_id, held.note, held.created_at, held.consumed_at, held.bytes) }
       end
 
       # Forgets one of them; false when it was already gone, or is not one a phone was served.
@@ -368,9 +385,12 @@ module Burl
       def unserve(name : String) : Nil
         if entry = @entries.delete(name)
           @phone_starts[name] = entry.gate.phone_starts
+          count = @counts.delete(name)
           # The host first, so its advert says goodbye before the notebook
           # closes.
           entry.host.close
+          # The count lets go of the file first, so the close below is the last.
+          count.try(&.stop)
           entry.database.close
         end
       end
@@ -385,6 +405,10 @@ module Burl
       def compact(name : String?, force : Bool) : Array(Compacted)
         names = name ? [name] : @entries.keys
         names.map do |each|
+          # A compaction waits for no count: each is stopped, one asked meanwhile too.
+          while count = @counts.delete(each)
+            count.stop
+          end
           entry = @entries[each]? || raise Refused.new("#{each} is not being served, so there is nothing open to compact")
           outcome = Serve::Compaction.run(entry.database, force)
           Compacted.new(each, outcome.state, outcome.bytes_before, outcome.bytes_after, outcome.seconds)
