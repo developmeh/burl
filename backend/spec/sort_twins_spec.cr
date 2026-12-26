@@ -85,6 +85,10 @@ private def tw_two_copies(&)
     tw_child(db, "A")
     tw_child(db, "B")
     tw_twin(db, "A", "B")
+    # An older burl's write is a tree both copies name; without one a merge
+    # parts from before the pair, when B had a key of its own.
+    db.merkle.retain!("twins")
+    db.save
     with_scratch_path do |one|
       with_scratch_path do |two|
         db.publish_snapshot_to(one)
@@ -289,6 +293,30 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
           end
           tw_conflicts(home).should eq(0)
           tw_key(home, title).should eq(tw_key(other, title))
+        ensure
+          other.close
+        end
+      end
+    end
+  end
+  # The older side only writes in the note: nobody moved it.
+  it "keeps a repair when the other side changed the note and not its place" do
+    tw_two_copies do |one, two|
+      tw_reopen(one) do |home|
+        moved = {"A", "B"}.map { |title| tw_note(home, title) }.max_by(&.stable_id)
+        other = Burl::Database.open(two, repair: false)
+        begin
+          Burl::Notes.new(other.db).set_body(tw_note(other, moved.title).id, "from the older side")
+          other.save
+          with_scratch_path do |snapshot|
+            other.publish_snapshot_to(snapshot)
+            home.import_from!(snapshot)
+          end
+          tw_note(home, moved.title).body.should eq("from the older side")
+          tw_key(home, moved.title).should eq(moved.sort_key)
+          tw_conflicts(home).should eq(0)
+          rows = Burl::NoteHistory.list(home.db, home.merkle, moved.stable_id)
+          rows.count { |row| row.entry.kind == "move" }.should eq(1)
         ensure
           other.close
         end
