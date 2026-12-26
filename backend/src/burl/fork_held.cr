@@ -29,6 +29,10 @@ module Burl
   # held, and for which note (plan 280, ORPHANFORKS). Here rather than in
   # `fork.cr` for that file's length.
   module Fork
+    {% unless flag?(:without_mt) && !flag?(:execution_context) %}
+      @@aside : Fiber::ExecutionContext::Concurrent? = nil
+    {% end %}
+
     # The note a fork was forked from, quoted, read off the `fork_of` pin
     # (plan 412 F2; Paul, item 2: "Command line only"). Home's title when
     # home has the note, else the fork's, said as such. Nil for a
@@ -99,6 +103,33 @@ module Burl
       listed.compact_map do |fork|
         sizes[fork.copy_id]?.try { |bytes| Held.new(fork.copy_id, fork.note, fork.created_at, fork.consumed_at, bytes) }
       end
+    end
+
+    # `.held_forks` of the notebook at `path`, read on a thread of its own and
+    # a read-only handle, in one snapshot: the calling fiber waits, and every
+    # other fiber of its thread goes on meanwhile. For the router service,
+    # which answers its window and serves phones from one thread.
+    def self.held_forks_aside(path : String) : Array(Held)
+      done = Channel(Array(Held) | Exception).new(1)
+      work = -> { done.send(read_held_forks(path)) }
+      {% if flag?(:without_mt) && !flag?(:execution_context) %}
+        spawn { work.call }
+      {% else %}
+        (@@aside ||= Fiber::ExecutionContext::Concurrent.new("burl-forks")).spawn { work.call }
+      {% end %}
+      found = done.receive
+      found.is_a?(Exception) ? raise(found) : found
+    end
+
+    private def self.read_held_forks(path : String) : Array(Held) | Exception
+      reader = Database.open_reader(path, read_only: true)
+      begin
+        reader.snapshot { held_forks(reader) }
+      ensure
+        reader.close
+      end
+    rescue ex
+      ex
     end
   end
 end

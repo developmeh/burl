@@ -48,6 +48,14 @@ module Burl
         def initialize(@path : String = SocketPath.default, @timeout : Time::Span = TIMEOUT)
         end
 
+        # This client, waiting `timeout` for an answer: for a question that is
+        # slow to answer, asked off the frame.
+        def waiting(timeout : Time::Span) : self
+          dup.tap(&.timeout=(timeout))
+        end
+
+        protected setter timeout
+
         # The service's `result` for `cmd`. Raises `Down` when no service
         # is there, `Slow` when it does not answer, and `Refused` when the
         # service runs as another user (nothing is sent) or, with the

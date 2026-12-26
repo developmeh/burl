@@ -137,7 +137,7 @@ module Burl
         raise Refused.new("#{name} is not being served, so it has nothing to receive")
       end
 
-      def held_forks(name : String) : Array(HeldFork)
+      def held_forks(name : String, sized : Bool = true) : Array(HeldFork)
         raise Refused.new("#{name} is not being served, so it holds no forks")
       end
 
@@ -427,7 +427,7 @@ module Burl
         when "set-lan"     then set_lan(request["on"]?).to_json
         when "set-receive" then set_receive(argument(request, "name"), request["on"]?).to_json
         when "receiving"   then receiving(argument(request, "name")).to_json
-        when "forks"       then forks(argument(request, "name")).to_json
+        when "forks"       then forks(argument(request, "name"), request["sizes"]?.try(&.as_s?) != "no").to_json
         when "forget-fork" then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
         when "upgrade"     then upgrade(argument(request, "name"), request["backup"]?.try(&.as_s?) != "false").to_json
         else                    dispatch_codes_and_sign_ins(command, request)
@@ -533,9 +533,9 @@ module Burl
         @hosting.receiving(name)
       end
 
-      private def forks(name : String) : Array(HeldFork)
+      private def forks(name : String, sized : Bool) : Array(HeldFork)
         attached!(name)
-        @hosting.held_forks(name)
+        @hosting.held_forks(name, sized)
       end
 
       private def forget_fork(name : String, copy_id : String) : {forgot: Bool}

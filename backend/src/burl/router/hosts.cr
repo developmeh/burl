@@ -312,10 +312,14 @@ module Burl
         Receiving.new(entry.host.receive_enabled?, Serve.carry_counts(entry.database)[0], held_fork_ids(entry).size)
       end
 
-      # The forks notebook `name` holds for a phone, newest first.
-      def held_forks(name : String) : Array(HeldFork)
+      # The forks notebook `name` holds for a phone, newest first. Without
+      # `sized` their bytes are not read, and the answer is quick.
+      def held_forks(name : String, sized : Bool = true) : Array(HeldFork)
         entry = entry!(name, "it holds no forks")
-        Fork.held_forks(entry.database).map { |held| HeldFork.new(held.copy_id, held.note, held.created_at, held.consumed_at, held.bytes) }
+        unless sized
+          return Fork.listed_forks(entry.database).map { |fork| HeldFork.new(fork.copy_id, fork.note, fork.created_at, fork.consumed_at, nil) }
+        end
+        Fork.held_forks_aside(entry.database.path).map { |held| HeldFork.new(held.copy_id, held.note, held.created_at, held.consumed_at, held.bytes) }
       end
 
       # Forgets one of them; false when it was already gone, or is not one a phone was served.

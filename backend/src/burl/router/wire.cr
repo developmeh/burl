@@ -142,7 +142,7 @@ module Burl
 
     # One fork a notebook holds for a phone, as the Held forks page lists it: which note it was of (quoted, as
     # `Fork.note_of` says it), when it was served, when it drained back (nil: not yet), and what forgetting it
-    # frees.
+    # frees (nil: asked for without the sizes, which take long on a large notebook).
     struct HeldFork
       include JSON::Serializable
 
@@ -151,9 +151,10 @@ module Burl
       getter created_at : String
       @[JSON::Field(emit_null: true)]
       getter consumed_at : String?
-      getter bytes : Int64
+      @[JSON::Field(emit_null: true)]
+      getter bytes : Int64?
 
-      def initialize(@copy_id : String, @note : String?, @created_at : String, @consumed_at : String?, @bytes : Int64)
+      def initialize(@copy_id : String, @note : String?, @created_at : String, @consumed_at : String?, @bytes : Int64?)
       end
     end
   end
