@@ -14,7 +14,6 @@ private def fhs_one(db : Burl::Database, name : String) : Int64
         UNION SELECT version FROM note_log WHERE version IS NOT NULL
         UNION SELECT guidance_hash FROM guidance_acceptance
         UNION SELECT guidance_hash FROM guidance_writes
-        UNION SELECT merged_root FROM (#{Burl::Merkle::RESULT_ROOTS})
         UNION SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
     ),
     mine(hash) AS (
