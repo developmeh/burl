@@ -529,23 +529,28 @@ end
 
 describe "a pair an older merge left out" do
   it "arrives whole, as a single file does" do
-    with_home(nil) do |home|
+    with_home do |home|
+      add_beside(home, "a second", large: true)
       with_file_of(home, stripped: false) do |copy, path|
-        add(copy, "new one")
-        add_beside(copy, "new two", large: true)
+        Burl::Notes.new(copy.db).create(nil, "Beta", body: "later")
+        copy.save
         home.import_from!(path)
-        # What a merge before files were carried left behind.
+        # A record that a merge before files were carried left both out.
         home.db.exec "DELETE FROM sqlar"
         home.db.exec "DELETE FROM note_files"
         home.merkle.touch!(alpha(home))
-        home.db.exec "UPDATE imports SET carried_attachments = 0"
-        Burl::Notes.new(copy.db).create(nil, "Beta", body: "later")
+        home.db.exec "UPDATE imports SET skipped_attachments = ?", [{sid(home), "f.bin"}].to_json
+        Burl::Notes.new(copy.db).create(nil, "Gamma", body: "later still")
         copy.save
         home.save
         home.import_from!(path)
 
-        texts(home).should eq(["new one", "new two"])
+        texts(home).should eq(["a second", "home's bytes"])
       end
     end
   end
+end
+
+private def sid(db : Burl::Database) : String
+  db.db.scalar("SELECT stable_id FROM notes WHERE id = ?", alpha(db)).as(String)
 end
