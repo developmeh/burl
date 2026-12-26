@@ -1,3 +1,4 @@
+import co.burl.droid.PageGone
 import co.burl.droid.ReadingPlace
 
 // Run by the APK's build (android/flake-module.nix): a failure stops the
@@ -53,6 +54,22 @@ fun main() {
         ReadingPlace.save("nb1", "file://$text", pages, 30) == ReadingPlace.Saved("nb1", "notes/12-files/a.txt", 30))
     check("the new Activity opens at that text file",
         ReadingPlace.resume(ReadingPlace.Saved("nb1", "notes/12-files/a.txt", 30), "nb1", pages, index) { true } == text to 30)
+
+
+    // The page whose renderer died is not opened by the app itself.
+    val gone = "notes/12-Watering plan.html"
+    check("the page that died gives way to the index", PageGone.instead(note, pages, gone) == index)
+    check("another page is opened as saved", PageGone.instead("$pages/notes/13-Soil.html", pages, gone) == "$pages/notes/13-Soil.html")
+    check("with nothing died, the page is opened", PageGone.instead(note, pages, null) == note)
+    check("the index that died stays the index", PageGone.instead(index, pages, "index.html") == index)
+
+    check("back from a text file returns to the note", PageGone.backReturns("file://$text", pages, true))
+    check("back from a text file with nothing before it does not", !PageGone.backReturns("file://$text", pages, false))
+    check("back from a note goes on to the tree", !PageGone.backReturns("file://$index", pages, true))
+    check("back from the gone page goes on to the tree", !PageGone.backReturns("about:blank", pages, true))
+
+    check("the gone page says what happened", PageGone.WORDS in PageGone.html())
+    check("it offers both ways on", PageGone.AGAIN in PageGone.html() && PageGone.INDEX in PageGone.html())
 
     if (failures > 0) { println("$failures reading-place check(s) failed"); kotlin.system.exitProcess(1) }
     println("reading place: all checks passed")

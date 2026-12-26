@@ -65,6 +65,17 @@ fun main() {
     // else in the app, so only a tap on a screen of burl's own opens one.
     check("a burl link in a page goes nowhere", !LinkPolicy.opensOutside("burl://note/01a2a9adbb807f6286371a0bdbf0bee277778888"))
 
+    // A long text file is not shown: from 16 MB it took a small phone's app down.
+    val top = java.nio.file.Files.createTempDirectory("linkpolicy").toFile()
+    fun textOf(name: String, bytes: Long): String {
+        val file = java.io.File(top, "notes/1-files/$name").also { it.parentFile.mkdirs() }
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(bytes) }
+        return "file://${file.path}"
+    }
+    check("a text file at the limit is shown", LinkPolicy.mayShow(textOf("at.txt", LinkPolicy.TEXT_LIMIT), top.path))
+    check("a text file over the limit is not", !LinkPolicy.mayShow(textOf("over.txt", LinkPolicy.TEXT_LIMIT + 1), top.path))
+    top.deleteRecursively()
+
     if (failures > 0) { println("$failures link-policy check(s) failed"); kotlin.system.exitProcess(1) }
     println("link policy: all checks passed")
 }
