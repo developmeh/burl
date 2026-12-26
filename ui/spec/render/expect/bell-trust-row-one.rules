@@ -1,0 +1,8 @@
+# REVIEW 3080: one trust level changed since the last look, and the bell's
+# row names it in the footer's words. Dana's key is new to this file, so
+# her name is in quotes with part of the key.
+mode Bell
+bell_popup true
+bell_tab changes
+bell_rows Trust: "Dana" wn3N...HHg trusted by studio-mac | Welcome
+region_count panel.bell.row 2

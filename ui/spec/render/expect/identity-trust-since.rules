@@ -1,0 +1,9 @@
+# REVIEW 3080: Identity, opened after trust levels changed. Dana is new and
+# Jo was lowered: they are first in Other people, each with its mark, above
+# Sam, who is as last seen. Cy was removed and the agent lane-a was ticked
+# by studio-mac: neither has a row, so they are listed under the people.
+mode Identity
+identity step machines
+identity people Dana:trusted | Jo:verified | Sam:verified
+region_count panel.identity.person 3
+region_count panel.identity.since 2

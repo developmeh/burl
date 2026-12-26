@@ -1,0 +1,10 @@
+# REVIEW 3080: three trust levels changed since the last look. The bell's
+# Changes tab has one row for them, first, above the note that changed,
+# and the footer says it.
+mode Bell
+bell_popup true
+bell_tab changes
+bell_rows Trust: 3 people changed since you last looked | Welcome
+region_count panel.bell.row 2
+region_count panel.bell.clear_all 1
+footer_file Trust changed since you last looked: 3 people. See Identity.

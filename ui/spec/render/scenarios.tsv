@@ -10205,3 +10205,17 @@ kept-opened	expand-all,down,kept-copy:Typed and never saved.,kept-open	4	1280x80
 import-fork-trust	link-with:studio-mac,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,type: edited in the fork,escape,trust-by:studio-mac:Dana:trusted,agent-by:studio-mac:lane-a,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1280x800
 import-fork-trust-many	link-with:studio-mac,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,trust-by:studio-mac:Ana:trusted,trust-by:studio-mac:Ben:trusted,trust-by:studio-mac:Cy:trusted,trust-by:studio-mac:Dana:trusted,trust-by:studio-mac:Eve:trusted,trust-by:studio-mac:Jo:verified,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1280x800
 import-fork-trust-lowered	link-with:studio-mac,trust-person:Dana:trusted,trust-person:Jo:trusted,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,type: edited in the fork,escape,trust-by:studio-mac:Dana:verified,trust-by:studio-mac:Jo:none,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1280x800
+
+# REVIEW 3080: trust levels that changed since Identity was last opened.
+# studio-mac is linked with this computer. Its records for Jo and Cy are
+# there when the window first reads the levels; then it adds Dana, lowers
+# Jo and removes Cy, as a sync would. The footer says so, the bell counts
+# it and its Changes tab has a row for it, first, above the notes. The
+# second names the one change. The third is with tracking off: the row is
+# above the line that says changes are not tracked. The fourth is
+# Identity: changed people first with their marks, and what has no row
+# listed under them.
+bell-trust-row	link-with:studio-mac,trust-by:studio-mac:Jo:trusted,trust-by:studio-mac:Cy:trusted,expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,trust-by:studio-mac:Dana:trusted,trust-by:studio-mac:Jo:verified,trust-by:studio-mac:Cy:none,down,up,open-bell	4	1280x800
+bell-trust-row-one	link-with:studio-mac,expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,trust-by:studio-mac:Dana:trusted,down,up,open-bell	4	1280x800
+bell-trust-row-untracked	link-with:studio-mac,expand-all,down,up,trust-by:studio-mac:Dana:trusted,down,up,open-bell	4	1280x800
+identity-trust-since	link-with:studio-mac,trust-by:studio-mac:Jo:trusted,trust-by:studio-mac:Cy:trusted,trust-by:studio-mac:Sam:verified,expand-all,down,up,trust-by:studio-mac:Dana:trusted,trust-by:studio-mac:Jo:verified,trust-by:studio-mac:Cy:none,agent-by:studio-mac:lane-a,settings,identity-machines	4	1280x800

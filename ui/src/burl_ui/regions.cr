@@ -477,6 +477,7 @@ module Burl
         panel.identity.person
         panel.identity.person_button
         panel.identity.people_none
+        panel.identity.since
         panel.identity.add_person
         panel.identity.trust_box
         panel.identity.trust_paste
