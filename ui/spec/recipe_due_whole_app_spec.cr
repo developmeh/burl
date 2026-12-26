@@ -136,6 +136,51 @@ private def duewhole_part_way(win : DueWhole) : Nil
   win.app.duewhole_working?.should be_true
 end
 
+# Another machine's note, sent to a host in this process while the run is part
+# way. The block sends; it is not answered until the run has ended.
+private def duewhole_sent(win : DueWhole, &send : String, String, Burl::Database ->) : Nil
+  path = File.join(File.dirname(win.db.path), "sent.burl")
+  win.db.save_copy_to(path)
+  sender = Burl::Database.open(path)
+  Burl::Notes.new(sender.db).create(nil, "From the phone")
+  sender.save
+  gate = Burl::Serve::Gate.new
+  host = Burl::Serve::Host.new(win.db, gate, File.dirname(path), log: nil, receive_enabled: true)
+  host.bind("127.0.0.1", 0)
+  spawn { host.listen }
+  answered = Channel(Exception?).new(1)
+  begin
+    duewhole_part_way(win)
+    spawn do
+      send.call(host.base_url, gate.code, sender)
+      answered.send(nil)
+    rescue ex
+      answered.send(ex)
+    end
+    sleep 500.milliseconds
+    win.app.duewhole_working?.should be_true
+    early = select
+    when told = answered.receive
+      told.try(&.message) || "answered"
+    else
+      nil
+    end
+    early.should be_nil
+    win.app.duewhole_finish!
+    select
+    when told = answered.receive
+      told.try { |ex| raise ex }
+    when timeout(15.seconds)
+      fail "the send was not answered"
+    end
+    win.records.should eq(["ran"])
+    win.notes.all.map(&.title).should contain("From the phone")
+  ensure
+    host.close
+    sender.close
+  end
+end
+
 describe "a scheduled run across the notebook, on the window" do
   it "writes nothing anyone reads until it ends, then all of it" do
     duewhole_window do |win|
@@ -220,6 +265,20 @@ describe "a scheduled run across the notebook, on the window" do
       expect_raises(Burl::QueueAhead) { Burl::SyncExchange.ingest_up!(win.db, up) }
       win.app.duewhole_finish!
       win.records.should eq(["ran"])
+    end
+  end
+
+  # No sender tries a refused send again by itself, so the host holds it.
+  it "keeps a file sent to it part way, and takes it once the run has ended" do
+    duewhole_window do |win|
+      duewhole_sent(win) { |url, code, sender| Burl::Serve::Client.send(url, code, sender.path).nothing_to_do.should be_false }
+    end
+  end
+
+  it "keeps the objects a sync sends part way, and takes them once the run has ended" do
+    duewhole_window do |win|
+      held = Burl::Merkle.new(win.db.db).roots.map(&.hash).uniq
+      duewhole_sent(win) { |url, code, sender| Burl::Serve::Client.send_up(url, code, sender, held).not_nil!.nothing_to_do.should be_false }
     end
   end
 
