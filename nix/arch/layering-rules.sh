@@ -608,3 +608,39 @@ layering_rule9_violations() {
     }
   ' "$lines" | sort -u >"$out"
 }
+
+# The files that open a SAVEPOINT, with how many such lines each holds
+# (BATCH-TREE, security-coordinator's condition). None may be opened while
+# a write window has marks open: rolling back takes a hash back and leaves
+# its mark settled. A new one has to show it cannot run inside
+# `Notes#atomically`, then be named here.
+RULE10_SAVEPOINTS=""
+
+# Input as rule 9's.
+layering_rule10_violations() {
+  local lines="$1" out="$2" strip="${3:-}"
+  awk -v STRIP="$strip" -v NAMED="$RULE10_SAVEPOINTS" '
+    BEGIN {
+      n = split(NAMED, pairs, " ")
+      for (i = 1; i <= n; i++) {
+        split(pairs[i], p, ":")
+        named["backend/src/burl/" p[1] ".cr"] = p[2]
+      }
+    }
+    {
+      path = $0
+      sub(/:.*/, "", path)
+      text = substr($0, length(path) + 2)
+      sub(/^[0-9]+:/, "", text)
+      if (STRIP != "" && index(path, STRIP "/") == 1) path = substr(path, length(STRIP) + 2)
+      if (text ~ /^[[:space:]]*#/) next
+      seen[path] = 1
+      if (text ~ /(^|[^A-Za-z_])SAVEPOINT [A-Za-z_#]/ && text !~ /(RELEASE|TO) SAVEPOINT/) found[path]++
+    }
+    END {
+      for (path in seen)
+        if (found[path] + 0 != named[path] + 0)
+          print path " opens-savepoint-" found[path] + 0 "-times-named-" named[path] + 0
+    }
+  ' "$lines" | sort -u >"$out"
+}

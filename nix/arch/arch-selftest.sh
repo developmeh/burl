@@ -419,6 +419,20 @@ EOF
 expect 1 "rule 9 goes red on one read more than named" -- \
   layering_rule9_violations "$work/r9-more" "$work/out"
 
+# --- rule 10: a SAVEPOINT is opened only where named (BATCH-TREE) ----------
+cat >"$work/r10-clean" <<'EOF'
+backend/src/burl/notes.cr:1:  # a SAVEPOINT answer would go here
+backend/src/burl/notes.cr:2:  conn.exec("RELEASE SAVEPOINT answer")
+EOF
+expect 0 "rule 10 is silent on a comment and a release" -- \
+  layering_rule10_violations "$work/r10-clean" "$work/out"
+
+cat >"$work/r10-open" <<'EOF'
+backend/src/burl/import_reverse.cr:1:  conn.exec("SAVEPOINT answer")
+EOF
+expect 1 "rule 10 goes red on a savepoint no file is named for" -- \
+  layering_rule10_violations "$work/r10-open" "$work/out"
+
 # --- rule 7: ui never asks for the guidance cascade (plan 281, 133) ------
 #
 # Two arms, each with a fixture only it catches, and the silent cases

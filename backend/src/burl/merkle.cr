@@ -2801,7 +2801,9 @@ module Burl
     # marks would publish a tree that never stood.
     #
     # A savepoint inside the window would break this: rolling back to it
-    # takes a hash back and leaves its mark settled. burl has none.
+    # takes a hash back and leaves its mark settled. So no savepoint may
+    # be opened while marks are open on this connection: layering rule 10
+    # names every place that opens one.
     private class Deferred
       # Notes whose stored hash may be behind, each with every note above
       # it at the time it was marked.

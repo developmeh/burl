@@ -412,3 +412,37 @@ describe "what a write window must not let through (BATCH-TREE)" do
     end
   end
 end
+
+describe "what has been seen, asked inside a write window (BATCH-TREE)" do
+  it "names a note the window has edited" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, _, leaf, _ = seeded(notes)
+      Burl::Seen.new(db.db, notes, "device-a").enable!
+
+      notes.atomically do |conn|
+        # The block writer marks the note and logs nothing: a logged write
+        # would hash it before anything was asked.
+        notes.blocks.replace_all(leaf.id, "leaf, edited")
+        Burl::Seen.new(conn, notes, "device-a").unseen_ids.should contain(leaf.id)
+      end
+    end
+  end
+
+  it "records a note the window has made, when it catches up" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      seeded(notes)
+      Burl::Seen.new(db.db, notes, "device-a").enable!
+      db.db.exec("DELETE FROM note_seen WHERE note_stable_id = ?", Burl::Seen::CATCH_UP_MARK)
+
+      notes.atomically do |conn|
+        made = notes.create(nil, "Made", body: "made")
+        notes.blocks.replace_all(made.id, "made, edited")
+        Burl::Seen.new(conn, notes, "device-a").catch_up!.should be_true
+        recorded = conn.scalar("SELECT n.seen_hash FROM note_seen n JOIN notes m ON m.stable_id = n.note_stable_id WHERE m.id = ?", made.id)
+        Burl::Merkle.hex(recorded.as(Bytes)).should eq(notes.merkle.compute.note_hashes[made.id])
+      end
+    end
+  end
+end

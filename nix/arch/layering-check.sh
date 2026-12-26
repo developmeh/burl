@@ -11,6 +11,7 @@
 #   7. ui never asks for the guidance cascade (plan 281 item 133, #525)
 #   8. burl-recipe names no burl, ui or raylib module (ADR-0064)
 #   9. note_hashes is read by SQL only where named (BATCH-TREE)
+#   10. a SAVEPOINT is opened only where named (BATCH-TREE)
 #
 # Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
 # that split a layering rather than a filing system: the eight sections
@@ -273,5 +274,12 @@ find "$root/backend/src" -name '*.cr' -print0 |
 arch_population "lines in backend/src" "$work/backend-lines"
 layering_rule9_violations "$work/backend-lines" "$work/rule9" "$root"
 arch_rule "note_hashes is read by SQL only where named" "$work/rule9"
+
+# --- rule 10: a SAVEPOINT is opened only where named (BATCH-TREE) ----------
+#
+# See `layering_rule10_violations`.
+echo "rule: a SAVEPOINT is opened only where named"
+layering_rule10_violations "$work/backend-lines" "$work/rule10" "$root"
+arch_rule "a SAVEPOINT is opened only where named" "$work/rule10"
 
 exit "$arch_rc"
