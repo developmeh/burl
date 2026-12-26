@@ -82,6 +82,14 @@ class Burl::UI::App
     trust_raise!(fingerprint)
   end
 
+  def tsa_preview_trust : String?
+    @merge_preview.try(&.trust_line)
+  end
+
+  def tsa_notice : String?
+    @browse_notice
+  end
+
   def tsa_error : String?
     @identity_error
   end
@@ -438,6 +446,64 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_marks.should be_empty
       app.tsa_unlisted.should be_empty
       tsa_kept_files.should be_empty
+    end
+  end
+end
+
+# A fork of Welcome at a scratch path, in which studio-mac trusts Dana.
+# With `edit`, a line of the fork is set too.
+private def tsa_fork(db : Burl::Database, notes : Burl::Notes, studio : TsaKey, edit : Bool, &)
+  path = File.tempname("burl-trust-since-fork", ".burl")
+  begin
+    welcome = notes.all.find! { |n| n.title == "Welcome" }
+    Burl::Fork.write!(db, welcome.id, path)
+    fork = Burl::Database.open(path)
+    begin
+      if edit
+        blocks = Burl::Blocks.new(fork.db)
+        note = Burl::Notes.new(fork.db).all.find! { |n| n.title == "Welcome" }
+        blocks.set_text(blocks.of(note.id)[0].stable_id, "edited in the fork")
+      end
+      tsa_trust(fork, studio, TsaKey.new("Dana"), "trusted")
+      fork.save
+    ensure
+      fork.close
+    end
+    yield path
+  ensure
+    {path, "#{path}-wal", "#{path}-shm"}.each { |file| File.delete?(file) }
+  end
+end
+
+describe "the import window with no key for the notebook (REVIEW 3080)" do
+  it "says trust was not asked on the preview's trust line" do
+    tsa_notebook(keyed: false) do |db, notes, _root, studio|
+      app = Burl::UI::App.new(notes, db)
+      tsa_fork(db, notes, studio, edit: true) do |path|
+        app.preview_copy!(path)
+        app.tsa_preview_trust.should eq("Trust: not asked. This computer has no key for this notebook.")
+      end
+    end
+  end
+
+  it "says it in the notice for a copy whose notes have not changed" do
+    tsa_notebook(keyed: false) do |db, notes, _root, studio|
+      app = Burl::UI::App.new(notes, db)
+      tsa_fork(db, notes, studio, edit: false) do |path|
+        app.preview_copy!(path)
+        app.tsa_preview_trust.should be_nil
+        app.tsa_notice.to_s.should end_with(" Trust: not asked. This computer has no key for this notebook.")
+      end
+    end
+  end
+
+  it "names the change with a key" do
+    tsa_notebook do |db, notes, _root, studio|
+      app = Burl::UI::App.new(notes, db)
+      tsa_fork(db, notes, studio, edit: true) do |path|
+        app.preview_copy!(path)
+        app.tsa_preview_trust.should eq("1 trust change(s)")
+      end
     end
   end
 end
