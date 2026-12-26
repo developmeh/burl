@@ -56,23 +56,27 @@ module Burl
         # `removed, studio-mac's key ended`, `its guidance counts, by
         # studio-mac`.
         def what : String
-          words = if agent && !person_words
-                    after ? "its guidance counts" : "its guidance stops counting"
-                  elsif (now = after).nil?
-                    "removed"
-                  elsif (was = before).nil?
-                    now
-                  elsif Trust::RANK[now] > Trust::RANK[was]
-                    "raised to #{now}"
-                  else
-                    "lowered to #{now}"
-                  end
           if whose = ended
-            "#{words}, #{whose} key ended"
+            "#{change_words}, #{whose} key ended"
           elsif computer = by
-            agent && !person_words ? "#{words}, by #{computer}" : "#{words} by #{computer}"
+            agent && !person_words ? "#{change_words}, by #{computer}" : "#{change_words} by #{computer}"
           else
-            words
+            change_words
+          end
+        end
+
+        # What changed, without the computer: `raised to trusted`.
+        def change_words : String
+          if agent && !person_words
+            after ? "its guidance counts" : "its guidance stops counting"
+          elsif (now = after).nil?
+            "removed"
+          elsif (was = before).nil?
+            now
+          elsif Trust::RANK[now] > Trust::RANK[was]
+            "raised to #{now}"
+          else
+            "lowered to #{now}"
           end
         end
 
@@ -89,6 +93,70 @@ module Burl
           return row_text if agent
           return "#{name} #{what}" unless quoted
           named ? "#{name.inspect} #{key} #{what}" : "#{key} #{what}"
+        end
+
+        # The words fitted to `room`, as `measure` measures them, between
+        # `lead` and `tail`: `#sync_text`'s, or `#row_text`'s with `row`. A
+        # name is chosen by whoever made the key, so it gives way first,
+        # cut with `..`; then the computer's name; then `tail` goes, then
+        # the computer, then the name. The key part, when the words have
+        # one, and what changed are always there, so the narrowest form
+        # is answered even when it is wider than `room`.
+        def fitted(room : Int32, lead : String = "", tail : String = "", row : Bool = false, & : String -> Int32) : String
+          computer = ended.try(&.rchop("'s")) || by || ""
+          build = ->(kept : Int32?, by_kept : Int32?, tailed : Bool) do
+            "#{lead}#{fit_who(kept, row)}#{fit_what(computer, by_kept)}#{tailed ? tail : ""}"
+          end
+          whole = build.call(name.size, computer.size, true)
+          return whole if yield(whole) <= room
+          kept = Change.longest(name.size) { |n| yield(build.call(n, computer.size, true)) <= room }
+          return build.call(kept, computer.size, true) if kept
+          kept = Change.longest(computer.size) { |n| yield(build.call(1, n, true)) <= room }
+          return build.call(1, kept, true) if kept
+          steps = [build.call(1, 1, false), build.call(1, nil, false)]
+          steps.find { |text| yield(text) <= room } || build.call(nil, nil, false)
+        end
+
+        # The most of `size` characters, at least one and fewer than all,
+        # that the block takes; nil when it takes not even one.
+        protected def self.longest(size : Int32, & : Int32 -> Bool) : Int32?
+          return nil if size < 2 || !yield(1)
+          fits, over = 1, size
+          while over - fits > 1
+            middle = (fits + over) // 2
+            yield(middle) ? (fits = middle) : (over = middle)
+          end
+          fits
+        end
+
+        private def fit_cut(text : String, kept : Int32) : String
+          kept >= text.size ? text : "#{text[0, kept]}.."
+        end
+
+        # `#who` with the name cut to `kept` characters, or left out at
+        # nil, and what joins it to the change. Without `row` a person
+        # already known has no key part, as in `#sync_text`.
+        private def fit_who(kept : Int32?, row : Bool) : String
+          shown = kept.try { |n| fit_cut(name, n) }
+          shown = shown.try(&.inspect) if quoted
+          parts = [shown]
+          parts << key if quoted || (row && !agent)
+          parts << "(agent)" if agent
+          said = parts.compact.join(" ")
+          return said if said.empty?
+          row || agent ? "#{said}: " : "#{said} "
+        end
+
+        # `#what` with the computer's name cut to `kept` characters, or
+        # the computer left out at nil.
+        private def fit_what(computer : String, kept : Int32?) : String
+          return change_words if kept.nil? || computer.empty?
+          shown = fit_cut(computer, kept)
+          if ended
+            "#{change_words}, #{shown}'s key ended"
+          else
+            agent && !person_words ? "#{change_words}, by #{shown}" : "#{change_words} by #{shown}"
+          end
         end
 
         # A person added or raised to trusted: the window says what that
