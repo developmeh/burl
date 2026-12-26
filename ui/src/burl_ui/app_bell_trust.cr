@@ -10,16 +10,13 @@ module Burl
     #
     # - The row is first on the Changes tab, above the notes, and the bell's
     #   first number counts it. With tracking off the bell draws that
-    #   number for the row alone, a press opens Changes, and the row is
-    #   above the line that says changes are not tracked.
+    #   number for the row alone, a press opens Changes, and the line
+    #   above the row says changes are not tracked, with 'Turn it on'.
     # - Clear all neither clears nor counts it: only Identity does, by
     #   drawing the change.
     # - A press on it opens Identity.
     class App
-      # Under the row with tracking off: the strip's two lines.
-      BELL_TRUST_STRIP_H = 44
-      # How far the strip moves down under the row.
-      BELL_TRUST_STRIP_DOWN = 58
+      BELL_NO_NOTES = "No notes changed since you looked"
 
       def bell_trust? : Bool
         !trust_since.empty?
@@ -48,10 +45,14 @@ module Burl
         Footer.truncate(words, room) { |text| measure_text(text, 13) }
       end
 
-      # The line under the tabs. On Changes it counts notes; with none
-      # changed, or tracking off, the row stands under an empty line.
+      # The line under the tabs. On Changes above the trust row it says so
+      # when no note changed, and with tracking off it is the line that
+      # says changes are not tracked, with 'Turn it on' at its right.
       private def bell_line(bell : Burl::Bell::Summary) : String
-        return "" if @bell_tab.changes? && bell_trust_rows > 0 && (!bell.tracking || bell.changed.zero?)
+        if @bell_tab.changes? && bell_trust_rows > 0
+          return BELL_STRIP unless bell.tracking
+          return BELL_NO_NOTES if bell.changed.zero?
+        end
         BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked, to_accept_count || 0)
       end
 

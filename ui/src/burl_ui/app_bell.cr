@@ -323,9 +323,7 @@ module Burl
         return to_accept_popup_h if @bell_tab.to_accept? && to_accept_put_off > 0
         return (bell_untracked_changes?(bell) ? 124 : 118) if rows.zero?
         return to_accept_popup_h if @bell_tab.to_accept?
-        tall = 144 + (rows - 1) * BELL_ROW_PITCH
-        # With tracking off the strip and 'Turn it on' are under the row.
-        bell_untracked_changes?(bell) ? tall + BELL_TRUST_STRIP_H : tall
+        144 + (rows - 1) * BELL_ROW_PITCH
       end
 
       # Above the footer, 4 px clear of it, right edge on the bell's: the box
@@ -382,7 +380,10 @@ module Burl
           targets << {kind, {x + 5, y + 54 + (i + above) * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, payload}
         end
         if bell_untracked_changes?(bell)
-          targets << {BellTarget::TurnOn, {x + 10, y + 54 + above * BELL_TRUST_STRIP_DOWN, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
+          turn_w = measure_text(BELL_TURN_ON, BELL_FONT)
+          # Under the trust row's tab line it is at the line's right, where Clear all goes.
+          place = above > 0 ? {x + w - 10 - turn_w, y + 28, turn_w, 16} : {x + 10, y + 54, turn_w, 16}
+          targets << {BellTarget::TurnOn, place, nil}
         end
         if bell_clear_place(bell)
           cw = measure_text(CLEAR_ALL, BELL_FONT)
@@ -445,10 +446,13 @@ module Burl
         else
           line = bell_line(bell)
           room = w - 20 - (bell_clear_place(bell) ? measure_text(CLEAR_ALL, BELL_FONT) + 12 : 0)
+          turn_on = bell_untracked_changes?(bell)
+          room -= measure_text(BELL_TURN_ON, BELL_FONT) + 12 if turn_on
           bell_text(Footer.truncate(line, room) { |s| measure_text(s, 13) }, x + 10, y + 40, 13, Palette.text)
           if bell_clear_place(bell)
             bell_text(CLEAR_ALL, x + w - 10 - measure_text(CLEAR_ALL, BELL_FONT), y + 40, BELL_FONT, Palette.link)
           end
+          bell_text(BELL_TURN_ON, x + w - 10 - measure_text(BELL_TURN_ON, BELL_FONT), y + 40, BELL_FONT, Palette.link) if turn_on
           Raylib.draw_rectangle(x + 10, y + 50, w - 20, 1, rule)
           case @bell_tab
           in .questions? then draw_bell_asking(bell, x, y, w)
@@ -456,7 +460,6 @@ module Burl
           in .changes?
             draw_bell_trust_row(x, y, w) if bell_trust_rows > 0
             draw_bell_updates(bell, x, y, w)
-            draw_bell_untracked(x, y + bell_trust_rows * BELL_TRUST_STRIP_DOWN) if bell_untracked_changes?(bell)
           in .to_accept? then draw_bell_to_accept(x, y, w)
           end
         end

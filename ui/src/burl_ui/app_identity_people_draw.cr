@@ -45,11 +45,12 @@ module Burl
         person.signer == link_home.try(&.fingerprint) ? "this machine" : person.signer_name
       end
 
-      # A row's second line: `by studio-mac: ` and what the level means, after
-      # `changed: new. ` when it is not as last seen (`#people_row_mark`). A
-      # long computer name is cut; the words after it stay whole.
+      # A row's line under the name: `by studio-mac: ` and what the level
+      # means. A long computer name is cut; the words after it stay whole.
+      # A person whose level is not as last seen has `#people_row_mark` on
+      # a line of its own above it.
       def people_row_text(person : Burl::Identity::Trust::Person, width : Int32) : String
-        Footer.truncate_keeping("#{people_row_mark(person)}by ", people_row_by(person), ": #{people_row_line(person.level)}", width) do |s|
+        Footer.truncate_keeping("by ", people_row_by(person), ": #{people_row_line(person.level)}", width) do |s|
           measure_text(s, LINK_SMALL_SIZE + 1)
         end
       end
@@ -85,9 +86,14 @@ module Burl
           if Raygui.button(button, trusted ? "Remove..." : "Trust...") != 0
             trusted ? open_trust_remove!(person.fingerprint) : trust_raise!(person.fingerprint)
           end
-          draw_text(people_row_text(person, text_w - 10), left + 10, row + 20, LINK_SMALL_SIZE + 1, Palette.muted)
-          record_region("panel.identity.person", left, row - 2, text_w, LINK_ROW_H - 4)
-          row += LINK_ROW_H
+          tall = 0
+          if mark = people_row_mark(person)
+            draw_text(mark, left + 10, row + 20, LINK_SMALL_SIZE + 1, Palette.text)
+            tall = TRUST_LOOK_MARK_H
+          end
+          draw_text(people_row_text(person, text_w - 10), left + 10, row + 20 + tall, LINK_SMALL_SIZE + 1, Palette.muted)
+          record_region("panel.identity.person", left, row - 2, text_w, LINK_ROW_H - 4 + tall)
+          row += LINK_ROW_H + tall
         end
         row = draw_trust_since_list(plan, drawn, left, row, text_w)
         trust_look_drawn!(drawn)

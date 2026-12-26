@@ -10211,10 +10211,10 @@ import-fork-trust-lowered	link-with:studio-mac,trust-person:Dana:trusted,trust-p
 # there when the window first reads the levels; then it adds Dana, lowers
 # Jo and removes Cy, as a sync would. The footer says so, the bell counts
 # it and its Changes tab has a row for it, first, above the notes. The
-# second names the one change. The third is with tracking off: the row is
-# above the line that says changes are not tracked. The fourth is
+# second names the one change. The third is with tracking off: the line
+# above the row says changes are not tracked. The fourth is
 # Identity: changed people first with their marks, and what has no row
-# listed under them.
+# listed under them. A changed person's mark has a line of its own.
 bell-trust-row	link-with:studio-mac,trust-by:studio-mac:Jo:trusted,trust-by:studio-mac:Cy:trusted,trust-seen,expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,trust-by:studio-mac:Dana:trusted,trust-by:studio-mac:Jo:verified,trust-by:studio-mac:Cy:none,down,up,open-bell	4	1280x800
 bell-trust-row-one	link-with:studio-mac,expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,trust-by:studio-mac:Dana:trusted,down,up,open-bell	4	1280x800
 bell-trust-row-untracked	link-with:studio-mac,expand-all,down,up,trust-by:studio-mac:Dana:trusted,down,up,open-bell	4	1280x800

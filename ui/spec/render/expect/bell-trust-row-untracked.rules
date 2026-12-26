@@ -1,6 +1,6 @@
 # REVIEW 3080: with tracking off the bell still counts the trust row and
-# opens on Changes; the row is above the line that says changes are not
-# tracked and its Turn it on, and there is no Clear all.
+# opens on Changes. The line above the row says changes are not tracked,
+# with Turn it on at its right, and there is no Clear all.
 mode Bell
 bell_popup true
 bell_tab changes

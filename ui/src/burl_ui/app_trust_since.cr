@@ -236,11 +236,11 @@ module Burl
         trust_look_keep!(home, standing)
       end
 
-      # `changed: new. ` or `changed: was trusted. ` for a row of Other
+      # `changed: new.` or `changed: was trusted.` for a row of Other
       # people whose level is not as it was last seen; nil for any other.
       def people_row_mark(person : Burl::Identity::Trust::Person) : String?
         change = @trust_look.find { |each| each.subject == person.fingerprint } || return nil
-        (was = change.before) ? "changed: was #{was}. " : "changed: new. "
+        (was = change.before) ? "changed: was #{was}." : "changed: new."
       end
 
       # What changed and has no mark on a row of Other people: a person
@@ -273,8 +273,14 @@ module Burl
         unlisted = trust_look_unlisted
         room -= IDENTITY_LINE_H if more
         held = unlisted.empty? ? 0 : 2 * IDENTITY_LINE_H
-        rows = ((room - held) // LINK_ROW_H).clamp(0, people.size)
-        lines = unlisted.empty? ? 0 : ((room - rows * LINK_ROW_H) // IDENTITY_LINE_H - 1).clamp(0, unlisted.size)
+        rows, used = 0, 0
+        people.each_index do |index|
+          cost = LINK_ROW_H + (index < changed ? TRUST_LOOK_MARK_H : 0)
+          break if used + cost > room - held
+          used += cost
+          rows += 1
+        end
+        lines = unlisted.empty? ? 0 : ((room - used) // IDENTITY_LINE_H - 1).clamp(0, unlisted.size)
         left = {changed - rows, 0}.max + unlisted.size - lines
         TrustLookPlan.new(people.first(rows), unlisted.first(lines), left)
       end
@@ -291,7 +297,7 @@ module Burl
         people = trust_people
         none = people.empty? ? IDENTITY_LINE_H + 8 : 0
         marked = people.any? { |person| people_row_mark(person) }
-        TRUST_LOOK_HEAD + none + (marked ? LINK_ROW_H : 2 * IDENTITY_LINE_H) + rest
+        TRUST_LOOK_HEAD + none + (marked ? LINK_ROW_H + TRUST_LOOK_MARK_H : 2 * IDENTITY_LINE_H) + rest
       end
 
       # The room `#trust_look_plan` has when `under` pixels are left under
@@ -310,6 +316,10 @@ module Burl
         lines = ((room - IDENTITY_LINE_H) // IDENTITY_LINE_H - 1).clamp(0, all) if lines < all
         TrustLookPlan.new(nobody, @trust_look.first(lines), all - lines)
       end
+
+      # A changed person's row is this much taller: its mark has a line of
+      # its own, so the line under it is whole.
+      TRUST_LOOK_MARK_H = IDENTITY_LINE_H
 
       # The rule, "Other people" and the gap under it.
       TRUST_LOOK_HEAD = 38
