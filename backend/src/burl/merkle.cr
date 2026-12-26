@@ -4484,7 +4484,7 @@ module Burl
     #    exactly what changed -- tens of objects per autosave, not 262k.
     # 3. **Nothing was deleted or renumbered**, which is what would make
     #    the rowid test lie. `#gc!` forgets the memo
-    #    themselves; for everything else -- another process's `gc!` or
+    #    itself; for everything else -- another process's `gc!` or
     #    `VACUUM`, which can renumber rowids -- the count of rows at or
     #    below the remembered maximum, and the hash at it, must both be
     #    what they were.
@@ -4931,8 +4931,16 @@ module Burl
       if base_held
         conn.query_each("SELECT child_hash FROM object_edges WHERE parent_hash = ? AND seq >= 0", hash) { |rs| frontier << rs.read(Bytes) }
       else
+        begin
+          list = EdgeLists.resolve(conn, hash)
+        rescue EdgeLists::Damaged
+          # Left as it stands and followed by its edges, base included:
+          # one unreadable version must not stop every compaction.
+          conn.query_each("SELECT child_hash FROM object_edges WHERE parent_hash = ?", hash) { |rs| frontier << rs.read(Bytes) }
+          return
+        end
         flat << hash
-        frontier.concat(EdgeLists.resolve(conn, hash))
+        frontier.concat(list)
       end
     end
 
