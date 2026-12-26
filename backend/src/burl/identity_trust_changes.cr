@@ -117,6 +117,51 @@ module Burl
       private record Seen, level : String?, decider : String?, decider_ended : Bool, name : String?,
         certified : Array({String, String})
 
+      # One key's level as it was seen: the computer whose record decided
+      # it, and for an agent a computer of yours that certified it.
+      record Kept, subject : String, level : String, decider : String?, certifier : String?
+
+      # Every key that has a level as `home` reads it now, by key.
+      def self.standing(conn : DB::Connection, home : String) : Array(Kept)
+        found = seen(conn, recorded(conn), home).compact_map do |subject, now|
+          now.level.try { |level| Kept.new(subject, level, now.decider, now.certified.first?.try(&.[0])) }
+        end
+        found.sort_by!(&.subject)
+      end
+
+      # Each level `home` reads differently now than `kept` holds, by name,
+      # in `.around`'s words. A key `kept` holds is one the person has
+      # seen, so its name is drawn plain; any other person is new and
+      # quoted.
+      def self.since(conn : DB::Connection, home : String, kept : Array(Kept)) : Array(Change)
+        was = kept.to_h { |each| {each.subject, each} }
+        asked = (was.keys + recorded(conn)).uniq!.sort!
+        now = seen(conn, asked, home)
+        changes = asked.compact_map do |subject|
+          held = was[subject]?
+          before = Seen.new(held.try(&.level), held.try(&.decider), false,
+            held ? Identity.root_name(conn, subject).presence : nil, certified_then(conn, subject, held))
+          change(conn, subject, home, before, now[subject])
+        end
+        changes.sort_by { |c| {c.name, c.key} }
+      end
+
+      private def self.recorded(conn : DB::Connection) : Array(String)
+        conn.query_all("SELECT DISTINCT subject_fingerprint FROM trust_records", as: String)
+      end
+
+      # The computer kept as an agent's certifier, with the name its
+      # certificate gives the key.
+      private def self.certified_then(conn : DB::Connection, subject : String, held : Kept?) : Array({String, String})
+        none = [] of {String, String}
+        root = held.try(&.certifier) || return none
+        name = conn.query_one?(<<-SQL, subject, root, as: String) || return none
+          SELECT alias_name FROM alias_certificates
+          WHERE alias_fingerprint = ? AND root_fingerprint = ? ORDER BY alias_name LIMIT 1
+          SQL
+        [{root, name}]
+      end
+
       # Runs the block, which adds `arriving` (the rows this file lacks) to
       # `conn`, and answers each level `home` reads differently afterwards,
       # by name. With `home` nil, identity off, nothing is read.
