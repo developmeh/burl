@@ -2,6 +2,7 @@ require "raylib-cr/raygui"
 require "./app"
 require "./footer"
 require "./merge_preview_fit"
+require "./app_merge_trust_seen"
 
 module Burl
   module UI
@@ -140,6 +141,8 @@ module Burl
         @merge_preview_met = met
         @merge_preview_rebuild = rebuilt
         @merge_preview_note = nil
+        # A new preview: no trust row of it is drawn yet.
+        merge_trust_take(path)
         close_file_browser!
         @mode = Mode::MergePreview
       end
@@ -159,7 +162,11 @@ module Burl
         # Where you were, taken before the merge writes anything: the note,
         # the tree's expansion and the caret (N3, note 1523).
         place = merge_place
-        copy_merged!(path, previewed, merge_copy!(request), place) { }
+        # What the window drew of the copy's trust changes, taken before it closes.
+        seen = merge_trust_take(path)
+        result = merge_copy!(request)
+        copy_merged!(path, previewed, result, place) { }
+        merge_trust_keep!(seen, result)
       end
 
       # The only place in `ui/` that writes a merge.
@@ -574,6 +581,7 @@ module Burl
           fork ? fork_outside_lines(fork, text_w).size : 0, !!fork.try(&.linked_unidentified), !gives.nil?)
         rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
         shown, hidden = MergePreviewFit.shown(rows, fit)
+        merge_trust_drew!(@merge_preview_path, merge_trust_shown(report, shown, text_w))
         drawn = [] of String
         shown.each do |entry|
           if entry.is_a?(Tuple)
