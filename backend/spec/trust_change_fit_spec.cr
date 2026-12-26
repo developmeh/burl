@@ -30,6 +30,21 @@ describe "Burl::Identity::TrustChanges::Change#fitted" do
     tcf_fit(cy, 200, "", "", row: true).should eq(cy.row_text)
   end
 
+  it "is the row's and the sync line's own words when they fit, whoever's key ended" do
+    ["their", "its", "this computer's", "studio-mac's"].each do |whose|
+      [false, true].each do |agent|
+        gone = tcf_change("Cy", false, agent ? "guidance" : "trusted", nil, nil, agent: agent, ended: whose)
+        tcf_fit(gone, 200, "", "", row: true).should eq(gone.row_text)
+        tcf_fit(gone, 200, "", "").should eq(gone.sync_text)
+      end
+    end
+    own = tcf_change("C" * 300, false, "trusted", nil, nil, ended: "their")
+    tcf_fit(own, 44, "", "", row: true).should eq("#{"C" * 5}.. wn3N...HHg: removed, their key ended")
+    here = tcf_change("C" * 300, false, "trusted", nil, nil, ended: "this computer's")
+    tcf_fit(here, 54, "", "", row: true).should eq("#{"C" * 5}.. wn3N...HHg: removed, this computer's key ended")
+    tcf_fit(here, 30, "", "", row: true).should eq("C.. wn3N...HHg: removed")
+  end
+
   it "shortens a long name first seen and keeps the key part, the level and the computer" do
     long = tcf_change("D" * 300, true, nil, "trusted")
     fitted = tcf_fit(long, 100)
