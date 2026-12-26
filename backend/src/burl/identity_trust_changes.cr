@@ -103,15 +103,16 @@ module Burl
         # one, and what changed are always there, so the narrowest form
         # is answered even when it is wider than `room`.
         def fitted(room : Int32, lead : String = "", tail : String = "", row : Bool = false, & : String -> Int32) : String
-          computer = ended.try(&.rchop("'s")) || by || ""
+          cut = fit_computer.try(&.size) || 0
+          all = Int32::MAX
           build = ->(kept : Int32?, by_kept : Int32?, tailed : Bool) do
-            "#{lead}#{fit_who(kept, row)}#{fit_what(computer, by_kept)}#{tailed ? tail : ""}"
+            "#{lead}#{fit_who(kept, row)}#{fit_what(by_kept)}#{tailed ? tail : ""}"
           end
-          whole = build.call(name.size, computer.size, true)
+          whole = build.call(name.size, all, true)
           return whole if yield(whole) <= room
-          kept = Change.longest(name.size) { |n| yield(build.call(n, computer.size, true)) <= room }
-          return build.call(kept, computer.size, true) if kept
-          kept = Change.longest(computer.size) { |n| yield(build.call(1, n, true)) <= room }
+          kept = Change.longest(name.size) { |n| yield(build.call(n, all, true)) <= room }
+          return build.call(kept, all, true) if kept
+          kept = Change.longest(cut) { |n| yield(build.call(1, n, true)) <= room }
           return build.call(1, kept, true) if kept
           steps = [build.call(1, 1, false), build.call(1, nil, false)]
           steps.find { |text| yield(text) <= room } || build.call(nil, nil, false)
@@ -147,15 +148,24 @@ module Burl
           row || agent ? "#{said}: " : "#{said} "
         end
 
+        # The computer's name in `#what`, when it has one that can be cut:
+        # not `their`, `its` or `this computer's`, which are burl's words.
+        private def fit_computer : String?
+          whose = ended || return by
+          whose.ends_with?("'s") && whose != "this computer's" ? whose.rchop("'s") : nil
+        end
+
         # `#what` with the computer's name cut to `kept` characters, or
-        # the computer left out at nil.
-        private def fit_what(computer : String, kept : Int32?) : String
-          return change_words if kept.nil? || computer.empty?
-          shown = fit_cut(computer, kept)
-          if ended
-            "#{change_words}, #{shown}'s key ended"
-          else
+        # whose key ended and the computer left out at nil.
+        private def fit_what(kept : Int32?) : String
+          return change_words if kept.nil?
+          shown = fit_computer.try { |computer| fit_cut(computer, kept) }
+          if whose = ended
+            "#{change_words}, #{shown ? "#{shown}'s" : whose} key ended"
+          elsif shown
             agent && !person_words ? "#{change_words}, by #{shown}" : "#{change_words} by #{shown}"
+          else
+            change_words
           end
         end
 
