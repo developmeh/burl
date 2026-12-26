@@ -437,6 +437,14 @@ module Burl
         SQL
     end
 
+    # A note names each of its files once, whichever table holds it: a
+    # merge matches a file by its name. A link may share a name with one.
+    # Asked on the insert's own write, so nothing comes in between.
+    def self.refuse_named!(conn : DB::Connection, note_id : Int64, filename : String) : Nil
+      return unless named?(conn, note_id, filename)
+      raise Refused.new("This note already has a file named #{filename}. Attach it under another name.")
+    end
+
     # Whether the bytes with digest `digest` are here: an embedded file, or
     # a `files` row with its chunks. A row with no chunks holds them only
     # when it is the empty file's, `empty`.
