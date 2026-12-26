@@ -581,7 +581,7 @@ module Burl
           fork ? fork_outside_lines(fork, text_w).size : 0, !!fork.try(&.linked_unidentified), !gives.nil?)
         rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
         shown, hidden = MergePreviewFit.shown(rows, fit)
-        merge_trust_drew!(@merge_preview_path, merge_trust_shown(report, shown, text_w))
+        merge_trust_drew!(@merge_preview_path, merge_trust_shown(report, shown, text_w) { |s| measure_text(s, MENU_FONT_SIZE) })
         drawn = [] of String
         shown.each do |entry|
           if entry.is_a?(Tuple)

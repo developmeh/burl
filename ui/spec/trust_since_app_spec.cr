@@ -214,7 +214,7 @@ class Burl::UI::App
     report = @merge_preview.not_nil!
     rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
     shown, _ = MergePreviewFit.shown(rows, lines)
-    merge_trust_shown(report, shown, width).map(&.name)
+    merge_trust_shown(report, shown, width, &.size).map(&.name)
   end
 
   def tsa_preview_rows : Array(String)
@@ -1175,7 +1175,7 @@ describe "a trust change applied in the import window (REVIEW 3080)" do
         # Two lines: one trust row and "... and N more". A row cut at its end is not drawn either.
         app.tsa_preview_shown(2, 100_000).should eq(["Dana"])
         app.tsa_preview_shown(8, 100_000).should eq(["Dana", "Erin"])
-        app.tsa_preview_shown(8, 0).should be_empty
+        app.tsa_preview_shown(8, 30).should be_empty
         app.tsa_preview_drew!(1)
         app.apply_merge_preview!
       end

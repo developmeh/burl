@@ -38,15 +38,15 @@ module Burl
       end
 
       # The trust rows among `shown`, in the report's order, that
-      # `width` holds whole.
+      # `width` holds whole, as the block measures a row.
       private def merge_trust_shown(report : Burl::Import::Report, shown : Array(MergePreviewFit::Row),
-                                    width : Int32) : Array(Burl::Identity::TrustChanges::Change)
+                                    width : Int32, & : String -> Int32) : Array(Burl::Identity::TrustChanges::Change)
         index = -1
         shown.compact_map do |entry|
           next nil unless entry.is_a?(Tuple) && MergePreviewFit.trust?(entry)
           index += 1
           change = report.identity_trust[index]?
-          whole = merge_preview_row(entry[0], entry[1], Int32::MAX) == merge_preview_row(entry[0], entry[1], width)
+          whole = yield("  #{entry[0]}  #{entry[1]}") <= width
           whole ? change : nil
         end
       end
