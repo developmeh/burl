@@ -101,6 +101,7 @@ ENV["XDG_CACHE_HOME"] = (ENV["BURL_SPEC_CACHE"] ||= File.tempname("uc").tap { |c
 
 require "./support/child_modes"
 require "./support/leak_guard"
+require "../src/burl_ui/trust_since_reads"
 require "./support/on_channel"
 
 # Pairing's word check, typed for the person (plan 2583, PF8): the word
@@ -129,3 +130,8 @@ class SpecHeldJobs
     @bodies.shift.call
   end
 end
+
+# An app with a key reads whose trust changed off the frame and keeps the
+# levels in the state folder (`app_trust_since.cr`). Off for the suite;
+# `trust_since_app_spec.cr` and the other specs of it turn it on.
+Burl::UI::TrustSinceReads.on = false

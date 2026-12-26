@@ -1,5 +1,6 @@
 require "./app"
 require "./footer_sync"
+require "./trust_since_reads"
 require "burl-backend/burl/identity_trust_seen"
 
 module Burl
@@ -44,12 +45,15 @@ module Burl
       # them or a read is out; that one's landing asks again. A notebook
       # in memory has no file to open a second handle on and is read here.
       private def trust_since_ask! : Nil
+        return unless TrustSinceReads.on?
         stamp = Burl::Identity::TrustSeen.stamp(@db.db)
         return if stamp == @trust_since_stamp
         return if @jobs.busy?(TRUST_SINCE_JOB)
         db = @db
         path = db.path
         home = Burl::Import.home_key(path)
+        # No key for this notebook: nothing to read the levels as.
+        return trust_since_landed!(db, stamp, [] of Burl::Identity::TrustChanges::Change) unless home
         store = Burl::Identity::TrustSeen.new(db.notebook_id, path)
         if db.in_memory?
           read = App.trust_since_guarded { db.db.using_connection { |conn| store.changes(conn, home) } }

@@ -98,6 +98,7 @@ private def tsa_notebook(keyed : Bool = true, &)
   store = Burl::Identity::Store.new(File.join(dir, "config"), nil)
   Burl::Attribution.identity = store
   Burl::Attribution.process = Burl::Attribution.person("ui")
+  Burl::UI::TrustSinceReads.on = true
   begin
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
@@ -113,6 +114,7 @@ private def tsa_notebook(keyed : Bool = true, &)
     end
   ensure
     Burl::Attribution.identity, Burl::Attribution.process = saved_identity, saved_process
+    Burl::UI::TrustSinceReads.on = false
     saved.each { |k, v| v ? (ENV[k] = v) : ENV.delete(k) }
     FileUtils.rm_rf(dir)
   end
