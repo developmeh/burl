@@ -238,7 +238,7 @@ describe Burl::Drains, ".merged_names (plan 2622, OLDBASE)" do
 
       pair.elsewhere(:home, "moved on")
       Burl::Drains.merged_names(pair.home.db).map(&.[1]).should eq([result])
-      # Kept by a compaction while the drain's history row is, and no longer.
+      # The newest arrival's own pin keeps it stored while its history row is kept.
       pair.home.compact!
       Burl::Drains.merged_names(pair.home.db).map(&.[1]).should eq([result])
       pair.home.compact!(history_keep: 0)
