@@ -50,8 +50,19 @@ module Burl
                else
                  changes.any?(&.agent) ? "#{changes.size} changes" : "#{changes.size} people"
                end
-        "Trust changed since you last looked: #{said}. See Identity."
+        "#{TRUST_SINCE_LEAD}#{said}#{TRUST_SINCE_TAIL}"
       end
+
+      # `.trust_since` for a footer `room` wide, as the block measures: one
+      # change is fitted, its name giving way first (`Change#fitted`); a
+      # count is as it is.
+      def self.trust_since_fitted(changes : Array(Burl::Identity::TrustChanges::Change), room : Int32, & : String -> Int32) : String
+        return trust_since(changes) unless changes.size == 1
+        changes[0].fitted(room, TRUST_SINCE_LEAD, TRUST_SINCE_TAIL) { |text| yield text }
+      end
+
+      TRUST_SINCE_LEAD = "Trust changed since you last looked: "
+      TRUST_SINCE_TAIL = ". See Identity."
 
       # As the standing line for a proposal says it (`#refresh_proposal_footer!`).
       def self.sync_waits(name : String, came_in : Int32, waiting : Int32) : String

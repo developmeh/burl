@@ -588,6 +588,15 @@ module Burl
       # A message and the same in fewer words, for a footer too narrow for it.
       @link_status_short : {String, String}? = nil
 
+      # A message and how to fit it to a width, for one whose end must not
+      # be what a narrow footer cuts.
+      @link_status_fit : {String, Proc(Int32, Proc(String, Int32), String)}? = nil
+
+      # `FooterSurface::Host`: the message being shown, fitted.
+      def footer_file_fit(details : String, room : Int32, measure : String -> Int32) : String?
+        @link_status_fit.try { |(message, fit)| fit.call(room, measure) if message == details }
+      end
+
       # `FooterSurface::Host`: the short form of the message being shown.
       def footer_file_short(details : String) : String?
         @link_status_short.try { |(message, short)| short if message == details }

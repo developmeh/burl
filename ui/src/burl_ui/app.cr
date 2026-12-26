@@ -2215,6 +2215,7 @@ module Burl
       private def say_status!(message : String, short : String? = nil) : Nil
         @link_status = message
         @link_status_short = short ? {message, short} : nil
+        @link_status_fit = nil
         @link_status_frame = @frame
         # Plan 1509 IDLECPU: often said from `#update` with no key behind it.
         async_changed!
@@ -2234,6 +2235,12 @@ module Burl
       # paint the next ordinary status red. The ink follows the words, so
       # it goes when they do.
       @link_status_refusal : String? = nil
+
+      # `#say_status!` for a message that `fit` fits to the footer's width.
+      private def say_status_fitted!(message : String, fit : Proc(Int32, Proc(String, Int32), String)) : Nil
+        say_status!(message)
+        @link_status_fit = {message, fit}
+      end
 
       private def say_refusal!(message : String, short : String? = nil) : Nil
         say_status!(message, short)

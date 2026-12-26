@@ -120,9 +120,8 @@ module Burl
         @trust_since = read
         if !read.empty? && read != @trust_since_said && @mode != Mode::Identity
           @trust_since_said = read
-          full = Footer.trust_since(read)
-          short = Footer.trust_since(read, named: false)
-          say_status!(full, short == full ? nil : short)
+          fit = ->(room : Int32, measure : Proc(String, Int32)) { Footer.trust_since_fitted(read, room) { |text| measure.call(text) } }
+          say_status_fitted!(Footer.trust_since(read), fit)
         end
         trust_since_ask!
       end

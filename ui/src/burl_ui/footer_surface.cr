@@ -76,6 +76,14 @@ module Burl
         # A shorter form of the file zone's line `details`, used when the
         # zone cannot hold it, or nil when it has none.
         abstract def footer_file_short(details : String) : String?
+
+        # `details` fitted to `room` by the host, when it has a way that keeps
+        # more than a cut at the end does; nil for none. `measure` is the
+        # width of a text in the zone.
+        def footer_file_fit(details : String, room : Int32, measure : String -> Int32) : String?
+          nil
+        end
+
         abstract def footer_offer_drawn(open : RaylibCompose::Rect?, not_now : RaylibCompose::Rect?) : Nil
 
         # Where the file zone's line was drawn.
@@ -286,8 +294,9 @@ module Burl
         room -= canvas.measure(tail, @font_size) unless tail.empty?
         words = details.rchop(tail)
         words = Footer::KEPT_OFFER_SHORT if !tail.empty? && canvas.measure(words, @font_size) > room
-        if tail.empty? && canvas.measure(words, @font_size) > room && (short = @host.footer_file_short(details))
-          words = short
+        if tail.empty? && canvas.measure(words, @font_size) > room
+          measure = ->(text : String) { canvas.measure(text, @font_size) }
+          words = @host.footer_file_fit(details, room, measure) || @host.footer_file_short(details) || words
         end
         text = Footer.truncate(words, room) do |s|
           canvas.measure(s, @font_size)
