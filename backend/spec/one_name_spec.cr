@@ -442,3 +442,13 @@ describe "two processes attaching one name at once" do
     end
   end
 end
+
+describe "a sync while a question waits about a file whose bytes are not here" do
+  it "does not drop home's file" do
+    with_question_without_bytes do |home, computer|
+      2.times { sync(home, computer) }
+
+      (holds?(home, "home's second") || holds?(computer, "home's second")).should be_true
+    end
+  end
+end
