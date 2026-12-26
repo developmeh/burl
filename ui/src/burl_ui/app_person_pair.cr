@@ -403,6 +403,7 @@ module Burl
           Burl::Identity::Trust.record!(@db.db, identity_store.signer(home), other.fingerprint, @person_level,
             other.public_key, other.name)
         end
+        trust_saw_one!(other.fingerprint)
         trust_forget!
         @person_allowed = true
         begin

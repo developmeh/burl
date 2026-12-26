@@ -30,7 +30,7 @@ module Burl
       # whose key ended when that is why the level fell ("studio-mac's"), and
       # `person_words` is a key that was at `guidance` and is now at a
       # level that is a person's:
-      # named as the agent it is, in a person's words.
+      # named as the agent it is, in a person's words. `subject` is the whole key.
       record Change,
         name : String,
         key : String,
@@ -40,7 +40,8 @@ module Burl
         after : String?,
         by : String?,
         ended : String? = nil,
-        person_words : Bool = false do
+        person_words : Bool = false,
+        subject : String = "" do
         # `Dana 1YRW...8LM`, `"Dana" 1YRW...8LM`, `lane-a (agent)` or
         # `"lane-a" 1YRW...8LM (agent)`.
         def who : String
@@ -129,6 +130,12 @@ module Burl
         found.sort_by!(&.subject)
       end
 
+      # `subject` as it would be kept now, nil with no level.
+      def self.standing_of(conn : DB::Connection, home : String, subject : String) : Kept?
+        now = seen(conn, [subject], home)[subject]
+        now.level.try { |level| Kept.new(subject, level, now.decider, now.certified.first?.try(&.[0])) }
+      end
+
       # Each level `home` reads differently now than `kept` holds, by name,
       # in `.around`'s words. A key `kept` holds is one the person has
       # seen, so its name is drawn plain; any other person is new and
@@ -210,7 +217,7 @@ module Burl
                        end
         Change.new(Link.display_name(name || ""), short_key(subject), quoted, agent, was.level, now.level,
           now.decider.try { |signer| computer_name(conn, signer) },
-          fell?(was.level, now.level) ? ended(conn, subject, home, agent, was) : nil, agent && !words)
+          fell?(was.level, now.level) ? ended(conn, subject, home, agent, was) : nil, agent && !words, subject)
       end
 
       private def self.fell?(was : String?, now : String?) : Bool

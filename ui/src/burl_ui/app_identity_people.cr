@@ -116,6 +116,7 @@ module Burl
         Burl::WriteTransaction.with_busy_timeout(0) do
           Burl::Identity::Trust.record!(@db.db, identity_store.signer(home), subject, level, key, name)
         end
+        trust_saw_one!(subject)
         trust_forget!
         true
       rescue ex : Burl::Identity::SignRefused

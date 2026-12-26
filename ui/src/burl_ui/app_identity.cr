@@ -280,6 +280,8 @@ module Burl
         @mode = Mode::Identity
         arm_identity_press!
         identity_show!("machines")
+        # Opening it is the look at whose trust changed (REVIEW 3080).
+        trust_look!
       end
 
       # The dialog's step, with its error line cleared.

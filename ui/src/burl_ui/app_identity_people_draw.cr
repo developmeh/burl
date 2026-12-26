@@ -45,10 +45,11 @@ module Burl
         person.signer == link_home.try(&.fingerprint) ? "this machine" : person.signer_name
       end
 
-      # A row's second line: `by studio-mac: ` and what the level means. A
+      # A row's second line: `by studio-mac: ` and what the level means, after
+      # `changed: new. ` when it is not as last seen (`#people_row_mark`). A
       # long computer name is cut; the words after it stay whole.
       def people_row_text(person : Burl::Identity::Trust::Person, width : Int32) : String
-        Footer.truncate_keeping("by ", people_row_by(person), ": #{people_row_line(person.level)}", width) do |s|
+        Footer.truncate_keeping("#{people_row_mark(person)}by ", people_row_by(person), ": #{people_row_line(person.level)}", width) do |s|
           measure_text(s, LINK_SMALL_SIZE + 1)
         end
       end
@@ -69,7 +70,7 @@ module Burl
         if people.empty?
           draw_text("No one added yet.", left + 10, row, LINK_FONT_SIZE, Palette.muted)
           record_region("panel.identity.people_none", left + 10, row, text_w - 10, IDENTITY_LINE_H)
-          return row + IDENTITY_LINE_H + 8
+          return draw_trust_since_list(left, row + IDENTITY_LINE_H + 8, text_w, bottom)
         end
         people.each do |person|
           break if row + LINK_ROW_H > bottom - LINK_BUTTON_H
@@ -88,7 +89,25 @@ module Burl
           record_region("panel.identity.person", left, row - 2, text_w, LINK_ROW_H - 4)
           row += LINK_ROW_H
         end
-        row
+        draw_trust_since_list(left, row, text_w, bottom)
+      end
+
+      # What changed since Identity was last opened and has no row above:
+      # a heading and one line each, as many as fit. Left out when there
+      # is none. Returns the row the buttons go on.
+      private def draw_trust_since_list(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
+        lines = trust_look_unlisted
+        return row if lines.empty? || row + 2 * IDENTITY_LINE_H > bottom - LINK_BUTTON_H
+        draw_text("Since you last looked", left + 10, row, LINK_SMALL_SIZE + 1, Palette.text, Fonts::Face::Bold)
+        row += IDENTITY_LINE_H
+        lines.each do |line|
+          break if row + IDENTITY_LINE_H > bottom - LINK_BUTTON_H
+          draw_text(Footer.truncate(line, text_w - 20) { |s| measure_text(s, LINK_SMALL_SIZE + 1) },
+            left + 20, row, LINK_SMALL_SIZE + 1, Palette.muted)
+          record_region("panel.identity.since", left + 10, row, text_w - 10, IDENTITY_LINE_H)
+          row += IDENTITY_LINE_H
+        end
+        row + 8
       end
 
       # T1 mark 6: Add a person's key... beside Link a machine....
