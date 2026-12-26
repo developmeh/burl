@@ -4,9 +4,10 @@ require "../src/burl/router"
 # The router's count of what a notebook's held forks take: one at a time,
 # on a handle of its own, ended when the notebook is closed or compacted,
 # and answered with a sentence when it fails. A count here is held open by
-# a query with no end, which only the stop reaches.
+# a query of minutes, which only the stop cuts short; it ends by itself,
+# so a lost stop fails these examples and does not hang the suite.
 
-private ENDLESS = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c"
+private ENDLESS = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 200000000) SELECT count(*) FROM c"
 
 private alias CountAnswer = Array(Burl::Router::HeldFork) | Exception
 
