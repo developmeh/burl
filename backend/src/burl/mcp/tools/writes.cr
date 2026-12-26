@@ -773,7 +773,9 @@ module Burl
 
         notes = rows.map do |row|
           object = row.as_h? || raise ToolFailure.new("Each entry in notes must be an object")
-          note_from(JSON::Any.new(object))
+          entry = JSON::Any.new(object)
+          refuse_bad_note_key!(entry)
+          note_from(entry)
         end
         # One window: a top row refused inside the Archive puts none back.
         restored = @notes.restore_subtree(notes, by_note)
@@ -803,6 +805,17 @@ module Burl
           problem = Import.ordinal_problem(lines.map(&.ordinal), unique: false) || next # rule:restorekeys
           raise ToolFailure.new("The blocks of note #{note_id} have #{problem}, which burl never writes. Nothing was restored.")
         end
+      end
+
+      # A payload's note key, when it gives one, is judged as another file's is.
+      private def refuse_bad_note_key!(row : JSON::Any) : Nil
+        key = arg_s?(row, "sort_key") || return
+        id = arg_i64(row, "id")
+        if problem = Import.ordinal_problem([key]) # rule:restorenotekey
+          raise ToolFailure.new("Note #{id} has #{problem}, which burl never writes. Nothing was restored.")
+        end
+        return unless key.size > SortKey::NOTE_LIMIT # rule:restorenotelimit
+        raise ToolFailure.new("Note #{id} has a sort key over #{SortKey::NOTE_LIMIT} characters. Nothing was restored.")
       end
 
       # The note `#note_restore` takes out of Deleted, or nil for a
