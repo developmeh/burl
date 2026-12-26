@@ -118,9 +118,9 @@ module Burl
           steps.find { |text| yield(text) <= room } || build.call(nil, nil, false)
         end
 
-        # The most of `size` characters, at least one and fewer than all,
-        # that the block takes; nil when it takes not even one.
         protected def self.longest(size : Int32, & : Int32 -> Bool) : Int32?
+          # The most of `size` characters, at least one and fewer than all,
+          # that the block takes; nil when it takes not even one.
           return nil if size < 2 || !yield(1)
           fits, over = 1, size
           while over - fits > 1
@@ -134,10 +134,10 @@ module Burl
           kept >= text.size ? text : "#{text[0, kept]}.."
         end
 
-        # `#who` with the name cut to `kept` characters, or left out at
-        # nil, and what joins it to the change. Without `row` a person
-        # already known has no key part, as in `#sync_text`.
         private def fit_who(kept : Int32?, row : Bool) : String
+          # `#who` with the name cut to `kept` characters, or left out at
+          # nil, and what joins it to the change. Without `row` a person
+          # already known has no key part, as in `#sync_text`.
           shown = kept.try { |n| fit_cut(name, n) }
           shown = shown.try(&.inspect) if quoted
           parts = [shown]
@@ -148,16 +148,16 @@ module Burl
           row || agent ? "#{said}: " : "#{said} "
         end
 
-        # The computer's name in `#what`, when it has one that can be cut:
-        # not `their`, `its` or `this computer's`, which are burl's words.
         private def fit_computer : String?
+          # The computer's name in `#what`, when it has one that can be cut:
+          # not `their`, `its` or `this computer's`, which are burl's words.
           whose = ended || return by
           whose.ends_with?("'s") && whose != "this computer's" ? whose.rchop("'s") : nil
         end
 
-        # `#what` with the computer's name cut to `kept` characters, or
-        # whose key ended and the computer left out at nil.
         private def fit_what(kept : Int32?) : String
+          # `#what` with the computer's name cut to `kept` characters, or
+          # whose key ended and the computer left out at nil.
           return change_words if kept.nil?
           shown = fit_computer.try { |computer| fit_cut(computer, kept) }
           if whose = ended
