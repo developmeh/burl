@@ -228,6 +228,15 @@ module Burl
         STDERR.puts "burl: a level changed in Identity could not be kept as seen: #{ex.class}"
       end
 
+      # The changes of `subjects` were kept as seen somewhere else than
+      # Identity: they leave what is still to say, and the next ask reads
+      # the kept levels again.
+      private def trust_since_seen!(subjects : Enumerable(String)) : Nil
+        @trust_since = trust_since.reject { |change| subjects.includes?(change.subject) }
+        @trust_since_stamp = nil
+        @trust_since_turn += 1
+      end
+
       # The script step `trust-seen`: the levels that stand are what was
       # last seen in Identity, so a scenario can change one after it.
       private def script_trust_seen! : Nil

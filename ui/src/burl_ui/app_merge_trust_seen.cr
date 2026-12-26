@@ -69,9 +69,7 @@ module Burl
           end
         end
         return if given.empty? || !store.saw_some!(home, given)
-        @trust_since = trust_since.reject { |change| given.has_key?(change.subject) }
-        @trust_since_stamp = nil
-        @trust_since_turn += 1
+        trust_since_seen!(given.keys)
       rescue ex
         STDERR.puts "burl: a trust change applied in the import window could not be kept as seen: #{ex.class}"
       end
