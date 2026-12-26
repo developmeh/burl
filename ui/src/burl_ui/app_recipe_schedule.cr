@@ -77,7 +77,7 @@ module Burl
       # Finishes the run the pass holds, and no other: what else is due is
       # read again, so it lands one run a frame.
       private def resume_due! : Nil
-        @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
+        due_off_window!
         refusing("run due recipes") do
           run = -> { record_given_up! }
           (queue = @write_queue) ? queue.refusing { run.call } : run.call
@@ -109,7 +109,7 @@ module Burl
       # due-2), and the pane is read again even when nothing ran, since the
       # line may be ticked for a run made before.
       private def check_due!(now : Time, by_hand : Bool = false) : Nil
-        @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
+        due_off_window!
         refusing("run due recipes") do
           done = run_due_unqueued(now).try(&.reject(&.held)) || next
           say_due!(done, by_hand)

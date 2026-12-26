@@ -168,7 +168,7 @@ module Burl
         done = [] of Burl::Recipe::Schedule::Done
         refusing("run triggered recipes") do
           log = Burl::Recipe::Trigger::RunLog.new(@db.db, while_closed: false)
-          @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
+          due_off_window!
           acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
           run = -> { Burl::Recipe::Trigger.run_due!(@notes, acceptance, log, seen, now, pass: @due_pass, one: true) }
           done = (queue = @write_queue) ? queue.refusing { run.call } : run.call

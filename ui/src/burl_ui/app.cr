@@ -1920,6 +1920,8 @@ module Burl
         # not open still fails after a save, which is what an autosave
         # would have done anyway.
         waiting_for_lock do
+          # Its one write holds what the save below would checkpoint.
+          recipe_leave_whole!
           # `@body_autosaver.dirty?`, not `@mode == Mode::EditBody`. The
           # mode check was wrong here and had been since this method was
           # written -- found while adding the four write-somewhere-else
@@ -1995,6 +1997,7 @@ module Burl
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites).
         waiting_for_lock do
+          recipe_leave_whole!
           flush_body! if @body_autosaver.dirty?
           @db.save if dirty_needs_save?
           created = Burl::Database.create(path)
@@ -2052,6 +2055,7 @@ module Burl
         # Plan SAVEKEEPS: Ctrl+S tries a rename that failed again, and
         # nothing is saved while its title is only in the field.
         return commit_rename! if @mode.rename? && @save_failure
+        return if whole_writing? && say_recipe_blocks!("save")
         # The one flush that asks a silent agent again (F2; `#sign_paused?`).
         clear_sign_refusal!
         raise_armed_save_fault!
@@ -3036,6 +3040,8 @@ module Burl
       # rather than guess.
       def dirty_needs_save? : Bool
         return false unless db_on_disk?
+        # A checkpoint cannot run under the write a recipe holds across frames.
+        return false if whole_writing?
         return false if replaced_on_disk?
         # A newer burl's file this window writes to only through the write
         # log (WLOG-8): it has no save this build may make.
@@ -6708,7 +6714,7 @@ module Burl
         # still reporting due on every tick, and re-announcing it every
         # frame would push the write out forever.
         body_due = @body_autosaver.tick(dt)
-        tail_due = saving? ? false : @tail_autosaver.tick(dt)
+        tail_due = saving? || whole_writing? ? false : @tail_autosaver.tick(dt)
         # Plan 285, 2026-10-07: a run of refusals with nothing owed is over,
         # because nothing will retry it. A one-shot write refused under a
         # held lock (an F2 rename, through ui.cr's backstop) otherwise left
@@ -6726,7 +6732,7 @@ module Burl
         return if save_retry_held?(body_due)
         if @save_failure
           body_due = @body_autosaver.dirty?
-          tail_due = !saving? && (body_due || @tail_autosaver.dirty?)
+          tail_due = !saving? && !whole_writing? && (body_due || @tail_autosaver.dirty?)
         end
 
         # Plan 285 (burl-ff, note 379): both writes refuse at once on a
@@ -6750,7 +6756,7 @@ module Burl
           # database, and a `writing 0 B...` flashing over the top of the
           # `unsaved -- never written` the footer is otherwise showing
           # would be the app narrating a save that cannot happen.
-          if saving?
+          if saving? && !whole_writing?
             if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
               raise_armed_save_fault!
               save_or_compact!

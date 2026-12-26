@@ -16,6 +16,9 @@ module Burl
         # unit 10): such a run stops before the list, `#suspended?`, until the
         # window has landed it (`#land!`).
         property? off_window = false
+        # Set by a window that can take a run's one write across its frames
+        # (note 3044): such a run stops before it, `#whole?`.
+        property? off_whole = false
         getter? suspended = false
 
         # Finishes the run `started` holds, if there is one.
@@ -31,13 +34,26 @@ module Burl
         # Nil when the run stops before a list the window has to work out.
         def finish!(notes : Notes, log : TableRunLog, run : Started) : Done?
           @started = run
-          unless finished = run.finish!(notes, log, @off_window)
+          unless finished = run.finish!(notes, log, @off_window, @off_whole)
             @suspended = true
             return nil
           end
           @started = nil
           @done << finished
           finished
+        end
+
+        # Whether the suspended run stands before its one write.
+        def whole? : Bool
+          @suspended && (@started.try(&.whole_waits?) || false)
+        end
+
+        # The window is done with the suspended run's write: the next
+        # `#resume!` records it, or, having written nothing and run no step,
+        # stands before it again.
+        def whole_over! : Nil
+          @started.try(&.whole_over!)
+          @suspended = false
         end
 
         # Writes what the window worked out for the suspended run, which the
@@ -101,6 +117,10 @@ module Burl
         private class OverLimit < Exception
         end
 
+        # Stands before its one write, for a window to make; and has made it.
+        getter? whole_waits : Bool = false
+        @whole_done = false
+
         # Why the run's one write was taken back.
         @taken_back = false
 
@@ -143,7 +163,7 @@ module Burl
         # nothing was written, and else stops where it is. A run that has
         # ended needs only its record.
         def look_again!(notes : Notes, acceptance : Acceptance) : Nil
-          return if @run.finished? || @stopped_by
+          return if @run.finished? || @stopped_by || @whole_done
           now = DueRead.new(notes, acceptance, @note)
           return if now.held.nil? && now.accepted == @read.accepted
           @run.stop!
@@ -193,11 +213,11 @@ module Burl
           @stopped_by = why
         end
 
-        def finish!(notes : Notes, log : TableRunLog, off_window : Bool = false) : Done?
+        def finish!(notes : Notes, log : TableRunLog, off_window : Bool = false, off_whole : Bool = false) : Done?
           if why = @held || @skipped_why
             return record!(log, "skipped", 0, why, {reason: why}.to_json)
           end
-          @stopped_by ? record_stopped!(log) : run_and_record!(notes, log, off_window)
+          @stopped_by ? record_stopped!(log) : run_and_record!(notes, log, off_window, off_whole)
         rescue ex
           raise ex if Schedule.notebook_fault?(ex) || @stopped_by
           @stopped_by = Schedule.stopped_by(ex)
@@ -211,17 +231,19 @@ module Burl
           record!(log, "failed", written, @stopped_by, {reason: @stopped_by, written: written}.to_json)
         end
 
-        private def run_and_record!(notes : Notes, log : TableRunLog, off_window : Bool) : Done?
+        private def run_and_record!(notes : Notes, log : TableRunLog, off_window : Bool, off_whole : Bool) : Done?
           if step = BurlRecipe::Find.not_by_itself(@run.records.map(&.step))
             reason = "line #{step.line}: #{BurlRecipe::Find::PRESS_RUN}"
             return record!(log, "failed", 0, reason, {reason: reason, written: 0}.to_json)
           end
-          @run.landing = ->(conn : DB::Connection) do
-            log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
-          end
+          count_landings(log)
           # In the recipe's own name, a run that goes on after a lock too.
           waits = notes.written_by(Attribution.recipe(@note.title)) do
-            next run_whole!(notes) if BurlRecipe::Find.across?(@run.records.map(&.step))
+            if BurlRecipe::Find.across?(@run.records.map(&.step))
+              next false if @whole_done
+              next @whole_waits = true if off_whole
+              next run_whole!(notes)
+            end
             next run_to_list! if off_window
             @run.run!
             false
@@ -242,15 +264,54 @@ module Burl
           record!(log, reason ? "failed" : "ran", written, reason, Schedule.detail(@run, written, reason, notes))
         end
 
+        private def count_landings(log : TableRunLog) : Nil
+          @run.landing = ->(conn : DB::Connection) do
+            log.step_landed!(conn, @note.stable_id, @scheduled, @device, @run.steps_written(landing: true))
+          end
+        end
+
+        # The run planned again on `notes`, a handle of its own, whose one
+        # write is then the only thing that sees what the steps did. Nil, the
+        # run ended, when it cannot be planned any more.
+        def replan!(notes : Notes, log : TableRunLog) : Run?
+          vocabulary = DueRead.new(notes, @acceptance, @note).vocabulary
+          plan = Run.plan(@note.body, FORMAT, vocabulary, @note.id)
+          if plan.is_a?(String)
+            give_up!(plan)
+            return nil
+          end
+          run = Run.new(notes, plan, vocabulary, @run.today, title: @note.title)
+          run.conditions = Run.conditions(BurlRecipe::Parser.note(@note.body))
+          run.late = @run.late?
+          @run = run
+          count_landings(log)
+          run
+        end
+
+        # The one write of a run `#replan!` planned, on a fiber that hands the
+        # thread back in `pause`, called after each step. `began` is called
+        # once the write holds the notebook.
+        def work_whole!(notes : Notes, pause : Proc(Nil), began : Proc(Nil)) : Nil
+          notes.written_by(Attribution.recipe(@note.title)) do
+            run_whole!(notes, pause, began)
+          end
+          @whole_done = true
+        end
+
+        def whole_over! : Nil
+          @whole_waits = false
+        end
+
         # A recipe that finds across the notebook writes all of it or nothing
         # (note 3044): its steps run in one write, taken back when they change
         # more notes than its limit. A note the run makes is not counted.
         # False: there is no list it stops before.
-        private def run_whole!(notes : Notes) : Bool
+        private def run_whole!(notes : Notes, pause : Proc(Nil)? = nil, began_write : Proc(Nil)? = nil) : Bool
           limit = BurlRecipe::Trigger.found_of(BurlRecipe::Parser.note(@note.body)) || BurlRecipe::Trigger::FOUND_NOTES
           began = false
           notes.atomically do |conn|
             began = true
+            began_write.try(&.call)
             held_from = Time.instant
             over = -> { Time.instant - held_from > Started.held_most }
             # Read again under the lock: what runs is still what was accepted.
@@ -264,6 +325,7 @@ module Burl
             while @run.step!
               FoundLimit.changed(conn, @run, changed)
               raise OverLimit.new if (changed & stood).size > limit
+              pause.try(&.call)
               break if @run.finished? || over.call
             end
             raise OverTime.new if over.call

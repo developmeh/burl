@@ -88,7 +88,7 @@ module Burl
       end
 
       private def land_due_run!(list : Burl::Recipe::DueList, now : Time) : Nil
-        @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
+        due_off_window!
         refusing("run due recipes") do
           acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
           log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)

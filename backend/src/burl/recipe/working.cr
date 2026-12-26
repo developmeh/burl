@@ -2,7 +2,8 @@ require "./run"
 
 module Burl
   module Recipe
-    # A list worked out a slice at a time (note 2897 unit 4). It runs on a
+    # A run worked out a slice at a time: a list off the window (note 2897
+    # unit 4), or a run's one write across frames (note 3044). It runs on a
     # fiber of its own, on the caller's thread: `#turn` hands it the thread
     # and takes it back between two items, so nothing here ever runs at the
     # same time as the window, which reads the run's records to draw them.
@@ -21,10 +22,14 @@ module Burl
       @one_item = false
 
       # `reader`, `recipe` and `body` are `Run#hold_step!`'s.
-      def initialize(@run : Run, @reader : Notes, @recipe : Int64, @body : String)
+      def self.new(run : Run, reader : Notes, recipe : Int64, body : String)
+        new(run) { run.hold_step!(reader, recipe, body) }
+      end
+
+      def initialize(@run : Run, &@block : Working -> Verbs::Held?)
         @go = Channel(Time::Instant).new
         @back = Channel(Nil).new
-        spawn(name: "burl-recipe-run") { work }
+        spawn(name: "burl-recipe-run") { run_work }
       end
 
       # Lets the list run until `budget` is spent and an item ends. True once
@@ -43,8 +48,20 @@ module Burl
         turn(Time::Span.zero)
       end
 
-      private def work : Nil
+      # Hands the thread back between two steps once the turn is spent, and
+      # raises once stopped, so the write the steps share is taken back.
+      def pause! : Nil
+        if !@stopped && Time.instant >= @deadline
+          @back.send(nil)
+          @deadline = @go.receive
+        end
+        raise BurlRecipe::Run::ListStopped.new if @stopped
+      end
+
+      private def run_work : Nil
         @deadline = @go.receive
+        # Stopped before its first turn: nothing was begun.
+        return if @stopped
         @run.between = ->(done : Int32) do
           @done = done
           if !@stopped && Time.instant >= @deadline
@@ -61,7 +78,7 @@ module Burl
           end
           raise BurlRecipe::Run::ListStopped.new if @stopped
         end
-        @held = @run.hold_step!(@reader, @recipe, @body)
+        @held = @block.call(self)
       rescue ex
         @error = ex
       ensure

@@ -14,7 +14,7 @@ module Burl
         getter record : Burl::Recipe::Run::Record
         getter total : Int32
         getter working : Burl::Recipe::Working
-        getter reader : Burl::Database
+        getter reader : Burl::Database?
         getter? goes_on : Bool
         # A script's hook (`recipe-run-part`): it gets no more turns.
         property? held = false
@@ -24,6 +24,10 @@ module Burl
         # A run that fell due, which `@due_pass` holds and no panel shows.
         property? due = false
         property? writing = false
+        # A run's one write across frames (note 3044), and whether it holds
+        # the queue, which a list does from its start.
+        property? whole = false
+        property? holding = true
         property? drawn = false
         property? shown = false
         # The panel's two columns as they read at the start, drawn until the
@@ -206,7 +210,8 @@ module Burl
       private def recipe_turn_frame! : Nil
         return if @recipe_kept.working.empty?
         busy = @animation_gate.input_within?(@elapsed, RECIPE_INPUT_GRACE)
-        recipe_turn!((busy ? RECIPE_INPUT_SHARE : RECIPE_IDLE_SHARE) / @recipe_kept.working.size)
+        input = @recipe_kept.working.each_value.any?(&.whole?) ? WHOLE_INPUT_SHARE : RECIPE_INPUT_SHARE
+        recipe_turn!((busy ? input : RECIPE_IDLE_SHARE) / @recipe_kept.working.size)
       end
 
       private def recipe_turn!(share : Time::Span) : Nil
@@ -248,8 +253,98 @@ module Burl
         @recipe_kept.working.each_value.find(&.writing?).try(&.pause_line)
       end
 
+      # Whether a due run's lists, and its one write, can leave the window's
+      # frame. The write needs the queue, which keeps the window's own writes
+      # from waiting on it.
+      private def due_off_window! : Nil
+        @due_pass.off_window = lists_shown_first? && @db.path != ":memory:"
+        @due_pass.off_whole = @due_pass.off_window? && !@write_queue.nil?
+      end
+
+      # A whole run's one write is bigger than a list's share: input slows
+      # it, and the other programs wait while it holds the notebook.
+      WHOLE_INPUT_SHARE = 8.milliseconds
+
+      # The one write of the run `@due_pass` stands before, on a handle of its
+      # own: the window reads the notebook as it was until the commit.
+      private def recipe_work_whole! : Nil
+        started = @due_pass.started || return
+        before = started.run
+        record = before.frames.last.next_record || return
+        own = Burl::Notes.new(@db.db)
+        log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
+        run = started.replan!(own, log)
+        unless run
+          @due_pass.whole_over!
+          return recipe_due_recheck!
+        end
+        work = nil.as(RecipeWork?)
+        working = Burl::Recipe::Working.new(run) do |turns|
+          began = -> { work.try { |w| recipe_hold!(w) }; nil }
+          # Another program's write refuses at once: waiting would freeze the
+          # window, and the run is looked at again.
+          Burl::WriteTransaction.with_busy_timeout(0) do
+            started.work_whole!(own, -> { turns.pause! }, began)
+          end
+          nil
+        end
+        work = made = RecipeWork.new(started.note_id, RecipeRunState.new, record, 0, working, nil, false)
+        made.due = true
+        made.whole = true
+        made.holding = false
+        state = made.state
+        state.run = before
+        state.started = "#{before.today.to_s("%Y-%m-%d")} #{recipe_run_clock}"
+        state.recorded = true
+        @recipe_kept.working[started.note_id] = made
+        async_changed!
+      end
+
+      # Whether a run's one write holds the notebook now.
+      private def whole_writing? : Bool
+        @recipe_kept.working.each_value.any? { |work| work.whole? && work.holding? }
+      end
+
+      # Ends a whole run before the notebook is saved and left: it writes
+      # nothing and is due again.
+      private def recipe_leave_whole! : Nil
+        @recipe_kept.working.values.each { |work| recipe_leave_due!(work) if work.whole? }
+      end
+
+      private def recipe_hold!(work : RecipeWork) : Nil
+        return if work.holding?
+        @write_queue.try(&.hold!)
+        work.holding = true
+      end
+
+      private def recipe_release!(work : RecipeWork) : Nil
+        return unless work.holding?
+        @write_queue.try(&.release!)
+        work.holding = false
+      end
+
+      # A whole run's write ended: it committed, was taken back, or never
+      # began because another program held the notebook. The next due-check
+      # records it, or tries it again.
+      private def recipe_whole_ended!(work : RecipeWork) : Nil
+        error = work.working.error
+        began = work.holding?
+        @recipe_kept.working.delete(work.note)
+        recipe_release!(work)
+        flush_body! if @body_autosaver.dirty?
+        recipe_land_waiting!
+        if error && !began && Burl::WriteQueue.lock?(error)
+          @due_pass.whole_over!
+          return due_after_lock!
+        end
+        @due_pass.give_up!(error.message || error.class.name) if error && !began
+        @due_pass.whole_over!
+        recipe_due_recheck!
+      end
+
       # The list of the run `@due_pass` stands before, off the window.
       private def recipe_work_due! : Nil
+        return recipe_work_whole! if @due_pass.whole?
         started = @due_pass.started || return
         run = started.run
         record = run.frames.last.next_record || return
@@ -271,6 +366,7 @@ module Burl
       # next due-check records it either way. A lock another process holds
       # leaves it worked out, and the next turn tries again.
       private def recipe_due_ended!(work : RecipeWork) : Nil
+        return recipe_whole_ended!(work) if work.whole?
         log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
         held = work.working.held
         # Let go of this list before it lands, as a run by hand's is: the hold
@@ -292,7 +388,7 @@ module Burl
           end
           @due_pass.give_up!(ex.message || ex.class.name)
         end
-        work.reader.close
+        work.reader.try(&.close)
         recipe_due_recheck!
       end
 
@@ -379,15 +475,15 @@ module Burl
       # Ends `work`'s hold on the window: its handle and its queue hold.
       private def recipe_work_drop!(work : RecipeWork) : Nil
         @recipe_kept.working.delete(work.note)
-        work.reader.close
-        @write_queue.try(&.release!)
+        work.reader.try(&.close)
+        recipe_release!(work)
       end
 
       # What waits lands before a list does, so the recipe gives way to it.
       # The other lists' holds are let go for that long.
       private def recipe_land_waiting! : Nil
         queue = @write_queue || return
-        others = @recipe_kept.working.size
+        others = @recipe_kept.working.each_value.count(&.holding?)
         others.times { queue.release! }
         100.times do
           break unless queue.waiting?
@@ -442,6 +538,8 @@ module Burl
         unless @due_pass.wrote_file?(log)
           work.working.stop!
           recipe_work_drop!(work)
+          # An edit made meanwhile would refuse the claim's own write.
+          recipe_land_waiting!
           return dispatch_guarded("run due recipes", -> { release_due!(log); nil })
         end
         until work.working.turn(1.second)
@@ -453,6 +551,7 @@ module Burl
           recipe_work_drop!(work)
         end
         @due_pass.off_window = false
+        @due_pass.off_whole = false
         dispatch_guarded("run due recipes", -> { record_given_up!; nil })
       end
     end
