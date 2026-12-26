@@ -7,7 +7,9 @@
 # Since the rest of RL8 unit 6 it also finds burl's own Move tasks from, by
 # its form with matching (a-r-c-h in "tasks from ... matching"), after the
 # built-ins and before Notes of.
+# Since note 3044 it also finds Find note linking to, by "including archived"
+# in its Doc line, between them: one row more.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 6
+recipe_complete_rows 7
 recipe_complete_doc id note. The note to archive
