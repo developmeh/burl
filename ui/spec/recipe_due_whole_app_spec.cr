@@ -308,6 +308,41 @@ describe "a scheduled run across the notebook, on the window" do
     end
   end
 
+  it "takes the run back in a late turn once it has held the write too long" do
+    was = Burl::Recipe::Schedule::Started.held_most
+    Burl::Recipe::Schedule::Started.held_most = 500.milliseconds
+    duewhole_window do |win|
+      duewhole_part_way(win)
+      sleep 600.milliseconds
+      win.app.duewhole_item!
+      win.app.duewhole_working?.should be_false
+      win.app.duewhole_finish!
+      win.records.should eq(["failed"])
+    end
+  ensure
+    Burl::Recipe::Schedule::Started.held_most = was.not_nil!
+  end
+
+  it "draws nothing while it holds the write and burl is not in front" do
+    duewhole_window do |win|
+      duewhole_part_way(win)
+      win.app.whole_run_unwatched?(false).should be_true
+      win.app.whole_run_unwatched?(true).should be_false
+      win.app.duewhole_finish!
+      win.app.whole_run_unwatched?(false).should be_false
+    end
+  end
+
+  it "draws again after a run that was taken back" do
+    duewhole_window(101) do |win|
+      duewhole_part_way(win)
+      win.app.whole_run_unwatched?(false).should be_true
+      win.app.duewhole_finish!
+      win.records.should eq(["failed"])
+      win.app.whole_run_unwatched?(false).should be_false
+    end
+  end
+
   it "takes everything back when a person stops it" do
     duewhole_window do |win|
       duewhole_part_way(win)
