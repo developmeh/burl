@@ -1061,6 +1061,11 @@ module Burl
       # Plan 285 (lane-busywrites; the audit, note 404): several windows
       # that must not be cut off part way, so this waits for the lock even
       # inside a caller's refuse-at-once scope (the UI's frame).
+      # A recipe's run in this process may hold the write across frames. The
+      # drain begins its own window, which would block the thread the run is
+      # on for the whole wait, so it is refused before it starts.
+      raise QueueAhead.new if WriteQueue.ahead?(db.db)
+
       WriteTransaction.waiting do
         Trace::Db.span("burl.import.apply", db) do |span|
           check_source_file!(db.path, source_path)
