@@ -421,7 +421,7 @@ describe Burl::Merkle do
 
         # Swap the two children's places without touching either one's
         # text. The parent must notice.
-        notes.move(second.id, parent.id, notes.sort_key_between(nil, first.sort_key))
+        notes.move(second.id, parent.id, notes.sort_key_between(nil, first.sort_key, under: parent.id))
 
         notes.merkle.hash_of(parent.id).not_nil!.should_not eq(before)
       end

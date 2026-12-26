@@ -216,7 +216,7 @@ describe Burl::Merkle::Diff do
     with_two_dbs do |base, other|
       seed(base)
       seed(other)
-      other.move(3_i64, 1_i64, other.sort_key_between(nil, "V1a4kQ"))
+      other.move(3_i64, 1_i64, other.sort_key_between(nil, "V1a4kQ", under: 1_i64))
 
       changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
       changes.map(&.stable_id).should eq(["3" * 32])

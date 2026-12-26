@@ -402,7 +402,7 @@ describe Burl::UI::EditController do
       # clamps `@selected` by *index*, not identity, so this is the one
       # case that catches a controller relying on that clamp landing on
       # the right row by accident.
-      key = notes.sort_key_between(root.sort_key, trailing_root.sort_key)
+      key = notes.sort_key_between(root.sort_key, trailing_root.sort_key, under: nil)
       ctl.move_selected_to(nil, key)
 
       moved = notes.find(a.id).not_nil!

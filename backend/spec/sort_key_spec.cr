@@ -196,7 +196,7 @@ describe Burl::SortKey do
           before = slot > 0 ? siblings[slot - 1].sort_key : nil
           after = slot < siblings.size ? siblings[slot].sort_key : nil
           writer = random.next_bool ? notes : other
-          writer.create(root.id, "n#{i}", sort_key: writer.sort_key_between(before, after))
+          writer.create(root.id, "n#{i}", sort_key: writer.sort_key_between(before, after, under: root.id))
         end
 
         from_sql = notes.children(root.id).map(&.sort_key)

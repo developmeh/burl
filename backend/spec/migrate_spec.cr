@@ -950,7 +950,7 @@ describe Burl::Migrate do
       begin
         notes = Burl::Notes.new(db.db)
         siblings = notes.children(1_i64)
-        between = notes.sort_key_between(siblings[0].sort_key, siblings[1].sort_key)
+        between = notes.sort_key_between(siblings[0].sort_key, siblings[1].sort_key, under: 1_i64)
         notes.create(1_i64, "Wedged in", sort_key: between)
         notes.children(1_i64).map(&.title).should eq(["Sooner", "Wedged in", "Later"])
       ensure

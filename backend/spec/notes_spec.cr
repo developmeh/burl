@@ -47,15 +47,15 @@ describe Burl::Notes do
       root = notes.create(nil, "Root")
       a = notes.create(root.id, "A")
       b = notes.create(root.id, "B")
-      mid = notes.sort_key_between(a.sort_key, b.sort_key)
+      mid = notes.sort_key_between(a.sort_key, b.sort_key, under: root.id)
       inserted = notes.create(root.id, "Between", sort_key: mid)
       inserted.sort_key.should be > a.sort_key
       inserted.sort_key.should be < b.sort_key
       notes.children(root.id).map(&.title).should eq(["A", "Between", "B"])
 
-      notes.sort_key_between(nil, a.sort_key).should be < a.sort_key
-      notes.sort_key_between(b.sort_key, nil).should be > b.sort_key
-      notes.sort_key_between(nil, nil).should_not be_empty
+      notes.sort_key_between(nil, a.sort_key, under: root.id).should be < a.sort_key
+      notes.sort_key_between(b.sort_key, nil, under: root.id).should be > b.sort_key
+      notes.sort_key_between(nil, nil, under: root.id).should_not be_empty
     end
   end
 
@@ -87,7 +87,7 @@ describe Burl::Notes do
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
       b = notes.create(root.id, "B")
-      a = notes.create(root.id, "A", sort_key: notes.sort_key_between(nil, b.sort_key))
+      a = notes.create(root.id, "A", sort_key: notes.sort_key_between(nil, b.sort_key, under: root.id))
       grandchild = notes.create(a.id, "Grandchild")
 
       notes.children(root.id).map(&.id).should eq([a.id, b.id])

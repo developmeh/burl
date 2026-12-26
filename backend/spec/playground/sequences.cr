@@ -171,7 +171,7 @@ module Burl::Playground
         siblings = all.select { |n| n.parent_id == note.parent_id && n.id != note.id }.sort_by(&.sort_key)
         gap = @rng.rand(siblings.size + 1)
         lower = gap.zero? ? nil : siblings[gap - 1].sort_key
-        key = notes.sort_key_between(lower, siblings[gap]?.try(&.sort_key))
+        key = notes.sort_key_between(lower, siblings[gap]?.try(&.sort_key), under: note.parent_id)
         notes.move(note.id, note.parent_id, key)
         say side, round, "reorder #{note.title.inspect} to sibling gap #{gap}"
       when :move

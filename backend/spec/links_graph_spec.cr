@@ -110,7 +110,7 @@ describe Burl::LinksGraph do
       # Created later, keyed earlier — the ordinal must follow the same
       # order `Notes#children`'s ORDER BY sort_key draws.
       first = notes.create(hub.id, "First",
-        sort_key: notes.sort_key_between(nil, second.sort_key))
+        sort_key: notes.sort_key_between(nil, second.sort_key, under: nil))
 
       graph = Burl::LinksGraph.build(notes)
       tree = graph.edges.select { |e| e.kind == "tree" }
