@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "../src/burl/cli"
 
 # REVIEW 3080: a preview of a copy says "not asked" for trust when the copy
 # brings a trust record, a link half, a revocation or an agent certificate
