@@ -129,17 +129,16 @@ module Burl
       # into home's store. (This used to say a report adopted them into
       # home; that stopped being true when the dry run moved to the mirror.)
 
+      # `burl_merge_report`'s `trust` when this computer has no key for the
+      # notebook: levels are read as a key, so there is none to read them as.
+      TRUST_NOT_ASKED = "Not asked: this computer has no key for this notebook, so this " \
+                        "report cannot say whose trust level the copy changes."
+
       # What draining `path` would do, without doing it.
       #
       # `Database#import_report` is the whole of the work; this is
       # argument shape, a refusal channel and JSON, which is what every
       # tool in this table is over the method it wraps.
-      # `burl_merge_report`'s `trust` when this computer has no key for the
-      # notebook: levels are read as a key, so there is none to read them as.
-      TRUST_NOT_ASKED = "Not asked: this computer has no key for this notebook, so the " \
-                        "trust levels this copy changes are not known here. burl's " \
-                        "import preview names them."
-
       private def merge_report(args : JSON::Any) : String
         path = arg_s(args, "path")
 
