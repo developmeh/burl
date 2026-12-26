@@ -253,6 +253,20 @@ describe Burl::Identity::TrustSeen do
     end
   end
 
+  it "has a stamp that moves when a trust record or a revocation lands, and not otherwise" do
+    lenovo, studio, dana = TsnKey.new("lenovo"), TsnKey.new("studio-mac"), TsnKey.new("Dana")
+    tsn_home(lenovo, studio) do |home, _seen|
+      first = Burl::Identity::TrustSeen.stamp(home.db)
+      Burl::Notes.new(home.db).create(nil, "A note", body: "text")
+      Burl::Identity::TrustSeen.stamp(home.db).should eq(first)
+      tsn_trust(home, studio, dana, "trusted")
+      second = Burl::Identity::TrustSeen.stamp(home.db)
+      second.should_not eq(first)
+      Burl::Identity::Link.revoke_key!(home.db, lenovo, studio.fingerprint)
+      Burl::Identity::TrustSeen.stamp(home.db).should_not eq(second)
+    end
+  end
+
   it "changes no level, whatever the file holds" do
     lenovo, studio, dana, erin = TsnKey.new("lenovo"), TsnKey.new("studio-mac"), TsnKey.new("Dana"), TsnKey.new("Erin")
     tsn_home(lenovo, studio) do |home, seen|
