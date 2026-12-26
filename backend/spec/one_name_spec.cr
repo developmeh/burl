@@ -269,6 +269,14 @@ private def remove(db : Burl::Database, text : String? = nil) : Nil
   db.save
 end
 
+# Removes the entry a copy without attachments had, with or without the
+# bytes a sync has brought it since.
+private def remove_old(db : Burl::Database) : Nil
+  store = Burl::Attachments.new(db.db)
+  store.remove(files(db).find! { |a| a.absent? || String.new(store.open_bytes(a)) == "home's bytes" })
+  db.save
+end
+
 private def take(db : Burl::Database, to : Burl::Conflicts::Resolution) : Int64
   row = Burl::Conflicts.pending(db).first
   Burl::Conflicts.resolve!(db, row.id, to)
@@ -285,7 +293,7 @@ describe "removing one of two files of a name" do
           bring = -> { way == "a sync" ? sync(home, computer) : (home.import_from!(path); home.save) }
           bring.call
           take(home, Burl::Conflicts::Resolution::Mine)
-          remove(computer)
+          remove_old(computer)
           bring.call
 
           texts(home).should eq(["home's bytes"])
@@ -345,7 +353,10 @@ describe "the answer to a question about two files of one name" do
           texts(home).should eq([kept])
           Burl::Conflicts.pending(home).should be_empty
           Burl::Conflicts.pending(computer).should be_empty
-          texts(computer).should contain("the copy's")
+          # "Take theirs" leaves the computer what home chose. "Keep mine"
+          # makes the computer's own go, as for a single file; home keeps the
+          # bytes it was offered.
+          to.mine? ? holds?(home, "the copy's").should(be_true) : texts(computer).should(contain("the copy's"))
         end
       end
     end
@@ -357,7 +368,7 @@ describe "the answer to a question about two files of one name" do
         add(home, "one", first_large)
         add_beside(home, "two", !first_large)
         with_file_of(home, stripped: false) do |copy, path|
-          add_beside(copy, "three")
+          add_beside(copy, "three", large: true)
           home.import_from!(path)
           offered(home).should eq([digest("three")])
 
@@ -384,6 +395,50 @@ describe "renaming a file of a name the note has twice" do
         Burl::Verbs.find("attachment.rename").not_nil!.run(Burl::Notes.new(home.db), args)
       end
       texts(home).should eq(["a second", "home's bytes"])
+    end
+  end
+end
+
+describe "a sync of a copy without attachments that added a file of a taken name" do
+  it "keeps home's file and asks about the other, and the computer has both" do
+    with_home do |home|
+      with_file_of(home, stripped: true) do |computer, _|
+        add_beside(computer, "the copy's")
+        sync(home, computer)
+
+        texts(home).should eq(["home's bytes"])
+        offered(home).should eq([digest("the copy's")])
+        files(computer).map(&.filename).should eq(["f.bin", "f.bin"])
+        holds?(computer, "home's bytes").should be_true
+        holds?(computer, "the copy's").should be_true
+      end
+    end
+  end
+end
+
+describe "two processes attaching one name at once" do
+  it "lets one in" do
+    with_home(nil) do |home|
+      id = alpha(home)
+      other = Process.new("sqlite3", [home.path], input: :pipe, output: :pipe, error: :pipe)
+      begin
+        other.input.puts "BEGIN IMMEDIATE;"
+        other.input.puts "INSERT INTO sqlar (name, note_id, filename, sz, data, content_hash) " \
+                         "VALUES ('notes/#{id}/f.bin', #{id}, 'f.bin', 1, x'61', '#{digest("a")}');"
+        other.input.puts "SELECT 'held';"
+        other.input.flush
+        other.output.gets.should eq("held")
+        # Commits while the attach below waits for the write.
+        other.input.puts ".system sleep 1"
+        other.input.puts "COMMIT;"
+        other.input.close
+
+        expect_raises(Burl::Attachments::Refused, TAKEN) { add(home, "second", large: true) }
+      ensure
+        other.input.close unless other.input.closed?
+        other.wait
+      end
+      files(home).size.should eq(1)
     end
   end
 end
