@@ -149,6 +149,59 @@ class Burl::UI::App
     footer_file_fit(line, room, ->(text : String) { text.size }) || footer_file_short(line) || line
   end
 
+  def tsa_bell_number : Int32?
+    bell_changes_number(@bell.not_nil!)
+  end
+
+  def tsa_bell_idle? : Bool
+    bell_idle?(@bell.not_nil!)
+  end
+
+  # The popup opened as a press on the bell's glyph opens it.
+  def tsa_open_bell! : BellFace::Tab
+    @actions["open-bell"].call
+    @bell_tab
+  end
+
+  # The Changes tab's rows, top to bottom: the trust row's words in
+  # `room` characters, then the notes' titles.
+  def tsa_bell_rows(room : Int32 = 1000) : Array(String)
+    bell = @bell.not_nil!
+    row = bell_trust_rows > 0 ? BellFace.trust_row(trust_since, room, &.size) : nil
+    [row].compact + (bell.tracking ? bell.updates.map(&.title) : [] of String)
+  end
+
+  # The popup's rows and 'Turn it on' as a press finds them, top to bottom.
+  def tsa_bell_targets : Array(BellTarget)
+    found = bell_targets.select { |(kind, _, _)| kind.row? || kind.trust_row? || kind.turn_on? }
+    found.sort_by! { |(_, rect, _)| rect[1] }.map(&.[0])
+  end
+
+  def tsa_bell_offers?(kind : BellTarget) : Bool
+    bell_targets.any?(&.[0].==(kind))
+  end
+
+  def tsa_bell_press!(kind : BellTarget) : Nil
+    _, _, payload = bell_targets.find!(&.[0].==(kind))
+    press_bell_target!(kind, payload)
+  end
+
+  def tsa_bell_strip : String?
+    cleared_at(ClearPlace::BellChanges).try(&.label)
+  end
+
+  def tsa_bell_line : String
+    bell_line(@bell.not_nil!)
+  end
+
+  def tsa_bell_untracked? : Bool
+    bell_untracked_changes?(@bell.not_nil!)
+  end
+
+  def tsa_identity_open? : Bool
+    @mode == Mode::Identity
+  end
+
   def tsa_error : String?
     @identity_error
   end
@@ -881,6 +934,162 @@ describe "the import window with no key for the notebook (REVIEW 3080)" do
         app.preview_copy!(path)
         app.tsa_preview_trust.should eq("1 trust change(s)")
       end
+    end
+  end
+end
+
+# `count` notes changed since they were looked at, with tracking on.
+private def tsa_changed_notes(db : Burl::Database, notes : Burl::Notes, count : Int32) : Nil
+  made = (1..count).map { |n| notes.create(nil, "Note #{n}", body: "text") }
+  Burl::Seen.new(db.db, notes).enable!
+  sleep 3.milliseconds
+  made.each do |note|
+    line = notes.blocks.of(note.id).first.stable_id
+    notes.set_body_lines(note.id, [{line.as(String?), note.body}, {nil.as(String?), "more"}])
+  end
+  db.save
+end
+
+private TSA_BELL = Burl::UI::App::BellTarget
+
+describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
+  it "names one change in the footer's words and counts more, as changes when an agent is among them" do
+    face = Burl::UI::BellFace
+    none = [] of Burl::Identity::TrustChanges::Change
+    face.trust_row(none, 1000, &.size).should be_nil
+    face.trust_row([tsa_change("Dana", true, nil, "trusted")], 1000, &.size).should eq(%(Trust: "Dana" wn3N...HHg trusted by galaxy-s24))
+    face.trust_row([tsa_change("Sam", false, "verified", "trusted")], 1000, &.size).should eq("Trust: Sam raised to trusted by galaxy-s24")
+    face.trust_row([tsa_change("Cy", false, "trusted", nil)], 1000, &.size).should eq("Trust: Cy removed by galaxy-s24")
+    three = [tsa_change("Dana", true, nil, "trusted"), tsa_change("Jo", false, "trusted", "verified"),
+             tsa_change("Cy", false, "trusted", nil)]
+    face.trust_row(three, 1000, &.size).should eq("Trust: 3 people changed since you last looked")
+    with_agent = [three[0], tsa_change("lane-a", false, nil, "guidance", agent: true)]
+    face.trust_row(with_agent, 1000, &.size).should eq("Trust: 2 changes since you last looked")
+  end
+
+  it "keeps the key part and the level of somebody first seen with a very long name on a computer with a long name" do
+    long = Burl::Identity::TrustChanges::Change.new("D" * 300, "wn3N...HHg", true, false, nil, "trusted", "g" * 300)
+    row = Burl::UI::BellFace.trust_row([long], 60, &.size).not_nil!
+    row.should eq(%(Trust: "D.." wn3N...HHg trusted by #{"g" * 23}..))
+    row.size.should eq(60)
+    row.should_not contain("\n")
+  end
+
+  it "comes when a person is added while the window is open, first on Changes and counted by the bell" do
+    tsa_notebook do |db, notes, _root, studio|
+      tsa_changed_notes(db, notes, 2)
+      dana = TsaKey.new("Dana")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      app.tsa_bell_number.should eq(2)
+      app.tsa_open_bell!.changes?.should be_true
+      app.tsa_bell_targets.first(2).should eq([TSA_BELL::Row, TSA_BELL::Row])
+      app.close_bell!
+
+      tsa_trust(db, studio, dana, "trusted")
+      app.tsa_refresh!
+      app.tsa_bell_number.should eq(3)
+      app.tsa_bell_idle?.should be_false
+      app.tsa_open_bell!.changes?.should be_true
+      app.tsa_bell_rows.size.should eq(3)
+      app.tsa_bell_rows.first.should eq(%(Trust: "Dana" #{dana.short} trusted by studio-mac))
+      app.tsa_bell_targets.first(3).should eq([TSA_BELL::TrustRow, TSA_BELL::Row, TSA_BELL::Row])
+      app.tsa_bell_line.should eq("2 notes changed since you looked")
+    end
+  end
+
+  it "is first above five notes, and no note pushes it out" do
+    tsa_notebook do |db, notes, _root, studio|
+      tsa_changed_notes(db, notes, 7)
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, TsaKey.new("Dana"), "trusted")
+      app.tsa_refresh!
+      app.tsa_bell_number.should eq(8)
+      app.tsa_open_bell!
+      rows = app.tsa_bell_rows
+      rows.size.should eq(6)
+      rows.first.should start_with("Trust: ")
+      app.tsa_bell_targets.first(6).should eq([TSA_BELL::TrustRow] + [TSA_BELL::Row] * 5)
+    end
+  end
+
+  it "is there with tracking off: the bell counts it, opens on Changes, and the row is above Turn it on" do
+    tsa_notebook do |db, notes, _root, studio|
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      app.tsa_bell_number.should be_nil
+      app.tsa_bell_idle?.should be_true
+      app.tsa_open_bell!.questions?.should be_true
+      app.close_bell!
+
+      tsa_trust(db, studio, TsaKey.new("Dana"), "trusted")
+      app.tsa_refresh!
+      app.tsa_bell_number.should eq(1)
+      app.tsa_bell_idle?.should be_false
+      app.tsa_open_bell!.changes?.should be_true
+      app.tsa_bell_untracked?.should be_true
+      app.tsa_bell_rows.size.should eq(1)
+      app.tsa_bell_line.should eq("")
+      app.tsa_bell_targets.first(2).should eq([TSA_BELL::TrustRow, TSA_BELL::TurnOn])
+      app.tsa_bell_offers?(TSA_BELL::ClearAll).should be_false
+    end
+  end
+
+  it "is neither cleared nor counted by Clear all" do
+    tsa_notebook do |db, notes, _root, studio|
+      tsa_changed_notes(db, notes, 2)
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, TsaKey.new("Dana"), "trusted")
+      app.tsa_refresh!
+      app.tsa_open_bell!
+      app.tsa_bell_press!(TSA_BELL::ClearAll)
+      app.tsa_bell_strip.should eq("Cleared 2 notes")
+      app.tsa_bell_number.should eq(1)
+      app.tsa_bell_rows.size.should eq(1)
+      app.tsa_bell_rows.first.should start_with("Trust: ")
+      app.tsa_bell_offers?(TSA_BELL::ClearAll).should be_false
+      app.tsa_since.size.should eq(1)
+      app.tsa_bell_press!(TSA_BELL::Undo)
+      app.tsa_bell_number.should eq(3)
+    end
+  end
+
+  it "counts a removed person, opens Identity at a press, and goes when Identity has drawn the change" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana = TsaKey.new("Dana")
+      tsa_trust(db, studio, dana, "trusted")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      app.tsa_bell_number.should be_nil
+      tsa_trust(db, studio, dana, "none")
+      app.tsa_refresh!
+      app.tsa_bell_number.should eq(1)
+      app.tsa_open_bell!
+      app.tsa_bell_rows.should eq(["Trust: Dana removed by studio-mac"])
+      app.tsa_bell_press!(TSA_BELL::TrustRow)
+      app.tsa_identity_open?.should be_true
+      # Opened and not yet drawn: the bell still counts it.
+      app.tsa_bell_number.should eq(1)
+      app.tsa_frame!.should eq(["Dana #{dana.short}: removed by studio-mac"])
+      app.tsa_bell_number.should be_nil
+      app.tsa_close_identity!
+      app.tsa_refresh!
+      app.tsa_bell_number.should be_nil
+      app.tsa_bell_idle?.should be_true
+    end
+  end
+
+  it "has no row with no key for the notebook" do
+    tsa_notebook(keyed: false) do |db, notes, _root, studio|
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, TsaKey.new("Dana"), "trusted")
+      app.tsa_refresh!
+      app.tsa_bell_number.should be_nil
+      app.tsa_open_bell!.questions?.should be_true
+      tsa_kept_files.should be_empty
     end
   end
 end
