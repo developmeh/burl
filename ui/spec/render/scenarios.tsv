@@ -9255,6 +9255,10 @@ held-forks-forgotten	serve-fork:Second root note:drained,serve-fork:Welcome,held
 # Esc closes the question first and the panel second: after one Esc the
 # list is still up with no question over it.
 held-forks-escape-question	serve-fork:Welcome,held-forks,held-forks-ask,held-forks-escape	4	1000x700
+# The list is read off the frame: the panel before its rows are read, and
+# with its rows while what each fork holds is still being counted.
+held-forks-looking	serve-fork:Welcome,hold:held-forks,held-forks	4	1000x700
+held-forks-counting	serve-fork:Second root note:drained,serve-fork:Welcome,hold:held-fork-sizes,held-forks	4	1000x700
 # The real-display pass found that closing the panel opened from the File
 # menu returned to `FileMenu` (the mode the row fires in), a menu nothing
 # drew, which then swallowed F10. These two go in by the menu's own keys, as

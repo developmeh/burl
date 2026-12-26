@@ -1,0 +1,10 @@
+# The rows are read and what each fork holds is still being counted: the
+# same forks as `held-forks-list`, each with no number yet.
+mode HeldForks
+held_forks_rows Welcome | served 2026-11-19 21:12 · never drained | holds: counting... · the newest: a phone likely holds it ; Second root note | served 2026-11-18 21:12 · drained 2026-11-18 21:40 | holds: counting...
+held_forks_confirm
+# panel.held_forks.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.held_forks.border 280 40 440 1
+region panel.held_forks.border 280 639 440 1
+region panel.held_forks.border 280 41 1 598
+region panel.held_forks.border 719 41 1 598

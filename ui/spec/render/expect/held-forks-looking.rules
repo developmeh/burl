@@ -1,0 +1,4 @@
+# The panel opens before anything is read and says so, with no question.
+mode HeldForks
+held_forks_rows Looking...
+held_forks_confirm
