@@ -587,6 +587,7 @@ module Burl
       if paired
         base_all = base_h ? Import.object_digests(conn, db.merkle.note_object(base_h), filename) : [] of String
         fresh = theirs_all - mine_all - base_all
+        fresh = theirs_all - mine_all if fresh.empty?
         theirs_d = fresh.select { |d| Attachments.parked(conn, d).try(&.[1]) }.min? || fresh.min?
       end
       base = base_d.try { |d| AttachmentSide.new(filename, d, nil, true) }

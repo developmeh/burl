@@ -224,6 +224,12 @@ module Burl
       rows.min_by { |r| {r.present ? 0 : 1, theirs.includes?(r.digest) ? 1 : 0, r.digest.to_s} }
     end
 
+    # Which of theirs' files of one name is asked about: one whose bytes
+    # came, then by digest.
+    def self.offered_of(rows : Array(AttachmentRow)) : AttachmentRow
+      rows.min_by { |r| {r.present ? 0 : 1, r.digest.to_s} }
+    end
+
     # An attachment conflict's `block_stable_id`: one key per note and
     # filename, so two rows on one note stay apart under the queue's
     # one-row-per-key index.
@@ -636,8 +642,9 @@ module Burl
       # leave it. Compared by the files' digests and never by which row
       # comes first, and no file is taken for a new version of another:
       #
-      # - one theirs holds that mine and the base lack is asked about, one
-      #   at a time, and only when its bytes came along;
+      # - of those theirs holds that mine and the base lack, one is asked
+      #   about, its bytes preferred over a name alone; the others are listed
+      #   beside mine, so none is left out unsaid;
       # - one the base and mine hold and theirs no longer does is removed,
       #   when theirs brings nothing new;
       # - where removing it would leave mine without the name while theirs has
@@ -646,28 +653,41 @@ module Burl
                                   bs : Array(AttachmentRow), ms : Array(AttachmentRow),
                                   ts : Array(AttachmentRow), base_obj : Merkle::NoteObject?,
                                   theirs_obj : Merkle::NoteObject?) : Nil
-        skipped = skipped?(sid, filename, ms.first?, ts.first?)
-        base = bs.compact_map(&.digest).to_set
+        skipped = (ms + ts).count { |r| skipped?(sid, filename, r) } > 0
+        # One an older drain skipped: mine never held the shared ones, so
+        # nothing is read from them (`rule:skiparrives`).
+        base = skipped ? Set(String).new : bs.compact_map(&.digest).to_set
         mine = ms.compact_map(&.digest).to_set
         theirs = ts.compact_map(&.digest).to_set
         fresh = ts.reject { |r| r.digest.try { |d| mine.includes?(d) || base.includes?(d) } }
         if ms.empty?
-          fresh.each { |r| add_attachment(note_id, r) }
+          fresh.each { |r| list_attachment(note_id, r) }
           return
         end
         if fresh.empty?
           gone = ms.select { |r| r.digest.try { |d| base.includes?(d) && !theirs.includes?(d) } }
-          return if skipped
           if gone.size == ms.size && !ts.empty?
-            kept = ts.select(&.present).min_by?(&.digest.to_s) || return
+            kept = Import.offered_of(ts)
             queue_attachment(sid, filename, Import.shown_mine(ms, theirs), kept, base_obj, theirs_obj)
             return
           end
           gone.each { |r| remove_attachment(note_id, r) }
           return
         end
-        offered = fresh.select(&.present).min_by?(&.digest.to_s) || return
+        offered = Import.offered_of(fresh)
+        fresh.each { |r| list_attachment(note_id, r) unless r.digest == offered.digest }
         queue_attachment(sid, filename, Import.shown_mine(ms, theirs), offered, base_obj, theirs_obj)
+      end
+
+      # Theirs' file added to the note under its name, whatever the note
+      # already holds there: a second embedded file of one name has no row
+      # to go in, so it is stored in `files`.
+      private def list_attachment(note_id : Int64, t : AttachmentRow) : Nil
+        return add_attachment(note_id, t) unless t.kind.sqlar? && Attachments.named?(@conn, note_id, t.filename)
+        @attachment_count += 1
+        @attachment_bytes += t.size
+        file_id = Attachments.store_file(@conn, t.filename, byte_source.sqlar_bytes(@conn, t), t.mime)[0]
+        Attachments.attach_file!(@conn, note_id, file_id, t.filename)
       end
 
       private def queue_attachment(sid : String, filename : String, m : AttachmentRow,
