@@ -452,3 +452,100 @@ describe "a sync while a question waits about a file whose bytes are not here" d
     end
   end
 end
+
+describe "two new files of a name, from a note an older burl left with both" do
+  it "are both kept at home, one of them asked about, after the computer synced" do
+    with_home do |home|
+      with_file_of(home, stripped: false) do |computer, _|
+        remove(computer, "home's bytes")
+        add(computer, "new one")
+        add_beside(computer, "new two", large: true)
+        2.times { sync(home, computer) }
+
+        holds?(home, "home's bytes").should be_true
+        {"new one", "new two"}.each do |text|
+          (holds?(home, text) && holds?(computer, text)).should be_true
+        end
+        Burl::Conflicts.pending(home).size.should eq(1)
+      end
+    end
+  end
+
+  it "both arrive where the note has no file of the name" do
+    with_home(nil) do |home|
+      with_file_of(home, stripped: false) do |copy, path|
+        add(copy, "new one")
+        add_beside(copy, "new two", large: true)
+        home.import_from!(path)
+
+        texts(home).should eq(["new one", "new two"])
+      end
+    end
+  end
+end
+
+# Home and the computer each dropped one file of a pair, and the computer
+# meets a copy of home without attachments.
+private def with_each_side_down_to_one(&)
+  with_home do |home|
+    add_beside(home, "a second", large: true)
+    with_file_of(home, stripped: false) do |computer, _|
+      remove(home, "a second")
+      remove(computer, "home's bytes")
+      yield home, computer
+    end
+  end
+end
+
+describe "each side having let a different file of a name go" do
+  it "asks even where the other side's bytes are not here" do
+    with_each_side_down_to_one do |home, computer|
+      with_file_of(home, stripped: true) do |_, bare|
+        computer.import_from!(bare)
+
+        offered(computer).should eq([digest("home's bytes")])
+        texts(computer).should eq(["a second"])
+      end
+    end
+  end
+
+  {Burl::Conflicts::Resolution::Mine, Burl::Conflicts::Resolution::Theirs}.each do |to|
+    it "is settled by one answer, #{to}, on the computer" do
+      with_each_side_down_to_one do |home, computer|
+        sync(home, computer)
+        texts(home).should eq(["home's bytes"])
+        take(computer, to)
+        2.times { sync(home, computer) }
+
+        kept = to.mine? ? "a second" : "home's bytes"
+        texts(home).should eq([kept])
+        texts(computer).should eq([kept])
+        Burl::Conflicts.pending(home).should be_empty
+        Burl::Conflicts.pending(computer).should be_empty
+      end
+    end
+  end
+end
+
+describe "a pair an older merge left out" do
+  it "arrives whole, as a single file does" do
+    with_home(nil) do |home|
+      with_file_of(home, stripped: false) do |copy, path|
+        add(copy, "new one")
+        add_beside(copy, "new two", large: true)
+        home.import_from!(path)
+        # What a merge before files were carried left behind.
+        home.db.exec "DELETE FROM sqlar"
+        home.db.exec "DELETE FROM note_files"
+        home.merkle.touch!(alpha(home))
+        home.db.exec "UPDATE imports SET carried_attachments = 0"
+        Burl::Notes.new(copy.db).create(nil, "Beta", body: "later")
+        copy.save
+        home.save
+        home.import_from!(path)
+
+        texts(home).should eq(["new one", "new two"])
+      end
+    end
+  end
+end
