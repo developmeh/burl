@@ -38,7 +38,7 @@ class Burl::Merkle
     @@touch_sessions.dup
   end
 
-  def touch!(note_id : Int64?) : String
+  def touch!(note_id : Int64?) : Nil
     @@touch_sessions << (@db.is_a?(DB::Database) ? "pool" : "window")
     previous_def
   end

@@ -162,7 +162,7 @@ private class HashHookedMerkle < Burl::Merkle
     @before_touch = block
   end
 
-  def touch!(note_id : Int64?) : String
+  def touch!(note_id : Int64?) : Nil
     if peer = @before_touch
       @before_touch = nil
       @touches += 1

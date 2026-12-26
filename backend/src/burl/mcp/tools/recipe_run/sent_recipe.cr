@@ -148,6 +148,7 @@ module Burl
       end
 
       private def hashes(conn : DB::Connection) : Hash(Int64, String)
+        Burl::Merkle.settle(conn)
         found = {} of Int64 => String
         conn.query_each("SELECT note_id, hash FROM note_hashes") do |row|
           id = row.read(Int64)

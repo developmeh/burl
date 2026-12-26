@@ -217,6 +217,7 @@ module Burl
     def self.hashes_up(session : DB::Database | DB::Connection, ids : Array(Int64)) : Hash(Int64, String)
       hashes = {} of Int64 => String
       return hashes if ids.empty?
+      Merkle.settle_up(session, ids)
       session.query(<<-SQL, ids.to_json) do |rs|
         WITH RECURSIVE up(id) AS (
             SELECT value FROM json_each(:ids)
@@ -366,6 +367,7 @@ module Burl
 
     # Every note's id, stable id and stored hash (nil when not hashed yet).
     def self.ids_and_hashes(conn : DB::Connection) : Array({Int64, String, String?})
+      Merkle.settle(conn)
       conn.query_all(<<-SQL, as: {Int64, String, Bytes?}).map { |(id, sid, hash)| {id, sid, Merkle.hex?(hash)} }
         SELECT n.id, n.stable_id, h.hash
         FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
@@ -374,6 +376,7 @@ module Burl
 
     # The id and title of the note stored as the object `hash`, or nil.
     def self.stored_as(session : DB::Database | DB::Connection, hash : String) : {Int64, String}?
+      Merkle.settle(session)
       session.query_one?("SELECT n.id, n.title FROM note_hashes nh JOIN notes n ON n.id = nh.note_id " \
                          "WHERE nh.hash = ?", Merkle.bin(hash), as: {Int64, String})
     end

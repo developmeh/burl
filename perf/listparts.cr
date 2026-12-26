@@ -77,7 +77,7 @@ module Burl
   end
 
   class Merkle
-    def touch!(note_id : Int64?) : String
+    def touch!(note_id : Int64?) : Nil
       Parts.time("hash") { previous_def }
     end
   end

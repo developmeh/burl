@@ -22,7 +22,7 @@ module Burl
     end
 
     class GuidanceWriteFaultMerkle < Burl::Merkle
-      def touch!(note_id : Int64?) : String
+      def touch!(note_id : Int64?) : Nil
         raise GuidanceWriteFault.new
       end
     end

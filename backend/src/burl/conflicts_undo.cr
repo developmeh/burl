@@ -36,6 +36,7 @@ module Burl
 
     # The live object of note `note_sid`, or nil for a note no longer here.
     private def self.live_note_hash(conn : DB::Connection, note_sid : String) : String?
+      Merkle.settle(conn)
       conn.query_one?(<<-SQL, note_sid, as: Bytes).try { |b| Merkle.hex(b) }
         SELECT nh.hash FROM note_hashes nh JOIN notes n ON n.id = nh.note_id WHERE n.stable_id = ?
         SQL

@@ -88,6 +88,7 @@ module Burl
       end
 
       private def self.under(notes : Notes, watched : Int64) : Array(Under)
+        Merkle.settle(notes.session, watched)
         notes.session.query_all(<<-SQL, watched, Note::VIEW_FORMAT, as: {Int64, String, String}).map { |row| Under.new(*row) }
           SELECT n.id, n.stable_id, hex(h.hash) FROM notes n JOIN note_hashes h ON h.note_id = n.id
            WHERE n.parent_id = ? AND n.format != ?

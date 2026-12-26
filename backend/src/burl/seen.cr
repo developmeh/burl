@@ -233,6 +233,7 @@ module Burl
     # (burl-ff's edge, read on 56b1b075). A snapshot covers every note, so
     # it is item 4's catch-up too, and puts its mark down.
     private def snapshot!(conn : DB::Connection) : Nil
+      Merkle.settle(conn)
       conn.exec("DELETE FROM note_seen WHERE device = ?", @device)
       conn.exec(<<-SQL, @device)
         INSERT INTO note_seen (note_stable_id, device, seen_hash)

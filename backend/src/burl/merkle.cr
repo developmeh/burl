@@ -2769,6 +2769,7 @@ module Burl
     end
 
     def root_hash_named(name : String) : String?
+      Burl::Merkle.settle(@db) if name == LIVE_ROOT
       Merkle.hex?(@db.query_one?("SELECT hash FROM merkle_roots WHERE name = :name", name, as: Bytes?))
     end
 
@@ -2782,11 +2783,171 @@ module Burl
     # its base and so treats that peer's lines as already known.
     # Defaulting to `@db` leaves every existing caller exactly as it was.
     def hash_of(note_id : Int64, on : Session = @db) : String?
-      Merkle.hex?(on.query_one?("SELECT hash FROM note_hashes WHERE note_id = :id", note_id, as: Bytes?))
+      Burl::Merkle.settle(on, note_id)
+      stored_note_hash(note_id, on)
     end
 
     def object_count : Int64
       @db.scalar("SELECT COUNT(*) FROM objects").as(Int64)
+    end
+
+    # ------------------------------------------------------------------
+    # One tree update a write (BATCH-TREE)
+    # ------------------------------------------------------------------
+
+    # What one write window has changed and not yet hashed. It belongs to
+    # the window's **connection**, not to a `Merkle`: other writers make
+    # their own over the same connection, and one that could not see the
+    # marks would publish a tree that never stood.
+    private class Deferred
+      # Notes whose stored hash may be behind, each with every note above
+      # it at the time it was marked.
+      getter stale = Set(Int64).new
+      # Every note that was ever in `#stale`, which settling does not empty.
+      getter changed = Set(Int64).new
+      getter moved = Set(Int64).new
+      property? root_stale = false
+      # A root was published for a read, and the checkpoint is still owed.
+      property? checkpoint_owed = false
+      # The live root as the window found it.
+      getter before : String?
+
+      def initialize(@before : String?)
+      end
+    end
+
+    @@deferred = {} of UInt64 => Deferred
+    @@deferred_lock = Mutex.new
+
+    protected def self.deferred_on(session) : Deferred?
+      return unless session.is_a?(DB::Connection)
+      @@deferred_lock.synchronize { @@deferred[session.object_id]? }
+    end
+
+    # Runs the block, a write on `conn`, with `#touch!` only marking what
+    # it is told of. The marked notes are hashed once each, deepest first,
+    # and one root and one checkpoint follow, before the caller commits. A
+    # block that raises leaves the marks to be dropped with its rows. Joins
+    # a scope already open on `conn`.
+    def deferring(conn : DB::Connection, &)
+      return yield if Burl::Merkle.deferred_on(conn)
+      work = Deferred.new(on_connection(conn) { stored_root_hash })
+      @@deferred_lock.synchronize { @@deferred[conn.object_id] = work }
+      begin
+        result = yield
+        on_connection(conn) { settle_tree(work, checkpoint: true) }
+        result
+      ensure
+        @@deferred_lock.synchronize { @@deferred.delete(conn.object_id) }
+      end
+    end
+
+    # **Every read of a stored hash asks this first**, on the session it
+    # reads with. It does nothing outside a `#deferring` window. With a
+    # note, that note and whatever is marked under it are hashed; without,
+    # the whole tree.
+    def self.settle(session, note_id : Int64? = nil) : Nil
+      work = deferred_on(session) || return
+      new(session.as(DB::Connection)).bring_up_to_date(work, note_id)
+    end
+
+    # `.settle` for each of `note_ids` and every note above it, and not for
+    # the root: a reader of one chain does not pay for the whole tree.
+    def self.settle_up(session, note_ids : Array(Int64)) : Nil
+      work = deferred_on(session) || return
+      new(session.as(DB::Connection)).bring_chains_up_to_date(work, note_ids)
+    end
+
+    protected def bring_chains_up_to_date(work : Deferred, note_ids : Array(Int64)) : Nil
+      note_ids.each do |note_id|
+        top = note_id
+        while above = parent_id_of(top)
+          top = above
+        end
+        settle_note(work, top)
+      end
+    end
+
+    protected def bring_up_to_date(work : Deferred, note_id : Int64?) : Nil
+      note_id ? settle_note(work, note_id) : settle_tree(work, checkpoint: false)
+    end
+
+    # A note's object names its children's stored hashes, so theirs come
+    # first. Its own ancestors stay marked.
+    private def settle_note(work : Deferred, note_id : Int64) : Nil
+      return unless work.stale.delete(note_id)
+      return unless note_row(note_id)
+      child_ids(note_id).each { |child_id| settle_note(work, child_id) }
+      recompute_now!(note_id)
+    end
+
+    private def settle_tree(work : Deferred, checkpoint : Bool) : Nil
+      unless work.stale.empty?
+        # Depths as the tree stands now, not as it stood at the mark.
+        depths = {} of Int64 => Int32
+        work.stale.each { |note_id| depth_of(note_id, depths) }
+        work.stale.clear
+        standing = depths.to_a.reject { |(_, depth)| depth < 0 }
+        standing.sort_by! { |(_, depth)| -depth }
+        standing.each { |(note_id, _)| recompute_now!(note_id) }
+      end
+      if work.root_stale?
+        # Cleared first: publishing reads the root it has just written.
+        work.root_stale = false
+        publish_root!(checkpoint)
+        work.checkpoint_owed = !checkpoint
+      elsif checkpoint && work.checkpoint_owed?
+        stored_root_hash.try { |hash| checkpoint!(hash) }
+        work.checkpoint_owed = false
+      end
+    end
+
+    # -1 for a note that is gone. Records every note on the way up.
+    private def depth_of(note_id : Int64, depths : Hash(Int64, Int32)) : Int32
+      depths[note_id]? || begin
+        parents = @db.query_all("SELECT parent_id FROM notes WHERE id = ?", note_id, as: Int64?)
+        depth = if parents.empty?
+                  -1
+                elsif parent_id = parents.first
+                  depth_of(parent_id, depths) + 1
+                else
+                  0
+                end
+        depths[note_id] = depth
+      end
+    end
+
+    private def mark(work : Deferred, note_id : Int64?) : Nil
+      current = note_id
+      while current
+        work.stale << current
+        work.changed << current
+        current = parent_id_of(current)
+      end
+      work.root_stale = true
+    end
+
+    # Says that `note_id` changed its place, for `#retain_delete!`.
+    def moved!(note_id : Int64) : Nil
+      Burl::Merkle.deferred_on(@db).try(&.moved.add(note_id))
+    end
+
+    # The history point a delete of `note_id` leaves. In a `#deferring`
+    # window it names the tree from before the write, unless the write has
+    # already changed the note or what is under it, or moved it or a note
+    # above it: then it names the tree as it stands, so that a restore
+    # gives back what stood there.
+    def retain_delete!(note_id : Int64, reason : String) : String
+      work = Burl::Merkle.deferred_on(@db)
+      return retain!(reason) unless work
+      before = work.before
+      return retain!(reason) if before.nil? || work.changed.includes?(note_id)
+      current = note_id.as(Int64?)
+      while current
+        return retain!(reason) if work.moved.includes?(current)
+        current = parent_id_of(current)
+      end
+      retain!(reason, before)
     end
 
     # ------------------------------------------------------------------
@@ -2805,7 +2966,11 @@ module Burl
     # and **one commit** for all of them -- see `#transactional`, which is
     # not tidiness but the difference between 2 ms and 120 ms per edit on
     # a deep note (`backend/db/merkle_perf_bench.cr` measures both).
-    def touch!(note_id : Int64?) : String
+    def touch!(note_id : Int64?) : Nil
+      if work = Burl::Merkle.deferred_on(@db)
+        return mark(work, note_id)
+      end
+
       transactional do
         current = note_id
         while current
@@ -2813,6 +2978,7 @@ module Burl
           current = parent_id_of(current)
         end
         publish_root!
+        nil
       end
     end
 
@@ -2933,6 +3099,7 @@ module Burl
     # `#transactional` is reentrant, so the split is for legibility
     # rather than for correctness.
     def recompute!(note_id : Int64) : String
+      Burl::Merkle.settle(@db, note_id)
       transactional { recompute_now!(note_id) }
     end
 
@@ -2998,16 +3165,21 @@ module Burl
     # Recompute the forest root from the top-level notes' stored hashes
     # and publish it as `'live'`.
     def update_root! : String
+      if work = Burl::Merkle.deferred_on(@db)
+        work.root_stale = true
+        settle_tree(work, checkpoint: false)
+        return stored_root_hash.not_nil!
+      end
       transactional { publish_root! }
     end
 
-    private def publish_root! : String
+    private def publish_root!(checkpoint : Bool = true) : String
       children = child_ids(nil).map { |child_id| ensure_hash(child_id) }
       settings = settings_blob
       store(settings) if settings
-      text = Merkle.serialize_root(children.size, !settings.nil?)
+      text = Burl::Merkle.serialize_root(children.size, !settings.nil?)
       hash = store(Blob.of("root", text, root_edges(settings.try(&.hash), children)))
-      @db.exec(PUBLISH_LIVE_SQL, LIVE_ROOT, Merkle.bin(hash))
+      @db.exec(PUBLISH_LIVE_SQL, LIVE_ROOT, Burl::Merkle.bin(hash))
       # ADR-0026's proposed fourth kind (ticket #195): every save that
       # moves the live root also names a `'checkpoint'` for it, so a
       # `cp`'d file that only ever gets edited afterward -- never deleted
@@ -3016,7 +3188,7 @@ module Burl
       # `#publish_root!` (`#touch!`, on every note edit, and
       # `#update_root!`) get this for free: there is exactly one place
       # the live root is written, and this is it.
-      checkpoint!(hash)
+      checkpoint!(hash) if checkpoint
       hash
     end
 
@@ -3705,8 +3877,12 @@ module Burl
     # than raising at a user; a writer that *changed* a row without
     # touching is a bug, and `#consistent?` is what refuses to paper over
     # it.
+    private def stored_note_hash(note_id : Int64, on : Session) : String?
+      Merkle.hex?(on.query_one?("SELECT hash FROM note_hashes WHERE note_id = :id", note_id, as: Bytes?))
+    end
+
     private def ensure_hash(note_id : Int64) : String
-      hash_of(note_id) || recompute_now!(note_id)
+      stored_note_hash(note_id, @db) || recompute_now!(note_id)
     end
 
     # How many rows go into one multi-`VALUES` statement.
@@ -4108,6 +4284,7 @@ module Burl
     # Every note whose recorded hash disagrees with what its rows say it
     # should be — empty for a database whose write paths all hash.
     def stale_notes : Array(Int64)
+      Burl::Merkle.settle(@db)
       fresh = compute.note_hashes
       stored = {} of Int64 => String
       @db.query("SELECT note_id, hash FROM note_hashes") do |rs|
@@ -4120,6 +4297,7 @@ module Burl
     # Reads nothing into the store and writes nothing: the question is
     # "does the recorded tree still describe the rows".
     def consistent? : Bool
+      Burl::Merkle.settle(@db)
       computed = compute
       return false unless stored_root_hash == computed.root_hash
       stored = {} of Int64 => String
@@ -4144,6 +4322,10 @@ module Burl
     end
 
     private def publish!(computed : Computed) : String
+      Burl::Merkle.deferred_on(@db).try do |work|
+        work.stale.clear
+        work.root_stale = false
+      end
       transactional do
         # Block objects have no edges, so the whole run of them goes in a
         # handful of statements; everything else keeps the one-at-a-time

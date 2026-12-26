@@ -132,6 +132,7 @@ module Burl
     # one this build cannot rewrite.
     private def self.as_here(conn : DB::Connection, theirs : Merkle, hash : String, sid : String,
                              linked : Bool, guidance : Bool) : String?
+      Merkle.settle(conn)
       row = conn.query_one?(<<-SQL, sid, as: {String?, String, String}) || return nil
         SELECT p.stable_id, n.sort_key, lower(hex(nh.hash))
         FROM notes n LEFT JOIN notes p ON p.id = n.parent_id JOIN note_hashes nh ON nh.note_id = n.id

@@ -574,7 +574,9 @@ module Burl
     # note's and must land with the change (a scheduled run's count, plan
     # 2623 R7).
     def atomically(&)
-      in_write_window { |conn| yield conn }
+      in_write_window do |conn|
+        @merkle.deferring(conn) { yield conn }
+      end
     end
 
     # A `note_log` row for `id` (ADR-0067), in a window of its own, or in
@@ -2579,6 +2581,7 @@ module Burl
           end
           conn.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
             new_parent_id, sort_key, id
+          @merkle.moved!(id)
           @merkle.touch!(id)
           @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
           set_archived(id, true) if archiving
@@ -2633,7 +2636,7 @@ module Burl
         # destructive operation retains before it writes, and a delete is
         # the archetype. The stable id in the reason is for a future
         # browse surface; it identifies nothing to the code.
-        @merkle.retain!("delete #{row[1]}") if row
+        @merkle.retain_delete!(id, "delete #{row[1]}") if row
         # The read above stays outside this window for `#rename`'s reason:
         # `#retain!` runs between the two and owns a window of its own, so
         # joining them would mean threading a connection through `Merkle`.

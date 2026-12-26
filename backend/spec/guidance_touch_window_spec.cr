@@ -18,7 +18,7 @@ end
 private class TouchFailsMerkle < Burl::Merkle
   property armed = false
 
-  def touch!(note_id : Int64?) : String
+  def touch!(note_id : Int64?) : Nil
     raise InjectedTouchFailure.new("injected: the rehash failed") if armed
     super
   end

@@ -54,6 +54,7 @@ module Burl
     def self.append!(conn : DB::Connection, id : Int64, kind : String,
                      from_parent_id : Int64? = nil, from_sort_key : String? = nil) : Nil
       raise ArgumentError.new("#{kind.inspect} is not a note_log kind") unless KINDS.includes?(kind)
+      Merkle.settle(conn, id)
       conn.exec <<-SQL, replayed_at, kind, from_parent_id, from_sort_key, by, via, id
         INSERT INTO note_log (at, note, kind, version, from_parent, from_sort_key, by, via)
         SELECT COALESCE(:at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), n.stable_id, :kind, h.hash,
@@ -97,6 +98,7 @@ module Burl
     # yet. `Notes#publishing` reads it either side of a body write, so a
     # write that changed nothing logs no `save`.
     def self.version_of(conn : DB::Connection, id : Int64) : Bytes?
+      Merkle.settle(conn, id)
       conn.query_one?("SELECT hash FROM note_hashes WHERE note_id = ?", id, as: Bytes)
     end
 

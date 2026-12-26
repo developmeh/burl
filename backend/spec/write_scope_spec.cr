@@ -163,3 +163,94 @@ describe "the tree after one write window" do
     end
   end
 end
+
+private def checkpoints(db : Burl::Database) : Int64
+  db.db.scalar("SELECT count(*) FROM merkle_roots WHERE kind = 'checkpoint'").as(Int64)
+end
+
+# The tree the delete of `note` left a history point for.
+private def kept_for(db : Burl::Database, note : Burl::Note) : String
+  Burl::Merkle.hex(db.db.query_one(
+    "SELECT hash FROM merkle_roots WHERE kind = 'history' AND reason = ?",
+    "delete #{note.stable_id}", as: Bytes))
+end
+
+describe "what one write window leaves behind (BATCH-TREE)" do
+  it "is one checkpoint, however many notes it wrote" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, mid, leaf, other = seeded(notes)
+      before = checkpoints(db)
+
+      notes.atomically do
+        notes.set_body(leaf.id, "leaf, edited")
+        notes.set_body(mid.id, "mid, edited")
+        notes.set_body(other.id, "other, edited")
+      end
+
+      checkpoints(db).should eq(before + 1)
+    end
+  end
+
+  it "keeps the tree from before the write for a delete of a note it had not changed" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, _, leaf, other = seeded(notes)
+      before = notes.merkle.stored_root_hash
+
+      notes.atomically do
+        notes.set_body(leaf.id, "leaf, edited")
+        notes.delete(other.id)
+      end
+
+      kept_for(db, other).should eq(before)
+    end
+  end
+
+  it "keeps the tree as it stood for a delete of a note with an edit under it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, mid, leaf, _ = seeded(notes)
+      stood = ""
+
+      notes.atomically do
+        notes.set_body(leaf.id, "leaf, edited")
+        stood = notes.merkle.compute.root_hash
+        notes.delete(mid.id)
+      end
+
+      kept_for(db, mid).should eq(stood)
+    end
+  end
+
+  it "keeps the tree as it stood for a delete of a note under one the write moved" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, mid, leaf, other = seeded(notes)
+      stood = ""
+
+      notes.atomically do
+        notes.move(mid.id, other.id, notes.next_sort_key(other.id))
+        stood = notes.merkle.compute.root_hash
+        notes.delete(leaf.id)
+      end
+
+      kept_for(db, leaf).should eq(stood)
+    end
+  end
+
+  it "is seen by a Merkle of another writer's own" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, _, leaf, other = seeded(notes)
+
+      notes.atomically do |conn|
+        notes.set_body(leaf.id, "leaf, edited")
+        Burl::Merkle.new(conn).touch!(other.id)
+        notes.set_body(other.id, "other, edited")
+      end
+
+      notes.merkle.consistent?.should be_true
+    end
+  end
+end
