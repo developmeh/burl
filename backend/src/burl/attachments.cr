@@ -324,6 +324,7 @@ module Burl
     def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       Attachments.check_new_filename!(filename)
       publishing(note_id, ReadOnly::Write::Attach) do |conn|
+        refuse_named!(conn, note_id, filename)
         Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
       end
     end
@@ -371,8 +372,17 @@ module Burl
     def add_chunked(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       Attachments.check_new_filename!(filename)
       publishing(note_id, ReadOnly::Write::Attach) do |cnn|
+        refuse_named!(cnn, note_id, filename)
         insert_chunked(cnn, note_id, filename, bytes, mime)
       end
+    end
+
+    # A note names each of its files once, whichever table holds it: a
+    # merge matches a file by its name. A link may share a name with one.
+    # Asked on the insert's own write, so nothing comes in between.
+    private def refuse_named!(conn : DB::Connection, note_id : Int64, filename : String) : Nil
+      return unless Attachments.named?(conn, note_id, filename)
+      raise Refused.new("This note already has a file named #{filename}. Attach it under another name.")
     end
 
     # `#add` on a window the caller already holds, without rehashing the

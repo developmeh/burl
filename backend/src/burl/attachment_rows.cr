@@ -428,6 +428,15 @@ module Burl
       modes
     end
 
+    # Whether note `note_id` holds a file named `filename`, in either tier.
+    def self.named?(conn : DB::Connection, note_id : Int64, filename : String) : Bool
+      !conn.query_one?(<<-SQL, note_id, filename, as: Int64).nil?
+        SELECT 1 FROM sqlar WHERE note_id = ?1 AND filename = ?2
+        UNION ALL SELECT 1 FROM note_files WHERE note_id = ?1 AND filename = ?2
+        LIMIT 1
+        SQL
+    end
+
     # Whether the bytes with digest `digest` are here: an embedded file, or
     # a `files` row with its chunks. A row with no chunks holds them only
     # when it is the empty file's, `empty`.

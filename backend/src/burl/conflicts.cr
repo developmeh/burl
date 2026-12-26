@@ -578,12 +578,24 @@ module Burl
       theirs_obj = db.merkle.note_object(theirs_h)
       theirs_d = Import.object_digest(conn, theirs_obj, filename) ||
                  queued_d.try { |d| d if recorded_digests(theirs_obj).includes?(d) }
+      # With two files of the name on a side, the offered one is one theirs
+      # holds and neither mine nor the base does, and mine's is the one
+      # "take theirs" replaces (`Import.shown_mine`).
+      theirs_all = Import.object_digests(conn, theirs_obj, filename)
+      mine_all = mine_h ? Import.object_digests(conn, db.merkle.note_object(mine_h), filename) : [] of String
+      paired = theirs_all.size > 1 || mine_all.size > 1
+      if paired
+        base_all = base_h ? Import.object_digests(conn, db.merkle.note_object(base_h), filename) : [] of String
+        fresh = theirs_all - mine_all - base_all
+        theirs_d = fresh.select { |d| Attachments.parked(conn, d).try(&.[1]) }.min? || fresh.min?
+      end
       base = base_d.try { |d| AttachmentSide.new(filename, d, nil, true) }
       # Mine is read live, by its queued name, or by those bytes under
       # whatever name it has now, which is the name it is shown under.
       mine = db.db.using_connection do |c|
         rows = Import.attachment_rows(c, "main", note_sid)[note_sid]? || [] of Import::AttachmentRow
-        rows.find { |r| r.filename == filename && !r.kind.shortcut? } ||
+        named = rows.select { |r| r.filename == filename && !r.kind.shortcut? }
+        (paired && !named.empty? ? Import.shown_mine(named, theirs_all) : named.first?) ||
           queued_d.try { |d| rows.find { |r| r.digest == d && !r.kind.shortcut? } }
       end.try { |r| AttachmentSide.new(r.filename, r.digest.not_nil!, r.size, r.present) }
       theirs = theirs_d.try do |d|
@@ -656,7 +668,7 @@ module Burl
       note_id = Notes.new(conn, bypass: ReadOnly::Bypass::ConflictResolver)
         .resolve_stable_id(row.note_stable_id) || raise Error.new("no note #{row.note_stable_id}")
       mime = file_id.try { |fid| Attachments.mime_of_file(conn, fid) }
-      swap_file!(db, conn, note_id, row.note_stable_id, filename, bytes, mime)
+      swap_file!(db, conn, note_id, row.note_stable_id, filename, bytes, mime, row.attachment_mine.try(&.digest))
     end
 
     # How many rows are waiting. A count query rather than
