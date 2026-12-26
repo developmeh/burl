@@ -121,6 +121,30 @@ describe "Plan 430 slice 4a, the app over a changed verb note" do
     end
   end
 
+  # Note 3044: a recipe that reads the whole notebook is read before it is
+  # accepted, with no verb note to make it so, and what the panel shows is
+  # what would be accepted.
+  it "opens read and accept for a recipe that only finds across the notebook" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Roadmap")
+      recipe = notes.create(nil, "Look", "Recipe: Look\n  Find note linking to [[Roadmap]] as pages", format: "recipe")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.rv_window!
+      app.rv_load!(recipe.id)
+      app.recipe_accept_confirm!
+      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_false
+      app.rv_status.should eq("This recipe reads the whole notebook. Read it to the end, then accept.")
+      app.recipe_accept!
+      app.recipe_run_bar_parts[0].should eq("read and accept")
+      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_false
+      app.recipe_accept_lines.should contain({0, "Reads the whole notebook.", :ink})
+      app.recipe_accept_confirm!
+      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_true
+    end
+  end
+
   # Predicted (burl-support2's break pass, F2): a run paused after the
   # call, its verb note then edited by another writer and the recipe
   # accepted again by a route that is not this bar (as an agent or another
