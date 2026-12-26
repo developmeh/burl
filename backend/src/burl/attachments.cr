@@ -419,6 +419,9 @@ module Burl
     # under their digest and attached to no note. Returns the row's id,
     # name hint, mime and size, read back when the bytes were already
     # here. A drain parks a conflict's incoming bytes this way (ADR-0055).
+    #
+    # A row already here without its bytes is filled: what is returned
+    # must hold them, since the caller may delete the copy it passed in.
     def self.store_file(cnn, filename : String, bytes : Bytes, mime : String?) : {Int64, String, String?, Int64}
       hash = Digest::SHA256.hexdigest(bytes)
 
@@ -428,6 +431,7 @@ module Burl
 
       if existing
         file_id, stored_name, stored_mime, size_raw = existing
+        fill_row(cnn, file_id, bytes) # rule:storefills
       else
         chunks = Attachments.chunk(bytes)
         compressed = chunks.map { |c| Attachments.deflate(c) }
@@ -1064,30 +1068,38 @@ module Burl
         # one handle is exactly what `BEGIN IMMEDIATE` serialises, and
         # whichever arrives second must see the first one's chunks rather
         # than a snapshot taken before them.
-        present = cnn.query_one?(
-          "SELECT 1 FROM file_chunks WHERE file_id = :file_id LIMIT 1", handle.file_id, as: Int64)
-        next if present
-
-        chunks = Attachments.chunk(bytes)
-        compressed = chunks.map { |c| Attachments.deflate(c) }
-        stored_total = compressed.sum(&.size)
-        use_deflate = stored_total < bytes.size
-        stored = use_deflate ? compressed : chunks
-
-        # `#add_chunked`'s insert, for `#add_chunked`'s reason: the
-        # column is the chunk's original length, so a re-hydrated file
-        # is as seekable as one that was never stripped.
-        stored.each_with_index do |data, seq|
-          cnn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) " \
-                   "VALUES (:file_id, :seq, :data, :size_raw)",
-            handle.file_id, seq, data, chunks[seq].size
-        end
-        cnn.exec "UPDATE files SET size_stored = :size_stored, codec = :codec WHERE id = :id",
-          use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored",
-          handle.file_id
-        filled = true
+        filled = Attachments.fill_row(cnn, handle.file_id, bytes)
       end
       filled
+    end
+
+    # The chunks of a `files` row that has none, written from `bytes`,
+    # which the caller has matched to the row's digest. False, with
+    # nothing written, when the row has its chunks already or `bytes` is
+    # empty. The caller holds the write window.
+    def self.fill_row(cnn, file_id : Int64, bytes : Bytes) : Bool
+      return false if bytes.empty?
+      return false if cnn.query_one?(
+                        "SELECT 1 FROM file_chunks WHERE file_id = :file_id LIMIT 1", file_id, as: Int64)
+
+      chunks = Attachments.chunk(bytes)
+      compressed = chunks.map { |c| Attachments.deflate(c) }
+      stored_total = compressed.sum(&.size)
+      use_deflate = stored_total < bytes.size
+      stored = use_deflate ? compressed : chunks
+
+      # `#add_chunked`'s insert, for `#add_chunked`'s reason: the
+      # column is the chunk's original length, so a re-hydrated file
+      # is as seekable as one that was never stripped.
+      stored.each_with_index do |data, seq|
+        cnn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) " \
+                 "VALUES (:file_id, :seq, :data, :size_raw)",
+          file_id, seq, data, chunks[seq].size
+      end
+      cnn.exec "UPDATE files SET size_stored = :size_stored, codec = :codec WHERE id = :id",
+        use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored",
+        file_id
+      true
     end
 
     # The absence test rides the row lookup this method was making

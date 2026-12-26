@@ -217,9 +217,24 @@ module Burl
         note_id, file_id, as: String)
     end
 
-    # Removes embedded file `name`.
+    # Removes embedded file `name`. An empty large-format record of the
+    # same bytes takes them first: it may be all the note is left with.
     def self.drop_sqlar!(conn : DB::Connection, name : String) : Nil
+      fill_from_sqlar!(conn, name) # rule:dropfills
       conn.exec "DELETE FROM sqlar WHERE name = :name", name
+    end
+
+    # Writes embedded file `name`'s bytes into the `files` row with its
+    # digest, when that row has a size and no chunks. Reads the bytes only
+    # then.
+    private def self.fill_from_sqlar!(conn : DB::Connection, name : String) : Nil
+      digest = sqlar_digest(conn, name)
+      return unless digest
+      size, here = parked(conn, digest) || return
+      return if here || size == 0
+      file_id = conn.query_one("SELECT id FROM files WHERE content_hash = :h", digest, as: Int64)
+      bytes = new(conn).sqlar_bytes?(name)
+      fill_row(conn, file_id, bytes) if bytes && content_digest(bytes) == digest
     end
 
     # Links file `file_id` to note `note_id` in `role` under `filename`,
