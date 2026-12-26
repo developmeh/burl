@@ -1,6 +1,8 @@
 require "./spec_helper"
 require "../src/burl/mcp"
 require "../src/burl/serve"
+require "../src/burl/sync_tree"
+require "../src/burl/sync_up"
 
 # A note names each of its files once, and a merge that meets two under
 # one name never takes either for a new version of the other.
@@ -206,6 +208,182 @@ describe "a question already asked, about bytes that are not here" do
         holds?(computer, "home's second").should be_true
         Burl::Conflicts.pending(computer).should be_empty
       end
+    end
+  end
+end
+
+private def pull(home : Burl::Database, computer : Burl::Database) : Nil
+  served = Burl::SyncExchange.root_rows(home, nil)
+  Burl::Import.shared_base(computer, served.map(&.hash))
+  return if home.merkle.root_hash == computer.merkle.root_hash
+  plan = Burl::SyncExchange.plan_pull(computer, served, nil)
+  tree = Burl::SyncExchange.tree_down(home, plan.want, plan.held)
+  Burl::Meetings.offered!(home, nil, tree.live, plan.held)
+  wire = tree.to_json
+  with_scratch_path do |dest|
+    Burl::SyncExchange.rebuild!(computer, Burl::SyncExchange::Tree.from_json(wire), plan, dest) do |hash|
+      Burl::SyncExchange.bytes_of(home, hash) || raise "home has no bytes for #{hash[0, 8]}"
+    end
+    computer.import_from!(dest)
+    Burl::SyncExchange.keep_pulled!(computer, dest)
+    computer.save
+  end
+end
+
+private def send(computer : Burl::Database, home : Burl::Database) : Nil
+  named = Burl::SyncExchange.root_rows(home, nil).map(&.hash)
+  Burl::Import.shared_base(computer, named, "Nothing was sent")
+  return if Burl::Proposals.waiting_from(computer, named) > 0
+  return if home.merkle.root_hash == computer.merkle.root_hash
+  held = named.uniq.select { |hash| computer.merkle.object_kind(hash) }
+  up = Burl::SyncExchange::Up.from_json(Burl::SyncExchange.up(computer, held).to_json)
+  spool = File.tempname("one-name-spool", "")
+  Dir.mkdir_p(spool)
+  begin
+    Burl::SyncExchange.lacking(home, up, spool).each do |wanted|
+      File.write(File.join(spool, wanted), Burl::SyncExchange.bytes_of(computer, wanted).not_nil!)
+    end
+    pin = Burl::SyncExchange.ingest_up!(home, up)
+    begin
+      merged = Burl::Import.apply_objects!(home, up, "computer", spool: spool, peer: nil)
+      home.save unless merged.nothing_to_do
+    ensure
+      Burl::SyncExchange.release_up!(home, pin)
+    end
+  ensure
+    FileUtils.rm_rf(spool)
+  end
+end
+
+private def sync(home : Burl::Database, computer : Burl::Database) : Nil
+  pull(home, computer)
+  send(computer, home)
+end
+
+# Removes the file that says its bytes are not here, or the one holding
+# `text`.
+private def remove(db : Burl::Database, text : String? = nil) : Nil
+  store = Burl::Attachments.new(db.db)
+  gone = files(db).find! { |a| text ? !a.absent? && String.new(store.open_bytes(a)) == text : a.absent? }
+  store.remove(gone)
+  db.save
+end
+
+private def take(db : Burl::Database, to : Burl::Conflicts::Resolution) : Int64
+  row = Burl::Conflicts.pending(db).first
+  Burl::Conflicts.resolve!(db, row.id, to)
+  db.save
+  row.id
+end
+
+describe "removing one of two files of a name" do
+  {"a file merge", "a sync"}.each do |way|
+    it "never leaves home without the name the computer still has, by #{way}" do
+      with_home do |home|
+        with_file_of(home, stripped: true) do |computer, path|
+          add_beside(computer, "the copy's")
+          bring = -> { way == "a sync" ? sync(home, computer) : (home.import_from!(path); home.save) }
+          bring.call
+          take(home, Burl::Conflicts::Resolution::Mine)
+          remove(computer)
+          bring.call
+
+          texts(home).should eq(["home's bytes"])
+        end
+      end
+    end
+  end
+
+  it "travels when both sides hold the other file" do
+    with_home do |home|
+      add_beside(home, "a second", large: true)
+      with_file_of(home, stripped: false) do |copy, path|
+        remove(copy, "home's bytes")
+        home.import_from!(path)
+
+        texts(home).should eq(["a second"])
+        Burl::Conflicts.pending(home).should be_empty
+      end
+    end
+  end
+
+  it "travels as before for a name with one file" do
+    with_home do |home|
+      with_file_of(home, stripped: false) do |copy, path|
+        remove(copy, "home's bytes")
+        home.import_from!(path)
+
+        files(home).should be_empty
+      end
+    end
+  end
+
+  it "replaces as before for a name with one file" do
+    with_home do |home|
+      with_file_of(home, stripped: false) do |copy, path|
+        remove(copy, "home's bytes")
+        add(copy, "the copy's")
+        home.import_from!(path)
+
+        texts(home).should eq(["the copy's"])
+        Burl::Conflicts.pending(home).should be_empty
+      end
+    end
+  end
+end
+
+describe "the answer to a question about two files of one name" do
+  { {Burl::Conflicts::Resolution::Mine, "home's bytes"}, {Burl::Conflicts::Resolution::Theirs, "the copy's"} }.each do |(to, kept)|
+    it "stays after every side synced twice, answered #{to}" do
+      with_home do |home|
+        with_file_of(home, stripped: true) do |computer, _|
+          add_beside(computer, "the copy's")
+          sync(home, computer)
+          take(home, to)
+          2.times { sync(home, computer) }
+
+          texts(home).should eq([kept])
+          Burl::Conflicts.pending(home).should be_empty
+          Burl::Conflicts.pending(computer).should be_empty
+          texts(computer).should contain("the copy's")
+        end
+      end
+    end
+  end
+
+  {false, true}.each do |first_large|
+    it "takes one file of the two and Undo gives it back, the first stored #{first_large ? "large" : "small"}" do
+      with_home(nil) do |home|
+        add(home, "one", first_large)
+        add_beside(home, "two", !first_large)
+        with_file_of(home, stripped: false) do |copy, path|
+          add_beside(copy, "three")
+          home.import_from!(path)
+          offered(home).should eq([digest("three")])
+
+          id = take(home, Burl::Conflicts::Resolution::Theirs)
+          texts(home).size.should eq(2)
+          texts(home).should contain("three")
+
+          Burl::Conflicts.undo!(home, id)
+          texts(home).should eq(["one", "two"])
+        end
+      end
+    end
+  end
+end
+
+describe "renaming a file of a name the note has twice" do
+  it "says how to get there without removing bytes first" do
+    with_home do |home|
+      add_beside(home, "a second", large: true)
+      args = Burl::Verbs::Args.new(JSON.parse({"note" => alpha(home), "file" => "f.bin", "name" => "g.bin"}.to_json))
+      expect_raises(Burl::Verbs::Refused,
+        "This note has two files named f.bin. Attach the one you want to rename again under its new name, " \
+        "then remove that one.") do
+        Burl::Verbs.find("attachment.rename").not_nil!.run(Burl::Notes.new(home.db), args)
+      end
+      texts(home).should eq(["a second", "home's bytes"])
     end
   end
 end
