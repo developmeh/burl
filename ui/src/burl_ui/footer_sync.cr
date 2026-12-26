@@ -41,6 +41,18 @@ module Burl
         "#{line.rchop('.')}. Trust: #{said}."
       end
 
+      # What the footer says when the window finds trust levels that are
+      # not as Identity last showed them (REVIEW 3080): one change in
+      # `.sync_with_trust`'s words, a count for more. `named` as there.
+      def self.trust_since(changes : Array(Burl::Identity::TrustChanges::Change), named : Bool = true) : String
+        said = if changes.size == 1
+                 changes[0].sync_text(named)
+               else
+                 changes.any?(&.agent) ? "#{changes.size} changes" : "#{changes.size} people"
+               end
+        "Trust changed since you last looked: #{said}. See Identity."
+      end
+
       # As the standing line for a proposal says it (`#refresh_proposal_footer!`).
       def self.sync_waits(name : String, came_in : Int32, waiting : Int32) : String
         "#{name}: #{sync_changes(came_in)} applied, #{waiting} #{waiting == 1 ? "waits" : "wait"} for you  " \

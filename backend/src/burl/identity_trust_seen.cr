@@ -35,6 +35,19 @@ module Burl
         @path = File.join(dir, name)
       end
 
+      # A word that is different whenever a row of the tables a level is
+      # read from was added or taken away: asked on the frame, to know
+      # whether the levels need reading again.
+      def self.stamp(db : DB::Database | DB::Connection) : String
+        db.query_one(<<-SQL, as: String)
+          SELECT (SELECT count(*) || '.' || ifnull(max(rowid), 0) FROM trust_records)
+            || ' ' || (SELECT count(*) || '.' || ifnull(max(rowid), 0) FROM cross_signatures)
+            || ' ' || (SELECT count(*) || '.' || ifnull(max(rowid), 0) FROM key_revocations)
+            || ' ' || (SELECT count(*) || '.' || ifnull(max(rowid), 0) FROM alias_certificates)
+            || ' ' || (SELECT count(*) || '.' || ifnull(max(rowid), 0) FROM identity_keys)
+          SQL
+      end
+
       # The levels kept as read by `home`, nil when not seen yet.
       def read(home : String) : Array(Kept)?
         return nil unless File.file?(@path)

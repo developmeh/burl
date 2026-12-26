@@ -5,6 +5,7 @@ require "./app_updates_draw"
 # The popup's Changes and Questions tabs (BELLTABS, REVIEW 1165).
 require "./app_bell_tabs"
 require "./app_bell_to_accept"
+require "./app_trust_since"
 # Clear all and its Undo strip (REVIEW 1522 S4).
 require "./app_clear_all"
 
@@ -109,6 +110,9 @@ module Burl
         # The full view's rows read the same refresh, and the same
         # questions the bell just counted.
         refresh_updates!(seen)
+        # Whose trust changed since Identity was last opened, read again
+        # when identity rows have landed.
+        trust_since_ask!
       rescue SQLite3::Exception
       end
 
@@ -172,6 +176,7 @@ module Burl
         @bell_memo = nil
         @bell = nil
         drop_to_accept!
+        drop_trust_since!
       end
 
       # --- the bell (U2, U3) -------------------------------------------------
