@@ -99,6 +99,36 @@ private def tw_two_copies(&)
   end
 end
 
+# Two snapshots that hold a pair no tree they share has: put in as rows, so
+# that neither note is in any recorded root.
+private def tw_unparted_copies(&)
+  tw_file do |db, _path|
+    work = tw_note(db, "Work")
+    key = Burl::Notes.new(db.db).next_sort_key(work.id)
+    %w(A B).each do |title|
+      db.db.exec("INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (?, ?, ?, ?)",
+        work.id, key, title, Random::Secure.hex(16))
+    end
+    db.merkle.rebuild!
+    db.save
+    with_scratch_path do |one|
+      with_scratch_path do |two|
+        db.publish_snapshot_to(one)
+        db.publish_snapshot_to(two)
+        yield one, two
+      end
+    end
+  end
+end
+
+private def tw_merge(into : Burl::Database, from : Burl::Database) : Nil
+  from.save
+  with_scratch_path do |snapshot|
+    from.publish_snapshot_to(snapshot)
+    into.import_from!(snapshot)
+  end
+end
+
 private def tw_conflicts(db : Burl::Database) : Int64
   db.db.scalar("SELECT count(*) FROM merge_conflicts").as(Int64)
 end
@@ -318,6 +348,27 @@ describe "two sibling notes under one sort key (SYNC-TWINS)" do
           rows = Burl::NoteHistory.list(home.db, home.merkle, moved.stable_id)
           rows.count { |row| row.entry.kind == "move" }.should eq(1)
         ensure
+          other.close
+        end
+      end
+    end
+  end
+  # The pair is newer than any tree the two share, and one side has moved one
+  # of the two apart. Nobody moved anything, so nothing is asked.
+  {true, false}.each do |home_repaired|
+    it "asks nothing of a pair neither shared tree has, #{home_repaired ? "home" : "the other side"} repaired" do
+      tw_unparted_copies do |one, two|
+        home = Burl::Database.open(one, repair: home_repaired)
+        other = Burl::Database.open(two, repair: !home_repaired)
+        begin
+          tw_merge(home, other)
+          tw_conflicts(home).should eq(0)
+          tw_twins(home).should eq(0)
+          tw_merge(other, home)
+          tw_conflicts(other).should eq(0)
+          other.merkle.root_hash.should eq(home.merkle.root_hash)
+        ensure
+          home.close
           other.close
         end
       end
