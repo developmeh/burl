@@ -137,6 +137,43 @@ module Burl
         SQL
     end
 
+    # The `files` rows with no chunks, each with its digest.
+    def self.empty_files(conn : DB::Connection) : Array({Int64, String})
+      conn.query_all(<<-SQL, as: {Int64, String})
+        SELECT id, content_hash FROM files f
+         WHERE NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
+        SQL
+    end
+
+    # The digests `db` holds bytes for, in either tier.
+    def self.held_digests(db : DB::Database) : Set(String)
+      db.query_all(<<-SQL, as: String?).compact.to_set
+        SELECT content_hash FROM sqlar
+         UNION SELECT content_hash FROM files f
+          WHERE EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
+        SQL
+    end
+
+    # Writes `from`'s bytes with digest `digest` into `conn`'s `files` row
+    # `file_id`, which has no chunks: a large file's chunks as stored, one
+    # at a time, or an embedded file's bytes. Returns their size, or nil
+    # when `from` has none. The caller has held `from`'s rows to their
+    # bytes.
+    def self.fill_from!(from : DB::Database, conn : DB::Connection, file_id : Int64, digest : String) : Int64?
+      row = from.query_one?(<<-SQL, digest, as: {Int64, Int64, Int64, String})
+        SELECT id, size_raw, size_stored, codec FROM files f
+         WHERE content_hash = ? AND EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
+        SQL
+      if row
+        from_id, size_raw, size_stored, codec = row
+        copy_chunks!(from, conn, from_id, file_id)
+        set_file_sizes!(conn, file_id, size_raw, size_stored, codec)
+        return size_raw
+      end
+      bytes = local_bytes(from, digest)
+      bytes.size.to_i64 if bytes && fill_row(conn, file_id, bytes)
+    end
+
     # Copies `files` row `file_id` from `from` onto `conn`, with its
     # chunks one at a time, every column as stored. Answers the new id.
     def self.copy_file!(from : DB::Database, conn : DB::Connection, file_id : Int64) : Int64
@@ -147,14 +184,20 @@ module Burl
         INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
         VALUES (?, ?, ?, ?, ?, ?) RETURNING id
         SQL
-      from.query("SELECT seq, data, size_raw FROM file_chunks WHERE file_id = ? ORDER BY seq", file_id) do |rs|
+      copy_chunks!(from, conn, file_id, id)
+      id
+    end
+
+    # Writes the chunks of `from`'s `files` row `from_id` as those of
+    # `conn`'s row `to_id`, as stored, one at a time.
+    def self.copy_chunks!(from : DB::Database, conn : DB::Connection, from_id : Int64, to_id : Int64) : Nil
+      from.query("SELECT seq, data, size_raw FROM file_chunks WHERE file_id = ? ORDER BY seq", from_id) do |rs|
         rs.each do
           seq, data, size = rs.read, rs.read, rs.read
           conn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) VALUES (?, ?, ?, ?)",
-            args: [id.as(DB::Any), seq.as(DB::Any), data.as(DB::Any), size.as(DB::Any)]
+            args: [to_id.as(DB::Any), seq.as(DB::Any), data.as(DB::Any), size.as(DB::Any)]
         end
       end
-      id
     end
 
     # Writes an embedded file onto note `note_id` from its parts.

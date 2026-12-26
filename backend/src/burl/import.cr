@@ -1163,10 +1163,15 @@ module Burl
             decorated = plan.rows.size
           end
         end
+        # A copy that fetched bytes this notebook lacks has the same tree.
+        filled = {0, 0_i64}
+        unless db.db.using_connection { |conn| prepared.byte_source.fillable(conn) }.empty?
+          WriteTransaction.open(db.db) { |conn| filled = prepared.byte_source.fill_empty(conn) } # rule:fillunmoved
+        end
         already = Result.new(nil, nil, 0,
           nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero? && decorated.zero? &&
-                         trust.empty?,
-          detail: detail,
+                         trust.empty? && filled[0].zero?,
+          detail: detail, attachment_count: filled[0], attachment_bytes: filled[1],
           runs_carried: runs, answers_stamped: stamped, answers_conflicted: conflicted,
           decoration_changed: decorated, identity_trust: trust)
         note_result(span, already)
@@ -1627,9 +1632,15 @@ module Burl
             end
           end
         end
+        # Filled on this copy of home, to count what the drain would.
+        filled = {0, 0_i64}
+        mirror.db.using_connection do |conn|
+          conn.transaction { filled = prepared.byte_source.fill_empty(conn) } # rule:fillreport
+        end
         report = Report.new(source.copy_id, prepared.base, source.theirs_root,
-          nothing_to_do: runs.zero? && decoration.empty? && trust.empty?, detail: detail,
+          nothing_to_do: runs.zero? && decoration.empty? && trust.empty? && filled[0].zero?, detail: detail,
           notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
+          attachment_count: filled[0], attachment_bytes: filled[1],
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
           base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration,
           identity_trust: trust)
@@ -4823,6 +4834,7 @@ module Burl
         write_blocks
         write_annotations
         write_attachments
+        fill_empty_records # rule:mergefills
         insert_conflicts
         # The halves home lacks are read before the union lands them, and
         # named after it, so a signer is found whether its key came in

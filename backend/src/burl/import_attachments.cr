@@ -315,9 +315,22 @@ module Burl
       abstract def sqlar_bytes(conn : DB::Connection, t : AttachmentRow) : Bytes
 
       # Gives the existing `files` row `file_id`, an absent handle, the
-      # bytes of `t` when this source has them. A file drain leaves the
-      # handle as it is.
+      # bytes of `t` when this source has them.
       def fill(conn : DB::Connection, file_id : Int64, t : AttachmentRow) : Nil
+      end
+
+      # The `files` rows on `conn` with no chunks whose bytes this source
+      # holds, whether or not the drain moves an attachment that names
+      # them. A drain from objects names none: it holds only what home
+      # asked it for.
+      def fillable(conn : DB::Connection) : Array({Int64, String})
+        [] of {Int64, String}
+      end
+
+      # Fills each of `#fillable`, on the caller's write window. Returns how
+      # many, and their bytes.
+      def fill_empty(conn : DB::Connection) : {Int32, Int64}
+        {0, 0_i64}
       end
     end
 
@@ -346,6 +359,30 @@ module Burl
       def sqlar_bytes(conn : DB::Connection, t : AttachmentRow) : Bytes
         data, sz = Attachments.sqlar_data(@theirs.db, t.key)
         data.size == sz ? data : Attachments.inflate(data)
+      end
+
+      # The copy's rows were held to their bytes before this
+      # (`.refuse_forged_attachment_bytes!`).
+      def fill(conn : DB::Connection, file_id : Int64, t : AttachmentRow) : Nil
+        return if Attachments.chunks?(conn, file_id)
+        t.digest.try { |digest| Attachments.fill_from!(@theirs.db, conn, file_id, digest) }
+      end
+
+      def fillable(conn : DB::Connection) : Array({Int64, String})
+        empty = Attachments.empty_files(conn)
+        return empty if empty.empty?
+        held = Attachments.held_digests(@theirs.db)
+        empty.select { |(_, digest)| held.includes?(digest) }
+      end
+
+      def fill_empty(conn : DB::Connection) : {Int32, Int64}
+        count, total = 0, 0_i64
+        fillable(conn).each do |(file_id, digest)|
+          size = Attachments.fill_from!(@theirs.db, conn, file_id, digest) || next
+          count += 1
+          total += size
+        end
+        {count, total}
       end
     end
 
@@ -406,6 +443,15 @@ module Burl
         end
         bring_skipped
         @skipped = @kept_skipped.to_a.sort!
+      end
+
+      # The bytes that arrived for records this notebook holds empty, on
+      # notes whose attachments did not change too. Without this the copy,
+      # once deleted, may have held the only ones.
+      private def fill_empty_records : Nil
+        count, total = byte_source.fill_empty(@conn)
+        @attachment_count += count
+        @attachment_bytes += total
       end
 
       # The skipped attachments theirs holds and mine lacks, on the notes
