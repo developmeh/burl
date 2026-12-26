@@ -1,3 +1,4 @@
+require "./spec_helper"
 require "./sync_app_spec"
 
 # Undo them takes a whole arrival back, here and on the computers that send
