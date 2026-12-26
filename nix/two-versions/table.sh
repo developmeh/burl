@@ -89,6 +89,7 @@ code_ops() {
 signed_ops() {
   local url="http://127.0.0.1:$rport/n/shared"
   [ -n "${quiet:-}" ] || as host peer "$h" edit "$t/host/shared.burl" "host signed" >/dev/null 2>&1
+  rm -f "$t/desk/s-got.burl"* # pull wants no file there, and some scenarios run this twice
   row "signed sync: pull" "$t/desk/s-got.burl" "$t/host/shared.burl" as desk peer "$c" pull "$t/desk/shared.burl" "$url" "$t/desk/s-got.burl" "$t/desk_key"
   row "signed sync: merge what came" "$t/desk/shared.burl" "$t/desk/s-got.burl" as desk be "$c" merge "$t/desk/shared.burl" "$t/desk/s-got.burl"
   sent=$((sent + 1))
@@ -268,12 +269,9 @@ sc_same_place() {
   as host peer "$h" twin "$t/host/shared.burl" "From home" >/dev/null 2>&1
   as desk peer "$c" twin "$t/desk/shared.burl" "From the desk" >/dev/null 2>&1
   quiet=1
-  # signed_ops pulls into a file it expects not to be there.
   twice() {
     signed_ops
-    rm -f "$t/desk/s-got.burl"*
     signed_ops
-    rm -f "$t/desk/s-got.burl"*
   }
   twice
   SCEN="two notes at one place, home updated"
