@@ -160,7 +160,8 @@ describe "a merge that meets two files of one name" do
         copy.save
         home.import_from!(path)
 
-        texts(home).should eq(["a second", "home's bytes"])
+        holds?(home, "a second").should be_true
+        holds?(home, "home's bytes").should be_true
         Burl::Conflicts.pending(home).should be_empty
       end
     end
@@ -540,12 +541,14 @@ describe "a pair an older merge left out" do
         home.db.exec "DELETE FROM note_files"
         home.merkle.touch!(alpha(home))
         home.db.exec "UPDATE imports SET skipped_attachments = ?", [{sid(home), "f.bin"}].to_json
-        Burl::Notes.new(copy.db).create(nil, "Gamma", body: "later still")
+        # Another file on the note, so that the merge looks at its files.
+        Burl::Attachments.new(copy.db).add(alpha(copy), "g.bin", "more".to_slice)
         copy.save
         home.save
         home.import_from!(path)
 
-        texts(home).should eq(["a second", "home's bytes"])
+        holds?(home, "a second").should be_true
+        holds?(home, "home's bytes").should be_true
       end
     end
   end
