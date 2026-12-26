@@ -202,6 +202,25 @@ class Burl::UI::App
     @mode == Mode::Identity
   end
 
+  # A frame of the import window drew the first `count` trust rows of the
+  # copy it shows, whole.
+  def tsa_preview_drew!(count : Int32) : Nil
+    report = @merge_preview.not_nil!
+    merge_trust_drew!(@merge_preview_path, report.identity_trust.first(count))
+  end
+
+  # The trust rows a frame would take as drawn, of rows `width` wide.
+  def tsa_preview_shown(lines : Int32, width : Int32) : Array(String)
+    report = @merge_preview.not_nil!
+    rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
+    shown, _ = MergePreviewFit.shown(rows, lines)
+    merge_trust_shown(report, shown, width).map(&.name)
+  end
+
+  def tsa_preview_rows : Array(String)
+    @merge_preview.not_nil!.identity_trust.map(&.row_text)
+  end
+
   def tsa_error : String?
     @identity_error
   end
@@ -1095,6 +1114,126 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       app.tsa_bell_number.should be_nil
       app.tsa_open_bell!.questions?.should be_true
       tsa_kept_files.should be_empty
+    end
+  end
+end
+
+# A fork of Welcome at a scratch path, with a line of it edited, that the
+# block changes. Yields its path.
+private def tsa_fork_of(db : Burl::Database, notes : Burl::Notes, change : Burl::Database ->, &)
+  path = File.tempname("burl-trust-since-fork", ".burl")
+  begin
+    welcome = notes.all.find! { |n| n.title == "Welcome" }
+    Burl::Fork.write!(db, welcome.id, path)
+    fork = Burl::Database.open(path)
+    begin
+      blocks = Burl::Blocks.new(fork.db)
+      note = Burl::Notes.new(fork.db).all.find! { |n| n.title == "Welcome" }
+      blocks.set_text(blocks.of(note.id)[0].stable_id, "edited in the fork")
+      change.call(fork)
+      fork.save
+    ensure
+      fork.close
+    end
+    yield path
+  ensure
+    {path, "#{path}-wal", "#{path}-shm"}.each { |file| File.delete?(file) }
+  end
+end
+
+describe "a trust change applied in the import window (REVIEW 3080)" do
+  it "is not said again when its row was drawn" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana = TsaKey.new("Dana")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_fork_of(db, notes, ->(fork : Burl::Database) { tsa_trust(fork, studio, dana, "trusted"); nil }) do |path|
+        app.preview_copy!(path)
+        app.tsa_preview_rows.should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
+        app.tsa_preview_drew!(1)
+        app.apply_merge_preview!
+      end
+      app.tsa_quiet!
+      app.tsa_refresh!
+      app.tsa_since.should be_empty
+      app.tsa_status.should_not contain("Trust changed")
+      app.tsa_bell_number.should be_nil
+      again = Burl::UI::App.new(notes, db)
+      again.tsa_refresh!
+      again.tsa_since.should be_empty
+    end
+  end
+
+  it "is said afterwards when its row was not on the screen" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana, erin = TsaKey.new("Dana"), TsaKey.new("Erin")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      change = ->(fork : Burl::Database) { tsa_trust(fork, studio, dana, "trusted"); tsa_trust(fork, studio, erin, "trusted"); nil }
+      tsa_fork_of(db, notes, change) do |path|
+        app.preview_copy!(path)
+        # Two lines: one trust row and "... and N more". A row cut at its end is not drawn either.
+        app.tsa_preview_shown(2, 100_000).should eq(["Dana"])
+        app.tsa_preview_shown(8, 100_000).should eq(["Dana", "Erin"])
+        app.tsa_preview_shown(8, 0).should be_empty
+        app.tsa_preview_drew!(1)
+        app.apply_merge_preview!
+      end
+      app.tsa_refresh!
+      app.tsa_since.should eq([%("Erin" #{erin.short}: trusted by studio-mac)])
+    end
+  end
+
+  it "keeps nothing when the level last seen is not the row's before" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana = TsaKey.new("Dana")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      # Dana is verified here, and that is not yet seen in Identity.
+      tsa_trust(db, studio, dana, "verified")
+      app.tsa_refresh!
+      app.tsa_since.should eq([%("Dana" #{dana.short}: verified by studio-mac)])
+      kept = tsa_kept_text
+      tsa_fork_of(db, notes, ->(fork : Burl::Database) { tsa_trust(fork, studio, dana, "trusted"); nil }) do |path|
+        app.preview_copy!(path)
+        app.tsa_preview_rows.should eq(["Dana #{dana.short}: raised to trusted by studio-mac"])
+        app.tsa_preview_drew!(1)
+        app.apply_merge_preview!
+      end
+      tsa_kept_text.should eq(kept)
+      app.tsa_refresh!
+      app.tsa_since.should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
+      app.tsa_bell_number.should eq(1)
+    end
+  end
+
+  it "keeps nothing when the import did not land" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana = TsaKey.new("Dana")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      kept = tsa_kept_text
+      tsa_fork_of(db, notes, ->(fork : Burl::Database) { tsa_trust(fork, studio, dana, "trusted"); nil }) do |path|
+        app.preview_copy!(path)
+        app.tsa_preview_drew!(1)
+        File.delete(path)
+        expect_raises(Exception) { app.apply_merge_preview! }
+      end
+      tsa_kept_text.should eq(kept)
+      Burl::Identity::Trust.level_of(db.db, dana.fingerprint, Burl::Import.home_key(db.path).not_nil!).should be_nil
+    end
+  end
+
+  it "keeps nothing for a change that landed on another road" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana = TsaKey.new("Dana")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_fork_of(db, notes, ->(fork : Burl::Database) { tsa_trust(fork, studio, dana, "trusted"); nil }) do |path|
+        db.import_from!(path)
+      end
+      app.tsa_refresh!
+      app.tsa_since.should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
     end
   end
 end
