@@ -99,8 +99,7 @@ module Burl
           discovered.not_nil!
         end
       detail = source.theirs_root == base ? "import successful, no changes" : nil
-      Prepared.new(source, base, detail, nil, Received.new(up, spool), peer: peer,
-        theirs_rows: up.roots.map { |r| {r.name, r.hash, r.created_at} })
+      Prepared.new(source, base, detail, nil, Received.new(up, spool), peer: peer)
     end
 
     # The lineage of theirs' claims that home published, newest by home's

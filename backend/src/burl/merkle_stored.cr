@@ -42,20 +42,6 @@ module Burl
       !@db.query_one?("SELECT 1 FROM merkle_roots WHERE hash = ? LIMIT 1", hash, as: Int64).nil?
     end
 
-    # Whether everything under `hash` is held. A root's tree always is; a tree
-    # nothing roots can have lost a note's version to an archive in a build
-    # up to 1.85.
-    def whole?(hash : Bytes) : Bool
-      @db.query_one?(<<-SQL, hash, as: Int64).nil?
-        WITH RECURSIVE under(hash) AS (
-            SELECT ?
-            UNION
-            SELECT e.child_hash FROM object_edges e JOIN under u ON e.parent_hash = u.hash
-        )
-        SELECT 1 FROM under u LEFT JOIN objects o ON o.hash = u.hash WHERE o.hash IS NULL LIMIT 1
-        SQL
-    end
-
     # Whether this store holds the object `hash`.
     def holds?(hash : Bytes) : Bool
       !@db.query_one?("SELECT 1 FROM objects WHERE hash = ?", hash, as: Int64).nil?
@@ -298,8 +284,6 @@ module Burl
             SELECT guidance_hash FROM guidance_acceptance
             UNION
             SELECT guidance_hash FROM guidance_writes
-            UNION
-            SELECT merged_root FROM (#{RESULT_ROOTS})
             UNION
             SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
         ),

@@ -89,30 +89,6 @@ module Burl
         SQL
     end
 
-    # Where each result stands among home's rows in one millisecond: just after
-    # the history row its own drain wrote, before every row written later. Rows
-    # are numbered by twice their rowid, so a result takes the odd number above.
-    def self.result_order(session : DB::Database | DB::Connection) : Array({String, String, Int64})
-      session.query_all(<<-SQL, as: {String, String, Int64}).map { |(id, at, rowid)| {"import:#{id}:merged", at, rowid * 2 + 1} }
-    SELECT substr(reason, 8), created_at, rowid FROM merkle_roots WHERE kind = 'history' AND reason LIKE 'import %'
-    SQL
-    end
-
-    # The result's name for the drain whose pin `name`, over `theirs_root`,
-    # is: `import:<id>:theirs`, or `fork:<copy_id>`, which is the newest drain
-    # of that copy that took that tree. Nil for any other name.
-    def self.result_of_pin(session : DB::Database | DB::Connection, name : String, theirs_root : String) : String?
-      if id = name.lchop?("import:").try(&.rchop?(":theirs"))
-        return "import:#{id}:merged"
-      end
-      copy_id = name.lchop?("fork:") || return nil
-      session.query_one?(<<-SQL, copy_id, Merkle.bin(theirs_root), as: String).try { |found| "import:#{found}:merged" }
-        SELECT import_id FROM imports
-         WHERE copy_id = ? AND theirs_root = ? AND finished_at IS NOT NULL AND state IS NOT 'declined'
-         ORDER BY finished_at DESC, rowid DESC LIMIT 1
-        SQL
-    end
-
     # The most results `.merged_names` gives.
     MERGED_NAMES_MAX = 64
 
@@ -124,25 +100,12 @@ module Burl
     # pin kept for another computer does not count as a name: no other sees it
     # (`Meetings.shown_to`).
     def self.merged_names(session : DB::Database | DB::Connection) : Array({String, String, String})
-      results(session, unnamed: true)
-    end
-
-    # Every such result, however many and whatever else names its tree: it is
-    # only read here, never sent. A copy carries the
-    # drain's row, so where both files give one the same, the copy was taken
-    # with that tree in hand (`Import.discover_base`).
-    def self.result_names(session : DB::Database | DB::Connection) : Array({String, String, String})
-      results(session, unnamed: false)
-    end
-
-    private def self.results(session : DB::Database | DB::Connection, unnamed : Bool) : Array({String, String, String})
-      unnamed_only = unnamed ? "AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:' AND r.name NOT LIKE '#{ArrivalPins::PREFIX}%')" : ""
-      session.query_all(<<-SQL, unnamed ? MERGED_NAMES_MAX : -1, as: {String, Bytes, String}).map { |(name, hash, at)| {name, Merkle.hex(hash), at} }
+      session.query_all(<<-SQL, MERGED_NAMES_MAX, as: {String, Bytes, String}).map { |(name, hash, at)| {name, Merkle.hex(hash), at} }
         SELECT 'import:' || i.import_id || ':merged', i.merged_root, i.finished_at
         FROM imports i
         JOIN objects o ON o.hash = i.merged_root AND o.kind = 'root'
         WHERE i.finished_at IS NOT NULL AND i.state IS NOT 'declined'
-          #{unnamed_only}
+          AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:' AND r.name NOT LIKE '#{ArrivalPins::PREFIX}%')
         ORDER BY i.finished_at DESC, i.rowid DESC
         LIMIT ?
         SQL

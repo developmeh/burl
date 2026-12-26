@@ -122,8 +122,7 @@ module Burl
     private def self.carried_rows(mine : Array(Merkle::Root), shared : Array(RootRow)) : Array(RootRow)
       verbatim = mine.map { |r| {r.name, r.hash, r.created_at} }.to_set
       both = shared.select { |r| verbatim.includes?({r.name, r.hash, r.created_at}) }
-      voters = both.reject { |r| Merkle.merge_base_pin?(r.name) || Meetings.meeting?(r.name) }
-      voters = both.select { |r| Meetings.own_tree?(r.name) } if voters.empty?
+      voters = both.reject { |r| Merkle.merge_base_pin?(r.name) }
       voters = both if voters.empty?
       return shared if voters.empty?
       newest = voters.max_by { |r| {r.created_at, r.name} }
@@ -276,9 +275,6 @@ module Burl
         # The checkout took back the merges this side made since, and with
         # them home's rows about those trees (`Meetings.untook!`).
         rows.each { |row| merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at) } # rule:homerows
-        # The desk's own merge results are no names of home's either. Left
-        # in, each matched the desk's own row and passed for one home gave.
-        conn.exec("UPDATE imports SET merged_root = NULL") # rule:pulledresults
       end
     end
 
