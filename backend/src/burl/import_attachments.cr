@@ -693,13 +693,7 @@ module Burl
       private def queue_attachment(sid : String, filename : String, m : AttachmentRow,
                                    t : AttachmentRow, base_obj : Merkle::NoteObject?,
                                    theirs_obj : Merkle::NoteObject?, preview : String? = nil) : Nil
-        if asked_before?(sid, filename, m, t)
-          # Asked about a file whose bytes were not here: kept now, so
-          # that the answer given or to come has them. rule:askedfills
-          empty = t.digest.try { |d| Attachments.parked(@conn, d) }.try { |(_, here)| !here }
-          park_attachment(t) if t.present && empty
-          return
-        end
+        return if asked_before?(sid, filename, m, t)
         park_attachment(t)
         mine_obj = @mine_by_sid[sid]?.try(&.other) || base_obj
         queue(sid, Import.attachment_key(sid, filename), base_obj.try(&.hash),
