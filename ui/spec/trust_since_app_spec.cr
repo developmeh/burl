@@ -483,6 +483,8 @@ end
 
 private TSA_ROW  = Burl::UI::App::LINK_ROW_H
 private TSA_LINE = Burl::UI::App::IDENTITY_LINE_H
+# A changed person's row: its mark has a line of its own.
+private TSA_MARKED = TSA_ROW + Burl::UI::App::TRUST_LOOK_MARK_H
 
 describe "Identity and the trust levels changed since it was last opened (REVIEW 3080)" do
   it "marks a new person and a changed one, lists who has no row, and shows none of it the next time" do
@@ -502,12 +504,12 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_since.size.should eq(4)
 
       app.tsa_open_identity!
-      app.tsa_marks.should eq(["Dana: changed: new. ", "Jo: changed: was trusted. "])
-      app.tsa_row("Jo", 2000).should eq("changed: was trusted. by studio-mac: #{app.people_row_line("verified")}")
+      app.tsa_marks.should eq(["Dana: changed: new.", "Jo: changed: was trusted."])
+      app.tsa_row("Jo", 2000).should eq("by studio-mac: #{app.people_row_line("verified")}")
       app.tsa_unlisted.should eq(["Cy #{cy.short}: removed by studio-mac", "lane-a (agent): its guidance counts, by studio-mac"])
       # Opening it keeps nothing; the frame that draws it does.
       app.tsa_since.size.should eq(4)
-      app.tsa_frame!.should eq(["Dana: changed: new. ", "Jo: changed: was trusted. ",
+      app.tsa_frame!.should eq(["Dana: changed: new.", "Jo: changed: was trusted.",
                                 "Cy #{cy.short}: removed by studio-mac", "lane-a (agent): its guidance counts, by studio-mac"])
       app.tsa_since.should be_empty
       # The marks stay for this opening.
@@ -526,14 +528,15 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
     end
   end
 
-  it "keeps the mark whole in a row too narrow for its line" do
+  it "has the mark on a line of its own, so the row's line is as for anybody" do
     tsa_notebook do |db, notes, _root, studio|
       dana = TsaKey.new("Dana")
       app = Burl::UI::App.new(notes, db)
       app.tsa_refresh!
       tsa_trust(db, studio, dana, "trusted")
       app.tsa_open_identity!
-      app.tsa_row("Dana", 150).should start_with("changed: new. ")
+      app.tsa_marks.should eq(["Dana: changed: new."])
+      app.tsa_row("Dana", 2000).should eq("by studio-mac: #{app.people_row_line("trusted")}")
     end
   end
 
@@ -552,12 +555,12 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_since.size.should eq(3)
 
       app.tsa_open_identity!
-      # Room for one row, the heading with one line, and the count.
-      app.tsa_frame!(TSA_ROW + 3 * TSA_LINE).should eq(["Dana: changed: new. ", "Cy #{cy.short}: removed by studio-mac", "... and 1 more"])
+      # Room for one changed row, the heading with one line, and the count.
+      app.tsa_frame!(TSA_MARKED + 3 * TSA_LINE).should eq(["Dana: changed: new.", "Cy #{cy.short}: removed by studio-mac", "... and 1 more"])
       app.tsa_since.should eq([%("Zed" #{zed.short}: trusted by studio-mac)])
       # The same frame again writes nothing new.
       kept = tsa_kept_text
-      app.tsa_frame!(TSA_ROW + 3 * TSA_LINE).size.should eq(3)
+      app.tsa_frame!(TSA_MARKED + 3 * TSA_LINE).size.should eq(3)
       tsa_kept_text.should eq(kept)
 
       app.tsa_quiet!
@@ -565,8 +568,8 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_status.should eq(%(Trust changed since you last looked: "Zed" #{zed.short} trusted by studio-mac. See Identity.))
 
       app.tsa_open_identity!
-      app.tsa_marks.should eq(["Zed: changed: new. "])
-      app.tsa_frame!(TSA_ROW).should eq(["Zed: changed: new. "])
+      app.tsa_marks.should eq(["Zed: changed: new."])
+      app.tsa_frame!(TSA_MARKED).should eq(["Zed: changed: new."])
       app.tsa_since.should be_empty
     end
   end
@@ -579,7 +582,7 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_refresh!
       kept = tsa_kept_text
       app.tsa_open_identity!
-      app.tsa_frame!(TSA_ROW - 1).should eq(["... and 1 more"])
+      app.tsa_frame!(TSA_MARKED - 1).should eq(["... and 1 more"])
       tsa_kept_text.should eq(kept)
       app.tsa_since.size.should eq(1)
     end
@@ -606,7 +609,7 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       tsa_trust(db, studio, dana, "trusted")
       tsa_trust(db, studio, cy, "verified")
       app.tsa_open_identity!
-      app.tsa_held.should eq(Burl::UI::App::TRUST_LOOK_HEAD + TSA_ROW + TSA_LINE)
+      app.tsa_held.should eq(Burl::UI::App::TRUST_LOOK_HEAD + TSA_MARKED + TSA_LINE)
     end
   end
 
@@ -746,7 +749,7 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_open_identity!
       tsa_trust(db, studio, erin, "trusted")
       tsa_trust(db, studio, dana, "verified")
-      app.tsa_frame!.should eq(["Dana: changed: new. "])
+      app.tsa_frame!.should eq(["Dana: changed: new."])
       app.tsa_quiet!
       app.tsa_close_identity!
       # Dana is kept as the look read her, so her second change is said too.
@@ -778,13 +781,13 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       File.chmod(folder, 0o500)
       begin
         app.tsa_open_identity!
-        app.tsa_frame!.should eq(["Dana: changed: new. "])
+        app.tsa_frame!.should eq(["Dana: changed: new."])
       ensure
         File.chmod(folder, 0o700)
       end
       tsa_kept_text.should eq(kept)
       tsa_kept_files.size.should eq(1)
-      app.tsa_marks.should eq(["Dana: changed: new. "])
+      app.tsa_marks.should eq(["Dana: changed: new."])
       app.tsa_since.size.should eq(1)
       again = Burl::UI::App.new(notes, db)
       again.tsa_refresh!
@@ -800,13 +803,13 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       tsa_trust(db, studio, dana, "verified")
       tsa_trust(db, studio, erin, "trusted")
       app.tsa_open_identity!
-      app.tsa_marks.should eq(["Dana: changed: new. ", "Erin: changed: new. "])
+      app.tsa_marks.should eq(["Dana: changed: new.", "Erin: changed: new."])
 
       # Raised before any frame drew her row: her mark goes, Erin's stays.
       app.tsa_raise!(dana.fingerprint)
       app.tsa_error.should be_nil
       Burl::Identity::Trust.level_of(db.db, dana.fingerprint, root.fingerprint).should eq("trusted")
-      app.tsa_marks.should eq(["Erin: changed: new. "])
+      app.tsa_marks.should eq(["Erin: changed: new."])
       app.tsa_frame!(0).should eq(["... and 1 more"])
       app.tsa_close_identity!
       app.tsa_since.should eq([%("Erin" #{erin.short}: trusted by studio-mac)])
@@ -1030,8 +1033,9 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       app.tsa_open_bell!.changes?.should be_true
       app.tsa_bell_untracked?.should be_true
       app.tsa_bell_rows.size.should eq(1)
-      app.tsa_bell_line.should eq("")
-      app.tsa_bell_targets.first(2).should eq([TsaBell::TrustRow, TsaBell::TurnOn])
+      app.tsa_bell_line.should eq("Changes are not tracked in this notebook.")
+      # Turn it on is on that line, above the row.
+      app.tsa_bell_targets.first(2).should eq([TsaBell::TurnOn, TsaBell::TrustRow])
       app.tsa_bell_offers?(TsaBell::ClearAll).should be_false
     end
   end
@@ -1051,6 +1055,7 @@ describe "the bell's row for trust changed since the last look (REVIEW 3080)" do
       app.tsa_bell_rows.first.should start_with("Trust: ")
       app.tsa_bell_offers?(TsaBell::ClearAll).should be_false
       app.tsa_since.size.should eq(1)
+      app.tsa_bell_line.should eq("No notes changed since you looked")
       app.tsa_bell_press!(TsaBell::Undo)
       app.tsa_bell_number.should eq(3)
     end
