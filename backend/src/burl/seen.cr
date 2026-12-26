@@ -203,6 +203,7 @@ module Burl
       return false if !enabled? || !adopted?(@db) || caught_up?(@db)
       WriteTransaction.open(@db) do |conn|
         next false if !adopted?(conn) || caught_up?(conn)
+        Merkle.settle(conn)
         conn.exec(<<-SQL, @device, @device)
           INSERT INTO note_seen (note_stable_id, device, seen_hash)
           SELECT n.stable_id, ?, h.hash FROM notes n JOIN note_hashes h ON h.note_id = n.id
@@ -388,6 +389,7 @@ module Burl
     # was created since you looked. Before that it has no baseline
     # (ADR-0053 §5), and is not.
     def unseen_ids : Array(Int64)
+      Merkle.settle(@db)
       return [] of Int64 unless enabled? && adopted?(@db)
       moved = @db.query_all(<<-SQL, @device, as: {Int64, Bytes, Bytes})
         SELECT n.id, h.hash, s.seen_hash FROM notes n

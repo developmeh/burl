@@ -2799,6 +2799,9 @@ module Burl
     # the window's **connection**, not to a `Merkle`: other writers make
     # their own over the same connection, and one that could not see the
     # marks would publish a tree that never stood.
+    #
+    # A savepoint inside the window would break this: rolling back to it
+    # takes a hash back and leaves its mark settled. burl has none.
     private class Deferred
       # Notes whose stored hash may be behind, each with every note above
       # it at the time it was marked.
@@ -3819,6 +3822,7 @@ module Burl
     # different question about the same column and neither fix settles
     # the other.
     def named_trees : Array(Root)
+      Burl::Merkle.settle(@db)
       voting = {} of String => {Root, Int64}
       parked = {} of String => {Root, Int64}
       @db.query("SELECT name, hash, kind, reason, created_at, rowid FROM merkle_roots") do |rs|

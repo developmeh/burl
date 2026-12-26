@@ -566,3 +566,45 @@ layering_rule7_standing() {
   done
   return 0
 }
+
+# The files that read `note_hashes` by SQL, with how many such lines each
+# holds (BATCH-TREE, security-coordinator's condition). Inside a write
+# window a stored hash may be behind until `Merkle.settle` has run, so a
+# new reader has to be looked at: does it call it first, or can it never
+# run on a write's connection? Then raise its file's number here.
+# `migrate.cr` is left out: it runs at open, in no write window.
+RULE9_READERS="bell:1 conflicts_undo:1 fork_fresh:1 import_vouch:1 \
+mcp/tools/recipe_run/sent_recipe:1 merkle:8 note_log:2 note_rows:3 \
+recipe/trigger_watch:1 seen:4"
+
+# Input is `grep -Hn ''` over every `.cr` under `backend/src`. Lexical, as
+# the rules above: SQL that breaks the line between `FROM` or `JOIN` and
+# the table's name is not seen.
+layering_rule9_violations() {
+  local lines="$1" out="$2" strip="${3:-}"
+  awk -v STRIP="$strip" -v NAMED="$RULE9_READERS" '
+    BEGIN {
+      n = split(NAMED, pairs, " ")
+      for (i = 1; i <= n; i++) {
+        split(pairs[i], p, ":")
+        named["backend/src/burl/" p[1] ".cr"] = p[2]
+      }
+    }
+    {
+      path = $0
+      sub(/:.*/, "", path)
+      text = substr($0, length(path) + 2)
+      sub(/^[0-9]+:/, "", text)
+      if (STRIP != "" && index(path, STRIP "/") == 1) path = substr(path, length(STRIP) + 2)
+      if (path == "backend/src/burl/migrate.cr" || text ~ /^[[:space:]]*#/) next
+      seen[path] = 1
+      if (text ~ /(FROM|JOIN)[[:space:]]+note_hashes/) found[path]++
+    }
+    END {
+      # A named file is held to its number only when it is in the input.
+      for (path in seen)
+        if (found[path] + 0 != named[path] + 0)
+          print path " note_hashes read-" found[path] + 0 "-times-named-" named[path] + 0
+    }
+  ' "$lines" | sort -u >"$out"
+}

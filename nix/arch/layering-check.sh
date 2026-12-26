@@ -10,6 +10,7 @@
 #   6. burl-md names no burl, ui or raylib module (plan 308)
 #   7. ui never asks for the guidance cascade (plan 281 item 133, #525)
 #   8. burl-recipe names no burl, ui or raylib module (ADR-0064)
+#   9. note_hashes is read by SQL only where named (BATCH-TREE)
 #
 # Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
 # that split a layering rather than a filing system: the eight sections
@@ -260,5 +261,17 @@ layering_rule8_standing "$work" || exit 2
 
 layering_rule8_violations "$work/recipe-lines" "$work/rule8" "$root"
 arch_rule "burl-recipe names no burl, ui or raylib module" "$work/rule8"
+
+# --- rule 9: note_hashes is read by SQL only where named (BATCH-TREE) ------
+#
+# See `layering_rule9_violations`.
+echo "rule: note_hashes is read by SQL only where named"
+
+find "$root/backend/src" -name '*.cr' -print0 |
+  xargs -0 grep -Hn '' >"$work/backend-lines" || true
+
+arch_population "lines in backend/src" "$work/backend-lines"
+layering_rule9_violations "$work/backend-lines" "$work/rule9" "$root"
+arch_rule "note_hashes is read by SQL only where named" "$work/rule9"
 
 exit "$arch_rc"

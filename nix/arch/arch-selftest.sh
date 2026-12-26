@@ -396,6 +396,29 @@ expect 1 "rule 6 still refuses burl-recipe: the allowance is rule 8's" -- \
 expect_exit 0 "rule 8's canned presence lines match with this grep" -- \
   layering_rule8_standing "$work"
 
+# --- rule 9: note_hashes is read by SQL only where named (BATCH-TREE) ------
+cat >"$work/r9-clean" <<'EOF'
+backend/src/burl/note_log.cr:1:  FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
+backend/src/burl/note_log.cr:2:  "SELECT hash FROM note_hashes WHERE note_id = ?"
+backend/src/burl/notes.cr:3:  # read FROM note_hashes elsewhere
+backend/src/burl/migrate.cr:4:  SELECT 1 FROM note_hashes
+EOF
+expect 0 "rule 9 is silent on named reads, a comment and migrate.cr" -- \
+  layering_rule9_violations "$work/r9-clean" "$work/out"
+
+cat >"$work/r9-new" <<'EOF'
+backend/src/burl/notes.cr:1:  SELECT hash FROM note_hashes
+EOF
+expect 1 "rule 9 goes red on a read in a file that names none" -- \
+  layering_rule9_violations "$work/r9-new" "$work/out"
+
+cat >"$work/r9-more" <<'EOF'
+backend/src/burl/bell.cr:1:  SELECT hash FROM note_hashes
+backend/src/burl/bell.cr:2:  JOIN note_hashes h ON 1
+EOF
+expect 1 "rule 9 goes red on one read more than named" -- \
+  layering_rule9_violations "$work/r9-more" "$work/out"
+
 # --- rule 7: ui never asks for the guidance cascade (plan 281, 133) ------
 #
 # Two arms, each with a fixture only it catches, and the silent cases
