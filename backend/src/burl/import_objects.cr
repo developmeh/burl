@@ -170,12 +170,13 @@ module Burl
     end
 
     # The lines `hashes` name, with the ordinals `sent` gives them when it
-    # gives one to every line, in the same order (rule:upordinals);
-    # otherwise fresh ones in stored order.
+    # gives one to every line, in the same order (rule:upordinals), none over
+    # `SortKey::LINE_LIMIT`; otherwise fresh ones in stored order.
     private def self.tree_lines(store : Merkle, hashes : Array(String), sent : Array({String, String})?,
                                 device : String) : Array(TheirBlock)
       lines = hashes.map { |hash| store.block_object(hash) }
-      if sent && sent.map(&.[0]) == lines.map(&.stable_id) # rule:upordinals
+      sent = nil if sent && SortKey.over_limit?(sent.map(&.[1])) # rule:longsent
+      if sent && sent.map(&.[0]) == lines.map(&.stable_id)       # rule:upordinals
         # In the tree's order, ascending: they are paired by position, so
         # out of order they would sort the rows against the note's hash
         # (the fourth break pass on 6f31e75bf, L1). /sync/up only; a file's
@@ -185,10 +186,8 @@ module Burl
         end
         return lines.zip(sent).map { |block, (_, ordinal)| TheirBlock.new(stable_id: block.stable_id, ordinal: ordinal, text: block.text, rich_spans: block.rich_spans) }
       end
-      previous = nil.as(String?)
-      lines.map do |block|
-        previous = SortKey.key_between(previous, nil, device)
-        TheirBlock.new(stable_id: block.stable_id, ordinal: previous, text: block.text, rich_spans: block.rich_spans)
+      lines.zip(SortKey.fresh(lines.size, device)).map do |block, ordinal|
+        TheirBlock.new(stable_id: block.stable_id, ordinal: ordinal, text: block.text, rich_spans: block.rich_spans)
       end
     end
 

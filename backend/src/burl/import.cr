@@ -2948,6 +2948,13 @@ module Burl
       end
     end
 
+    # One note's lines of the copy, in stored order: as they are, or all with
+    # fresh keys when one is over `SortKey::LINE_LIMIT`.
+    private def self.within_line_limit(lines : Array(TheirBlock)) : Array(TheirBlock)
+      return lines unless SortKey.over_limit?(lines.map(&.ordinal))
+      lines.zip(SortKey.fresh(lines.size, DeviceId.current)).map { |line, key| line.copy_with(ordinal: key) }
+    end
+
     # Theirs' rows, read on `conn`, the copy's own connection, from `schema`
     # (`main` there), after the adoption. Home's column names for the
     # identity tables come from `home`.
@@ -2991,6 +2998,10 @@ module Burl
         Guidance.source_lines(conn, schema).each do |(note_sid, sid, ordinal, text, spans)|
           guidance[note_sid] << TheirBlock.new(stable_id: sid, ordinal: ordinal, text: text, rich_spans: spans)
         end
+      end
+
+      {blocks, guidance}.each do |notes_lines|
+        notes_lines.transform_values! { |lines| within_line_limit(lines) } # rule:longfile
       end
 
       # ADR-0052: a source written before schema 27 has no `annotations`

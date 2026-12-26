@@ -768,6 +768,8 @@ module Burl
           )
         end
 
+        by_note.transform_values! { |lines| within_line_limit(lines) } # rule:longrestore
+
         notes = rows.map do |row|
           object = row.as_h? || raise ToolFailure.new("Each entry in notes must be an object")
           note_from(JSON::Any.new(object))
@@ -783,6 +785,14 @@ module Burl
             end
           end
         end
+      end
+
+      # One note's lines of a payload: as given, or in the order of their keys
+      # with fresh ones when a key is over `SortKey::LINE_LIMIT`.
+      private def within_line_limit(lines : Array(Blocks::Block)) : Array(Blocks::Block)
+        return lines unless SortKey.over_limit?(lines.map(&.ordinal))
+        ordered = lines.sort_by(&.ordinal)
+        ordered.zip(SortKey.fresh(ordered.size, DeviceId.current)).map { |line, key| line.copy_with(ordinal: key) }
       end
 
       # The note `#note_restore` takes out of Deleted, or nil for a

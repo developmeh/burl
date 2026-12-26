@@ -122,6 +122,21 @@ module Burl
       end
     end
 
+    # The longest line key taken from outside this file. Line keys are in no
+    # hash and a merge matches lines by id, so a note with a longer one is
+    # given `.fresh` keys.
+    LINE_LIMIT = 4096
+
+    def self.over_limit?(keys : Enumerable(String)) : Bool
+      keys.any? { |key| key.size > LINE_LIMIT } # rule:linelimit
+    end
+
+    # `count` keys for `device`, ascending, as a note written at once gets.
+    def self.fresh(count : Int32, device : String) : Array(String)
+      previous = nil.as(String?)
+      Array.new(count) { previous = key_between(previous, nil, device) }
+    end
+
     # A key for `device` strictly between `before` and `after`, either or
     # both of which may be nil for "no bound on that side".
     #
