@@ -185,6 +185,25 @@ describe "a scheduled run across the notebook, on the window" do
     end
   end
 
+  # Another machine's send is applied on this thread: a wait would hold the
+  # run and the send both.
+  it "refuses a send that arrives part way, and takes it afterwards" do
+    duewhole_window do |win|
+      sent = File.join(File.dirname(win.db.path), "sent.burl")
+      win.db.save_copy_to(sent)
+      other = Burl::Database.open(sent)
+      Burl::Notes.new(other.db).create(nil, "From the phone")
+      other.save
+      other.close
+      duewhole_part_way(win)
+      expect_raises(SQLite3::Exception) { win.db.import_from!(sent, from_network: true) }
+      win.app.duewhole_finish!
+      win.records.should eq(["ran"])
+      win.db.import_from!(sent, from_network: true)
+      win.notes.all.map(&.title).should contain("From the phone")
+    end
+  end
+
   it "takes everything back when a person stops it" do
     duewhole_window do |win|
       duewhole_part_way(win)

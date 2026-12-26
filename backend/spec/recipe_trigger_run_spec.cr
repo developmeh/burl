@@ -684,6 +684,25 @@ describe "whose write a triggered run's row vouches for" do
   end
 end
 
+# Note 3044: a run across the notebook keeps every other writer out while it
+# holds the write, so the next one waits by how long that was.
+describe "a triggered recipe that finds across the notebook" do
+  it "waits several times what its last run held the notebook before it starts again" do
+    with_trigger_rig do |rig|
+      rig.note("Log")
+      recipe = rig.notes.create(nil, "Look", body: "Recipe: Look\n  Trigger: the notes under [[Trial]] change\n" \
+                                                   "  Find note linking to [[Log]] as pages\n  Add text \"ran\" to [[Log]]", format: "recipe")
+      rig.accept(recipe)
+      rig.note("Page", under: rig.trial)
+      rig.check(0, floor: 0).should eq ["Look"]
+      rig.seen.read[recipe.stable_id].kept_ms.should be > 0
+      rig.note("Other", under: rig.trial)
+      rig.check(0, floor: 0).should be_empty
+      rig.check(100, floor: 0).should eq ["Look"]
+    end
+  end
+end
+
 describe "a triggered run whose row cannot take its reason" do
   it "keeps what was seen all the same, so its own write starts nothing" do
     with_trigger_rig do |rig|
