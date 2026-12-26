@@ -82,16 +82,33 @@ module Burl
       def self.sync_ended(ended : Burl::Serve::SyncRecord::Ended, name : String, at : String, came_in : Int32,
                           sent : Int32?, waiting : Int32,
                           trust : Array(Burl::Identity::TrustChanges::Change)) : {String, String?, Bool}
-        line, refusal = if ended.whole?
-                          {sync_done(name, at, came_in, sent), false}
-                        elsif ended.waits?
-                          {sync_waits(name, came_in, waiting), false}
-                        else
-                          {sync_unfinished(ended), true}
-                        end
+        line, refusal = sync_base(ended, name, at, came_in, sent, waiting)
         full = sync_with_trust(line, trust)
         short = sync_with_trust(line, trust, named: false)
         {full, short == full ? nil : short, refusal}
+      end
+
+      # The line without its trust half, and whether it is a refusal.
+      def self.sync_base(ended : Burl::Serve::SyncRecord::Ended, name : String, at : String, came_in : Int32,
+                         sent : Int32?, waiting : Int32) : {String, Bool}
+        if ended.whole?
+          {sync_done(name, at, came_in, sent), false}
+        elsif ended.waits?
+          {sync_waits(name, came_in, waiting), false}
+        else
+          {sync_unfinished(ended), true}
+        end
+      end
+
+      # `.sync_ended`'s line for a footer `room` wide, as the block measures:
+      # with one trust change its name gives way first, then the computer's
+      # name, and the level stays (`Change#fitted`).
+      def self.sync_ended_fitted(ended : Burl::Serve::SyncRecord::Ended, name : String, at : String, came_in : Int32,
+                                 sent : Int32?, waiting : Int32,
+                                 trust : Array(Burl::Identity::TrustChanges::Change), room : Int32, & : String -> Int32) : String
+        line, _ = sync_base(ended, name, at, came_in, sent, waiting)
+        return sync_with_trust(line, trust) unless trust.size == 1
+        trust[0].fitted(room, "#{line.rchop('.')}. Trust: ", ".") { |text| yield text }
       end
 
       private def self.sync_changes(count : Int32) : String

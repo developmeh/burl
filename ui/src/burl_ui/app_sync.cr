@@ -437,6 +437,12 @@ module Burl
         return unless run.db.same?(@db)
         line, short, refusal = Footer.sync_ended(ended, run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust)
         refusal ? say_refusal!(line, short) : say_status!(line, short)
+        if run.trust.size == 1
+          name, at, came_in, sent, waiting, trust = run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust
+          fit_status!(line, ->(room : Int32, measure : Proc(String, Int32)) do
+            Footer.sync_ended_fitted(ended, name, at, came_in, sent, waiting, trust, room) { |text| measure.call(text) }
+          end)
+        end
         follow_awaited_link! if run.landed?
       end
 

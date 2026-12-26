@@ -2236,6 +2236,11 @@ module Burl
       # it goes when they do.
       @link_status_refusal : String? = nil
 
+      # The message just said is fitted to the footer's width by `fit`.
+      private def fit_status!(message : String, fit : Proc(Int32, Proc(String, Int32), String)) : Nil
+        @link_status_fit = {message, fit}
+      end
+
       # `#say_status!` for a message that `fit` fits to the footer's width.
       private def say_status_fitted!(message : String, fit : Proc(Int32, Proc(String, Int32), String)) : Nil
         say_status!(message)
