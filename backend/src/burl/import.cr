@@ -4066,6 +4066,19 @@ module Burl
         Theirs
       end
 
+      # Which side's key stands when one side's only differs from the base by
+      # a repair (`SortTwins`): it gives way to a move of the note, and stands
+      # when the other side did not move it. Nil for every other difference.
+      private def repair_side(sid : String, field : String, base_v : String?,
+                              mine_v : String?, theirs_v : String?) : Side?
+        return unless field == "sort_key"
+        if SortTwins.repair_of?(base_v, mine_v, sid) && theirs_v != base_v # rule:movedtheirs
+          Side::Theirs
+        elsif SortTwins.repair_of?(base_v, theirs_v, sid)
+          Side::Mine
+        end
+      end
+
       private def plan_both_modified(sid : String, base_obj : Merkle::NoteObject?,
                                      mine_obj : Merkle::NoteObject,
                                      theirs_obj : Merkle::NoteObject) : Nil
@@ -4082,12 +4095,8 @@ module Burl
           end
           next if mine_v == theirs_v
           base_v = base_obj.try { |b| field_of(b, field) }
-          # A key only a repair changed gives way to a move of the note.
-          repaired = field == "sort_key" ? ->(v : String?) { SortTwins.repair_of?(base_v, v, sid) } : nil
-          if repaired && repaired.call(mine_v)
-            fields[field] = theirs_v # rule:movewins
-          elsif repaired && repaired.call(theirs_v)
-            # mine moved the note; theirs only repaired its key
+          if side = repair_side(sid, field, base_v, mine_v, theirs_v)
+            fields[field] = theirs_v if side.theirs? # rule:movewins
           elsif base_obj && base_v == mine_v
             fields[field] = theirs_v
           elsif base_obj && base_v == theirs_v
