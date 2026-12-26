@@ -149,6 +149,28 @@ describe "a file merge and a record held empty" do
     end
   end
 
+  # Asked of the fill itself, on a row changed under its hash.
+  it "takes no embedded bytes that do not match the record's hash" do
+    mf_pair do |home, copy|
+      theirs = Burl::Database.open(copy)
+      begin
+        mf_empty(theirs)
+        digest = Burl::Attachments.content_digest(MF_BYTES)
+        Burl::Attachments.new(theirs.db).add(mf_note(theirs, "Kept"), "stray", "other bytes".to_slice)
+        theirs.db.exec "UPDATE sqlar SET content_hash = ?", digest
+        file_id = home.db.query_one("SELECT id FROM files", as: Int64)
+
+        home.db.using_connection do |conn|
+          Burl::Attachments.fill_from!(theirs.db, conn, file_id, digest).should be_nil
+        end
+
+        home.db.scalar("SELECT COUNT(*) FROM file_chunks").should eq(0)
+      ensure
+        theirs.close
+      end
+    end
+  end
+
   it "takes them by the command line" do
     mf_pair do |home, copy|
       stdout, stderr = IO::Memory.new, IO::Memory.new
