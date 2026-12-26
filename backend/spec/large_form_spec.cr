@@ -14,19 +14,6 @@ private def lf_rows(db : Burl::Database) : Array(Burl::SyncExchange::RootRow)
   db.merkle.roots.map { |r| Burl::SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
 end
 
-# The note `Files`'s one attachment in `db`, read.
-private def lf_read(db : Burl::Database) : Bytes
-  attachments = Burl::Attachments.new(db.db)
-  id = db.db.query_one("SELECT id FROM notes WHERE title = 'Files'", as: Int64)
-  attachments.open_bytes(attachments.list(id).first)
-end
-
-# A large handle with no bytes, as a copy without attachments holds it.
-private def lf_empty(db : Burl::Database) : Nil
-  db.db.exec "DELETE FROM file_chunks"
-  db.db.exec "UPDATE files SET size_stored = 0"
-end
-
 # The first attachment of note `title` in `db`, read.
 private def lf_read(db : Burl::Database, title : String = "Files") : Bytes
   attachments = Burl::Attachments.new(db.db)
@@ -279,6 +266,47 @@ describe "a file under 64 MiB in the large format" do
       })
 
       built.should eq(1)
+    end
+  end
+
+  # The size a record states came from another file, with no bytes to
+  # check it against.
+  it "takes the true size when a record stating a wrong one is filled by a stored file" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      attachments = Burl::Attachments.new(db.db)
+      note = notes.create(nil, "Files", body: "f")
+      kept = notes.create(nil, "Kept", body: "k")
+      attachments.add_chunked(note.id, "a.txt", LF_BYTES)
+      attachments.add_chunked(kept.id, "kept.txt", LF_BYTES)
+      lf_empty(db)
+      db.db.exec "UPDATE files SET size_raw = 999"
+      name = lf_mark(db)
+      attachments.remove(attachments.list(note.id).first)
+      attachments.add(note.id, "a.txt", LF_BYTES)
+
+      db.revert_to!(name)
+
+      lf_read(db).should eq(LF_BYTES)
+      db.db.scalar("SELECT size_raw FROM files").should eq(LF_BYTES.size)
+    end
+  end
+
+  it "fills a record that states no bytes before the embedded file goes" do
+    with_test_db do |db|
+      attachments = Burl::Attachments.new(db.db)
+      note = Burl::Notes.new(db.db).create(nil, "Files", body: "f")
+      attachments.add_chunked(note.id, "a.txt", LF_BYTES)
+      lf_empty(db)
+      db.db.exec "UPDATE files SET size_raw = 0"
+      name = lf_mark(db)
+      attachments.add(note.id, "a.txt", LF_BYTES)
+
+      db.revert_to!(name)
+
+      lf_formats(db).should eq({[] of String, ["a.txt"]})
+      lf_read(db).should eq(LF_BYTES)
+      db.db.scalar("SELECT size_raw FROM files").should eq(LF_BYTES.size)
     end
   end
 
