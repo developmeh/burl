@@ -468,7 +468,6 @@ merged	unit	model
 2026-12-25	PHONE-PAGES	Claude Sonnet 5.6
 2026-12-25	PHONE-STATUS-BAR	Claude Sonnet 5.6
 2026-12-25	COMPAT-DRIVER	Claude Sonnet 5.6
-2026-12-25	TIEBASE	Claude Sonnet 5.6
 2026-12-25	UNDO-STOP	Claude Sonnet 5.6
 2026-12-25	KEPT-WRITER	Claude Mythos 5.2
 2026-12-25	PHONE-KEPT-ANSWER	Claude Sonnet 5.6
@@ -480,7 +479,6 @@ merged	unit	model
 2026-12-25	SPECS-ALONE	Claude Sonnet 5.6
 2026-12-25	W1	Claude Opus 5.6
 2026-12-25	TRUST-T5-T6	Claude Mythos 5.2
-2026-12-25	UNDO-EVERYWHERE slice 2	Claude Sonnet 5.6
 2026-12-25	RECIPE-COUNT	Claude Sonnet 5.6
 2026-12-25	SYNC-TWINS	Claude Sonnet 5.6
 2026-12-25	WHOLEFIND slice 1	Claude Sonnet 5.6
