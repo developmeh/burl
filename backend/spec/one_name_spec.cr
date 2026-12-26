@@ -557,3 +557,28 @@ end
 private def sid(db : Burl::Database) : String
   db.db.scalar("SELECT stable_id FROM notes WHERE id = ?", alpha(db)).as(String)
 end
+
+describe "a sync of a computer whose question offers a file it never had" do
+  it "leaves home's replaced file with readable bytes in a waiting question" do
+    with_question_without_bytes do |home, computer|
+      sync(home, computer)
+
+      want = digest("home's second")
+      kept = {home, computer}.any? do |db|
+        next false unless offered(db).includes?(want)
+        bytes = Burl::Attachments.local_bytes(db.db, want)
+        !bytes.nil? && Burl::Attachments.content_digest(bytes) == want
+      end
+      kept.should be_true
+    end
+  end
+
+  it "gives that file to who takes it" do
+    with_question_without_bytes do |home, computer|
+      sync(home, computer)
+      take(computer, Burl::Conflicts::Resolution::Theirs)
+
+      texts(computer).should eq(["home's second"])
+    end
+  end
+end
