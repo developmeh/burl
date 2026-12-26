@@ -105,7 +105,7 @@ module Burl
         FROM imports i
         JOIN objects o ON o.hash = i.merged_root AND o.kind = 'root'
         WHERE i.finished_at IS NOT NULL AND i.state IS NOT 'declined'
-          AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:' AND r.name NOT LIKE '#{ArrivalPins::PREFIX}%')
+          AND NOT EXISTS (SELECT 1 FROM merkle_roots r WHERE r.hash = i.merged_root AND r.kind <> 'live' AND substr(r.name, 1, 4) <> 'met:')
         ORDER BY i.finished_at DESC, i.rowid DESC
         LIMIT ?
         SQL

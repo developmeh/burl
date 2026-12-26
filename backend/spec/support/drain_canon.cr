@@ -66,8 +66,6 @@ module DrainCanon
       db.db.query("SELECT #{selected.join(", ")} FROM \"#{table}\"") do |rs|
         rs.each do
           text = columns.map { (v = rs.read).is_a?(Bytes) ? v.hexstring : v.to_s }.join("|")
-          # An arrival's pins hold trees and are part of no record.
-          next if table == "merkle_roots" && columns.first == "name" && text.starts_with?("arrival-pin:")
           repaired.each { |suffix| text = text.gsub(suffix, "<repair>") }
           out << row("#{prefix}#{table}", text)
         end
