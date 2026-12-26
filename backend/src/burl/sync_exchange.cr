@@ -365,19 +365,26 @@ module Burl
     # list are deleted, and the ones it lists that are missing are added
     # by filename, mime and content hash, with the bytes `bytes` gives for
     # the hash. It is asked only for a row added here, one at a time.
+    #
+    # Each row takes the format the tree at `live.root` lists it in. Its
+    # size does not say which: a rehydrated copy holds small files in the
+    # large format, and the note's hash differs between the two.
     private def self.match_attachments!(conn : DB::Connection, live : Live, bytes : String -> Bytes) : Nil
       attachments = Attachments.new(conn)
+      linked = linked_entries(Merkle.new(conn), live)
       live.notes.each do |row|
         id = Notes.id_by_stable_id(conn, row.stable_id)
         next unless id
         wanted = row.attachments.map { |a| {a.filename, a.mime, a.content_hash} }
+        entries = linked[row.stable_id]?
+        large = ->(key : {String, String?, String}) do
+          !!entries.try(&.any? { |e| e.content_hash == key[2] && (e.name || key[0]) == key[0] }) # rule:pulllarge
+        end
         have = attachments.list(id).reject(&.kind.shortcut?)
         kept = Set({String, String?, String}).new
         have.each do |a|
           key = {a.filename, a.mime, stored_hash(conn, a)}
-          if wanted.includes?(key) && kept.add?(key)
-            next
-          end
+          next if wanted.includes?(key) && a.kind.chunked? == large.call(key) && kept.add?(key) # rule:pullreformat
           if a.kind.sqlar?
             a.sqlar_name.try { |name| Attachments.drop_sqlar!(conn, name) }
           else
@@ -387,10 +394,25 @@ module Burl
         row.attachments.each do |a|
           key = {a.filename, a.mime, a.content_hash}
           next if kept.includes?(key)
-          attachments.insert_unhashed(conn, id, a.filename, bytes.call(a.content_hash), a.mime)
+          attachments.insert_unhashed(conn, id, a.filename, bytes.call(a.content_hash), a.mime, large.call(key))
           kept << key
         end
       end
+    end
+
+    # The large-format entries of each note in the tree at `live.root`, by
+    # the note's stable id. Empty, with no walk, when `live` lists no
+    # attachment.
+    private def self.linked_entries(merkle : Merkle, live : Live) : Hash(String, Array(Merkle::LinkedEntry))
+      found = {} of String => Array(Merkle::LinkedEntry)
+      return found if live.notes.all?(&.attachments.empty?)
+      pending = merkle.root_children(live.root)
+      while hash = pending.pop?
+        note = merkle.note_object(hash)
+        found[note.stable_id] = note.attached.linked unless note.attached.linked.empty?
+        pending.concat(note.children)
+      end
+      found
     end
 
     # Every identity table's name and columns, against the file they are

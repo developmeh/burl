@@ -486,7 +486,7 @@ module Burl
       drop_sqlar : Array(String),
       drop_files : Array(Int64),
       drop_shortcuts : Array(Int64),
-      add : Array({String, String?, Bytes}),
+      add : Array({String, String?, Bytes, Bool}),
       add_shortcuts : Array({String, String, String?})
 
     # The attachments pass's plan for every note in `pass.rewrite`, or a
@@ -519,7 +519,7 @@ module Burl
       drop_sqlar = [] of String
       drop_files = [] of Int64
       drop_shortcuts = [] of Int64
-      add = [] of {String, String?, Bytes}
+      add = [] of {String, String?, Bytes, Bool}
       add_shortcuts = [] of {String, String, String?}
 
       wanted_files = note.attached.files.map { |f| {f.filename, f.mime, f.content_hash} }
@@ -545,19 +545,19 @@ module Burl
         end
       end
 
-      need = ->(filename : String, mime : String?, hash : String) do
+      need = ->(filename : String, mime : String?, hash : String, large : Bool) do
         bytes = found.fetch(hash) { found[hash] = Attachments.local_bytes(conn, hash) }
         if bytes
-          add << {filename, mime, bytes}
+          add << {filename, mime, bytes, large}
         else
           missing << "#{note.title}: #{filename} (#{hash[0, 8]})"
         end
       end
       wanted_files.each do |(filename, mime, hash)|
-        need.call(filename, mime, hash) unless sqlar_keys.includes?({filename, mime, hash})
+        need.call(filename, mime, hash, false) unless sqlar_keys.includes?({filename, mime, hash})
       end
       note.attached.linked.each do |l|
-        need.call(l.name || l.content_hash, l.mime, l.content_hash) unless linked_keys.includes?(l.content_hash)
+        need.call(l.name || l.content_hash, l.mime, l.content_hash, true) unless linked_keys.includes?(l.content_hash) # rule:revertlarge
       end
       wanted_shortcuts.each do |filename|
         next if have_shortcuts.includes?(filename)
@@ -578,7 +578,7 @@ module Burl
         plan.drop_sqlar.each { |name| Attachments.drop_sqlar!(conn, name) }
         plan.drop_files.each { |fid| Attachments.unlink_file_any_role!(conn, plan.id, fid) }
         plan.drop_shortcuts.each { |sid| Attachments.drop_shortcut!(conn, sid) }
-        plan.add.each { |(filename, mime, bytes)| attachments.insert_unhashed(conn, plan.id, filename, bytes, mime) }
+        plan.add.each { |(filename, mime, bytes, large)| attachments.insert_unhashed(conn, plan.id, filename, bytes, mime, large) }
         plan.add_shortcuts.each do |(filename, path, origin)|
           Attachments.insert_shortcut!(conn, plan.id, filename, path, origin)
         end

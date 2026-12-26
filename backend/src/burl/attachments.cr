@@ -385,9 +385,9 @@ module Burl
     # copy of burl.burl). No `ReadOnly` check either: the fork's rows are
     # its own, archived or not.
     def insert_unhashed(conn : DB::Connection, note_id : Int64, filename : String, bytes : Bytes,
-                        mime : String? = nil) : Attachment
+                        mime : String? = nil, large : Bool = false) : Attachment
       Attachments.check_filename!(filename)
-      if bytes.size <= SQLAR_MAX_BYTES
+      if !large && bytes.size <= SQLAR_MAX_BYTES
         Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
       else
         insert_chunked(conn, note_id, filename, bytes, mime)
