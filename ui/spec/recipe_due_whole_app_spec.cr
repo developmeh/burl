@@ -297,6 +297,17 @@ describe "a scheduled run across the notebook, on the window" do
     end
   end
 
+  # A covered or dark window can be given a frame only now and then, and the
+  # run holds the write until it ends.
+  it "does all it has left in the first turn that comes late" do
+    duewhole_window do |win|
+      duewhole_part_way(win)
+      sleep 600.milliseconds
+      win.app.duewhole_item!
+      win.app.duewhole_working?.should be_false
+    end
+  end
+
   it "takes everything back when a person stops it" do
     duewhole_window do |win|
       duewhole_part_way(win)
