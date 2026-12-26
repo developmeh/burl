@@ -431,7 +431,7 @@ module Burl
 
       if existing
         file_id, stored_name, stored_mime, size_raw = existing
-        fill_row(cnn, file_id, bytes) # rule:storefills
+        size_raw = bytes.size.to_i64 if fill_row(cnn, file_id, bytes) # rule:storefills
       else
         chunks = Attachments.chunk(bytes)
         compressed = chunks.map { |c| Attachments.deflate(c) }
@@ -1077,6 +1077,9 @@ module Burl
     # which the caller has matched to the row's digest. False, with
     # nothing written, when the row has its chunks already or `bytes` is
     # empty. The caller holds the write window.
+    #
+    # The row's size is set too: it came with the record from another
+    # file, with no bytes to check it against.
     def self.fill_row(cnn, file_id : Int64, bytes : Bytes) : Bool
       return false if bytes.empty?
       return false if cnn.query_one?(
@@ -1096,8 +1099,8 @@ module Burl
                  "VALUES (:file_id, :seq, :data, :size_raw)",
           file_id, seq, data, chunks[seq].size
       end
-      cnn.exec "UPDATE files SET size_stored = :size_stored, codec = :codec WHERE id = :id",
-        use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored",
+      cnn.exec "UPDATE files SET size_raw = :size_raw, size_stored = :size_stored, codec = :codec WHERE id = :id",
+        bytes.size, use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored",
         file_id
       true
     end

@@ -225,14 +225,14 @@ module Burl
     end
 
     # Writes embedded file `name`'s bytes into the `files` row with its
-    # digest, when that row has a size and no chunks. Reads the bytes only
-    # then.
+    # digest, when that row has no chunks, whatever size it states. Reads
+    # the bytes only then.
     private def self.fill_from_sqlar!(conn : DB::Connection, name : String) : Nil
       digest = sqlar_digest(conn, name)
       return unless digest
-      size, here = parked(conn, digest) || return
-      return if here || size == 0
-      file_id = conn.query_one("SELECT id FROM files WHERE content_hash = :h", digest, as: Int64)
+      file_id = conn.query_one?("SELECT id FROM files WHERE content_hash = :h", digest, as: Int64)
+      return unless file_id
+      return if chunks?(conn, file_id)
       bytes = new(conn).sqlar_bytes?(name)
       fill_row(conn, file_id, bytes) if bytes && content_digest(bytes) == digest
     end
