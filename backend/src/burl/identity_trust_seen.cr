@@ -1,4 +1,5 @@
 require "digest/sha256"
+require "random/secure"
 require "./paths"
 require "./identity_trust_changes"
 
@@ -48,7 +49,9 @@ module Burl
           SQL
       end
 
-      # The levels kept as read by `home`, nil when not seen yet.
+      # The levels kept as read by `home`, nil when not seen yet: no file,
+      # or one that reads and is not this format or this key's. A file
+      # that is there and cannot be read raises, so nothing is kept over it.
       def read(home : String) : Array(Kept)?
         return nil unless File.file?(@path)
         text = File.read(@path)
@@ -61,8 +64,6 @@ module Burl
           match = LINE.match(line) || return nil
           Kept.new(match[1], match[2], match[3] == "-" ? nil : match[3], match[4] == "-" ? nil : match[4])
         end
-      rescue
-        nil
       end
 
       # Keeps `kept` as what `home` saw, in place of the file. Written
@@ -77,9 +78,14 @@ module Burl
           end
         end
         Dir.mkdir_p(File.dirname(@path), 0o700)
-        beside = "#{@path}.#{Process.pid}.tmp"
+        beside = "#{@path}.#{Process.pid}.#{Random::Secure.hex(6)}.tmp"
         File.write(beside, text, perm: 0o600)
-        File.rename(beside, @path)
+        begin
+          File.rename(beside, @path)
+        rescue ex
+          File.delete?(beside)
+          raise ex
+        end
         true
       rescue
         false
@@ -90,10 +96,19 @@ module Burl
       # yet shown there stays unseen. False when nothing is kept yet for
       # `home`, or it cannot be written.
       def saw_one!(home : String, subject : String, now : Kept?) : Bool
+        saw_some!(home, {subject => now})
+      end
+
+      # Keeps each of `given` as it is there, nil for no level, and every
+      # other entry as it was. False when nothing is kept yet for `home`,
+      # or it cannot be read or written.
+      def saw_some!(home : String, given : Hash(String, Kept?)) : Bool
         kept = read(home) || return false
-        kept.reject! { |each| each.subject == subject }
-        kept << now if now
+        kept.reject! { |each| given.has_key?(each.subject) }
+        given.each_value { |now| kept << now if now }
         saw!(home, kept.sort_by!(&.subject))
+      rescue
+        false
       end
 
       # Each person or agent whose level `home` reads differently now than
