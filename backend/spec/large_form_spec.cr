@@ -14,12 +14,57 @@ private def lf_rows(db : Burl::Database) : Array(Burl::SyncExchange::RootRow)
   db.merkle.roots.map { |r| Burl::SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
 end
 
-private def lf_pull_and_merge(home : Burl::Database, desk : Burl::Database) : Nil
+# The note `Files`'s one attachment in `db`, read.
+private def lf_read(db : Burl::Database) : Bytes
+  attachments = Burl::Attachments.new(db.db)
+  id = db.db.query_one("SELECT id FROM notes WHERE title = 'Files'", as: Int64)
+  attachments.open_bytes(attachments.list(id).first)
+end
+
+# A large handle with no bytes, as a copy without attachments holds it.
+private def lf_empty(db : Burl::Database) : Nil
+  db.db.exec "DELETE FROM file_chunks"
+  db.db.exec "UPDATE files SET size_stored = 0"
+end
+
+# The first attachment of note `title` in `db`, read.
+private def lf_read(db : Burl::Database, title : String = "Files") : Bytes
+  attachments = Burl::Attachments.new(db.db)
+  id = db.db.query_one("SELECT id FROM notes WHERE title = ?", title, as: Int64)
+  attachments.open_bytes(attachments.list(id).first)
+end
+
+# Large-format records with no bytes, as a copy without attachments holds.
+private def lf_empty(db : Burl::Database) : Nil
+  db.db.exec "DELETE FROM file_chunks"
+  db.db.exec "UPDATE files SET size_stored = 0"
+end
+
+# Deletes a note made for it, and names the History root that kept the
+# tree from before.
+private def lf_mark(db : Burl::Database) : String
+  notes = Burl::Notes.new(db.db)
+  other = notes.create(nil, "Other", body: "o")
+  notes.delete(other.id)
+  db.db.query_one("SELECT name FROM merkle_roots WHERE kind = 'history' AND reason = ?",
+    "delete #{other.stable_id}", as: String)
+end
+
+private def lf_pull_and_merge(home : Burl::Database, desk : Burl::Database,
+                              rebuilt : Proc(Burl::Database, Nil)? = nil) : Nil
   with_scratch_path do |dest|
     plan = Burl::SyncExchange.plan_pull(desk, lf_rows(home))
     tree = Burl::SyncExchange.tree_down(home, plan.want, plan.held)
     Burl::SyncExchange.rebuild!(desk, tree, plan, dest) do |hash|
       Burl::Attachments.local_bytes(home.db, hash) || raise "home does not hold #{hash}"
+    end
+    if rebuilt
+      built = Burl::Database.open(dest)
+      begin
+        rebuilt.call(built)
+      ensure
+        built.close
+      end
     end
     desk.import_from!(dest)
     Burl::SyncExchange.keep_pulled!(desk, dest)
@@ -27,12 +72,13 @@ private def lf_pull_and_merge(home : Burl::Database, desk : Burl::Database) : Ni
   end
 end
 
-# A notebook at `path` with one note, and a snapshot of it at `copy`.
+# A notebook with the notes `Files` and `Kept`, and a snapshot of it.
 private def lf_pair(&)
   saved = Burl::Attribution.process
   Burl::Attribution.process = Burl::Attribution::Writer.new("paul", "cli", "laptop")
   with_test_db do |home|
     note = Burl::Notes.new(home.db).create(nil, "Files", body: "f")
+    Burl::Notes.new(home.db).create(nil, "Kept", body: "k")
     home.save
     with_scratch_path do |desk_path|
       home.publish_snapshot_to(desk_path)
@@ -142,6 +188,112 @@ describe "a file under 64 MiB in the large format" do
 
       lf_formats(db).should eq({[] of String, ["a.txt", "kept.txt"]})
       db.merkle.root_hash.should eq(db.merkle.root_hash_named(name))
+    end
+  end
+
+  # Another note keeps the record, unfilled, after this one's attachment is
+  # removed. The same file attached again is embedded, and the revert
+  # stores it over the record.
+  it "keeps the bytes through a revert that stores them over an unfilled record, and back" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      attachments = Burl::Attachments.new(db.db)
+      note = notes.create(nil, "Files", body: "f")
+      kept = notes.create(nil, "Kept", body: "k")
+      attachments.add_chunked(note.id, "a.txt", LF_BYTES)
+      attachments.add_chunked(kept.id, "kept.txt", LF_BYTES)
+      lf_empty(db)
+      name = lf_mark(db)
+      attachments.remove(attachments.list(note.id).first)
+      attachments.add(note.id, "a.txt", LF_BYTES)
+
+      back = db.revert_to!(name)
+      lf_formats(db).should eq({[] of String, ["a.txt", "kept.txt"]})
+      lf_read(db).should eq(LF_BYTES)
+
+      db.revert_to!(back)
+      lf_formats(db).should eq({["a.txt"], ["kept.txt"]})
+      lf_read(db).should eq(LF_BYTES)
+    end
+  end
+
+  # The note holds the unfilled record and the embedded file at once, and
+  # the version reverted to lists only the first.
+  it "keeps the bytes through a revert that drops the embedded file beside an unfilled record, and back" do
+    with_test_db do |db|
+      attachments = Burl::Attachments.new(db.db)
+      note = Burl::Notes.new(db.db).create(nil, "Files", body: "f")
+      attachments.add_chunked(note.id, "a.txt", LF_BYTES)
+      lf_empty(db)
+      name = lf_mark(db)
+      attachments.add(note.id, "a.txt", LF_BYTES)
+
+      back = db.revert_to!(name)
+      lf_formats(db).should eq({[] of String, ["a.txt"]})
+      lf_read(db).should eq(LF_BYTES)
+
+      db.revert_to!(back)
+      lf_formats(db).should eq({["a.txt"], ["a.txt"]})
+      lf_read(db).should eq(LF_BYTES)
+    end
+  end
+
+  # The rebuilt file only: the merge that follows links the desk's own
+  # record and leaves it unfilled, as a file drain does.
+  it "is readable in the file rebuilt for a desk that holds an unfilled record of the same bytes" do
+    lf_pair do |home, desk, note|
+      { {home, "kept.txt"}, {desk, "kept.txt"} }.each do |(db, filename)|
+        id = db.db.query_one("SELECT id FROM notes WHERE title = 'Kept'", as: Int64)
+        Burl::Attachments.new(db.db).add_chunked(id, filename, LF_BYTES)
+      end
+      lf_empty(desk)
+      Burl::Attachments.new(home.db).add_chunked(note.id, "a.txt", LF_BYTES)
+      desk.save
+      home.save
+
+      built = 0
+      lf_pull_and_merge(home, desk, ->(file : Burl::Database) {
+        built += 1
+        lf_read(file).should eq(LF_BYTES)
+      })
+
+      built.should eq(1)
+    end
+  end
+
+  it "is readable in the rebuilt file when the desk's embedded one gives way to an unfilled record" do
+    lf_pair do |home, desk, note|
+      id = desk.db.query_one("SELECT id FROM notes WHERE title = 'Files'", as: Int64)
+      Burl::Attachments.new(desk.db).add_chunked(id, "a.txt", LF_BYTES)
+      lf_empty(desk)
+      Burl::Attachments.new(desk.db).add(id, "a.txt", LF_BYTES)
+      Burl::Attachments.new(home.db).add_chunked(note.id, "a.txt", LF_BYTES)
+      desk.save
+      home.save
+
+      built = 0
+      lf_pull_and_merge(home, desk, ->(file : Burl::Database) {
+        built += 1
+        lf_formats(file).should eq({[] of String, ["a.txt"]})
+        lf_read(file).should eq(LF_BYTES)
+      })
+
+      built.should eq(1)
+    end
+  end
+
+  it "does not write the bytes of a filled record a second time" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      attachments = Burl::Attachments.new(db.db)
+      attachments.add_chunked(notes.create(nil, "Files", body: "f").id, "a.txt", LF_BYTES)
+      rows = -> { db.db.query_all("SELECT rowid FROM file_chunks ORDER BY 1", as: Int64) }
+      before = rows.call
+
+      attachments.add_chunked(notes.create(nil, "Kept", body: "k").id, "b.txt", LF_BYTES)
+
+      rows.call.should eq(before)
+      db.db.scalar("SELECT COUNT(*) FROM files").should eq(1)
     end
   end
 end
