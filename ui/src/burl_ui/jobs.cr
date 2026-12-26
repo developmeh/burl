@@ -38,6 +38,12 @@ module Burl
       SYNC         = "queue-sync"
       SYNC_CONTEXT = Fiber::ExecutionContext::Concurrent.new("burl-queue-sync")
 
+      # The Held forks list's two reads, the second of which takes seconds on a
+      # large notebook: in a context of their own, so no other job waits.
+      HELD_FORKS   = "held-forks"
+      HELD_SIZES   = "held-fork-sizes"
+      HELD_CONTEXT = Fiber::ExecutionContext::Concurrent.new("burl-held-forks")
+
       # The read behind a due check, which a long export must not hold up.
       DUE         = "due-read"
       DUE_CONTEXT = Fiber::ExecutionContext::Concurrent.new("burl-due-read")
@@ -53,9 +59,10 @@ module Burl
       # Starts `body`, the work of the job called `name`, off the caller.
       def self.launch(name : String, body : Proc(Nil)) : Nil
         context = case name
-                  when SYNC then SYNC_CONTEXT
-                  when DUE  then DUE_CONTEXT
-                  else           CONTEXT
+                  when SYNC                   then SYNC_CONTEXT
+                  when DUE                    then DUE_CONTEXT
+                  when HELD_FORKS, HELD_SIZES then HELD_CONTEXT
+                  else                             CONTEXT
                   end
         context.spawn(name: "burl-job") { body.call }
       end

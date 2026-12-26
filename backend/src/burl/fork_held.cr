@@ -1,6 +1,30 @@
 require "./fork"
+require "sqlite3"
+
+# The shard does not bind it; the `lib` is reopened, as `replacement.cr` does.
+lib LibSQLite3
+  fun progress_handler = sqlite3_progress_handler(db : SQLite3, ops : Int32, cb : Void* -> Int32, arg : Void*) : Void
+end
 
 module Burl
+  class Database
+    # Kept for the life of the handle: SQLite holds a pointer to it.
+    @stale_read : Pointer(Void)? = nil
+
+    # Every read on this handle raises `interrupted` once `stale` answers
+    # true, so work nobody waits for any more lets go of the file. Meant for
+    # `.open_reader`'s single connection. `stale` runs inside SQLite, on the
+    # reading thread, and only reads.
+    def stop_reads_when(&stale : -> Bool) : Nil
+      data = Box.box(stale)
+      @stale_read = data
+      @db.using_connection do |conn|
+        LibSQLite3.progress_handler(conn.as(SQLite3::Connection).to_unsafe, 1000,
+          ->(arg : Void*) { Box(Proc(Bool)).unbox(arg).call ? 1 : 0 }, data)
+      end
+    end
+  end
+
   # The read-only half of the forks a serve made for a phone: which are
   # held, and for which note (plan 280, ORPHANFORKS). Here rather than in
   # `fork.cr` for that file's length.
@@ -45,14 +69,35 @@ module Burl
       end
     end
 
+    # A fork a serve made for a phone as it is listed, before what it holds
+    # is known.
+    record Listed, copy_id : String, note : String?, created_at : String,
+      consumed_at : String?
+
     # The forks served to a phone and not forgotten, newest first, which is
-    # `burl-backend forks`'s list. Read only. Each row costs `held`'s two
-    # walks of the store.
-    def self.held_forks(home : Database) : Array(Held)
+    # `burl-backend forks`'s list, without their sizes. Read only, and quick.
+    def self.listed_forks(home : Database) : Array(Listed)
       served = served_ids(home)
       home.published_copies.select { |row| served.includes?(row.copy_id) }.map do |row|
-        _, bytes = held(home, row.copy_id)
-        Held.new(row.copy_id, note_of(home, row), row.created_at, row.consumed_at, bytes)
+        Listed.new(row.copy_id, note_of(home, row), row.created_at, row.consumed_at)
+      end
+    end
+
+    # The bytes forgetting each of `copy_ids` would free, read for all of
+    # them at once (`Merkle#held_only_by`). One that was forgotten has no
+    # entry.
+    def self.held_sizes(home : Database, copy_ids : Array(String)) : Hash(String, Int64)
+      home.merkle.held_only_by(copy_ids.map { |id| "fork:#{id}" })
+        .to_h { |name, (_, bytes)| {name.lchop("fork:"), bytes} }
+    end
+
+    # `.listed_forks` with what each holds. Read only; `.held_sizes` is the
+    # part that takes long on a large notebook.
+    def self.held_forks(home : Database) : Array(Held)
+      listed = listed_forks(home)
+      sizes = held_sizes(home, listed.map(&.copy_id))
+      listed.compact_map do |fork|
+        sizes[fork.copy_id]?.try { |bytes| Held.new(fork.copy_id, fork.note, fork.created_at, fork.consumed_at, bytes) }
       end
     end
   end

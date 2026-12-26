@@ -17,9 +17,10 @@ module Burl
       # person can release. Forgetting cannot be undone, so it asks first
       # (frame 05) and says what happens to a phone still holding the copy.
       #
-      # The list is read once, when the panel opens and after each Forget:
-      # `Fork.held_forks` walks the store twice per fork, which is about what
-      # a compaction's mark costs and is not something to do every frame.
+      # The list is read off the frame, on a read-only handle of its own, in
+      # two parts: the rows, then what each fork holds, which on a large
+      # notebook takes seconds. The panel says so meanwhile, and closing it,
+      # or quitting, stops the read (`Database#stop_reads_when`).
 
       HELD_FORKS_W         = 440
       HELD_FORKS_H         = 600
@@ -42,10 +43,19 @@ module Burl
       HELD_FORKS_EMPTY      = "No forks are held for a phone."
       HELD_FORKS_EMPTY_HINT = "A phone's pull makes one; its next Sync retires it."
       HELD_FORKS_NEWEST     = "the newest: a phone likely holds it"
+      HELD_FORKS_LOOKING    = "Looking..."
+      HELD_FORKS_COUNTING   = "counting..."
+      HELD_FORKS_JOB        = Jobs::HELD_FORKS
+      HELD_SIZES_JOB        = Jobs::HELD_SIZES
 
-      @held_forks = [] of Burl::Fork::Held
-      # The fork a Forget is being asked about, by index into the list.
-      @held_forks_confirm : Int32? = nil
+      # nil while the rows are being read.
+      @held_forks : Array(Burl::Fork::Listed)? = nil
+      # What each holds, by copy id, as far as it is known.
+      @held_sizes = {} of String => Int64
+      # Which look the window is on: a read for an earlier one lands nowhere.
+      @held_forks_look = Atomic(Int32).new(0)
+      # The fork a Forget is being asked about, by copy id.
+      @held_forks_confirm : String? = nil
       @held_forks_scroll = 0
       @held_forks_return : Mode = Mode::Tree
 
@@ -54,7 +64,7 @@ module Burl
           "held-forks"        => -> { open_held_forks!; nil },
           "held-forks-close"  => -> { close_held_forks!; nil },
           "held-forks-escape" => -> { held_forks_escape!; nil },
-          "held-forks-ask"    => -> { ask_forget_held_fork!(0); nil },
+          "held-forks-ask"    => -> { @held_forks.try(&.first?).try { |fork| ask_forget_held_fork!(fork.copy_id) }; nil },
           "held-forks-cancel" => -> { @held_forks_confirm = nil; nil },
           "held-forks-forget" => -> { forget_held_fork!; nil },
         } of String => Proc(Nil))
@@ -66,7 +76,9 @@ module Burl
         # longer drawn (found by the real-display pass, which pressed F10
         # again after closing and got nothing).
         @held_forks_return = @mode.file_menu? ? Mode::Tree : @mode
-        refresh_held_forks!
+        @held_forks = nil
+        @held_sizes.clear
+        ask_held_rows!
         @held_forks_confirm = nil
         @held_forks_scroll = 0
         enter_held_forks_mode!
@@ -97,24 +109,106 @@ module Burl
           j.object do
             j.field "rows" do
               j.array do
-                @held_forks.each_with_index do |fork, index|
-                  j.string "#{held_fork_title(fork)} | #{held_fork_served_line(fork)} | #{held_fork_holds_line(fork, index.zero?)}"
+                if held = @held_forks
+                  held.each_with_index do |fork, index|
+                    j.string "#{held_fork_title(fork)} | #{held_fork_served_line(fork)} | #{held_fork_holds_line(fork, index.zero?)}"
+                  end
+                else
+                  j.string HELD_FORKS_LOOKING
                 end
               end
             end
-            question = @held_forks_confirm.try { |index| @held_forks[index]? }
+            question = held_fork_asked
             j.field "confirm", question ? "Forget the fork of “#{held_fork_title(question)}”?" : ""
           end
         end
       end
 
-      private def refresh_held_forks! : Nil
-        @held_forks = Burl::Fork.held_forks(@db)
+      # The window has left the list it was reading: nothing more of it lands,
+      # and the read itself stops.
+      private def drop_held_look! : Nil
+        @held_forks_look.add(1)
+      end
+
+      private def held_look?(db : Burl::Database, look : Int32) : Bool
+        db.same?(@db) && look == @held_forks_look.get
+      end
+
+      private def ask_held_rows! : Nil
+        db = @db
+        look = @held_forks_look.add(1) + 1
+        if db.in_memory?
+          held_rows_landed!(db, look, Burl::Fork.listed_forks(db))
+          return
+        end
+        path, current = db.path, @held_forks_look
+        @jobs.submit(HELD_FORKS_JOB) do
+          rows = App.held_read(path, current, look) { |reader| Burl::Fork.listed_forks(reader) }
+          -> { held_rows_landed!(db, look, rows) if rows }
+        end
+        async_changed!
+      end
+
+      private def held_rows_landed!(db : Burl::Database, look : Int32, rows : Array(Burl::Fork::Listed)) : Nil
+        return unless held_look?(db, look)
+        @held_forks = rows
+        async_changed!
+        ask_held_sizes!(db, look) unless rows.empty?
+      end
+
+      # The rows are read again beside their sizes, in one snapshot, so a fork
+      # forgotten or added meanwhile leaves or joins the list: no size is
+      # matched to a row by its place.
+      private def ask_held_sizes!(db : Burl::Database, look : Int32) : Nil
+        if db.in_memory?
+          held_sizes_landed!(db, look, App.held_sized(db))
+          return
+        end
+        path, current = db.path, @held_forks_look
+        @jobs.submit(HELD_SIZES_JOB) do
+          found = App.held_read(path, current, look) { |reader| App.held_sized(reader) }
+          -> { held_sizes_landed!(db, look, found) if found }
+        end
+        async_changed!
+      end
+
+      private def held_sizes_landed!(db : Burl::Database, look : Int32,
+                                     found : {Array(Burl::Fork::Listed), Hash(String, Int64)}) : Nil
+        return unless held_look?(db, look)
+        rows, @held_sizes = found
+        @held_forks = rows.select { |fork| @held_sizes.has_key?(fork.copy_id) }
+        @held_forks_confirm = nil unless held_fork_asked
+        async_changed!
+      end
+
+      def self.held_sized(db : Burl::Database) : {Array(Burl::Fork::Listed), Hash(String, Int64)}
+        rows = Burl::Fork.listed_forks(db)
+        {rows, Burl::Fork.held_sizes(db, rows.map(&.copy_id))}
+      end
+
+      # The work, off the frame, in one snapshot. nil for a look the window
+      # has left, which is not read at all, or no further. A class method, so
+      # it cannot reach an `App` ivar by accident.
+      def self.held_read(path : String, current : Atomic(Int32), look : Int32,
+                         & : Burl::Database -> T) : T? forall T
+        return unless current.get == look
+        reader = Burl::Database.open_reader(path, read_only: true)
+        begin
+          reader.stop_reads_when { current.get != look }
+          reader.snapshot { yield reader }
+        rescue ex : SQLite3::Exception
+          raise ex if current.get == look
+          nil
+        ensure
+          reader.close
+        end
       end
 
       private def close_held_forks! : Nil
+        drop_held_look!
         @held_forks_confirm = nil
-        @held_forks = [] of Burl::Fork::Held
+        @held_forks = nil
+        @held_sizes.clear
         leave_held_forks_mode!(@held_forks_return)
       end
 
@@ -128,20 +222,27 @@ module Burl
         end
       end
 
-      private def ask_forget_held_fork!(index : Int32) : Nil
-        @held_forks_confirm = index if @held_forks[index]?
+      private def ask_forget_held_fork!(copy_id : String) : Nil
+        @held_forks_confirm = copy_id
+      end
+
+      private def held_fork_asked : Burl::Fork::Listed?
+        copy_id = @held_forks_confirm || return
+        @held_forks.try &.find(&.copy_id.==(copy_id))
       end
 
       private def forget_held_fork! : Nil
-        index = @held_forks_confirm || return
-        fork = @held_forks[index]? || return
+        fork = held_fork_asked || return
         @held_forks_confirm = nil
         if @db.forget_copy!(fork.copy_id)
           say_status!("Forgot the fork of #{held_fork_title(fork)}")
         else
           say_status!("That fork is already gone")
         end
-        refresh_held_forks!
+        # The row goes now; what the others hold may have changed with it.
+        @held_forks = @held_forks.try &.reject(&.copy_id.==(fork.copy_id))
+        @held_sizes.clear
+        ask_held_sizes!(@db, @held_forks_look.add(1) + 1)
         @held_forks_scroll = 0
       end
 
@@ -150,7 +251,7 @@ module Burl
       # The note's own title, without the quotes `Fork.note_of` puts round
       # it and without its "(not in this notebook now)" tail, for the row
       # and the question. A fork whose note cannot be read is "a fork".
-      def held_fork_title(fork : Burl::Fork::Held) : String
+      def held_fork_title(fork : Burl::Fork::Listed) : String
         note = fork.note || return "a fork"
         return note unless note.starts_with?('"')
         close = note.rindex('"')
@@ -162,14 +263,22 @@ module Burl
         stamp[0, 16].tr("T", " ")
       end
 
-      def held_fork_served_line(fork : Burl::Fork::Held) : String
+      def held_fork_served_line(fork : Burl::Fork::Listed) : String
         drained = fork.consumed_at.try { |at| "drained #{held_fork_stamp(at)}" } || "never drained"
         "served #{held_fork_stamp(fork.created_at)} · #{drained}"
       end
 
-      def held_fork_holds_line(fork : Burl::Fork::Held, newest : Bool) : String
-        line = "holds #{held_fork_size(fork.bytes)}"
+      def held_fork_holds_line(fork : Burl::Fork::Listed, newest : Bool) : String
+        size = @held_sizes[fork.copy_id]?
+        line = size ? "holds #{held_fork_size(size)}" : "holds: #{HELD_FORKS_COUNTING}"
         newest ? "#{line} · #{HELD_FORKS_NEWEST}" : line
+      end
+
+      def held_fork_question(fork : Burl::Fork::Listed) : String
+        size = @held_sizes[fork.copy_id]?
+        frees = size ? "It frees #{held_fork_size(size)} here." : "It frees the space only this fork uses here."
+        "#{frees} If a phone still holds this copy, its next Sync " \
+        "still sends its answers home and pulls a new fork. Forgetting cannot be undone."
       end
 
       private def held_fork_size(bytes : Int64) : String
@@ -236,7 +345,7 @@ module Burl
         return if dispatch_keys(Keys::Chain::HeldForksCommit) { |row| fire!(row); true }
         wheel = Raylib.get_mouse_wheel_move
         return if wheel.zero? || @held_forks_confirm
-        overflow = {@held_forks.size - held_forks_visible, 0}.max
+        overflow = {(@held_forks.try(&.size) || 0) - held_forks_visible, 0}.max
         @held_forks_scroll = (@held_forks_scroll - wheel.round.to_i).clamp(0, overflow)
       end
 
@@ -268,10 +377,13 @@ module Burl
           y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)
         draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, file_browser_border_color)
 
-        if @held_forks.empty?
+        if (held = @held_forks).nil?
+          looking = measure_text(HELD_FORKS_LOOKING, MENU_FONT_SIZE)
+          draw_text(HELD_FORKS_LOOKING, x + (w - looking) // 2, y + h // 2 - 40, MENU_FONT_SIZE, Chrome.ink)
+        elsif held.empty?
           draw_held_forks_empty(x, y, w, h)
         else
-          draw_held_forks_list(x, y, w, asking)
+          draw_held_forks_list(held, x, y, w, asking)
         end
 
         close = held_forks_close_bounds
@@ -292,12 +404,12 @@ module Burl
         draw_text(HELD_FORKS_EMPTY_HINT, cx - second // 2, mid + 24, MENU_FONT_SIZE, Palette.muted)
       end
 
-      private def draw_held_forks_list(x : Int32, y : Int32, w : Int32, asking : Bool) : Nil
+      private def draw_held_forks_list(held : Array(Burl::Fork::Listed), x : Int32, y : Int32, w : Int32, asking : Bool) : Nil
         inner = w - 2 * FILE_BROWSER_PAD
         held_forks_wrap(HELD_FORKS_INTRO, inner).each_with_index do |line, index|
           draw_text(line, x + FILE_BROWSER_PAD, y + 34 + index * 19, MENU_FONT_SIZE, Palette.muted)
         end
-        @held_forks.skip(@held_forks_scroll).first(held_forks_visible).each_with_index do |fork, slot|
+        held.skip(@held_forks_scroll).first(held_forks_visible).each_with_index do |fork, slot|
           index = @held_forks_scroll + slot
           card_y = held_forks_card_y(slot)
           Raylib.draw_rectangle(x + FILE_BROWSER_PAD, card_y, inner, HELD_FORKS_CARD_H, Palette.background)
@@ -314,7 +426,7 @@ module Burl
           if asking
             draw_held_forks_inert_button(button, "Forget")
           elsif Raygui.button(button, "Forget") != 0
-            ask_forget_held_fork!(index)
+            ask_forget_held_fork!(fork.copy_id)
           end
         end
       end
@@ -330,16 +442,14 @@ module Burl
       end
 
       private def draw_held_forks_confirm : Nil
-        index = @held_forks_confirm || return
-        fork = @held_forks[index]? || return
+        fork = held_fork_asked || return
         x, y, w, h = held_forks_confirm_bounds
         Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, Palette.muted)
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, file_browser_border_color)
         record_thin_outline("panel.held_forks.question", x, y, w, h)
         draw_text("Forget the fork of “#{held_fork_title(fork)}”?", x + 14, y + 12, MENU_FONT_SIZE, Chrome.ink)
-        body = "It frees #{held_fork_size(fork.bytes)} here. If a phone still holds this copy, its next Sync " \
-               "still sends its answers home and pulls a new fork. Forgetting cannot be undone."
+        body = held_fork_question(fork)
         held_forks_wrap(body, w - 28).each_with_index do |line, row|
           draw_text(line, x + 14, y + 40 + row * 18, MENU_FONT_SIZE, Chrome.ink)
         end

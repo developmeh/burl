@@ -2520,6 +2520,7 @@ module Burl
       end
 
       def shutdown! : Nil
+        drop_held_look!
         recipe_abandon_work!
         end_recipe_counts!
         # #331, and first rather than last on purpose. This is a

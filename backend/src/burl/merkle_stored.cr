@@ -262,20 +262,30 @@ module Burl
       @db.exec("UPDATE merkle_roots SET hash = ? WHERE name = ?", Merkle.bin(hash), name)
     end
 
-    # What dropping the root `name` would let compaction free: how many
-    # objects it reaches that nothing else does, and their bytes (plan 280
-    # ORPHANFORKS, `Fork.held`; moved here with RECORDS-3, plan 2184).
-    # "Else" is what `REACHABLE_CTE` starts from, less `name`: every other
-    # root, the open merge conflicts' trees and the versions the note log
-    # keeps (ADR-0067). Until FORK-HELD-PARITY (plan 2184) it left the
+    # What dropping each of the roots `names` alone would let compaction
+    # free: how many objects it reaches that nothing else does, and their
+    # bytes, by name (plan 280 ORPHANFORKS, `Fork.held`; moved here with
+    # RECORDS-3, plan 2184). A name that is no root has no entry.
+    #
+    # "Else" is what `REACHABLE_CTE` starts from, less the one root: every
+    # other root, the open merge conflicts' trees and the versions the note
+    # log keeps (ADR-0067). Until FORK-HELD-PARITY (plan 2184) it left the
     # note log out, so a fork whose note had since been edited counted the
-    # old version as freed, and compaction kept it. Read only. Two walks of
-    # the store, so it costs about what a compaction's mark does.
-    def held_only_by(name : String) : {Int64, Int64}
-      @db.query_one(<<-SQL, name, name, as: {Int64, Int64})
+    # old version as freed, and compaction kept it. Read only.
+    #
+    # One statement for all the names, so it sees one moment and costs one
+    # walk however many there are: what every other root reaches is walked
+    # once, then what only the named ones reach, and an object two of them
+    # reach is counted for neither. It was two walks of the store a name,
+    # 33 s for ten forks of a 642 MB notebook.
+    def held_only_by(names : Array(String)) : Hash(String, {Int64, Int64})
+      sizes = {} of String => {Int64, Int64}
+      return sizes if names.empty?
+      marks = (["?"] * names.size).join(", ")
+      @db.query_each(<<-SQL, args: names + names + names) do |rs|
         WITH RECURSIVE
         others(hash) AS (
-            SELECT hash FROM merkle_roots WHERE name <> ?
+            SELECT hash FROM merkle_roots WHERE name NOT IN (#{marks})
             UNION
             SELECT base_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded') AND base_hash IS NOT NULL
             UNION
@@ -293,15 +303,28 @@ module Burl
             UNION
             SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
         ),
-        mine(hash) AS (
-            SELECT hash FROM merkle_roots WHERE name = ?
+        mine(hash, root) AS (
+            SELECT hash, name FROM merkle_roots WHERE name IN (#{marks}) AND hash NOT IN (SELECT hash FROM others)
             UNION
-            SELECT e.child_hash FROM object_edges e JOIN mine r ON e.parent_hash = r.hash
+            SELECT e.child_hash, m.root FROM object_edges e JOIN mine m ON e.parent_hash = m.hash
+            WHERE e.child_hash NOT IN (SELECT hash FROM others)
+        ),
+        alone(hash, root) AS (SELECT hash, min(root) FROM mine GROUP BY hash HAVING count(*) = 1),
+        sizes(root, objects, bytes) AS (
+            SELECT a.root, count(*), sum(o.size) FROM alone a JOIN objects o ON o.hash = a.hash GROUP BY a.root
         )
-        SELECT count(*), coalesce(sum(o.size), 0)
-        FROM mine m JOIN objects o ON o.hash = m.hash
-        WHERE m.hash NOT IN (SELECT hash FROM others)
+        SELECT r.name, coalesce(s.objects, 0), coalesce(s.bytes, 0)
+        FROM merkle_roots r LEFT JOIN sizes s ON s.root = r.name
+        WHERE r.name IN (#{marks})
         SQL
+        sizes[rs.read(String)] = {rs.read(Int64), rs.read(Int64)}
+      end
+      sizes
+    end
+
+    # `#held_only_by` of one root; nothing when there is no such root.
+    def held_only_by(name : String) : {Int64, Int64}
+      held_only_by([name])[name]? || {0_i64, 0_i64}
     end
   end
 end
