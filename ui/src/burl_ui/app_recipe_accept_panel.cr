@@ -189,6 +189,16 @@ module Burl
         end
       end
 
+      # That it reads everything, and the limit it names for what it finds; a
+      # raised one reads as a change does.
+      private def recipe_accept_reading_lines(lines) : Nil
+        lines << {0, "Reads the whole notebook.", :ink}
+        limit = BurlRecipe::Trigger.found_of(BurlRecipe::Parser.note(recipe_subject_text)) || return
+        usual = BurlRecipe::Trigger::FOUND_NOTES
+        lines << {0, "It may change #{limit} found #{limit == 1 ? "note" : "notes"} in one run. The usual limit is #{usual}.",
+                  limit > usual ? :changed : :ink}
+      end
+
       private def recipe_accept_lines_now : Array({Int32, String, Symbol})
         lines = [] of {Int32, String, Symbol}
         lines << {0, "Accepting lets this machine run what is shown here, as it reads now. " \
@@ -198,7 +208,7 @@ module Burl
         title = @body_note_id.try { |id| @notes.find(id).try(&.title) } || ""
         lines << {0, "#{title}   #{@body_editor.line_count} lines, shown above", :ink}
         reach = Burl::Recipe::Acceptance.new(@db.db, @notes).reach_of(@body_editor.text)
-        lines << {0, "Reads the whole notebook.", :ink} if Burl::Recipe::Acceptance.reads_notebook?(reach)
+        recipe_accept_reading_lines(lines) if Burl::Recipe::Acceptance.reads_notebook?(reach)
         report = recipe_accept_report
         # Says so when there are none, rather than a heading over nothing
         # (frame rl6-accept-02).

@@ -111,6 +111,13 @@ describe "Plan 430 slice 4a, the app over a changed verb note" do
       wide.rv_load!(recipe.id)
       wide.recipe_accept!
       wide.recipe_accept_lines.should contain(line)
+      wide.recipe_accept_lines.map(&.[1]).none?(&.starts_with?("It may change")).should be_true
+      notes.set_body(recipe.id, "Recipe: Tidy\n  Limit: 500 found notes\n  Find note linking to [[Roadmap]] as pages")
+      raised = Burl::UI::App.new(notes, db)
+      raised.rv_window!
+      raised.rv_load!(recipe.id)
+      raised.recipe_accept!
+      raised.recipe_accept_lines.should contain({0, "It may change 500 found notes in one run. The usual limit is 100.", :changed})
     end
   end
 
