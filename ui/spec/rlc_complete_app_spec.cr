@@ -65,9 +65,10 @@ private def rlc_app(db) : Burl::UI::App
 end
 
 describe "RLC: the step list and a note's own verbs" do
-  # Predicted: six rows -- the note's own verb (line 5), the public one
+  # Predicted: seven rows -- the note's own verb (line 5), the public one
   # shadowed, the built-in Archive, Make rich text note (RL8 unit 6), burl's
-  # own Move tasks from by its form with matching (unit 6, second half), then
+  # own Move tasks from by its form with matching (unit 6, second half), Find
+  # note linking to, whose Doc line says "archived" too (note 3044), then
   # Notes of, whose Doc line says "archived" (RL8 unit 5c) -- with the
   # first selected.
   it "lists the note's own verb first and the shadowed public one dimmed under it" do
@@ -82,6 +83,7 @@ describe "RLC: the step list and a note's own verbs" do
         {nil, false, "Archive {id: note}"},
         {nil, false, "Make rich text note {title: text} under {parent: note}"},
         {nil, false, "Move tasks from {from: note} matching {q: text} to {to: note}"},
+        {nil, false, "Find note linking to {to: note}"},
         {nil, false, "Notes of {x: note}"},
       ]
       app.rlc_selected.should eq 0
