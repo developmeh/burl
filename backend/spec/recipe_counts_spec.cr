@@ -215,6 +215,25 @@ describe Burl::Recipe::Counts do
     end
   end
 
+  it "waits for a count being written before it deletes, and keeps the lock file" do
+    with_dir do |_, dir|
+      counts = Counts.new(dir)
+      counts.add(ID, {key => run_once}, "2026-12-25")
+      data = File.join(dir, "#{ID}.json")
+      deleted = Channel(Bool).new
+      File.open(File.join(dir, "#{ID}.lock"), "a") do |lock|
+        lock.flock_exclusive do
+          spawn { deleted.send(counts.delete(ID)) }
+          sleep 300.milliseconds
+          File.exists?(data).should be_true
+        end
+      end
+      deleted.receive.should be_true
+      File.exists?(data).should be_false
+      Dir.children(dir).should eq(["#{ID}.lock"])
+    end
+  end
+
   it "is in burl's state folder" do
     ENV["XDG_STATE_HOME"] = "/nowhere/state"
     Counts.default_dir.should eq("/nowhere/state/burl/recipe-counts")

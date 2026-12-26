@@ -126,16 +126,22 @@ module Burl
         false
       end
 
-      # Removes the notebook's counts. Whether there were any.
+      # Removes the notebook's counts. Whether there were any. It waits for
+      # a count being written, which would otherwise write the old rows back,
+      # and leaves the lock file: with it gone, two could each hold one.
       def delete(id : String) : Bool
         return false unless OutsideIds.valid?(id) && folder?
-        sweep(id)
-        had = !File.info?(data(id), follow_symlinks: false).nil?
-        File.delete?(data(id))
-        File.delete?(lock(id))
-        had
+        return false unless File.info?(data(id), follow_symlinks: false)
+        # A lock that is not a plain file stops every writer too.
+        return remove(id) unless plain?(lock(id))
+        locked(id, wait: true) { remove(id) }
       rescue
         false
+      end
+
+      private def remove(id : String) : Bool
+        sweep(id)
+        File.delete?(data(id))
       end
 
       private def data(id : String) : String
@@ -165,11 +171,15 @@ module Burl
         info.nil? || info.type.file?
       end
 
-      # Runs the block holding the notebook's lock, or gives up: a count may
-      # be lost, a run is never held.
-      private def locked(id : String, & : -> Bool) : Bool
+      # Runs the block holding the notebook's lock. Unless `wait`, it gives up:
+      # a count may be lost, a run is never held.
+      private def locked(id : String, wait : Bool = false, & : -> Bool) : Bool
         return false unless plain?(lock(id))
         File.open(lock(id), "a", perm: File::Permissions.new(0o600)) do |file|
+          if wait
+            file.flock_exclusive
+            next yield
+          end
           3.times do |attempt|
             sleep 5.milliseconds if attempt > 0
             begin
