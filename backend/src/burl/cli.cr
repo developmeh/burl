@@ -1041,8 +1041,9 @@ module Burl
           stdout.puts "no forks served to a phone"
           next OK
         end
+        sizes = db.merkle.held_only_by(rows.map { |row| "fork:#{row.copy_id}" })
         rows.each do |row|
-          objects, bytes = Fork.held(db, row.copy_id)
+          objects, bytes = sizes["fork:#{row.copy_id}"]? || {0_i64, 0_i64}
           state = row.consumed? ? "drained #{row.consumed_at}" : "never drained"
           line = "#{row.copy_id}  served #{row.created_at}  #{state}"
           if note = Fork.note_of(db, row)
