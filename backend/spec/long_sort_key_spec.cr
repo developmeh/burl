@@ -325,3 +325,37 @@ describe "line keys in a payload burl_note_restore is given" do
     end
   end
 end
+
+describe "note keys in a payload burl_note_restore is given" do
+  {
+    {"V0", /which burl never writes/},
+    {"a b", /which burl never writes/},
+    {"", /which burl never writes/},
+    {LSK_OVER, /a sort key over 4096 characters/},
+  }.each do |(key, said)|
+    it "restores nothing when one is #{key.size > 8 ? "over the limit" : key.inspect}" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        tools = Burl::MCP::Tools.new(notes, db)
+        expect_raises(Burl::MCP::Tools::ToolFailure, said) do
+          tools.call("burl_note_restore", JSON.parse({
+            notes:  [{id: 900, title: "Work", body: "one", sort_key: key, stable_id: Burl::Notes.new_stable_id}],
+            blocks: [] of String,
+          }.to_json))
+        end
+        notes.all.map(&.title).should_not contain("Work")
+      end
+    end
+  end
+
+  it "takes one of exactly the limit" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      Burl::MCP::Tools.new(notes, db).call("burl_note_restore", JSON.parse({
+        notes:  [{id: 900, title: "Work", body: "one", sort_key: LSK_HIGH, stable_id: Burl::Notes.new_stable_id}],
+        blocks: [] of String,
+      }.to_json))
+      notes.all.find! { |note| note.title == "Work" }.sort_key.should eq(LSK_HIGH)
+    end
+  end
+end
