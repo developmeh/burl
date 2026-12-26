@@ -66,7 +66,7 @@ module Burl
         row += 12
         draw_text("Other people", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
         row += 26
-        plan = trust_look_plan(bottom - LINK_BUTTON_H - row - (trust_people.empty? ? IDENTITY_LINE_H + 8 : 0))
+        plan = trust_look_plan(trust_look_room(bottom - row + TRUST_LOOK_HEAD))
         drawn = plan.people.compact_map { |person| person.fingerprint if people_row_mark(person) }
         if trust_people.empty?
           draw_text("No one added yet.", left + 10, row, LINK_FONT_SIZE, Palette.muted)
@@ -89,6 +89,17 @@ module Burl
           record_region("panel.identity.person", left, row - 2, text_w, LINK_ROW_H - 4)
           row += LINK_ROW_H
         end
+        row = draw_trust_since_list(plan, drawn, left, row, text_w)
+        trust_look_drawn!(drawn)
+        row
+      end
+
+      # This machine's key is ended, and Other people is not drawn: every
+      # change since the last look is a line here, as many as fit, and
+      # those are kept as seen. Returns the row under them.
+      private def draw_trust_since_ended(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
+        plan = trust_look_plan_ended(bottom - row)
+        drawn = [] of String
         row = draw_trust_since_list(plan, drawn, left, row, text_w)
         trust_look_drawn!(drawn)
         row

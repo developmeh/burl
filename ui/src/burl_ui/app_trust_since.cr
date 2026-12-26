@@ -36,6 +36,8 @@ module Burl
       # the value the look read, nil for no level.
       @trust_look_home : String? = nil
       @trust_look_values = {} of String => Burl::Identity::TrustChanges::Kept?
+      # Identity was opened and the frame has not yet seen it closed.
+      @trust_look_open = false
       # The look could not be written in this opening.
       @trust_look_failed = false
       # What the footer last said in this opening of the notebook.
@@ -136,6 +138,7 @@ module Burl
       # with no key for the notebook, or when the rows moved under the read.
       private def trust_look! : Nil
         trust_look_forget!
+        @trust_look_open = true
         return unless TrustSinceReads.on?
         home = link_home.try(&.fingerprint) || return
         changes, standing = trust_look_read(home) { } || return
@@ -199,10 +202,12 @@ module Burl
         @trust_since_turn += 1
       end
 
-      # Each frame: when Identity is no longer open, what it did not draw is
-      # asked for again, and the footer says it.
+      # Each frame: when Identity is no longer open, what it did not draw,
+      # and what landed while it was open, is asked for again, and the
+      # footer says it.
       def trust_look_tick! : Nil
-        return if @trust_look_home.nil? || @mode == Mode::Identity
+        return if !@trust_look_open || @mode == Mode::Identity
+        @trust_look_open = false
         trust_look_forget!
         @trust_since_said = nil
         @trust_since_stamp = nil
@@ -268,13 +273,35 @@ module Burl
       end
 
       # The pixels the rows above Other people leave free in the box, so
-      # that a change still has room: the section's heading, and a changed
+      # that a change still has room: the section's heading, the line that
+      # says nobody is added when nobody is, a changed
       # row or the heading and a line of what has no row, and the line
       # that counts the rest. Zero when nothing changed.
-      def trust_look_held : Int32
+      def trust_look_held(ended : Bool = false) : Int32
         return 0 if @trust_look.empty?
-        marked = trust_people.any? { |person| people_row_mark(person) }
-        TRUST_LOOK_HEAD + (marked ? LINK_ROW_H : 2 * IDENTITY_LINE_H) + (@trust_look.size > 1 ? IDENTITY_LINE_H : 0)
+        rest = @trust_look.size > 1 ? IDENTITY_LINE_H : 0
+        return 26 + 2 * IDENTITY_LINE_H + rest if ended
+        people = trust_people
+        none = people.empty? ? IDENTITY_LINE_H + 8 : 0
+        marked = people.any? { |person| people_row_mark(person) }
+        TRUST_LOOK_HEAD + none + (marked ? LINK_ROW_H : 2 * IDENTITY_LINE_H) + rest
+      end
+
+      # The room `#trust_look_plan` has when `under` pixels are left under
+      # the rows above Other people: less its heading, the buttons' row
+      # and the line that says nobody is added.
+      def trust_look_room(under : Int32) : Int32
+        under - TRUST_LOOK_HEAD - LINK_BUTTON_H - (trust_people.empty? ? IDENTITY_LINE_H + 8 : 0)
+      end
+
+      # What is drawn in `room` pixels when this machine's key is ended:
+      # no row of Other people, so every change is a line.
+      def trust_look_plan_ended(room : Int32) : TrustLookPlan
+        nobody = [] of Burl::Identity::Trust::Person
+        all = @trust_look.size
+        lines = (room // IDENTITY_LINE_H - 1).clamp(0, all)
+        lines = ((room - IDENTITY_LINE_H) // IDENTITY_LINE_H - 1).clamp(0, all) if lines < all
+        TrustLookPlan.new(nobody, @trust_look.first(lines), all - lines)
       end
 
       # The rule, "Other people" and the gap under it.

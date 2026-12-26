@@ -289,17 +289,50 @@ module Burl
 
       # link-dialog: this machine and its words, the linked and pending
       # machines, and Link a machine....
+      # What the machines step draws in a box `room` pixels tall, from its
+      # first line down: how many agents and linked machines get a row, and
+      # the pixels left under them. `home_extra` is what this machine's row
+      # takes over its usual height. The draw reads its counts from here.
+      # While a trust change is not yet seen, the rows leave it room
+      # (`#trust_look_held`).
+      record LinkLayout, aliases : Int32, machines : Int32, under : Int32
+
+      def link_machines_layout(room : Int32, home_extra : Int32 = 0) : LinkLayout
+        home = link_home
+        ended = home ? !link_home_ended_by.nil? : false
+        held = home ? trust_look_held(ended) : 0
+        row = 26 + (home ? home_extra : 0) + 46
+        aliases = 0
+        if home && !ended
+          count = link_aliases.size
+          if count.zero?
+            row += IDENTITY_LINE_H + 8
+          else
+            aliases = {count, {(room - held - row - LINK_ALIAS_RESERVED) // LINK_ALIAS_ROW_H, 1}.max}.min
+            row += (aliases + (count > aliases ? 1 : 0)) * LINK_ALIAS_ROW_H + 8
+          end
+        end
+        row += 38
+        listed = link_listed.size
+        row += IDENTITY_LINE_H + 8 if listed.zero?
+        machines = ((room - held - LINK_BUTTON_H - row) // LINK_ROW_H).clamp(0, listed)
+        LinkLayout.new(aliases, machines, room - row - machines * LINK_ROW_H)
+      end
+
       private def draw_link_machines_step(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
         right = left + text_w - 10
         home = link_home
         # Whose revocation ended this machine's own key, if one did (frame
         # f4b-r4). Kept for the manifest, which must not query.
         ended_by = @drawn_home_ended_by = home ? link_home_ended_by : nil
+        top = row
         draw_text("This machine", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
         row += 26
+        home_row = row
         row = draw_link_home(home, ended_by, left, row, text_w) if home
+        layout = link_machines_layout(bottom - top, row - home_row)
         row += 46
-        row = draw_link_aliases(left, row, text_w, bottom) if home && !ended_by
+        row = draw_link_aliases(left, row, text_w, layout.aliases) if home && !ended_by
         draw_hrule(left, row, text_w, LINK_LIST_RULE)
         row += 12
         draw_text("Linked machines (yours)", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
@@ -310,9 +343,7 @@ module Burl
             left + 10, row, LINK_FONT_SIZE, Palette.muted)
           row += IDENTITY_LINE_H + 8
         end
-        listed.each do |machine|
-          # A trust change not yet seen keeps room under these rows (REVIEW 3080).
-          break if row + LINK_ROW_H > bottom - trust_look_held - LINK_BUTTON_H
+        listed.first(layout.machines).each do |machine|
           draw_link_name(machine.name, left + 10, row)
           draw_text(short_fingerprint(machine.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
           if machine.state.linked?
@@ -338,7 +369,9 @@ module Burl
           record_region("panel.identity.link_off", left, row, LINK_OPEN_W, LINK_BUTTON_H)
           draw_text("To link machines again, set up a new key for this file.", left + 10, row + LINK_BUTTON_H + 8,
             LINK_SMALL_SIZE + 1, Palette.muted)
-          return row + LINK_BUTTON_H + 26
+          # What changed since the last look is listed here too: no row of
+          # Other people is drawn in this state (REVIEW 3080).
+          return draw_trust_since_ended(left, row + LINK_BUTTON_H + 26, text_w, bottom)
         end
         # TRUST-DIALOG: Other people, then its button beside Link a machine....
         row = draw_people_section(left, row, text_w, bottom) if home
@@ -382,15 +415,14 @@ module Burl
       # line saying how to make one (ruled by burl-coordinator, 2026-11-24,
       # note 1106: "No agent aliases yet: start burl-mcp with --as NAME").
       # What does not fit above the Link button is counted, not drawn.
-      private def draw_link_aliases(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
+      private def draw_link_aliases(left : Int32, row : Int32, text_w : Int32, fit : Int32) : Int32
         aliases = link_aliases
         if aliases.empty?
           draw_text("No agent aliases yet: start burl-mcp with --as NAME", left + 10, row, LINK_FONT_SIZE, Palette.muted)
           record_region("panel.identity.alias_none", left + 10, row, text_w - 10, IDENTITY_LINE_H)
           return row + IDENTITY_LINE_H + 8
         end
-        room = (bottom - trust_look_held - row - LINK_ALIAS_RESERVED) // LINK_ALIAS_ROW_H
-        shown = aliases.first({room, 1}.max)
+        shown = aliases.first(fit)
         shown.each do |entry|
           draw_text(Footer.truncate(entry.name, LINK_NAME_W) { |s| measure_text(s, LINK_FONT_SIZE) },
             left + LINK_ALIAS_INDENT, row, LINK_FONT_SIZE, Palette.text)
