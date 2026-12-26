@@ -311,7 +311,8 @@ module Burl
       # `alias-guidance:<n>` ticks the nth alias's box; `link-with:<name>`
       # links a machine minted from that name, both halves; `trust-by:` and
       # `agent-by:` are such a machine's records (`#script_trust_by!`,
-      # `#script_agent_by!`).
+      # `#script_agent_by!`); `trust-seen` keeps the levels that stand as last
+      # seen in Identity (`#script_trust_seen!`).
       def run_trust_step(step : String) : Bool
         name, _, arg = step.partition(':')
         case name
@@ -333,6 +334,8 @@ module Burl
           script_link_with!(arg)
         when "trust-by"
           script_trust_by!(arg)
+        when "trust-seen"
+          script_trust_seen!
         when "agent-by"
           script_agent_by!(arg)
         when "person-pin"

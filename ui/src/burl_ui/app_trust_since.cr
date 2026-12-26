@@ -228,6 +228,14 @@ module Burl
         STDERR.puts "burl: a level changed in Identity could not be kept as seen: #{ex.class}"
       end
 
+      # The script step `trust-seen`: the levels that stand are what was
+      # last seen in Identity, so a scenario can change one after it.
+      private def script_trust_seen! : Nil
+        home = link_home.try(&.fingerprint) || raise "trust-seen: no key for this notebook"
+        standing = @db.db.using_connection { |conn| Burl::Identity::TrustChanges.standing(conn, home) }
+        trust_look_keep!(home, standing)
+      end
+
       # `changed: new. ` or `changed: was trusted. ` for a row of Other
       # people whose level is not as it was last seen; nil for any other.
       def people_row_mark(person : Burl::Identity::Trust::Person) : String?
