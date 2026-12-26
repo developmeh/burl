@@ -30,6 +30,10 @@ object PageGone {
         if (gone != null && Paths.get(page).normalize() == Paths.get(pagesDir).resolve(gone).normalize())
             "$pagesDir/index.html" else page
 
+    // What "Try again" opens: the page that died, when it is one of the open
+    // notebook's. The reader may have switched notebooks since.
+    fun again(gone: String?, pagesDir: String): String? = gone?.takeIf { LinkPolicy.mayShow(it, pagesDir) }
+
     // Back from a text file returns to the note it was opened from; from a
     // note it goes on to the tree, as before.
     fun backReturns(url: String?, pagesDir: String, canGoBack: Boolean): Boolean =

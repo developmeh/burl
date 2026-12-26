@@ -596,7 +596,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
                 if (url == PageGone.AGAIN || url == PageGone.INDEX) {
-                    val again = goneUrl.takeIf { url == PageGone.AGAIN }
+                    val again = PageGone.again(goneUrl, pagesDir).takeIf { url == PageGone.AGAIN }
                     view.loadUrl(again ?: PageUrl.of(File(pagesDir, "index.html").path))
                     return true
                 }

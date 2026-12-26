@@ -68,6 +68,10 @@ fun main() {
     check("back from a note goes on to the tree", !PageGone.backReturns("file://$index", pages, true))
     check("back from the gone page goes on to the tree", !PageGone.backReturns("about:blank", pages, true))
 
+    check("try again opens the page that died", PageGone.again("file://$index", pages) == "file://$index")
+    check("not after another notebook was opened", PageGone.again("file://$index", "${pages}2") == null)
+    check("with nothing died there is nothing to try", PageGone.again(null, pages) == null)
+
     check("the gone page says what happened", PageGone.WORDS in PageGone.html())
     check("it offers both ways on", PageGone.AGAIN in PageGone.html() && PageGone.INDEX in PageGone.html())
 
