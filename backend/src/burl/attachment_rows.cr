@@ -157,8 +157,9 @@ module Burl
     # Writes `from`'s bytes with digest `digest` into `conn`'s `files` row
     # `file_id`, which has no chunks: a large file's chunks as stored, one
     # at a time, or an embedded file's bytes. Returns their size, or nil
-    # when `from` has none. The caller has held `from`'s rows to their
-    # bytes.
+    # when `from` has none. Embedded bytes are written only when they
+    # are what `digest` names. The caller has held `from`'s chunked rows
+    # to their bytes.
     def self.fill_from!(from : DB::Database, conn : DB::Connection, file_id : Int64, digest : String) : Int64?
       row = from.query_one?(<<-SQL, digest, as: {Int64, Int64, Int64, String})
         SELECT id, size_raw, size_stored, codec FROM files f
@@ -171,7 +172,8 @@ module Burl
         return size_raw
       end
       bytes = local_bytes(from, digest)
-      bytes.size.to_i64 if bytes && fill_row(conn, file_id, bytes)
+      return unless bytes && content_digest(bytes) == digest
+      bytes.size.to_i64 if fill_row(conn, file_id, bytes)
     end
 
     # Copies `files` row `file_id` from `from` onto `conn`, with its
