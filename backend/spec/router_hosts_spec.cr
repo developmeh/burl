@@ -487,6 +487,9 @@ describe "Burl::Router::Run on the LAN (plan 1629, ROUTER-6)" do
         held[0]["note"].as_s.should eq(%("Alpha"))
         held[0]["consumed_at"]?.try(&.raw).should be_nil
         held[0]["bytes"].as_i64.should be > 0
+        rows = router.control.call("forks", {"name" => "alpha", "sizes" => "no"}).as_a
+        rows.map { |row| {row["copy_id"], row["note"], row["bytes"].raw} }
+          .should eq(held.map { |row| {row["copy_id"], row["note"], nil} })
 
         router.control.call("set-receive", {"name" => "alpha", "on" => "true"})
         router.control.call("receiving", arg)["receive"].as_bool.should be_true

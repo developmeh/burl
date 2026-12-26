@@ -97,7 +97,7 @@ describe Burl::UI::RouterWindow::HeldForksPage do
     held.cards[0].holds_line(true).should eq("holds 293 B . the newest: a phone likely holds it")
     held.cards[1].served_line.should eq("served 2026-11-18 21:12 . drained 2026-11-18 21:40")
     held.cards[1].holds_line(false).should eq("holds 517 B")
-    client.asked.last.should eq({"forks", {"name" => "recipes"}})
+    client.asked.last.should eq({"forks", {"name" => "recipes", "sizes" => "no"}})
   end
 
   it "says sizes the way the app does" do
