@@ -138,7 +138,7 @@ end
 
 # Another machine's note, sent to a host in this process while the run is part
 # way. The block sends; it is not answered until the run has ended.
-private def duewhole_sent(win : DueWhole, &send : String, String, Burl::Database ->) : Nil
+private def duewhole_sent(win : DueWhole, stop : Bool = false, &send : String, String, Burl::Database ->) : Nil
   path = File.join(File.dirname(win.db.path), "sent.burl")
   win.db.save_copy_to(path)
   sender = Burl::Database.open(path)
@@ -166,17 +166,19 @@ private def duewhole_sent(win : DueWhole, &send : String, String, Burl::Database
       nil
     end
     early.should be_nil
+    host.close if stop
     win.app.duewhole_finish!
     select
     when told = answered.receive
-      told.try { |ex| raise ex }
+      told.try { |ex| raise ex } unless stop
     when timeout(15.seconds)
       fail "the send was not answered"
     end
+    sleep 500.milliseconds
     win.records.should eq(["ran"])
-    win.notes.all.map(&.title).should contain("From the phone")
+    win.notes.all.map(&.title).includes?("From the phone").should eq(!stop)
   ensure
-    host.close
+    host.close unless stop
     sender.close
   end
 end
@@ -279,6 +281,19 @@ describe "a scheduled run across the notebook, on the window" do
     duewhole_window do |win|
       held = Burl::Merkle.new(win.db.db).roots.map(&.hash).uniq
       duewhole_sent(win) { |url, code, sender| Burl::Serve::Client.send_up(url, code, sender, held).not_nil!.nothing_to_do.should be_false }
+    end
+  end
+
+  it "takes no file that waited once the host has stopped" do
+    duewhole_window do |win|
+      duewhole_sent(win, stop: true) { |url, code, sender| Burl::Serve::Client.send(url, code, sender.path) }
+    end
+  end
+
+  it "takes no sync's objects that waited once the host has stopped" do
+    duewhole_window do |win|
+      held = Burl::Merkle.new(win.db.db).roots.map(&.hash).uniq
+      duewhole_sent(win, stop: true) { |url, code, sender| Burl::Serve::Client.send_up(url, code, sender, held) }
     end
   end
 
