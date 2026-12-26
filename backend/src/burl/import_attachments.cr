@@ -639,8 +639,9 @@ module Burl
       # - one theirs holds that mine and the base lack is asked about, one
       #   at a time, and only when its bytes came along;
       # - one the base and mine hold and theirs no longer does is removed,
-      #   when theirs brings nothing new and the name does not go from mine
-      #   while theirs still has it.
+      #   when theirs brings nothing new;
+      # - where removing it would leave mine without the name while theirs has
+      #   it, each side having let a different file go, theirs is asked about.
       private def merge_same_name(sid : String, note_id : Int64, filename : String,
                                   bs : Array(AttachmentRow), ms : Array(AttachmentRow),
                                   ts : Array(AttachmentRow), base_obj : Merkle::NoteObject?,
@@ -656,7 +657,12 @@ module Burl
         end
         if fresh.empty?
           gone = ms.select { |r| r.digest.try { |d| base.includes?(d) && !theirs.includes?(d) } }
-          return if skipped || (gone.size == ms.size && !ts.empty?)
+          return if skipped
+          if gone.size == ms.size && !ts.empty?
+            kept = ts.select(&.present).min_by?(&.digest.to_s) || return
+            queue_attachment(sid, filename, Import.shown_mine(ms, theirs), kept, base_obj, theirs_obj)
+            return
+          end
           gone.each { |r| remove_attachment(note_id, r) }
           return
         end
