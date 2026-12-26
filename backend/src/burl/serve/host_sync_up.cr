@@ -133,7 +133,7 @@ module Burl
       private def serve_sync_up(context : HTTP::Server::Context) : Nil
         # Never past what this host takes by `/receive` either.
         with_up_spool(context, "json", Math.min(@sync_up_json_cap, @max_receive_bytes)) do |path, _sha, holder| # rule:upreceivecap
-        # Before the body is read into memory.
+          # Before the body is read into memory.
           next refuse(context, 503, HOST_STOPPED) unless wait_for_writes
           sweep_up_bytes
           up = begin
