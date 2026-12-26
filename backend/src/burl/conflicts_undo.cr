@@ -132,7 +132,9 @@ module Burl
       lines[1].try { |order| blocks.order!(note_id, order) }
       guidance.each { |b| Guidance.new(conn).set_line(b.stable_id, b.text, b.rich_spans) }
       restore_fields!(db, conn, notes, note_id, before, fields)
-      files.each { |(name, now_name, digest)| restore_file!(db, conn, notes, note_id, note_sid, name, now_name, digest) }
+      files.each do |(name, now_name, digest, over)|
+        restore_file!(db, conn, notes, note_id, note_sid, name, now_name, digest, over)
+      end
     end
 
     # The body lines to write back, and the order to put back when the
@@ -214,20 +216,31 @@ module Burl
       Archive.misplaced(conn, note_id).each { |(id, archived)| notes.set_archived(id, archived) }
     end
 
-    # Each file name the answer changed: the name to put back, the name it
-    # has now, and the bytes it held. nil when one changed since.
+    # Each file the answer changed: the name to put back, the name it has
+    # now, the bytes it held, and, where the name has two files, the bytes
+    # of the one to put them in place of. nil when one changed since.
     private def self.undo_files(before : Merkle::NoteObject, after : Merkle::NoteObject,
-                                live : Merkle::NoteObject) : Array({String, String, String})?
-      b, a, l = named_files(before), named_files(after), named_files(live)
-      return [] of {String, String, String} if b == a
-      changes = [] of {String, String, String}
+                                live : Merkle::NoteObject) : Array({String, String, String, String?})?
+      b_all, a_all, l_all = digests_by_name(before), digests_by_name(after), digests_by_name(live)
+      paired = (b_all.keys + a_all.keys + l_all.keys).uniq!.select do |name|
+        {b_all, a_all, l_all}.any? { |side| side[name].size > 1 }
+      end
+      changes = [] of {String, String, String, String?}
+      paired.each do |name|
+        removed, added = b_all[name] - a_all[name], a_all[name] - b_all[name]
+        next if removed.empty?
+        return nil unless added.all? { |d| l_all[name].includes?(d) } && removed.none? { |d| l_all[name].includes?(d) }
+        removed.each_with_index { |digest, i| changes << {name, name, digest, added[i]?} }
+      end
+      b, a, l = {before, after, live}.map { |note| named_files(note).reject { |name, _| paired.includes?(name) } }
+      return changes if b == a
       b.each do |name, digest|
         next if a[name]? == digest
         # Taking the copy's name for the same bytes (ADR-0056 NH-2) moved
         # them to another name; otherwise the bytes under this name changed.
         now_name = a.find { |(n, d)| d == digest && !b.has_key?(n) }.try(&.[0]) || name
         return nil unless l[now_name]? == a[now_name]?
-        changes << {name, now_name, digest}
+        changes << {name, now_name, digest, nil.as(String?)}
       end
       changes
     end
@@ -238,10 +251,19 @@ module Burl
       files
     end
 
+    # Every digest `note` gives each name.
+    private def self.digests_by_name(note : Merkle::NoteObject) : Hash(String, Array(String))
+      names = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
+      note.attached.files.each { |f| names[f.filename] = names[f.filename] << f.content_hash }
+      note.attached.linked.each { |l| (name = l.name) && (names[name] = names[name] << l.content_hash) }
+      names
+    end
+
     # Puts `digest`'s bytes back under `name`: by renaming them back when
     # the answer only renamed them, else from the bytes kept parked.
     private def self.restore_file!(db : Database, conn : DB::Connection, notes : Notes, note_id : Int64,
-                                   note_sid : String, name : String, now_name : String, digest : String) : Nil
+                                   note_sid : String, name : String, now_name : String, digest : String,
+                                   over : String?) : Nil
       if now_name != name
         args = Verbs::Args.new(JSON.parse({"note" => note_id, "file" => now_name, "name" => name}.to_json))
         Verbs.find("attachment.rename").not_nil!.run(notes, args)
@@ -249,22 +271,35 @@ module Burl
       end
       bytes = Attachments.local_bytes(conn, digest) || raise UndoNotAllowed.new(UNDO_GONE)
       mime = Attachments.file_id_for(conn, digest).try { |id| Attachments.mime_of_file(conn, id) }
-      swap_file!(db, conn, note_id, note_sid, name, bytes, mime)
+      swap_file!(db, conn, note_id, note_sid, name, bytes, mime, over)
     end
 
     # Puts `bytes` under `name` in note `note_id`, and keeps the bytes it
     # held there as a parked `files` row: the `note_files` trigger would
     # drop them with their last link, and an undo, or answering again
     # after one, needs them (burl-coordinator, 2026-12-07: kept while the
-    # answer's undo pins are, `.prune_undo!`).
+    # answer's undo pins are, `.prune_undo!`). Where the note has two files
+    # of the name, only the one holding `over` is replaced.
     private def self.swap_file!(db : Database, conn : DB::Connection, note_id : Int64, note_sid : String,
-                                name : String, bytes : Bytes, mime : String?) : Nil
-      held = Import.attachment_rows(conn, "main", note_sid)[note_sid]?
-        .try(&.find { |r| r.filename == name && !r.kind.shortcut? && r.present })
-      outgoing = held.try(&.digest).try { |d| Attachments.local_bytes(conn, d) }
-      Attachments.drop_named!(conn, note_id, name)
+                                name : String, bytes : Bytes, mime : String?, over : String?) : Nil
+      rows = (Import.attachment_rows(conn, "main", note_sid)[note_sid]? || [] of Import::AttachmentRow)
+        .select { |r| r.filename == name && !r.kind.shortcut? }
+      paired = rows.size > 1
+      held = paired ? (rows.find { |r| r.digest == over } || Import.shown_mine(rows, [] of String)) : rows.find(&.present)
+      outgoing = held.try { |r| r.digest if r.present }.try { |d| Attachments.local_bytes(conn, d) }
+      if paired && held
+        if held.kind.sqlar?
+          Attachments.drop_sqlar!(conn, held.key)
+        else
+          Attachments.unlink_file!(conn, note_id, held.key.to_i64, held.role)
+        end
+      else
+        Attachments.drop_named!(conn, note_id, name)
+      end
       outgoing.try { |b| Attachments.store_file(conn, name, b, held.try(&.mime)) }
-      if bytes.size <= Attachments::SQLAR_MAX_BYTES
+      # One embedded file of a name at most: a second goes to `files`.
+      taken = paired && rows.any? { |r| r != held && r.kind.sqlar? }
+      if bytes.size <= Attachments::SQLAR_MAX_BYTES && !taken
         Attachments.insert_sqlar(conn, note_id, name, bytes, mime)
       else
         file_id = Attachments.store_file(conn, name, bytes, mime)[0]

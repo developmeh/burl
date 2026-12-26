@@ -207,6 +207,23 @@ module Burl
       nil
     end
 
+    # Every digest `note` gives `filename`: one, unless an older burl left
+    # the note with two files of that name.
+    def self.object_digests(conn, note : Merkle::NoteObject, filename : String) : Array(String)
+      found = note.attached.files.select { |e| e.filename == filename }.map(&.content_hash)
+      note.attached.linked.each do |e|
+        found << e.content_hash if (e.name || Attachments.name_hint_for(conn, e.content_hash)) == filename
+      end
+      found
+    end
+
+    # Which of mine's files of one name a question shows, and "take theirs"
+    # replaces: one whose bytes are here, one theirs does not hold, then by
+    # digest, so the drain, the card and the answer pick the same.
+    def self.shown_mine(rows : Array(AttachmentRow), theirs : Enumerable(String)) : AttachmentRow
+      rows.min_by { |r| {r.present ? 0 : 1, theirs.includes?(r.digest) ? 1 : 0, r.digest.to_s} }
+    end
+
     # An attachment conflict's `block_stable_id`: one key per note and
     # filename, so two rows on one note stay apart under the queue's
     # one-row-per-key index.
@@ -435,10 +452,15 @@ module Burl
           mine, theirs = rename_large_files(sid, mine, theirs, base_obj, theirs_obj)
           base = base_obj ? Import.base_attachments(base_obj, mine + theirs) : [] of AttachmentRow
           (base + mine + theirs).map(&.match_key).uniq!.each do |key|
-            b = base.find { |r| r.match_key == key }
-            m = mine.find { |r| r.match_key == key }
-            t = theirs.find { |r| r.match_key == key }
-            merge_attachment(sid, note_id, key[0], b, m, t, base_obj, theirs_obj)
+            bs = base.select { |r| r.match_key == key }
+            ms = mine.select { |r| r.match_key == key }
+            ts = theirs.select { |r| r.match_key == key }
+            # rule:twoofaname
+            if !key[1] && {bs.size, ms.size, ts.size}.any?(&.> 1)
+              merge_same_name(sid, note_id, key[0], bs, ms, ts, base_obj, theirs_obj)
+            else
+              merge_attachment(sid, note_id, key[0], bs.first?, ms.first?, ts.first?, base_obj, theirs_obj)
+            end
           end
         end
         bring_skipped
@@ -610,10 +632,48 @@ module Burl
         end
       end
 
+      # A name with more than one file on some side, as an older burl could
+      # leave it. Compared by the files' digests and never by which row
+      # comes first, and no file is taken for a new version of another:
+      #
+      # - one theirs holds that mine and the base lack is asked about, one
+      #   at a time, and only when its bytes came along;
+      # - one the base and mine hold and theirs no longer does is removed,
+      #   when theirs brings nothing new and the name does not go from mine
+      #   while theirs still has it.
+      private def merge_same_name(sid : String, note_id : Int64, filename : String,
+                                  bs : Array(AttachmentRow), ms : Array(AttachmentRow),
+                                  ts : Array(AttachmentRow), base_obj : Merkle::NoteObject?,
+                                  theirs_obj : Merkle::NoteObject?) : Nil
+        skipped = skipped?(sid, filename, ms.first?, ts.first?)
+        base = bs.compact_map(&.digest).to_set
+        mine = ms.compact_map(&.digest).to_set
+        theirs = ts.compact_map(&.digest).to_set
+        fresh = ts.reject { |r| r.digest.try { |d| mine.includes?(d) || base.includes?(d) } }
+        if ms.empty?
+          fresh.each { |r| add_attachment(note_id, r) }
+          return
+        end
+        if fresh.empty?
+          gone = ms.select { |r| r.digest.try { |d| base.includes?(d) && !theirs.includes?(d) } }
+          return if skipped || (gone.size == ms.size && !ts.empty?)
+          gone.each { |r| remove_attachment(note_id, r) }
+          return
+        end
+        offered = fresh.select(&.present).min_by?(&.digest.to_s) || return
+        queue_attachment(sid, filename, Import.shown_mine(ms, theirs), offered, base_obj, theirs_obj)
+      end
+
       private def queue_attachment(sid : String, filename : String, m : AttachmentRow,
                                    t : AttachmentRow, base_obj : Merkle::NoteObject?,
                                    theirs_obj : Merkle::NoteObject?, preview : String? = nil) : Nil
-        return if asked_before?(sid, filename, m, t)
+        if asked_before?(sid, filename, m, t)
+          # Asked about a file whose bytes were not here: kept now, so
+          # that the answer given or to come has them. rule:askedfills
+          empty = t.digest.try { |d| Attachments.parked(@conn, d) }.try { |(_, here)| !here }
+          park_attachment(t) if t.present && empty
+          return
+        end
         park_attachment(t)
         mine_obj = @mine_by_sid[sid]?.try(&.other) || base_obj
         queue(sid, Import.attachment_key(sid, filename), base_obj.try(&.hash),
@@ -632,10 +692,19 @@ module Burl
                                 m : AttachmentRow, t : AttachmentRow) : Bool
         pair = [m.digest, t.digest].sort_by!(&.to_s)
         Conflicts.attachment_rows(@conn, sid, filename).any? do |mine_hash, theirs_hash|
-          asked = [mine_hash, theirs_hash.as(String?)].map do |hash|
-            hash.try { |h| @store.note_object?(h) }.try { |obj| Import.object_digest(@conn, obj, filename) }
+          sides = [mine_hash, theirs_hash.as(String?)].map do |hash|
+            obj = hash.try { |h| @store.note_object?(h) }
+            obj ? Import.object_digests(@conn, obj, filename) : [] of String
           end
-          asked.sort_by!(&.to_s) == pair
+          if sides.all? { |digests| digests.size <= 1 }
+            next sides.map(&.first?).sort_by!(&.to_s) == pair
+          end
+          # More than one file of the name on a side: the two asked about
+          # are one held by each side and not by the other.
+          a, b = sides[0], sides[1]
+          [{m.digest, t.digest}, {t.digest, m.digest}].any? do |one, other|
+            !!one && !!other && a.includes?(one) && b.includes?(other) && !a.includes?(other)
+          end
         end
       end
 

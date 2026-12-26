@@ -147,6 +147,10 @@ module Burl
           raise Refused.new("Note #{note_id} has no attachment named #{filename.inspect}; " \
                             "it has: #{all.map(&.filename).join(", ")}")
         end
+        if found.count { |a| !a.kind.shortcut? } > 1
+          raise Refused.new("This note has two files named #{filename}. Attach the one you want to rename " \
+                            "again under its new name, then remove that one.")
+        end
         if found.size > 1
           raise Refused.new("Note #{note_id} has #{found.size} attachments named #{filename.inspect} " \
                             "(#{found.map(&.kind.to_s.downcase).join(", ")}); rename one in burl first")
