@@ -4068,14 +4068,21 @@ module Burl
 
       # Which side's key stands when one side's only differs from the base by
       # a repair (`SortTwins`): it gives way to a move of the note, and stands
-      # when the other side did not move it. Nil for every other difference.
+      # when the other side did not move it. Where the base has the note
+      # elsewhere or not at all, one side's key that is the other's repaired,
+      # under one parent (`together`), is no move either. Nil for every other
+      # difference.
       private def repair_side(sid : String, field : String, base_v : String?,
-                              mine_v : String?, theirs_v : String?) : Side?
+                              mine_v : String?, theirs_v : String?, together : Bool) : Side?
         return unless field == "sort_key"
         if SortTwins.repair_of?(base_v, mine_v, sid) && theirs_v != base_v # rule:movedtheirs
           Side::Theirs
         elsif SortTwins.repair_of?(base_v, theirs_v, sid)
           Side::Mine
+        elsif together && SortTwins.repair_of?(theirs_v, mine_v, sid) # rule:minerepaired
+          Side::Mine
+        elsif together && SortTwins.repair_of?(mine_v, theirs_v, sid) # rule:theirsrepaired
+          Side::Theirs
         end
       end
 
@@ -4095,7 +4102,8 @@ module Burl
           end
           next if mine_v == theirs_v
           base_v = base_obj.try { |b| field_of(b, field) }
-          if side = repair_side(sid, field, base_v, mine_v, theirs_v)
+          together = field_of(mine_obj, "parent") == field_of(theirs_obj, "parent")
+          if side = repair_side(sid, field, base_v, mine_v, theirs_v, together)
             fields[field] = theirs_v if side.theirs? # rule:movewins
           elsif base_obj && base_v == mine_v
             fields[field] = theirs_v
