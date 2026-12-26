@@ -335,6 +335,7 @@ module Burl
         limits = own.try { |recipe| BurlRecipe::Trigger.limits_of(BurlRecipe::Parser.note(recipe.body)) }
         date = now.to_s("%F")
         entry.count_failures(ran.outcome)
+        entry.kept_ms = ran.kept_ms unless ran.outcome == "skipped"
         entry.held_on ||= date if entry.counted(date) >= (limits.try(&.per_day) || ceiling) || entry.failures >= FAILURES_HELD
         counted
       end
@@ -428,6 +429,7 @@ module Burl
         entry = look(notes, parent)
         was.try do |old|
           entry.last_run_ms = old.last_run_ms
+          entry.kept_ms = old.kept_ms
           entry.held_on = old.held_on
           entry.stopped = old.stopped?
           entry.day, entry.today, entry.failures = old.day, old.today, old.failures
@@ -436,10 +438,18 @@ module Burl
         entry
       end
 
+      # How many times what a run held the notebook the next one waits, so
+      # the other writers have most of the time between.
+      KEPT_TIMES = 5
+
+      private def self.spacing_of(due : Pending, floor : Int32) : Time::Span
+        {due.limits.spacing || floor.seconds, (due.entry.kept_ms * KEPT_TIMES).milliseconds}.max
+      end
+
       # The soonest `due` could start: its wait over, and its spacing since
       # the last run.
       private def self.next_start_ms(due : Pending, floor : Int32) : Int64
-        spacing = due.limits.spacing || floor.seconds
+        spacing = spacing_of(due, floor)
         spaced = due.entry.last_run_ms.try { |last| last + spacing.total_milliseconds.to_i64 }
         {due.ready_ms, spaced || 0_i64}.max
       end
@@ -451,7 +461,7 @@ module Burl
         entry = due.entry
         return false if entry.held_on || entry.stopped? || now.to_unix_ms < due.ready_ms
         if last = entry.last_run_ms
-          spacing = due.limits.spacing || floor.seconds
+          spacing = spacing_of(due, floor)
           return false if (now.to_unix_ms - last).abs < spacing.total_milliseconds
         end
         date = now.to_s("%F")

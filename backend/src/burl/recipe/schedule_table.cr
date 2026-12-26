@@ -160,7 +160,8 @@ module Burl
       # What the due-check did with one pending occurrence.
       # `held` is set when the recipe no longer may run (`DueRead#held`).
       record Done, title : String, scheduled_for : String, outcome : String, written : Int32, reason : String?,
-        held : Bool = false, wrote : Array(Int64) = [] of Int64, recipe : String = ""
+        held : Bool = false, wrote : Array(Int64) = [] of Int64, recipe : String = "",
+        kept_ms : Int64 = 0
 
       # Runs what is due at wall-clock `now` and records it: the body of
       # burl-ui's tick and of `recipes run-due`. A late occurrence of a

@@ -66,6 +66,8 @@ module Burl
           # When its last triggered run started, in milliseconds, for the
           # spacing.
           property last_run_ms : Int64? = nil
+          # How long that run held the notebook, when it found across it.
+          property kept_ms : Int64 = 0
           # The changes no run has started for, by the note's stable id, and
           # when the first of them was made: what a wait is counted from.
           property met = {} of String => Met

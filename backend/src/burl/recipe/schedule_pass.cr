@@ -124,6 +124,10 @@ module Burl
         # Why the run's one write was taken back.
         @taken_back = false
 
+        # How long its one write held the notebook, for a triggered recipe's
+        # next start.
+        @kept = Time::Span.zero
+
         getter run : Run
 
         def note_id : Int64
@@ -307,12 +311,14 @@ module Burl
         # more notes than its limit. A note the run makes is not counted.
         # False: there is no list it stops before.
         private def run_whole!(notes : Notes, pause : Proc(Nil)? = nil, began_write : Proc(Nil)? = nil) : Bool
+          keeping = nil.as(Time::Instant?)
           limit = BurlRecipe::Trigger.found_of(BurlRecipe::Parser.note(@note.body)) || BurlRecipe::Trigger::FOUND_NOTES
           began = false
           notes.atomically do |conn|
             began = true
             began_write.try(&.call)
             held_from = Time.instant
+            keeping = held_from
             over = -> { Time.instant - held_from > Started.held_most }
             # Read again under the lock: what runs is still what was accepted.
             look_again!(notes, @acceptance.on(conn))
@@ -346,6 +352,8 @@ module Burl
             @stopped_by = Schedule.stopped_by(ex)
           end
           raise ex
+        ensure
+          @kept = Time.instant - keeping if keeping
         end
 
         # Runs on the window up to a list it can work out off it. True when it
@@ -363,7 +371,8 @@ module Burl
         private def record!(log : TableRunLog, outcome : String, written : Int32, reason : String?, detail : String) : Done
           log.record!(RunRecord.new(@note.stable_id, @scheduled, @device, outcome, @ran_at, detail), @hash)
           wrote = @run.records.flat_map(&.leaves).flat_map(&.dones).flat_map(&.wrote.keys).uniq!
-          Done.new(@note.title, @scheduled, outcome, written, reason, held: !@held.nil?, wrote: wrote, recipe: @note.stable_id)
+          Done.new(@note.title, @scheduled, outcome, written, reason, held: !@held.nil?, wrote: wrote, recipe: @note.stable_id,
+            kept_ms: @kept.total_milliseconds.ceil.to_i64)
         end
       end
     end
