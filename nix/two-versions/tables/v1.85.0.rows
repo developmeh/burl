@@ -163,3 +163,20 @@ ROW|paired old, then both updated|home=new other=new|signed sync: merge what cam
 ROW|paired old, then both updated|home=new other=new|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
 ROW|paired old, then both updated|home=new other=new|phone: first sync once updated|WORKS|target v46->v46 unchanged|source vnone->vnone|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] No
 FMT|paired old, then both updated|home: plain v46 shared v46 pocket v46|other: plain v45 shared v46 phone v46
+ROW|two notes at one place, both old|home=old other=old|signed sync: pull|WORKS|target vnone->v45 changed|source v45->v45|pulled the changes, Matched
+ROW|two notes at one place, both old|home=old other=old|signed sync: merge what came|WORKS|target v45->v45 changed|source v45->v45|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 1, waiting 0 (proposal ID) no conflicts
+ROW|two notes at one place, both old|home=old other=old|signed sync: send|WORKS|target v45->v45 changed|source v45->v45|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|two notes at one place, both old|home=old other=old|signed sync: pull|FAILS(1)|target vnone->vnone unchanged|source v45->v45|Burl::Checkout::Error: checkout of pulled:live rebuilt to ID, not ID — rolled back
+ROW|two notes at one place, both old|home=old other=old|signed sync: merge what came|FAILS(1)|target v45->v45 unchanged|source vnone->vnone|burl-backend: T/desk/s-got.burl does not exist
+ROW|two notes at one place, both old|home=old other=old|signed sync: send|WORKS|target v45->v45 changed|source v45->v45|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 2" 1 time(s)
+ROW|two notes at one place, home updated|home=new other=old|home: router upgrade shared --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v45 -> v46 shared: upgraded v45 -> v46; the file as it was is at T/host/shared.burl.v45-backup (to go back, rename it to T/host/shared.burl)
+ROW|two notes at one place, home updated|home=new other=old|home: router upgrade pocket --yes|WORKS|target v45->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v45 -> v46 pocket: upgraded v45 -> v46; the file as it was is at T/host/pocket.burl.v45-backup (to go back, rename it to T/host/pocket.burl)
+ROW|two notes at one place, home updated|home=new other=old|signed sync: pull|WORKS|target vnone->v45 changed|source v46->v46|pulled the changes, Matched
+ROW|two notes at one place, home updated|home=new other=old|signed sync: merge what came|WORKS|target v45->v45 changed|source v45->v45|kept 3 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 1, waiting 0 (proposal ID) no conflicts
+ROW|two notes at one place, home updated|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v45->v45|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 3" 1 time(s)
+ROW|two notes at one place, home updated|home=new other=old|signed sync: pull|WORKS|target vnone->v45 changed|source v46->v46|pulled the changes, Matched
+ROW|two notes at one place, home updated|home=new other=old|signed sync: merge what came|WORKS|target v45->v45 unchanged|source v45->v45|kept 1 of home's root(s) as history nothing to do: import successful, no changes
+ROW|two notes at one place, home updated|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v45->v45|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 4" 1 time(s)
+SAY|two notes at one place, home updated|host titles|Active From home From the desk Question
+SAY|two notes at one place, home updated|desk titles|Active From home From the desk Question
+FMT|two notes at one place, home updated|home: plain v46 shared v46 pocket v46|other: plain v45 shared v45 phone v45
