@@ -1,0 +1,179 @@
+FMT|paired old, then home updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+FMT|paired old, then home updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|paired old, then home updated|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|paired old, then home updated|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|paired old, then home updated|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|paired old, then home updated|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes
+ROW|paired old, then home updated|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes
+ROW|paired old, then home updated|home=new other=old|home: router upgrade shared|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|paired old, then home updated|home=new other=old|home: router upgrade pocket|WORKS|target v46->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v46, already this burl's format nothing to upgrade
+FMT|paired old, then home updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 2" 1 time(s)
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes  3=- [x] Yes
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes  3=- [x] Yes
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|typed code: related|WORKS|target v46->v46 unchanged|source vnone->vnone|host v2:KEY (pinned) theirs HASH…  mine HASH… 6 shared root(s); a merge would use HASH… nothing was fetched -- `burl-backend pull` is the next step
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|typed code: pull|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… T/desk/got.burl: N bytes, rebuilt from N bytes received (1 of home's root(s) and 3 object(s) new here)  T/desk/got.burl -> T/desk/plain.burl copy (unstamped; base discovered from a shared root) base HASH…  theirs HASH…      from checkpoint:ID (checkpoint) at TIME  notes   (none)  blocks   added     Active / HASH…  host line  0 note change(s), 1 block change(s), 0 conflict(s) nothing was written  to apply it: burl-backend merge T/desk/plain.burl T/desk/got.burl
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|typed code: merge the pulled file|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/got.burl into T/desk/plain.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|typed code: send|WORKS|target v46->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… sent N bytes; the host merged it (import ID), 0 conflict(s) queued there for its owner |home holds "desk line 3" 1 time(s)
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|typed code: fetch the whole file|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) T/desk/whole.burl: N bytes, sha256 verified
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|open the fetched file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host by code 1 desk by code 1 host line desk line 3
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|file: home opens the other's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host by code 1 desk by code 1 host line desk line 3
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|file: other opens home's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host by code 1 desk by code 1 host line desk line 3
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|file: home merges the other's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+ROW|paired old, home updated and notebooks upgraded|home=new other=old|file: other merges home's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+FMT|paired old, home updated and notebooks upgraded|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+FMT|paired old, then other updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|paired old, then other updated|home=old other=new|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|paired old, then other updated|home=old other=new|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|paired old, then other updated|home=old other=new|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|paired old, then other updated|home=old other=new|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes
+ROW|paired old, then other updated|home=old other=new|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes
+ROW|paired old, then other updated|home=old other=new|typed code: related|WORKS|target v46->v46 unchanged|source vnone->vnone|host v2:KEY (pinned) theirs HASH…  mine HASH… 6 shared root(s); a merge would use HASH… nothing was fetched -- `burl-backend pull` is the next step
+ROW|paired old, then other updated|home=old other=new|typed code: pull|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… T/desk/got.burl: N bytes, rebuilt from N bytes received (1 of home's root(s) and 3 object(s) new here)  T/desk/got.burl -> T/desk/plain.burl copy (unstamped; base discovered from a shared root) base HASH…  theirs HASH…      from checkpoint:ID (checkpoint) at TIME  notes   (none)  blocks   added     Active / HASH…  host line  0 note change(s), 1 block change(s), 0 conflict(s) nothing was written  to apply it: burl-backend merge T/desk/plain.burl T/desk/got.burl
+ROW|paired old, then other updated|home=old other=new|typed code: merge the pulled file|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/got.burl into T/desk/plain.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|paired old, then other updated|home=old other=new|typed code: send|WORKS|target v46->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… sent N bytes; the host merged it (import ID), 0 conflict(s) queued there for its owner |home holds "desk line 2" 1 time(s)
+ROW|paired old, then other updated|home=old other=new|typed code: fetch the whole file|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) T/desk/whole.burl: N bytes, sha256 verified
+ROW|paired old, then other updated|home=old other=new|open the fetched file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host by code 1 desk by code 1 host line desk line 2
+ROW|paired old, then other updated|home=old other=new|file: home opens the other's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host by code 1 desk by code 1 host line desk line 2
+ROW|paired old, then other updated|home=old other=new|file: other opens home's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host by code 1 desk by code 1 host line desk line 2
+ROW|paired old, then other updated|home=old other=new|file: home merges the other's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+ROW|paired old, then other updated|home=old other=new|file: other merges home's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+FMT|paired old, then other updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+FMT|never paired, home old|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone vnone
+ROW|never paired, home old|home=old other=new|pair|WORKS|host/shared v46|desk/shared v46|accepted
+ROW|never paired, home old|home=old other=new|phone: add|WORKS|host/pocket v46|desk/pocket v46|accepted
+ROW|never paired, home old|home=old other=new|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|never paired, home old|home=old other=new|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 1 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|never paired, home old|home=old other=new|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|never paired, home old|home=old other=new|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes
+ROW|never paired, home old|home=old other=new|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes
+ROW|never paired, home old|home=old other=new|typed code: related|WORKS|target v46->v46 unchanged|source vnone->vnone|host v2:KEY (pinned) theirs HASH…  mine HASH… 3 shared root(s); a merge would use HASH… nothing was fetched -- `burl-backend pull` is the next step
+ROW|never paired, home old|home=old other=new|typed code: pull|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… T/desk/got.burl: N bytes, rebuilt from N bytes received (1 of home's root(s) and 3 object(s) new here)  T/desk/got.burl -> T/desk/plain.burl copy (unstamped; base discovered from a shared root) base HASH…  theirs HASH…      from checkpoint:ID (checkpoint) at TIME  notes   (none)  blocks   added     Active / HASH…  host line  0 note change(s), 1 block change(s), 0 conflict(s) nothing was written  to apply it: burl-backend merge T/desk/plain.burl T/desk/got.burl
+ROW|never paired, home old|home=old other=new|typed code: merge the pulled file|WORKS|target v46->v46 changed|source v46->v46|kept 1 of home's root(s) as history merged T/desk/got.burl into T/desk/plain.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|never paired, home old|home=old other=new|typed code: send|WORKS|target v46->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… sent N bytes; the host merged it (import ID), 0 conflict(s) queued there for its owner |home holds "desk line 2" 1 time(s)
+ROW|never paired, home old|home=old other=new|typed code: fetch the whole file|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) T/desk/whole.burl: N bytes, sha256 verified
+ROW|never paired, home old|home=old other=new|open the fetched file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host line desk line 2
+ROW|never paired, home old|home=old other=new|file: home opens the other's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host line desk line 2
+ROW|never paired, home old|home=old other=new|file: other opens home's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host line desk line 2
+ROW|never paired, home old|home=old other=new|file: home merges the other's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+ROW|never paired, home old|home=old other=new|file: other merges home's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+FMT|never paired, home old|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+FMT|never paired, home new|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone vnone
+ROW|never paired, home new|home=new other=old|pair|WORKS|host/shared v46|desk/shared v46|accepted
+ROW|never paired, home new|home=new other=old|phone: add|WORKS|host/pocket v46|desk/pocket v46|accepted
+ROW|never paired, home new|home=new other=old|home: router upgrade shared|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|never paired, home new|home=new other=old|home: router upgrade pocket|WORKS|target v46->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v46, already this burl's format nothing to upgrade
+ROW|never paired, home new|home=new other=old|home: router upgrade shared --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|never paired, home new|home=new other=old|home: router upgrade pocket --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v46, already this burl's format nothing to upgrade
+FMT|never paired, home new|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|never paired, home new, notebooks upgraded|home=new other=old|pair|WORKS|host/shared v46|desk/shared v46|accepted
+ROW|never paired, home new, notebooks upgraded|home=new other=old|phone: add|WORKS|host/pocket v46|desk/pocket v46|nothing to check:
+ROW|never paired, home new, notebooks upgraded|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|never paired, home new, notebooks upgraded|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 1 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|never paired, home new, notebooks upgraded|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|never paired, home new, notebooks upgraded|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes
+ROW|never paired, home new, notebooks upgraded|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes
+ROW|never paired, home new, notebooks upgraded|home=new other=old|typed code: related|WORKS|target v46->v46 unchanged|source vnone->vnone|host v2:KEY (pinned) theirs HASH…  mine HASH… 3 shared root(s); a merge would use HASH… nothing was fetched -- `burl-backend pull` is the next step
+ROW|never paired, home new, notebooks upgraded|home=new other=old|typed code: pull|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… T/desk/got.burl: N bytes, rebuilt from N bytes received (1 of home's root(s) and 3 object(s) new here)  T/desk/got.burl -> T/desk/plain.burl copy (unstamped; base discovered from a shared root) base HASH…  theirs HASH…      from checkpoint:ID (checkpoint) at TIME  notes   (none)  blocks   added     Active / HASH…  host line  0 note change(s), 1 block change(s), 0 conflict(s) nothing was written  to apply it: burl-backend merge T/desk/plain.burl T/desk/got.burl
+ROW|never paired, home new, notebooks upgraded|home=new other=old|typed code: merge the pulled file|WORKS|target v46->v46 changed|source v46->v46|kept 1 of home's root(s) as history merged T/desk/got.burl into T/desk/plain.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|never paired, home new, notebooks upgraded|home=new other=old|typed code: send|WORKS|target v46->v46 changed|source v46->v46|host v2:KEY (pinned) related: a merge would use base HASH… sent N bytes; the host merged it (import ID), 0 conflict(s) queued there for its owner |home holds "desk line 2" 1 time(s)
+ROW|never paired, home new, notebooks upgraded|home=new other=old|typed code: fetch the whole file|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (pinned) T/desk/whole.burl: N bytes, sha256 verified
+ROW|never paired, home new, notebooks upgraded|home=new other=old|open the fetched file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host line desk line 2
+ROW|never paired, home new, notebooks upgraded|home=new other=old|file: home opens the other's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host line desk line 2
+ROW|never paired, home new, notebooks upgraded|home=new other=old|file: other opens home's file|WORKS|target v46->v46 unchanged|source vnone->vnone|first line host line desk line 2
+ROW|never paired, home new, notebooks upgraded|home=new other=old|file: home merges the other's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+ROW|never paired, home new, notebooks upgraded|home=new other=old|file: other merges home's file|WORKS|target v46->v46 unchanged|source v46->v46|nothing to do: import successful, no changes
+FMT|never paired, home new, notebooks upgraded|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+FMT|router updated, notebooks still old|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|router updated, notebooks still old|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|router updated, notebooks still old|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 unchanged|source v46->v46|kept 1 of home's root(s) as history nothing to do: import successful, no changes
+ROW|router updated, notebooks still old|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|router updated, notebooks still old|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes
+ROW|router updated, notebooks still old|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes
+FMT|router updated, notebooks still old|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|router updated, after router upgrade --yes|home=new other=old|home: router upgrade shared --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|router updated, after router upgrade --yes|home=new other=old|home: router upgrade pocket --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v46, already this burl's format nothing to upgrade
+FMT|router updated, after router upgrade --yes|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|router updated, after router upgrade --yes|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|router updated, after router upgrade --yes|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|router updated, after router upgrade --yes|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 2" 1 time(s)
+ROW|router updated, after router upgrade --yes|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes  3=- [x] Yes
+ROW|router updated, after router upgrade --yes|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes  3=- [x] Yes
+FMT|router updated, after router upgrade --yes|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+FMT|router updated, a window upgrades the notebooks while it runs|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|router updated, a window upgrades the notebooks while it runs|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|router updated, a window upgrades the notebooks while it runs|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|router updated, a window upgrades the notebooks while it runs|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|router updated, a window upgrades the notebooks while it runs|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes
+ROW|router updated, a window upgrades the notebooks while it runs|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes
+FMT|router updated, a window upgrades the notebooks while it runs|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|router updated, restarted|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|router updated, restarted|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 0, waiting 0 (proposal ID) no conflicts
+ROW|router updated, restarted|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 2" 1 time(s)
+ROW|router updated, restarted|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes  3=- [x] Yes
+ROW|router updated, restarted|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes  3=- [x] Yes
+FMT|router updated, restarted|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|old phone paired with a new home, then updated|home=new other=old|home: router upgrade shared --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|old phone paired with a new home, then updated|home=new other=old|home: router upgrade pocket --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v46, already this burl's format nothing to upgrade
+ROW|old phone paired with a new home, then updated|home=new other=old|pair|WORKS|host/shared v46|desk/shared v46|accepted
+ROW|old phone paired with a new home, then updated|home=new other=old|phone: add|WORKS|host/pocket v46|desk/pocket v46|accepted
+ROW|old phone paired with a new home, then updated|home=new other=old|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes
+ROW|old phone paired with a new home, then updated|home=new other=old|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes
+FMT|old phone paired with a new home, then updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+SAY|old phone paired with a new home, then updated|phone files|phone.burl phone.burl-shm phone.burl-wal phone.burl.queue phone.burl.remarks phone.burl.retire
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes  3=- [x] Yes
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes  3=- [x] Yes
+SAY|old phone paired with a new home, then updated|phone Question 2 after|## Ship it? {single}  - [x] Yes - [ ] No
+SAY|old phone paired with a new home, then updated|phone write log after updating|0 row(s)
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: take the kept answer|WORKS|target v46->v46 unchanged|source v46->v46|took 0 kept answer(s)
+SAY|old phone paired with a new home, then updated|phone Question 2 once taken|## Ship it? {single}  - [x] Yes - [ ] No
+SAY|old phone paired with a new home, then updated|home imports|2
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: answer and sync|WORKS|target v46->v46 changed|source v46->v46|sent 1 answer(s), pulled |home's answers: 2=- [x] Yes  3=- [x] Yes  4=- [x] Yes
+ROW|old phone paired with a new home, then updated|home=new other=new|phone: sync again|WORKS|target v46->v46 unchanged|source v46->v46|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] Yes  3=- [x] Yes  4=- [x] Yes
+SAY|old phone paired with a new home, then updated|phone files after|phone.burl phone.burl-shm phone.burl-wal phone.burl.queue phone.burl.remarks phone.burl.retire
+ROW|new router, a notebook upgraded while it runs|home=new other=old|pull before|WORKS|target vnone->v46 changed|source vnone->vnone|pulled the changes, Matched
+SAY|new router, a notebook upgraded while it runs|home shared now|v46
+ROW|new router, a notebook upgraded while it runs|home=new other=old|pull within 10 s of a window upgrading it|WORKS|target vnone->v46 changed|source vnone->vnone|pulled the changes, Matched
+ROW|new router, a notebook upgraded while it runs|home=new other=old|router list|WORKS|target v46->v46 unchanged|source vnone->vnone|router: burl-backend v46 shared  serving  v46  /n/shared/  T/host/shared.burl pocket  serving  v46  /n/pocket/  T/host/pocket.burl
+ROW|new router, a notebook upgraded while it runs|home=new other=old|router upgrade on an upgraded notebook|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|new router, a notebook upgraded while it runs|home=new other=old|pull after router upgrade|WORKS|target vnone->v46 changed|source vnone->vnone|pulled the changes, Matched
+ROW|new router, a notebook upgraded while it runs|home=new other=old|router pause|WORKS|target v46->v46 unchanged|source vnone->vnone|paused shared
+ROW|new router, a notebook upgraded while it runs|home=new other=old|router resume|WORKS|target v46->v46 unchanged|source vnone->vnone|resumed shared
+ROW|new router, a notebook upgraded while it runs|home=new other=old|pull after pause and resume|WORKS|target vnone->v46 changed|source vnone->vnone|pulled the changes, Matched
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|fetch|WORKS|target vnone->v46 changed|source v46->v46|host v2:KEY (new; pinned in T/desk/config/burl) T/desk/whole.burl: N bytes, sha256 verified
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on old|WORKS|target v46->v46 changed|source vnone->vnone|
+SAY|old computer fetches a whole notebook from a new home|files|whole.burl whole.burl-shm whole.burl-wal
+SAY|old computer fetches a whole notebook from a new home|old reads|first line home line typed on old
+SAY|old computer fetches a whole notebook from a new home|format on disk|v46
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|open on new as the window does|WORKS|target v46->v46 unchanged|source vnone->vnone|replayed 0
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|open on new|WORKS|target v46->v46 unchanged|source vnone->vnone|first line home line typed on old
+ROW|old computer fetches a whole notebook from a new home|home=new other=old|type a line on new|WORKS|target v46->v46 changed|source vnone->vnone|
+SAY|old computer fetches a whole notebook from a new home|new reads|first line home line typed on old typed on new
+SAY|old computer fetches a whole notebook from a new home|files after|whole.burl
+ROW|paired old, then both updated|home=new other=old|home: router upgrade shared --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|paired old, then both updated|home=new other=old|home: router upgrade pocket --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v46, already this burl's format nothing to upgrade
+ROW|paired old, then both updated|home=new other=old|phone: answer No while only home is updated|WORKS|target v46->v46 changed|source vnone->vnone|sent 1 answer(s), pulled |home's answers: 2=- [x] No
+ROW|paired old, then both updated|home=new other=new|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched |home's answers: 2=- [x] No
+ROW|paired old, then both updated|home=new other=new|signed sync: merge what came|WORKS|target v46->v46 unchanged|source v46->v46|kept 1 of home's root(s) as history nothing to do: import successful, no changes |home's answers: 2=- [x] No
+ROW|paired old, then both updated|home=new other=new|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|paired old, then both updated|home=new other=new|phone: first sync once updated|WORKS|target v46->v46 unchanged|source vnone->vnone|sent 0 answer(s), nothing new to pull |home's answers: 2=- [x] No
+FMT|paired old, then both updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
+ROW|two notes at one place, both old|home=old other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|two notes at one place, both old|home=old other=old|signed sync: merge what came|WORKS|target v46->v46 changed|source v46->v46|kept 2 of home's root(s) as history merged T/desk/s-got.burl into T/desk/shared.burl import ID root   HASH… accepted 1, waiting 0 (proposal ID) no conflicts
+ROW|two notes at one place, both old|home=old other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 1" 1 time(s)
+ROW|two notes at one place, both old|home=old other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|two notes at one place, both old|home=old other=old|signed sync: merge what came|WORKS|target v46->v46 unchanged|source v46->v46|kept 1 of home's root(s) as history nothing to do: import successful, no changes
+ROW|two notes at one place, both old|home=old other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 2" 1 time(s)
+ROW|two notes at one place, home updated|home=new other=old|home: router upgrade shared --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|shared  T/host/shared.burl  v46, already this burl's format nothing to upgrade
+ROW|two notes at one place, home updated|home=new other=old|home: router upgrade pocket --yes|WORKS|target v46->v46 unchanged|source vnone->vnone|pocket  T/host/pocket.burl  v46, already this burl's format nothing to upgrade
+ROW|two notes at one place, home updated|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|two notes at one place, home updated|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 unchanged|source v46->v46|kept 1 of home's root(s) as history nothing to do: import successful, no changes
+ROW|two notes at one place, home updated|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 3" 1 time(s)
+ROW|two notes at one place, home updated|home=new other=old|signed sync: pull|WORKS|target vnone->v46 changed|source v46->v46|pulled the changes, Matched
+ROW|two notes at one place, home updated|home=new other=old|signed sync: merge what came|WORKS|target v46->v46 unchanged|source v46->v46|kept 1 of home's root(s) as history nothing to do: import successful, no changes
+ROW|two notes at one place, home updated|home=new other=old|signed sync: send|WORKS|target v46->v46 changed|source v46->v46|sent the changes, Matched, 0 conflict(s) |home holds "desk signed 4" 1 time(s)
+SAY|two notes at one place, home updated|host titles|Active From home From the desk Question
+SAY|two notes at one place, home updated|desk titles|Active From home From the desk Question
+FMT|two notes at one place, home updated|home: plain v46 shared v46 pocket v46|other: plain v46 shared v46 phone v46
