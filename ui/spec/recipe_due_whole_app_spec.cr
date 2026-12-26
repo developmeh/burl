@@ -196,11 +196,30 @@ describe "a scheduled run across the notebook, on the window" do
       other.save
       other.close
       duewhole_part_way(win)
-      expect_raises(SQLite3::Exception) { win.db.import_from!(sent, from_network: true) }
+      from = Time.instant
+      expect_raises(Burl::QueueAhead) { win.db.import_from!(sent, from_network: true) }
+      (Time.instant - from).should be < 1.second
       win.app.duewhole_finish!
       win.records.should eq(["ran"])
       win.db.import_from!(sent, from_network: true)
       win.notes.all.map(&.title).should contain("From the phone")
+    end
+  end
+
+  # The road a phone sends by.
+  it "refuses a sync's objects that arrive part way" do
+    duewhole_window do |win|
+      sent = File.join(File.dirname(win.db.path), "sent.burl")
+      win.db.save_copy_to(sent)
+      other = Burl::Database.open(sent)
+      Burl::Notes.new(other.db).create(nil, "From the phone")
+      other.save
+      up = Burl::SyncExchange.up(other, [] of String, true)
+      other.close
+      duewhole_part_way(win)
+      expect_raises(Burl::QueueAhead) { Burl::SyncExchange.ingest_up!(win.db, up) }
+      win.app.duewhole_finish!
+      win.records.should eq(["ran"])
     end
   end
 
