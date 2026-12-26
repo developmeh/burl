@@ -169,6 +169,19 @@ module Burl
         [{root, name}]
       end
 
+      # The preview's trust line when levels could not be read: they are read
+      # as this computer's key for the notebook, and there is none.
+      NOT_ASKED = "Trust: not asked. This computer has no key for this notebook."
+
+      # The tables whose rows can change a level.
+      LEVEL_TABLES = {"trust_records", "cross_signatures", "key_revocations", "alias_certificates"}
+
+      # Whether `arriving` (the rows this file lacks) could change a level
+      # that `.around` cannot read, `home` being nil.
+      def self.unasked?(arriving : Rows::Tables, home : String?) : Bool
+        home.nil? && LEVEL_TABLES.any? { |table| arriving.has_key?(table) }
+      end
+
       # Runs the block, which adds `arriving` (the rows this file lacks) to
       # `conn`, and answers each level `home` reads differently afterwards,
       # by name. With `home` nil, identity off, nothing is read.

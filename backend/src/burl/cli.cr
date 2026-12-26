@@ -717,6 +717,8 @@ module Burl
                            stdout : IO) : Int32
       if report.nothing_to_do
         stdout.puts "nothing to do: #{report.detail || UNMOVED}"
+        # REVIEW 3080: said here too, since the copy's identity rows land.
+        report.trust_line.try { |line| stdout.puts line }
         return OK
       end
 
@@ -754,6 +756,7 @@ module Burl
 
       if report.empty?
         stdout.puts "nothing would change"
+        report.trust_line.try { |line| stdout.puts line }
         stdout.puts
         stdout.puts "nothing was written"
         return OK

@@ -128,7 +128,9 @@ module Burl
         report, rebuilt = rebuild ? @db.import_report_rebuilt(path) : {@db.import_report(path), false}
 
         if report.nothing_to_do
-          @browse_notice = [met, report.detail || "import successful, no changes"].compact.join(" ")
+          # REVIEW 3080: the trust line is said here too; with nothing to do
+          # it is only ever "not asked".
+          @browse_notice = [met, report.detail || "import successful, no changes", report.trust_line].compact.join(" ")
           return
         end
 

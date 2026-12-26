@@ -597,7 +597,10 @@ module Burl
       # REVIEW 3054: each person or agent whose trust level is different
       # after the drain's identity rows land, asked before and after the
       # union `Pass#apply!` makes.
-      identity_trust : Array(Identity::TrustChanges::Change) = [] of Identity::TrustChanges::Change do
+      identity_trust : Array(Identity::TrustChanges::Change) = [] of Identity::TrustChanges::Change,
+      # REVIEW 3080: the copy brings rows that can change a level and this
+      # computer has no key for the notebook, so none was read.
+      trust_unasked : Bool = false do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -625,9 +628,9 @@ module Burl
       end
 
       # The preview's trust line, nil when no level changes: `2 trust
-      # change(s)`.
+      # change(s)`, or `Identity::TrustChanges::NOT_ASKED` when none was read.
       def trust_line : String?
-        Identity::TrustChanges.count_line(identity_trust)
+        Identity::TrustChanges.count_line(identity_trust) || (trust_unasked ? Identity::TrustChanges::NOT_ASKED : nil)
       end
 
       # The preview's run-records line, nil when no run arrives.
@@ -1625,10 +1628,13 @@ module Burl
         # Its identity rows land too, so the levels they change are asked
         # here as the drain asks them (REVIEW 3054), on this copy of home.
         trust = [] of Identity::TrustChanges::Change
+        unasked = false
         if mirror.db.using_connection { |conn| Identity::Rows.missing?(conn, source.identity) }
           mirror.db.using_connection do |conn|
             conn.transaction do
-              trust = Identity::TrustChanges.around(conn, Identity::Rows.missing(conn, source.identity), home_key(home_file)) do
+              lacking = Identity::Rows.missing(conn, source.identity)
+              unasked = Identity::TrustChanges.unasked?(lacking, home_key(home_file))
+              trust = Identity::TrustChanges.around(conn, lacking, home_key(home_file)) do
                 Identity::Rows.union!(conn, source.identity)
               end
             end
@@ -1645,7 +1651,7 @@ module Burl
           attachment_count: filled[0], attachment_bytes: filled[1],
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
           base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration,
-          identity_trust: trust)
+          identity_trust: trust, trust_unasked: unasked)
         return {report, prepared.rebuilt}
       end
 
@@ -1659,6 +1665,7 @@ module Burl
       runs = 0
       identity_revocations = [] of IdentityRevocation
       identity_trust = [] of Identity::TrustChanges::Change
+      trust_unasked = false
       revocations_arrived = 0
       identity_kept = [] of IdentityKept
       decoration = [] of String
@@ -1733,6 +1740,7 @@ module Burl
         revocations_arrived = pass.revocations_arrived
         identity_kept = pass.identity_kept
         identity_trust = pass.identity_trust
+        trust_unasked = pass.trust_unasked?
         decoration = pass.decoration.rows
       end
 
@@ -1750,7 +1758,7 @@ module Burl
         attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
         identity_links: identity_links, runs: runs, identity_revocations: identity_revocations,
         revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration,
-        identity_trust: identity_trust)
+        identity_trust: identity_trust, trust_unasked: trust_unasked)
       {report, prepared.rebuilt}
     ensure
       prepared.try { |p| release(p) }
@@ -3677,6 +3685,9 @@ module Burl
       # change (REVIEW 3054), and the file whose identity choice reads them:
       # the connection's own, unless the pass runs on a copy of it.
       getter identity_trust = [] of Identity::TrustChanges::Change
+      # Whether the rows this drain brings could change a level that was
+      # not read, there being no key to read it as.
+      getter? trust_unasked = false
       property trust_file : String? = nil
       # False for a copy that arrived over the network: nobody reads the
       # rows there, so the levels are not asked.
@@ -4757,6 +4768,7 @@ module Burl
         arrived_revocations = missing["key_revocations"]?
         @runs_carried = Import.runs_missing(@conn, @source.identity)
         home = trust_asked? ? Import.home_key(@trust_file || Attribution.file_of(@conn)) : nil
+        @trust_unasked = trust_asked? && Identity::TrustChanges.unasked?(missing, home)
         @identity_trust = Identity::TrustChanges.around(@conn, missing, home) do
           Identity::Rows.union!(@conn, @source.identity)
         end
