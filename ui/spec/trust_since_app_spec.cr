@@ -80,8 +80,30 @@ class Burl::UI::App
     said
   end
 
-  def tsa_held : Int32
-    trust_look_held
+  # The same for the list drawn when this machine's key is ended.
+  def tsa_frame_ended!(room : Int32 = 100_000, width : Int32 = 1000) : Array(String)
+    plan = trust_look_plan_ended(room)
+    drawn = [] of String
+    said = plan.unlisted.map do |change|
+      text, readable = trust_look_line(change, width, &.size)
+      drawn << change.subject if readable
+      text
+    end
+    said << trust_look_more(plan.more) if plan.more > 0
+    trust_look_drawn!(drawn)
+    said
+  end
+
+  # What the machines step draws in a box `room` tall: the linked
+  # machines' rows, and the lines of what changed under Other people.
+  def tsa_box(room : Int32) : {Int32, Array(String), Int32}
+    layout = link_machines_layout(room)
+    plan = trust_look_plan(trust_look_room(layout.under))
+    {layout.machines, plan.unlisted.map(&.row_text), plan.more}
+  end
+
+  def tsa_held(ended : Bool = false) : Int32
+    trust_look_held(ended)
   end
 
   # Esc, and the frame after it.
@@ -485,10 +507,10 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       app.tsa_held.should eq(0)
       app.tsa_close_identity!
 
-      # A removed person alone: the section's heading, the list's heading and a line.
+      # The only person, removed: the section's heading, "No one added yet.", the list's heading and a line.
       tsa_trust(db, studio, cy, "none")
       app.tsa_open_identity!
-      app.tsa_held.should eq(Burl::UI::App::TRUST_LOOK_HEAD + 2 * TSA_LINE)
+      app.tsa_held.should eq(Burl::UI::App::TRUST_LOOK_HEAD + TSA_LINE + 8 + 2 * TSA_LINE)
       app.tsa_frame!(2 * TSA_LINE).should eq(["Cy #{cy.short}: removed by studio-mac"])
       app.tsa_close_identity!
 
@@ -497,6 +519,81 @@ describe "Identity and the trust levels changed since it was last opened (REVIEW
       tsa_trust(db, studio, cy, "verified")
       app.tsa_open_identity!
       app.tsa_held.should eq(Burl::UI::App::TRUST_LOOK_HEAD + TSA_ROW + TSA_LINE)
+    end
+  end
+
+  it "leaves room for the only person, removed, under as many linked machines as the box holds" do
+    tsa_notebook do |db, notes, root, studio|
+      cy = TsaKey.new("Cy")
+      tsa_trust(db, studio, cy, "trusted")
+      signer = Burl::Attribution.identity.not_nil!.signer(root)
+      6.times do |n|
+        machine = TsaKey.new("mac-#{n}")
+        Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, machine.root) }
+        Burl::Identity::Link.sign_half!(db.db, signer, machine.fingerprint)
+        Burl::Identity::Link.sign_half!(db.db, machine, root.fingerprint)
+      end
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      tsa_trust(db, studio, cy, "none")
+      app.tsa_open_identity!
+      app.tsa_people_names.should be_empty
+      button = Burl::UI::App::LINK_BUTTON_H
+      # This machine's row, no agent, the machines' heading; then what is held:
+      # Other people's heading, "No one added yet.", the list's heading and a line.
+      above = 26 + 46 + TSA_LINE + 8 + 38
+      held = Burl::UI::App::TRUST_LOOK_HEAD + TSA_LINE + 8 + 2 * TSA_LINE
+      app.tsa_held.should eq(held)
+      line = ["Cy #{cy.short}: removed by studio-mac"]
+      (above + held + button..above + held + button + 8 * TSA_ROW).each do |room|
+        machines, lines, more = app.tsa_box(room)
+        machines.should eq({(room - above - held - button) // TSA_ROW, 7}.min)
+        lines.should eq(line)
+        more.should eq(0)
+      end
+      # One pixel less than that and the line has no room: nothing is kept.
+      app.tsa_box(above + held + button - 1).should eq({0, [] of String, 1})
+    end
+  end
+
+  it "says at closing a change that landed while Identity was open with nothing changed" do
+    tsa_notebook do |db, notes, _root, studio|
+      dana = TsaKey.new("Dana")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      app.tsa_open_identity!
+      app.tsa_marks.should be_empty
+      tsa_trust(db, studio, dana, "trusted")
+      app.tsa_refresh!
+      app.tsa_status.should_not contain("Trust changed")
+      app.tsa_close_identity!
+      app.tsa_status.should eq(%(Trust changed since you last looked: "Dana" #{dana.short} trusted by studio-mac. See Identity.))
+    end
+  end
+
+  it "lists what changed when this machine's own key is ended, and keeps what it drew" do
+    tsa_notebook do |db, notes, root, studio|
+      dana, erin, finn = TsaKey.new("Dana"), TsaKey.new("Erin"), TsaKey.new("Finn")
+      tsa_trust(db, studio, dana, "trusted")
+      tsa_trust(db, studio, erin, "trusted")
+      tsa_trust(db, studio, finn, "trusted")
+      app = Burl::UI::App.new(notes, db)
+      app.tsa_refresh!
+      Burl::Identity::Link.revoke_key!(db.db, studio, root.fingerprint)
+      app.tsa_refresh!
+      app.tsa_since.size.should eq(3)
+      app.tsa_open_identity!
+      app.tsa_held(ended: true).should eq(26 + 3 * TSA_LINE)
+      # The heading, one line and the count.
+      said = app.tsa_frame_ended!(3 * TSA_LINE)
+      said.size.should eq(2)
+      said[0].should start_with("Dana #{dana.short}: removed")
+      said[1].should eq("... and 2 more")
+      app.tsa_since.size.should eq(2)
+      app.tsa_close_identity!
+      app.tsa_open_identity!
+      app.tsa_frame_ended!.size.should eq(2)
+      app.tsa_since.should be_empty
     end
   end
 
