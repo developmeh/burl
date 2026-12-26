@@ -7,11 +7,6 @@ module BurlRecipe
   class Linter
     DATE_WORDS = %w[today yesterday tomorrow]
 
-    # The built-in that cannot be fully undone, and the gray note its step
-    # gets (REVIEW 2194, Paul's answer A).
-    ARCHIVE      = "note.archive"
-    ARCHIVE_NOTE = "Archive cannot be fully undone: its version history is not kept."
-
     # Each step that read as exactly one verb or clause, after a run: the
     # readings CALLS lists and the verb ink draws, so they are always the
     # linter's own.

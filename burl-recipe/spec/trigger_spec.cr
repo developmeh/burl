@@ -15,7 +15,6 @@ private def trigger_marks(*lines : String) : Array({Int32, String, Bool})
   vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [archive],
     archived: Set{11_i64})
   BurlRecipe::Linter.new(lines.join('\n'), vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64, title: "R").run
-    .reject(&.message.==(BurlRecipe::Linter::ARCHIVE_NOTE))
     .map { |p| {p.line, p.message, p.info} }
 end
 

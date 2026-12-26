@@ -20,7 +20,6 @@ private def limits_marks(*lines : String) : Array({Int32, String})
   vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [archive])
   text = (["Recipe: R"] + lines.to_a + ["  Archive [[Inbox]]"]).join('\n')
   BurlRecipe::Linter.new(text, vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64, title: "R").run
-    .reject(&.message.==(BurlRecipe::Linter::ARCHIVE_NOTE))
     .map { |p| {p.line, p.message} }
 end
 
