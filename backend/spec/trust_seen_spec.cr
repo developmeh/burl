@@ -216,18 +216,57 @@ describe Burl::Identity::TrustSeen do
       tsn_changes(home, seen, lenovo).should be_empty
       kept = File.read(seen.path)
       tsn_trust(home, studio, dana, "trusted")
-      # A folder where the file beside would be written makes the write fail.
-      beside = "#{seen.path}.#{Process.pid}.tmp"
-      Dir.mkdir(beside)
+      # A folder that takes no new file makes the write fail.
+      pending!("permissions do not hold this user back") if LibC.getuid == 0
+      File.chmod(dir, 0o500)
       begin
         seen.saw!(lenovo.fingerprint, tsn_standing(home, lenovo)).should be_false
         seen.saw_one!(lenovo.fingerprint, dana.fingerprint, nil).should be_false
       ensure
-        Dir.delete(beside)
+        File.chmod(dir, 0o700)
       end
       File.read(seen.path).should eq(kept)
       Dir.children(dir).size.should eq(1)
       tsn_changes(home, seen, lenovo).should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
+    end
+  end
+
+  it "says nothing and writes nothing while the file is there and cannot be read, and names the change afterwards" do
+    lenovo, studio, dana = TsnKey.new("lenovo"), TsnKey.new("studio-mac"), TsnKey.new("Dana")
+    tsn_home(lenovo, studio) do |home, seen|
+      pending!("permissions do not hold this user back") if LibC.getuid == 0
+      tsn_changes(home, seen, lenovo).should be_empty
+      kept = File.read(seen.path)
+      tsn_trust(home, studio, dana, "trusted")
+      File.chmod(seen.path, 0o000)
+      begin
+        expect_raises(File::Error) { seen.read(lenovo.fingerprint) }
+        expect_raises(File::Error) { tsn_changes(home, seen, lenovo) }
+        seen.saw_one!(lenovo.fingerprint, dana.fingerprint, nil).should be_false
+      ensure
+        File.chmod(seen.path, 0o600)
+      end
+      File.read(seen.path).should eq(kept)
+      tsn_changes(home, seen, lenovo).should eq([%("Dana" #{dana.short}: trusted by studio-mac)])
+    end
+  end
+
+  it "keeps the people named as given and every other entry as it was" do
+    lenovo, studio = TsnKey.new("lenovo"), TsnKey.new("studio-mac")
+    dana, erin, cy = TsnKey.new("Dana"), TsnKey.new("Erin"), TsnKey.new("Cy")
+    tsn_home(lenovo, studio) do |home, seen|
+      tsn_trust(home, studio, cy, "trusted")
+      tsn_changes(home, seen, lenovo).should be_empty
+      tsn_trust(home, studio, dana, "trusted")
+      tsn_trust(home, studio, erin, "trusted")
+      tsn_trust(home, studio, cy, "none")
+      standing = tsn_standing(home, lenovo)
+      given = {dana.fingerprint => standing.find { |kept| kept.subject == dana.fingerprint },
+               cy.fingerprint   => nil.as(Burl::Identity::TrustChanges::Kept?)}
+      seen.saw_some!(lenovo.fingerprint, given).should be_true
+      tsn_changes(home, seen, lenovo).should eq([%("Erin" #{erin.short}: trusted by studio-mac)])
+      File.delete(seen.path)
+      seen.saw_some!(lenovo.fingerprint, given).should be_false
     end
   end
 
