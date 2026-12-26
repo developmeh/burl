@@ -220,6 +220,32 @@ describe "#538: an archive reads no history, and a compaction drops it" do
     end
   end
 
+  # A list that does not resolve costs that version and no more: the
+  # compaction goes on, and keeps what the broken delta names.
+  it "finishes past a held delta that does not resolve, and keeps it and its base" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      broken = notes.create(nil, "Broken", body: body("broken"))
+      sound = notes.create(nil, "Sound", body: body("sound"))
+      8.times { |i| {broken, sound}.each { |n| edit(db, n, 1, "#{n.title} #{i}") } }
+      {broken, sound}.each { |n| Burl::Archive.archive!(notes, n.id) }
+      db.merkle.prune_checkpoints!(0, 0, 0)
+      release_note_log!(db)
+
+      held = db.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?", broken.id, as: Bytes)
+      base = db.db.query_one("SELECT child_hash FROM object_edges WHERE parent_hash = ? AND seq = -1", held, as: Bytes)
+      db.db.exec("UPDATE edge_copies SET len = len + 1000 WHERE parent_hash = ?", held).rows_affected.should be > 0
+      expect_raises(Burl::EdgeLists::Damaged) { Burl::EdgeLists.resolve(db.db, held) }
+      sound_versions = db.merkle.note_object_hashes(sound.stable_id).size
+
+      db.merkle.gc!.should be > 0
+
+      deltas(db).should contain(held.hexstring)
+      objects(db).should contain(base.hexstring)
+      db.merkle.note_object_hashes(sound.stable_id).size.should be < sound_versions
+    end
+  end
+
   it "keeps every object something names, and each note's current version" do
     with_test_db do |db|
       with_family(db) do |notes, family|

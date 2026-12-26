@@ -189,6 +189,27 @@ describe "a verb's undo (plan 430, slice 3)" do
     end
   end
 
+  it "takes back note.archive with every older version of its notes still there" do
+    # Predicted: each note holds every version it held before the run,
+    # versions nothing names included.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.archive_section!
+      folder = notes.create(nil, "Folder", body: "folder")
+      child = notes.create(folder.id, "Child", body: "child")
+      5.times { |i| {folder, child}.each { |n| notes.set_body(n.id, "#{n.title} take #{i}") } }
+      db.merkle.prune_checkpoints!(0, 0, 0)
+      release_note_log!(db)
+      held = {folder, child}.map { |n| db.merkle.note_object_hashes(n.stable_id) }
+      held.each(&.size.should(be > 1))
+
+      vu_round_trip(db, notes, "note.archive", %({"id":#{folder.id}}))
+
+      {folder, child}.map_with_index { |n, i| held[i] - db.merkle.note_object_hashes(n.stable_id) }
+        .each(&.should(be_empty))
+    end
+  end
+
   it "takes back note.archive: parent, flags and stale marks, under an existing section" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
