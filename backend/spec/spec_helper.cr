@@ -32,14 +32,16 @@ Spec.before_suite { ENV.delete("SPEC_SPLIT") }
 # phone, and a file that called it without undoing all of that made 13
 # examples in identity_schema_spec and annotations_mcp_spec fail when they
 # ran after it (RESULTS 2083; `process_state_spec.cr`).
-Spec.around_each do |example|
+# `process_state_spec.cr` runs a block through it, to see what it puts back
+# without needing another example to have run.
+def restoring_process_state(&)
   env = ENV.to_h
   process = Burl::Attribution.process
   identity = Burl::Attribution.identity
   device_signer = Burl::Attribution.device_signer
   accept_keys = Burl::AcceptSignature.keys
   begin
-    example.run
+    yield
   ensure
     ENV.keys.each { |var| ENV.delete(var) unless env.has_key?(var) }
     env.each { |var, value| ENV[var] = value unless ENV[var]? == value }
@@ -49,6 +51,10 @@ Spec.around_each do |example|
     Burl::AcceptSignature.keys = accept_keys
     Burl::DeviceId.reset!
   end
+end
+
+Spec.around_each do |example|
+  restoring_process_state { example.run }
 end
 
 # The host key an accept is signed with (`Burl::AcceptSignature`) is the
