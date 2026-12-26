@@ -1,3 +1,4 @@
+require "burl-backend/burl/identity_trust_changes"
 require "./to_accept_face"
 
 module Burl
@@ -138,6 +139,21 @@ module Burl
 
       private def self.plural(n : Int32, word : String) : String
         "#{n} #{word}#{n == 1 ? "" : "s"}"
+      end
+
+      # The Changes tab's row for trust levels changed since Identity was
+      # last opened (REVIEW 3080), nil for none. One change is named in the
+      # footer's words, fitted to `room` so that a long name gives way
+      # and the level stays; more are counted, as changes when an agent is
+      # among them.
+      def self.trust_row(changes : Array(Burl::Identity::TrustChanges::Change), room : Int32, & : String -> Int32) : String?
+        case changes.size
+        when 0 then nil
+        when 1 then changes[0].fitted(room, "Trust: ") { |text| yield text }
+        else
+          counted = changes.any?(&.agent) ? "#{changes.size} changes" : "#{changes.size} people changed"
+          "Trust: #{counted} since you last looked"
+        end
       end
 
       # "+1 added", "~1 changed", "-1 removed", each only when it happened.

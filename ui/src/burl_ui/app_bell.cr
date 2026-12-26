@@ -6,6 +6,7 @@ require "./app_updates_draw"
 require "./app_bell_tabs"
 require "./app_bell_to_accept"
 require "./app_trust_since"
+require "./app_bell_trust"
 # Clear all and its Undo strip (REVIEW 1522 S4).
 require "./app_clear_all"
 
@@ -66,6 +67,8 @@ module Burl
         # note and kind, and the foot's Show them.
         NotNow
         ShowPutOff
+        # The Changes tab's row for trust (REVIEW 3080); a press opens Identity.
+        TrustRow
         Undo
       end
 
@@ -201,12 +204,13 @@ module Burl
         open_x = right - open_w
         remarks_w = measure_text(bell.remarks.to_s, BELL_FONT, Fonts::Face::Bold) + 8
         remarks_x = open_x - 9 - 3 - remarks_w
-        unless bell.tracking
+        number = bell_changes_number(bell)
+        unless number
           return BellParts.new(left: remarks_x - 4 - BELL_GLYPH_W, right: right,
             changed_x: remarks_x, changed_w: 0, open_x: open_x, open_w: open_w,
             remarks_x: remarks_x, remarks_w: remarks_w)
         end
-        changed_w = measure_text(bell.changed.to_s, BELL_FONT, Fonts::Face::Bold) + 8
+        changed_w = measure_text(number.to_s, BELL_FONT, Fonts::Face::Bold) + 8
         changed_x = remarks_x - 9 - 3 - changed_w
         BellParts.new(left: changed_x - 4 - BELL_GLYPH_W, right: right,
           changed_x: changed_x, changed_w: changed_w, open_x: open_x, open_w: open_w,
@@ -225,15 +229,15 @@ module Burl
       def footer_bell(right : Int32, y : Int32, h : Int32) : Int32?
         bell = @bell || return nil
         parts = bell_parts(right) || return nil
-        if bell.tracking
-          draw_bell_number(bell.changed, parts.changed_x, parts.changed_w, y, filled: true)
+        if number = bell_changes_number(bell)
+          draw_bell_number(number, parts.changed_x, parts.changed_w, y, filled: true)
           draw_text_centred("|", parts.remarks_x - 6, y, Chrome.hint, Fonts::Face::Regular)
         end
         # Outlined like the questions' number, as 369-R1 draws it.
         draw_bell_number(bell.remarks, parts.remarks_x, parts.remarks_w, y, filled: false)
         draw_text_centred("|", parts.open_x - 6, y, Chrome.hint, Fonts::Face::Regular)
         draw_bell_number(bell.open, parts.open_x, parts.open_w, y, filled: false)
-        draw_bell_glyph(parts.left, y, bell.idle? ? Chrome.hint : Palette.text)
+        draw_bell_glyph(parts.left, y, bell_idle?(bell) ? Chrome.hint : Palette.text)
         parts.left
       end
 
@@ -315,11 +319,13 @@ module Burl
       # The popup's height for what the tab holds: U4 is 188 with two rows,
       # each row 44 more; empty is U5's 118, and BT4b's 124 for 'Turn it on'.
       private def bell_popup_h(bell : Burl::Bell::Summary) : Int32
-        rows = bell_row_ids(bell).size
+        rows = bell_row_ids(bell).size + bell_trust_rows
         return to_accept_popup_h if @bell_tab.to_accept? && to_accept_put_off > 0
         return (bell_untracked_changes?(bell) ? 124 : 118) if rows.zero?
         return to_accept_popup_h if @bell_tab.to_accept?
-        144 + (rows - 1) * BELL_ROW_PITCH
+        tall = 144 + (rows - 1) * BELL_ROW_PITCH
+        # With tracking off the strip and 'Turn it on' are under the row.
+        bell_untracked_changes?(bell) ? tall + BELL_TRUST_STRIP_H : tall
       end
 
       # Above the footer, 4 px clear of it, right edge on the bell's: the box
@@ -369,12 +375,14 @@ module Burl
         x, y, w, h = bell_popup_bounds
         bell_tab_rects(bell).each { |(tab, _, rect)| targets << {BellTarget::Tab, rect, tab.value.to_i64} }
         to_accept_targets(x, y, w).each { |target| targets << target } if @bell_tab.to_accept?
+        above = bell_trust_rows
+        targets << {BellTarget::TrustRow, {x + 5, y + 54, w - 10, BELL_ROW_PITCH}, nil} if above > 0
         (@bell_tab.to_accept? ? [] of Int64 : bell_row_ids(bell)).each_with_index do |id, i|
           kind, payload = @bell_tab.remarks? ? {BellTarget::RemarkRow, i.to_i64} : {BellTarget::Row, id}
-          targets << {kind, {x + 5, y + 54 + i * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, payload}
+          targets << {kind, {x + 5, y + 54 + (i + above) * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, payload}
         end
         if bell_untracked_changes?(bell)
-          targets << {BellTarget::TurnOn, {x + 10, y + 54, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
+          targets << {BellTarget::TurnOn, {x + 10, y + 54 + above * BELL_TRUST_STRIP_DOWN, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
         end
         if bell_clear_place(bell)
           cw = measure_text(CLEAR_ALL, BELL_FONT)
@@ -432,10 +440,10 @@ module Burl
         # the frame, and drawn when it lands.
         to_accept_ask!
         draw_bell_tabs(bell)
-        if bell_row_ids(bell).empty? && !(@bell_tab.to_accept? && to_accept_put_off > 0)
+        if bell_row_ids(bell).empty? && bell_trust_rows.zero? && !(@bell_tab.to_accept? && to_accept_put_off > 0)
           draw_bell_empty(bell, x, y)
         else
-          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked, to_accept_count || 0)
+          line = bell_line(bell)
           room = w - 20 - (bell_clear_place(bell) ? measure_text(CLEAR_ALL, BELL_FONT) + 12 : 0)
           bell_text(Footer.truncate(line, room) { |s| measure_text(s, 13) }, x + 10, y + 40, 13, Palette.text)
           if bell_clear_place(bell)
@@ -445,7 +453,10 @@ module Burl
           case @bell_tab
           in .questions? then draw_bell_asking(bell, x, y, w)
           in .remarks?   then draw_bell_remarking(bell, x, y, w)
-          in .changes?   then draw_bell_updates(bell, x, y, w)
+          in .changes?
+            draw_bell_trust_row(x, y, w) if bell_trust_rows > 0
+            draw_bell_updates(bell, x, y, w)
+            draw_bell_untracked(x, y + bell_trust_rows * BELL_TRUST_STRIP_DOWN) if bell_untracked_changes?(bell)
           in .to_accept? then draw_bell_to_accept(x, y, w)
           end
         end
@@ -461,14 +472,14 @@ module Burl
         end
         bell_targets.each do |(kind, rect, _)|
           name = case kind
-                 in .row?, .remark_row? then "panel.bell.row"
-                 in .clear_all?         then "panel.bell.clear_all"
-                 in .not_now?           then "panel.bell.not_now"
-                 in .show_put_off?      then "panel.bell.show_put_off"
-                 in .undo?              then "panel.bell.undo"
-                 in .open_updates?      then "panel.bell.open_updates"
-                 in .turn_on?           then "panel.bell.turn_on"
-                 in .tab?               then "panel.bell.tab"
+                 in .row?, .remark_row?, .trust_row? then "panel.bell.row"
+                 in .clear_all?                      then "panel.bell.clear_all"
+                 in .not_now?                        then "panel.bell.not_now"
+                 in .show_put_off?                   then "panel.bell.show_put_off"
+                 in .undo?                           then "panel.bell.undo"
+                 in .open_updates?                   then "panel.bell.open_updates"
+                 in .turn_on?                        then "panel.bell.turn_on"
+                 in .tab?                            then "panel.bell.tab"
                  end
           record_region(name, *rect)
         end
@@ -479,8 +490,7 @@ module Burl
       # it on' (BT4b).
       private def draw_bell_empty(bell : Burl::Bell::Summary, x : Int32, y : Int32) : Nil
         if bell_untracked_changes?(bell)
-          bell_text(BELL_STRIP, x + 10, y + 46, 13, Palette.text)
-          bell_text(BELL_TURN_ON, x + 10, y + 66, BELL_FONT, Palette.link)
+          draw_bell_untracked(x, y)
         elsif @bell_tab.questions?
           bell_text("No open questions.", x + 10, y + 46, 13, Palette.text)
         elsif @bell_tab.to_accept?
@@ -492,9 +502,16 @@ module Burl
         end
       end
 
+      # Why Changes lists no note with tracking off, over 'Turn it on'.
+      private def draw_bell_untracked(x : Int32, y : Int32) : Nil
+        bell_text(BELL_STRIP, x + 10, y + 46, 13, Palette.text)
+        bell_text(BELL_TURN_ON, x + 10, y + 66, BELL_FONT, Palette.link)
+      end
+
       private def draw_bell_updates(bell : Burl::Bell::Summary, x : Int32, y : Int32, w : Int32) : Nil
+        return unless bell.tracking
         bell.updates.each_with_index do |row, i|
-          ry = y + 70 + i * BELL_ROW_PITCH
+          ry = y + 70 + (i + bell_trust_rows) * BELL_ROW_PITCH
           draw_bell_row_title(row.title, row.open, x, ry, w)
           meta_x = x + 10
           meta_x += bell_text(BellFace.when_prefix(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE), meta_x, ry + 18, 11, Chrome.hint)
@@ -596,6 +613,7 @@ module Burl
         note_id = payload
         case kind
         in .row?        then open_bell_row!(note_id)
+        in .trust_row?  then open_bell_trust!
         in .remark_row? then note_id.try { |i| open_bell_remark!(i.to_i) }
         in .clear_all?
           bell = @bell || return
@@ -703,7 +721,8 @@ module Burl
             j.field "changed", bell.changed
             j.field "open", bell.open
             j.field "remarks", bell.remarks
-            j.field "idle", bell.idle?
+            j.field "idle", bell_idle?(bell)
+            j.field "trust", BellFace.trust_row(trust_since, 100_000) { |text| measure_text(text, 13) } || ""
             j.field "popup", @mode == Mode::Bell
             j.field "tab", @bell_tab.to_s.underscore
             j.field "rows" do
@@ -711,7 +730,9 @@ module Burl
                 titles = case @bell_tab
                          in .questions? then bell.asking.map(&.title)
                          in .remarks?   then bell.remarking.map { |r| "#{r.title}: #{r.line_text}" }
-                         in .changes?   then bell.tracking ? bell.updates.map(&.title) : [] of String
+                         in .changes?
+                           row = BellFace.trust_row(trust_since, 100_000) { |text| measure_text(text, 13) }
+                           [row].compact + (bell.tracking ? bell.updates.map(&.title) : [] of String)
                          in .to_accept? then to_accept_row_words
                          end
                 titles.each { |t| j.string t }

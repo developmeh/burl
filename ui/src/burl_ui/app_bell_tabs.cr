@@ -33,14 +33,14 @@ module Burl
         parts = bell_parts(footer_chips_left - FooterSurface::PAD) || return BellFace::Tab::Changes
         return BellFace::Tab::Questions if px >= parts.open_x - 6
         return BellFace::Tab::Remarks if px >= parts.remarks_x - 6
-        bell.tracking ? BellFace::Tab::Changes : BellFace::Tab::Questions
+        bell.tracking || bell_trust? ? BellFace::Tab::Changes : BellFace::Tab::Questions
       end
 
       # The tab the popup opens on when nothing asks for one: the
       # `open-bell` action, for a script or a key.
       def reset_bell_tab! : Nil
         to_accept_opened!
-        @bell_tab = @bell.try(&.tracking) == false ? BellFace::Tab::Questions : BellFace::Tab::Changes
+        @bell_tab = @bell.try(&.tracking) == false && !bell_trust? ? BellFace::Tab::Questions : BellFace::Tab::Changes
       end
 
       # A press on the bell in the footer, open or closed (`#bell_click`,
@@ -71,7 +71,8 @@ module Burl
         x, y, _, _ = bell_popup_bounds
         tx = x + 10
         BellFace::Tab.values.map do |tab|
-          label = BellFace.tab_label(tab, bell.tracking, bell.changed, bell.open, bell.remarks, to_accept_count)
+          number = bell_changes_number(bell)
+          label = BellFace.tab_label(tab, !number.nil?, number || 0, bell.open, bell.remarks, to_accept_count)
           w = measure_text(label, BELL_FONT) + 12
           rect = {tx, y + 5, w, 16}
           tx += w + 4
@@ -87,7 +88,7 @@ module Burl
           Raylib.draw_rectangle(tx, ty, tw, th, HIGHLIGHT) if lit
           ink = if lit
                   tasks_chip_on_color
-                elsif tab.changes? && !bell.tracking
+                elsif tab.changes? && bell_changes_number(bell).nil?
                   tasks_chip_dim_color
                 else
                   Palette.text
