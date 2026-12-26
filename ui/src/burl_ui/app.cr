@@ -5828,6 +5828,7 @@ module Burl
         # note loading runs. A notebook with no note open -- empty, or just
         # created -- loads none, so the first frame counts it here, once.
         refresh_seen! if @bell.nil?
+        trust_look_tick!
         # **The frame's scope** (plan 285, lane-busywrites, 2026-10-07):
         # every write a frame reaches refuses at once when another
         # connection holds the write lock, rather than waiting out

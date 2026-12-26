@@ -1,6 +1,7 @@
 require "raylib-cr/raygui"
 require "burl-backend/burl/identity_link"
 require "burl-backend/burl/identity_alias"
+require "burl-backend/burl/identity_trust_seen"
 require "burl-backend/burl/identity_words"
 require "./app"
 require "./footer"
@@ -53,7 +54,7 @@ module Burl
       # root, its halves and its keys. Any of the three changing (a link
       # made here, a copy drained in, identity changed) reads them again.
       @link_machines_cache : Tuple(Tuple(String, Int64, Int64, Int64), Array(Burl::Identity::Link::Machine))? = nil
-      @link_aliases_cache : Tuple(Tuple(String, Int64, Int64), Array(Burl::Identity::Alias::Listed))? = nil
+      @link_aliases_cache : Tuple(Tuple(String, String), Array(Burl::Identity::Alias::Listed))? = nil
 
       # Forgets the machines and aliases read last, so the next frame reads them again. The one place the
       # two caches are written, for every action that changes who is linked (Link, Revoke key).
@@ -105,12 +106,10 @@ module Burl
 
       # The aliases this machine's root certified, as the Identity dialog lists
       # them (ID1-ALIAS-2, j2-identity-aliases mark 1): read from the file and
-      # kept until its certificates or keys change, as `#link_machines` is.
+      # kept until an identity row is added or taken away.
       def link_aliases : Array(Burl::Identity::Alias::Listed)
         home = link_home || return [] of Burl::Identity::Alias::Listed
-        certificates = @db.db.scalar("SELECT count(*) FROM alias_certificates").as(Int64)
-        keys = @db.db.scalar("SELECT count(*) FROM identity_keys").as(Int64)
-        key = {home.fingerprint, certificates, keys}
+        key = {home.fingerprint, Burl::Identity::TrustSeen.stamp(@db.db)}
         if (cached = @link_aliases_cache) && cached[0] == key
           return cached[1]
         end
@@ -312,7 +311,8 @@ module Burl
           row += IDENTITY_LINE_H + 8
         end
         listed.each do |machine|
-          break if row + LINK_ROW_H > bottom - LINK_BUTTON_H
+          # A trust change not yet seen keeps room under these rows (REVIEW 3080).
+          break if row + LINK_ROW_H > bottom - trust_look_held - LINK_BUTTON_H
           draw_link_name(machine.name, left + 10, row)
           draw_text(short_fingerprint(machine.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
           if machine.state.linked?
@@ -389,7 +389,7 @@ module Burl
           record_region("panel.identity.alias_none", left + 10, row, text_w - 10, IDENTITY_LINE_H)
           return row + IDENTITY_LINE_H + 8
         end
-        room = (bottom - row - LINK_ALIAS_RESERVED) // LINK_ALIAS_ROW_H
+        room = (bottom - trust_look_held - row - LINK_ALIAS_RESERVED) // LINK_ALIAS_ROW_H
         shown = aliases.first({room, 1}.max)
         shown.each do |entry|
           draw_text(Footer.truncate(entry.name, LINK_NAME_W) { |s| measure_text(s, LINK_FONT_SIZE) },

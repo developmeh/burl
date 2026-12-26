@@ -32,6 +32,12 @@ module Burl
       @trust_since_turn = 0_i64
       # What Identity marks as changed, in this opening of it.
       @trust_look = [] of Burl::Identity::TrustChanges::Change
+      # The key the look read as, and for each change not yet kept as seen
+      # the value the look read, nil for no level.
+      @trust_look_home : String? = nil
+      @trust_look_values = {} of String => Burl::Identity::TrustChanges::Kept?
+      # The look could not be written in this opening.
+      @trust_look_failed = false
       # What the footer last said in this opening of the notebook.
       @trust_since_said : Array(Burl::Identity::TrustChanges::Change)? = nil
 
@@ -45,7 +51,7 @@ module Burl
         @trust_since_stamp = nil
         @trust_since_said = nil
         @trust_since_turn += 1
-        @trust_look = [] of Burl::Identity::TrustChanges::Change
+        trust_look_forget!
       end
 
       # Starts a read unless the identity rows are as the last read saw
@@ -97,22 +103,24 @@ module Burl
       end
 
       # On the frame. An answer for a notebook that is no longer the open
-      # one is dropped. A read that failed keeps what the last one found.
-      # The rows may have moved while the read was out, so it asks again.
+      # one is dropped. A read that failed keeps what the last one found
+      # and leaves the stamp unset, so the next refresh of the bell asks
+      # again; the landing itself does not. The rows may have moved while
+      # a read was out, so a read that worked asks again. Nothing is said
+      # while Identity is open: it says what is left when it closes.
       private def trust_since_landed!(db : Burl::Database, stamp : String, turn : Int64,
                                       read : Array(Burl::Identity::TrustChanges::Change)?) : Nil
         return unless db.same?(@db)
         # What is kept was written while the read was out: read again.
         return trust_since_ask! unless turn == @trust_since_turn
+        return unless read
         @trust_since_stamp = stamp
-        if read
-          @trust_since = read
-          if !read.empty? && read != @trust_since_said
-            @trust_since_said = read
-            full = Footer.trust_since(read)
-            short = Footer.trust_since(read, named: false)
-            say_status!(full, short == full ? nil : short)
-          end
+        @trust_since = read
+        if !read.empty? && read != @trust_since_said && @mode != Mode::Identity
+          @trust_since_said = read
+          full = Footer.trust_since(read)
+          short = Footer.trust_since(read, named: false)
+          say_status!(full, short == full ? nil : short)
         end
         trust_since_ask!
       end
@@ -122,19 +130,28 @@ module Burl
       end
 
       # Identity is opened, which is the look: what differs from the levels
-      # last seen is marked in this opening of it, and what stands is kept
-      # as seen, so the footer and the bell have nothing left to say.
-      # Nothing is marked or kept with no key for the notebook, or when
-      # the rows moved under the read.
+      # last seen is marked in this opening of it. Nothing is kept here but
+      # the first time, when what stands is: a change is kept as seen only
+      # after a frame drew it (`#trust_look_drawn!`). Nothing is marked
+      # with no key for the notebook, or when the rows moved under the read.
       private def trust_look! : Nil
-        @trust_look = [] of Burl::Identity::TrustChanges::Change
+        trust_look_forget!
         return unless TrustSinceReads.on?
         home = link_home.try(&.fingerprint) || return
         changes, standing = trust_look_read(home) { } || return
+        return trust_look_keep!(home, standing) if changes.empty?
         @trust_look = changes
-        trust_look_keep!(home, standing)
+        @trust_look_home = home
+        changes.each { |change| @trust_look_values[change.subject] = standing.find { |kept| kept.subject == change.subject } }
       rescue ex
         STDERR.puts "burl: whose trust changed could not be read for Identity: #{ex.class}"
+      end
+
+      private def trust_look_forget! : Nil
+        @trust_look = [] of Burl::Identity::TrustChanges::Change
+        @trust_look_home = nil
+        @trust_look_values = {} of String => Burl::Identity::TrustChanges::Kept?
+        @trust_look_failed = false
       end
 
       # What differs from the levels last seen, and what stands, from one
@@ -151,8 +168,8 @@ module Burl
         Burl::Identity::TrustSeen.stamp(@db.db) == before ? read : nil
       end
 
-      # Keeps `standing` as seen. When it cannot be written the old file
-      # stays, and the footer and the bell go on saying what they said.
+      # Keeps `standing` whole as seen: the look found nothing changed, or
+      # nothing was kept yet.
       private def trust_look_keep!(home : String, standing : Array(Burl::Identity::TrustChanges::Kept)) : Nil
         return unless trust_seen_store.saw!(home, standing)
         @trust_since = [] of Burl::Identity::TrustChanges::Change
@@ -161,11 +178,45 @@ module Burl
         @trust_since_turn += 1
       end
 
+      # A frame of Identity drew the mark or the line of each of `subjects`:
+      # those are kept as seen, each at the value the look read, and every
+      # other entry stays as it was. So a change the box had no room for is
+      # said again, and marked at the next opening. When the file cannot be
+      # written nothing is seen, and it is not tried again in this opening.
+      private def trust_look_drawn!(subjects : Array(String)) : Nil
+        home = @trust_look_home || return
+        return if @trust_look_failed
+        given = {} of String => Burl::Identity::TrustChanges::Kept?
+        subjects.each { |subject| given[subject] = @trust_look_values[subject] if @trust_look_values.has_key?(subject) }
+        return if given.empty?
+        unless trust_seen_store.saw_some!(home, given)
+          @trust_look_failed = true
+          return
+        end
+        given.each_key { |subject| @trust_look_values.delete(subject) }
+        @trust_since = trust_since.reject { |change| given.has_key?(change.subject) }
+        @trust_since_stamp = nil
+        @trust_since_turn += 1
+      end
+
+      # Each frame: when Identity is no longer open, what it did not draw is
+      # asked for again, and the footer says it.
+      def trust_look_tick! : Nil
+        return if @trust_look_home.nil? || @mode == Mode::Identity
+        trust_look_forget!
+        @trust_since_said = nil
+        @trust_since_stamp = nil
+        trust_since_ask!
+      end
+
       # A level this window just signed for `subject` is seen: that one
-      # key's entry is kept as it stands now, every other as it was.
+      # key's entry is kept as it stands now, every other as it was, and
+      # the look no longer holds an older value or a mark for it.
       private def trust_saw_one!(subject : String) : Nil
         return unless TrustSinceReads.on?
         home = link_home.try(&.fingerprint) || return
+        @trust_look_values.delete(subject)
+        @trust_look.reject! { |change| change.subject == subject }
         now = @db.db.using_connection { |conn| Burl::Identity::TrustChanges.standing_of(conn, home, subject) }
         trust_seen_store.saw_one!(home, subject, now)
         @trust_since_turn += 1
@@ -180,12 +231,67 @@ module Burl
         (was = change.before) ? "changed: was #{was}. " : "changed: new. "
       end
 
-      # What changed and has no row in Identity: a person removed, and an
-      # agent that is not this computer's. In the import window's words.
-      def trust_look_unlisted : Array(String)
-        return [] of String if @trust_look.empty?
-        rows = trust_people.map(&.fingerprint).to_set.concat(link_aliases.map(&.fingerprint))
-        @trust_look.reject { |change| rows.includes?(change.subject) }.map(&.row_text)
+      # What changed and has no mark on a row of Other people: a person
+      # removed, and an agent, this computer's own too.
+      def trust_look_unlisted : Array(Burl::Identity::TrustChanges::Change)
+        return @trust_look if @trust_look.empty?
+        marked = trust_people.map(&.fingerprint).to_set
+        @trust_look.reject { |change| marked.includes?(change.subject) }
+      end
+
+      # What Other people draws in `room` pixels under its heading: the
+      # rows, people whose level changed first; the lines of what changed
+      # and has no row; and how many changes are left for the next
+      # opening, said on a line of its own.
+      record TrustLookPlan, people : Array(Burl::Identity::Trust::Person),
+        unlisted : Array(Burl::Identity::TrustChanges::Change), more : Int32
+
+      def trust_look_plan(room : Int32) : TrustLookPlan
+        people = trust_people
+        return TrustLookPlan.new(people.first({room // LINK_ROW_H, 0}.max), @trust_look, 0) if @trust_look.empty?
+        changed, same = people.partition { |person| people_row_mark(person) }
+        fits = trust_look_fit(changed + same, changed.size, room, more: false)
+        fits.more.zero? ? fits : trust_look_fit(changed + same, changed.size, room, more: true)
+      end
+
+      # With `more`, a line is held for "... and N more". Two lines are
+      # held for the heading and one line of what has no row.
+      private def trust_look_fit(people : Array(Burl::Identity::Trust::Person), changed : Int32, room : Int32,
+                                 more : Bool) : TrustLookPlan
+        unlisted = trust_look_unlisted
+        room -= IDENTITY_LINE_H if more
+        held = unlisted.empty? ? 0 : 2 * IDENTITY_LINE_H
+        rows = ((room - held) // LINK_ROW_H).clamp(0, people.size)
+        lines = unlisted.empty? ? 0 : ((room - rows * LINK_ROW_H) // IDENTITY_LINE_H - 1).clamp(0, unlisted.size)
+        left = {changed - rows, 0}.max + unlisted.size - lines
+        TrustLookPlan.new(people.first(rows), unlisted.first(lines), left)
+      end
+
+      # The pixels the rows above Other people leave free in the box, so
+      # that a change still has room: the section's heading, and a changed
+      # row or the heading and a line of what has no row, and the line
+      # that counts the rest. Zero when nothing changed.
+      def trust_look_held : Int32
+        return 0 if @trust_look.empty?
+        marked = trust_people.any? { |person| people_row_mark(person) }
+        TRUST_LOOK_HEAD + (marked ? LINK_ROW_H : 2 * IDENTITY_LINE_H) + (@trust_look.size > 1 ? IDENTITY_LINE_H : 0)
+      end
+
+      # The rule, "Other people" and the gap under it.
+      TRUST_LOOK_HEAD = 38
+
+      # A line of what changed and has no row, fitted to `width`, and
+      # whether what changed can be read in it. A line too narrow for the
+      # key part and the change is cut at its end, and is not seen.
+      def trust_look_line(change : Burl::Identity::TrustChanges::Change, width : Int32, & : String -> Int32) : {String, Bool}
+        fitted = change.fitted(width, row: true) { |text| yield text }
+        return {fitted, true} if yield(fitted) <= width
+        {Footer.truncate(fitted, width) { |text| yield text }, false}
+      end
+
+      # "... and 2 more"
+      def trust_look_more(count : Int32) : String
+        "... and #{count} more"
       end
     end
   end

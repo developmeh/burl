@@ -66,14 +66,14 @@ module Burl
         row += 12
         draw_text("Other people", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
         row += 26
-        people = trust_people
-        if people.empty?
+        plan = trust_look_plan(bottom - LINK_BUTTON_H - row - (trust_people.empty? ? IDENTITY_LINE_H + 8 : 0))
+        drawn = plan.people.compact_map { |person| person.fingerprint if people_row_mark(person) }
+        if trust_people.empty?
           draw_text("No one added yet.", left + 10, row, LINK_FONT_SIZE, Palette.muted)
           record_region("panel.identity.people_none", left + 10, row, text_w - 10, IDENTITY_LINE_H)
-          return draw_trust_since_list(left, row + IDENTITY_LINE_H + 8, text_w, bottom)
+          row += IDENTITY_LINE_H + 8
         end
-        people.each do |person|
-          break if row + LINK_ROW_H > bottom - LINK_BUTTON_H
+        plan.people.each do |person|
           draw_link_name(person.name, left + 10, row)
           draw_text(short_fingerprint(person.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
           trusted = person.level == "trusted"
@@ -89,21 +89,31 @@ module Burl
           record_region("panel.identity.person", left, row - 2, text_w, LINK_ROW_H - 4)
           row += LINK_ROW_H
         end
-        draw_trust_since_list(left, row, text_w, bottom)
+        row = draw_trust_since_list(plan, drawn, left, row, text_w)
+        trust_look_drawn!(drawn)
+        row
       end
 
       # What changed since Identity was last opened and has no row above:
-      # a heading and one line each, as many as fit. Left out when there
-      # is none. Returns the row the buttons go on.
-      private def draw_trust_since_list(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
-        lines = trust_look_unlisted
-        return row if lines.empty? || row + 2 * IDENTITY_LINE_H > bottom - LINK_BUTTON_H
-        draw_text("Since you last looked", left + 10, row, LINK_SMALL_SIZE + 1, Palette.text, Fonts::Face::Bold)
-        row += IDENTITY_LINE_H
-        lines.each do |line|
-          break if row + IDENTITY_LINE_H > bottom - LINK_BUTTON_H
-          draw_text(Footer.truncate(line, text_w - 20) { |s| measure_text(s, LINK_SMALL_SIZE + 1) },
-            left + 20, row, LINK_SMALL_SIZE + 1, Palette.muted)
+      # a heading and one line each, as many as `plan` has, then how many
+      # changes are left for the next opening. Left out when there is
+      # none. A line whose change can be read joins `drawn`. Returns the
+      # row the buttons go on.
+      private def draw_trust_since_list(plan : TrustLookPlan, drawn : Array(String), left : Int32, row : Int32, text_w : Int32) : Int32
+        return row if plan.unlisted.empty? && plan.more.zero?
+        unless plan.unlisted.empty?
+          draw_text("Since you last looked", left + 10, row, LINK_SMALL_SIZE + 1, Palette.text, Fonts::Face::Bold)
+          row += IDENTITY_LINE_H
+        end
+        plan.unlisted.each do |change|
+          text, readable = trust_look_line(change, text_w - 20) { |s| measure_text(s, LINK_SMALL_SIZE + 1) }
+          drawn << change.subject if readable
+          draw_text(text, left + 20, row, LINK_SMALL_SIZE + 1, Palette.muted)
+          record_region("panel.identity.since", left + 10, row, text_w - 10, IDENTITY_LINE_H)
+          row += IDENTITY_LINE_H
+        end
+        if plan.more > 0
+          draw_text(trust_look_more(plan.more), left + 20, row, LINK_SMALL_SIZE + 1, Palette.muted)
           record_region("panel.identity.since", left + 10, row, text_w - 10, IDENTITY_LINE_H)
           row += IDENTITY_LINE_H
         end

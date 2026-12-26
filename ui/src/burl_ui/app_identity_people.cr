@@ -1,6 +1,7 @@
 require "openssl"
 require "digest/sha256"
 require "burl-backend/burl/identity_trust"
+require "burl-backend/burl/identity_trust_seen"
 require "burl-backend/burl/identity_device_signer"
 require "./app"
 require "./person_pairing"
@@ -21,8 +22,8 @@ module Burl
     class App
       # The people read last, and what they were read from: this file's
       # root and the trust records. Either changing reads them again.
-      @people_cache : Tuple(Tuple(String, Int64, Int64), Array(Burl::Identity::Trust::Person))? = nil
-      @alias_ticks_cache : Tuple(Tuple(String, Int64, Int64), Set(String))? = nil
+      @people_cache : Tuple(Tuple(String, String), Array(Burl::Identity::Trust::Person))? = nil
+      @alias_ticks_cache : Tuple(Tuple(String, String), Set(String))? = nil
 
       # T2: open, its two fields, which one takes keys, the level picked.
       @trust_add_open : Bool = false
@@ -40,9 +41,8 @@ module Burl
         @trust_add_open || @trust_choose_open || !@trust_remove_target.nil? || person_open?
       end
 
-      private def people_key(home : String) : Tuple(String, Int64, Int64)
-        count, last = @db.db.query_one("SELECT count(*), coalesce(max(rowid), 0) FROM trust_records", as: {Int64, Int64})
-        {home, count, last}
+      private def people_key(home : String) : Tuple(String, String)
+        {home, Burl::Identity::TrustSeen.stamp(@db.db)}
       end
 
       # Every person this file trusts at verified or trusted, as this
