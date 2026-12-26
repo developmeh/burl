@@ -44,6 +44,9 @@
 # the two blank lines used to come first and the paragraphs ran together.
 # Re-recorded for REVIEW 3054 (on 883662b6), twice, identical: an import's report gains its trust rows, a field
 # of its text, which moves the ids' labels. Only dry-run moved, each table's row count unchanged.
+# Re-recorded for REVIEW 3080 (on 3f7de6ab), twice, identical: an import's report gains whether trust was asked,
+# a field of its text, which moves the ids' labels. Only dry-run moved, each table's row count unchanged; with the field
+# left out of the text every dry-run line held to the record before it, and the tables' rows were the same text.
 no-attach	copy.blocks	9 2059c1168ea77bdd
 no-attach	copy.edge_copies	2 9d4e3d336550c5a2
 no-attach	copy.guidance_blocks	2 714b29dd2a92b777
@@ -457,20 +460,20 @@ damaged-store	home.object_edges	25 2c17f11f07762941
 damaged-store	home.objects	22 1cbeb3afbd66387c
 damaged-store	home.published_copies	1 bdb5c843756dac5a
 damaged-store	outcome.0	1 c8a42b6c8583e31a
-dry-run	home.blocks	7 033004986da077f8
-dry-run	home.edge_copies	1 2ac9a26d5ff7ab1c
+dry-run	home.blocks	7 f0e0731a66fc3ca8
+dry-run	home.edge_copies	1 54f83fa8b30ad6a5
 dry-run	home.guidance_blocks	2 27148c9b1a1566fa
-dry-run	home.merkle_roots	8 86c476b706f0c847
-dry-run	home.note_hashes	4 314ed146b98e0af1
-dry-run	home.note_log	4 011ada9ca57373a2
+dry-run	home.merkle_roots	8 45964e851f4dd519
+dry-run	home.note_hashes	4 3a84e7c8cc6e8913
+dry-run	home.note_log	4 c9a8310fc3936f4c
 dry-run	home.notebook_identity	1 dd11f44fda3467f4
-dry-run	home.notes	4 2c2581e9ae97183a
+dry-run	home.notes	4 0e7f8639d50caef3
 dry-run	home.notes_fts	4 48ce39c0f0259ec0
 dry-run	home.notes_fts_config	1 3d2d7e71c1568337
 dry-run	home.notes_fts_data	10 a0e6b94bd55e8409
 dry-run	home.notes_fts_docsize	4 01ad4f93f0b7902a
 dry-run	home.notes_fts_idx	8 055173b3bdff572c
-dry-run	home.object_edges	25 87fcd401ac51f860
-dry-run	home.objects	22 5ad17568c855cf50
-dry-run	home.published_copies	1 c008dc3a391f9bd9
-dry-run	outcome.0	1 51f2b1777c75a25b
+dry-run	home.object_edges	25 9204c6331f865c37
+dry-run	home.objects	22 1fae068cb3bd8b0a
+dry-run	home.published_copies	1 d7c9c461f07f1a8e
+dry-run	outcome.0	1 69a757aa3faafc25
