@@ -18,6 +18,8 @@ module Burl
         getter? goes_on : Bool
         # A script's hook (`recipe-run-part`): it gets no more turns.
         property? held = false
+        # When it last had a turn.
+        property turned_at = Time.instant
         # A long list's line, said before its write holds the window.
         property pause_line : String? = nil
         # Worked out, waiting for that line to be drawn and shown.
@@ -219,7 +221,7 @@ module Burl
           next if work.held?
           if work.writing?
             recipe_work_ended!(work) if work.shown?
-          elsif work.working.turn(share)
+          elsif work.working.turn(recipe_share(work, share))
             recipe_work_over!(work)
           end
         end
@@ -298,6 +300,26 @@ module Burl
         state.recorded = true
         @recipe_kept.working[started.note_id] = made
         async_changed!
+      end
+
+      # A turn this long after the last one says frames come slowly, as to a
+      # covered window or a dark display.
+      WHOLE_LATE = 500.milliseconds
+
+      # A run holding the write gets all the time it may hold it once its
+      # turns come late, and so ends in this one.
+      private def recipe_share(work : RecipeWork, share : Time::Span) : Time::Span
+        return share unless work.whole?
+        now = Time.instant
+        late = now - work.turned_at > WHOLE_LATE
+        work.turned_at = now
+        late ? Burl::Recipe::Schedule::Started.held_most : share
+      end
+
+      # A frame's swap can wait for a window nobody sees, with the write
+      # held: while a run holds it and burl is not in front, nothing is drawn.
+      def whole_run_unwatched?(focused : Bool) : Bool
+        !focused && whole_writing?
       end
 
       # Whether a run's one write holds the notebook now.

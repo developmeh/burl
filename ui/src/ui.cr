@@ -1444,7 +1444,8 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # frame's text over them (`App#measure_grounds!`).
   app.measure_grounds!
   minimized = Raylib.window_minimized?
-  quiet = !minimized && composite.quiet?(idle)
+  unwatched = app.whole_run_unwatched?(Raylib.window_focused?) && !shot.due?(app.frame)
+  quiet = !minimized && (composite.quiet?(idle) || unwatched)
   composite.quiet_pass! if quiet
   Burl::UI::MinimizedFloor.pass(minimized || quiet,
     -> { app.frame_trace.time(:composite) { composite.frame(app, shot.before_swap(app.frame)) { app.draw_guarded } } },
