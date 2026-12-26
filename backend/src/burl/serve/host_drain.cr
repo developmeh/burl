@@ -4,14 +4,18 @@ module Burl
       # How long a send waits for a write this process holds across frames.
       WRITE_WAIT = 10.seconds
 
+      HOST_STOPPED = "this host stopped serving, so nothing was taken"
+
       # A recipe's run may hold the write for some seconds. No sender tries a
       # refused send again by itself, so the send waits here, yielding, while
       # the run goes on. Past `WRITE_WAIT` the write refuses it as before.
-      private def wait_for_writes : Nil
+      # False: the host was stopped, and takes nothing.
+      private def wait_for_writes : Bool
         give_up = Time.instant + WRITE_WAIT
-        while WriteQueue.ahead?(@database.db) && Time.instant < give_up
+        while !@closed && WriteQueue.ahead?(@database.db) && Time.instant < give_up
           sleep 20.milliseconds
         end
+        !@closed
       end
 
       # The merge half of `POST /receive`: drains the spooled file into the
@@ -20,7 +24,7 @@ module Burl
       # `#serve_receive` runs it under the filler, and so that `host.cr`
       # stays under the 500-line shape limit.
       private def drain_received(context : HTTP::Server::Context, spool_path : String) : Import::Result?
-        wait_for_writes
+        return refuse(context, 503, HOST_STOPPED) unless wait_for_writes
         replaced_before = @database.commits_refused
         away_before = @database.commits_refused_away
         begin

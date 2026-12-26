@@ -133,6 +133,8 @@ module Burl
       private def serve_sync_up(context : HTTP::Server::Context) : Nil
         # Never past what this host takes by `/receive` either.
         with_up_spool(context, "json", Math.min(@sync_up_json_cap, @max_receive_bytes)) do |path, _sha, holder| # rule:upreceivecap
+        # Before the body is read into memory.
+          next refuse(context, 503, HOST_STOPPED) unless wait_for_writes
           sweep_up_bytes
           up = begin
             File.open(path) { |file| SyncExchange::Up.from_json(file) }
@@ -222,7 +224,6 @@ module Burl
       # written. The pin `ingest_up!` set goes on every path.
       private def drain_up(context : HTTP::Server::Context, up : SyncExchange::Up, spool : String?,
                            signer : String?) : Import::Result?
-        wait_for_writes
         pin = begin
           SyncExchange.ingest_up!(@database, up)
         rescue ex : SyncExchange::Error | Merkle::Error
