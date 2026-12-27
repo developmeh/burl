@@ -203,9 +203,26 @@ describe "LeakGuard, a notebook still open when its example ends" do
       File.exists?("#{path}-wal").should be_true # the fixture fired
       LeakGuard.left_by[File.basename(path)].should contain("leak_guard_spec.cr")
       LeakGuard.left_by[File.basename(path)].should contain("records the example that left")
+      LeakGuard.still_open[File.basename(path)].should contain("records the example that left")
     ensure
       late.try(&.close)
       {"-wal", "-shm"}.each { |suffix| File.delete?("#{path}#{suffix}") }
+      LeakGuard.left_by.delete(File.basename(path))
+      LeakGuard.still_open.delete(File.basename(path))
+    end
+  end
+
+  # A notebook moved or replaced leaves both files with nothing holding them:
+  # they are named if they stay, and no example is listed for them.
+  it "does not list files that no descriptor is open on" do
+    path = File.tempname("burl-ui-spec", ".burl")
+    File.write("#{path}-wal", "")
+    begin
+      LeakGuard.deleted(path)
+      LeakGuard.left_by.has_key?(File.basename(path)).should be_true
+      LeakGuard.still_open.has_key?(File.basename(path)).should be_false
+    ensure
+      File.delete?("#{path}-wal")
       LeakGuard.left_by.delete(File.basename(path))
     end
   end
