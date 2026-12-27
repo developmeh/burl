@@ -24,7 +24,11 @@ object SyncNotice {
             val parts = mutableListOf<String>()
             if (o.sentAnswers > 0) parts += "${SyncWords.answers(o.sentAnswers)} merged"
             if (o.conflicts > 0) parts += if (o.conflicts == 1) "1 conflict waits at home" else "${o.conflicts} conflicts wait at home"
-            return Card("Synced $note", if (parts.isEmpty()) "Up to date" else parts.joinToString(" · "), null)
+            // REVIEW 3088: a trust change is said with no name in it, and
+            // never beside "Up to date".
+            if (o.trust.isNotEmpty()) parts += SyncWords.TRUST_NOTICE
+            val line = parts.joinToString(" · ").replaceFirstChar { it.uppercase() }
+            return Card("Synced $note", if (parts.isEmpty()) "Up to date" else line, null)
         }
         if (SyncWords.cancelled(o.problem)) return Card("Sync canceled", "$note: ${SyncWords.reached(home, o.sent) ?: "nothing was merged; your answers are still waiting."}", null)
         val waits = when (o.pending) {

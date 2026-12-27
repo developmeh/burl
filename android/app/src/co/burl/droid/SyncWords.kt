@@ -93,6 +93,36 @@ object SyncWords {
         return parts.joinToString(" · ")
     }
 
+    // REVIEW 3088: the snackbar's line for the trust levels a sync changed,
+    // a count and no name: "1 trust change", "2 trust changes". Null at none.
+    fun trustLine(n: Int): String? = when {
+        n <= 0 -> null
+        n == 1 -> "1 trust change"
+        else -> "$n trust changes"
+    }
+
+    // The snackbar's lines under its title: `snackLine`, then the trust
+    // line when there is one. A sync that brought a trust change and no
+    // note does not say "nothing else changed" above it.
+    fun snackLines(sent: Int, conflicts: Int, changed: Int, trust: Int): Pair<String, String?> {
+        val said = trustLine(trust) ?: return Pair(snackLine(sent, conflicts, changed), null)
+        if (changed > 0) return Pair(snackLine(sent, conflicts, changed), said)
+        val rest = snackLine(sent, conflicts, 0).removeSuffix("nothing else changed").removeSuffix(" · ")
+        return if (rest.isEmpty()) Pair(said, null) else Pair(rest, said)
+    }
+
+    // The same news where a locked phone can show it, and in the list of
+    // syncs: no person, no key and no computer.
+    const val TRUST_NOTICE = "trust changed, open burl to see"
+    const val TRUST_ROW = "trust changed"
+
+    // The entry's block: its heading, and where the people can be looked at.
+    const val TRUST_HEADING = "TRUST CHANGED"
+    const val TRUST_SEE = "See Identity on your computer."
+
+    // The entry's line when the levels could not be read at that sync.
+    const val TRUST_UNREAD = "Trust levels could not be read at this sync."
+
     // A note the sync brought in: new to the copy, changed in it, or gone
     // from it. `sid` opens it; a gone note has nothing to open.
     enum class Kind { NEW, CHANGED, GONE }

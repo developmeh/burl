@@ -1387,9 +1387,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 listFrame -> showNotebooks()
             }
             if (o.ok && !stopped) {
-                val line = SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size)
+                val (line, more) = SyncWords.snackLines(o.sentAnswers, o.conflicts, changes.size, o.trust.size)
                 showOutcome(OutcomeSummary.synced(id, n.label, o.sentAnswers, o.conflicts, changes.size),
-                    views.snackbar(MidSync.syncedElsewhere(n.label), line, null), 8_000)
+                    views.snackbar(MidSync.syncedElsewhere(n.label), line, null, more), 8_000)
             } else if (canceled) {
                 val line = SyncWords.refusalBanner(o.refusal, o.problem, n.home, ctx.addr, outcome.seconds, o.pending, sent = o.sent).line
                 showOutcome(OutcomeSummary.unfinished(id, n.label, o.problem, n.home, MidSync.canceledSync(n.label), line),
@@ -1580,10 +1580,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             homeName, addr, seconds, SyncRunner.visible))
         val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now())
         val home = CopyAge.homeName(prefs.getString("home", null), address())
+        val (line, more) = SyncWords.snackLines(o.sentAnswers, o.conflicts, changes.size, o.trust.size)
         runOnUiThread {
             showOutcome(OutcomeSummary.synced(nb ?: "none", openLabel(), o.sentAnswers, o.conflicts, changes.size),
-                views.snackbar(SyncWords.snackTitle(home, clock), SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size),
-                    if (changes.isEmpty()) null else { { openEntry(at) } }),
+                views.snackbar(SyncWords.snackTitle(home, clock), line,
+                    if (changes.isEmpty() && o.trust.isEmpty() && !o.trustUnread) null else { { openEntry(at) } },
+                    more),
                 8_000, frame = if (onList) listFrame else notebookFrame)
         }
     }

@@ -17,6 +17,11 @@ package co.burl.droid
 //   ("unlinked", "receive-off", "no-common-root"; FIX B3, REVIEW 1628), or
 //   null when it named none or the sync never reached home.
 //
+// - trust: each person or agent whose trust level the sync changed in this
+//   copy, in the computer's words (REVIEW 3088). Empty when none did, and
+//   for a notebook this phone is not paired for.
+// - trustUnread: the levels could not be read at this sync.
+//
 // A sync that failed pulled nothing, so the copy stays as it was. Its answers
 // still wait unless `sent` says they went up first.
 data class SyncOutcome(
@@ -27,12 +32,15 @@ data class SyncOutcome(
     val problem: String?,
     val refusal: String? = null,
     val sent: Int? = null,
+    val trust: List<TrustChange> = emptyList(),
+    val trustUnread: Boolean = false,
 ) {
     val ok: Boolean get() = problem == null
 
     companion object {
-        // `raw` is Engine.sync's answer: "ok:" and five tab-separated
-        // fields (answers, import id, conflicts, retired, copy id), or
+        // `raw` is Engine.sync's answer: "ok:" and tab-separated fields
+        // (answers, import id, conflicts, retired, copy id, then how many
+        // trust levels changed, or "?", and who and what for each), or
         // "error:" and a sentence, or "refused:", a kind, a tab and home's
         // sentence. `pending` is Engine.pending's count, read after a
         // failure.
@@ -47,13 +55,26 @@ data class SyncOutcome(
                 return SyncOutcome(0, null, 0, pending, raw.removePrefix("error:"), sent = sent)
             }
             val f = raw.removePrefix("ok:").split('\t')
+            val trust = trustIn(f)
             return SyncOutcome(
                 sentAnswers = f.getOrNull(0)?.toIntOrNull() ?: 0,
                 importId = f.getOrNull(1)?.ifEmpty { null },
                 conflicts = f.getOrNull(2)?.toIntOrNull() ?: 0,
                 pending = 0,
                 problem = null,
+                trust = trust ?: emptyList(),
+                trustUnread = trust == null,
             )
+        }
+
+        // The trust changes in a sync's fields, null when they could not
+        // be read: the engine said so, or the count and the rows disagree.
+        // An engine that says nothing of trust reads as none.
+        private fun trustIn(f: List<String>): List<TrustChange>? {
+            val said = f.getOrNull(5) ?: return emptyList()
+            val n = said.toIntOrNull() ?: return null
+            if (n < 0 || f.size != 6 + 2 * n) return null
+            return (0 until n).map { TrustChange(f[6 + 2 * it], f[7 + 2 * it]) }
         }
 
         // What a failed sync's answer ends in when its answers went up first
@@ -73,3 +94,7 @@ data class SyncOutcome(
             if (raw.startsWith("ok:")) raw.removePrefix("ok:").toIntOrNull() ?: -1 else -1
     }
 }
+
+// One trust change a sync brought: who (`"Dana" wn3N...HHg`), and what
+// changed (`trusted by studio-mac`), as the engine words them.
+data class TrustChange(val who: String, val what: String)

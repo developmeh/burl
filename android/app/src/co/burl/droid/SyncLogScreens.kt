@@ -70,6 +70,19 @@ class SyncLogScreens(private val a: Activity, private val s: Screens) {
         body.addView(s.text("${e.title} at ${SyncLog.clock(e.at)} ${if (when_ == "Today") "today" else when_}", 18f, bold = true), s.lp(top = 4, side = 0))
         body.addView(s.text("${e.home} · ${e.address} · ${e.seconds} s${if (e.watched) "" else " · screen off"}", 13f, Palette.MUTED), s.lp(top = 4, side = 0))
         body.addView(s.text(e.line, 13f, Palette.MUTED), s.lp(top = 2, side = 0))
+        // REVIEW 3088: the trust changes the sync brought, who then what,
+        // in the computer's words. Nothing here opens: the phone has no
+        // page for people.
+        if (e.trust.isNotEmpty()) {
+            body.addView(s.text(SyncWords.TRUST_HEADING, 12f, Palette.MUTED, bold = true), s.lp(top = 16, side = 0))
+            for (t in e.trust) {
+                body.addView(s.text(t.who, 15f, Palette.INK), s.lp(top = 8, side = 0))
+                body.addView(s.text(t.what, 13f, Palette.MUTED), s.lp(top = 2, side = 0))
+            }
+            body.addView(s.text(SyncWords.TRUST_SEE, 13f, Palette.MUTED), s.lp(top = 8, side = 0))
+        } else if (e.trustUnread) {
+            body.addView(s.text("${SyncWords.TRUST_UNREAD} ${SyncWords.TRUST_SEE}", 13f, Palette.MUTED), s.lp(top = 16, side = 0))
+        }
         if (e.changes.isNotEmpty()) {
             body.addView(s.text("${e.changes.size} NOTES CHANGED", 12f, Palette.MUTED, bold = true), s.lp(top = 16, side = 0))
             for (c in e.changes) {

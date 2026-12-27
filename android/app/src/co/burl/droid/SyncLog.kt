@@ -24,16 +24,21 @@ object SyncLog {
 
     // `at` (epoch milliseconds) is the entry's identity. `watched` is false
     // for a sync that ended with no Activity on screen (the screen off, or
-    // the app left).
+    // the app left). `trust` is each trust change the sync brought, and
+    // `trustUnread` that the levels could not be read (REVIEW 3088).
     class Entry(
         val at: Long, val kind: Kind, val title: String, val line: String,
         val home: String, val address: String, val seconds: Long,
         val sent: Int, val conflicts: Int, val changes: List<Change>, val watched: Boolean,
+        val trust: List<TrustChange> = emptyList(), val trustUnread: Boolean = false,
     )
 
     private const val FIELD = '\t'
     private const val ITEM = '\u001e'
     private const val PART = '\u001f'
+
+    // The trust field of an entry whose levels could not be read.
+    private const val UNREAD = "?"
 
     private fun clean(s: String) = s.map { if (it == FIELD || it == ITEM || it == PART || it == '\n' || it == '\r') ' ' else it }.joinToString("")
 
@@ -41,6 +46,7 @@ object SyncLog {
         e.at.toString(), e.kind.name, clean(e.title), clean(e.line), clean(e.home), clean(e.address), e.seconds.toString(),
         e.sent.toString(), e.conflicts.toString(), if (e.watched) "1" else "0",
         e.changes.joinToString(ITEM.toString()) { listOf(clean(it.sid), clean(it.title), it.kind).joinToString(PART.toString()) },
+        if (e.trustUnread) UNREAD else e.trust.joinToString(ITEM.toString()) { listOf(clean(it.who), clean(it.what)).joinToString(PART.toString()) },
     ).joinToString(FIELD.toString())
 
     // A line that cannot be read is skipped, not fatal: the log is a
@@ -53,10 +59,16 @@ object SyncLog {
             val p = it.split(PART)
             if (p.size == 3) Change(p[0], p[1], p[2]) else null
         }
+        // An entry written before trust was said has no twelfth field.
+        val said = f.getOrNull(11) ?: ""
+        val trust = if (said.isEmpty() || said == UNREAD) emptyList() else said.split(ITEM).mapNotNull {
+            val p = it.split(PART)
+            if (p.size == 2) TrustChange(p[0], p[1]) else null
+        }
         return Entry(
             at = f[0].toLongOrNull() ?: return null, kind = kind, title = f[2], line = f[3], home = f[4], address = f[5],
             seconds = f[6].toLongOrNull() ?: 0, sent = f[7].toIntOrNull() ?: 0, conflicts = f[8].toIntOrNull() ?: 0,
-            changes = changes, watched = f[9] == "1",
+            changes = changes, watched = f[9] == "1", trust = trust, trustUnread = said == UNREAD,
         )
     }
 
@@ -90,7 +102,7 @@ object SyncLog {
                  banner: SyncWords.Banner? = null, stopped: Boolean = false): Entry {
         val kind = when {
             stopped -> Kind.STOPPED
-            o.ok && changes != null && changes.isEmpty() -> Kind.CURRENT
+            o.ok && changes != null && changes.isEmpty() && o.trust.isEmpty() -> Kind.CURRENT
             o.ok -> Kind.SYNCED
             SyncWords.cancelled(o.problem) -> Kind.CANCELED
             SyncWords.unreachable(o.problem) -> Kind.NO_ANSWER
@@ -103,7 +115,9 @@ object SyncLog {
             val parts = mutableListOf<String>()
             if (o.sentAnswers > 0) parts += "${SyncWords.answers(o.sentAnswers)} merged"
             if (o.conflicts > 0) parts += if (o.conflicts == 1) "1 conflict waits at home" else "${o.conflicts} conflicts wait at home"
-            if (changes != null) parts += when (changes.size) { 0 -> "nothing to bring in"; 1 -> "1 note changed"; else -> "${changes.size} notes changed" }
+            // A sync that brought a trust change and no note brought something in.
+            if (changes != null && (changes.isNotEmpty() || o.trust.isEmpty())) parts += when (changes.size) { 0 -> "nothing to bring in"; 1 -> "1 note changed"; else -> "${changes.size} notes changed" }
+            if (o.trust.isNotEmpty()) parts += SyncWords.TRUST_ROW
             title = if (kind == Kind.CURRENT) "Already current" else "Synced"
             line = parts.joinToString(" · ")
         } else if (stopped) {
@@ -121,7 +135,8 @@ object SyncLog {
             }
             line = SyncWords.problemLine(o.problem, home).trimEnd('.')
         }
-        return Entry(at, kind, title, line, home, address, seconds, o.sentAnswers, o.conflicts, changes ?: emptyList(), watched)
+        return Entry(at, kind, title, line, home, address, seconds, o.sentAnswers, o.conflicts, changes ?: emptyList(), watched,
+            o.trust, o.trustUnread)
     }
 
     fun clock(at: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =

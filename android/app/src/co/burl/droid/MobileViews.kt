@@ -179,7 +179,8 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 
     // --- The snackbar when a sync is done (6-sync.png B) ---
 
-    fun snackbar(title: String, line: String, onSeeWhat: (() -> Unit)?): View {
+    // `more` is a third line, under `line` (REVIEW 3088: the trust changes).
+    fun snackbar(title: String, line: String, onSeeWhat: (() -> Unit)?, more: String? = null): View {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -190,6 +191,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         words.addView(s.text(title, 14f, Color.WHITE, bold = true))
         words.addView(s.text(line, 12f, Color.parseColor("#c9ccd2")))
+        if (more != null) words.addView(s.text(more, 12f, Color.parseColor("#c9ccd2")))
         row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (onSeeWhat != null) row.addView(s.text("See what", 14f, snackLink, bold = true).apply {
             setPadding(s.dp(12), s.dp(8), 0, s.dp(8))
