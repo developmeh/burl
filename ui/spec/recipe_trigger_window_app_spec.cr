@@ -158,7 +158,14 @@ class Burl::UI::App
   end
 end
 
-private TRIGWIN_NOW  = Time.utc(2099, 1, 5, 7, 1)
+private TRIGWIN_NOW = Time.utc(2099, 1, 5, 7, 1)
+
+# A note keeps its time in UTC: the instant this computer's clock read
+# `TRIGWIN_NOW`'s time.
+private def trigwin_kept : String
+  Time.local(2099, 1, 5, 7, 1).to_utc.to_s("%FT%T.%3NZ")
+end
+
 private TRIGWIN_LINE = "Recipe: %s\n  Trigger: the notes under [[Trial]] change\n"
 
 private record TrigWin, app : Burl::UI::App, db : Burl::Database, notes : Burl::Notes, trial : Int64 do
@@ -226,7 +233,7 @@ describe "a triggered recipe in the window" do
       win.accept(quick)
       win.accept(late)
       # The time the note keeps is the one the wait is counted from.
-      win.db.db.exec("UPDATE notes SET updated_at = ? WHERE id = ?", TRIGWIN_NOW.to_s("%FT%T.%3NZ"),
+      win.db.db.exec("UPDATE notes SET updated_at = ? WHERE id = ?", trigwin_kept,
         win.note("Page", under: win.trial))
       win.app.trigwin_frame!(0.1)
       win.lines(log).should eq(0)

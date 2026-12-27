@@ -9,6 +9,14 @@ private def pace_at(seconds : Float64) : Time
   Time.utc(2099, 1, 5, 10, 0, 0) + seconds.seconds
 end
 
+# A note keeps its time in UTC: this is the instant this computer's clock
+# read what `pace_at` says.
+private def pace_kept(seconds : Float64) : Time
+  wall = pace_at(seconds)
+  Time.local(wall.year, wall.month, wall.day, wall.hour, wall.minute, wall.second,
+    nanosecond: wall.nanosecond).to_utc
+end
+
 private class PaceRig
   getter notes : Burl::Notes
   getter trial : Burl::Note
@@ -46,7 +54,12 @@ private class PaceRig
   end
 
   private def stamp(note : Burl::Note, seconds : Number) : Nil
-    @db.exec("UPDATE notes SET updated_at = ? WHERE id = ?", pace_at(seconds.to_f).to_s("%FT%T.%3NZ"), note.id)
+    keep(note, pace_kept(seconds.to_f))
+  end
+
+  # The time the note keeps, said in UTC.
+  def keep(note : Burl::Note, time : Time) : Nil
+    @db.exec("UPDATE notes SET updated_at = ? WHERE id = ?", time.to_s("%FT%T.%3NZ"), note.id)
   end
 
   # An accepted recipe watching `parent` that adds a line to `into` on every
@@ -611,7 +624,7 @@ describe "the wait in a zone that is not UTC" do
         with_pace_rig do |rig|
           rig.recipe("Count", rig.note("Log"), "Wait: 15 seconds")
           # Made when this zone's clock read 10:00:00.
-          rig.note("Page", under: rig.trial, at: -hours * 3600)
+          rig.keep(rig.note("Page", under: rig.trial), pace_at(-hours * 3600.0))
           rig.check(14).should be_empty
           rig.check(16).should eq ["Count"]
         end
