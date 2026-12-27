@@ -468,8 +468,8 @@ module BurlMd
       # nothing else in the card's words is respaced.
       words = at ? raw[0, at[0]].rstrip + " " + raw[at[1]..].lstrip : raw
       text = words[cell[0].size..].strip.sub(Reader::STAMP, "").strip
-      total, done = subtasks(item)
-      Card.new(line, raw, text, Doc.checked?(item), value, !at.nil?, total, done, at,
+      total, done = subtasks(item, lines, line_of)
+      Card.new(line, raw, text, Doc.checked?(raw), value, !at.nil?, total, done, at,
         last_line(item, lines, line_of, line))
     end
 
@@ -530,15 +530,16 @@ module BurlMd
 
     # Every checkbox nested under *item*, at any depth, and how many of
     # them are ticked.
-    private def self.subtasks(item : Doc::NodeP) : {Int32, Int32}
+    private def self.subtasks(item : Doc::NodeP, lines : Array(String), line_of : Array(Int32)) : {Int32, Int32}
       total = 0
       done = 0
       Doc.children(item) do |child|
         Doc.children(child) do |nested|
           next unless Doc.tasklist_item?(nested)
           total += 1
-          done += 1 if Doc.checked?(nested)
-          t, d = subtasks(nested)
+          raw = line_of[Doc.line(nested)]?.try { |n| lines[n]? }
+          done += 1 if raw && Doc.checked?(raw)
+          t, d = subtasks(nested, lines, line_of)
           total += t
           done += d
         end

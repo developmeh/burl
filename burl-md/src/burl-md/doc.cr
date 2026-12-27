@@ -82,8 +82,13 @@ module BurlMd
       !extension_p.null? && String.new(extension_p.value.name) == "tasklist"
     end
 
-    def self.checked?(p : NodeP) : Bool
-      Lib.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
+    # Whether the box on the item's own line *raw* is ticked, false with no
+    # box there. Not cmark's reading, which takes a `[x]` anywhere in the
+    # line, or on a later one, for a tick.
+    def self.checked?(raw : String) : Bool
+      line = raw.scrub
+      cell = Reader::CHECKBOX.match(line) || return false
+      line[cell[1].size] != ' '
     end
 
     # cmark's line numbers as indexes into `body.split('\n')`. They

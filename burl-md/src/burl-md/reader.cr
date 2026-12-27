@@ -156,7 +156,7 @@ module BurlMd
         line = Doc.line(p)
         raw = lines[line]? || next
         cell = CHECKBOX.match(raw) || next
-        checked = Doc.checked?(p)
+        checked = Doc.checked?(raw)
         text = raw[cell[0].size..].rstrip.sub(STAMP, "")
         label = (f = FIELD.match(text)) ? text[0, f.begin(0)] : nil
         items << Item.new(line, raw, text, checked, label, last_line: last_line(p, lines))
