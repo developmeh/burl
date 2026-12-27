@@ -16,9 +16,12 @@ module LeakGuard
   record Descriptor, fd : String, target : String, notebook : Bool
 
   # The example running now, and by notebook file name the example that
-  # ended with that notebook still open somewhere.
+  # left that notebook's -wal or -shm behind. `still_open` holds the ones
+  # where a descriptor was open on it too: a notebook moved or replaced
+  # leaves both files with nothing holding them.
   class_property running = "outside any example"
   class_getter left_by = {} of String => String
+  class_getter still_open = {} of String => String
 
   # Called once `path`'s notebook is closed and deleted. A -wal or -shm still
   # there is another connection's, a background read's for one, and it
@@ -27,11 +30,14 @@ module LeakGuard
   def self.deleted(path : String) : Nil
     return unless {"-wal", "-shm"}.any? { |suffix| File.exists?("#{path}#{suffix}") }
     left_by[File.basename(path)] = running
+    held = open_fds.any? { |d| d.target.includes?(File.basename(path)) }
+    still_open[File.basename(path)] = running if held
   end
 
-  # The recorded examples as a list to print, whether or not their files are
-  # still there at the end; nil when there is none.
-  def self.report(by : Hash(String, String) = left_by) : String?
+  # The examples that ended with a notebook held open, as a list to print,
+  # whether or not its files are still there at the end; nil when there is
+  # none.
+  def self.report(by : Hash(String, String) = still_open) : String?
     examples = by.values.uniq!.sort!
     return if examples.empty?
     "leak guard: #{examples.size} examples ended with their notebook still open elsewhere " \
