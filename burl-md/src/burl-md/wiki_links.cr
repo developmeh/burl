@@ -485,13 +485,15 @@ module BurlMd
       insertions = [] of {Int32, Int32}
       cursor = 0
       chars = body.chars
+      offsets = byte_offsets(body)
+      bytes = body.to_slice
       bound = String.build do |io|
         extract(body).each do |ref|
           next if ref.bound?
           next if embed_prefixed?(chars, ref.start)
           id = yield ref
           next unless id
-          (cursor...ref.id_at).each { |at| io << chars[at] }
+          io.write(bytes[offsets[cursor]...offsets[ref.id_at]])
           io << ID_SEPARATOR << id
           # Measured from what was actually written rather than assumed
           # to be `ID_SUFFIX_SIZE`: these offsets are what shifts
@@ -501,9 +503,22 @@ module BurlMd
           insertions << {ref.id_at, ID_SEPARATOR.size + id.size}
           cursor = ref.id_at
         end
-        (cursor...chars.size).each { |at| io << chars[at] }
+        io.write(bytes[offsets[cursor]..])
       end
       {bound, insertions}
+    end
+
+    # Where each of `text.chars` begins in its bytes, and the end of the text.
+    # A rewrite copies the bytes between two of them, so a byte that is not
+    # part of a character is kept as it is.
+    private def self.byte_offsets(text : String) : Array(Int32)
+      offsets = [] of Int32
+      reader = Char::Reader.new(text)
+      while reader.pos < text.bytesize
+        offsets << reader.pos
+        reader.next_char
+      end
+      offsets << text.bytesize
     end
   end
 end
