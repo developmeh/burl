@@ -499,3 +499,7 @@ merged	unit	model
 2026-12-26	SORTKEYS keys at the ends of a list	Claude Sonnet 5.6
 2026-12-26	ONENAME one file for each name in a note	Claude Sonnet 5.6
 2026-12-26	REFUSEDSPEC a refused signature in a write window	Claude Sonnet 5.6
+2026-12-27	TRUST T7 road 2, the phone's trust line	Claude Mythos 5.2
+2026-12-27	TZ-SPECS specs that hold in every time zone	Claude Sonnet 5.6
+2026-12-27	SLOWANSWER a long list reads a note once	Claude Sonnet 5.6
+2026-12-27	CODECLOCK the clock of a code is passed in	Claude Sonnet 5.6
