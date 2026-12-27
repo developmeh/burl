@@ -198,6 +198,12 @@ module Burl
       line[0, cell] + (checked ? 'x' : ' ') + line[cell + 1..]
     end
 
+    # Whether `line` holds a task's box. Scrubbed, as a body can hold bytes
+    # that are not UTF-8 and a regex raises on them.
+    def self.boxed?(line : String) : Bool
+      SENTINEL.matches?(line.scrub)
+    end
+
     # Is `line`'s checkbox cell ticked? Nil when it has none.
     def self.checked?(line : String) : Bool?
       match = CHECKBOX.match(line)
@@ -327,7 +333,9 @@ module Burl
         # start line is the line its marker — and therefore its
         # checkbox — sits on, wrapped continuation lines notwithstanding.
         line = Cmark::LibCmark.cmark_node_get_start_line(p).to_i - 1
-        if raw = lines[line]?
+        # A task is an item with its box on this line. cmark also marks an
+        # item for a box it reads on a later one.
+        if (raw = lines[line]?) && boxed?(raw)
           checked = Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
           found << Item.new(line: line, checked: checked, text: item_text(p), raw: raw,
             parent_line: parent)
