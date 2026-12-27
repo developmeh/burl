@@ -186,6 +186,23 @@ describe "Adding a person by code: the code Show a code shows (REVIEW 2558 item 
     end
   end
 
+  # The same with both gates on a clock of their own, far from the real one:
+  # the code Show a code shows is told from Serve's at the gate's time.
+  it "refuses the shown code at a Serve route when the gates are given a clock" do
+    lenovo = SecPPKey.new("lenovo")
+    at = Time.utc(2030, 1, 1, 12, 0, 5)
+    clock = -> { at }
+    secpp_serve(lenovo, showing: false, gate: Burl::Serve::Gate.new(clock: clock)) do |host, gate, _db|
+      host.person_gate_for = -> { Burl::Serve::Gate.new(gate.secret, clock: clock) }
+      host.person_pairing = true
+      host.person_code.should eq(gate.code)
+      secpp_get(host, "/burl", secpp_code(gate)).status_code.should eq(401)
+
+      host.person_pairing = false
+      secpp_get(host, "/burl", secpp_code(gate)).status_code.should eq(200)
+    end
+  end
+
   # Serve's gate answers first. Once its attempts for a step are spent,
   # a Serve route answers the code Show a code shows as it answers any
   # other, and Show a code's gate is never asked.

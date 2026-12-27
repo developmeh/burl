@@ -70,12 +70,12 @@ module Burl
 
       # The code P2 shows, and the seconds until it changes; nil while
       # Show a code is closed, and once its 5 minutes have gone.
-      def person_code(at : Time = Time.utc) : String?
-        showing_person_gate.try(&.code(at))
+      def person_code : String?
+        showing_person_gate.try(&.code)
       end
 
-      def person_seconds_remaining(at : Time = Time.utc) : Int32?
-        showing_person_gate.try(&.seconds_remaining(at))
+      def person_seconds_remaining : Int32?
+        showing_person_gate.try(&.seconds_remaining)
       end
 
       # The seconds the code goes on showing, or nil when none shows.
@@ -105,7 +105,7 @@ module Burl
         verdict = @gate.admit(code, use_up: use_up)
         return verdict unless verdict.admitted? && code
         person = showing_person_gate
-        return verdict unless person && Totp.valid?(person.secret, code)
+        return verdict unless person && Totp.valid?(person.secret, code, at: person.clock.call)
         Gate::Verdict::Denied
       end
 
