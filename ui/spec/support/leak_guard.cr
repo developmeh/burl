@@ -29,6 +29,15 @@ module LeakGuard
     left_by[File.basename(path)] = running
   end
 
+  # The recorded examples as a list to print, whether or not their files are
+  # still there at the end; nil when there is none.
+  def self.report(by : Hash(String, String) = left_by) : String?
+    examples = by.values.uniq!.sort!
+    return if examples.empty?
+    "leak guard: #{examples.size} examples ended with their notebook still open elsewhere " \
+    "(listed, not failed):\n  #{examples.join("\n  ")}"
+  end
+
   # `left`, sorted, each file of a recorded notebook with its example.
   def self.named(left : Array(String), by : Hash(String, String) = left_by) : Array(String)
     left.sort.map do |entry|
@@ -158,6 +167,7 @@ Spec.after_suite do
   left = LeakGuard.temp_entries - leak_guard_temp
   STDERR.puts "leak guard: #{leak_guard_fds.size} descriptors open before the suite, #{fds.size} after " \
               "(#{notebooks.size} more on a notebook, #{others} more elsewhere); #{left.size} new in #{Dir.tempdir}"
+  LeakGuard.report.try { |list| STDERR.puts list }
   unless notebooks.empty?
     LeakGuard.fail!("#{notebooks.size} notebook descriptors are still open:\n#{notebooks.tally.map { |t, n| "#{n} x #{t}" }.join("\n")}")
   end
