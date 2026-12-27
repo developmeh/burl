@@ -383,6 +383,28 @@ describe "a pair this computer holds and home has only one of" do
   end
 end
 
+describe "each side having let files go, one of this computer's without its bytes" do
+  it "asks before anything is removed" do
+    with_home(nil) do |home|
+      add(home, "old", large: true)
+      add_beside(home, "new", large: true)
+      add_beside(home, "third", large: true)
+      with_file_of(home, stripped: false) do |computer, _|
+        computer.db.exec("DELETE FROM file_chunks WHERE file_id IN " \
+                         "(SELECT id FROM files WHERE content_hash = ?)", digest("old"))
+        remove(computer, "third")
+        {"old", "new"}.each { |text| remove(home, text) }
+        with_file_of(home, stripped: false) do |_, path|
+          computer.import_from!(path)
+
+          offered(computer).should eq([digest("third")])
+          files(computer).size.should eq(2)
+        end
+      end
+    end
+  end
+end
+
 describe "the answer to a question about two files of one name" do
   { {Burl::Conflicts::Resolution::Mine, "home's bytes"}, {Burl::Conflicts::Resolution::Theirs, "the copy's"} }.each do |(to, kept)|
     it "stays after every side synced twice, answered #{to}" do
