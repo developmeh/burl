@@ -668,12 +668,12 @@ module Burl
         end
         if fresh.empty?
           gone = ms.select { |r| r.digest.try { |d| base.includes?(d) && !theirs.includes?(d) } }
-          gone.reject!(&.present) if ms.size > 1 && !ts.empty?
           if gone.size == ms.size && !ts.empty?
             kept = Import.offered_of(ts)
             queue_attachment(sid, filename, Import.shown_mine(ms, theirs), kept, base_obj, theirs_obj)
             return
           end
+          gone.reject!(&.present) if ms.size > 1 && !ts.empty?
           gone.each { |r| remove_attachment(note_id, r) }
           return
         end
