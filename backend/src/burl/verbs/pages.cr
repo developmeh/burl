@@ -1,6 +1,7 @@
 require "burl-recipe"
 require "../notes"
 require "../table_rows"
+require "../tasks"
 require "./line_runs"
 require "./held"
 
@@ -71,6 +72,11 @@ module Burl
     class Pages
       alias Line = LineRuns::Line
 
+      # How often a list has read a whole note for its tasks or to find a
+      # table by name: what a spec counts, since each takes as long as the
+      # note.
+      class_property whole_reads = 0
+
       # One note: its lines as the file has them, and as the list left them.
       private class Page
         getter read : Array(Line)
@@ -79,6 +85,13 @@ module Burl
         # and kept as lines come and go.
         @tasks : Hash(String, Int32)? = nil
         @ends = {} of Int32 => TableEnd
+        # The todo.txt note's tasks, and the index of each table a step has
+        # named. **A kept one that is wrong writes to the wrong task or
+        # table**, so each is dropped at any change but the one it follows:
+        # tasks, one line for one line at the same indent; tables, one row
+        # under a table's last.
+        @parsed : Array(Tasks::Task)? = nil
+        @named = {} of String => Int32
         # The first line that reads each text, built when first asked.
         @places : Hash(String, Int32)? = nil
 
@@ -118,6 +131,23 @@ module Burl
           @ends[which]? || TableEnd.of(@lines, which).try { |found| @ends[which] = found }
         end
 
+        # The tasks of this note, which is `note`, a todo.txt one.
+        def tasks(note : Note) : Array(Tasks::Task)
+          @parsed ||= begin
+            Pages.whole_reads += 1
+            Tasks.of_body(note.id, note.title, Blocks.join(@lines.map(&.[1])), note.format)
+          end
+        end
+
+        # The index of the table `ref` names, asking the block once for as
+        # long as it holds. The block raises for a name that finds none.
+        def table_named(ref : String, & : -> Int32) : Int32
+          @named[ref]? || begin
+            Pages.whole_reads += 1
+            @named[ref] = yield
+          end
+        end
+
         def lines=(after : Array(Line)) : Array(Line)
           before, @lines = @lines, after
           most = Math.min(before.size, after.size)
@@ -139,8 +169,13 @@ module Burl
           # other: the ones under it have moved.
           if went.empty? && came.size == 1
             @ends.select! { |_, table| top == table.last + 1 && table.grow(came[0][1]) }
+            @named.clear if @ends.empty?
           elsif !went.empty? || !came.empty?
             @ends.clear
+            @named.clear
+          end
+          if (parsed = @parsed) && !(went.empty? && came.empty?)
+            @parsed = went.size == 1 && came.size == 1 ? Tasks.replaced(parsed, top, came[0][1]) : nil
           end
         end
 
@@ -203,6 +238,14 @@ module Burl
 
       def task?(id : Int64, text : String) : Bool
         page(id).task?(text)
+      end
+
+      def tasks(note : Note) : Array(Tasks::Task)
+        page(note.id).tasks(note)
+      end
+
+      def table_named(id : Int64, ref : String, & : -> Int32) : Int32
+        page(id).table_named(ref) { yield }
       end
 
       def table_end(id : Int64, which : Int32) : TableEnd?

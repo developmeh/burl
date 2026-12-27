@@ -12,8 +12,9 @@ module Burl
       # The task's place in `lines`: by its line's id, so a step finds it
       # after an earlier one changed its words, and by what it said when a
       # recipe holds no id for it. Raises when the task is not there.
-      def self.find(note : Note, lines : Array(BodyWrite::Line), task : BurlRecipe::Task) : Tasks::Task
-        all = tasks(note, Blocks.join(lines.map(&.[1])))
+      # `all` is the note's tasks, read from `lines`.
+      def self.find(note : Note, lines : Array(BodyWrite::Line), task : BurlRecipe::Task,
+                    all : Array(Tasks::Task) = tasks(note, Blocks.join(lines.map(&.[1])))) : Tasks::Task
         found = if id = task.id
                   all.find { |each| lines[each.line][0] == id }
                 else
@@ -32,6 +33,16 @@ module Burl
           raise Refused.new("#{task.text} is no longer a task in #{note.title}") unless line
           {line, task}
         end
+      end
+
+      # The tasks of `lines`, the note's: in a list, a todo.txt note's are the
+      # ones its pages keep. A markdown note is read each time, since one of
+      # its lines cannot be read without the others.
+      def self.all(notes : Notes, note : Note, lines : Array(BodyWrite::Line)) : Array(Tasks::Task)
+        if (pages = notes.pages) && note.format == Tasks::FORMAT
+          return pages.tasks(note)
+        end
+        tasks(note, Blocks.join(lines.map(&.[1])))
       end
 
       # The tasks of `body`, a question's heading left out.
@@ -117,9 +128,9 @@ module Burl
         value = @clear ? nil : checked(args.text("v").strip)
         note = writable(notes, task.note)
         lines = lines_of(notes, note.id)
-        body = Blocks.join(lines.map(&.[1]))
-        found = TaskLines.find(note, lines, task)
-        check_order(note, body, found, value) if @field.priority?
+        all = TaskLines.all(notes, note, lines)
+        found = TaskLines.find(note, lines, task, all)
+        check_order(note, all, found, value) if @field.priority?
         id, before = lines[found.line]
         day = args.raw["_run_today"]?.try(&.as_s?) || TaskDates.today
         after = @field.status? ? ticked(found, id, value == "done", day) : edited(found, value)
@@ -162,8 +173,8 @@ module Burl
 
       # A list kept in priority order stays in it, as `burl_task_edit` has
       # it: only an order the note already shows is kept.
-      private def check_order(note : Note, body : String, found : Tasks::Task, value : String?) : Nil
-        level = TaskLines.tasks(note, body).select { |other| other.parent_line == found.parent_line }
+      private def check_order(note : Note, all : Array(Tasks::Task), found : Tasks::Task, value : String?) : Nil
+        level = all.select { |other| other.parent_line == found.parent_line }
         before = level.compact_map(&.sentinel_todo.priority)
         after = level.compact_map { |other| other.line == found.line ? value.try(&.[0]) : other.sentinel_todo.priority }
         return unless Tasks.breaks_priority_order?(before, after)

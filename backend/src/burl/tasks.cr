@@ -722,6 +722,27 @@ module Burl
       found
     end
 
+    # `tasks`, all of a todo.txt note's as `.of_body` read them, after line
+    # `line` came to read `raw`. Nil when that cannot be told without reading
+    # the note again: the line was or is no task, or its indent changed.
+    def self.replaced(tasks : Array(Task), line : Int32, raw : String) : Array(Task)?
+      return if raw.blank? || raw.includes?('\n')
+      at = tasks.bsearch_index { |task| task.line >= line } || return
+      old = tasks[at]
+      was = old.todo
+      return unless old.line == line && was
+      todo = Todotxt.parse_line(raw)
+      return unless todo.layout.indent == was.layout.indent
+      after = tasks.dup
+      after[at] = old.copy_with(todo: todo)
+      # Only a tick changes what the others say of their subtasks.
+      return after if todo.done == was.done
+      parsed = after.map { |task| {task.line, task.todo.not_nil!} }
+      parents = TaskNesting.parents_by_indent(parsed.map { |index, each| {index, each.layout.indent} })
+      places = TaskNesting.places(parsed.map { |index, each| {index, parents[index], each.done} })
+      after.map { |task| task.copy_with(nesting: places[task.line]) }
+    end
+
     # `.of_body`'s markdown half: `MarkdownTasks.scan` finds the items,
     # this addresses and filters them.
     #

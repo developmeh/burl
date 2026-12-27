@@ -9,6 +9,11 @@ module Burl
     # `NotThere` when the note has no such table.
     def self.table_index(notes : Notes, note : Note, args : Args) : Int32
       ref = args.raw["tb"]?.try(&.as_s?) || return 0
+      pages = notes.pages || return find_table(notes, note, ref)
+      pages.table_named(note.id, ref) { find_table(notes, note, ref) }
+    end
+
+    private def self.find_table(notes : Notes, note : Note, ref : String) : Int32
       finding = TableNames.find(TableNames.lines_of(notes, note.id), ref)
       if reason = TableNames.reason(finding, note.title)
         raise Refused.new(reason) if finding.status.two?
