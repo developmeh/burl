@@ -1,4 +1,5 @@
 require "cmark"
+require "burl-md"
 
 module Burl
   # The two pieces of cmark plumbing more than one backend module needs:
@@ -46,7 +47,8 @@ module Burl
             raise Cmark::Error.new("Could not attach syntax extension `#{name}`.")
           end
         end
-        Cmark::LibCmark.cmark_parser_feed(parser, source, LibC::SizeT.new(source.bytesize))
+        fed = BurlMd::Doc.spaced_returns(source)
+        Cmark::LibCmark.cmark_parser_feed(parser, fed, LibC::SizeT.new(fed.bytesize))
         root = Cmark::LibCmark.cmark_parser_finish(parser)
         raise Cmark::Error.new("cmark_parser_finish returned NULL") if root.null?
         root

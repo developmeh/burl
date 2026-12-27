@@ -45,7 +45,8 @@ module BurlMd
     def self.questions(body : String) : Array(Question)
       lines = body.split('\n')
       found = [] of Question
-      Doc.with_tree(body) { |root| walk(root, lines, found) }
+      # Read with the lines the body's tasks are read with (`Doc.spaced_returns`).
+      Doc.with_tree(Doc.spaced_returns(body)) { |root| walk(root, lines, found) }
       found
     end
 

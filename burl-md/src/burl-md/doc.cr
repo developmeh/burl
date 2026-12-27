@@ -28,6 +28,19 @@ module BurlMd
       end
     end
 
+    # *source* with a space for each carriage return that ends no CRLF: cmark
+    # would end a line there, and burl ends one at a newline. The same
+    # length, so columns stay. Read as bytes, as a body need not be UTF-8.
+    def self.spaced_returns(source : String) : String
+      bytes = source.to_slice
+      return source unless bytes.index('\r'.ord.to_u8)
+      copy = bytes.dup
+      copy.size.times do |i|
+        copy[i] = ' '.ord.to_u8 if copy[i] == '\r'.ord && bytes[i + 1]? != '\n'.ord
+      end
+      String.new(copy)
+    end
+
     private def self.parse(source : String) : NodeP
       parser = Lib.cmark_parser_new_with_mem(Cmark::Option::None.value, Lib.cmark_get_default_mem_allocator)
       raise Cmark::Error.new("cmark_parser_new_with_mem returned NULL") if parser.null?
