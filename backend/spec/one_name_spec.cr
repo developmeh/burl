@@ -303,15 +303,35 @@ describe "removing one of two files of a name" do
     end
   end
 
-  it "travels when both sides hold the other file" do
-    with_home do |home|
-      add_beside(home, "a second", large: true)
-      with_file_of(home, stripped: false) do |copy, path|
-        remove(copy, "home's bytes")
-        home.import_from!(path)
+  # A merge never takes a file whose contents are here from a name with
+  # two: the side that removed it is asked, once.
+  {"a file merge", "a sync"}.each do |way|
+    it "stays on the side that still holds both, by #{way}" do
+      with_home do |home|
+        add_beside(home, "a second", large: true)
+        with_file_of(home, stripped: false) do |computer, path|
+          remove(computer, "home's bytes")
+          if way == "a sync"
+            4.times { sync(home, computer) }
+          else
+            home.import_from!(path)
+            home.save
+            with_file_of(home, stripped: false) do |_, whole|
+              computer.import_from!(whole)
+              computer.save
+            end
+          end
 
-        texts(home).should eq(["a second"])
-        Burl::Conflicts.pending(home).should be_empty
+          texts(home).should eq(["a second", "home's bytes"])
+          texts(computer).should eq(["a second"])
+          offered(computer).should eq([digest("home's bytes")])
+          Burl::Conflicts.pending(home).should be_empty
+          if way == "a sync"
+            written = {home.merkle.root_hash, computer.merkle.root_hash}
+            2.times { sync(home, computer) }
+            {home.merkle.root_hash, computer.merkle.root_hash}.should eq(written)
+          end
+        end
       end
     end
   end
@@ -336,6 +356,28 @@ describe "removing one of two files of a name" do
 
         texts(home).should eq(["the copy's"])
         Burl::Conflicts.pending(home).should be_empty
+      end
+    end
+  end
+end
+
+describe "a pair this computer holds and home has only one of" do
+  it "is not cut down by a pull, and home is asked about the other" do
+    with_home do |home|
+      add_beside(home, "a second", large: true)
+      with_file_of(home, stripped: false) do |computer, _|
+        remove(home, "home's bytes")
+        sync(home, computer)
+
+        texts(computer).should eq(["a second", "home's bytes"])
+        offered(home).should eq([digest("home's bytes")])
+        take(home, Burl::Conflicts::Resolution::Theirs)
+        2.times { sync(home, computer) }
+
+        texts(home).should contain("home's bytes")
+        texts(computer).should contain("home's bytes")
+        Burl::Conflicts.pending(home).should be_empty
+        Burl::Conflicts.pending(computer).should be_empty
       end
     end
   end
