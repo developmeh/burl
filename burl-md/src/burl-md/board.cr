@@ -442,6 +442,7 @@ module BurlMd
     private def self.marker(heading : Doc::NodeP, lines : Array(String), line_of : Array(Int32),
                             pattern : Regex) : {String, Array(String)?}?
       text = text_of(heading)
+      return nil unless text.valid_encoding?
       m = pattern.match(text) || return nil
       breaks = 0
       Doc.children(heading) { |c| breaks += 1 if Doc.type(c).softbreak? || Doc.type(c).linebreak? }
@@ -461,6 +462,7 @@ module BurlMd
       return nil unless Doc.own_line?(line_of, n)
       line = line_of[n]
       raw = lines[line]? || return nil
+      return nil unless raw.valid_encoding?
       cell = Reader::CHECKBOX.match(raw) || return nil
       at = pairs ? pair_in(item, n, raw) : nil
       value = at.try { |(from, to)| raw[from + 4...to] }

@@ -198,10 +198,10 @@ module Burl
       line[0, cell] + (checked ? 'x' : ' ') + line[cell + 1..]
     end
 
-    # Whether `line` holds a task's box. Scrubbed, as a body can hold bytes
-    # that are not UTF-8 and a regex raises on them.
+    # Whether `line` is a line with a task's box. One that is not UTF-8 is
+    # none.
     def self.boxed?(line : String) : Bool
-      SENTINEL.matches?(line.scrub)
+      line.valid_encoding? && SENTINEL.matches?(line)
     end
 
     # Is `line`'s checkbox cell ticked? Nil when it has none.

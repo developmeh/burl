@@ -83,11 +83,14 @@ module BurlMd
       last = Doc::Lib.cmark_node_last_child(heading)
       return nil if last.null? || !Doc.type(last).text?
       text = text_of(heading)
+      # Text that is not UTF-8 is no question.
+      return nil unless text.valid_encoding?
       m = MARKER.match(text) || return nil
       breaks = 0
       Doc.children(heading) { |c| breaks += 1 if Doc.type(c).softbreak? || Doc.type(c).linebreak? }
       first = Doc.line(heading)
       written_lines = (first..first + breaks).map { |i| lines[i]? || return nil }
+      return nil unless written_lines.all?(&.valid_encoding?)
       raw = written_lines.last.rstrip.sub(ATX_CLOSE, "").rstrip
       written = "{#{m[1]}#{m[2]?}}"
       return nil if raw.ends_with?("\\#{written}") || !raw.ends_with?(written)
@@ -150,24 +153,32 @@ module BurlMd
     # options all the way down, as it did before the rule. A line of
     # prose between them already ended the list.
     private def self.items_of(list : Doc::NodeP, lines : Array(String)) : Array(Item)
-      items = [] of Item
+      items = [] of Item?
       spaced = [] of Bool
       Doc.children(list) do |p|
         next unless Doc.tasklist_item?(p)
         line = Doc.line(p)
         raw = lines[line]? || next
+        blank_above = line > 0 && (lines[line - 1]? || "").scrub.strip.empty?
+        # Not an option, as it is no task. It
+        # keeps its place, so where the list ends does not change.
+        unless raw.valid_encoding?
+          items << nil
+          spaced << blank_above
+          next
+        end
         cell = CHECKBOX.match(raw) || next
         checked = Doc.checked?(raw)
         text = raw[cell[0].size..].rstrip.sub(STAMP, "")
         label = (f = FIELD.match(text)) ? text[0, f.begin(0)] : nil
         items << Item.new(line, raw, text, checked, label, last_line: last_line(p, lines))
-        spaced << (line > 0 && (lines[line - 1]? || "").strip.empty?)
+        spaced << blank_above
       end
       unless spaced.skip(1).all?
         cut = spaced.index(true, 1)
         items = items[0, cut] if cut
       end
-      items.map { |i| filled(i, items.size) }
+      items.compact.map { |i| filled(i, items.size) }
     end
 
     # The last line of the list item *p*, blank lines after it left out.
