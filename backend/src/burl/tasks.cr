@@ -705,7 +705,8 @@ module Burl
       # does not have (`.places` says the same thing from its side).
       parsed = [] of {Int32, Todotxt::TodoLine}
       Blocks.split(body).each_with_index do |line, index|
-        next if line.blank?
+        # A line that is not UTF-8 is no task.
+        next if line.blank? || !line.valid_encoding?
         parsed << {index, Todotxt.parse_line(line)}
       end
       parents = TaskNesting.parents_by_indent(
