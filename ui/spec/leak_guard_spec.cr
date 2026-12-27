@@ -187,3 +187,41 @@ describe LeakGuard do
     end
   end
 end
+
+# LEAKGUARD-LATE-READER: a connection still open when `with_test_db` deletes
+# its notebook leaves that notebook's -wal and -shm, and the file name does
+# not say which example it was.
+describe "LeakGuard, a notebook still open when its example ends" do
+  it "records the example that left the -wal and -shm" do
+    path = ""
+    late = nil.as(Burl::Database?)
+    with_test_db do |db|
+      path = db.path
+      late = Burl::Database.open(path)
+    end
+    begin
+      File.exists?("#{path}-wal").should be_true # the fixture fired
+      LeakGuard.left_by[File.basename(path)].should contain("leak_guard_spec.cr")
+      LeakGuard.left_by[File.basename(path)].should contain("records the example that left")
+    ensure
+      late.try(&.close)
+      {"-wal", "-shm"}.each { |suffix| File.delete?("#{path}#{suffix}") }
+      LeakGuard.left_by.delete(File.basename(path))
+    end
+  end
+
+  it "records nothing for a notebook closed in time" do
+    path = ""
+    with_test_db { |db| path = db.path }
+    LeakGuard.left_by.has_key?(File.basename(path)).should be_false
+  end
+
+  it "names the example beside each file it left, and no other file" do
+    by = {"burl-ui-spec-abc.burl" => "a_spec.cr:12 does a thing"}
+    LeakGuard.named(["other", "burl-ui-spec-abc.burl-wal", "home/burl-ui-spec-abc.burl-shm"], by).should eq([
+      "burl-ui-spec-abc.burl-wal (left by a_spec.cr:12 does a thing)",
+      "home/burl-ui-spec-abc.burl-shm (left by a_spec.cr:12 does a thing)",
+      "other",
+    ])
+  end
+end
