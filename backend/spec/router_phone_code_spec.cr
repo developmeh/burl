@@ -46,10 +46,7 @@ end
 # A code holds one machine's request, so the second phone to pair types the
 # next one.
 private def phone_code_pair_next!(rig : PairRig, name : String, root : Burl::Identity::Root) : Nil
-  spent = rig.code(name)
-  until rig.code(name) != spent
-    sleep 250.milliseconds
-  end
+  rig.next_code!(name)
   phone_code_pair!(rig, name, root)
 end
 
@@ -125,6 +122,8 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
 
   # Home is told whom to stop, and stopping them ends what it says they
   # asked for.
+  # On the router's own clock, as the others are not: the next code is waited
+  # for.
   it "names the phone that started the showing, also after another joins it" do
     with_pair_rig do |rig|
       tablet = phone_code_tablet(rig)
@@ -153,7 +152,7 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
   end
 
   it "leaves a showing home took over going when the phone that started it is stopped, and frees the count" do
-    with_pair_rig do |rig|
+    with_pair_rig(movable: true) do |rig|
       tablet = phone_code_tablet(rig)
       phone_code_pair!(rig, "a")
       phone_code_pair_next!(rig, "a", tablet)
@@ -172,13 +171,10 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
   end
 
   it "ends a pairing under way when the phone that started the showing is stopped, for good" do
-    with_pair_rig do |rig|
+    with_pair_rig(movable: true) do |rig|
       phone_code_pair!(rig, "a")
       # The next code: the one that paired the phone holds no second request.
-      spent = rig.code("a")
-      until rig.code("a") != spent
-        sleep 250.milliseconds
-      end
+      rig.next_code!("a")
       rig.hosts.hide_code("a")
       asker = phone_code_tablet(rig)
       url = rig.url("a")
@@ -283,7 +279,7 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
     end
 
     it "#{name} on one phone does not end a code the other phone started" do
-      with_pair_rig do |rig|
+      with_pair_rig(movable: true) do |rig|
         tablet = phone_code_tablet(rig)
         phone_code_pair!(rig, "a")
         phone_code_pair_next!(rig, "a", tablet)
@@ -297,7 +293,7 @@ describe "a paired phone asks a router for the code (PHONECODE)" do
 
   # ENDEDKEYPAIRS. Accepting it would write a pairing that never works.
   it "does not accept a phone whose key was ended here, and says why" do
-    with_pair_rig do |rig|
+    with_pair_rig(movable: true) do |rig|
       phone_code_pair!(rig, "a")
       rig.cli("revoke-key", "a", rig.phone.fingerprint)[0].should eq(0)
       again = rig.ask("a")
@@ -329,5 +325,17 @@ describe "a router's count of the showings phones started (PHONECODE)" do
       rig.hosts.hide_code("a")
       phone_code_digits(phone_code_at(rig, "a"))
     end
+  end
+end
+
+# The rig's movable clock reaches the digits only if the gate reads it.
+describe "a code gate given a clock" do
+  it "shows and admits the code of that clock's time" do
+    at = Time.utc(2030, 1, 1, 12, 0, 5)
+    gate = Burl::Serve::Gate.new(clock: -> { at })
+    gate.code.should eq(Burl::Totp.now(gate.secret, at: at))
+    gate.seconds_remaining.should eq(25)
+    gate.admit(Burl::Totp.now(gate.secret, at: at)).admitted?.should be_true
+    gate.admit(Burl::Totp.now(gate.secret, at: at + 1.hour)).admitted?.should be_false
   end
 end

@@ -6,6 +6,11 @@ require "../identity_spec"
 # notebooks attached, a home key and a phone key in a real ssh-agent in a
 # scratch HOME, and a caller whose identity the CLI signs through.
 
+# How far ahead of the real clock a movable rig's router reads its codes.
+class PairClock
+  property ahead = Time::Span.zero
+end
+
 class PairRig
   getter dir : String
   getter agent : IdentitySpecAgent
@@ -19,10 +24,14 @@ class PairRig
   getter paths = {} of String => String
 
   @server : HTTP::Server
+  @clock : PairClock? = nil
 
   # `held` names the notebooks whose file already holds the phone's root,
-  # linked with nobody: a key a notebook knows and does not link.
-  def initialize(@dir : String, @agent : IdentitySpecAgent, names : Array(String), held : Array(String) = [] of String)
+  # linked with nobody: a key a notebook knows and does not link. A
+  # `movable` rig's router is given a clock that `#next_code!` moves;
+  # without it the router keeps its own.
+  def initialize(@dir : String, @agent : IdentitySpecAgent, names : Array(String), held : Array(String) = [] of String,
+                 movable : Bool = false)
     home_key = @agent.keygen("ed25519", "home_ed25519")
     phone_key = @agent.keygen("ed25519", "phone_ed25519")
     @agent.add(home_key)
@@ -56,8 +65,15 @@ class PairRig
         db.close
       end
     end
-    @hosts = Burl::Router::Hosts.new(host_key: Burl::Serve::HostKey.generate, identity: service_store,
-      stopped: Burl::Serve::Stopped.new, log: nil)
+    host_key = Burl::Serve::HostKey.generate
+    @hosts = if movable
+               clock = @clock = PairClock.new
+               Burl::Router::Hosts.new(host_key: host_key, identity: service_store,
+                 stopped: Burl::Serve::Stopped.new, log: nil, clock: -> { Time.utc + clock.ahead })
+             else
+               Burl::Router::Hosts.new(host_key: host_key, identity: service_store,
+                 stopped: Burl::Serve::Stopped.new, log: nil)
+             end
     socket = Burl::Router::SocketPath.default
     @service = Burl::Router::Service.new(Burl::Router::Settings.new, @hosts, socket, log: nil)
     @control = Burl::Router::Control::Client.new(socket, 2.seconds)
@@ -88,6 +104,20 @@ class PairRig
     @hosts.show_code(name).code.not_nil!
   end
 
+  # Waits until `name`'s code is another than the one it shows now: at once
+  # on a movable rig, and as long as the real code takes otherwise.
+  def next_code!(name : String) : Nil
+    spent = code(name)
+    if clock = @clock
+      clock.ahead += Burl::Totp::STEP_SECONDS.seconds
+      raise "the code did not change with the clock" if code(name) == spent
+    else
+      until code(name) != spent
+        sleep 250.milliseconds
+      end
+    end
+  end
+
   # The phone asks to pair with `name` the way the app does, with the host key
   # it met there (as phone_pair.cr and ui app_pair.cr pass the key /host proved).
   def ask(name : String, root : Burl::Identity::Root = @phone) : Burl::Serve::Client::PairTicket
@@ -112,7 +142,7 @@ class PairRig
   end
 end
 
-def with_pair_rig(names = ["a", "b"], held = [] of String, &)
+def with_pair_rig(names = ["a", "b"], held = [] of String, movable = false, &)
   dir = File.tempname("burl-router-pair")
   Dir.mkdir_p(dir)
   saved = {ENV["XDG_CONFIG_HOME"]?, ENV["BURL_ROUTER_SOCKET"]?}
@@ -121,7 +151,7 @@ def with_pair_rig(names = ["a", "b"], held = [] of String, &)
   agent = IdentitySpecAgent.new
   rig = nil
   begin
-    rig = PairRig.new(dir, agent, names, held)
+    rig = PairRig.new(dir, agent, names, held, movable)
     rig.start!
     yield rig
   ensure
