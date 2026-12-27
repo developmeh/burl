@@ -96,24 +96,13 @@ module Burl
 
         filename = arg_s?(args, "filename") || File.basename(path)
 
-        # Checked before the insert, even though the schema already
-        # refuses a duplicate embedded attachment on its own primary key.
-        # `Attachments#add` is right to leave that to SQLite and the UI
-        # is right to let it — a person who trips the constraint is
-        # looking at a panel listing what is already attached.
-        #
-        # A model is not, and two things follow. The message: "UNIQUE
-        # constraint failed: sqlar.name" names a table nothing in this
-        # tool surface mentions, when the actionable sentence is "that
-        # note already has one of those". And the coverage: `shortcuts`
-        # carries no such constraint at all, so an unchecked attach could
-        # put two rows named `report.pdf` on one note — which is
-        # `#attachment_delete`'s one unresolvable state, created by this
-        # server's own hand.
+        # Checked before the insert, though `Attachments#add` refuses a taken
+        # file name too: its check is by file and lets a link share a name,
+        # and two `report.pdf` rows on one note, however they came, are
+        # `#attachment_delete`'s one unresolvable state.
         if existing = @attachments.list(note_id).find { |a| a.filename == filename }
           raise ToolFailure.new("Note #{note_id} already has an attachment named " \
-                                "#{filename.inspect} (#{kind_name(existing)}); delete that one " \
-                                "first, or pass a different filename")
+                                "#{filename.inspect} (#{kind_name(existing)}). Pass a different filename.")
         end
 
         attachment = begin
