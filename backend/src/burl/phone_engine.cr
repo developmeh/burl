@@ -7,6 +7,8 @@ require "./attribution"
 require "./serve"
 require "./fork_fresh"
 require "./phone_kept_answers"
+require "./identity_trust_changes"
+require "./phone_trust_line"
 
 lib LibSQLite3
   # The folder SQLite makes its temporary files in, read again each time it
@@ -324,9 +326,14 @@ module Burl
     # What one sync did: what home said of the answers sent (nil when the
     # copy was the first pull and there was nothing to send), and the fork
     # brought back, or nil when home said the copy is still current
-    # (F5-B) and nothing was pulled.
+    # (F5-B) and nothing was pulled. `trust` is each person or agent whose
+    # level the paired computer's key reads differently in the copy the
+    # sync left than in the one it found (REVIEW 3088): empty when the
+    # notebook is not paired or nothing was pulled, nil when the levels
+    # could not be read.
     record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked?, answers : Int32 = 0,
-      remarks : Int32 = 0
+      remarks : Int32 = 0,
+      trust : Array(Identity::TrustChanges::Change)? = [] of Identity::TrustChanges::Change
 
     # The phone's first pull, before it holds any copy: home's fork of the
     # note `stable_id` and its subtree, written to `path` (plan 1507,
@@ -690,6 +697,7 @@ module Burl
       # retired by the pull after this one.
       previous = PhoneEngine.replaced(path)
       held_root = @db.merkle.root_hash
+      levels = home.try { |root| PhoneEngine.trust_levels(@db, root.fingerprint) }
       # The diff sync first (plan 247 slice B): the file stays, home's
       # history of the note arrives, and only what this copy lacks travels.
       # A home without the route answers 404, and the whole fork follows.
@@ -718,7 +726,8 @@ module Burl
       if directory = @pages_dir
         publish(directory)
       end
-      Synced.new(sent, forked, answers, remarks)
+      trust = home ? PhoneEngine.trust_changes(@db, home.fingerprint, levels) : [] of Identity::TrustChanges::Change
+      Synced.new(sent, forked, answers, remarks, trust)
     end
 
     # What a phone sends home: a snapshot of `db` at `dest` without the

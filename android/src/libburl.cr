@@ -347,17 +347,33 @@ fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Voi
   end
 end
 
+module BurlJni
+  # Engine.sync's answer, split by tabs: the answers sent, home's import
+  # id (empty when home had nothing to do), the conflicts home reported,
+  # what home did with the old fork, the new copy id, and how many trust
+  # levels the sync changed (`?` when they could not be read), then for
+  # each who and what changed (`SyncOutcome.parse` reads them).
+  def self.synced(synced : Burl::PhoneEngine::Synced) : String
+    fields = [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
+              synced.forked.try(&.retired) || "", synced.forked.try(&.copy_id) || ""].map(&.to_s)
+    if trust = synced.trust
+      fields << trust.size.to_s
+      trust.each { |change| fields << change.who.tr("\t\n\r", "   ") << change.what.tr("\t\n\r", "   ") }
+    else
+      fields << "?"
+    end
+    fields.join('\t')
+  end
+end
+
 # Engine.sync(baseUrl, code, note, progress): sends the open copy home, then pulls a
-# fresh fork of `note` retiring the one it was. Answers five fields split
-# by tabs: the answers sent, home's import id (empty when home had nothing
-# to do), the conflicts home reported, what home did with the old fork,
-# and the new copy id (`SyncOutcome.parse` reads them).
+# fresh fork of `note` retiring the one it was. Answers `BurlJni.synced`'s
+# fields.
 fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, listener : Void*) : Void*
   BurlJni.answer(env, sync: true) do
     synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
       BurlJni.from_jstring(env, note), BurlJni.progress(env, listener), BurlJni.progress(env, listener, "onSend"))
-    [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
-     synced.forked.try(&.retired) || "", synced.forked.try(&.copy_id) || ""].join('\t')
+    BurlJni.synced(synced)
   end
 end
 
@@ -859,8 +875,7 @@ fun jni_sync_signed = "Java_co_burl_droid_Engine_syncSigned"(env : LibJNI::JNIEn
     credential = Burl::PhoneEngine.credential(at, kept, BurlJni.signer(env, key, raw, name), paired.address)
     synced = BurlJni.engine.sync(paired.address, credential, BurlJni.from_jstring(env, note), BurlJni.progress(env, listener),
       BurlJni.progress(env, listener, "onSend"), home: paired.home_root)
-    [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
-     synced.forked.try(&.retired) || "", synced.forked.try(&.copy_id) || ""].join('\t')
+    BurlJni.synced(synced)
   end
 end
 
