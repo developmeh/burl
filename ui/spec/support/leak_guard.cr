@@ -15,6 +15,29 @@ module LeakGuard
 
   record Descriptor, fd : String, target : String, notebook : Bool
 
+  # The example running now, and by notebook file name the example that
+  # ended with that notebook still open somewhere.
+  class_property running = "outside any example"
+  class_getter left_by = {} of String => String
+
+  # Called once `path`'s notebook is closed and deleted. A -wal or -shm still
+  # there is another connection's, a background read's for one, and it
+  # outlives the example (LEAKGUARD-LATE-READER). Nothing is removed here:
+  # the files are what fails the suite.
+  def self.deleted(path : String) : Nil
+    return unless {"-wal", "-shm"}.any? { |suffix| File.exists?("#{path}#{suffix}") }
+    left_by[File.basename(path)] = running
+  end
+
+  # `left`, sorted, each file of a recorded notebook with its example.
+  def self.named(left : Array(String), by : Hash(String, String) = left_by) : Array(String)
+    left.sort.map do |entry|
+      name = File.basename(entry)
+      owner = by.find { |notebook, _| name.starts_with?(notebook) }
+      owner ? "#{entry} (left by #{owner[1]})" : entry
+    end
+  end
+
   def self.open_fds : Array(Descriptor)
     Dir.children("/proc/self/fd").compact_map do |fd|
       target = File.readlink("/proc/self/fd/#{fd}") rescue next
@@ -102,6 +125,12 @@ leak_guard_temp = [] of String
 # Made by spec_helper.cr through `SuiteDirs`, before anything makes a file.
 leak_guard_own_temp = SUITE_DIR
 
+Spec.around_each do |procsy|
+  example = procsy.example
+  LeakGuard.running = "#{example.file}:#{example.line} #{example.description}"
+  procsy.run
+end
+
 Spec.before_suite do
   # The first `Burl::Notes` or `Blocks` in a process creates this machine's
   # `device_id` under `$XDG_CONFIG_HOME`, or `$HOME/.config` (backend's
@@ -145,6 +174,6 @@ Spec.after_suite do
     # failure below to point at.
     FileUtils.rm_rf(leak_guard_own_temp)
   else
-    LeakGuard.fail!("#{left.size} entries left in #{Dir.tempdir}:\n#{left.sort.join("\n")}")
+    LeakGuard.fail!("#{left.size} entries left in #{Dir.tempdir}:\n#{LeakGuard.named(left).join("\n")}")
   end
 end

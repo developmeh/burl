@@ -61,6 +61,7 @@ def with_test_db(&)
     # A write a spec made under a held lock waits beside the notebook
     # (ADR-0074), and the queue file outlives the database by design.
     File.delete?(Burl::WriteQueue.path_for(path))
+    LeakGuard.deleted(path)
   end
 end
 
