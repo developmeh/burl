@@ -403,8 +403,10 @@ module Burl
           tasklist_item = !extension_p.null? && String.new(extension_p.value.name) == "tasklist" &&
                           Burl::MarkdownTasks.boxed?(index.line(Cmark::LibCmark.cmark_node_get_start_line(p).to_i - 1))
           if tasklist_item
-            tasklist_item_checked =
-              Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
+            # From the box on the item's line: cmark takes a `[x]` anywhere
+            # in a line, or on a later one, for a tick.
+            box_line = index.line(Cmark::LibCmark.cmark_node_get_start_line(p).to_i - 1).scrub
+            tasklist_item_checked = Burl::MarkdownTasks.checked?(box_line) == true
             # #309's anchor back into the body — see
             # `Node#tasklist_item_line`. An item's start line is the
             # line its marker, and therefore its checkbox, sits on;

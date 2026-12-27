@@ -48,3 +48,16 @@ describe "a box clicked in a note" do
     mtc_after("- > q\n      - [ ] ```\n- [ ] two", 0).should eq(["- > q", "      - [ ] ```", "- [x] two"])
   end
 end
+
+describe "a box drawn in a note" do
+  it "is open with [x] in the words after it, and ticked by its own box" do
+    boxes = [] of Bool
+    walk = uninitialized Burl::UI::Markdown::Node -> Nil
+    walk = ->(node : Burl::UI::Markdown::Node) do
+      boxes << node.tasklist_item_checked? if node.tasklist_item?
+      node.children.each { |child| walk.call(child) }
+    end
+    walk.call(Burl::UI::Markdown.parse("- [ ] mark it [x]\n- [ ] a\n      - [x] under\n- [x] done"))
+    boxes.should eq([false, false, true])
+  end
+end
