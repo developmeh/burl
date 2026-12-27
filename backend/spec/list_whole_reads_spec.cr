@@ -63,10 +63,30 @@ private def wr_said(tasks : Array(Burl::Tasks::Task))
   end
 end
 
+# What `breaks?` has to answer, worked out from the whole level.
+private def wr_breaks(all : Array(Burl::Tasks::Task), task : Burl::Tasks::Task, value : Char?) : Bool
+  level = all.select { |other| other.parent_line == task.parent_line }
+  before = level.compact_map(&.sentinel_todo.priority)
+  after = level.compact_map { |other| other.line == task.line ? value : other.sentinel_todo.priority }
+  Burl::Tasks.breaks_priority_order?(before, after)
+end
+
+# The kept order of each level beside the whole level, for every task.
+private def wr_orders_agree(pages, note, all : Array(Burl::Tasks::Task)) : Nil
+  kept = pages.priorities(note, all)
+  all.each do |task|
+    {'A', 'B', 'C', 'Z', nil}.each do |value|
+      {task.line, value, kept.breaks?(task.parent_line, task.line, value)}.should eq(
+        {task.line, value, wr_breaks(all, task, value)})
+    end
+  end
+end
+
 private def wr_tasks_agree(notes, pages, note) : Nil
   lines = pages.lines(note.id)
-  wr_said(Burl::Verbs::TaskLines.all(notes, note, lines)).should eq(
-    wr_said(Burl::Verbs::TaskLines.tasks(note, Burl::Blocks.join(lines.map(&.[1])))))
+  all = Burl::Verbs::TaskLines.all(notes, note, lines)
+  wr_said(all).should eq(wr_said(Burl::Verbs::TaskLines.tasks(note, Burl::Blocks.join(lines.map(&.[1])))))
+  wr_orders_agree(pages, note, all)
 end
 
 private def wr_reads(&) : Int32
@@ -338,6 +358,33 @@ private def wr_reworded(random : Random, raw : String) : String
   head = raw.match(/\A.*?\[[ xX]\] +/).try(&.[0]) || return wr_line(random)
   head = head.sub("[ ]", "[x]") if random.rand < 0.2
   head + wr_words(random)
+end
+
+# A level's order, kept while priorities come, go and change: nothing is
+# read again, and each answer is the whole level's.
+describe "the priorities of a todo.txt note, kept through a list" do
+  {5_u64, 6_u64}.each do |seed|
+    it "agree with the whole level through 1,000 random changes, seed #{seed}" do
+      random = Random.new(seed)
+      indents = Array.new(30) { {"", "", "  ", "    "}.sample(random) }
+      body = indents.map_with_index { |indent, i| "#{indent}task #{i}" }.join('\n')
+      wr_list(body, "todotxt") do |notes, pages, note|
+        wr_tasks_agree(notes, pages, note)
+        reads = wr_reads do
+          1_000.times do
+            at = random.rand(indents.size)
+            # Mostly in order already, which is when the answer is in doubt.
+            letter = random.rand < 0.7 ? 'A' + at // 8 : 'A' + random.rand(4)
+            done = random.rand < 0.1 ? "x 2026-12-27 2026-12-01 " : ""
+            mark = random.rand < 0.6 ? "(#{letter}) " : ""
+            wr_splice(pages, note, at, 1, "#{indents[at]}#{done.empty? ? mark : done}task #{at}")
+            wr_tasks_agree(notes, pages, note)
+          end
+        end
+        reads.should eq(0)
+      end
+    end
+  end
 end
 
 # The recipes `mcp_recipe_answer_spec` runs on 2,000 items.

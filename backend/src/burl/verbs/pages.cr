@@ -92,6 +92,7 @@ module Burl
         # under a table's last.
         @parsed : Array(Tasks::Task)? = nil
         @named = {} of String => Int32
+        @priorities : Tasks::Priorities? = nil
         # The first line that reads each text, built when first asked.
         @places : Hash(String, Int32)? = nil
 
@@ -143,6 +144,13 @@ module Burl
           end
         end
 
+        # The priorities of `all`, the tasks just read: kept while the tasks
+        # are.
+        def priorities(all : Array(Tasks::Task)) : Tasks::Priorities
+          return Tasks::Priorities.new(all) unless @parsed
+          @priorities ||= Tasks::Priorities.new(all)
+        end
+
         # The index of the table `ref` names, asking the block once for as
         # long as it holds. The block raises for a name that finds none.
         def table_named(ref : String, & : -> Int32) : Int32
@@ -179,7 +187,12 @@ module Burl
             @named.clear
           end
           if (parsed = @parsed) && !(went.empty? && came.empty?)
-            @parsed = went.size == 1 && came.size == 1 ? Tasks.replaced(parsed, top, came[0][1], @lines[top + 1]?.try(&.[1])) : nil
+            if went.size == 1 && came.size == 1 &&
+               (task = Tasks.replace!(parsed, top, came[0][1], @lines[top + 1]?.try(&.[1])))
+              @priorities.try(&.set(task.parent_line, task.line, task.sentinel_todo.priority))
+            else
+              @parsed = @priorities = nil
+            end
           end
         end
 
@@ -246,6 +259,10 @@ module Burl
 
       def tasks(note : Note) : Array(Tasks::Task)
         page(note.id).tasks(note)
+      end
+
+      def priorities(note : Note, all : Array(Tasks::Task)) : Tasks::Priorities
+        page(note.id).priorities(all)
       end
 
       def table_named(id : Int64, ref : String, & : -> Int32) : Int32

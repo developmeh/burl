@@ -723,21 +723,22 @@ module Burl
       found
     end
 
-    # `tasks`, all of a note's as `.of_body` read them, after line `line`
-    # came to read `raw`, above `below`. Nil when that cannot be told without
-    # reading the note again: the line was or is no task, or the change could
-    # reach past it (`MarkdownTasks.replaced`, and for todo.txt its indent).
-    def self.replaced(tasks : Array(Task), line : Int32, raw : String, below : String?) : Array(Task)?
+    # Brings `tasks`, all of a note's as `.of_body` read them, up to line
+    # `line` reading `raw`, above `below`, and returns that line's task. Nil,
+    # with `tasks` as they were, when that cannot be told without reading the
+    # note again: the line was or is no task, or the change could reach past
+    # it (`MarkdownTasks.replaced`, and for todo.txt its indent).
+    def self.replace!(tasks : Array(Task), line : Int32, raw : String, below : String?) : Task?
       at = tasks.bsearch_index { |task| task.line >= line } || return
       old = tasks[at]
       return unless old.line == line
       changed = replaced_one(old, raw, below) || return
-      after = tasks.dup
-      after[at] = changed
+      tasks[at] = changed
       # Only a tick changes what the others say of their subtasks.
-      return after if changed.done == old.done
-      places = TaskNesting.places(after.map { |task| {task.line, task.parent_line, task.done} })
-      after.map { |task| task.copy_with(nesting: places[task.line]) }
+      return changed if changed.done == old.done
+      places = TaskNesting.places(tasks.map { |task| {task.line, task.parent_line, task.done} })
+      tasks.map! { |task| task.copy_with(nesting: places[task.line]) }
+      tasks[at]
     end
 
     private def self.replaced_one(old : Task, raw : String, below : String?) : Task?
@@ -829,6 +830,56 @@ module Burl
 
     private def self.in_order?(priorities : Array(Char)) : Bool
       priorities.each.cons_pair.all? { |(one, other)| one <= other }
+    end
+
+    # `.breaks_priority_order?` for one task's change, asked of every level
+    # at once: each level's lettered tasks in line order, and how many of
+    # its neighboring pairs are out of order. A change is then judged by the
+    # two tasks beside it, however long the level.
+    class Priorities
+      def initialize(tasks : Array(Task))
+        @levels = {} of Int32? => Array({Int32, Char})
+        @falls = Hash(Int32?, Int32).new(0)
+        tasks.each { |task| task.sentinel_todo.priority.try { |letter| set(task.parent_line, task.line, letter) } }
+      end
+
+      # Whether the task on `line`, under `parent`, coming to read `value`
+      # breaks an order its level already shows.
+      def breaks?(parent : Int32?, line : Int32, value : Char?) : Bool
+        level = @levels[parent]?
+        return false unless value && level && level.size >= 2 && @falls[parent] == 0
+        at = place(level, line)
+        own = level[at]?.try(&.[0]) == line
+        above = level[own ? at + 1 : at]?
+        (at > 0 && level[at - 1][1] > value) || (!above.nil? && above[1] < value)
+      end
+
+      # The task on `line`, under `parent`, now reads `value`.
+      def set(parent : Int32?, line : Int32, value : Char?) : Nil
+        level = @levels[parent] ||= [] of {Int32, Char}
+        at = place(level, line)
+        falls = @falls[parent]
+        if level[at]?.try(&.[0]) == line
+          falls -= fall(level, at) + fall(level, at + 1)
+          level.delete_at(at)
+          falls += fall(level, at)
+        end
+        if value
+          falls -= fall(level, at)
+          level.insert(at, {line, value})
+          falls += fall(level, at) + fall(level, at + 1)
+        end
+        @falls[parent] = falls
+      end
+
+      private def place(level : Array({Int32, Char}), line : Int32) : Int32
+        level.bsearch_index { |(other, _)| other >= line } || level.size
+      end
+
+      # 1 when the pair ending at `at` is out of order.
+      private def fall(level : Array({Int32, Char}), at : Int32) : Int32
+        0 < at < level.size && level[at - 1][1] > level[at][1] ? 1 : 0
+      end
     end
 
     # The lines of *body* that are a question's options (plan 308):

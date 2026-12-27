@@ -128,7 +128,7 @@ module Burl
         lines = lines_of(notes, note.id)
         all = TaskLines.all(notes, note, lines)
         found = TaskLines.find(note, lines, task, all)
-        check_order(note, all, found, value) if @field.priority?
+        check_order(notes, note, all, found, value) if @field.priority?
         id, before = lines[found.line]
         day = args.raw["_run_today"]?.try(&.as_s?) || TaskDates.today
         after = @field.status? ? ticked(found, id, value == "done", day) : edited(found, value)
@@ -171,11 +171,10 @@ module Burl
 
       # A list kept in priority order stays in it, as `burl_task_edit` has
       # it: only an order the note already shows is kept.
-      private def check_order(note : Note, all : Array(Tasks::Task), found : Tasks::Task, value : String?) : Nil
-        level = all.select { |other| other.parent_line == found.parent_line }
-        before = level.compact_map(&.sentinel_todo.priority)
-        after = level.compact_map { |other| other.line == found.line ? value.try(&.[0]) : other.sentinel_todo.priority }
-        return unless Tasks.breaks_priority_order?(before, after)
+      private def check_order(notes : Notes, note : Note, all : Array(Tasks::Task), found : Tasks::Task,
+                              value : String?) : Nil
+        levels = notes.pages.try(&.priorities(note, all)) || Tasks::Priorities.new(all)
+        return unless levels.breaks?(found.parent_line, found.line, value.try(&.[0]))
         raise Refused.new("the tasks in #{note.title} are in priority order, and #{value} on #{found.text} would break it")
       end
     end
