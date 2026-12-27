@@ -336,7 +336,9 @@ module Burl
         # A task is an item with its box on this line. cmark also marks an
         # item for a box it reads on a later one.
         if (raw = lines[line]?) && boxed?(raw)
-          checked = Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
+          # From the box on the line: cmark takes a `[x]` anywhere in it, or
+          # on a later one, for a tick.
+          checked = checked?(raw.scrub) == true
           found << Item.new(line: line, checked: checked, text: item_text(p), raw: raw,
             parent_line: parent)
           inner = line
