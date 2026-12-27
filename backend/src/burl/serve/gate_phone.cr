@@ -57,7 +57,7 @@ module Burl
       end
 
       # The digits `key`'s phone is being given now.
-      def hand!(key : String, at : Time = Time.utc) : String
+      def hand!(key : String, at : Time = @clock.call) : String
         digits = code(at)
         made = Handed.new(@clock.call, digits, Totp.counter_at(at))
         @mutex.synchronize do

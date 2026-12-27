@@ -47,7 +47,9 @@ module Burl
                      # app's panel finds it (`Hosts.fork_exe`); nil builds it in this process.
                      @fork_exe : String? = nil,
                      # What a count of held forks reads off its own handle, which a spec replaces.
-                     @count_forks : Proc(Database, Array(Fork::Held)) = ->(home : Database) { Fork.held_forks(home) })
+                     @count_forks : Proc(Database, Array(Fork::Held)) = ->(home : Database) { Fork.held_forks(home) },
+                     # The clock each notebook's code gate reads, which a spec moves.
+                     @clock : Proc(Time) = -> { Time.utc })
         @entries = {} of String => Entry
         # A notebook no longer served => the showings phones started there, so
         # that pausing and resuming it gives no more of them (PHONECODE).
@@ -98,7 +100,7 @@ module Burl
         begin
           notebook_id = Identity::Link.notebook_of(database.db)
           # A code here works only while someone has asked to see it (plan 2583, PF1).
-          gate = Serve::Gate.new(on_demand: true)
+          gate = Serve::Gate.new(on_demand: true, clock: @clock)
           Serve::CodeShowTrace.watch(gate)
           @phone_starts.delete(notebook.name).try { |starts| gate.phone_starts = starts }
           host = Serve::Host.new(database, gate, log: @log, host_key: @host_key,

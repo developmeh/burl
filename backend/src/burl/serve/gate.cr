@@ -65,9 +65,9 @@ module Burl
       getter max_attempts : Int32
       getter session_idle : Time::Span
 
-      # `clock` is read for session times and for how long a code shows.
-      # The code's own times are the `at` arguments below, as before. A
-      # spec passes a clock it can move.
+      # `clock` is read for session times, for how long a code shows, and for
+      # which code is the current one where an `at` below is not given. A spec
+      # passes a clock it can move.
       #
       # `on_demand` is a router notebook's gate: its code is admitted only
       # while it shows (`#show!`), never just because the process runs.
@@ -111,12 +111,12 @@ module Burl
       end
 
       # What the host prints.
-      def code(at : Time = Time.utc) : String
+      def code(at : Time = @clock.call) : String
         Totp.now(@secret, at: at)
       end
 
       # Seconds until the code changes -- what a display counts down.
-      def seconds_remaining(at : Time = Time.utc) : Int32
+      def seconds_remaining(at : Time = @clock.call) : Int32
         Totp::STEP_SECONDS - (at.to_unix % Totp::STEP_SECONDS).to_i
       end
 
@@ -125,7 +125,7 @@ module Burl
       # still be right (Paul, REVIEW 2858 item 2). It crossed the network
       # unencrypted, so somebody else may have read it. A burl sends one code
       # with each request of a pull, so what it sends does not use it up.
-      def admit(code : String?, at : Time = Time.utc, use_up : Bool = false) : Verdict
+      def admit(code : String?, at : Time = @clock.call, use_up : Bool = false) : Verdict
         step = Totp.counter_at(at)
         return not_showing! if @on_demand && code && !showing?
         @mutex.synchronize do
@@ -158,7 +158,7 @@ module Burl
 
       # How many failures this step has spent. For the spec, and for a
       # future host display that wants to say somebody is guessing.
-      def failures(at : Time = Time.utc) : Int32
+      def failures(at : Time = @clock.call) : Int32
         @mutex.synchronize { @failures[Totp.counter_at(at)] }
       end
 
