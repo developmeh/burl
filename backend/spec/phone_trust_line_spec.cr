@@ -189,14 +189,73 @@ describe "Burl::PhoneEngine#sync and the trust levels it brought (REVIEW 3088)" 
       ptl_trust(db, lenovo, dana, "trusted")
       was = Burl::PhoneEngine.trust_levels(db, lenovo.fingerprint)
       was.try(&.map(&.subject)).should eq([dana.fingerprint])
-      Burl::PhoneEngine.trust_changes(db, lenovo.fingerprint, [] of Burl::Identity::TrustChanges::Kept)
+      Burl::PhoneEngine.trust_changes(db, lenovo.root, [] of Burl::Identity::TrustChanges::Kept)
         .try(&.map(&.row_text)).should eq(["#{"Dana".inspect} #{dana.short}: trusted by lenovo"])
       # Levels not read before the copy changed: nothing to compare with.
-      Burl::PhoneEngine.trust_changes(db, lenovo.fingerprint, nil).should be_nil
+      Burl::PhoneEngine.trust_changes(db, lenovo.root, nil).should be_nil
       # A copy whose records cannot be read.
       db.db.exec("ALTER TABLE trust_records RENAME TO trust_records_gone")
       Burl::PhoneEngine.trust_levels(db, lenovo.fingerprint).should be_nil
-      Burl::PhoneEngine.trust_changes(db, lenovo.fingerprint, was).should be_nil
+      Burl::PhoneEngine.trust_changes(db, lenovo.root, was).should be_nil
+    end
+  end
+
+  it "names the paired computer when its key ended, where the computer itself says this computer's" do
+    lenovo, studio, dana = PtlKey.new("lenovo"), PtlKey.new("studio"), PtlKey.new("Dana")
+    with_test_db do |db|
+      Burl::WriteTransaction.open(db.db) do |conn|
+        Burl::Identity.record_root!(conn, lenovo.root)
+        Burl::Identity.record_root!(conn, studio.root)
+      end
+      Burl::Identity::Link.sign_half!(db.db, lenovo, studio.fingerprint)
+      Burl::Identity::Link.sign_half!(db.db, studio, lenovo.fingerprint)
+      ptl_trust(db, lenovo, dana, "trusted")
+      was = Burl::PhoneEngine.trust_levels(db, lenovo.fingerprint)
+      Burl::Identity::Link.revoke_key!(db.db, studio, lenovo.fingerprint)
+      db.save
+      Burl::PhoneEngine.trust_changes(db, lenovo.root, was).try(&.map(&.row_text))
+        .should eq(["Dana #{dana.short}: removed, lenovo's key ended"])
+      # The control: the computer's own words for the same copy.
+      kept = was || fail "the levels before were not read"
+      db.db.using_connection { |conn| Burl::Identity::TrustChanges.since(conn, lenovo.fingerprint, kept) }.map(&.row_text)
+        .should eq(["Dana #{dana.short}: removed, this computer's key ended"])
+    end
+  end
+
+  it "says so at the sync that brings the end of the paired computer's key, and the next sync stops" do
+    lenovo, studio, dana = PtlKey.new("lenovo"), PtlKey.new("studio"), PtlKey.new("Dana")
+    ptl_pair(lenovo) do |home, host, gate, active, engine|
+      Burl::WriteTransaction.open(home.db) { |conn| Burl::Identity.record_root!(conn, studio.root) }
+      Burl::Identity::Link.sign_half!(home.db, lenovo, studio.fingerprint)
+      Burl::Identity::Link.sign_half!(home.db, studio, lenovo.fingerprint)
+      ptl_trust(home, lenovo, dana, "trusted")
+      engine.sync(host.base_url, gate.code, active.stable_id, home: lenovo.root).trust.try(&.size).should eq(1)
+      Burl::Identity::Link.revoke_key!(home.db, studio, lenovo.fingerprint)
+      home.save
+      synced = engine.sync(host.base_url, gate.code, active.stable_id, home: lenovo.root)
+      ptl_rows(synced).should eq(["Dana #{dana.short}: removed, lenovo's key ended"])
+      expect_raises(Burl::Serve::Client::KeyEnded, "lenovo's key was ended in this notebook") do
+        engine.sync(host.base_url, gate.code, active.stable_id, home: lenovo.root)
+      end
+    end
+  end
+
+  it "keeps the name of another computer whose key ended, the paired computer's key standing" do
+    lenovo, studio, erin = PtlKey.new("lenovo"), PtlKey.new("studio"), PtlKey.new("Erin")
+    with_test_db do |db|
+      Burl::WriteTransaction.open(db.db) do |conn|
+        Burl::Identity.record_root!(conn, lenovo.root)
+        Burl::Identity.record_root!(conn, studio.root)
+      end
+      Burl::Identity::Link.sign_half!(db.db, lenovo, studio.fingerprint)
+      Burl::Identity::Link.sign_half!(db.db, studio, lenovo.fingerprint)
+      ptl_trust(db, studio, erin, "trusted")
+      was = Burl::PhoneEngine.trust_levels(db, lenovo.fingerprint)
+      was.try(&.map(&.subject)).should eq([erin.fingerprint])
+      Burl::Identity::Link.revoke_key!(db.db, lenovo, studio.fingerprint)
+      db.save
+      Burl::PhoneEngine.trust_changes(db, lenovo.root, was).try(&.map(&.row_text))
+        .should eq(["Erin #{erin.short}: removed, studio's key ended"])
     end
   end
 end
