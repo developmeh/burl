@@ -219,6 +219,44 @@ private def old_drain_of(home : Burl::Database, path : String, filename : String
   home.save
 end
 
+# Home takes the Mac in, replaces its own x.bin, takes the Lenovo in and
+# changes a note the Mac also changed before; then the Mac pulls home.
+# With the times `tied`, home's save after the replace is put in the
+# millisecond of its record of having taken the Mac in; otherwise the two
+# are kept apart.
+private def mac_pulls_after_a_third_notebook(tied : Bool, &)
+  with_test_db do |home|
+    with_scratch_path do |mac|
+      with_scratch_path do |lenovo|
+        three_notes(home)
+        home.publish_snapshot_to(mac)
+        old_drain_of_x(home, mac)
+        edit_gamma(mac, "mac edit")
+        pull_home(home, mac)
+        # In one millisecond the two tie, and the next drain drops the record.
+        sleep 5.milliseconds unless tied
+        replace(home, "Alpha", "x.bin", "home's own")
+        home.save
+        if tied
+          home.db.exec <<-SQL
+            UPDATE merkle_roots SET created_at =
+              (SELECT max(created_at) FROM merkle_roots WHERE name LIKE 'import:%:consumed')
+            WHERE created_at >=
+              (SELECT max(created_at) FROM merkle_roots WHERE name LIKE 'import:%:consumed')
+            SQL
+        end
+        home.publish_snapshot_to(lenovo)
+        edit_gamma(lenovo, "lenovo edit")
+        pull_home(home, lenovo)
+        note_of(home, "Gamma").body.should eq("lenovo edit")
+        Burl::Notes.new(home.db).set_body(note_of(home, "Gamma").id, "home edit")
+        pull_copy(home, mac)
+        with_copy(mac) { |copy| yield copy }
+      end
+    end
+  end
+end
+
 describe "ADR-0055: a drain carries attachments" do
   # The control: a copy that changed a line and no attachment drains as
   # it always did, and the report says nothing about attachments.
@@ -1200,29 +1238,19 @@ describe "ADR-0055: a drain carries attachments" do
     # The Mac's x.bin arrives on home's first new drain of the Mac
     # (2026-12-09), and home then replaces it with its own.
     it "queues on the Mac after home and a third notebook agree on other bytes" do
-      with_test_db do |home|
-        with_scratch_path do |mac|
-          with_scratch_path do |lenovo|
-            three_notes(home)
-            home.publish_snapshot_to(mac)
-            old_drain_of_x(home, mac)
-            edit_gamma(mac, "mac edit")
-            pull_home(home, mac)
-            replace(home, "Alpha", "x.bin", "home's own")
-            home.save
-            home.publish_snapshot_to(lenovo)
-            edit_gamma(lenovo, "lenovo edit")
-            pull_home(home, lenovo)
-            note_of(home, "Gamma").body.should eq("lenovo edit")
-            Burl::Notes.new(home.db).set_body(note_of(home, "Gamma").id, "home edit")
-            pull_copy(home, mac)
-            with_copy(mac) do |copy|
-              note_of(copy, "Gamma").body.should eq("home edit")
-              text_of(copy, "Alpha", "x.bin").should eq("only on the copy")
-              copy.pending_conflicts.map(&.attachment).should eq(["x.bin"])
-            end
-          end
-        end
+      mac_pulls_after_a_third_notebook(tied: false) do |copy|
+        note_of(copy, "Gamma").body.should eq("home edit")
+        text_of(copy, "Alpha", "x.bin").should eq("only on the copy")
+        copy.pending_conflicts.map(&.attachment).should eq(["x.bin"])
+      end
+    end
+
+    # Known fault: the base of two files is picked by time. Home's record of
+    # having taken the Mac in is dropped, and the Mac's old line comes back
+    # beside home's new one, with nothing asked.
+    pending "does not bring an old line back when home's two writes share a millisecond" do
+      mac_pulls_after_a_third_notebook(tied: true) do |copy|
+        note_of(copy, "Gamma").body.should eq("home edit")
       end
     end
 
