@@ -645,8 +645,10 @@ module Burl
       # - of those theirs holds that mine and the base lack, one is asked
       #   about, its bytes preferred over a name alone; the others are listed
       #   beside mine, so none is left out unsaid;
-      # - one the base and mine hold and theirs no longer does is removed,
-      #   when theirs brings nothing new;
+      # - one the base and mine hold and theirs no longer does is removed
+      #   when theirs brings nothing new, but where mine holds two only if
+      #   its contents are not here: theirs still having the name says
+      #   nothing about who is right, and they may be the last;
       # - where removing it would leave mine without the name while theirs has
       #   it, each side having let a different file go, theirs is asked about.
       private def merge_same_name(sid : String, note_id : Int64, filename : String,
@@ -666,6 +668,7 @@ module Burl
         end
         if fresh.empty?
           gone = ms.select { |r| r.digest.try { |d| base.includes?(d) && !theirs.includes?(d) } }
+          gone.reject!(&.present) if ms.size > 1 && !ts.empty?
           if gone.size == ms.size && !ts.empty?
             kept = Import.offered_of(ts)
             queue_attachment(sid, filename, Import.shown_mine(ms, theirs), kept, base_obj, theirs_obj)
