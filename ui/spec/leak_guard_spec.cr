@@ -225,3 +225,18 @@ describe "LeakGuard, a notebook still open when its example ends" do
     ])
   end
 end
+
+# The list printed at the end of a run: every such example, also one whose
+# other connection closed in time and left nothing. It fails nothing.
+describe "LeakGuard, the examples that ended with a notebook still open" do
+  it "lists each once, in order" do
+    by = {"a.burl" => "b_spec.cr:2 two", "b.burl" => "a_spec.cr:1 one", "c.burl" => "b_spec.cr:2 two"}
+    LeakGuard.report(by).should eq(
+      "leak guard: 2 examples ended with their notebook still open elsewhere (listed, not failed):\n" \
+      "  a_spec.cr:1 one\n  b_spec.cr:2 two")
+  end
+
+  it "says nothing when there is none" do
+    LeakGuard.report({} of String => String).should be_nil
+  end
+end
