@@ -398,7 +398,10 @@ module Burl
           # A tasklist item is an ordinary `Item` carrying the tasklist
           # syntax extension — GFM adds no node type for it.
           extension_p = Cmark::LibCmark.cmark_node_get_syntax_extension(p)
-          tasklist_item = !extension_p.null? && String.new(extension_p.value.name) == "tasklist"
+          # With its box on this line, as `Burl::MarkdownTasks.scan` takes
+          # it: a click names a box by its place in that list.
+          tasklist_item = !extension_p.null? && String.new(extension_p.value.name) == "tasklist" &&
+                          Burl::MarkdownTasks.boxed?(index.line(Cmark::LibCmark.cmark_node_get_start_line(p).to_i - 1))
           if tasklist_item
             tasklist_item_checked =
               Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
@@ -505,6 +508,13 @@ module Burl
           @line_bytes = [0]
           @source.each_byte.with_index { |b, i| @line_bytes << i + 1 if b == '\n'.ord }
           @char_at_byte = @ascii ? [] of Int32 : char_at_byte(@source)
+        end
+
+        # The 0-based line *n* of the source, without its newline.
+        def line(n : Int32) : String
+          from = @line_bytes[n]? || return ""
+          upto = @line_bytes[n + 1]?.try(&.pred) || @source.bytesize
+          @source.byte_slice(from, upto - from)
         end
 
         # For each byte index, the index of the character starting there,
