@@ -1,3 +1,4 @@
+require "./burl-md/regex_bytes"
 require "./burl-md/doc"
 require "./burl-md/question"
 require "./burl-md/reader"
