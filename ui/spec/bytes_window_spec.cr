@@ -49,10 +49,12 @@ end
 
 private def bw_app(format : String, body : String, &)
   previous = ENV["BURL_UI_SETTINGS"]?
+  left = ""
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     begin
       with_test_db do |db|
+        left = db.path
         notes = Burl::Notes.new(db.db)
         notes.create(nil, "Plain first", "text", format: "markdown")
         note = notes.create(nil, format == "plain" ? BW : "Bytes", body, format: format)
@@ -62,6 +64,9 @@ private def bw_app(format : String, body : String, &)
         yield notes, db, note
       end
     ensure
+      # A notebook the window has read can leave these behind when it closes,
+      # which `with_test_db` does not take away.
+      {"-wal", "-shm"}.each { |side| File.delete?(left + side) }
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
     end
   end
@@ -72,6 +77,7 @@ describe "a note holding a line that is not UTF-8" do
     failed = [] of String
     BW_NOTES.each_with_index do |(format, body), i|
       bw_app(format, body) do |notes, db, note|
+        stored = notes.find(note.id).not_nil!.body.to_slice.dup
         {"", "tasks", "search"}.each do |step|
           bw_try(failed, "#{i} #{format} not shown #{step}") do
             Burl::UI::App.new(notes, db).spec_without_queue!.bw_frames!(step)
@@ -82,9 +88,37 @@ describe "a note holding a line that is not UTF-8" do
           app.bw_select!(note.id)
           app.bw_frames!
         end
-        notes.find(note.id).not_nil!.body.to_slice.should eq(body.to_slice)
+        notes.find(note.id).not_nil!.body.to_slice.should eq(stored)
       end
     end
     failed.should eq([] of String)
+  end
+end
+
+class Burl::UI::App
+  def bw_tick!(index : Int32) : Nil
+    sync_body_to_selection!
+    toggle_markdown_task!(index)
+  end
+end
+
+describe "a task ticked beside lines that are not UTF-8" do
+  it "leaves every other line's bytes and id as they were" do
+    body = "x\xFF\n\n- [ ] good\n\nsee [[Plain first]] y\x80\n\n- [ ] bad \xFF"
+    bw_app("markdown", body) do |notes, db, note|
+      before = notes.blocks.of(note.id).map { |block| {block.stable_id, block.text.to_slice} }
+      app = Burl::UI::App.new(notes, db).spec_without_queue!
+      app.bw_select!(note.id)
+      app.bw_frames!("down,down")
+      app.bw_tick!(0)
+      app.bw_select!(notes.all.find!(&.title.==("Plain first")).id)
+      app.bw_frames!
+      db.save
+      after = notes.blocks.of(note.id).map { |block| {block.stable_id, block.text.to_slice} }
+      after.map(&.[0]).should eq(before.map(&.[0]))
+      changed = (0...before.size).select { |i| after[i][1] != before[i][1] }
+      changed.should eq([2])
+      String.new(after[2][1]).should start_with("- [x]")
+    end
   end
 end
