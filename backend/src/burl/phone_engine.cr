@@ -726,7 +726,7 @@ module Burl
       if directory = @pages_dir
         publish(directory)
       end
-      trust = home ? PhoneEngine.trust_changes(@db, home.fingerprint, levels) : [] of Identity::TrustChanges::Change
+      trust = home ? PhoneEngine.trust_changes(@db, home, levels) : [] of Identity::TrustChanges::Change
       Synced.new(sent, forked, answers, remarks, trust)
     end
 
