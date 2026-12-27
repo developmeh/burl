@@ -516,6 +516,10 @@ module Burl
                    answerable : Bool = false, only : Int64? = nil,
                    stylesheet : String? = nil,
                    & : Attachment, IO ->) : Nil
+      # A page is UTF-8 throughout, whatever bytes the notes hold.
+      notes = notes.map(&.scrubbed)
+      lines = lines.transform_values { |line| EmbeddedLine.new(line.text.scrub, line.format, line.note_id) }
+      title = title.scrub
       notes, furniture = answerable ? {notes, {} of Int64 => Furniture} : split_furniture(notes)
       furniture_ids = furniture.each_value.flat_map { |pair| [pair.header, pair.footer].compact.map(&.id) }.to_set
       site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" }, attachments, furniture_ids)
@@ -568,6 +572,7 @@ module Burl
     # component over 255 bytes, and one such name aborted the whole export
     # (burl-support's X2, a 300-character name).
     def self.clean_file_name(name : String) : String
+      name = name.scrub
       cleaned = String.build do |io|
         Joiners.tidy(name).each_char do |char|
           io << (RESERVED_FILENAME_CHARS.includes?(char) || (char.control? && !Joiners.joiner?(char)) ? '-' : char)

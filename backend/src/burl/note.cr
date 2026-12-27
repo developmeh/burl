@@ -164,6 +164,15 @@ module Burl
         rich_spans: @rich_spans, extension: @extension, view: @view, archived: @archived, deleted: @deleted)
     end
 
+    # This note with each byte that is not UTF-8 shown as U+FFFD, for output
+    # that must be text. The stored note keeps its bytes.
+    def scrubbed : Note
+      return self if title.valid_encoding? && body.valid_encoding?
+      Note.new(id: @id, parent_id: @parent_id, sort_key: @sort_key, title: title.scrub, body: body.scrub,
+        icon: @icon, created_at: @created_at, updated_at: @updated_at, stable_id: @stable_id, format: @format,
+        rich_spans: @rich_spans, extension: @extension, view: @view, archived: @archived, deleted: @deleted)
+    end
+
     # Reads one row in `notes`' own column order (`id, parent_id,
     # sort_key, title, body, icon, created_at, updated_at, format,
     # rich_spans, stable_id, extension, view, archived`) — every

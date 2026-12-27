@@ -50,7 +50,7 @@ module Burl
         host = uri.host.presence
         return unless host
         port = (uri.port || Host::DEFAULT_PORT).to_u16
-        label = (name.presence || host).gsub(/[\r\n]/, " ")
+        label = (name.presence || host).scrub.gsub(/[\r\n]/, " ")
         Dir.mkdir_p(File.dirname(path))
         locked(path, log, try_lock) do
           # `entries` has already folded spellings of one host into one,

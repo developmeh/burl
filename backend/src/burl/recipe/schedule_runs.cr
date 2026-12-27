@@ -289,7 +289,7 @@ module Burl
       end
 
       private def self.shown(text : String) : String
-        clean = text.gsub(/\p{C}/, "")
+        clean = text.scrub.gsub(/\p{C}/, "")
         clean.size > REASON_SHOWN ? "#{clean[0, REASON_SHOWN]}..." : clean
       end
 

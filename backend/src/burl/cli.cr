@@ -3010,7 +3010,7 @@ module Burl
     # what a stray newline breaks, and a caller wanting the full text of a
     # conflicted block has `conflicts` to ask.
     private def self.one_line(text : String) : String
-      text.gsub(/\s*\n\s*/, " ")
+      text.scrub.gsub(/\s*\n\s*/, " ")
     end
   end
 end

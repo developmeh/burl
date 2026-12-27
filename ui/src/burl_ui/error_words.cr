@@ -59,7 +59,7 @@ module Burl
       end
 
       private def self.scrubbed(text : String) : String
-        text = text.gsub(/[\p{Cc}\p{Cf}\s]+/, " ")
+        text = text.scrub.gsub(/[\p{Cc}\p{Cf}\s]+/, " ")
         text = text.gsub(%r{(\w+://)[^\s/@]*@}, "\\1").gsub(%r{(\w+://[^\s?#]*)[?#]\S*}, "\\1")
         # A short name such as a missing JSON key says which; anything else
         # in quotes may be somebody's words.

@@ -102,7 +102,7 @@ module Burl
     # One of tracing's lines, always one line: a newline in `detail` would
     # start a second one that `.line?` does not know.
     def self.line(program : String, said : Said, detail : String? = nil) : String
-      detail = detail.try(&.gsub(/\s*[\r\n]+\s*/, " "))
+      detail = detail.try(&.scrub.gsub(/\s*[\r\n]+\s*/, " "))
       detail ? "#{program}: #{said.opening}#{said.separator}#{detail}" : "#{program}: #{said.opening}"
     end
 
