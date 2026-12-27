@@ -37,6 +37,17 @@ private def lf_mark(db : Burl::Database) : String
     "delete #{other.stable_id}", as: String)
 end
 
+# An embedded file under a name the note already has, as a copy made by an
+# older burl holds beside an unfilled record.
+private def lf_add_beside(db : Burl::Database, note_id : Int64, filename : String) : Nil
+  store = Burl::Attachments.new(db.db)
+  db.db.transaction do |tx|
+    store.insert_unhashed(tx.connection, note_id, filename, LF_BYTES)
+  end
+  db.merkle.touch!(note_id)
+  db.save
+end
+
 private def lf_pull_and_merge(home : Burl::Database, desk : Burl::Database,
                               rebuilt : Proc(Burl::Database, Nil)? = nil) : Nil
   with_scratch_path do |dest|
@@ -213,7 +224,7 @@ describe "a file under 64 MiB in the large format" do
       attachments.add_chunked(note.id, "a.txt", LF_BYTES)
       lf_empty(db)
       name = lf_mark(db)
-      attachments.add(note.id, "a.txt", LF_BYTES)
+      lf_add_beside(db, note.id, "a.txt")
 
       back = db.revert_to!(name)
       lf_formats(db).should eq({[] of String, ["a.txt"]})
@@ -253,7 +264,7 @@ describe "a file under 64 MiB in the large format" do
       id = desk.db.query_one("SELECT id FROM notes WHERE title = 'Files'", as: Int64)
       Burl::Attachments.new(desk.db).add_chunked(id, "a.txt", LF_BYTES)
       lf_empty(desk)
-      Burl::Attachments.new(desk.db).add(id, "a.txt", LF_BYTES)
+      lf_add_beside(desk, id, "a.txt")
       Burl::Attachments.new(home.db).add_chunked(note.id, "a.txt", LF_BYTES)
       desk.save
       home.save
@@ -300,7 +311,7 @@ describe "a file under 64 MiB in the large format" do
       lf_empty(db)
       db.db.exec "UPDATE files SET size_raw = 0"
       name = lf_mark(db)
-      attachments.add(note.id, "a.txt", LF_BYTES)
+      lf_add_beside(db, note.id, "a.txt")
 
       db.revert_to!(name)
 
