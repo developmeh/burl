@@ -85,7 +85,7 @@ module Burl
         # and kept as lines come and go.
         @tasks : Hash(String, Int32)? = nil
         @ends = {} of Int32 => TableEnd
-        # The todo.txt note's tasks, and the index of each table a step has
+        # The note's tasks, and the index of each table a step has
         # named. **A kept one that is wrong writes to the wrong task or
         # table**, so each is dropped at any change but the one it follows:
         # tasks, one line for one line at the same indent; tables, one row
@@ -131,11 +131,15 @@ module Burl
           @ends[which]? || TableEnd.of(@lines, which).try { |found| @ends[which] = found }
         end
 
-        # The tasks of this note, which is `note`, a todo.txt one.
+        # The tasks of this note, which is `note`, a todo.txt or markdown one.
+        # A markdown note with a line that reaches past itself
+        # (`MarkdownTasks.reaches?`) is read each time.
         def tasks(note : Note) : Array(Tasks::Task)
-          @parsed ||= begin
+          @parsed || begin
             Pages.whole_reads += 1
-            Tasks.of_body(note.id, note.title, Blocks.join(@lines.map(&.[1])), note.format)
+            found = Tasks.of_body(note.id, note.title, Blocks.join(@lines.map(&.[1])), note.format)
+            @parsed = found unless note.format == Tasks::MARKDOWN_FORMAT && @lines.any? { |(_, line)| MarkdownTasks.reaches?(line) }
+            found
           end
         end
 
@@ -175,7 +179,7 @@ module Burl
             @named.clear
           end
           if (parsed = @parsed) && !(went.empty? && came.empty?)
-            @parsed = went.size == 1 && came.size == 1 ? Tasks.replaced(parsed, top, came[0][1]) : nil
+            @parsed = went.size == 1 && came.size == 1 ? Tasks.replaced(parsed, top, came[0][1], @lines[top + 1]?.try(&.[1])) : nil
           end
         end
 

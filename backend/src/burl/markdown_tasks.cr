@@ -128,6 +128,62 @@ module Burl
     # whitespace would splice a todo.txt line straight onto `]`.
     SENTINEL = /\A#{MARKER_SOURCE}\[[ xX]\][ \t]+/
 
+    # Text after a box that opens no block: not a heading, quote, list,
+    # rule, fence, table or HTML block.
+    PLAIN_START = /\A(?:[\p{L}\[("'@]|\d+(?![\d.)])|[*_]{1,3}[\p{L}\p{N}]|\+[\p{L}\p{N}]|~~[\p{L}\p{N}]|`{1,2}[^`])/
+
+    # A bullet item's line, with its indent: what ends the item above it.
+    BULLET = /\A( *)[-+*] +\S/
+
+    # `item` after its line came to read `raw`, above `below`: nil when
+    # that cannot be told from these lines, and the note has to be read
+    # again. **A wrong answer writes to the wrong task**, so every doubt is
+    # nil. The caller sees to it that no other line of the note defines a
+    # link or a footnote.
+    #
+    # The indent, marker and spaces stay as they were; the words open no
+    # block, before or after; nothing under the line can continue it; and
+    # the item's text is this one line's, which is what reading the line by
+    # itself has to give.
+    def self.replaced(item : Item, raw : String, below : String?) : Item?
+      return if {item.raw, raw}.any? { |line| unsure?(line) }
+      was = split_sentinel(item.raw) || return
+      now = split_sentinel(raw) || return
+      return unless set_checked(was[0], false) == set_checked(now[0], false)
+      return unless PLAIN_START.matches?(was[1]) && PLAIN_START.matches?(now[1])
+      return unless ends_above?(was[0], below)
+      before = alone(item.raw) || return
+      after = alone(raw) || return
+      return unless before.text == item.text
+      Item.new(line: item.line, checked: after.checked, text: after.text, raw: raw,
+        parent_line: item.parent_line)
+    end
+
+    # Whether this line bears on how other lines of its note are read: it
+    # could define a link or a footnote, or it holds a carriage return
+    # before its end, where cmark counts a line and burl does not.
+    def self.reaches?(line : String) : Bool
+      return true if line.includes?("]:")
+      at = line.index('\r')
+      !at.nil? && at < line.size - 1
+    end
+
+    # A tab, a line end, or what could be a definition.
+    private def self.unsure?(line : String) : Bool
+      line.includes?('\t') || line.includes?('\r') || line.includes?('\n') || line.includes?("]:")
+    end
+
+    private def self.ends_above?(sentinel : String, below : String?) : Bool
+      return true if below.nil? || below.blank?
+      return false unless bullet = BULLET.match(below)
+      bullet[1].size <= sentinel.size - sentinel.lstrip(' ').size + 4
+    end
+
+    private def self.alone(line : String) : Item?
+      found = scan(line.lstrip(' '))
+      found.first if found.size == 1
+    end
+
     # Every tasklist item in `body`, in document order — nested ones
     # included, flat, which is #273's stated shape.
     def self.scan(body : String) : Array(Item)

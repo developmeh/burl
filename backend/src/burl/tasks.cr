@@ -723,25 +723,31 @@ module Burl
       found
     end
 
-    # `tasks`, all of a todo.txt note's as `.of_body` read them, after line
-    # `line` came to read `raw`. Nil when that cannot be told without reading
-    # the note again: the line was or is no task, or its indent changed.
-    def self.replaced(tasks : Array(Task), line : Int32, raw : String) : Array(Task)?
-      return if raw.blank? || raw.includes?('\n')
+    # `tasks`, all of a note's as `.of_body` read them, after line `line`
+    # came to read `raw`, above `below`. Nil when that cannot be told without
+    # reading the note again: the line was or is no task, or the change could
+    # reach past it (`MarkdownTasks.replaced`, and for todo.txt its indent).
+    def self.replaced(tasks : Array(Task), line : Int32, raw : String, below : String?) : Array(Task)?
       at = tasks.bsearch_index { |task| task.line >= line } || return
       old = tasks[at]
-      was = old.todo
-      return unless old.line == line && was
-      todo = Todotxt.parse_line(raw)
-      return unless todo.layout.indent == was.layout.indent
+      return unless old.line == line
+      changed = replaced_one(old, raw, below) || return
       after = tasks.dup
-      after[at] = old.copy_with(todo: todo)
+      after[at] = changed
       # Only a tick changes what the others say of their subtasks.
-      return after if todo.done == was.done
-      parsed = after.map { |task| {task.line, task.todo.not_nil!} }
-      parents = TaskNesting.parents_by_indent(parsed.map { |index, each| {index, each.layout.indent} })
-      places = TaskNesting.places(parsed.map { |index, each| {index, parents[index], each.done} })
+      return after if changed.done == old.done
+      places = TaskNesting.places(after.map { |task| {task.line, task.parent_line, task.done} })
       after.map { |task| task.copy_with(nesting: places[task.line]) }
+    end
+
+    private def self.replaced_one(old : Task, raw : String, below : String?) : Task?
+      if item = old.markdown
+        MarkdownTasks.replaced(item, raw, below).try { |now| old.copy_with(markdown: now) }
+      elsif was = old.todo
+        return if raw.blank? || raw.includes?('\n')
+        todo = Todotxt.parse_line(raw)
+        old.copy_with(todo: todo) if todo.layout.indent == was.layout.indent
+      end
     end
 
     # `.of_body`'s markdown half: `MarkdownTasks.scan` finds the items,

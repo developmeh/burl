@@ -35,12 +35,10 @@ module Burl
         end
       end
 
-      # The tasks of `lines`, the note's: in a list, a todo.txt note's are the
-      # ones its pages keep. A markdown note is read each time, since one of
-      # its lines cannot be read without the others.
+      # The tasks of `lines`, the note's: in a list, the ones its pages keep.
       def self.all(notes : Notes, note : Note, lines : Array(BodyWrite::Line)) : Array(Tasks::Task)
-        if (pages = notes.pages) && note.format == Tasks::FORMAT
-          return pages.tasks(note)
+        if (pages = notes.pages) && note.format.in?(Tasks::FORMAT, Tasks::MARKDOWN_FORMAT)
+          return pages.tasks(note).reject(&.question)
         end
         tasks(note, Blocks.join(lines.map(&.[1])))
       end

@@ -57,7 +57,10 @@ private def wr_tables_agree(notes, pages, note) : Nil
 end
 
 private def wr_said(tasks : Array(Burl::Tasks::Task))
-  tasks.map { |t| {t.line, t.raw, t.depth, t.parent_line, t.children, t.open_children, t.done} }
+  tasks.map do |t|
+    {t.line, t.raw, t.depth, t.parent_line, t.children, t.open_children, t.done,
+     t.markdown.try { |m| {m.text, m.checked, m.parent_line} }}
+  end
 end
 
 private def wr_tasks_agree(notes, pages, note) : Nil
@@ -166,19 +169,175 @@ describe "a todo.txt note's tasks, kept through a list" do
       end
     end
   end
+end
 
-  it "keeps nothing for a markdown checklist, which is read each time" do
-    wr_list("- [ ] one\n  - [ ] sub\n\nwords\n\n- [ ] two", "markdown") do |notes, pages, note|
-      reads = wr_reads do
-        wr_tasks_agree(notes, pages, note)
-        wr_splice(pages, note, wr_at(pages, note, "  - [ ] sub"), 1, "  - [x] sub")
-        wr_tasks_agree(notes, pages, note)
-        wr_splice(pages, note, wr_at(pages, note, "words"), 1, "```")
-        wr_tasks_agree(notes, pages, note)
-      end
-      reads.should eq(0)
+private WR_LIST = "- [ ] one\n  - [ ] sub\n  - [x] other\n- [ ] two"
+
+# What a change to `line` of `body` is, when the line comes to read `now`:
+# whether the kept tasks follow it, after comparing them with a fresh read.
+private def wr_follows(body : String, line : Int32, now : String) : Bool
+  follows = false
+  wr_list(body, "markdown") do |notes, pages, note|
+    wr_tasks_agree(notes, pages, note)
+    reads = wr_reads do
+      wr_splice(pages, note, line, 1, now)
+      wr_tasks_agree(notes, pages, note)
+    end
+    follows = reads == 0
+  end
+  follows
+end
+
+describe "a markdown checklist's tasks, kept through a list" do
+  # The line `sub` of `WR_LIST` comes to read each of these.
+  {
+    "  - [ ] (A) sub",
+    "  - [x] 2026-12-27 2026-12-01 sub",
+    "  - [ ] sub with a [[Page]] and a [link](http://x)",
+    "  - [ ] **bold** first",
+    "  - [ ] *slanted* first",
+    "  - [ ] `code` first",
+    "  - [ ] ~~struck~~ first",
+    "  - [ ] 12 eggs",
+    "  - [ ] +project first",
+    "  - [ ] [[Page]] first",
+    "  - [ ] sub | with a bar",
+    "  - [ ] sub <!-- and a comment",
+  }.each do |now|
+    it "follows #{now.strip.inspect}" do
+      wr_follows(WR_LIST, 1, now).should be_true
     end
   end
+
+  {
+    "# a heading", "> a quote", "| a | table", "<div>", "```", "~~~", "= rule", "- a list", "---",
+    "* a list", "+ a list", "***", "___", "1. one", "10. ten", "123) more", "", "   ", "a\tb", "a\r",
+    "see [a]: http://x",
+  }.each do |text|
+    it "reads again for a box followed by #{text.inspect}" do
+      wr_follows(WR_LIST, 1, "  - [ ] #{text}").should be_false
+    end
+  end
+
+  {
+    "a line indented further"      => "    - [ ] sub",
+    "another marker"               => "  * [ ] sub",
+    "more space after the box"     => "  - [ ]  sub",
+    "a line that is no task"       => "  - sub",
+    "a tab in the indent"          => "\t- [ ] sub",
+    "a line end inside"            => "  - [ ] sub\n",
+    "a task turned into a heading" => "## sub",
+  }.each do |what, now|
+    it "reads again for #{what}" do
+      wr_follows(WR_LIST, 1, now).should be_false
+    end
+  end
+
+  # The first task comes to read `(A) one`, above each of these.
+  {
+    {"", true}, {"- [ ] two", true}, {"+ two", true}, {"* two", true}, {"  - [ ] sub", true},
+    {"    - deeper", true}, {"     - too deep to end it", false}, {"1. two", false},
+    {"2. two", false}, {"more words", false}, {"  more words", false}, {"===", false},
+    {"  ---", false}, {"| --- |", false}, {"-", false}, {"-\ttwo", false},
+  }.each do |below, follows|
+    it "#{follows ? "follows" : "reads again for"} a line above #{below.inspect}" do
+      wr_follows("- [ ] one\n#{below}", 0, "- [ ] (A) one").should eq(follows)
+    end
+  end
+
+  it "reads again when the line it replaces held what could be a definition" do
+    wr_follows("- [ ] [a]: http://x\n- [ ] see [a]", 0, "- [ ] one").should be_false
+  end
+
+  it "reads again in a note that holds a definition anywhere" do
+    wr_follows("- [ ] see [a]\n\n[a]: http://x", 0, "- [ ] (A) see [a]").should be_false
+  end
+
+  it "reads again in a note that holds a carriage return inside a line" do
+    wr_follows("a\rb\n\n- [ ] one\n- [ ] two", 2, "- [ ] (A) one").should be_false
+  end
+
+  it "reads again for an item of more than one paragraph" do
+    wr_follows("- [ ] one\n\n  and more of it\n- [ ] two", 0, "- [ ] (A) one").should be_false
+  end
+
+  it "reads again for a question's option" do
+    wr_follows("## Which? {single}\n\n- [ ] this\n- [ ] that", 2, "- [ ] (A) this").should be_false
+  end
+
+  # Random notes of awkward lines, one line replaced at a time: each kept
+  # answer beside a fresh read. The seed is fixed, so a red run repeats.
+  {1_u64, 2_u64, 3_u64, 4_u64}.each do |seed|
+    it "agrees with a fresh read through 1,000 random changes, seed #{seed}" do
+      random = Random.new(seed)
+      kept = 0
+      replaced = 0
+      while replaced < 1_000
+        lines = Array.new(random.rand(1..9)) { wr_line(random) }
+        wr_list(lines.join('\n'), "markdown") do |notes, pages, note|
+          10.times do
+            before = Burl::Verbs::Pages.whole_reads
+            begin
+              all = Burl::Verbs::TaskLines.all(notes, note, pages.lines(note.id))
+              count = pages.lines(note.id).size
+              # Mostly a task's own line, with its marker kept: what a recipe
+              # does, and where a kept answer can be wrong.
+              task = all.sample(random) if !all.empty? && random.rand < 0.8
+              at = task.try(&.line) || random.rand(count)
+              now = task && random.rand < 0.7 ? wr_reworded(random, task.raw) : wr_line(random)
+              replaced += 1
+              wr_splice(pages, note, at, 1, now)
+              before = Burl::Verbs::Pages.whole_reads
+              wr_tasks_agree(notes, pages, note)
+              kept += 1 if Burl::Verbs::Pages.whole_reads == before
+            rescue ex : Spec::AssertionFailed
+              fail "seed #{seed}: #{pages.lines(note.id).map(&.[1]).inspect}\n#{ex.message}"
+            rescue ex
+              # A fresh read raises on some notes: a box line under a quoted
+              # item, which cmark gives to the item above. No kept answer
+              # may stand where it does.
+              raise ex unless ex.message.to_s.starts_with?("markdown task line has no")
+              fail "seed #{seed}: kept for #{pages.lines(note.id).map(&.[1]).inspect}" if Burl::Verbs::Pages.whole_reads == before
+              break
+            end
+          end
+        end
+      end
+      # The comparison says nothing about a rule that never applies.
+      kept.should be > 100
+    end
+  end
+end
+
+private WR_PREFIXES = {"", "", "  ", "    ", "      ", "\t", "> "}
+private WR_MARKERS  = {"- ", "- ", "- ", "* ", "+ ", "1. ", "10. ", "2) ", ""}
+private WR_BOXES    = {"[ ] ", "[ ] ", "[x] ", "[X] ", "[ ]  ", "[ ]", ""}
+private WR_WORDS    = {"one", "(A) two", "2026-12-27 three", "**bold**", "*a*", "`code`", "`", "``",
+                       "```", "~~~", "~~no~~", "# h", "## Which? {single}", "> q", "|", "| --- |", "a | b",
+                       "<div>", "<!--", "-->", "</div>", "=", "===", "---", "- - -", "***", "-", "+",
+                       "1.", "10. x", "123) y", "[a]", "[[Page]]", "[a]: http://x", "[^1]: n", "a\\",
+                       "a  ", "", "   ", "a\tb", "a\r", "{single}", "&amp;", "![i](u)", "e_f", "x done",
+                       "+p @c due:2026-12-31"}
+
+# Half are ordinary words and ordinary lines, so that the rule applies often
+# enough to be tried.
+private def wr_words(random : Random) : String
+  return "(A) two words" if random.rand < 0.5
+
+  Array.new(random.rand(1..3)) { WR_WORDS.sample(random) }.join(' ')
+end
+
+private def wr_line(random : Random) : String
+  return WR_WORDS.sample(random) if random.rand < 0.15
+  return "#{{"", "", "  "}.sample(random)}- [ ] one" if random.rand < 0.5
+  "#{WR_PREFIXES.sample(random)}#{WR_MARKERS.sample(random)}#{WR_BOXES.sample(random)}#{wr_words(random)}"
+end
+
+# `raw` with other words after its box, and its box at times ticked.
+private def wr_reworded(random : Random, raw : String) : String
+  head = raw.match(/\A.*?\[[ xX]\] +/).try(&.[0]) || return wr_line(random)
+  head = head.sub("[ ]", "[x]") if random.rand < 0.2
+  head + wr_words(random)
 end
 
 # The recipes `mcp_recipe_answer_spec` runs on 2,000 items.
