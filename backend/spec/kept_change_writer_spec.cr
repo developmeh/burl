@@ -12,6 +12,12 @@ require "../src/burl/recipe_timer"
 
 private KCW_AT = "2026-12-07T10:00:00.000Z"
 
+# The wall clock a trigger check is given: this computer's time, counted as
+# if it were UTC.
+private def kcw_wall : Time
+  Time.utc + Time.local.offset.seconds
+end
+
 private def kcw_raw(path : String, &)
   DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") { |raw| yield raw }
 end
@@ -241,11 +247,11 @@ describe "a kept change is added without a writer, as at launch" do
             blocks = Burl::Blocks.new(db.db).of(page.id)
             kcw_keep_save(path, page, blocks, [{blocks[0].stable_id.as(String?), "HI"}, {blocks[1].stable_id.as(String?), "there"}])
             Burl::WriteLog.replay!(db.db).should eq(1)
-            Burl::Recipe::Trigger.run_due!(notes, acceptance, log, seen, Time.utc + 10.minutes).map(&.title).should eq(["Count"])
+            Burl::Recipe::Trigger.run_due!(notes, acceptance, log, seen, kcw_wall + 10.minutes).map(&.title).should eq(["Count"])
             writer.call.raw.should be_nil
 
             notes.set_body(page.id, "HI\nTHERE")
-            Burl::Recipe::Trigger.run_due!(notes, acceptance, log, seen, Time.utc + 2.hours).map(&.title).should eq(["Count"])
+            Burl::Recipe::Trigger.run_due!(notes, acceptance, log, seen, kcw_wall + 2.hours).map(&.title).should eq(["Count"])
             {writer.call["author"].as_s, writer.call["here"].as_bool}.should eq({"opener", true})
           ensure
             db.close
