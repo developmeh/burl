@@ -2,7 +2,7 @@ import co.burl.droid.SyncOutcome
 
 // Run by the APK's build (android/flake-module.nix): a failure stops the
 // APK from being built. SyncOutcome reads Engine.sync's answer, which
-// libburl.cr writes as five tab-separated fields.
+// libburl.cr writes as tab-separated fields.
 fun main() {
     var failures = 0
     fun check(what: String, ok: Boolean) {
@@ -40,6 +40,20 @@ fun main() {
     check("a failure before the send has no count", failed.sent == null && refused.sent == null)
     check("a stop is read the same way", SyncOutcome.sentIn("stopped:x\tsent=1") == 1 && SyncOutcome.sentIn("stopped:x") == null)
     check("an error has no kind", SyncOutcome.parse("error:home did not answer").refusal == null)
+    // REVIEW 3088: the trust changes a sync brought follow the five fields.
+    check("an engine that says nothing of trust reads as no change", done.trust.isEmpty() && !done.trustUnread)
+    val none = SyncOutcome.parse("ok:0\t\t0\t\tdef\t0")
+    check("a count of none is no change", none.trust.isEmpty() && !none.trustUnread)
+    val two = SyncOutcome.parse("ok:0\t\t0\t\tdef\t2\t\"Dana\" wn3N...HHg\ttrusted by studio-mac\tlane-a (agent)\tits guidance counts, by studio-mac")
+    check("each change is who, then what", two.trust == listOf(
+        co.burl.droid.TrustChange("\"Dana\" wn3N...HHg", "trusted by studio-mac"),
+        co.burl.droid.TrustChange("lane-a (agent)", "its guidance counts, by studio-mac")) && !two.trustUnread)
+    check("the rest of the answer reads as before", two.sentAnswers == 0 && two.ok)
+    val unread = SyncOutcome.parse("ok:1\t\t0\t\tdef\t?")
+    check("levels that could not be read are said so, and the sync worked", unread.trustUnread && unread.trust.isEmpty() && unread.ok && unread.sentAnswers == 1)
+    check("a count that its rows do not match is not read",
+        SyncOutcome.parse("ok:0\t\t0\t\tdef\t2\tDana abc\ttrusted").let { it.trustUnread && it.trust.isEmpty() })
+    check("a failed sync says nothing of trust", failed.trust.isEmpty() && !failed.trustUnread)
     check("a pending count reads off Engine.pending", SyncOutcome.count("ok:3") == 3)
     check("an unreadable count is -1", SyncOutcome.count("error:no copy") == -1)
 

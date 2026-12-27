@@ -53,6 +53,29 @@ fun main() {
     check("a tab or newline in a title cannot split the line", back.changes.map { it.title }, listOf("SLICE DROID-MULTI", "A title with breaks"))
     check("kinds and ids survive", back.changes.map { it.sid to it.kind }, listOf("s1" to "changed", "s2" to "new"))
 
+    // REVIEW 3088: the trust changes a sync brought are kept in its entry.
+    val dana = "1\t\"Da\u001fna\" wn3N...HHg\ttrusted by studio-mac"
+    val t1 = SyncLog.entryFor(500, SyncOutcome.parse("ok:0\t\t0\t\t\t$dana"), ch, "h", "a", 4, true)
+    check("the row says trust changed, after the notes", t1.line, "2 notes changed · trust changed")
+    val t2 = SyncLog.entryFor(600, SyncOutcome.parse("ok:0\t\t0\t\t\t$dana"), emptyList(), "h", "a", 4, true)
+    check("a trust change with no note is a sync that brought something", t2.kind to t2.title, SyncLog.Kind.SYNCED to "Synced")
+    check("and its line says only that", t2.line, "trust changed")
+    check("with no tree to hand it is still said", SyncLog.entryFor(700, SyncOutcome.parse("ok:1\t\t0\t\t\t$dana"), null, "h", "a", 1, false).line,
+        "1 answer merged · trust changed")
+    val tf = File(dir, "nb2/sync.log")
+    SyncLog.append(tf, t1)
+    val tb = SyncLog.read(tf).single()
+    check("who and what read back, a separator in a name made a space", tb.trust.map { it.who to it.what },
+        listOf("\"Da na\" wn3N...HHg" to "trusted by studio-mac"))
+    check("and the notes beside them", tb.changes.size to tb.trustUnread, 2 to false)
+    val tu = SyncLog.entryFor(800, SyncOutcome.parse("ok:0\t\t0\t\t\t?"), emptyList(), "h", "a", 1, true)
+    check("levels not read leave the row as it was", tu.title to tu.line, "Already current" to "nothing to bring in")
+    SyncLog.append(tf, tu)
+    check("and the entry keeps that they were not read", SyncLog.find(tf, 800)?.let { it.trustUnread to it.trust.size }, true to 0)
+    check("an entry with no trust field reads as none",
+        SyncLog.decode(SyncLog.encode(e1).substringBeforeLast('\t'))?.let { it.trust.size to it.trustUnread }, 0 to false)
+    check("an entry with no change reads as none too", back.trust.size to back.trustUnread, 0 to false)
+
     // Newest first, and only the newest CAP kept.
     for (i in 2..205) SyncLog.append(f, SyncLog.entryFor(i * 1000L, SyncOutcome.parse("ok:0\t\t0\t\t"), emptyList(), "h", "a", 1, true))
     val all = SyncLog.read(f)

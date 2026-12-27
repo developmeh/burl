@@ -18,6 +18,21 @@ fun main() {
     check("result title", ok.title == "Synced Plans")
     check("result line", ok.text == "2 answers merged · 1 conflict waits at home")
     check("nothing to say is up to date", SyncNotice.result("Plans", SyncOutcome.parse("ok:0\t\t0\t\t"), "nixos").text == "Up to date")
+    // REVIEW 3088: a trust change, with no person, key or computer named.
+    val dana = "1\t\"Dana\" wn3N...HHg\ttrusted by studio-mac"
+    val alone = SyncNotice.result("Plans", SyncOutcome.parse("ok:0\t\t0\t\t\t$dana"), "nixos")
+    check("a trust change alone", alone.title == "Synced Plans" && alone.text == "Trust changed, open burl to see")
+    val after = SyncNotice.result("Plans", SyncOutcome.parse("ok:2\t\t0\t\t\t$dana"), "nixos")
+    check("a trust change after other news", after.text == "2 answers merged · trust changed, open burl to see")
+    check("it names nobody", listOf(alone, after).none { "Dana" in it.text || "wn3N" in it.text || "studio-mac" in it.text || "Dana" in it.title })
+    check("no change keeps up to date", SyncNotice.result("Plans", SyncOutcome.parse("ok:0\t\t0\t\t\t0"), "nixos").text == "Up to date")
+    check("levels not read say nothing there", SyncNotice.result("Plans", SyncOutcome.parse("ok:0\t\t0\t\t\t?"), "nixos").text == "Up to date")
+    // The snackbar's lines: a count and no name.
+    check("one change is a third line", SyncWords.snackLines(2, 0, 3, 1) == Pair("2 answers merged · 3 notes changed", "1 trust change"))
+    check("two changes", SyncWords.snackLines(0, 0, 1, 2) == Pair("1 note changed", "2 trust changes"))
+    check("no change leaves the snackbar as it was", SyncWords.snackLines(2, 0, 0, 0) == Pair(SyncWords.snackLine(2, 0, 0), null))
+    check("a change with no note says no nothing-else", SyncWords.snackLines(2, 1, 0, 1) == Pair("2 answers merged · 1 conflict waits at home", "1 trust change"))
+    check("a change and nothing more is the one line", SyncWords.snackLines(0, 0, 0, 1) == Pair("1 trust change", null))
     val bad = SyncNotice.result("Plans", SyncOutcome.parse("error:No answer from nixos.", 3), "nixos")
     check("failure title", bad.title == "Sync did not finish")
     check("failure says answers wait", bad.text == "Plans: No answer from nixos. 3 answers wait on this phone.")
