@@ -3,6 +3,7 @@ require "./support/app_helpers"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
 require "./support/draw_stub"
+require "./support/bad_bytes"
 
 # Every kind of note holding a line that is not UTF-8 is drawn. Helpers are
 # prefixed `bw_`.
@@ -24,14 +25,17 @@ end
 private BW = "a\xFF"
 
 private BW_NOTES = {
+  {"markdown", BAD_SEQUENCES.join("\n\n") { |bad| bad_lines(bad).join('\n') }},
+  {"todotxt", BAD_SEQUENCES.join('\n') { |bad| bad_lines(bad).join('\n') }},
   {"markdown", "#{BW}\n# #{BW}\n\n- [ ] #{BW}\n\nsee [[#{BW}]] [#{BW}](#{BW})\n"},
   {"markdown", "## T #{BW}\n\n| h | #{BW} |\n| - | - |\n| 1 | #{BW} |\n"},
   {"markdown", "## B {board: A}\n\n- [ ] #{BW} col:A\n- [ ] b col:A\n"},
   {"markdown", "## Q #{BW} {single}\n\n- [ ] #{BW}\n- [ ] b\n"},
   {"todotxt", "#{BW}\nbuy +#{BW} @#{BW} due:#{BW}\n(A) milk +home"},
   {"plain", "#{BW}\n[[#{BW}]]"},
-  {"rich_text", "#{BW}\n**#{BW}**"},
+  {"richtext", "#{BW}\n**#{BW}**"},
   {"code", "#{BW}\n# #{BW}"},
+  {"view", "#{BW}\n#{BW}"},
   {"recipe", "#{BW}\nTasks of [[#{BW}]] as t\n  #{BW}"},
 }
 
@@ -78,6 +82,7 @@ describe "a note holding a line that is not UTF-8" do
           app.bw_select!(note.id)
           app.bw_frames!
         end
+        notes.find(note.id).not_nil!.body.to_slice.should eq(body.to_slice)
       end
     end
     failed.should eq([] of String)
