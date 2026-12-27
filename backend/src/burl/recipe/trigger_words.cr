@@ -11,7 +11,7 @@ module Burl
         CUT = 40
 
         def self.cut(text : String) : String
-          clean = Joiners.tidy(text).gsub(/(?![\x{200C}\x{200D}])\p{C}/, "")
+          clean = Joiners.tidy(text).scrub.gsub(/(?![\x{200C}\x{200D}])\p{C}/, "")
           clean.size > CUT ? "#{clean[0, CUT]}..." : clean
         end
 

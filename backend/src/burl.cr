@@ -1,3 +1,6 @@
+# First, and on purpose: every program loads this file, so the pattern rule
+# holds in all of them.
+require "burl-md/regex_bytes"
 require "./burl/version"
 require "./burl/runtime"
 require "./burl/sql"

@@ -625,7 +625,7 @@ module Burl
       end
 
       private def pull_destination_for(url : String) : String
-        host = url.sub(%r{^https?://}, "").gsub(/[^A-Za-z0-9._-]/, "-")
+        host = url.scrub.sub(%r{^https?://}, "").gsub(/[^A-Za-z0-9._-]/, "-")
         host = host[0, 40] if host.size > 40
         host = "host" if host.empty?
         dir = File.join(File.dirname(@db.path), PULL_DIR)

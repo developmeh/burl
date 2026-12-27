@@ -69,7 +69,7 @@ module Burl
       # "fork-a-note", as the frame draws it).
       private def fork_stem : String
         title = @fork_selection.try(&.note.title) || "fork"
-        stem = title.downcase.gsub(/[^a-z0-9]+/, "-").strip('-')
+        stem = title.scrub.downcase.gsub(/[^a-z0-9]+/, "-").strip('-')
         stem.empty? ? "fork" : stem
       end
 

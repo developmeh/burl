@@ -438,7 +438,7 @@ module Burl
         # `#close` it when the run is done.
         def scratch(name : String, samples : Array(BurlRecipe::SampleNote)) : BurlRecipe::Run::Host
           Dir.mkdir_p(@examples_dir)
-          path = File.join(@examples_dir, "#{name.gsub(/[^A-Za-z0-9_-]/, "_")}.burl")
+          path = File.join(@examples_dir, "#{name.scrub.gsub(/[^A-Za-z0-9_-]/, "_")}.burl")
           {"", "-wal", "-shm", "-journal"}.each { |tail| File.delete(path + tail) if File.exists?(path + tail) }
           database = Database.create(path)
           begin
