@@ -310,7 +310,7 @@ describe Burl::Diff3 do
           letters = next_line[word].chars
           letters.insert(random.rand(letters.size + 1), "aersu1".chars.sample(random))
           next_line[word] = letters.join
-        when 2 then next_line.insert(word, vocabulary.sample(random), spaces.sample(random))
+        when 2 then next_line.insert(word, spaces.sample(random)).insert(word, vocabulary.sample(random))
         when 3
           next_line.delete_at(word, 2) if word + 2 < next_line.size
         when 4
