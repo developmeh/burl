@@ -348,6 +348,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // A burl link that arrived before the copy was open (a cold start from
     // a link), routed once it is published.
     @Volatile private var pendingLink: BurlLink? = null
+    private val syncLink = SyncLink()
     // The landed page, what to highlight on it once it loads, and the
     // "Opened from a link" strip, which goes when the reader leaves that page.
     private var landedPage: String? = null
@@ -1533,6 +1534,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val banner = if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem))
                 SyncWords.refusalBanner(o.refusal, o.problem, homeName, addr, seconds, o.pending, v1 = pairedV1, sent = o.sent) else null
             record(outcome, SyncLog.entryFor(at, o, null, homeName, addr, seconds, SyncRunner.visible, banner, SyncRunner.stoppedBySystem))
+            // Only a code to type again keeps the link: that sync is still asked for.
+            if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem)) syncLink.drop()
             // Phone outcomes review item 2: the card says a stopped sync was stopped.
             val mark = Notebooks.mark(false, SyncWords.cancelled(o.problem), SyncRunner.stoppedBySystem)
             val canceled = mark == Notebooks.Mark.CANCELED
@@ -1583,6 +1586,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // redraws; it used to jump to the notebook (seen on the S24, run (e)).
         val onList = root.getChildAt(0).let { it != null && it === listFrame }
         publishAndShow(show = !onList)
+        // The link a person synced for: its page when the sync brought the note,
+        // else the screen that says it is not on this phone.
+        val asked = syncLink.take(nb ?: "none", System.currentTimeMillis())
+        if (asked != null && !onList) route(asked, afterSync = true)
         if (onList) runOnUiThread { showNotebooks() }
         val before = treeBefore?.rows ?: emptyList()
         val changes = SyncWords.changed(before, tree?.rows ?: emptyList())
@@ -1596,7 +1603,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 views.snackbar(SyncWords.snackTitle(home, clock), line,
                     if (changes.isEmpty() && o.trust.isEmpty() && !o.trustUnread) null else { { openEntry(at) } },
                     more),
-                8_000, frame = if (onList) listFrame else notebookFrame)
+                8_000, frame = when {
+                    onList -> listFrame
+                    // The not-here screen is up, so the notice goes over it.
+                    asked != null && root.getChildAt(0) !== notebookFrame -> root
+                    else -> notebookFrame
+                })
         }
     }
 
@@ -1919,7 +1931,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val note = if (hasCopy()) prefs.getString("note", null) else null
         if (note != null) {
             val home = CopyAge.homeName(prefs.getString("home", null), address())
-            pills += LinkScreens.Pill("Sync with $home now", true) { stopBrowse(); connect(Purpose.Sync(note), null) }
+            pills += LinkScreens.Pill("Sync with $home now", true) { stopBrowse(); syncFor(link) }
         }
         pills += LinkScreens.Pill("Look again", note == null) { startLook(link) }
         pills += leavePill()
@@ -2468,7 +2480,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // On the engine thread: where `link` lands in this copy, then that
     // page (android-open-link.svg) or the missing state (android-link-missing.svg).
-    private fun route(link: BurlLink) {
+    private fun route(link: BurlLink, afterSync: Boolean = false) {
         val answer = Engine.land(link.note, link.line ?: "")
         Log.i(TAG, "land ${link.address}: ${answer.take(120)}")
         if (!answer.startsWith("ok:")) { show(answer.removePrefix("error:")); return }
@@ -2485,7 +2497,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // The open one first: a part of the named notebook that is open stays.
             val home = LinkSearch.named(listOfNotNull(nb?.takeIf { it in books.ids }) + books.ids, link.notebook) { notebookOf(it) }
             if (home != null && home != nb) { openLinkIn(home, link); return }
-            if (!lookFor(link)) runOnUiThread { showMissing(link) }
+            if (afterSync || !lookFor(link)) runOnUiThread { showMissing(link) }
             return
         }
         val o = org.json.JSONObject(json)
@@ -2524,6 +2536,14 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
+    // "Sync with HOME now" under a link whose note is not here: the sync every
+    // other Sync runs, which then lands on the note if it brought it.
+    private fun syncFor(link: BurlLink) {
+        syncLink.keep(link, nb ?: "none", System.currentTimeMillis())
+        // One already runs for this notebook: its strip says so, and it lands.
+        if (syncing && syncingHere) showNotebook() else startSync()
+    }
+
     // android-link-missing.svg. Back, like its second button, goes to the tree.
     private fun showMissing(link: BurlLink) {
         val note = prefs.getString("note", null)
@@ -2532,7 +2552,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val toTree = { showNotebook(); openDrawer() }
         val view = links.missing(screens.bar("burl", null, screens.chip(words, ok), onMenu = toTree), link,
             books.ids.size, home,
-            onSync = note?.let { n -> { connect(Purpose.Sync(n), null) } },
+            onSync = note?.let { { syncFor(link) } },
             onTree = toTree)
         showScreen(view, toTree)
     }
@@ -2563,6 +2583,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // over a missing copy, say), but some may be on the phone: search them
     // all (plan 1507, LINKALL). "No copy yet" is for a phone with none.
     private fun routeOrSearch(link: BurlLink) {
+        syncLink.drop()
         if (tree != null) { route(link); return }
         val said = when (val found = LinkSearch.find(books.ids, nb) { id ->
             Engine.holds(copyFile(id).path, link.note).removePrefix("ok:") == "true" }) {

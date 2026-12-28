@@ -84,3 +84,30 @@ object LinkWords {
         return "$looked A sync may bring it, if it is newer than the last one."
     }
 }
+
+// A link the person asked to sync for, kept for that notebook's next sync to
+// land on. Ten minutes covers pairing on the way; after that it is forgotten,
+// so a later sync moves nobody off what they are reading.
+class SyncLink {
+    private var link: BurlLink? = null
+    private var notebook = ""
+    private var at = 0L
+
+    fun keep(link: BurlLink, notebook: String, now: Long) {
+        this.link = link
+        this.notebook = notebook
+        at = now
+    }
+
+    fun drop() { link = null }
+
+    // The link, once, for the notebook it was kept for.
+    fun take(notebook: String, now: Long): BurlLink? {
+        if (notebook != this.notebook) return null
+        val kept = link.takeIf { now - at <= KEPT_MILLIS }
+        link = null
+        return kept
+    }
+
+    private companion object { const val KEPT_MILLIS = 600_000L }
+}
