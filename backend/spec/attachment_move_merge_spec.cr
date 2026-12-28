@@ -93,6 +93,49 @@ private def move_said(names_only : Bool) : String
   names_only ? ", from names alone" : ""
 end
 
+# Two notes whose files of one name the other side exchanged, merged.
+private def move_exchanged(large : Bool, names_only : Bool, &)
+  seed = ->(db : Burl::Database) do
+    move_add(db, "Older", "kept.bin", KEPT, large)
+    move_add(db, "Newer", "kept.bin", OTHER, large)
+  end
+  move_fork(seed) do |home, copy_path|
+    move_merged(home, copy_path, names_only, ->(copy : Burl::Database) do
+      move_drop(copy, "Older")
+      move_drop(copy, "Newer")
+      move_add(copy, "Older", "kept.bin", OTHER, large)
+      move_add(copy, "Newer", "kept.bin", KEPT, large)
+    end)
+    yield home
+  end
+end
+
+# A side holding only the names changes what each note's file is to bytes it
+# does not carry, so each note keeps its own and asks.
+describe "two notes that exchanged their files where the other side holds only names" do
+  {false, true}.each do |large|
+    format = large ? "in the large format" : "embedded"
+
+    {
+      {Burl::Conflicts::Resolution::Mine, "keeping mine leaves both as they were", "Older", "Newer"},
+      {Burl::Conflicts::Resolution::Theirs, "taking theirs exchanges them", "Newer", "Older"},
+    }.each do |(answer, says, kept_on, other_on)|
+      it "asks twice and loses nothing, and #{says}, #{format}" do
+        move_exchanged(large, true) do |home|
+          move_holders(home, KEPT).should eq(["Older"])
+          move_holders(home, OTHER).should eq(["Newer"])
+          asked = home.pending_conflicts.select(&.attachment?)
+          asked.size.should eq(2)
+          asked.each { |a| home.resolve_conflict!(a.id, answer) }
+          move_holders(home, KEPT).should eq([kept_on])
+          move_holders(home, OTHER).should eq([other_on])
+          {"Older", "Newer"}.each { |t| move_files(home, t).map(&.absent?).should eq([false]) }
+        end
+      end
+    end
+  end
+end
+
 describe "a merge of a side that moved or renamed a file" do
   {false, true}.each do |large|
     format = large ? "in the large format" : "embedded"
@@ -135,20 +178,12 @@ describe "a merge of a side that moved or renamed a file" do
     end
 
     {false, true}.each do |names_only|
-      it "keeps both files where two notes exchanged theirs, #{format}#{move_said(names_only)}" do
-        seed = ->(db : Burl::Database) do
-          move_add(db, "Older", "kept.bin", KEPT, large)
-          move_add(db, "Newer", "kept.bin", OTHER, large)
-        end
-        move_fork(seed) do |home, copy_path|
-          move_merged(home, copy_path, names_only, ->(copy : Burl::Database) do
-            move_drop(copy, "Older")
-            move_drop(copy, "Newer")
-            move_add(copy, "Older", "kept.bin", OTHER, large)
-            move_add(copy, "Newer", "kept.bin", KEPT, large)
-          end)
-          move_holders(home, KEPT).should eq(["Newer"])
-          move_holders(home, OTHER).should eq(["Older"])
+      unless names_only
+        it "exchanges the files of two notes that exchanged theirs, #{format}" do
+          move_exchanged(large, false) do |home|
+            move_holders(home, KEPT).should eq(["Newer"])
+            move_holders(home, OTHER).should eq(["Older"])
+          end
         end
       end
 
