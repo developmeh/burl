@@ -109,6 +109,9 @@ module Burl
       private def readable(reader : Attachments, name : String) : Bytes?
         Import.before_contents_read.try(&.call(@conn))
         reader.sqlar_bytes?(name)
+      rescue ex : SQLite3::Exception
+        # The database could not be read, which says nothing of the contents.
+        raise ex
       rescue
         nil
       end
