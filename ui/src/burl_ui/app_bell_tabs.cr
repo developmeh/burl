@@ -85,7 +85,7 @@ module Burl
       private def draw_bell_tabs(bell : Burl::Bell::Summary) : Nil
         bell_tab_rects(bell).each do |(tab, label, (tx, ty, tw, th))|
           lit = tab == @bell_tab
-          Raylib.draw_rectangle(tx, ty, tw, th, HIGHLIGHT) if lit
+          Raylib.draw_rectangle(tx, ty, tw, th, Chrome.selection) if lit
           ink = if lit
                   tasks_chip_on_color
                 elsif tab.changes? && bell_changes_number(bell).nil?

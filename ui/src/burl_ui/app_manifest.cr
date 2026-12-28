@@ -121,11 +121,11 @@ module Burl
         j.field "colors" do
           j.object do
             j.field "background" { j.array { colour.call(Palette.background).each { |v| j.number v } } }
-            j.field "highlight" { j.array { colour.call(HIGHLIGHT).each { |v| j.number v } } }
+            j.field "highlight" { j.array { colour.call(Chrome.selection).each { |v| j.number v } } }
             # #476: the tree's selected row, which is dimmed while the
             # reading view has the keys -- a colour of its own, so the
             # built-in row rules check what was meant to be painted.
-            j.field "tree_highlight" { j.array { colour.call(read_focus? ? tree_dimmed_highlight_color : HIGHLIGHT).each { |v| j.number v } } }
+            j.field "tree_highlight" { j.array { colour.call(read_focus? ? tree_dimmed_highlight_color : Chrome.selection).each { |v| j.number v } } }
           end
         end
         # Every region this frame is allowed to have drawn into.

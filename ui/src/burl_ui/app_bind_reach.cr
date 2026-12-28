@@ -126,7 +126,7 @@ module Burl
         tx = x + BIND_REACH_TRACK_X
         vx = tx + BindReach::TRACK_W * reach.value // ShaderPragmas::REACH_MAX
         Raylib.draw_rectangle(tx, ry + 9, BindReach::TRACK_W, 4, Chrome.rule)
-        Raylib.draw_rectangle(tx, ry + 9, vx - tx, 4, HIGHLIGHT) if vx > tx
+        Raylib.draw_rectangle(tx, ry + 9, vx - tx, 4, Chrome.accent) if vx > tx
         if reach.live?
           ox = tx + BindReach::TRACK_W * reach.own // ShaderPragmas::REACH_MAX
           Raylib.draw_rectangle(ox, ry + 2, 1, 5, Chrome.hint)

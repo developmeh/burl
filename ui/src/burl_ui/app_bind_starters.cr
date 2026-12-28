@@ -62,7 +62,7 @@ module Burl
           @bind_rows.each_with_index do |row, i|
             label = row || BIND_NONE
             if i == @bind_selected
-              Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
+              Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, Chrome.selection)
             end
             draw_text(label, x + 16, ry + 4, 14, i == @bind_selected ? Chrome.ink : Palette.text)
             draw_bind_hint(x, w, ry) if row && bind_untrusted_hint?
@@ -73,7 +73,7 @@ module Burl
             ry += BIND_ROW_H
             @bind_starters.each_with_index do |name, j|
               selected = @bind_selected == @bind_rows.size + j
-              Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT) if selected
+              Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, Chrome.selection) if selected
               draw_text(name, x + 16, ry + 4, 14, selected ? Chrome.ink : Palette.text)
               if description = StarterShaders::DESCRIPTIONS[name]?
                 draw_text(description, x + w - 16 - measure_text(description, 11), ry + 6, 11, Palette.muted)
@@ -84,7 +84,7 @@ module Burl
           if bind_has_shaders?
             # SE1: "+ new shader" ends the list.
             if bind_new_row_selected?
-              Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
+              Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, Chrome.selection)
             end
             draw_text(BIND_NEW_SHADER, x + 16, ry + 4, 14, bind_new_row_selected? ? Chrome.ink : Palette.link)
             ry += BIND_ROW_H
@@ -97,7 +97,7 @@ module Burl
           draw_text("current: #{current}#{bind_preview_note}", x + 16, ry + 5, 12, Palette.muted)
           draw_bind_paints_line(x + 16, ry + 21)
         else
-          Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
+          Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, Chrome.selection)
           draw_text(BIND_NONE, x + 16, ry + 4, 14, Chrome.ink)
           BIND_EMPTY_LINES.each do |line|
             ry += BIND_ROW_H

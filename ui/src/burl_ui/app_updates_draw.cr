@@ -83,7 +83,7 @@ module Burl
                 else                       !updates_tabs_dim? && window == @updates_window
                 end
           dim = target.tab? && updates_tabs_dim?
-          Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, HIGHLIGHT) if lit
+          Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, Chrome.selection) if lit
           colour = lit ? tasks_chip_on_color : (dim ? tasks_chip_dim_color : tasks_chip_off_color)
           draw_text(label, x + TASKS_CHIP_PAD, y + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, colour)
         end
@@ -175,7 +175,7 @@ module Burl
             first = false
           end
           lit = target.sort_who? == @updates_sort.who?
-          Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, HIGHLIGHT) if lit
+          Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, Chrome.selection) if lit
           draw_text(label, x + TASKS_CHIP_PAD, y + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
             lit ? tasks_chip_on_color : tasks_chip_off_color)
         end

@@ -719,7 +719,7 @@ module Burl
             hi = row == b.row ? {b.col, to}.min : (row < b.row ? to : nil)
             next unless lo && hi && lo < hi && a.row <= row && row <= b.row
             sx = tx + measure_text(text[from, lo - from], size)
-            Raylib.draw_rectangle(sx, ty - 2, measure_text(text[lo, hi - lo], size), ROW_HEIGHT, HIGHLIGHT)
+            Raylib.draw_rectangle(sx, ty - 2, measure_text(text[lo, hi - lo], size), ROW_HEIGHT, Chrome.selection)
           end
           draw_text(text[from, to - from], tx, ty, size, Palette.text)
           # The caret on the row that holds it: the last drawn row whose

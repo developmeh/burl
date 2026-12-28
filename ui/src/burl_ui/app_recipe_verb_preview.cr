@@ -471,7 +471,7 @@ module Burl
         picks = recipe_verb_picks
         recipe_verb_pick_boxes.each_with_index do |(px, py, pw, ph), i|
           pick = picks[i]? || next
-          Raylib.draw_rectangle(px, py, pw, ph, i == @verb_pick ? HIGHLIGHT : VERB_FIELD_BG)
+          Raylib.draw_rectangle(px, py, pw, ph, i == @verb_pick ? Chrome.selection : VERB_FIELD_BG)
           draw_text(pick.title, px + 6, py + (ph - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)
           path = pick.path.empty? ? "(top level)" : pick.path
           draw_text(path, px + pw - 6 - measure_text(path, MENU_FONT_SIZE), py + (ph - MENU_FONT_SIZE) // 2,

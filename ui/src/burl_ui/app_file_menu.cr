@@ -2291,7 +2291,7 @@ module Burl
       # chrome by that definition.
       #
       # The one colour it does read is the row's *background*, for the
-      # hollow page's inside: `HIGHLIGHT` under the selected row and
+      # hollow page's inside: `Chrome.selection` under the selected row and
       # `Palette.background` everywhere else, both already named in the
       # method that calls this. That is what keeps "hollow" reading as
       # hollow when the selection band is under it instead of paper --
@@ -2300,7 +2300,7 @@ module Burl
       private def draw_browser_mark(kind : BrowserMark::Kind, x : Int32,
                                     row_top : Int32, selected : Bool) : Nil
         ink = Chrome.ink
-        behind = selected ? HIGHLIGHT : Palette.background
+        behind = selected ? Chrome.selection : Palette.background
         my = BrowserMark.mark_top(row_top, ROW_HEIGHT)
         case kind
         in BrowserMark::Kind::Parent
@@ -2458,7 +2458,7 @@ module Burl
         each_visible_list_row(browser.entries, @file_browser_scroll, ly + 2,
           file_browser_visible_rows, browser.selected) do |entry, i, row_y|
           selected = i == browser.selected
-          Raylib.draw_rectangle(lx, row_y - 2, lw, ROW_HEIGHT, HIGHLIGHT) if selected
+          Raylib.draw_rectangle(lx, row_y - 2, lw, ROW_HEIGHT, Chrome.selection) if selected
           draw_browser_mark(BrowserMark.for(entry), lx + FILE_BROWSER_PAD, row_y - 2, selected)
           # Truncated rather than clipped: a long name cut mid-glyph by a
           # scissor would be ink running to the panel's own edge, and

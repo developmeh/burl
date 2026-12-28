@@ -1509,7 +1509,7 @@ module Burl
         focused = @mode == Mode::Search
 
         each_search_toggle do |_, label, lit, greyed, tx, ty, tw|
-          Raylib.draw_rectangle(tx, ty, tw, SEARCH_CHIP_H, HIGHLIGHT) if lit
+          Raylib.draw_rectangle(tx, ty, tw, SEARCH_CHIP_H, Chrome.selection) if lit
           # Outlined whether lit, unlit or greyed: all three are states
           # of a control (#529).
           draw_control_outline(tx, ty, tw)
@@ -1528,7 +1528,7 @@ module Burl
         row2_text_y = search_row_y(search_scope_row) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
         draw_text(SearchDrawer::IN_LABEL, TEXT_X, row2_text_y, MENU_FONT_SIZE, search_label_color)
         each_search_chip do |place, label, cx, cy, cw|
-          Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless place.exclude
+          Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, Chrome.selection) unless place.exclude
           # An excluded scope chip is still a chip you can click to drop
           # (#529): before this it was the fill alone that said so, and
           # excluding one removed the only sign it was operable.
@@ -1656,7 +1656,7 @@ module Burl
           # with: a strip of lit chips saying `any` would be four
           # controls announcing their default.
           jx, jy, jw, _ = search_group_join_bounds(index)
-          Raylib.draw_rectangle(jx, jy, jw, SEARCH_CHIP_H, HIGHLIGHT) if group.join.all?
+          Raylib.draw_rectangle(jx, jy, jw, SEARCH_CHIP_H, Chrome.selection) if group.join.all?
           # **The chip immediately right of the label Paul clicked**
           # (#529). On `any` -- the value a group is born with -- it had
           # no fill and no outline, so the row read as three grey words
@@ -1673,7 +1673,7 @@ module Burl
         end
 
         each_search_tag_chip do |_, term, text, cx, cy, cw|
-          Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless term.exclude
+          Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, Chrome.selection) unless term.exclude
           # Left-click drops the term and right-click flips exclude
           # (#499), so an excluded chip is doubly operable and was drawn
           # with nothing at all saying so (#529).
@@ -1720,7 +1720,7 @@ module Burl
         draw_thin_outline(x, y, w, h, link_picker_border_color)
         each_visible_list_row(rows, @search_picker_scroll, y + SEARCH_PICKER_PAD,
           visible, @search_picker_selected) do |row, i, row_y|
-          Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, HIGHLIGHT) if i == @search_picker_selected
+          Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, Chrome.selection) if i == @search_picker_selected
           color = row.acceptable? ? search_chip_on_color : search_greyed_color
           draw_text(row.label, x + SEARCH_PICKER_PAD, row_y, MENU_FONT_SIZE, color)
           count = row.count.to_s

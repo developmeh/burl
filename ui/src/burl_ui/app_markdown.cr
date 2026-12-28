@@ -924,7 +924,7 @@ module Burl
               # focused.
               if focus_row == r && focus_col == k && (ranges = caret_rows)
                 if j < ranges.size
-                  spans << StyledSpan.new("", HIGHLIGHT, size,
+                  spans << StyledSpan.new("", Chrome.selection, size,
                     x: col_x[k] - TABLE_GUTTER_PX // 2,
                     box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT))
                 end

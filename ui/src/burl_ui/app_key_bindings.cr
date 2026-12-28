@@ -271,7 +271,7 @@ module Burl
           draw_line_edit(@kb_filter, fx + 8, fy + 6, KB_TEXT, width: fw - 16)
         end
         kb_chip_rects.each_with_index do |(category, cx, cy, cw, ch), index|
-          Raylib.draw_rectangle(cx, cy, cw, ch, category == @kb_category ? HIGHLIGHT : Chrome.control)
+          Raylib.draw_rectangle(cx, cy, cw, ch, category == @kb_category ? Chrome.selection : Chrome.control)
           draw_thin_outline(cx, cy, cw, ch, Chrome.border_quiet)
           draw_text_at(KB_CHIPS.keys[index], (cx + 9).to_f32, cy + 4, KB_SMALL, Chrome.text)
         end
@@ -294,7 +294,7 @@ module Burl
           next if index < @kb_top || index >= @kb_top + kb_visible_lines
           ly = top + (index - @kb_top) * KB_ROW_H
           if row
-            Raylib.draw_rectangle(x + KB_PAD, ly, w - 2 * KB_PAD, KB_ROW_H, HIGHLIGHT) if selected
+            Raylib.draw_rectangle(x + KB_PAD, ly, w - 2 * KB_PAD, KB_ROW_H, Chrome.selection) if selected
             kb_draw_row(row, x, ly, w, selected)
           else
             draw_text_at(text, (x + KB_PAD + 8).to_f32, ly + 8, KB_TEXT, Chrome.text, Fonts::Face::Bold)

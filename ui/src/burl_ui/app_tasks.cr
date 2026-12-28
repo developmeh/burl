@@ -933,7 +933,7 @@ module Burl
           i = line - @body_scroll.offset
           if i >= 0 && i < body_visible_rows
             y = i * ROW_HEIGHT + body_text_top
-            Raylib.draw_rectangle(@body_pane_x, y - 2, @body_pane_width, ROW_HEIGHT, HIGHLIGHT)
+            Raylib.draw_rectangle(@body_pane_x, y - 2, @body_pane_width, ROW_HEIGHT, Chrome.selection)
           end
         end
         draw_structured(lines)
@@ -970,7 +970,7 @@ module Burl
           # A lit chip keeps its band even when the lens has nothing
           # to draw: it is where you are, and hiding that would leave
           # the pane unexplained.
-          Raylib.draw_rectangle(x, ly, w, TASKS_CHIP_H, HIGHLIGHT) if lit
+          Raylib.draw_rectangle(x, ly, w, TASKS_CHIP_H, Chrome.selection) if lit
           colour = if lit
                      tasks_chip_on_color
                    elsif lens_available?(ref, view)
@@ -990,7 +990,7 @@ module Burl
         return unless virtual_chips?
         each_virtual_chip do |tag, x, y, w|
           lit = tag == @tasks_filter
-          Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, HIGHLIGHT) if lit
+          Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, Chrome.selection) if lit
           draw_text(TaskList.chip_label(tag), x + TASKS_CHIP_PAD,
             y + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
             lit ? tasks_chip_on_color : tasks_chip_off_color)

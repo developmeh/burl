@@ -296,7 +296,7 @@ module Burl
           # selection band when there is one and the page when there is
           # not.
           fg: ink,
-          bg: selected ? HIGHLIGHT : Palette.background)
+          bg: selected ? Chrome.selection : Palette.background)
       end
 
       # A per-row seed, stable for the life of a note.
@@ -406,7 +406,7 @@ module Burl
         res = StaticArray[pending.w, pending.h]
         fg = color_vec4(pending.fg)
         bg = color_vec4(pending.bg)
-        accent = color_vec4(HIGHLIGHT)
+        accent = color_vec4(Chrome.accent)
 
         flt = Raylib::ShaderUniformDataType::Float.to_i
         vec2 = Raylib::ShaderUniformDataType::Vec2.to_i

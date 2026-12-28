@@ -531,7 +531,7 @@ module Burl
         each_visible_list_row(rows, @link_picker_scroll, y + LINK_PICKER_PAD,
           visible, @link_picker_selected) do |row, i, row_y|
           selected = i == @link_picker_selected
-          Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, HIGHLIGHT) if selected
+          Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, Chrome.selection) if selected
           draw_text(row.text, x + LINK_PICKER_PAD, row_y, @settings.font_size, Chrome.ink)
           # The archived marker (#538), and it is drawn **before** the
           # `next` below rather than beside the path, for two reasons

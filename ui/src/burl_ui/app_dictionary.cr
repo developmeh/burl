@@ -377,7 +377,7 @@ module Burl
           dictionary_visible_rows, @dictionary_selected) do |word, index, y|
           selected = index == @dictionary_selected
           armed = @dictionary_armed == index
-          Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT) if selected
+          Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Chrome.selection) if selected
           # Cut to the column rather than clipped by a scissor, which is
           # `draw_tasks_rows`' choice and for its reason: `rules.cr`
           # checks every drawn row's text box is inside the panel, so

@@ -500,14 +500,11 @@ module Burl
       # there is no alias -- which is the same conclusion `Palette`
       # reached about its own ten constants, for the same reason.
       #
-      # `HIGHLIGHT` stays a constant, and stays here, because the
-      # selection band is chrome rather than ink: it is the app's
-      # furniture, not a glyph in the user's note, which is exactly the
-      # line `palette.cr`'s scope section draws. `Theme::BURL` records
-      # it in `base02` ("Selection Background") and nothing reads that
-      # slot; reading it is the smallest first step of #171, which is
-      # where the app's furniture becomes themed.
-      HIGHLIGHT = Raylib::SKYBLUE
+      # The selection band was a constant here, `HIGHLIGHT`, a fixed
+      # SKYBLUE. Since plan 1857's theme item 5d (A) it is
+      # `Chrome.selection`, the scheme's base02, which `Theme::BURL`
+      # holds as that same SKYBLUE. What drew the old constant and is
+      # not a selection kept it as `Chrome.accent`.
       # The rename field's own fill: pure white against the page's
       # off-white, the ordinary desktop convention for "this is a box you
       # type into". Deliberately *not* `Palette.background` -- the field is drawn
@@ -519,7 +516,7 @@ module Burl
       RENAME_FIELD_BG = Raylib::WHITE
       # Drag-to-reparent visual (docs/design/mockups.html frame 3): the
       # insertion line and the drop-target parent's border. A distinct
-      # colour from `HIGHLIGHT` on purpose -- a filled `SKYBLUE` band
+      # colour from `Chrome.selection` on purpose -- a filled band
       # already means "this is the selection," and the dragged row stays
       # selected throughout the drag, so the drop target needs its own
       # visual language rather than reusing that one for a different fact.

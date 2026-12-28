@@ -249,7 +249,7 @@ module Burl
         if n.zero?
           draw_text_centred(text, x + w // 2, y, Chrome.hint, Fonts::Face::Bold)
         elsif filled
-          Raylib.draw_rectangle(x, y + 3, w, 15, HIGHLIGHT)
+          Raylib.draw_rectangle(x, y + 3, w, 15, Chrome.accent)
           draw_text_centred(text, x + w // 2, y, Palette.background, Fonts::Face::Bold)
         else
           draw_thin_outline(x, y + 3, w, 15, Palette.link)

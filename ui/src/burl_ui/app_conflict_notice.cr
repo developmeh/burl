@@ -218,7 +218,7 @@ module Burl
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         [@conflict_notice_prev, @conflict_notice_next].each do |button|
           b = button.bounds
-          Raylib.draw_rectangle(b.x, b.y, b.w, b.h, button.hit?(mx, my) ? HIGHLIGHT : Palette.background)
+          Raylib.draw_rectangle(b.x, b.y, b.w, b.h, button.hit?(mx, my) ? Chrome.accent : Palette.background)
           draw_thin_outline(b.x, b.y, b.w, b.h, Palette.link_dangling)
           lw = measure_text(button.label, CONFLICT_NOTICE_TEXT_SIZE)
           draw_text(button.label, b.x + (b.w - lw) // 2, b.y + 1, CONFLICT_NOTICE_TEXT_SIZE, Palette.link_dangling)

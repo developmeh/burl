@@ -564,7 +564,7 @@ module Burl
         Find.scopes.each_with_index do |scope, i|
           x, y, w, h = find_chip_bounds(i)
           lit = scope == @find_scope
-          Raylib.draw_rectangle(x, y, w, h, HIGHLIGHT) if lit
+          Raylib.draw_rectangle(x, y, w, h, Chrome.selection) if lit
           draw_text(Find.chip_label(scope), x + FIND_CHIP_PAD,
             y + (h - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
             lit ? find_chip_on_color : find_chip_off_color)
@@ -627,7 +627,7 @@ module Burl
             next
           end
           selected = index == @find_selected
-          Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT) if selected
+          Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Chrome.selection) if selected
           # Cut to the panel with `..` (a `:n` row is a whole source line,
           # plan 410 frame F11, and a title can be as long); the title stays
           # whole in the manifest.

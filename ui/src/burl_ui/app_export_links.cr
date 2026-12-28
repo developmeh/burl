@@ -155,7 +155,7 @@ module Burl
         {"relative", "absolute"}.each_with_index do |label, i|
           cx, cy, cw, ch = export_chip_rect(i)
           chosen = (i == 1) == @export_links_absolute
-          Raylib.draw_rectangle(cx, cy, cw, ch, chosen ? HIGHLIGHT : EXPORT_CHIP_FILL)
+          Raylib.draw_rectangle(cx, cy, cw, ch, chosen ? Chrome.selection : EXPORT_CHIP_FILL)
           draw_thin_outline(cx, cy, cw, ch, EXPORT_CHIP_BORDER)
           tw = measure_text(label, MENU_FONT_SIZE)
           draw_text(label, cx + (cw - tw) // 2, cy + (ch - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)

@@ -571,14 +571,13 @@ module Burl
       # **The five `nil`s are the slots no `Palette` role reads.** `base01`,
       # `base02`, `base04`, `base06` and `base07` are slots a base16
       # scheme is obliged to carry and that burl draws no page text with
-      # (see "The ramp burl never had" below). Three of them are read by
-      # the chrome since #250 (`chrome.cr`), and `CHROME_SLOTS` below
-      # names those; `base02` and `base06` are read by nothing, and the
-      # editor says so on the swatch rather than letting somebody spend
-      # ten minutes tuning a color that cannot appear on screen. `base02`
-      # is the one worth knowing about, because burl *does* have a
-      # selection band and it is `App::HIGHLIGHT`, a fixed color no
-      # scheme reaches (plan 1857, theme item 5d).
+      # (see "The ramp burl never had" below). Four of them are read by
+      # the chrome (`chrome.cr`), and `CHROME_SLOTS` below names those:
+      # base01, base04 and base07 since #250, and base02, the selection
+      # band, since plan 1857's theme item 5d (A). `base06` is read by
+      # nothing, and the editor says so on the swatch rather than letting
+      # somebody spend ten minutes tuning a color that cannot appear on
+      # screen.
       #
       # All five `nil`s are base16's. `burl00` has a role by
       # construction -- burl would not have added a slot it draws
@@ -590,7 +589,7 @@ module Burl
       SLOT_ROLES = [
         "background",   # base00
         nil,            # base01
-        nil,            # base02 -- the selection band is App::HIGHLIGHT, not this (#171)
+        nil,            # base02 -- the chrome's: the selection band (CHROME_SLOTS)
         "muted",        # base03
         nil,            # base04
         "text",         # base05
@@ -619,19 +618,20 @@ module Burl
       # body text on it, not against the page. Measured against the page,
       # base01, burl's own rule color at 1.5:1, would read "unreadable".
       #
-      # A separate table rather than three more `SLOT_ROLES` entries,
+      # A separate table rather than four more `SLOT_ROLES` entries,
       # because `SLOT_ROLES` is the reverse of `palette.cr`'s mapping and
       # `theme_spec.cr`'s `MAPPING` checks it entry by entry; these are
       # `chrome.cr`'s, and `chrome_slots_spec.cr` checks them against
       # what each `Chrome` role actually draws with.
       CHROME_SLOTS = {
         1 => ChromeSlot.new("rules, fills", true, %w[rule control faint selection_dim]),
+        2 => ChromeSlot.new("selection", true, %w[selection]),
         4 => ChromeSlot.new("hints, outlines", false, %w[hint border_quiet thumb]),
         7 => ChromeSlot.new("chrome ink", false, %w[ink]),
       }
 
       # The words the theme editor captions slot `index` with, or `nil`
-      # for a slot burl draws nothing with (base02 and base06). Past the
+      # for a slot burl draws nothing with (base06). Past the
       # seventeen, the inks' (`INK_WORDS`).
       def self.slot_words(index : Int32) : String?
         return INK_WORDS[index - SLOT_COUNT]? if index >= SLOT_COUNT
@@ -1073,7 +1073,7 @@ module Burl
       # ## The ramp burl never had
       #
       # base16 wants eight ramp slots and burl was never designed with a
-      # ramp. `base02` is real (`App::HIGHLIGHT`, the selection band --
+      # ramp. `base02` is real (`Chrome.selection`, the selection band --
       # base16's "Selection Background" is exactly that surface, even
       # though nothing in the *text* palette reads it). The other four
       # are the nearest stock greys, repeating a neighbour where burl
@@ -1100,7 +1100,7 @@ module Burl
         licence_source: "this repository",
         base00: RGB.new(245, 245, 245), # RAYWHITE   -- the page, unchanged since burl had one
         base01: RGB.new(200, 200, 200), # LIGHTGRAY  -- the chrome's rules and fills (#250)
-        base02: RGB.new(102, 191, 255), # SKYBLUE    -- real: `App::HIGHLIGHT`, the selection band
+        base02: RGB.new(102, 191, 255), # SKYBLUE    -- real: `Chrome.selection`, the selection band
         base03: RGB.new(130, 130, 130), # GRAY       -- a comment inside a fence
         base04: RGB.new(130, 130, 130), # GRAY again -- the chrome's hints and outlines (#250); repeats base03 rather than inventing a grey
         base05: RGB.new(80, 80, 80),    # DARKGRAY   -- body prose

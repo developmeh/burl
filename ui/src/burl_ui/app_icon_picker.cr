@@ -570,7 +570,7 @@ module Burl
         each_visible_list_row(@icon_picker_entries, @icon_picker_scroll,
           icon_picker_rows_top, icon_picker_visible_rows, @icon_picker_selected) do |entry, i, row_y|
           if i == @icon_picker_selected
-            Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, icon_picker_row_h, HIGHLIGHT)
+            Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, icon_picker_row_h, Chrome.selection)
           end
           mark = entry.current ? ICON_PICKER_ON : ICON_PICKER_OFF
           text_x = x + ICON_PICKER_PAD

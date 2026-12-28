@@ -313,8 +313,8 @@ module Burl
         private def self.row(entry : Entry, y : Int32, width : Int32, faces : Faces, selected : Bool = false,
                              scope : String? = nil, summary : Summary? = nil) : Nil
           w = width - 2 * MARGIN
-          outline(MARGIN, y, w, ROW_H, selected ? Raylib::SKYBLUE : Chrome.border_quiet)
-          outline(MARGIN + 1, y + 1, w - 2, ROW_H - 2, Raylib::SKYBLUE) if selected
+          outline(MARGIN, y, w, ROW_H, selected ? Chrome.selection : Chrome.border_quiet)
+          outline(MARGIN + 1, y + 1, w - 2, ROW_H - 2, Chrome.selection) if selected
           text(faces.bold, fit(faces.bold, entry.name, 18, NAME_WIDTH), MARGIN + 16, y + 10, 18, Palette.text)
           text(faces.mono, entry.address, MARGIN + 16, y + 36, 12, Palette.muted)
           text(faces.mono, entry.path, MARGIN + 16, y + 52, 12, Palette.muted)
@@ -350,8 +350,8 @@ module Burl
           x = MARGIN
           w = width - 2 * MARGIN
           Raylib.draw_rectangle(x, y, w, FORM_H, Palette.embed_band)
-          outline(x, y, w, FORM_H, Raylib::SKYBLUE)
-          outline(x + 1, y + 1, w - 2, FORM_H - 2, Raylib::SKYBLUE)
+          outline(x, y, w, FORM_H, Chrome.accent)
+          outline(x + 1, y + 1, w - 2, FORM_H - 2, Chrome.accent)
           if browser = form.browser
             browser(form, browser, x, y, w, faces, buttons)
             return
@@ -395,7 +395,7 @@ module Burl
             row_y = list_y + slot * BROWSE_ROW_H
             if index == browser.selected
               Raylib.draw_rectangle(x + 17, row_y, w - 34, BROWSE_ROW_H, Chrome.control)
-              Raylib.draw_rectangle(x + 17, row_y, 3, BROWSE_ROW_H, Raylib::SKYBLUE)
+              Raylib.draw_rectangle(x + 17, row_y, 3, BROWSE_ROW_H, Chrome.selection)
             end
             label = entry.directory ? "#{entry.name}/" : entry.name
             text(faces.mono, label, x + 28, row_y + 4, 13, entry.directory ? Palette.muted : Chrome.ink)
@@ -442,7 +442,7 @@ module Burl
 
         private def self.primary_button(button : RaylibWidgets::Button, faces : Faces) : Nil
           b = button.bounds
-          Raylib.draw_rectangle(b.x, b.y, b.w, b.h, Raylib::SKYBLUE)
+          Raylib.draw_rectangle(b.x, b.y, b.w, b.h, Chrome.accent)
           outline(b.x, b.y, b.w, b.h, Chrome.border)
           text(faces.regular, button.label, b.x + 14, b.y + 8, 14, Chrome.ink)
         end
@@ -498,8 +498,8 @@ module Burl
           error_lines = lan_errors(panels, width, faces)
           h = lan_height(status, panels, width, faces)
           y = [y, height - STATUS_H - h - 8].min
-          outline(x, y, w, h, Raylib::SKYBLUE)
-          outline(x + 1, y + 1, w - 2, h - 2, Raylib::SKYBLUE)
+          outline(x, y, w, h, Chrome.accent)
+          outline(x + 1, y + 1, w - 2, h - 2, Chrome.accent)
           text(faces.bold, "Who can reach this router", x + 16, y + 14, 16, Palette.text)
           box = {x + 16, y + 44, 22, 22}
           outline(box[0], box[1], box[2], box[3], Chrome.border)

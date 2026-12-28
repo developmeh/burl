@@ -83,7 +83,7 @@ module Burl
           draw_text(proposal_list_sub(entry), r.x.to_i + 6, r.y.to_i + 19, PROPOSAL_TINY, Chrome.hint)
           return
         end
-        Raylib.draw_rectangle(r.x.to_i, r.y.to_i, r.width.to_i, r.height.to_i, HIGHLIGHT) if selected
+        Raylib.draw_rectangle(r.x.to_i, r.y.to_i, r.width.to_i, r.height.to_i, Chrome.selection) if selected
         draw_text(proposal_sender(entry), r.x.to_i + 8, r.y.to_i + 5, PROPOSAL_FONT, Palette.text)
         draw_text(proposal_list_sub(entry), r.x.to_i + 8, r.y.to_i + 24, PROPOSAL_TINY, selected ? Palette.text : Chrome.hint)
       end

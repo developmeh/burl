@@ -502,7 +502,7 @@ module Burl
           # The selection, drawn first so it is behind the glyphs: the
           # body editor's band (Paul, 2026-09-24), from the same
           # `RaylibWidgets::BodySelection.band` and in the same
-          # `HIGHLIGHT`, with both edges measured as a prefix of the row.
+          # `Chrome.selection`, with both edges measured as a prefix of the row.
           if pos
             row, from, _ = pos
             wl = RaylibWidgets::TextEditor::WrappedLine.new(row, from, line)
@@ -513,7 +513,7 @@ module Burl
               band_x = x + GUIDANCE_PAD + measure_text(line[0, band_from], @settings.font_size)
               band_end = x + GUIDANCE_PAD + measure_text(line[0, band_to], @settings.font_size)
               band_end += eol_width if band_eol
-              Raylib.draw_rectangle(band_x, line_y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
+              Raylib.draw_rectangle(band_x, line_y - 2, band_end - band_x, ROW_HEIGHT, Chrome.selection)
             end
           end
           # **A `[[wiki link]]` in guidance draws as TEXT and is not a

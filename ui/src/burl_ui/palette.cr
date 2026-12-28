@@ -550,7 +550,7 @@ module Burl
       # hue) and *it goes nowhere yet* (so it is not the colour of one
       # that does). Both of the obvious named answers were taken when
       # #42 picked a colour, and both would have said only one of them:
-      # `Raylib::SKYBLUE` is `HIGHLIGHT` (`app.cr`), the band under a
+      # `Raylib::SKYBLUE` is burl's `Chrome.selection`, the band under a
       # selected tree row, so blue text in the colour this app already
       # spells "selected" would be one word saying two things; and
       # `Raylib::GRAY` is what the CONTEXT column dims its `(new)` rows

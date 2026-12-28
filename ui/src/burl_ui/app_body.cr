@@ -245,7 +245,7 @@ module Burl
       # about a value and is the reason it is not one any more: it is a
       # function of `Palette.link`, and it sits next to what it is a
       # function of. The argument about which of the two obvious named
-      # colours it could not be -- `SKYBLUE` is `HIGHLIGHT`, `GRAY` is
+      # colours it could not be -- `SKYBLUE` is the selection, `GRAY` is
       # the CONTEXT column's `(new)` -- went with it, because that is
       # the argument for its shape.
       #
@@ -3769,7 +3769,7 @@ module Burl
           # #82). First in the row, so it is a background and not a
           # coat of paint over the glyphs it is supposed to be behind --
           # the same order `#draw_rows` fills a tree row's band in, and
-          # `HIGHLIGHT` for the same reason: this app already spells
+          # `Chrome.selection` for the same reason: this app already spells
           # "selected" in exactly one colour, on four other surfaces,
           # and the body pane was the one that spelt it in nothing.
           #
@@ -3810,7 +3810,7 @@ module Burl
               band_x = body_text_x + prefix_width(wl.text, faces, band_from)
               band_end = body_text_x + prefix_width(wl.text, faces, band_to)
               band_end += eol_width if band_eol
-              Raylib.draw_rectangle(band_x, y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
+              Raylib.draw_rectangle(band_x, y - 2, band_end - band_x, ROW_HEIGHT, Chrome.selection)
               @drawn_body_selection << DrawnBand.new(
                 x: band_x, y: y - 2, w: band_end - band_x, h: ROW_HEIGHT)
             end

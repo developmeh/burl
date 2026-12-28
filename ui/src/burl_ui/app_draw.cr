@@ -843,7 +843,7 @@ module Burl
               # #476: dimmed while the reading view has the keys, so it is
               # visible which pane the arrows go to (Paul's F5).
               Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT,
-                read_focus? ? tree_dimmed_highlight_color : HIGHLIGHT)
+                read_focus? ? tree_dimmed_highlight_color : Chrome.selection)
             end
           end
           renaming = @mode == Mode::Rename && i == selected
@@ -1815,7 +1815,7 @@ module Burl
                                  caret : Bool = true, width : Int32? = nil) : Nil
         shown = width ? line_edit_shown(field, width, font_size) : field.text
         if band = line_edit_selection_x(field, shown, x, font_size)
-          Raylib.draw_rectangle(band[0], band_y || y, band[1] - band[0], band_h || font_size, HIGHLIGHT)
+          Raylib.draw_rectangle(band[0], band_y || y, band[1] - band[0], band_h || font_size, Chrome.selection)
         end
         draw_text(shown, x, y, font_size, Chrome.ink)
         return unless caret
@@ -2031,7 +2031,7 @@ module Burl
           # The keyboard highlight, in the fill every keyboard-driven list
           # here uses for its selected row, inset 1px so it never paints
           # over the box's border on the first or last row.
-          Raylib.draw_rectangle(b.x + 1, b.y + 1, b.w - 2, b.h - 2, HIGHLIGHT) if i == menu.highlighted
+          Raylib.draw_rectangle(b.x + 1, b.y + 1, b.w - 2, b.h - 2, Chrome.selection) if i == menu.highlighted
           colour = entry.clickable ? Chrome.ink : Chrome.text
           draw_popup_label(menu, b, entry, colour)
         end

@@ -358,7 +358,7 @@ module Burl
         shown.times do |slot|
           i = @uconv_top + slot
           note = @uconv_rows[i]
-          Raylib.draw_rectangle(x + 1, ry, w - 2, UCONV_PICKER_ROW_H, HIGHLIGHT) if @uconv_sel == i
+          Raylib.draw_rectangle(x + 1, ry, w - 2, UCONV_PICKER_ROW_H, Chrome.selection) if @uconv_sel == i
           nw = updates_text(note.title, x + 10, ry + 16, 14, Palette.text)
           where = note.parent_id.try { |pid| @notes.find(pid).try(&.title) }
           if where
@@ -371,7 +371,7 @@ module Burl
           end
           ry += UCONV_PICKER_ROW_H
         end
-        Raylib.draw_rectangle(x + 1, ry, w - 2, UCONV_PICKER_ROW_H, HIGHLIGHT) if @uconv_sel == @uconv_rows.size
+        Raylib.draw_rectangle(x + 1, ry, w - 2, UCONV_PICKER_ROW_H, Chrome.selection) if @uconv_sel == @uconv_rows.size
         updates_text(UpdatesFace::CONVERT_NEW, x + 10, ry + 16, 14, Palette.link)
         Raylib.draw_rectangle(x + 10, ry + 28, w - 20, 1, Chrome.border)
         hint = UpdatesFace::CONVERT_HINT

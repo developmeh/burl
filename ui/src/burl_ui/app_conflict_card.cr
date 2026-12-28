@@ -206,7 +206,7 @@ module Burl
           x = left + width - EMBED_PAD - w
           y = row_y.call(choice.row) - 2 + (ROW_HEIGHT - CONFLICT_CHOICE_H) // 2
           drawn = DrawnConflictChoice.new(choice.version, choice.label, x, y, w, CONFLICT_CHOICE_H)
-          Raylib.draw_rectangle(x, y, w, CONFLICT_CHOICE_H, drawn.covers?(mx, my) ? HIGHLIGHT : Palette.background)
+          Raylib.draw_rectangle(x, y, w, CONFLICT_CHOICE_H, drawn.covers?(mx, my) ? Chrome.accent : Palette.background)
           draw_thin_outline(x, y, w, CONFLICT_CHOICE_H, Palette.link)
           draw_text(choice.label, x + CONFLICT_CHOICE_PAD, y + 2, EMBED_HEADER_SIZE, Palette.link)
           record_region("body.conflict_choice", x, y, w, CONFLICT_CHOICE_H)

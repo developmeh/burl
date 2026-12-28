@@ -136,7 +136,7 @@ module Burl
             draw_text(row[0], x + LINK_PICKER_PAD, row_y, @settings.font_size, link_picker_detail_color, Fonts::Face::Oblique)
             next
           end
-          Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, HIGHLIGHT) if i == @rc_selected
+          Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, Chrome.selection) if i == @rc_selected
           if @rc_stage.step? && recipe_offer_shadowed?(i)
             # Dimmed whole, slots too: listed so the public verb is seen, and
             # never picked (REVIEW 2127 item 2, frame rc-04).

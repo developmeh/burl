@@ -877,9 +877,9 @@ module Burl
         return "burl draws nothing with this slot" unless role
         ratio = theme.slot_contrast(@theme_slot) || 1.0
         verdict = theme_contrast_verdict(ratio)
-        # A fill (base01, under buttons and chips) is measured by the text
-        # on it, as `Theme#slot_contrast` does, and says so (plan 1857,
-        # theme item 5a, A).
+        # A fill (base01 under buttons and chips, base02 under the
+        # selection) is measured by the text on it, as `Theme#slot_contrast`
+        # does, and says so (plan 1857, theme items 5a and 5d, A).
         return "text on it #{"%.1f" % ratio}:1 -- #{verdict}" if Theme.fill_slot?(@theme_slot)
         "#{"%.1f" % ratio}:1 against base00 -- #{verdict}"
       end

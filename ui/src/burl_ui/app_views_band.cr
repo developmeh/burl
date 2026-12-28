@@ -222,7 +222,7 @@ module Burl
           # what is selected is the view, and the view's own row is where
           # that is said.
           if !row.clause && row.view_id == shown_id
-            Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
+            Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Chrome.selection)
           end
           # A view whose `x` armed the delete guard draws the question in
           # its place, in the armed red, and the manifest records the

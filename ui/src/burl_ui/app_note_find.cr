@@ -461,7 +461,7 @@ module Burl
         refresh_note_find!
         label = NoteFind.label(@note_find_field.text, @note_find_matches.size, @note_find_current)
         ax, ay, aw, ah = note_find_aa_rect
-        Raylib.draw_rectangle(ax, ay, aw, ah, HIGHLIGHT) if @note_find_case_sensitive
+        Raylib.draw_rectangle(ax, ay, aw, ah, Chrome.selection) if @note_find_case_sensitive
         draw_thin_outline(ax, ay, aw, ah, Chrome.ink)
         draw_text("Aa", ax + 5, (NOTE_FIND_BAR_H - NOTE_FIND_CHROME_SIZE) // 2, NOTE_FIND_CHROME_SIZE, Chrome.ink)
         count_x = note_find_count_x

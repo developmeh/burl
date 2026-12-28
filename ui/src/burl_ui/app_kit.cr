@@ -61,7 +61,7 @@ module Burl
       # made itself before it moved. The help panel's fill, lines and
       # outline (`Palette.background`, `Palette.text`, `Chrome.border`);
       # the footer's rule, text, chips and lit band (`Chrome.rule`,
-      # `Chrome.text`, `Chrome.hint`, `Chrome.ink`, `HIGHLIGHT`).
+      # `Chrome.text`, `Chrome.hint`, `Chrome.ink`, `Chrome.selection`).
       #
       # Which call a role reads is `KitColours.source` (`kit_colours.cr`),
       # pinned by name there because Border and Label coincide in colour
@@ -75,7 +75,7 @@ module Burl
         in .chrome_text?        then Chrome.text
         in .chrome_hint?        then Chrome.hint
         in .chrome_ink?         then Chrome.ink
-        in .highlight?          then HIGHLIGHT
+        in .highlight?          then Chrome.selection
         in .chrome_error?       then Chrome.error
         end
       end

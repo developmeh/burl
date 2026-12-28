@@ -462,7 +462,7 @@ module Burl
 
         private def self.primary(box : PairsHits::Box, label : String, faces : Faces) : Nil
           x, y, w, h = box
-          Raylib.draw_rectangle(x, y, w, h, Raylib::SKYBLUE)
+          Raylib.draw_rectangle(x, y, w, h, Chrome.accent)
           outline(x, y, w, h, Chrome.border)
           text(faces.regular, label, x + 14, y + (h - 14) // 2, 14, Chrome.ink)
         end

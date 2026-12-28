@@ -328,7 +328,7 @@ module Burl
         record_region("decorate.panels", x, y, w, h)
         DECORATE_PANELS.each_with_index do |name, i|
           ry = y + 2 + i * DECORATE_PANELS_ROW_H
-          Raylib.draw_rectangle(x + 1, ry, w - 2, DECORATE_PANELS_ROW_H, HIGHLIGHT) if i == @decorate_panels_selected
+          Raylib.draw_rectangle(x + 1, ry, w - 2, DECORATE_PANELS_ROW_H, Chrome.selection) if i == @decorate_panels_selected
           draw_text(name, x + 8, ry + 4, DECORATE_PANELS_FONT, Chrome.ink)
         end
       end

@@ -143,7 +143,7 @@ module Burl
       end
 
       private def draw_import_pick_highlight(x : Int32, row_y : Int32, w : Int32, index : Int32) : Nil
-        Raylib.draw_rectangle(x, row_y - 2, w, ROW_HEIGHT, HIGHLIGHT) if index == @import_pick_index
+        Raylib.draw_rectangle(x, row_y - 2, w, ROW_HEIGHT, Chrome.selection) if index == @import_pick_index
       end
 
       # A notebook's folder, with the home directory shown as `~` so two

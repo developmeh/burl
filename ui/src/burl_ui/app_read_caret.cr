@@ -467,7 +467,7 @@ module Burl
       # --- drawing ------------------------------------------------------
 
       # What the reading caret looks like; the selection is the editor's
-      # own `HIGHLIGHT`, the same blue in both views (#476).
+      # own `Chrome.selection`, the same band in both views (#476).
       # Paul chose a thin grey bar that does not blink: it must not look
       # like the editor's caret, because typing here does not type.
       private def read_caret_color : Raylib::Color
@@ -490,7 +490,7 @@ module Burl
         read_bands_in_view(@read_selection_bands, lines, [range]).each do |band|
           next unless y = read_row_y(band.row)
           x = body_text_x + band.x
-          Raylib.draw_rectangle(x, y, band.w, ROW_HEIGHT, HIGHLIGHT)
+          Raylib.draw_rectangle(x, y, band.w, ROW_HEIGHT, Chrome.selection)
           @drawn_body_selection << DrawnBand.new(x: x, y: y, w: band.w, h: ROW_HEIGHT)
         end
       end

@@ -80,7 +80,7 @@ module Burl
       SHADER_OFFER_BTN_H = 20
 
       # Saturated on purpose. Every other surface in burl is drawn in the
-      # page's own off-white or in `HIGHLIGHT`; this one is the only
+      # page's own off-white or in `Chrome.selection`; this one is the only
       # thing in the app that is a security decision, and a security
       # decision the eye slides over is one that gets answered by
       # whichever button is nearest. It appears only for a file that

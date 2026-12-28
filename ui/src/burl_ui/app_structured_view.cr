@@ -560,7 +560,7 @@ module Burl
               band.y == placed.y && placed.x < band.x + band.w && placed.x + box.w > band.x
             end
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h,
-              selected ? HIGHLIGHT : chip_bg_color)
+              selected ? Chrome.selection : chip_bg_color)
             draw_text(span.text, placed.x + CHIP_PAD_X, placed.y, span.size,
               span.color, span.face)
           elsif box = span.box
