@@ -236,36 +236,46 @@ module Burl
       # another writer's lines vouches for nothing. Every verb note it reaches
       # has to be accepted or typed here already. The time of the first accept
       # stays, since a schedule counts from it.
+      #
+      # A verb note that was accepted only as part of a recipe has no row of
+      # its own (REVIEW 3101). A typed save of it, built on the exact text
+      # such a recipe reaches, renews those recipes and no other, and makes
+      # no row for the verb note itself.
       def vouching(note_id : Int64, typed : String, built_on : String, &) : Nil
         before = @notes.find(note_id)
         # A note changed under the buffer is merged by this save, and no
         # part of a merge is vouched for, whoever's lines win.
         same = !before.nil? && hash_of(before.body) == hash_of(built_on)
         stood = same && accepted?(note_id)
-        may = same && !before.nil? && before.format == FORMAT && (stood || before.body.blank?)
+        own = same && !before.nil? && before.format == FORMAT && (stood || before.body.blank?)
         # The recipes accepted here as they stand that reach this note.
-        held = stood && before ? holding(Set{before.stable_id}) : [] of {Int64, Set(String)}
+        held = same && before && before.format == FORMAT ? holding(Set{before.stable_id}) : [] of {Int64, Set(String)}
+        may = own || !held.empty?
         yield
         return unless may
         note = @notes.find(note_id) || return
         # A stored link can carry its note's id, which the hash reads as the same text.
         return unless hash_of(note.body) == hash_of(typed)
-        return unless record_typed(note)
+        return if own && !record_typed(note)
+        typed_here = {note.stable_id => hash_of(note.body)}
         held.each do |held_id, _|
           next if held_id == note_id
-          @notes.find(held_id).try { |recipe| record_typed(recipe) }
+          @notes.find(held_id).try { |recipe| record_typed(recipe, typed_here) }
         end
       end
 
       # Writes the row for `note` as it stands, when every verb note it
       # reaches is one this computer accepted as it now is.
-      private def record_typed(note : Note) : Bool
+      #
+      # `typed` is the note this save typed, stable id to hash: it is read
+      # as typed here, whether it has a row of its own or not.
+      private def record_typed(note : Note, typed : Hash(String, String) = {} of String => String) : Bool
         hash, reach = fingerprint(note.body)
         before = stored(note).try(&.[1])
         covered = reach.all? do |stable, verb_hash|
           # What was typed here is read, the find across included.
           next true if stable == READS_NOTEBOOK
-          before.try(&.[stable]?) == verb_hash || own_hash(stable) == verb_hash
+          before.try(&.[stable]?) == verb_hash || own_hash(stable) == verb_hash || typed[stable]? == verb_hash
         end
         return false unless covered
         sign_typed(note, Merkle.bin(hash), reach.to_json)
