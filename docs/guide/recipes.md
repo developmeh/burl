@@ -389,9 +389,11 @@ burl marks a row with the wrong number of cells, and JSON that does not parse or
 A note whose format is recipe has a run bar under it.
 
 - **preview** goes through the steps and says what each would do. It writes nothing.
-- **read and accept** is on the bar of a recipe that runs on a schedule, while the bar reads `schedule not accepted`, and of one with a `Trigger:` line, while it reads `not accepted`. Either runs by itself only after you accept it on this computer, and editing it asks again. Pressing **run** or **step through** needs no accepting. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
+- **read and accept** is on the bar of a recipe that runs on a schedule, while the bar reads `schedule not accepted`, and of one with a `Trigger:` line, while it reads `not accepted`. Either runs by itself only after you accept it on this computer, and editing it asks again. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
 - **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
+
+The first time you press **run** or **step through** on a recipe that is not accepted on this computer, burl asks first. The bar reads `first run here`, the recipe is shown to read with every verb note it calls, and the button reads **accept and run** or **accept and step through**. Nothing has run until you press it, and **close** runs nothing. burl asks this once for each recipe on this computer. A recipe you typed here yourself is accepted as you type, so burl does not ask about it, and what you type or paste into it later does not ask again. After a change by somebody else, or by an assistant, the bar reads `changed since you accepted it` and burl asks again. This question is the window's, for a run you start there.
 
 In the preview, a step that reads says what it gives, as `gives 2 notes: Inbox, Raw`. A step that writes says what would change:
 
