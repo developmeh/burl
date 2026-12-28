@@ -73,7 +73,13 @@ The tags at the right say where a row came from, and whether it still answers:
 - **recent host**: you have pulled from it before. burl contacts each of these directly at its address, so it finds them even over a VPN, which announcements do not cross. Unless it is also heard on the LAN, its name is the one it had at your last pull, and the line under it says when, such as "name from last pull, 2 days ago". If you typed its address, the address is its name. A recent host that stops serving stays listed and turns **not answering**.
 - **not answering**: it did not answer the last two looks. This tag replaces the others.
 
-The other rows are also tagged **unverified**, except the one you are pulling from or sending to, which shows **pulling** or **sending**. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
+A row that answers has one more tag:
+
+- **trusted**: this notebook is paired with that computer, and a Pull, Send or Sync that this computer signed has finished with it. burl remembers it after you close the window.
+- **sync to finish**: this notebook is paired with that computer, and no signed Pull, Send or Sync has finished with it yet. Click **Pull** to finish.
+- **unverified**: any other computer.
+
+The one you are pulling from or sending to shows **pulling** or **sending** instead. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
 
 Click a row and burl fills in its address and moves the cursor to the code field. Type the code, then click **Pull** and **Fetch** as usual. While a fetch runs, rows ignore clicks. burl hides any row that carries this computer's own serve key, so your own server is not listed.
 
@@ -93,7 +99,7 @@ burl keeps the hosts you have pulled from in a file called `recent_hosts`, in bu
 
 burl keeps the key of each computer you pull from, and compares it before it sends anything. If another key answers, it stops, and the message names the file and the line to remove if you know why the key changed, such as after installing that computer again. If you do not know why, stop there and ask the person whose computer it is.
 
-At a computer you are paired with, burl can check more. With a code typed it says "nixos has a different key than before. Nothing was sent or fetched. Clear the code and try again, and burl checks whether nixos's owner signed the new key." With the code field empty, burl goes on if the owner signed the new key, and stops if not.
+At a computer you are paired with, burl can check more. It asks whether nixos's owner signed the new key, goes on if so, and stops if not. A code in the code field makes no difference there, because burl does not use it at a paired computer.
 
 An import link names the key of the computer it came from, and burl pulls only if that key answers. It does not say who made the link, so open only links you were expecting.
 
@@ -118,6 +124,10 @@ If changes you pulled from that computer still wait in **Proposals**, nothing is
 The host must be serving with "Let other devices send changes back" ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use **Import from a copy...** there. Command line: `burl-backend send`.
 
 ## Sync with a paired computer
+
+To pair, type the other computer's address and code under Serve and press **Pair**. When its owner presses **Allow**, burl pulls from it once by itself, and the import preview opens. The panel says when that first sync has finished. If it did not finish, the panel says why; click **Pull** to finish.
+
+After that, Pull and Send on this notebook sign for it at that computer, and do not use a code you type. **Pair** says that the two are already paired. If that computer no longer knows the pairing, for instance because its copy of the notebook was replaced, Pull and Send say so, and a code and Pair work there again.
 
 Once this notebook is paired with a computer, and burl knows where it answers, the footer shows **Sync**, left of **nav** and **src**. Click it, and burl brings that computer's changes in, then sends yours. No code is asked for and no panel opens. The footer says what moved each way. If two copies of a notebook were separated before burl 1.77, Sync fetches the whole notebook every time.
 
@@ -220,7 +230,7 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - Why does Send say nothing was sent?
 - What is the six-digit code in the Serve panel?
 - How do I find a burl on my network without typing its address?
-- Why is every row in "Computers" marked unverified?
+- What do trusted, sync to finish and unverified mean in "Computers"?
 - What does burl announce when I serve on the network, and how do I serve without announcing?
 - Why does the list say "Nothing is serving on this network"?
 - How do I make burl forget the hosts I have pulled from?
