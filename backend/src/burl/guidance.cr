@@ -1189,15 +1189,22 @@ module Burl
     # cannot diverge: a caller that displayed stale text accepts the
     # stale hash, which will not match and stays unaccepted.
     #
+    # With `shown` as a pair, a text's hash and the note's highest counter as a
+    # person was shown them, the press is written only when both still
+    # stand, and nothing is written otherwise. The list's press passes
+    # it from inside its own write window (`ToAccept::Press`).
+    #
     # **Reached from the CLI only.** See the module header: an agent
     # that can accept the guidance it is about to follow has defeated
     # the mechanism.
     #
-    # With `shown`, the hash of the text the caller showed: when the note
-    # carries another text by now, nothing is written and the answer is nil.
-    def accept!(note_id : Int64, shown : String? = nil) : String?
-      object = object_for(note_id) || return refuse_unreadable!(note_id)
-      return nil if shown && shown != object.hash
+    # With `shown` as a hash, the hash of the text the caller showed: when
+    # the note carries another text by now, nothing is written and the
+    # answer is nil.
+    def accept!(note_id : Int64, shown : String | {String, Int64} | Nil = nil) : String?
+      object = object_for(note_id)
+      return (shown.is_a?(Tuple) ? nil : refuse_unreadable!(note_id)) unless object
+      return nil if shown.is_a?(String) && shown != object.hash
       note = Notes.new(@db).find(note_id) || return nil
       # One statement, in one `WriteTransaction` window like every other
       # write here (plan 285, lane-busywrites, 2026-10-07). A bare
@@ -1210,7 +1217,9 @@ module Burl
       # The press records the note's highest counter as it stands, so a
       # text some key signed before this press is not in force again over
       # it (`GuidanceWrites.in_force`).
-      record_press!(note.stable_id, object.hash, GuidanceWrites.top_counter(@db, note.stable_id))
+      top = GuidanceWrites.top_counter(@db, note.stable_id)
+      return nil if shown.is_a?(Tuple) && shown != {object.hash, top}
+      record_press!(note.stable_id, object.hash, top)
       object.hash
     end
 
