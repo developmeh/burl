@@ -13,6 +13,16 @@ class Burl::UI::App
     @jobs.drain
   end
 
+  # The first frame has asked and nothing has landed yet.
+  def amr_first_ask! : Nil
+    accept_menu_first_ask!
+  end
+
+  # Every read that is out has landed: none outlives its notebook.
+  def amr_settle! : Nil
+    @jobs.drain
+  end
+
   # The notebook moved, as after an accept on a note or another program's
   # write. No read is asked for.
   def amr_moved! : Nil
@@ -96,7 +106,11 @@ private def amr_app(accepted : Bool = false, &)
         db.save
         app = Burl::UI::App.new(notes, db)
         app.amr_moved!
-        yield app, notes, db, tidy
+        begin
+          yield app, notes, db, tidy
+        ensure
+          app.amr_settle!
+        end
       end
     ensure
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
@@ -137,7 +151,8 @@ describe "REVIEW 3101: the File menu's row to the To accept page" do
 
   it "is missing from a menu opened before the first read has landed, which gains no row when it lands" do
     amr_app do |app, _notes, _db, _tidy|
-      app.amr_open! # asks; nothing has landed
+      app.amr_first_ask!
+      app.amr_open! # nothing has landed
       before_rows, before_bounds = app.amr_rows, app.amr_bounds
       before_rows.any?(&.starts_with?("Read and accept")).should be_false
       app.amr_land!
@@ -215,11 +230,12 @@ describe "REVIEW 3101: the File menu's row to the To accept page" do
     end
   end
 
-  it "is wide enough for the line under the label, and the menus it opens beside are not widened" do
+  # How wide the line under the label makes the menu needs a font: the
+  # render scenarios `file-menu*` draw it.
+  it "is taller by the line under the label, and the menus it opens beside are as wide as ever" do
     amr_app do |app, _notes, _db, _tidy|
       app.amr_first_frame!
       app.amr_open!
-      app.amr_menu.width.should be > Burl::UI::App::FILE_MENU_WIDTH
       app.amr_menu.menu_bounds.h.should eq(app.amr_rows.size * Burl::UI::App::FILE_MENU_ROW_H + app.amr_menu.note_height)
       app.run_script("escape,file-menu,save-export-menu")
       app.amr_menu.width.should eq(Burl::UI::App::FILE_MENU_WIDTH)
