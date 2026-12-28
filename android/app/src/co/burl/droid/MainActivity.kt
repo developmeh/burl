@@ -3020,6 +3020,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
         paintCounts()
         if (syncing) frame.post { paintSync() }
+        nb?.let { id -> frame.post { tellNotSaved(id) } }
     }
 
     // The question mark's count (every open question in the copy) and the
