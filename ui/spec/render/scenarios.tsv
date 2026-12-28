@@ -10248,6 +10248,13 @@ bell-to-accept-not-now	expand-all,enable-changes,remote-insert:-1:An agent added
 bell-to-accept-put-off	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:790:645,click:950:702	4	1280x800
 bell-to-accept-show-them	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:790:645,click:950:702,click:950:726	4	1280x800
 bell-to-accept-looking	hold:to-accept,expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:790:645	4	1280x800
+to-accept-page	expand-all,open-to-accept	6	1280x800
+to-accept-page-guidance-open	expand-all,open-to-accept,click:700:189	6	1280x800
+to-accept-page-recipe-open	expand-all,open-to-accept,click:700:259	6	1280x800
+to-accept-page-accepted	expand-all,open-to-accept,click:944:751,pointer:700:600	6	1280x800
+to-accept-page-changed	expand-all,open-to-accept,click:700:211,remote-line:0000000000000000000000000000e1b3:  Archive both [[Old]] and [[Inbox]],click:992:269,pointer:700:600	6	1280x800
+to-accept-page-left	expand-all,open-to-accept,hold:to-accept-page,remote-line:0000000000000000000000000000e1b3:  Archive both [[Old]] and [[Inbox]],click:944:751,release:to-accept-page,pointer:700:600	6	1280x800
+to-accept-page-one	expand-all,open-to-accept	6	1280x800
 kept-offer	expand-all,down,kept-copy:Typed and never saved.	4	1280x800
 kept-offer-narrow	expand-all,down,kept-copy:Typed and never saved.	4	500x300
 kept-opened	expand-all,down,kept-copy:Typed and never saved.,kept-open	4	1280x800

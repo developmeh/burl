@@ -1,0 +1,12 @@
+-- REVIEW 3101: the To accept page with several texts. Note 2's accept is taken away, so two guidance texts wait, and three recipes that start by themselves are added: one calls the verb note Archive both.
+DELETE FROM guidance_acceptance
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Tidy the inbox', '0000000000000000000000000000e100', 'recipe', 'Recipe: Tidy the inbox' || char(10) || '  Schedule: every day at 07:00' || char(10) || '  Archive both [[Inbox]] and [[Old]]')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e100'), 'b01', 'Recipe: Tidy the inbox', '0000000000000000000000000000e1b1')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e100'), 'b02', '  Schedule: every day at 07:00', '0000000000000000000000000000e1b2')
+INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e100'), 'b03', '  Archive both [[Inbox]] and [[Old]]', '0000000000000000000000000000e1b3')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'Verbs', '0000000000000000000000000000e101')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000e101'), 'B0', 'Archive both', '0000000000000000000000000000e102', 'recipe', 'Verb: Archive both {a: note} and {b: note}' || char(10) || '  Doc: Archives two notes.' || char(10) || '  a: The first.' || char(10) || '  b: The second.' || char(10) || '  Rename a to "Done"' || char(10) || '  Rename b to "Done"')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A2', 'Inbox', '0000000000000000000000000000e103')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A3', 'Old', '0000000000000000000000000000e104')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A4', 'File new tasks', '0000000000000000000000000000e105', 'recipe', 'Recipe: File new tasks' || char(10) || '  Trigger: the notes under [[Inbox]] change' || char(10) || '  Archive [[Old]]')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A5', 'Weekly review', '0000000000000000000000000000e106', 'recipe', 'Recipe: Weekly review' || char(10) || '  Schedule: every day at 07:00' || char(10) || '  Archive [[Old]]')
