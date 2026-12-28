@@ -48,9 +48,8 @@ module Burl
       @accept_page_scroll = 0
       # What the last press or Not now said, and whether in the error ink.
       @accept_page_said : {String, Bool}? = nil
-      # Counts each change of what the list draws, for `#accept_page_lines`.
+      # Counts each change of what the list draws, for `#accept_page_layout`.
       @accept_page_version = 0_i64
-      @accept_page_lines : {Int64, Int32, Array(ToAcceptPageFace::Line)}? = nil
 
       enum AcceptPageTarget
         Row
@@ -259,7 +258,7 @@ module Burl
         put = Burl::ToAccept::NotNow::Entry.new(@db.notebook_id, row.stable_id, row.kind, name)
         stale = @to_accept.try(&.[1].stale) || [] of Burl::ToAccept::NotNow::Entry
         unless to_accept_store.put!(put, drop: stale)
-          @accept_page_said = {ToAcceptFace::FAILED, true}
+          accept_page_say!(ToAcceptFace::FAILED)
           return
         end
         @to_accept.try { |state| @to_accept = to_accept_less(state, row) }
@@ -267,7 +266,14 @@ module Burl
         forget_to_accept!
         accept_page_ask!
       rescue
-        @accept_page_said = {ToAcceptFace::FAILED, true}
+        accept_page_say!(ToAcceptFace::FAILED)
+      end
+
+      # Says why nothing was done, where the page says what a press did,
+      # and brings that line into view.
+      private def accept_page_say!(words : String) : Nil
+        @accept_page_said = {words, true}
+        @accept_page_scroll = 0
       end
 
       # Show: the rows put off join the list, for this opening of the page.
@@ -303,11 +309,11 @@ module Burl
         pressed = begin
           Burl::ToAccept::Press.new(@db.db, @notes).accept!(entries.map(&.shown))
         rescue ex : Burl::AcceptSignature::NoKey
-          @accept_page_said = {ex.message || "Not accepted", true}
+          accept_page_say!(ex.message || "Not accepted")
           return
         rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
           refuse_write!("accept these texts", cause: ex)
-          @accept_page_said = {Footer.write_refused("accept these texts"), true}
+          accept_page_say!(Footer.write_refused("accept these texts"))
           return
         end
         accept_page_pressed!(entries, pressed)
@@ -347,135 +353,6 @@ module Burl
         end
       rescue
         false
-      end
-
-      # --- geometry ----------------------------------------------------------
-
-      ACCEPT_PAGE_TITLE_DY  =  28
-      ACCEPT_PAGE_INTRO_DY  =  52
-      ACCEPT_PAGE_BAND_DY   =  84
-      ACCEPT_PAGE_BAND_H    =  48
-      ACCEPT_PAGE_LIST_DY   =  88
-      ACCEPT_PAGE_FOOT_H    =  84
-      ACCEPT_PAGE_BUTTON_W  = 160
-      ACCEPT_PAGE_BUTTON_H  =  26
-      ACCEPT_PAGE_TEXT_PX   =  13
-      ACCEPT_PAGE_META_PX   =  13
-      ACCEPT_PAGE_TEXT_X    =  30
-      ACCEPT_PAGE_VERB_STEP =  14
-
-      private def accept_page_right : Int32
-        @body_pane_x + @body_pane_width - UPDATES_RIGHT
-      end
-
-      # The list's top: under the yellow band when there is one.
-      private def accept_page_list_top : Int32
-        top = virtual_header_top + ACCEPT_PAGE_LIST_DY
-        accept_page_banner ? top + ACCEPT_PAGE_BAND_H + 6 : top
-      end
-
-      private def accept_page_list_bottom : Int32
-        content_h - ACCEPT_PAGE_FOOT_H - 6
-      end
-
-      # The room an opened row's line has, at `indent` steps.
-      private def accept_page_text_room(indent : Int32) : Int32
-        accept_page_right - (body_text_x + ACCEPT_PAGE_TEXT_X + indent * ACCEPT_PAGE_VERB_STEP) - 8
-      end
-
-      # `text` in the pieces that fit `room`: broken at spaces, its indent
-      # kept on every piece, and a word wider than the room broken where it
-      # stops fitting, so every character of a line is on the page.
-      private def accept_page_wrap(text : String, room : Int32) : Array(String)
-        lead = text[0, text.size - text.lstrip.size]
-        measure = ->(s : String) { measure_text(s, ACCEPT_PAGE_TEXT_PX) }
-        inner = room - measure.call(lead)
-        pieces = [] of String
-        App.wrap_words(text.lstrip, inner) { |s| measure.call(s) }.each do |piece|
-          while piece.size > 1 && measure.call(piece) > inner
-            cut = (1..piece.size).find { |n| measure.call(piece[0, n]) > inner } || piece.size
-            cut = {cut - 1, 1}.max
-            pieces << lead + piece[0, cut]
-            piece = piece[cut..]
-          end
-          pieces << lead + piece
-        end
-        pieces
-      end
-
-      # The list's lines, wrapped for the pane as it is. Kept until the
-      # list or the pane's width changes: an opened text can be thousands
-      # of lines.
-      private def accept_page_lines : Array(ToAcceptPageFace::Line)
-        room = accept_page_text_room(0)
-        if (memo = @accept_page_lines) && memo[0] == @accept_page_version && memo[1] == room
-          return memo[2]
-        end
-        entries = accept_page_entries
-        opened = Set(Int32).new
-        entries.each_with_index { |entry, i| opened << i if @accept_page_opened.includes?(to_accept_press_of(entry.row)) }
-        lines = ToAcceptPageFace.lines(entries, opened) { |text, indent| accept_page_wrap(text, accept_page_text_room(indent)) }
-        @accept_page_lines = {@accept_page_version, room, lines}
-        lines
-      end
-
-      # The last value the scroll can have: the first line from which the
-      # rest fits the list's room.
-      private def accept_page_last_first : Int32
-        lines = accept_page_lines
-        room = accept_page_list_bottom - accept_page_list_top
-        used = 0
-        first = lines.size
-        (lines.size - 1).downto(0) do |i|
-          used += lines[i].height
-          break if used > room
-          first = i
-        end
-        {first, {lines.size - 1, 0}.max}.min
-      end
-
-      private def accept_page_clamp! : Nil
-        @accept_page_scroll = @accept_page_scroll.clamp(0, accept_page_last_first)
-      end
-
-      # The lines on screen, from the scroll, each with its top.
-      private def each_accept_page_line(& : ToAcceptPageFace::Line, Int32 ->) : Nil
-        lines = accept_page_lines
-        y = accept_page_list_top
-        bottom = accept_page_list_bottom
-        (@accept_page_scroll...lines.size).each do |i|
-          line = lines[i]
-          break if y + line.height > bottom
-          yield line, y
-          y += line.height
-        end
-      end
-
-      private def accept_page_button_rect : Tuple(Int32, Int32, Int32, Int32)
-        {accept_page_right - ACCEPT_PAGE_BUTTON_W, content_h - 42, ACCEPT_PAGE_BUTTON_W, ACCEPT_PAGE_BUTTON_H}
-      end
-
-      # Everything a press can land on, where the draw puts it.
-      private def accept_page_targets : Array(AcceptPageHit)
-        hits = [] of AcceptPageHit
-        x = body_text_x
-        right = accept_page_right
-        entries = accept_page_entries
-        each_accept_page_line do |line, y|
-          key = line.entry.try { |i| entries[i]?.try { |entry| to_accept_press_of(entry.row) } } || next
-          if line.kind.row?
-            hits << AcceptPageHit.new(AcceptPageTarget::Row, {x - 6, y, right - x + 6, ToAcceptPageFace::ROW_H}, key)
-          elsif line.kind.end?
-            w = ToAcceptPageFace::NOT_NOW_W
-            hits << AcceptPageHit.new(AcceptPageTarget::NotNow, {right - w, y + 2, w, ToAcceptPageFace::END_H - 6}, key)
-          end
-        end
-        if put_off = accept_page_put_off
-          w = measure_text(put_off[1], ACCEPT_PAGE_META_PX)
-          hits << AcceptPageHit.new(AcceptPageTarget::Show, {right - w, content_h - ACCEPT_PAGE_FOOT_H + 6, w, 18})
-        end
-        hits << AcceptPageHit.new(AcceptPageTarget::Accept, accept_page_button_rect) unless accept_page_button_entries.empty?
-        hits
       end
 
       # --- input -------------------------------------------------------------

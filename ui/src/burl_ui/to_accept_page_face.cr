@@ -85,8 +85,23 @@ module Burl
       end
 
       enum Kind
+        # The head: a gap, the title, a line under it in one of three inks,
+        # and the yellow band's gap, bold line and plain line.
+        Pad
+        Title
+        Intro
+        Warn
+        Faint
+        BandPad
+        Band
+        BandMore
+        # The list.
         Heading
         Row
+        # A row's name going on, and what its right side says when that
+        # does not fit beside the name.
+        RowMore
+        RowMeta
         Text
         VerbHead
         Reads
@@ -94,53 +109,39 @@ module Burl
         End
       end
 
+      TITLE_H   = 24
+      WORD_H    = 18
+      BAND_H    = 19
       HEADING_H = 26
       ROW_H     = 22
       TEXT_H    = 18
       VERB_H    = 22
       END_H     = 24
 
-      # One line of the page's list. `entry` is the index of the text it
-      # belongs to, nil on a heading; `indent` is in steps, for a verb
-      # note's lines under its recipe.
-      record Line, kind : Kind, text : String, entry : Int32? = nil, indent : Int32 = 0 do
+      # One line of the page. `entry` is the index of the text it belongs
+      # to, nil on a heading and in the head; `indent` is in steps, for a
+      # verb note's lines under its recipe; `gap` is the height of a gap;
+      # `meta` is what a row's right side says when it is on this line.
+      record Line, kind : Kind, text : String, entry : Int32? = nil, indent : Int32 = 0,
+        gap : Int32 = 0, meta : String = "" do
         def height : Int32
           case kind
-          in .heading?       then HEADING_H
-          in .row?           then ROW_H
-          in .text?, .reads? then TEXT_H
-          in .verb_head?     then VERB_H
-          in .end?           then END_H
+          in .pad?, .band_pad?                                then gap
+          in .title?                                          then TITLE_H
+          in .intro?, .warn?, .faint?, .row_more?, .row_meta? then WORD_H
+          in .band?, .band_more?                              then BAND_H
+          in .heading?                                        then HEADING_H
+          in .row?                                            then ROW_H
+          in .text?, .reads?                                  then TEXT_H
+          in .verb_head?                                      then VERB_H
+          in .end?                                            then END_H
           end
         end
-      end
 
-      # The list, top to bottom: a heading over each kind that has texts,
-      # a row for each text, and under an opened row its lines, each wrapped
-      # by the block into the pieces that fit. A recipe's lines are followed
-      # by each verb note it reaches, in full.
-      def self.lines(entries : Array(Burl::ToAccept::Entry), opened : Set(Int32), & : String, Int32 -> Array(String)) : Array(Line)
-        lines = [] of Line
-        last = nil
-        entries.each_with_index do |entry, i|
-          kind = entry.row.kind
-          if kind != last
-            lines << Line.new(Kind::Heading, kind.guidance? ? ToAcceptFace::GUIDANCE : ToAcceptFace::RECIPES)
-            last = kind
-          end
-          lines << Line.new(Kind::Row, entry.row.title, i)
-          next unless opened.includes?(i)
-          own = entry.lines
-          own.each { |text| yield(text, 0).each { |piece| lines << Line.new(Kind::Text, piece, i) } }
-          lines << Line.new(Kind::Reads, READS, i) if entry.reads
-          entry.verbs.each do |verb|
-            lines << Line.new(Kind::VerbHead, verb_head(verb), i)
-            inner = verb.lines
-            inner.each { |text| yield(text, 1).each { |piece| lines << Line.new(Kind::Text, piece, i, 1) } }
-          end
-          lines << Line.new(Kind::End, "", i)
+        # Whether a press on this line is a press on its row.
+        def of_row? : Bool
+          kind.row? || kind.row_more? || kind.row_meta?
         end
-        lines
       end
 
       def self.height(lines : Array(Line)) : Int32
