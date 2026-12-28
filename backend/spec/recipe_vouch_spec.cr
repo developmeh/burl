@@ -50,6 +50,12 @@ private class VouchRig
     @acceptance.accepted?(note.id)
   end
 
+  # Whether this computer holds a row for the note itself.
+  def row?(note : Burl::Note) : Bool
+    @db.query_one("SELECT count(*) FROM recipe_acceptance WHERE note_stable_id = ? AND device = 'device-a'",
+      note.stable_id, as: Int64) > 0
+  end
+
   def accepted_at(note : Burl::Note) : String
     @db.query_one("SELECT accepted_at FROM recipe_acceptance WHERE note_stable_id = ? AND device = 'device-a'",
       note.stable_id, as: String)
@@ -179,6 +185,60 @@ describe "what a typed save vouches for" do
       rig.typed(recipe, VOUCH_CALLER)
       rig.notes.set_body(verb.id, VOUCH_VERB.sub("Tidies.", "Theirs."))
       rig.typed(verb, VOUCH_VERB.sub("Tidies.", "Mine."))
+      rig.accepted?(recipe).should be_false
+    end
+  end
+
+  # REVIEW 3101: a verb note accepted only as part of a recipe has no row of
+  # its own. A typed edit of it, built on the exact text that recipe
+  # reaches, keeps the recipe accepted and renews no other.
+  it "keeps a recipe accepted over a typed edit of a verb note that was accepted only through it" do
+    with_vouch_rig do |rig|
+      verb = rig.note(VOUCH_VERB, "Tidy")
+      recipe = rig.note(VOUCH_CALLER, "Call")
+      other = rig.note(VOUCH_CALLER, "Call too")
+      rig.acceptance.accept!(recipe.id).should be_true
+      at = rig.accepted_at(recipe)
+      rig.row?(verb).should be_false
+      rig.typed(verb, VOUCH_VERB.sub("Tidies.", "Tidies up."))
+      rig.accepted?(recipe).should be_true
+      rig.accepted_at(recipe).should eq(at)
+      rig.row?(verb).should be_false
+      rig.accepted?(other).should be_false
+      rig.row?(other).should be_false
+    end
+  end
+
+  it "asks again for that recipe when the verb note is changed by a write that is not typed here" do
+    with_vouch_rig do |rig|
+      verb = rig.note(VOUCH_VERB, "Tidy")
+      recipe = rig.note(VOUCH_CALLER, "Call")
+      rig.acceptance.accept!(recipe.id).should be_true
+      rig.notes.set_body(verb.id, VOUCH_VERB.sub("Tidies.", "Tidies up."))
+      rig.accepted?(recipe).should be_false
+    end
+  end
+
+  it "asks again when the typed edit of the verb note was built on a text another writer changed" do
+    with_vouch_rig do |rig|
+      verb = rig.note(VOUCH_VERB, "Tidy")
+      recipe = rig.note(VOUCH_CALLER, "Call")
+      rig.acceptance.accept!(recipe.id).should be_true
+      rig.notes.set_body(verb.id, VOUCH_VERB.sub("Tidies.", "Theirs."))
+      rig.typed(verb, VOUCH_VERB.sub("Tidies.", "Mine."))
+      rig.accepted?(recipe).should be_false
+      rig.typed(verb, VOUCH_VERB.sub("Tidies.", "Mine."), built_on: VOUCH_VERB)
+      rig.accepted?(recipe).should be_false
+    end
+  end
+
+  it "asks again when the typed edit makes the verb note call one nobody here accepted or typed" do
+    with_vouch_rig do |rig|
+      verb = rig.note(VOUCH_VERB, "Tidy")
+      rig.note("Verb: Sweep {n: note}\n  Doc: Sweeps.\n  n: The note.\n  Archive n", "Sweep")
+      recipe = rig.note(VOUCH_CALLER, "Call")
+      rig.acceptance.accept!(recipe.id).should be_true
+      rig.typed(verb, VOUCH_VERB.sub("Archive n", "Sweep n"))
       rig.accepted?(recipe).should be_false
     end
   end
