@@ -5,6 +5,6 @@
 mode FileMenu
 menu_highlight none
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, Help, Quit
+menu Notices, Help, Quit
 rows 2
 selected 0

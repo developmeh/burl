@@ -1,8 +1,7 @@
 # Page two: what `More >` leads to (#191).
 #
-# Seven rows, because eighteen entries into eleven visible slots leaves
-# seven: the menu's seventeen fixed rows (`app_file_menu.cr` counts
-# them beside "Tasks") plus "Open recent >" for this fixture. They are
+# Three rows, because fourteen entries into eleven visible slots leaves
+# three: the menu's fixed rows plus "Open recent >" for this fixture. They are
 # the rows the first page could not show, in the order they were in --
 # the paging keeps the menu's order rather than reflowing it, so a
 # person who knows "Quit is at the bottom" is still right.
@@ -22,7 +21,7 @@
 # structurally blind to input paths.
 mode FileMenu
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, Help, Quit
+menu Notices, Help, Quit
 
 # Unchanged underneath, as on page one.
 rows 2

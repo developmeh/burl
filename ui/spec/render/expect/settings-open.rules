@@ -130,7 +130,7 @@ region panel 39 3 302 428
 # moment somebody clicks it. Nothing in this corpus could fail that way
 # before this line, because `mode`, `rows` and every settings field read
 # identically with a row present and absent.
-settings_menu Edit theme...=theme-editor, Key bindings...=key-bindings, Tracing...=tracing, Close=escape
+settings_menu Edit theme...=theme-editor, Key bindings...=key-bindings, Tracing...=tracing, Held forks...=held-forks, Close=escape
 
 # ...and this frame is the Tracing panel's *closed* state (#563 S6b).
 #

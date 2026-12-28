@@ -1,0 +1,6 @@
+# The Settings panel with note ids off (#354; the switch has been a check
+# box here since MENUSHORT, REVIEW 3106). The tree draws no ids.
+mode Settings
+setting show_note_ids false
+rows 2
+row 0 id none

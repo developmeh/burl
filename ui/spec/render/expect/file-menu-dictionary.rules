@@ -15,7 +15,7 @@ mode FileMenu
 # `Dictionary (1)` on a frame whose panel state is empty can only have
 # read the table.
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Dictionary (1), Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., More >
+menu New database..., Open database..., Open recent >, Save and export >, Import from a copy..., Find, Search, Dictionary (1), Serve, Settings, Decorate, Collapse all, Notices, Help, Quit
 dictionary_words none
 dictionary_armed none
 

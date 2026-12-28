@@ -1067,16 +1067,17 @@ file-menu-open	file-menu
 # `alt-down` is the held key. The chords are read from the keymap in the
 # platform's Accel name, so a rebound key shows its new chord.
 file-menu-chords	file-menu,alt-down
-# Page two of the same menu at the same size: Help and Quit, whose chord is
-# Ctrl+Q (Up from the top row wraps to "More >", Enter opens it).
-file-menu-chords-more	file-menu,alt-down,file-menu-up,file-menu-enter
+# Page two of the menu, at 500x300 where it needs one: its last row is Quit,
+# whose chord is Ctrl+Q (Up with nothing highlighted goes to "More >", Enter
+# opens it).
+file-menu-chords-more	file-menu,alt-down,file-menu-up,file-menu-enter	4	500x300
 
 # Plan 186 slice 12 AC 1 (REVIEW 1814, Paul 2026-11-25): "Decorate" is a row
 # after "Settings", so a person enters Decorate mode from the menu with no
-# script. F10 opens the menu with nothing highlighted, thirteen Downs reach
-# the Decorate row (the thirteenth row), and Return chooses it: the frame is
+# script. F10 opens the menu with nothing highlighted, ten Downs reach
+# the Decorate row (the tenth row), and Return chooses it: the frame is
 # DC5, the mode up with the menu closed.
-file-menu-decorate	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
+file-menu-decorate	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
 
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions
@@ -8314,17 +8315,18 @@ away-new-database	expand-all,frame:3,new-database,type:fresh,browse-confirm	4	80
 # `note-ids-off` is `expanded` with nothing toggled, so its golden is
 # that frame byte for byte: ids off changes nothing in the tree. The
 # three "on" frames are the same tree with the selection on row 0, on
-# row 2, and with a title too long for the pane. `note-ids-menu-*` are
-# the File menu open with ids off and on, and `note-ids-from-menu`
-# chooses the row with the keyboard, so the menu's own dispatch is what
-# turns ids on.
+# row 2, and with a title too long for the pane. `note-ids-settings-*` are
+# the Settings panel with ids off and on, and `note-ids-from-menu` goes
+# from the File menu to that panel by keys, so the menu's own dispatch is
+# what opens it; `note-ids-toggle` then stands for the click on the box,
+# which a script cannot make.
 note-ids-off	expand-all
 note-ids-on	expand-all,note-ids-toggle
 note-ids-on-selected	expand-all,down,down,note-ids-toggle
 note-ids-on-long-title	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,up,note-ids-toggle
-note-ids-menu-off	file-menu,show-menu
-note-ids-menu-on	note-ids-toggle,file-menu,show-menu
-note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
+note-ids-settings-off	settings
+note-ids-settings-on	note-ids-toggle,settings
+note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,note-ids-toggle
 # The arms the scenarios above leave out (burl-support's break pass,
 # 2026-10-30): the armed archive question, whose width stops at the
 # cut, at the default window and at 500x300; the copy a drag carries,
@@ -9264,8 +9266,8 @@ held-forks-counting	serve-fork:Second root note:drained,serve-fork:Welcome,hold:
 # drew, which then swallowed F10. These two go in by the menu's own keys, as
 # `note-ids-from-menu` does: the first is the panel open (the presence
 # control), the second the same with Escape, which must leave the tree.
-held-forks-from-menu	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	1000x700
-held-forks-from-menu-closed	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks-escape	4	1000x700
+held-forks-from-menu	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks	4	1000x700
+held-forks-from-menu-closed	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks,held-forks-escape	4	1000x700
 # REVIEW 1686 (Paul, 2026-11-22): the Settings identity section with a real
 # ssh-agent holding the key (`external/<name>.agent`): the presence control for
 # the agent lines the other `identity-settings-*` frames carry. This notebook
@@ -9420,15 +9422,15 @@ seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release check
 #
 # Two notices said by two steps, then the File menu's "Notices" row: the
 # dialog lists both, newest first, each with the harness clock. The empty
-# one reaches it through the File menu: Up from the top row lands on
-# "More >", Enter opens page two, and Down and Enter reach "Notices", so
-# the row's own action is what is under test, with nothing said.
+# one reaches it through the File menu: Up with nothing highlighted goes to
+# the last row, three Ups reach "Notices" and Enter chooses it, so the row's
+# own action is what is under test, with nothing said.
 notices-history	expand-all,down,copy-note-ref,copy-note-ref-link,notices
-notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-enter
+notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-up,file-menu-enter
 # FILEROUTE: Notices picked by a click on its row rather than by keys,
 # through the menu's own press (`#file_menu_press!`). Pixel-equal to
 # notices-empty above.
-file-menu-row-clicked	file-menu,click:30:396
+file-menu-row-clicked	file-menu,click:30:264
 # A press clear of the menu dismisses it: the click-away dispatches
 # "escape", and nothing under it is clicked.
 file-menu-click-away	file-menu,click:600:300

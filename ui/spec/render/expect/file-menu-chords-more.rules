@@ -1,7 +1,6 @@
-# Page two of the File menu (plan 285 #189 with SLICE 4): after "More >",
-# Notices, Help and Quit (the Decorate row of plan 186 slice 12 pushed
-# Notices over). Quit shows its chord, read from the keymap, and Help, which
-# the keymap does not bind in the tree, shows none.
+# Page two of the File menu at 500x300 (plan 285 #189 with SLICE 4): after
+# "More >", Notices, Help and Quit. Quit shows its chord, read from the
+# keymap, and Help, which the keymap does not bind in the tree, shows none.
 mode FileMenu
 menu_chords Quit=Ctrl+Q
 

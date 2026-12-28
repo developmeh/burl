@@ -28,7 +28,7 @@ theme solarized-light
 settings_scroll 0 13 34
 region panel.settings 39 3 302 428
 region panel 39 3 302 428
-settings_menu Edit theme...=theme-editor, Key bindings...=key-bindings, Tracing...=tracing, Close=escape
+settings_menu Edit theme...=theme-editor, Key bindings...=key-bindings, Tracing...=tracing, Held forks...=held-forks, Close=escape
 region panel.settings.border 40 4 300 1
 region panel.settings.border 40 429 300 1
 region panel.settings.border 40 5 1 424
