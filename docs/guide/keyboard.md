@@ -34,8 +34,8 @@ Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS a
 | Ctrl/Cmd+I | Opens the icon picker for the selected note. |
 | Ctrl/Cmd+G | Opens Find: a quick jump to a note by title or number. |
 | Ctrl/Cmd+Shift+F | Opens the search drawer. |
-| Ctrl/Cmd+J | Shows or hides each note's id at the right end of its row. The menu's Show > Show note ids does the same. |
-| Ctrl/Cmd+Shift+M | Collapses every note except the selected note's ancestors, so the note stays in view. The menu's Show > Collapse all does the same. |
+| Ctrl/Cmd+J | Shows or hides each note's id at the right end of its row. **Show note ids** in Settings does the same. |
+| Ctrl/Cmd+Shift+M | Collapses every note except the selected note's ancestors, so the note stays in view. The menu's **Collapse all** does the same. |
 | Ctrl/Cmd+, | Opens Settings. |
 | Ctrl/Cmd+O | Opens a notebook. |
 | Ctrl/Cmd+N | Starts a new notebook. |
@@ -226,7 +226,7 @@ A sticker is pinned to a spot on a note's page; [Settings and command line](sett
 | Ctrl/Cmd+Up, Ctrl/Cmd+Down | In the theme editor, move to the other row of slots. |
 | Up, Down, Enter, Escape | In the Convert to task picker, which opens from the right-click menu on an open question in the Updates view: typing narrows the list of todo.txt notes, Up and Down move the highlight, Enter writes the dated line into the highlighted note, and Escape closes the picker. |
 | Enter, Escape, Tab, Up, Down | In a verb note's VALUES field: Enter takes the highlighted note under a `[[` or the value as typed, Escape puts the slot back, Tab moves to the next slot, and Up and Down move the highlight. |
-| Escape | In Held forks (the menu's **Held forks...**): closes the Forget question first, then the panel. |
+| Escape | In Held forks (**Held forks...** in Settings): closes the Forget question first, then the panel. |
 | Left, Right, Home, End, Backspace, Delete | In a dialog's single-line field, move the caret and delete; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word, except in the theme editor's hex field. |
 | Down, Up, Enter | In the first step of the identity walkthrough, **which key signs for this machine**, Down and Up move the choice, wrapping at the ends. In any step, Enter presses the button at the right: **Next**, **Turn off**, **Add** or **Turn on**, as the step labels it. |
 | Escape | Over a box in the Identity dialog (Revoke, Add a person, Stop trusting), closes that box and does nothing else. |

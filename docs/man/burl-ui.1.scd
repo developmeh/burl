@@ -19,7 +19,7 @@ through a database GUI.
 With _FILE_, burl works against it directly, creating and seeding it
 with a small demo tree if it does not exist yet. With no _FILE_, burl
 opens an unsaved notebook that is never written anywhere on its own.
-*Save as...* in the menu (F10, or the footer's menu button) gives it a
+*Save and export > Save as...* in the menu (F10) gives it a
 file, so an unsaved session can become a real one at any point. A _FILE_ that a
 running burl already has open is handed to that burl, and this one
 exits. A *file://* URL is taken as the path it names.
@@ -123,11 +123,11 @@ key and changes it.
 *Ctrl/Cmd+Shift+F*
 	Opens the search drawer.
 *Ctrl/Cmd+J*
-	Shows or hides each note's id at the right end of its row. The menu's
-	Show > Show note ids does the same.
+	Shows or hides each note's id at the right end of its row.
+	Show note ids in Settings does the same.
 *Ctrl/Cmd+Shift+M*
 	Collapses every note except the selected note's ancestors, so the note
-	stays in view. The menu's Show > Collapse all does the same.
+	stays in view. The menu's Collapse all does the same.
 *Ctrl/Cmd+,*
 	Opens Settings.
 *Ctrl/Cmd+O*
@@ -464,7 +464,7 @@ mouse, and its panel takes a few keys.
 	typed [[ link, or the value as typed. Escape puts the slot back, Tab
 	moves to the next slot, and Up and Down move the highlight.
 *Escape*
-	In Held forks (the menu's Held forks...): closes the Forget question
+	In Held forks (Held forks... in Settings): closes the Forget question
 	first, then the panel.
 *Left*, *Right*, *Home*, *End*, *Backspace*, *Delete*
 	In a dialog's single-line field, move the caret and delete; Shift

@@ -13,7 +13,7 @@ once held** — the base a three-way merge reads both sides' changes
 against. There are two ways to have one, and burl tries them in that
 order.
 
-The strong one is a copy burl itself wrote: *Save as...* in the menu (F10, or the footer's menu button), or
+The strong one is a copy burl itself wrote: *Save and export > Save as...* in the menu (F10, or the footer's menu button), or
 `Database#save_copy_to` and `#publish_copy_to` underneath it. All three
 stamp the same two things: a shared id in both files, and a **fork
 point** naming the tree they diverged from.
@@ -136,8 +136,8 @@ deleted and this side kept writing in.
 
 ![The menu, with Import from a copy](img/merge-02-file-menu.png)
 
-**Import from a copy...** sits directly under **Save as...**, because
-it is the other end of it. One writes the file, the other
+**Import from a copy...** sits directly under **Save and export >**, because
+it is the other end of **Save as...** in there. One writes the file, the other
 drains it back.
 
 Note the spelling: `...` and not `>`. Every `...` in this menu opens the

@@ -6,7 +6,7 @@ Where burl keeps your preferences, what the settings panel offers, how to sign y
 
 ## Change a setting
 
-Open Settings from F10 > Settings or with Ctrl/Cmd+,. Every change is saved the moment you make it; there is no Apply button. The panel offers font size, theme, text wrap, tab size, autosave interval, save on close, spellcheck, the size above which an attachment is stored as a link, image scale, and two idle-power controls (`Slow when idle`, `Idle fps`). [Configure burl](../how-to/configure-burl.md) lists every preference, its default and its range.
+Open Settings from F10 > Settings or with Ctrl/Cmd+,. Every change is saved the moment you make it; there is no Apply button. The panel offers font size, theme, text wrap, tab size, autosave interval, save on close, spellcheck, the size above which an attachment is stored as a link, image scale, two idle-power controls (`Slow when idle`, `Idle fps`), and two switches: **Show note ids** and **Show frame view**. Below them, **Held forks...** lists the forks held for a phone, see [export and sync](export-and-sync.md). [Configure burl](../how-to/configure-burl.md) lists every preference, its default and its range.
 
 Four rows deserve a mention:
 

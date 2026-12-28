@@ -139,7 +139,7 @@ announcement names the notebook to everyone there.
 | `composite_frames` | true | bool | **"Slow when idle" in the panel.** Whether a window with nothing new to show stops drawing until something changes. Off, it draws every frame at 60 fps — see the trap below |
 | `idle_fps` | 15 | 1–60 | the frame rate while idle. Does nothing while `composite_frames` is off |
 | `ground_contrast` | `"4.5"` | `off`, `3`, `4.5`, `7` | **"Text contrast" in the panel.** How far text over a ground changes color to stay readable: each line darkens, or turns light, until it keeps this ratio against the ground behind it, and the ground is drawn as its shader wrote it. Done tasks and comments stay quieter than body text. `off` leaves text in its own colors. A file can pin it, as it pins `font_size` |
-| `show_note_ids` | false | bool | whether each tree row shows its note id at the right end. Not in the settings panel: the menu's *Show > Show note ids* and Ctrl/Cmd+J toggle it |
+| `show_note_ids` | false | bool | whether each tree row shows its note id at the right end. **"Show note ids" in the panel**; Ctrl/Cmd+J toggles it too |
 | `custom_theme` / `custom_theme_parent` | — | — | the `custom` scheme's seventeen hex colors (a file holding the older sixteen still loads), and which shipped scheme it was forked from, for attribution |
 | `custom_theme_burl01` / `custom_theme_burl02` | unset | `#rrggbb` | the `custom` scheme's chrome dark ink and error ink, which are not among the seventeen colors. Unset until the theme editor chooses them |
 | `recent_paths` | — | — | the *Open recent* list; entries that no longer exist on disk are filtered out when read, not deleted from the file |
