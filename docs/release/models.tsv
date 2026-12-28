@@ -503,3 +503,5 @@ merged	unit	model
 2026-12-27	TZ-SPECS specs that hold in every time zone	Claude Sonnet 5.6
 2026-12-27	SLOWANSWER a long list reads a note once	Claude Sonnet 5.6
 2026-12-27	CODECLOCK the clock of a code is passed in	Claude Sonnet 5.6
+2026-12-28	TASKREAD the box on its own line, and lines that are not UTF-8	Claude Sonnet 5.6
+2026-12-28	CONFLICT-HANDOVER the phone page after the last conflict is answered	Claude Sonnet 5.6
