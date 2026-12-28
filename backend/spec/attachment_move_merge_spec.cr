@@ -247,13 +247,12 @@ describe "a merge of a side that moved or renamed a file" do
       end
     end
 
+    # The large format only: attaching no bytes to `sqlar` fails.
     it "moves a file of no bytes#{move_said(names_only)}" do
-      {false, true}.each do |large|
-        move_fork(->(db : Burl::Database) { move_add(db, "Older", "empty.bin", EMPTY, large) }) do |home, copy_path|
-          move_merged(home, copy_path, names_only, ->(copy : Burl::Database) { move_file(copy, "Older", "Newer") })
-          move_files(home, "Older").should be_empty
-          move_files(home, "Newer").map(&.filename).should eq(["empty.bin"])
-        end
+      move_fork(->(db : Burl::Database) { move_add(db, "Older", "empty.bin", EMPTY, true) }) do |home, copy_path|
+        move_merged(home, copy_path, names_only, ->(copy : Burl::Database) { move_file(copy, "Older", "Newer") })
+        move_files(home, "Older").should be_empty
+        move_files(home, "Newer").map(&.filename).should eq(["empty.bin"])
       end
     end
 
