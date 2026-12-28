@@ -97,6 +97,7 @@ fun main() {
     check("after: no sheet, questions", ConflictModel.after(null, false, 0, 1), After.LOAD_AT_REST)
     check("after: a conflict arrives on a note with a question sheet", ConflictModel.after(false, true, 1, 1), After.LOAD_AT_REST)
     check("after: conflicts gone under a resting strip", ConflictModel.after(true, false, 0, 1), After.LOAD_AT_REST)
+    check("after: the last conflict answered, the sheet stays up on the question", ConflictModel.after(true, true, 0, 1), After.LOAD_UP)
 
     if (failures > 0) { println("$failures failure(s)"); exitProcess(1) }
 }
