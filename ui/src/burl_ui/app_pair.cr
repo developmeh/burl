@@ -134,6 +134,11 @@ module Burl
         Time.parse("#{day} #{clock}", "%Y-%m-%d %H:%M", Time::Location.local)
       end
 
+      # What the panel says of a pairing, from the first sync after it.
+      def pair_say!(message : String?) : Nil
+        @pair_message = message
+      end
+
       def serve_stopped_list : Burl::Serve::Stopped
         @serve_stopped ||= Burl::Serve::Stopped.new
       end
@@ -144,13 +149,6 @@ module Burl
       # before notebooks had their own.
       def stop_notebook : String?
         Burl::Identity::Link.notebook_of(@db.db)
-      end
-
-      # What Pull and Send present: the code typed, or, with the field
-      # empty, this machine's signature (`#pair_signed_credential`). Nil
-      # when there is neither.
-      def serve_credential(url : String, code : String) : Burl::Serve::Client::Credential?
-        code.empty? ? pair_signed_credential(url) : code
       end
 
       # Pair: the asking machine's half of pair-client. It meets home and
@@ -168,6 +166,9 @@ module Burl
           return
         end
         url = pull_address
+        if computer = paired_computer(url, fresh: true)
+          return pair_say!(already_paired_line(computer))
+        end
         code = @pull_code_field.text.strip
         if url.empty? || code.empty?
           @pair_error = "a host address and a code are both required to pair"
@@ -212,6 +213,7 @@ module Burl
           Burl::Serve::Client.record_asked!(@db.db, me, ticket)
           @pair_ticket = ticket
           @pair_stage = "waiting"
+          pair_asked_here!
           @pair_generation += 1
           spawn_pair_poll(@pair_generation, url, ticket, me.fingerprint)
         rescue Burl::Serve::Client::StatementRefused
@@ -279,6 +281,8 @@ module Burl
         # Plan 1509 IDLECPU: the poll fiber answered, not a key.
         async_changed!
         return unless @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
+        # The answer is to the notebook that asked, not to one opened since.
+        return pair_cancel! unless pair_asked_here?
         name = Burl::Identity::Link.display_name(ticket.home.name)
         case answer.status
         when "accepted"
@@ -286,7 +290,7 @@ module Burl
             Burl::Serve::Client.record_accepted!(@db.db, me, ticket, answer.home_half.not_nil!)
             pair_keep_new_key!(ticket, answer)
             @pair_url.try { |url| note_sync_computer!(url) }
-            @pair_message = "Pairing approved. Pull and Send now sign instead of asking for a code."
+            @pair_message = @pair_url.try { |url| pair_first_pull!(name, url) }
           rescue ex
             @pair_error = "Pairing approved, but its half could not be written here: #{ex.message}"
           end
@@ -472,9 +476,9 @@ module Burl
         end
         if pair_stopped?
           row = draw_pair_stop(left, row + PAIR_TOP_GAP, text_w)
-        elsif message = @pair_error || @pair_message
+        elsif message = @pair_error || pair_message_here
           row += PAIR_TOP_GAP
-          row = draw_pair_wrapped(message, left, row, text_w, @pair_error ? PULL_ERROR : Palette.muted, @pair_error ? PULL_REFUSAL_MAX_LINES : PULL_TEXT_MAX_LINES)
+          row = draw_pair_wrapped(message, left, row, text_w, @pair_error ? PULL_ERROR : Palette.muted, PULL_REFUSAL_MAX_LINES)
         end
         requests = @pair_pinned_requests || @serve_host.try(&.pair_requests) || [] of Burl::Serve::PairRequests::Request
         requests.each do |request|

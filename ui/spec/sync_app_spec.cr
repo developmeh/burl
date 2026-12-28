@@ -208,10 +208,11 @@ describe "Sync in the footer (plan 411, SYNCBUTTON)" do
 
   it "learns the computer from a Pull or a Send that signed, and nothing from a typed code" do
     syn_pair do |pair|
-      pair.app.note_signed_sync!("123456", pair.host.base_url)
+      from = pair.app.transfer_from("#{pair.host.base_url}/n/plans/").not_nil!
+      pair.app.note_signed_sync!("123456", from)
       pair.app.syn_label.should be_nil
       signed = pair.app.pair_signed_credential(pair.host.base_url).not_nil!
-      pair.app.note_signed_sync!(signed, "#{pair.host.base_url}/n/plans/")
+      pair.app.note_signed_sync!(signed, from)
       target = pair.app.syn_target!
       {target.computer, target.url}.should eq({pair.root.fingerprint, "#{pair.host.base_url}/n/plans/"})
     end
@@ -222,11 +223,10 @@ describe "Sync in the footer (plan 411, SYNCBUTTON)" do
       pair.paired!
       syn_type(pair.home, 0, "first, from home")
       syn_type(pair.db, 2, "last, from here")
-      row = {pair.host.host_key.pair.fingerprint, pair.app.sync_address(pair.host.base_url).not_nil!}
-      pair.app.signed_synced?(*row).should be_false
+      pair.app.paired_computer(pair.host.base_url, fresh: true).not_nil!.synced?.should be_false
       said = pair.app.syn_sync!
       # Its row in Serve reads "trusted", as after a Pull or a Send.
-      pair.app.signed_synced?(*row).should be_true
+      pair.app.paired_computer(pair.host.base_url, fresh: true).not_nil!.synced?.should be_true
       said.should match(/\ASynced with Studio Mac at \d\d:\d\d: 1 change came in, 1 sent\z/)
       both = "first, from home\nshared\nlast, from here"
       syn_body(pair.db).should eq(both)
@@ -555,6 +555,373 @@ describe "Serve's computers (plan 411, SERVELAST)" do
       pair.app.syn_open_serve!
       pair.app.disc_remembered.should be_empty
       pair.app.syn_address.should be_empty
+    end
+  end
+end
+
+# What the computer at an address is to this notebook (REVIEW 2414).
+class Burl::UI::App
+  def syn_say! : String?
+    pair_message_here
+  end
+
+  # Starts a Pull, a Send or a Sync at `url`, which goes on by itself.
+  def syn_begin!(which : String, url : String) : Nil
+    @pull_url_field.set(url)
+    @pull_code_field.set("")
+    case which
+    when "Sync" then @actions["sync"].call
+    when "Pull" then pull_check!; pull_fetch!
+    else             send_check!; send_now!
+    end
+    raise "#{which} did not start: #{@pull_error || @send_error}" unless transfer_running?
+  end
+
+  # Waits for its end, without a frame that would act on it.
+  def syn_wait!(which : String) : Nil
+    return if which == "Sync" && syn_finish!
+    deadline = Time.instant + 20.seconds
+    until which == "Pull" ? @pull_done : @send_done
+      raise "#{which} never ended" if Time.instant > deadline
+      sleep 5.milliseconds
+    end
+  end
+
+  def syn_mode : Mode
+    @mode
+  end
+
+  def syn_check!(url : String, code : String = "") : String?
+    @pull_url_field.set(url)
+    @pull_code_field.set(code)
+    pull_check!
+    @pull_error
+  end
+
+  def syn_stage : String
+    @pull_stage
+  end
+
+  def syn_code : String
+    @pull_code_field.text
+  end
+
+  def syn_pair!(url : String, code : String = "") : String?
+    @pull_url_field.set(url)
+    @pull_code_field.set(code)
+    pair_start!
+    @pair_error
+  end
+
+  # Types the word burl asks for, waits for the answer and applies it, with
+  # `between` run while the request waits.
+  def syn_pair_through!(root : Burl::Identity::Root, & : -> Nil) : Nil
+    pair_check!(Burl::Identity::Words.list(root.fingerprint).not_nil![pair_checking.not_nil!.position])
+    yield
+    deadline = Time.instant + 10.seconds
+    until @pair_answer
+      raise "no answer to the pair request" if Time.instant > deadline
+      sleep 20.milliseconds
+    end
+    update_pair!
+  end
+
+  def syn_finish_pull! : Nil
+    deadline = Time.instant + 20.seconds
+    until @pull_done
+      raise "the pull never finished" if Time.instant > deadline
+      sleep 5.milliseconds
+    end
+    pull_handoff?
+  end
+
+  def syn_open_other!(db : Burl::Database) : Nil
+    reset_to!(Burl::Notes.new(db.db), db)
+    end_notebook_swap!
+  end
+end
+
+private def syn_row(url : String, key : String?, moved_from : String? = nil) : Burl::Discovery::Listing::Row
+  at = URI.parse(url)
+  Burl::Discovery::Listing::Row.new("Studio Mac", at.host.not_nil!, at.host.not_nil!, at.port.not_nil!.to_u16,
+    Burl::Discovery::Listing::Sources::Lan, path: at.path, new_fingerprint: key, moved_from: moved_from)
+end
+
+# Takes the link out of both notebooks, so that Pair has something to do.
+private def syn_unlink(pair : SynPair) : Nil
+  {pair.db, pair.home}.each(&.db.exec("DELETE FROM cross_signatures"))
+end
+
+describe "What a computer is to this notebook (REVIEW 2414)" do
+  it "is paired and not yet synced, then synced, and still so in a window opened later" do
+    syn_pair do |pair|
+      url = pair.host.base_url
+      key = pair.host.host_key.pair.fingerprint
+      pair.app.paired_computer(url, fresh: true).should be_nil
+      pair.paired!
+      pair.app.paired_computer(url, fresh: true).not_nil!.synced?.should be_false
+      pair.app.paired_row(syn_row(url, key)).not_nil!.synced?.should be_false
+      pair.app.syn_sync!
+      later = Burl::UI::App.new(Burl::Notes.new(pair.db.db), pair.db)
+      later.paired_row(syn_row(url, key)).not_nil!.synced?.should be_true
+    end
+  end
+
+  it "is a row only with the kept key, at the paired address and path, and not moved" do
+    syn_pair do |pair|
+      url = pair.host.base_url
+      key = pair.host.host_key.pair.fingerprint
+      other = Burl::Serve::HostKeyPair.generate.fingerprint
+      pair.paired!
+      pair.app.syn_sync!
+      pair.app.paired_row(syn_row(url, key)).should_not be_nil
+      pair.app.paired_row(syn_row(url, other)).should be_nil
+      pair.app.paired_row(syn_row(url, nil)).should be_nil
+      pair.app.paired_row(syn_row(url, key, moved_from: "10.0.0.1:7373")).should be_nil
+      pair.app.paired_row(syn_row("#{url}/n/other/", key)).should be_nil
+      pair.app.paired_row(syn_row("http://127.0.0.2:#{URI.parse(url).port}", key)).should be_nil
+    end
+  end
+
+  it "is not green for a sync made with another key than the one kept now" do
+    syn_pair do |pair|
+      pair.app.sync_record.signed!(pair.db.path, pair.root.fingerprint, "Studio Mac", pair.host.base_url,
+        Burl::Serve::HostKeyPair.generate.fingerprint)
+      pair.app.paired_computer(pair.host.base_url, fresh: true).not_nil!.synced?.should be_false
+    end
+  end
+
+  it "signs at a paired computer though a code is typed, and uses the code at another notebook of its address" do
+    syn_pair do |pair|
+      pair.paired!
+      pair.app.syn_check!(pair.host.base_url, "000000").should be_nil
+      pair.app.syn_stage.should eq("related")
+      pair.host.signed_seen(pair.me.fingerprint).should_not be_nil
+      pair.app.serve_credential("#{pair.host.base_url}/n/other/", "123456").should eq("123456")
+    end
+  end
+
+  it "sends nothing for Pair, and says so, with a code and without one" do
+    syn_pair do |pair|
+      pair.paired!
+      {"", "123456"}.each do |code|
+        pair.app.syn_pair!(pair.host.base_url, code).should be_nil
+        pair.app.syn_say!.should eq("Already paired with Studio Mac. Nothing was sent. " \
+                                    "Pull and Send sign for this file, so the code is not used.")
+        pair.app.pair_stage.should eq("ask")
+      end
+      pair.host.pair_requests.should be_empty
+      pair.host.signed_seen(pair.me.fingerprint).should be_nil
+    end
+  end
+
+  it "takes a code and Pair again once that computer says it does not know the pairing" do
+    syn_pair do |pair|
+      pair.paired!
+      pair.app.syn_sync!
+      pair.home.db.exec("DELETE FROM cross_signatures")
+      url = pair.host.base_url
+      pair.app.syn_check!(url, "123456").to_s.should contain("it is not linked with this host")
+      pair.app.paired_computer(url, fresh: true).should be_nil
+      pair.app.paired_row(syn_row(url, pair.host.host_key.pair.fingerprint)).should be_nil
+      # The code that was in the field stays there, for the next press.
+      pair.app.syn_code.should eq("123456")
+      pair.app.serve_credential(url, "123456").should eq("123456")
+
+      # Another notebook opened, and this one again: read afresh.
+      code = pair.host.gate.code
+      pair.app.syn_check!(url, code).should be_nil
+      pair.app.syn_stage.should eq("related")
+      pair.app.syn_pair!(url, code).should be_nil
+      pair.app.pair_checking.should_not be_nil
+    end
+  end
+
+  it "stays paired at a computer that stopped this one" do
+    syn_pair do |pair|
+      pair.paired!
+      stopped = Burl::Serve::Client::Stopped.new("the host answered 403: stopped", 403, "stopped", Burl::Serve::Host::REFUSED_STOPPED)
+      stopped.answered_key = pair.host.host_key.pair.fingerprint
+      signed = pair.app.serve_credential(pair.host.base_url, "").not_nil!
+      from = pair.app.transfer_from(pair.host.base_url).not_nil!
+      pair.app.paired_refusal(from, signed, stopped, "Pull").should be_nil
+      pair.app.paired_computer(pair.host.base_url, fresh: true).should_not be_nil
+    end
+  end
+
+  # That computer was set up anew: another key, and it knows no pairing.
+  it "says the key changed, with the line to remove, and pairs again once it is removed" do
+    syn_pair do |pair|
+      pair.paired!
+      pair.app.syn_sync!
+      url = pair.host.base_url
+      port = URI.parse(url).port.not_nil!
+      pair.host.close
+      pair.home.db.exec("DELETE FROM cross_signatures")
+      gate = Burl::Serve::Gate.new
+      anew = Burl::Serve::Host.new(pair.home, gate, log: nil, home_root: -> { pair.root.as(Burl::Identity::Root?) })
+      anew.host_statement = Burl::Serve::HostStatement::Held.new(pair.root.fingerprint,
+        Burl::Serve::HostStatement.make(pair.store.signer(pair.root), anew.host_key.pair, Time.utc.to_unix))
+      anew.bind("127.0.0.1", port)
+      spawn { anew.listen }
+      Fiber.yield
+      begin
+        keys = Burl::Serve::KnownHostKeys.path
+        said = pair.app.syn_check!(url, gate.code).to_s
+        said.should contain("changed: kept #{pair.host.host_key.pair.fingerprint}, offered #{anew.host_key.pair.fingerprint}")
+        said.should contain("remove the 127.0.0.1 line from #{keys}")
+        # Not the computer that was paired: nothing opens for it.
+        pair.app.paired_computer(url, fresh: true).should_not be_nil
+
+        File.write(keys, File.read_lines(keys).reject(&.starts_with?("127.0.0.1 ")).join('\n'))
+        pair.app.paired_computer(url, fresh: true).should be_nil
+        left = pair.app.syn_check!(url, gate.code)
+        if left
+          # The older file has a line for it as well, and says so.
+          left.should contain("remove the 127.0.0.1 line from #{Burl::Serve::KnownHosts.path}")
+          known = Burl::Serve::KnownHosts.path
+          File.write(known, File.read_lines(known).reject(&.starts_with?("127.0.0.1 ")).join('\n'))
+          pair.app.syn_check!(url, gate.code).should be_nil
+        end
+        pair.app.syn_stage.should eq("related")
+        pair.app.syn_pair!(url, gate.code).should be_nil
+        pair.app.pair_checking.should_not be_nil
+      ensure
+        anew.close
+      end
+    end
+  end
+end
+
+# A second notebook, linked with the same computer, at an address of its own
+# unless `url` is given.
+private def syn_second(pair : SynPair, url : String = "http://studio:7374/n/second/", &)
+  path = File.join(pair.dir, "second.burl")
+  pair.home.publish_snapshot_to(path)
+  second = Burl::Database.open(path)
+  begin
+    pair.app.sync_record.used!(path, pair.root.fingerprint, "Studio Mac", url)
+    yield second
+  ensure
+    pair.app.syn_open_other!(pair.db)
+    second.close
+  end
+end
+
+describe "A transfer that ends after another notebook was opened (REVIEW 2414)" do
+  {"Pull", "Send", "Sync"}.each do |which|
+    it "writes a #{which} down for the notebook it began in, and for no other" do
+      syn_pair do |pair|
+        pair.paired!
+        syn_type(which == "Send" ? pair.db : pair.home, 0, "first, changed")
+        syn_second(pair) do |second|
+          before = pair.app.sync_record.computers(second.path)
+          pair.app.syn_begin!(which, pair.host.base_url)
+          pair.app.syn_open_other!(second)
+          pair.app.syn_wait!(which)
+          pair.app.sync_record.computers(second.path).should eq(before)
+          began = pair.app.sync_record.computers(pair.db.path).first.signed.not_nil!
+          {began.key, began.url}.should eq({pair.host.host_key.pair.fingerprint, pair.host.base_url})
+        end
+      end
+    end
+  end
+
+  it "does not take the pairing from the notebook opened since, when it was refused as not linked" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_second(pair, pair.host.base_url) do |second|
+        pair.home.db.exec("DELETE FROM cross_signatures")
+        pair.app.syn_begin!("Sync", pair.host.base_url)
+        pair.app.syn_open_other!(second)
+        pair.app.syn_wait!("Sync")
+        pair.app.paired_computer(pair.host.base_url, fresh: true).should_not be_nil
+      end
+    end
+  end
+
+  it "says and opens nothing for a first sync begun in the other notebook" do
+    syn_pair do |pair|
+      syn_unlink(pair)
+      syn_type(pair.home, 0, "first, from home")
+      url = pair.host.base_url
+      pair.app.syn_pair!(url, pair.host.gate.code).should be_nil
+      pair.app.syn_pair_through!(pair.root) { pair.host.accept_pair!(pair.host.pair_requests.first.id, pair.store.signer(pair.root)) }
+      pair.app.syn_stage.should eq("fetching")
+      syn_second(pair) do |second|
+        pair.app.syn_open_other!(second)
+        mode = pair.app.syn_mode
+        pair.app.syn_say!.should be_nil
+        pair.app.syn_finish_pull!
+        {pair.app.syn_say!, pair.app.syn_stage, pair.app.syn_mode}.should eq({nil, "ask", mode})
+        pair.app.sync_record.computers(pair.db.path).first.signed.should_not be_nil
+      end
+    end
+  end
+
+  it "forgets what a computer said of a pairing only for the address that finished" do
+    syn_pair do |pair|
+      pair.paired!
+      url = pair.host.base_url
+      signed = pair.app.serve_credential(url, "").not_nil!
+      from = pair.app.transfer_from(url).not_nil!
+      pair.home.db.exec("DELETE FROM cross_signatures")
+      pair.app.syn_check!(url).should_not be_nil
+      pair.app.note_signed_sync!(signed, from.copy_with(url: "#{url}/n/other/"))
+      pair.paired!
+      pair.app.paired_computer(url, fresh: true).should be_nil
+      pair.app.note_signed_sync!(signed, from)
+      pair.app.paired_computer(url, fresh: true).should_not be_nil
+    end
+  end
+end
+
+describe "The first sync after a pairing (REVIEW 2414)" do
+  it "runs by itself once the other computer allows it, by signature, and then the row is synced" do
+    syn_pair do |pair|
+      syn_unlink(pair)
+      syn_type(pair.home, 0, "first, from home")
+      url = pair.host.base_url
+      pair.app.syn_pair!(url, pair.host.gate.code).should be_nil
+      pair.app.syn_pair_through!(pair.root) { pair.host.accept_pair!(pair.host.pair_requests.first.id, pair.store.signer(pair.root)) }
+      pair.app.syn_say!.should eq("Paired with studio. Pulling from it by signature to finish pairing; nothing to press.")
+      {pair.app.syn_code, pair.app.syn_stage}.should eq({"", "fetching"})
+      pair.app.syn_finish_pull!
+      pair.app.syn_say!.to_s.should match(/\APaired with studio, and synced at \d\d:\d\d\. Pull and Send sign from now on; no code needed\.\z/)
+      pair.app.paired_computer(url, fresh: true).not_nil!.synced?.should be_true
+      # It ends at the preview: nothing of theirs is in this notebook yet.
+      syn_body(pair.db).should eq("first\nshared\nlast")
+    end
+  end
+
+  it "does not run where the address was changed while it waited" do
+    syn_pair do |pair|
+      syn_unlink(pair)
+      pair.app.syn_pair!(pair.host.base_url, pair.host.gate.code).should be_nil
+      pair.app.syn_pair_through!(pair.root) do
+        pair.host.accept_pair!(pair.host.pair_requests.first.id, pair.store.signer(pair.root))
+        pair.app.syn_address = "10.0.0.9:7373"
+      end
+      pair.app.syn_say!.should eq("Pairing approved. Pull and Send now sign instead of asking for a code.")
+      {pair.app.syn_address, pair.app.syn_stage}.should eq({"10.0.0.9:7373", "ask"})
+      pair.app.paired_computer(pair.host.base_url, fresh: true).not_nil!.synced?.should be_false
+    end
+  end
+
+  it "takes the answer for no other notebook than the one that asked" do
+    syn_pair do |pair|
+      syn_unlink(pair)
+      pair.app.syn_pair!(pair.host.base_url, pair.host.gate.code).should be_nil
+      with_test_db do |other|
+        pair.app.syn_pair_through!(pair.root) do
+          pair.host.accept_pair!(pair.host.pair_requests.first.id, pair.store.signer(pair.root))
+          pair.app.syn_open_other!(other)
+        end
+        {pair.app.pair_stage, pair.app.syn_stage}.should eq({"ask", "ask"})
+        other.db.scalar("SELECT count(*) FROM cross_signatures").should eq(0)
+        pair.app.sync_record.computers(other.path).should be_empty
+        pair.app.syn_open_other!(pair.db)
+      end
     end
   end
 end

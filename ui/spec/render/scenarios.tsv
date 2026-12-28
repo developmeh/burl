@@ -5054,6 +5054,10 @@ disc-moved	file-menu,serve,disc:moved,disc-hover:none	4	1280x800
 disc-remembered-asking	file-menu,serve,disc-linked:remembered-asking,disc-hover:none	4	1280x800
 disc-remembered-answered	file-menu,serve,disc-linked:remembered-answered,disc-hover:none	4	1280x800
 disc-remembered-silent	file-menu,serve,disc-linked:remembered-silent,disc-hover:none	4	1280x800
+# REVIEW 2414, Q2 b: Studio Mac is paired and answers, and reads "trusted"
+# in disc-remembered-answered. Before a signed sync with it has finished
+# it reads "sync to finish".
+disc-remembered-unfinished	file-menu,serve,disc-linked:remembered-unfinished,disc-hover:none	4	1280x800
 # Plan 2622, HK6d, frame F6d: two computers announce a new key and one
 # only its old key. A row ends with four characters of the key it shows.
 disc-new-key	file-menu,serve,disc:new-key,disc-hover:none	4	1280x800
@@ -9229,6 +9233,13 @@ pair-client-not-kept	file-menu,serve,disc:lan,disc-hover:none,pair-pin-not-kept	
 # answer had no sentence. Neither shows a status number.
 pair-client-not-showing	file-menu,serve,disc:lan,disc-hover:none,pair-pin-refused:not-showing	4	1280x800
 pair-client-no-reason	file-menu,serve,disc:lan,disc-hover:none,pair-pin-refused:none	4	1280x800
+# REVIEW 2414, Q1 a: the first sync after Allow, which runs by itself:
+# while it pulls, once it has finished, and when it did not finish; then
+# Pair at a computer this notebook is paired with already.
+pair-client-first-pull	file-menu,serve,disc:lan,disc-hover:none,pair-said:pulling	4	1280x800
+pair-client-first-synced	file-menu,serve,disc:lan,disc-hover:none,pair-said:synced	4	1280x800
+pair-client-first-stopped	file-menu,serve,disc:lan,disc-hover:none,pair-said:stopped	4	1280x800
+pair-client-already	file-menu,serve,disc-linked:remembered-answered,disc-hover:none,pair-said:already	4	1280x800
 pair-host-request	file-menu,serve,disc:lan,disc-hover:none,pair-pin-request	4	1280x800
 pair-host-locked	file-menu,serve,disc:lan,disc-hover:none,pair-pin-locked	4	1280x800
 pair-host-unlock	file-menu,serve,disc:lan,disc-hover:none,pair-pin-unlock	4	1280x800

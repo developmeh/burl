@@ -31,9 +31,16 @@ module Burl
       STUDIO_URL = "http://192.168.1.44:7374/n/recipes"
       LAPTOP_URL = "http://192.168.1.61:7373"
 
-      def self.linked : Array(Burl::Serve::SyncRecord::Entry)
+      # Studio Mac's key, which its row states and a signed sync with it
+      # was recorded under.
+      STUDIO_KEY = fp2("Kd7s")
+
+      # `finished` is whether a signed sync with Studio Mac has finished,
+      # which its row reads "trusted" for, and "sync to finish" without.
+      def self.linked(finished : Bool = true) : Array(Burl::Serve::SyncRecord::Entry)
+        signed = Burl::Serve::SyncRecord::Transfer.new(STUDIO_KEY, STUDIO_URL, AT) if finished
         [
-          Burl::Serve::SyncRecord::Entry.new("", "v2:studio", "Studio Mac", STUDIO_URL, AT),
+          Burl::Serve::SyncRecord::Entry.new("", STUDIO_KEY, "Studio Mac", STUDIO_URL, AT, signed: signed),
           Burl::Serve::SyncRecord::Entry.new("", "v2:laptop", "Old laptop", LAPTOP_URL, Time.utc(2026, 10, 12, 9, 0, 0)),
         ]
       end
@@ -46,7 +53,8 @@ module Burl
           L::Row.new(studio.name, "192.168.1.44", "192.168.1.44", 7374_u16,
             studio_lan ? L::Sources::Lan : L::Sources::None,
             last_answered: studio_lan ? AT : nil, misses: studio_lan ? 0 : misses,
-            path: "/n/recipes", synced_at: studio.used_at, asking: asking, url: studio.url),
+            path: "/n/recipes", synced_at: studio.used_at, asking: asking, url: studio.url,
+            new_fingerprint: studio_lan ? STUDIO_KEY : nil),
           L::Row.new(laptop.name, "192.168.1.61", "192.168.1.61", 7373_u16, L::Sources::None,
             misses: misses, synced_at: laptop.used_at, asking: asking, url: laptop.url),
         ]
@@ -57,7 +65,7 @@ module Burl
         case name
         when "remembered-asking"
           L::Snapshot.new(L::State::Looking, remembered(asking: true), look_progress: 0.5 / 3, taken_at: AT)
-        when "remembered-answered"
+        when "remembered-answered", "remembered-unfinished"
           kitchen = L::Row.new("kitchen-pi", "kitchen-pi", "192.168.1.90", 7373_u16, L::Sources::Lan, fp("Zx3k"), last_answered: AT)
           rows = remembered(misses: L::MISSES_BEFORE_QUIET, studio_lan: true) << kitchen
           L::Snapshot.new(L::State::Listed, rows, looked_at: looked, taken_at: AT)
@@ -160,12 +168,14 @@ module Burl
       # computer that offers one (plan 2622, HK6d).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
       # "sync-pin:<state>" does it for the footer's Sync (`#pin_sync!`).
+      # "pair-said:<state>" shows what the panel says of a pairing that is
+      # done (`#run_pair_said`).
       # "sign-key-pin-<state>" does it for the Sign button's (`#run_sign_key_pin`).
       private def run_disc_step(step : String) : Bool
         if step.starts_with?("disc-linked:")
           snap = DiscFixtures.remembered_snapshot(step[12..]) || raise "no discovery fixture #{step[12..].inspect}"
           use_discovery_source!(Burl::Discovery::FakeListing.new(snap))
-          pin_linked_computers!(DiscFixtures.linked)
+          pin_linked_computers!(DiscFixtures.linked(finished: step != "disc-linked:remembered-unfinished"))
           fill_last_synced!
         elsif step.starts_with?("disc:")
           snap = DiscFixtures.snapshot(step[5..]) || raise "no discovery fixture #{step[5..].inspect}"
@@ -191,6 +201,8 @@ module Burl
           pin_pull_related!(step[17..])
         elsif step.starts_with?("sync-pin:")
           pin_sync!(step[9..])
+        elsif step.starts_with?("pair-said:")
+          run_pair_said(step[10..])
         elsif step.starts_with?("pair-pin-")
           run_pair_pin(step[9..])
         elsif step.starts_with?("send-pin-")

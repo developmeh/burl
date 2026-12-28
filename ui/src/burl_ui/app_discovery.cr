@@ -686,14 +686,15 @@ module Burl
         return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
         return [{"asking...", Palette.muted, DISC_GREY_BG}] if r.asking?
-        # Green once this machine has synced with that host key by
-        # signature in this session; amber until then (design section 5 on
-        # note 1556, Paul: "Green after a real signed sync"). Matched by the
-        # host-key fingerprint the advert carries AND its address:port, the
-        # pair a signed transfer completed with: never by the fingerprint
-        # alone, which an unsigned advert can claim from anywhere
-        # (burl-support2 on 46cc5394), and never by a root.
-        tags = [signed_synced?(r.fingerprint, "#{r.address}:#{r.port}") ? {"trusted", DISC_GREEN, DISC_GREEN_BG} : {"unverified", DISC_AMBER, DISC_AMBER_BG}]
+        # Green once a signed sync with that computer has finished, in this
+        # window or an earlier one, and "sync to finish" from the pairing
+        # until then (REVIEW 2414, Q2 b). `#paired_row` says which row is a
+        # paired computer.
+        tags = [case paired_row(r).try(&.synced?)
+        when true  then {"trusted", DISC_GREEN, DISC_GREEN_BG}
+        when false then {"sync to finish", DISC_AMBER, DISC_AMBER_BG}
+        else            {"unverified", DISC_AMBER, DISC_AMBER_BG}
+        end]
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
         tags << {"LAN", Palette.muted, DISC_GREY_BG} if r.sources.lan?
         tags
@@ -767,19 +768,6 @@ module Burl
             end
           end
         end
-      end
-
-      # "host:port" for `url`, as a found row's address and port are spelled,
-      # for the row's trusted chip (`#signed_synced?`).
-      def sync_address(url : String) : String?
-        uri = URI.parse(url)
-        host = uri.host.presence || return nil
-        # Bare, as an advert spells an IPv6 address (burl-support2's Low 2 on
-        # 44e9b5f1). A URL typed by name (nixos.local) matches no advert's
-        # address, so that row stays amber after a sync: the safe direction.
-        "#{host.lchop('[').rchop(']')}:#{uri.port || 80}"
-      rescue URI::Error
-        nil
       end
     end
   end

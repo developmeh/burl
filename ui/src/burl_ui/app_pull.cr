@@ -98,7 +98,7 @@ module Burl
       PULL_BUTTON_H       = 28
       PULL_ERROR          = Raylib::RED
       PULL_TEXT_MAX_LINES = 2
-      # A refusal's limit, for Pull's red line and Pair's: a sentence that
+      # The limit for Pull's red line and for what Pair says: a sentence that
       # says what to do next is as long as two names make it.
       PULL_REFUSAL_MAX_LINES = 6
       # The host line's limit, the one Send's has. "host", the fingerprint
@@ -436,12 +436,12 @@ module Burl
           @pull_destination = pull_destination_for(url)
           @pull_stage = "related"
         rescue ex : Burl::Serve::Client::Refused
-          @pull_error = refusal_line(url, ex, RefusalWords::PULL)
+          @pull_error = paired_refusal(transfer_from(url), code, ex, "Pull") || refusal_line(url, ex, RefusalWords::PULL)
         rescue ex
           # `Import::Refused`'s "no shared root: ..." is written for a
           # terminal and is the sentence a person needs here too, so it is
           # shown as it is (`ErrorWords`).
-          @pull_error = paired_key_differs(url, code, ex) || error_line(url, ex, "Pull")
+          @pull_error = error_line(url, ex, "Pull")
           @pull_error = disc_other_host_text("Nothing was fetched.") || @pull_error if ex.is_a?(Burl::Serve::Client::OtherHost)
         end
       end
@@ -503,6 +503,7 @@ module Burl
         # so the list shows this host by that name next time. Taken now,
         # from the frame's own fiber: the listing is not the fetch's to read.
         name = disc_pull_name
+        from = transfer_from(url)
         @pull_origin = name || pull_host_of(url)
         @pull_met = nil
         @pull_bytes = 0
@@ -540,11 +541,11 @@ module Burl
             # which is how it finds this host over a VPN (plan 411 D1-1).
             Burl::Serve::RecentHosts.record!(url, name)
             # A signed fetch that completed: green for that host key here.
-            note_signed_sync!(code, url)
+            note_signed_sync!(code, from)
           rescue ex : Burl::Serve::Client::Refused
             # The host's own sentence, as the link pull shows it: a 409
             # says the notebook was replaced on disk and where to reopen it.
-            @pull_failed = refusal_line(url, ex, RefusalWords::PULL)
+            @pull_failed = paired_refusal(from, code, ex, "Pull") || refusal_line(url, ex, RefusalWords::PULL)
           rescue ex : Burl::Serve::Client::OtherNotebook
             @pull_failed = ex.message
           rescue ex
@@ -861,6 +862,11 @@ module Burl
       # keep reading this panel's input.
       private def pull_handoff? : Bool
         return false unless @pull_stage == "fetching" && @pull_done
+        return retire_first_pull! if pair_first_ended_away?
+        if said = pair_first_ended(@pull_failed)
+          pair_say!(said)
+          return retire_first_pull! if @pull_failed
+        end
         if failure = @pull_failed
           pull_failed_back!(failure)
           return false
@@ -899,6 +905,13 @@ module Burl
           return false
         end
         true
+      end
+
+      # The first sync after a pairing broke off, and the pair's own line says
+      # so, or it ended in another notebook: Pull starts again from its check.
+      private def retire_first_pull! : Bool
+        @pull_stage = "ask"
+        false
       end
 
       # A link pull has no "related" answer to go back to -- it never ran

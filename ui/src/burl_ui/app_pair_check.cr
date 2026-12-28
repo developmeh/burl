@@ -1,5 +1,6 @@
 require "raylib-cr/raygui"
 require "./app"
+require "./app_paired_computer"
 require "./footer"
 
 module Burl

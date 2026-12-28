@@ -151,7 +151,7 @@ module Burl
           @send_checked_db = @db.path
           @send_stage = "related"
         rescue ex
-          @send_error = paired_key_differs(url, code, ex) || send_failure_text(url, ex)
+          @send_error = paired_refusal(transfer_from(url), code, ex, "Send") || send_failure_text(url, ex)
         end
       end
 
@@ -200,6 +200,7 @@ module Burl
         # has not written yet would stay behind.
         flush_body! if @body_autosaver.dirty?
         db = @db
+        from = transfer_from(url)
         name = disc_pull_name
         by_diff = @send_by_diff
         held = @send_held
@@ -256,9 +257,9 @@ module Burl
             Burl::Serve::RecentHosts.record!(url, name)
             # A signed send home answered and merged: green for that host
             # key here.
-            note_signed_sync!(code, url)
+            note_signed_sync!(code, from)
           rescue ex
-            @send_failed = send_failure_text(url, ex, db.path)
+            @send_failed = paired_refusal(from, code, ex, "Send") || send_failure_text(url, ex, db.path)
           ensure
             @send_done = true
           end

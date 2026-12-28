@@ -1,0 +1,8 @@
+# REVIEW 2414: Pair at a computer this notebook is paired with already.
+# Nothing is sent, and the panel says the code is not used.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 0
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0

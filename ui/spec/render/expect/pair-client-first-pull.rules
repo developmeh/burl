@@ -1,0 +1,8 @@
+# REVIEW 2414, Q1 a: nixos allowed the pairing, and the first sync runs by
+# itself. The panel says so and that there is nothing to press.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 0
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0

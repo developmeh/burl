@@ -16,7 +16,8 @@ module Burl
       def web_server_warning : String?
         url = pull_address
         return nil unless Burl::Serve::Client.https?(url)
-        asked = {url, @pull_code_field.text.strip.empty?, @db.path}
+        # A code typed at a paired computer is not sent.
+        asked = {url, @pull_code_field.text.strip.empty? || !paired_computer(url).nil?, @db.path}
         if (held = @web_server_warned) && held[0] == asked
           return held[1]
         end
@@ -75,22 +76,6 @@ module Burl
         return nil unless Burl::Identity::Link.linked?(@db.db, me.fingerprint, kept)
         return nil if Burl::Identity::Link.revoked?(@db.db, kept)
         Burl::Identity.root_held(@db.db, kept)
-      end
-
-      # Said when a typed code met another key than the one kept for a
-      # computer this notebook is paired with: the code was not sent, and
-      # the pairing can tell whether the key is that computer's.
-      PAIRED_KEY_DIFFERS = "%s has a different key than before. Nothing was sent or fetched. " \
-                           "Clear the code and try again, and burl checks whether %s's owner signed the new key."
-
-      # That sentence for `ex`, or nil when it is another failure, no code
-      # was typed, or the computer is not paired, where the sentence that
-      # names the file and the line stands.
-      def paired_key_differs(url : String, code : Burl::Serve::Client::Credential, ex : Exception) : String?
-        return nil unless ex.is_a?(Burl::Serve::KnownHosts::Mismatch) && code.is_a?(String)
-        root = paired_root_at(url) || return nil
-        name = Burl::Identity::Link.display_name(root.name)
-        PAIRED_KEY_DIFFERS % {name, name}
       end
     end
   end

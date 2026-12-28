@@ -84,6 +84,10 @@ module Burl
         def url : String
           @computer.url
         end
+
+        def from : TransferFrom
+          TransferFrom.new(@db.path, @computer.computer, name, url)
+        end
       end
 
       @sync : SyncRun? = nil
@@ -149,6 +153,10 @@ module Burl
 
       @linked_pinned : Array(Burl::Serve::SyncRecord::Entry)? = nil
 
+      def linked_pinned? : Bool
+        !@linked_pinned.nil?
+      end
+
       # An empty address field takes the last synced computer's whole
       # address as the Serve panel opens, and the keyboard goes to the code
       # (plan 411, SLICE SERVELAST).
@@ -159,62 +167,53 @@ module Burl
         pull_focus_code_unrevealed!
       end
 
-      # Under the code field, when it is empty and the address is a linked
-      # computer's, which signs for itself. Asked every frame, so the
-      # computers are read no oftener than the footer reads its own.
+      # Under the code field, while the address is a paired computer's: it is
+      # signed for, and a code typed there is not used.
       def serve_no_code_line : String?
-        return nil unless @pull_code_field.text.strip.empty?
-        url = pull_address
-        return nil if url.empty?
-        held = @serve_linked
-        unless held && held[0] == @db.path && @elapsed - held[1] < SYNC_TARGET_SECONDS
-          held = @serve_linked = {@db.path, @elapsed, linked_sync_computers}
-        end
-        computer = held[2].find { |entry| entry.url == url } || return nil
+        computer = paired_computer(pull_address) || return nil
         "No code needed: #{computer.name} is linked."
       end
 
-      @serve_linked : Tuple(String, Float64, Array(Burl::Serve::SyncRecord::Entry))? = nil
-
       def forget_sync_target! : Nil
-        @serve_linked = nil
         @sync_target_for = nil
+        forget_paired_computers!
       end
 
-      # The (host-key fingerprint, address) pairs this machine has finished
-      # a signed transfer with in this session: those rows read "trusted"
-      # (design section 5 on note 1556; Paul: "Green after a real signed
-      # sync"). A completed fetch or send, not an admitted /roots -- a Send
-      # refused at the host or a Pull whose fetch failed is not a sync --
-      # and keyed by the address that synced, so an advert at another
-      # address claiming the same fingerprint stays amber (burl-support2 on
-      # 46cc5394, the coordinator's ruling). Never written anywhere.
-      @signed_synced = Set({String, String}).new
-
-      def signed_synced?(fingerprint : String?, address : String) : Bool
-        !fingerprint.nil? && @signed_synced.includes?({fingerprint, address})
-      end
-
-      # A signed transfer with `url` that completed: that host key at that
-      # address turns green. Called from the fetch's and the send's fiber
-      # once their bytes have gone and been answered.
-      def note_signed_sync!(credential : Burl::Serve::Client::Credential, url : String) : Nil
-        return unless credential.is_a?(Burl::Serve::Client::Signed)
-        address = sync_address(url) || return
-        @signed_synced << {credential.host_fingerprint, address}
-        note_sync_computer!(url)
+      # A signed transfer with `url` that completed, its bytes gone and
+      # answered, or a signed Sync that found the two notebooks the same:
+      # the computer's row reads "trusted" from then on, in every
+      # window (REVIEW 2414, Q2 b). It is written down with the new key kept
+      # for that address, so the row is green for that key there and for no
+      # other. A Send refused at the host, or a Pull whose fetch failed, does
+      # not come here.
+      # `from` is what it began with, since another notebook can be open now.
+      def note_signed_sync!(credential : Burl::Serve::Client::Credential, from : TransferFrom?) : Nil
+        return unless from && credential.is_a?(Burl::Serve::Client::Signed)
+        key = kept_key_at(from.url, from.root) || return
+        sync_record.signed!(from.notebook, from.root, from.name, from.url, key) # rule:signedfrom
+        forget_pair_unknown!(from.notebook, from.url)
+        forget_sync_target!
       end
 
       # Pair, Pull and Send, done by signature with the computer at `url`:
       # Sync can reach it there. A typed code names no computer.
       def note_sync_computer!(url : String) : Nil
-        me = link_home || return
-        host = Burl::Serve::KnownHosts.host_of(url) || return
-        root = Burl::Serve::KnownHostKeys.entry_for(host).try(&.root) || return
-        machine = Burl::Identity::Link.machines(@db.db, me.fingerprint)
-          .find { |m| m.fingerprint == root && m.state.linked? } || return
-        sync_record.used!(@db.path, root, machine.name, url)
+        root, name, _key = synced_machine(url) || return
+        sync_record.used!(@db.path, root, name, url)
+        forget_pair_unknown!(@db.path, url)
         forget_sync_target!
+      end
+
+      # The linked machine whose new key is kept for `url`: its root, its
+      # name and that key.
+      private def synced_machine(url : String) : {String, String, String}?
+        me = link_home || return nil
+        host = Burl::Serve::KnownHosts.host_of(url) || return nil
+        kept = Burl::Serve::KnownHostKeys.entry_for(host) || return nil
+        root = kept.root || return nil
+        machine = Burl::Identity::Link.machines(@db.db, me.fingerprint)
+          .find { |m| m.fingerprint == root && m.state.linked? } || return nil
+        {root, machine.name, kept.fingerprint}
       end
 
       # The button's words, or nil for no button.
@@ -256,10 +255,10 @@ module Burl
         destination = pull_destination_for(url)
         Dir.mkdir_p(File.dirname(destination))
         sync_fetch!(run, code, identity, answer, destination)
-        note_signed_sync!(code, url)
+        note_signed_sync!(code, run.from)
         run.copy = destination
       rescue ex
-        run.cause = sync_get_failure(run.url, ex)
+        run.cause = paired_refusal(run.from, code, ex, "Sync") || sync_get_failure(run.url, ex)
       ensure
         run.answered = true
       end
@@ -388,8 +387,10 @@ module Burl
         run.waiting = Burl::Proposals.waiting_from(db, named)
         return if run.waiting > 0 # rule:syncwaits
         mine = db.merkle.root_hash
-        return if answer.live == mine
-        if answer.receive == false # rule:syncreceive
+        # Nothing to send, and nothing came in or it is merged: the two are
+        # the same, which is a sync that finished as much as one that sent.
+        return note_signed_sync!(code, run.from) if answer.live == mine # rule:syncsame
+        if answer.receive == false                                      # rule:syncreceive
           raise Burl::Serve::Client::Refused.new("#{url} is not taking changes", 403, "it is not taking changes",
             Burl::Serve::Host::REFUSED_RECEIVE_OFF)
         end
@@ -399,12 +400,12 @@ module Burl
           return
         end
         sent = sync_upload!(run, code, identity, answer, exe)
-        note_signed_sync!(code, url)
+        note_signed_sync!(code, run.from)
         run.sent = sent.nothing_to_do ? 0 : sent.changes
         # What they hold now is what was sent, unless they had saved more.
         run.theirs = mine if sent.merged_root == mine
       rescue ex
-        run.cause = send_failure_text(run.url, ex, run.db.path)
+        run.cause = paired_refusal(run.from, code, ex, "Send") || send_failure_text(run.url, ex, run.db.path)
       ensure
         run.answered = true
       end

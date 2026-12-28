@@ -1,0 +1,8 @@
+# REVIEW 2414, Q1 a: that first sync did not finish. The panel says the
+# pairing stands, why the sync stopped, and what to press.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 0
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0

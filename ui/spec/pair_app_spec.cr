@@ -175,21 +175,25 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         host.accept_pair!(host.pair_requests.first.id, store.signer(home))
         app.pairapp_wait_answer!
         app.pair_stage.should eq("ask")
-        app.pairapp_message.not_nil!.should start_with("Pairing approved")
+        # The window pulls by itself. These two notebooks share no history, so
+        # that pull stops, and the panel says so once.
+        said = app.pairapp_message.not_nil!
+        said.should start_with("Paired with nixos, but the first sync did not finish: no shared root")
+        said.should end_with(". Pull to finish.")
+        app.pairapp_pull_error.should be_nil
         Burl::Identity::Link.linked?(db.db, me.fingerprint, home.fingerprint).should be_true
         Burl::Identity::Link.linked?(home_db.db, home.fingerprint, me.fingerprint).should be_true
 
         # No code now: Pull signs, and home admits it -- but the pull goes no
-        # further, so the row stays amber (Paul: green only after a real
+        # further, so the row is not green (Paul: green only after a real
         # signed sync).
-        address = app.sync_address(host.base_url).not_nil!
         app.pairapp_fields!(host.base_url, "")
         app.pull_check!
         # Admitted by signature: /roots answered, and the refusal is the
         # two scratch notebooks sharing no history, not a missing code.
         app.pairapp_pull_error.not_nil!.should start_with("no shared root")
         host.signed_seen(me.fingerprint).should_not be_nil
-        app.signed_synced?(host.host_key.pair.fingerprint, address).should be_false
+        app.paired_computer(host.base_url, fresh: true).not_nil!.synced?.should be_false
       end
     end
   end
@@ -446,7 +450,7 @@ private def pairapp_pair!(app, store, me, home, host, gate) : Nil
   pairapp_check!(app)
   host.accept_pair!(host.pair_requests.first.id, store.signer(home))
   app.pairapp_wait_answer!
-  app.pairapp_message.not_nil!.should start_with("Pairing approved")
+  app.pairapp_message.not_nil!.should match(/\A(Pairing approved\.|Paired with )/)
 end
 
 private def pairapp_locked_key(agent : IdentityAppSpecAgent, name : String, passphrase : String) : Burl::Identity::Root
@@ -539,18 +543,17 @@ describe "The trusted chip (ID1-PAIR; Paul: green only after a real signed sync)
           home_db.publish_snapshot_to(path)
           copy = Burl::Database.open(path)
           app.pairapp_open!(Burl::Notes.new(copy.db), copy)
-          address = app.sync_address(host.base_url).not_nil!
           app.pairapp_fields!(host.base_url, "")
           app.send_check!
           app.pairapp_send_error.should be_nil
           # The check alone is no sync.
-          app.signed_synced?(host.host_key.pair.fingerprint, address).should be_false
+          app.paired_computer(host.base_url, fresh: true).should be_nil
           app.send_now!
           app.pairapp_finish_send!
           app.pairapp_send_failed.should be_nil
-          app.signed_synced?(host.host_key.pair.fingerprint, address).should be_true
-          # An advert at another address claiming the same host key stays amber.
-          app.signed_synced?(host.host_key.pair.fingerprint, "192.168.1.40:7373").should be_false
+          app.paired_computer(host.base_url, fresh: true).not_nil!.synced?.should be_true
+          # An advert at another address claiming the same host key is not it.
+          app.paired_computer("http://192.168.1.40:7373", fresh: true).should be_nil
           copy.close
         end
       end
@@ -574,7 +577,7 @@ describe "The trusted chip (ID1-PAIR; Paul: green only after a real signed sync)
           app.send_now!
           app.pairapp_finish_send!
           app.pairapp_send_failed.not_nil!.should contain("receiving is disabled")
-          app.signed_synced?(host.host_key.pair.fingerprint, app.sync_address(host.base_url).not_nil!).should be_false
+          app.paired_computer(host.base_url, fresh: true).try(&.synced?).should_not be_true
           copy.close
         end
       end
@@ -588,16 +591,6 @@ private def with_scratch_path(&)
     yield path
   ensure
     {path, "#{path}-wal", "#{path}-shm"}.each { |p| File.delete(p) if File.exists?(p) }
-  end
-end
-
-describe "The chip's address (burl-support2's Low 2 on 44e9b5f1)" do
-  it "spells an IPv6 host bare, as an advert does, with the port" do
-    with_pairapp do |app, _agent, _store, _db|
-      app.sync_address("http://[fe80::1]:7373").should eq("fe80::1:7373")
-      app.sync_address("http://192.168.1.40:7373").should eq("192.168.1.40:7373")
-      app.sync_address("http://192.168.1.40").should eq("192.168.1.40:80")
-    end
   end
 end
 
@@ -1407,30 +1400,6 @@ describe "Pair when home's accepted answer carries a statement that does not che
 end
 
 describe "Pull and Send where the paired computer's key differs, or a web server is in front (plan 2622, CH7 and CH8)" do
-  it "says what to do where a code is typed" do
-    with_pairapp do |app, agent, store, db|
-      me = pairapp_key(agent, "pauls-mbp")
-      home = pairapp_key(agent, "nixos")
-      store.update! { |c| c.global = me }
-      with_pair_home(home) do |host, gate, home_db|
-        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
-        pairapp_pair!(app, store, me, home, host, gate)
-        app.pair_signs_at?(host.base_url).should be_true
-      end
-      # The same address with another key.
-      with_pair_home(home, signed: false) do |host, gate, _home_db|
-        app.pair_signs_at?(host.base_url).should be_true
-        app.pairapp_fields!(host.base_url, gate.code)
-        words = "nixos has a different key than before. Nothing was sent or fetched. " \
-                "Clear the code and try again, and burl checks whether nixos's owner signed the new key."
-        app.pull_check!
-        app.pairapp_pull_error.should eq(words)
-        app.send_check!
-        app.pairapp_send_error.should eq(words)
-      end
-    end
-  end
-
   it "names the file and the line where the computer is not paired" do
     with_pairapp do |app, _agent, _store, _db|
       Burl::Serve::KnownHosts.pin!("127.0.0.1", Burl::Serve::HostKeyPair.generate.fingerprint)
