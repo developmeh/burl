@@ -19,9 +19,10 @@ through a database GUI.
 With _FILE_, burl works against it directly, creating and seeding it
 with a small demo tree if it does not exist yet. With no _FILE_, burl
 opens an unsaved notebook that is never written anywhere on its own.
-*Save and export > Save as...* in the menu (F10) gives it a
-file, so an unsaved session can become a real one at any point. A _FILE_ that a
-running burl already has open is handed to that burl, and this one
+*Save and export > Save as...* in the menu (F10, or the footer's menu
+button) gives it a file, so an unsaved session can become a real one at any
+point. A _FILE_ that a running burl already has open is handed to that
+burl, and this one
 exits. A *file://* URL is taken as the path it names.
 
 The argument may also be a *burl://* link, which is how a browser or a
