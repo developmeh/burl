@@ -94,6 +94,9 @@
 # Each operation is also checked to have done its work, and a wrong answer
 # exits non-zero: an exponent of a broken parse would be a number about
 # nothing.
+# The window's markdown reader takes its tasks' boxes from the backend's
+# parser, so the backend comes first.
+require "../backend/src/burl"
 require "../ui/src/burl_ui/markdown"
 require "../ui/src/burl_ui/source_align"
 
