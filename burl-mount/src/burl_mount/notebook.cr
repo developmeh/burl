@@ -26,7 +26,8 @@ module Burl
       @tree : Tree?
       @stamp : String = ""
 
-      def initialize(@path : String, @on_error : String -> = ->(_s : String) { })
+      def initialize(@path : String, @on_error : String -> = ->(_s : String) { },
+                     @keep_for : Time::Span = 5.seconds)
       end
 
       # The notes as they stand. Read again only after the files changed. A

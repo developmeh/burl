@@ -101,6 +101,79 @@ describe Burl::Mount::Notebook do
     end
   end
 
+  it "refuses once the notebook is of another format than it first read" do
+    with_notebook do |path, db, notes|
+      notes.create(nil, "A", "one")
+      notebook = Burl::Mount::Notebook.new(path)
+      notebook.tree
+      db.db.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}"
+      2.times do
+        expect_raises(Burl::Mount::Notebook::Unreadable) { notebook.tree }
+      end
+    end
+  end
+
+  it "refuses once the notebook is gone from its place" do
+    with_notebook do |path, db, notes|
+      notes.create(nil, "A", "one")
+      notebook = Burl::Mount::Notebook.new(path)
+      notebook.tree
+      db.close
+      File.rename(path, "#{path}.moved")
+      begin
+        expect_raises(Burl::Database::NotFoundError) { notebook.tree }
+      ensure
+        File.rename("#{path}.moved", path)
+      end
+    end
+  end
+
+  it "keeps what it last read for a short while when a reread fails otherwise" do
+    with_notebook do |path, db, notes|
+      notes.create(nil, "A", "one")
+      held = Burl::Mount::Notebook.new(path)
+      brief = Burl::Mount::Notebook.new(path, keep_for: Time::Span.zero)
+      first = held.tree
+      brief.tree
+      db.close
+      File.write(path, "not a database" * 100)
+      held.tree.should be(first)
+      expect_raises(Exception) { brief.tree }
+    end
+  end
+
+  it "refuses a note whose id or hash burl did not write" do
+    {
+      "UPDATE notes SET stable_id = 'a/b'",
+      "UPDATE notes SET stable_id = stable_id || '00'",
+      "UPDATE note_hashes SET hash = x'00'",
+    }.each do |change|
+      with_notebook do |path, db, notes|
+        notes.create(nil, "A", "one")
+        db.db.exec change
+        expect_raises(Burl::Mount::Notebook::Unreadable) do
+          Burl::Mount::Notebook.new(path).tree
+        end
+      end
+    end
+  end
+
+  it "shows an edit to a notebook it was given through a link" do
+    with_notebook do |path, _db, notes|
+      note = notes.create(nil, "A", "one")
+      link = "#{path}.link"
+      File.symlink(path, link)
+      begin
+        notebook = Burl::Mount::Notebook.new(link)
+        notebook.tree
+        notes.set_body(note.id, "two")
+        notebook.tree.note(note.stable_id).not_nil!.body.should eq("two")
+      ensure
+        File.delete(link)
+      end
+    end
+  end
+
   it "refuses a notebook of another format and leaves it as it was" do
     with_notebook do |path, db, _notes|
       {Burl::Migrate::CURRENT_VERSION - 1, Burl::Migrate::CURRENT_VERSION + 1}.each do |format|
