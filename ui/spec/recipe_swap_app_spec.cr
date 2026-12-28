@@ -275,6 +275,7 @@ describe "a run that is open when another notebook is opened" do
   it "stays with its notebook when it waits for the write lock" do
     ws_window do |win|
       win.app.spec_accept_recipe!.should be_true
+      win.app.ws_db.save # the accept is on disk before the lock is taken
       DB.open("sqlite3://#{URI.encode_path(win.a)}") do |other|
         other.using_connection do |lock|
           lock.exec "BEGIN IMMEDIATE"

@@ -145,6 +145,7 @@ private def rw_app(&)
     app = Burl::UI::App.new(notes, db)
     app.rw_open!(recipe.id)
     app.spec_accept_recipe!.should be_true
+    db.save # the accept is on disk before any example starts a list
     body = ->(id : Int64) { notes.find(id).not_nil!.body }
     begin
       yield app, -> { {body.call(inbox), body.call(today), body.call(log)} }, notes, inbox
