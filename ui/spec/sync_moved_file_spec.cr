@@ -173,8 +173,15 @@ describe "a file moved from one note to another, between two computers" do
         end
         sleep 20.milliseconds
         mvf_as(pair.db) { pair.app.syn_sync! }
-        asked = pair.home.pending_conflicts.find!(&.attachment?)
-        pair.home.resolve_conflict!(asked.id, Burl::Conflicts::Resolution::Theirs)
+        # The sender merges home's change first, so it is the sender that
+        # asks, and nothing is sent until it is answered.
+        pair.home.pending_conflicts.should be_empty
+        mvf_holders(pair.home, small).should eq(["Older"])
+        mvf_holders(pair.db, small).should eq(["Newer"])
+        asked = pair.db.pending_conflicts.find!(&.attachment?)
+        mvf_as(pair.db) { pair.db.resolve_conflict!(asked.id, Burl::Conflicts::Resolution::Mine) }
+        pair.db.save
+        mvf_sync(pair)
         mvf_holders(pair.home, small).should eq(["Newer"])
       end
     end
