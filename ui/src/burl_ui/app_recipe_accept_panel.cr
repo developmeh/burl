@@ -17,7 +17,44 @@ module Burl
         # A recipe that reaches none names only itself (frame rl6-accept-02).
         accepts = count.zero? ? "this recipe" : "this recipe and #{noun}"
         right = recipe_accept_end_seen? ? accepts : "read to the end to accept"
-        {"read and accept", [{"accept", "recipe-accept-confirm"}, {"close", "recipe-close"}], right}
+        asked = recipe_run_state.try(&.asked)
+        return {"read and accept", [{"accept", "recipe-accept-confirm"}, {"close", "recipe-close"}], right} unless asked
+        # The question before a run (REVIEW 3101, frame au-06): its accept
+        # starts what was pressed.
+        button = asked == "recipe-run" ? "accept and run" : "accept and step through"
+        label = recipe_run_state.try(&.asked_changed) ? RUN_ASK_CHANGED : RUN_ASK_FIRST
+        {label, [{button, "recipe-accept-confirm"}, {"close", "recipe-close"}], right}
+      end
+
+      RUN_ASK_FIRST   = "first run here"
+      RUN_ASK_CHANGED = "changed since you accepted it"
+      # Under the bar of the question before a run, in place of what read
+      # and accept says there: for a recipe this computer never accepted,
+      # and for one it accepted that reads differently now.
+      RUN_ASK_FIRST_LINES = ["burl asks this once for each recipe on this computer.",
+                             "What you type or paste here later does not ask again.",
+                             "A change by somebody else, or by an assistant, does."]
+      RUN_ASK_CHANGED_LINES = ["Somebody else, or an assistant, changed this recipe or a verb note it uses.",
+                               "Read it to the end before it runs."]
+
+      # Asked when the question opens, not for each frame.
+      private def recipe_accepted_before? : Bool
+        id = recipe_subject_id || return false
+        Burl::Recipe::Acceptance.new(@db.db, @notes).accepted_before?(id)
+      rescue Burl::PathEmptyRefused
+        false
+      end
+
+      # The panel's first lines: what accepting is, or, for the question
+      # before a run, why burl asks.
+      private def recipe_accept_head_lines : Array({Int32, String, Symbol})
+        asked = recipe_run_state.try(&.asked)
+        unless asked
+          return [{0, "Accepting lets this machine run what is shown here, as it reads now. " \
+                      "Each verb note it reaches is part of it.", :hint}]
+        end
+        words = recipe_run_state.try(&.asked_changed) ? RUN_ASK_CHANGED_LINES : RUN_ASK_FIRST_LINES
+        words.map { |line| {0, line, :hint} }
       end
 
       # --- scrolling (F3) ------------------------------------------------
@@ -155,6 +192,11 @@ module Burl
 
       # The panel's lines, each `{indent, text, ink}`.
       def recipe_accept_lines : Array({Int32, String, Symbol})
+        recipe_accept_head_lines + recipe_accept_body_lines
+      end
+
+      # The lines under the first ones, kept for the note as it reads.
+      private def recipe_accept_body_lines : Array({Int32, String, Symbol})
         id = @body_note_id || return [] of {Int32, String, Symbol}
         key = recipe_memo_key(id)
         if (memo = @recipe_kept.lines) && memo[0] == key
@@ -204,8 +246,6 @@ module Burl
 
       private def recipe_accept_lines_now : Array({Int32, String, Symbol})
         lines = [] of {Int32, String, Symbol}
-        lines << {0, "Accepting lets this machine run what is shown here, as it reads now. " \
-                     "Each verb note it reaches is part of it.", :hint}
         recipe_trigger_parent.try { |parent| recipe_accept_trigger_lines(lines, parent) }
         lines << {0, "THIS RECIPE", :hint}
         title = @body_note_id.try { |id| @notes.find(id).try(&.title) } || ""

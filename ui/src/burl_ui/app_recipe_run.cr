@@ -92,6 +92,14 @@ module Burl
         # panel showed it when its end was seen; accept records only that
         # (V3).
         property accept_shown : {String, Hash(String, String)}? = nil
+        # The action whose press opened the panel as the question before a
+        # run ("recipe-run", "recipe-step", "recipe-step-into"), which
+        # its accept then starts; nil when read and accept opened it
+        # (REVIEW 3101, frame au-06).
+        property asked : String? = nil
+        # Whether this computer had accepted another text of the recipe when
+        # the question opened: it then says what changed, not "first run".
+        property asked_changed : Bool = false
         # A verb note's preview (slice 4b, vn-verb-preview): each slot's
         # value as typed, and why the verb previews nothing when it does not.
         property verb_values = {} of String => String
@@ -319,7 +327,7 @@ module Burl
       # Step through: a real run, one step, then paused (item 10).
       def recipe_step! : Nil
         refusing("run the recipe") do
-          state = recipe_runnable_state || return
+          state = recipe_runnable_state("recipe-step") || return
           ongoing = recipe_ongoing_run(state)
           return if recipe_waits?(state, ongoing, "recipe-step")
           fresh = ongoing.nil?
@@ -338,7 +346,7 @@ module Burl
       # into"). Offered at any depth (burl-coordinator, 2026-11-20).
       def recipe_step_into! : Nil
         refusing("run the recipe") do
-          state = recipe_runnable_state || return
+          state = recipe_runnable_state("recipe-step-into") || return
           ongoing = recipe_ongoing_run(state)
           return if recipe_waits?(state, ongoing, "recipe-step-into")
           fresh = ongoing.nil?
@@ -355,7 +363,7 @@ module Burl
       # Only a paused run has a frame to leave, so it starts none.
       def recipe_step_out! : Nil
         refusing("run the recipe") do
-          state = recipe_runnable_state || return
+          state = recipe_runnable_state("recipe-step-out") || return
           ongoing = recipe_ongoing_run(state)
           return if recipe_waits?(state, ongoing, "recipe-step-out")
           run = ongoing || return
@@ -367,7 +375,7 @@ module Burl
       # Run, or continue a paused run to its end.
       def recipe_run! : Nil
         refusing("run the recipe") do
-          state = recipe_runnable_state || return
+          state = recipe_runnable_state("recipe-run") || return
           ongoing = recipe_ongoing_run(state)
           return if recipe_waits?(state, ongoing, "recipe-run")
           run = ongoing || recipe_start_run!(state) || return
@@ -442,6 +450,7 @@ module Burl
         blur_recipe_verb_value!(keep: true)
         state.counting = nil
         state.panel = RecipePanel::None
+        state.asked = nil
         @recipe_kept.runs.delete(@body_note_id) unless state.run.try(&.status.paused?)
       end
 
@@ -487,6 +496,7 @@ module Burl
         state = recipe_state!
         return say_status!("A run is paused: continue or stop it first.") if recipe_paused?(state)
         state.panel = RecipePanel::Accept
+        state.asked = nil
         state.accept_first = 0
         state.accept_seen = nil
         state.accept_key = nil
@@ -526,7 +536,10 @@ module Burl
         # The bell's list and the File menu's row count what still waits.
         forget_to_accept!
         accept_menu_ask!
+        asked = recipe_run_state.try(&.asked)
         recipe_close! if recipe_run_state.try(&.panel.accept?)
+        # The question before a run: its accept starts what was pressed.
+        @actions[asked].call if accepted && asked
       end
 
       # Accept found the recipe or a verb it reaches reading other than the
@@ -565,19 +578,25 @@ module Burl
         false
       end
 
-      private def recipe_runnable_state : RecipeRunState?
+      # The state a run may start or go on in, or nil when it may not.
+      #
+      # A recipe that is not accepted on this computer as it reads is asked
+      # about once, here, before anything runs: the accept panel opens as
+      # the question, and its accept starts `action` (REVIEW 3101). What
+      # is typed is saved first, so a person's own text, which that save
+      # accepts, is never asked about. A paused run goes on.
+      private def recipe_runnable_state(action : String) : RecipeRunState?
         return nil unless recipe_run_bar? && recipe_ready_to_read?
         return nil if recipe_working?
-        gated = Burl::Recipe::Acceptance.gates_runs?
-        if gated && !recipe_accepted?
-          recipe_accept_open!
-          return nil
-        end
         flush_body! if @body_autosaver.dirty? && @recipe_queued.nil?
         state = recipe_state!
-        # A paused run whose recipe changed says so (`#recipe_ongoing_run`).
-        return state if !gated || recipe_paused?(state) || recipe_screen_accepted?
+        return state if recipe_paused?(state) || recipe_screen_accepted?
         recipe_accept_open!
+        recipe_run_state.try do |opened|
+          next unless opened.panel.accept?
+          opened.asked = action
+          opened.asked_changed = recipe_accepted_before?
+        end
         nil
       end
 

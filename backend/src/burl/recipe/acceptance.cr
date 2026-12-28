@@ -28,9 +28,11 @@ module Burl
       # Whether run and step through wait until the recipe is accepted. Off
       # for now (Paul, 2026-12-21: "Lets disable it for now"; plan 430,
       # ACCEPTOFF). Everything else here stays as it was, and a schedule
-      # still runs only an accepted recipe. Turning this on again brings
-      # back a stop on every rename of a table's heading, which changes the
-      # hash (slice 2478, AC 5a): branch lane-rl9-accept-parked has the fix.
+      # still runs only an accepted recipe. The window asks once before a run
+      # by hand of a recipe that is not accepted as it reads, whatever this
+      # says (REVIEW 3101); on, it brings back the bar's "not accepted" and
+      # its dimmed buttons. A rename of a table's heading keeps the accept
+      # (`#carrying`).
       class_property? gates_runs : Bool = false
 
       def initialize(@db : Merkle::Session, @notes : Notes, @device_id : String = DeviceId.current)
@@ -495,6 +497,13 @@ module Burl
       def accepted_how(note_id : Int64) : AcceptSignature::Kind?
         note = @notes.find(note_id) || return nil
         signed_row(note.stable_id).try(&.[3])
+      end
+
+      # Whether this computer accepted some text of the note before, whatever
+      # the note reads now: it holds a row for it that it signed.
+      def accepted_before?(note_id : Int64) : Bool
+        note = @notes.find(note_id) || return false
+        !signed_row(note.stable_id).nil?
       end
 
       # The row, and the way its signature says it was made.
