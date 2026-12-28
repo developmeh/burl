@@ -166,7 +166,7 @@ module Burl
       # "off", nil when home sent none (an older home: unknown, not off).
       # `sync_up`: the host drains a send by diff (`POST /sync/up`). An
       # older host says nothing, and is sent the whole file.
-      record Roots, live : String, roots : Array(Root), receive : Bool? = nil, sync_up : Bool = false do
+      record Roots, live : String, roots : Array(Root), receive : Bool? = nil, sync_up : Bool = false, keeps_files : Bool = false do
         # ADR-0034 §2, evaluated locally: the trees this side also names.
         # The **caller** intersects rather than the host, which is the
         # whole point of the rule being derived -- neither end has to be
@@ -406,7 +406,7 @@ module Burl
           when "on"  then true
           when "off" then false
           end,
-          sync_up: response.headers[Host::SYNC_UP_HEADER]? == "on")
+          sync_up: response.headers[Host::SYNC_UP_HEADER]? == "on", keeps_files: keeps_files?(response.headers))
       end
 
       # One attachment's bytes by content hash, or nil if the host holds
