@@ -90,12 +90,12 @@ module Burl
       # waits for.
       private def sweep_files(ids : Array(Int64)) : Nil
         ids.uniq.each do |id|
-          row = @conn.query_one?(<<-SQL, id, as: {String?})
-            SELECT content_hash FROM files f
+          row = @conn.query_one?(<<-SQL, id, as: {Int64, String?})
+            SELECT f.id, content_hash FROM files f
              WHERE f.id = ? AND NOT EXISTS (SELECT 1 FROM note_files n WHERE n.file_id = f.id)
             SQL
           next unless row
-          digest = row[0]
+          digest = row[1]
           next if digest && @waiting.includes?(digest)
           @conn.exec "DELETE FROM files WHERE id = ?", id
         end
