@@ -8,6 +8,9 @@ module Burl
     # trigger they ran without is put back.
     class_property before_trigger_return : Proc(DB::Connection, Nil)? = nil
 
+    # For a spec: called before a merge reads an embedded file.
+    class_property before_contents_read : Proc(DB::Connection, Nil)? = nil
+
     private class Pass
       # Digests an attachment question waits for, from this merge or an
       # earlier one.
@@ -104,6 +107,7 @@ module Burl
       end
 
       private def readable(reader : Attachments, name : String) : Bytes?
+        Import.before_contents_read.try(&.call(@conn))
         reader.sqlar_bytes?(name)
       rescue
         nil
