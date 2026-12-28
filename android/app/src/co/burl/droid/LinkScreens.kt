@@ -52,7 +52,7 @@ class LinkScreens(private val a: Activity, private val s: Screens) {
 
     // android-link-missing.svg, under `bar`.
     fun missing(bar: View, link: BurlLink, notebooks: Int, home: String,
-                onSync: (() -> Unit)?, onTree: () -> Unit): View {
+                onSync: (() -> Unit)?, onTree: () -> Unit, synced: Boolean = false): View {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette.BG) }
         col.addView(bar)
         col.addView(strip(link, null))
@@ -62,7 +62,7 @@ class LinkScreens(private val a: Activity, private val s: Screens) {
             setPadding(s.dp(40), s.dp(132), s.dp(40), 0)
         }
         body.addView(s.text(LinkWords.MISSING_TITLE, 18f, bold = true, gravity = Gravity.CENTER))
-        body.addView(s.text(LinkWords.missingLine(notebooks),
+        body.addView(s.text(if (synced) LinkWords.stillMissingLine(notebooks, home) else LinkWords.missingLine(notebooks),
             14f, Palette.MUTED), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(18) })
         if (onSync != null) body.addView(pill("Sync with $home now", primary = true, onSync), pillLp(top = 42))

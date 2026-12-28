@@ -78,11 +78,16 @@ object LinkWords {
     fun tookElsewhere(part: String, machine: String, holder: String): String =
         "It is not in $part, the part you took from $machine. It is in $holder."
 
-    fun missingLine(notebooks: Int): String {
-        val looked = if (notebooks == 1) "The notebook on this phone does not hold it."
-                     else "None of the $notebooks notebooks on this phone holds it."
-        return "$looked A sync may bring it, if it is newer than the last one."
-    }
+    private fun looked(notebooks: Int) =
+        if (notebooks == 1) "The notebook on this phone does not hold it."
+        else "None of the $notebooks notebooks on this phone holds it."
+
+    fun missingLine(notebooks: Int): String =
+        "${looked(notebooks)} A sync may bring it, if it is newer than the last one."
+
+    // The same screen after the sync asked for from it did not bring the note (REVIEW 3105).
+    fun stillMissingLine(notebooks: Int, home: String): String =
+        "${looked(notebooks)} The sync did not bring it. It may be in another notebook, or not on $home yet."
 }
 
 // A link the person asked to sync for, kept for that notebook's next sync to

@@ -2497,7 +2497,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // The open one first: a part of the named notebook that is open stays.
             val home = LinkSearch.named(listOfNotNull(nb?.takeIf { it in books.ids }) + books.ids, link.notebook) { notebookOf(it) }
             if (home != null && home != nb) { openLinkIn(home, link); return }
-            if (afterSync || !lookFor(link)) runOnUiThread { showMissing(link) }
+            if (afterSync || !lookFor(link)) runOnUiThread { showMissing(link, afterSync) }
             return
         }
         val o = org.json.JSONObject(json)
@@ -2547,7 +2547,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // android-link-missing.svg. Back, like its second button, goes to the tree.
-    private fun showMissing(link: BurlLink) {
+    private fun showMissing(link: BurlLink, synced: Boolean = false) {
         val note = prefs.getString("note", null)
         val home = CopyAge.homeName(prefs.getString("home", null), address())
         val (words, ok) = chipWords()
@@ -2555,7 +2555,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val view = links.missing(screens.bar("burl", null, screens.chip(words, ok), onMenu = toTree), link,
             books.ids.size, home,
             onSync = note?.let { { syncFor(link) } },
-            onTree = toTree)
+            onTree = toTree, synced = synced)
         showScreen(view, toTree)
     }
 
