@@ -69,7 +69,7 @@ At the left of the footer's chips, a bell shows two numbers, such as "2 | 1": th
 - **Changes**: the five notes that changed most recently, newest first. Each shows when it changed and how many lines were added, changed and removed, and a note holding an unanswered question is marked "? 1 open". Click the bell or its first number to open this tab.
 - **Remarks**: the lines with remarks that are new since you looked, each with its note and line, who wrote the newest remark and when, and its first words. Click a row to open the note with that line's remark card open.
 - **Questions**: the notes holding unanswered questions, newest asked first, each with its newest question. Click the bell's second number to open this tab.
-- **To accept**: what waits for your accept on this computer: notes whose guidance you have not accepted here, recipes with a schedule or a trigger that you have not accepted here, and dated todo lines that wait for you. Click a row to open its note and accept there; the list itself accepts nothing. **Not now** at a row's right end puts that row off on this computer until its text changes, and **Show them** at the foot lists the rows you put off. A row you put off is still not accepted. The tab lists what you have not accepted on this computer yourself: guidance that a computer or person you trust signed can already be in force while its note is listed. The bell's numbers do not count this tab; open the bell and press **To accept**.
+- **To accept**: what waits for your accept on this computer: notes whose guidance you have not accepted here, recipes with a schedule or a trigger that you have not accepted here, and dated todo lines that wait for you. Click a row to open its note and accept there; the list itself accepts nothing. **Read and accept (N)...** under the hint opens [the To accept page](#the-to-accept-page), which lists every guidance text and recipe that waits and has one button for them all. **Not now** at a row's right end puts that row off on this computer until its text changes, and **Show them** at the foot lists the rows you put off. A row you put off is still not accepted. The tab lists what you have not accepted on this computer yourself: guidance that a computer or person you trust signed can already be in force while its note is listed. The bell's numbers do not count this tab; open the bell and press **To accept**.
 
 Switch between the tabs at the top of the list. Click a note to open it. Esc, a click outside, or a second click on the same number closes the list.
 
@@ -92,6 +92,16 @@ To turn an open question into a task, right-click its row in the **? open questi
 
 In a notebook with What changed off, the view says so and offers **Turn it on**. The questions filter still works.
 
+## The To accept page
+
+**Read and accept (N)...**, under the hint in the bell's **To accept** tab, fills the main pane with every guidance text and every recipe with a schedule or a trigger that waits for your accept on this computer. Opening it accepts nothing, and nothing opens it by itself.
+
+Each row shows how long the text is and who wrote it as far as burl knows. `not signed` means no key signed the text. `signed as NAME, not somebody you trust` means a key signed it and that key does not count on this computer; the name is the one the key's holder chose. `written by you, on NAME` and `written by NAME` are for a key that counts here: this computer's, a computer linked with it, a person you trust, or an assistant you ticked. A recipe is always `not signed`. A yellow band counts the texts whose writer burl does not know. If the notebook came from somebody else, read each one before you accept.
+
+Click a row to read its text in place, and click it again to close it. A recipe's row also shows every verb note it uses, in full, and says when the recipe reads the whole notebook. A line that holds characters the page cannot draw ends with `(this line has characters that do not show)`. **Not now** in an opened row puts the row off until its text changes, as in the bell, and **Show it** at the foot brings the rows you put off back.
+
+**Accept these N** accepts every text on the page as it reads there, on this computer, all together. A text that changes while the page is open is marked `changed while this list was open` and left out of the button until you open its row again. A text that starts to wait while the page is open is not added. Guidance that was removed, and dated todo lines, are counted at the foot and accepted on their own notes. No key presses the button: Enter, Delete and Tab do nothing while the page is shown. If this computer's key cannot sign, or the notebook cannot be written, nothing is accepted, the list stays, and the page says why. Esc, a click in the tree, or selecting another note closes the page.
+
 ## When another writer changes a line you have open
 
 burl combines two changes to one line when they touch different words. If one writer changes `(A)` to `(B)` and another adds `+tag` to the same task, the line gets both. When both changed the same word, burl asks you instead of mixing their letters: `2 eggs` made `12 eggs` by one and `6 eggs` by the other is a conflict, not `16 eggs`. A word is whatever stands between spaces, so a number, a date and a word with its comma each count as one, and text written without spaces, such as Japanese, counts as one long word. The same rule applies when you [merge a copy](export-and-sync.md#bring-changes-back).
@@ -110,6 +120,7 @@ Importing a copy queues a different kind of conflict; see [Export, copies and sy
 - What do the green tint and the red wedge in the gutter mean?
 - How do I see what an assistant changed in my notes?
 - What do the numbers on the bell in the footer mean?
+- How do I accept everything that waits on this computer in one go?
 - How do I see everything that changed this week?
 - How do I get back to the list of updates after opening a note?
 - How do I find questions that are still waiting for an answer?
