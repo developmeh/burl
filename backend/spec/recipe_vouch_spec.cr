@@ -209,6 +209,35 @@ describe "what a typed save vouches for" do
     end
   end
 
+  it "keeps a recipe accepted over a typed edit of a verb note it reaches through another" do
+    with_vouch_rig do |rig|
+      inner = rig.note("Verb: Sweep {n: note}\n  Doc: Sweeps.\n  n: The note.\n  Archive n", "Sweep")
+      rig.note(VOUCH_VERB.sub("Archive n", "Sweep n"), "Tidy")
+      recipe = rig.note(VOUCH_CALLER, "Call")
+      rig.acceptance.accept!(recipe.id).should be_true
+      rig.acceptance.reach_of(VOUCH_CALLER).size.should eq(2)
+      rig.typed(inner, "Verb: Sweep {n: note}\n  Doc: Sweeps up.\n  n: The note.\n  Archive n")
+      rig.accepted?(recipe).should be_true
+      rig.row?(inner).should be_false
+    end
+  end
+
+  it "renews, of two recipes that reach the verb note, only the one that stood accepted" do
+    with_vouch_rig do |rig|
+      verb = rig.note(VOUCH_VERB, "Tidy")
+      other = rig.note("Verb: Sweep {n: note}\n  Doc: Sweeps.\n  n: The note.\n  Archive n", "Sweep")
+      both = rig.note("Recipe: Both\n  Tidy [[Log]]\n  Sweep [[Log]]", "Both")
+      one = rig.note(VOUCH_CALLER, "Call")
+      rig.acceptance.accept!(both.id).should be_true
+      rig.acceptance.accept!(one.id).should be_true
+      rig.notes.set_body(other.id, "Verb: Sweep {n: note}\n  Doc: Theirs.\n  n: The note.\n  Archive n")
+      rig.accepted?(both).should be_false
+      rig.typed(verb, VOUCH_VERB.sub("Tidies.", "Tidies up."))
+      rig.accepted?(one).should be_true
+      rig.accepted?(both).should be_false
+    end
+  end
+
   it "asks again for that recipe when the verb note is changed by a write that is not typed here" do
     with_vouch_rig do |rig|
       verb = rig.note(VOUCH_VERB, "Tidy")
