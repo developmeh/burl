@@ -320,7 +320,7 @@ module Burl
         # `Import::Pass#plan_attachments` does the descent, and
         # `Import::SCALAR_FIELDS` stays as it is: no attachment is a
         # scalar.
-        fields << "attachments" if base.attached != other.attached
+        fields << "attachments" unless base.attached.same_files?(other.attached) # rule:samefile
         fields
       end
     end
