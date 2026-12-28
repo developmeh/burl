@@ -363,16 +363,16 @@ describe Burl::UI::Theme do
     no_page_role.should eq(%w[base01 base02 base04 base06 base07])
     Theme::SLOT_ROLES.last.should eq("qualifier")
 
-    # Three of those five are the chrome's (#250), named in
-    # `CHROME_SLOTS` as Paul ruled them (plan 1857, theme item 5a, A),
-    # and never a slot a page role already has. Only base02 and base06
-    # are captioned unused.
+    # Four of those five are the chrome's, named in `CHROME_SLOTS` as
+    # Paul ruled them (plan 1857, theme items 5a and 5d, A), and never a
+    # slot a page role already has. Only base06 is captioned unused.
     Theme::CHROME_SLOTS.keys.each { |i| Theme::SLOT_ROLES[i].should be_nil }
     Theme.slot_words(1).should eq("rules, fills")
+    Theme.slot_words(2).should eq("selection")
     Theme.slot_words(4).should eq("hints, outlines")
     Theme.slot_words(7).should eq("chrome ink")
     unused = (0...Theme::SLOT_COUNT).reject { |i| Theme.slot_words(i) }.map { |i| Theme::SLOT_NAMES[i] }
-    unused.should eq(%w[base02 base06])
+    unused.should eq(%w[base06])
   end
 
   # #166 edits a scheme by replacing one slot at a time, and `Theme` is
@@ -453,13 +453,15 @@ describe Burl::UI::Theme do
   end
 
   # The contrast reading #166's editor puts under the swatch grid.
-  # `nil` for the two slots nothing draws and for `base00` itself,
+  # `nil` for the slot nothing draws (base06) and for `base00` itself,
   # because a contrast reading against the page for the page is a number
   # about nothing.
   it "reports a slot's contrast against the page, and nothing for a slot nothing draws" do
     t = Theme::BURL
     t.slot_contrast(0).should be_nil # base00 is the page
-    t.slot_contrast(2).should be_nil # nothing reads base02
+    # base02 is the selection band (item 5d), a fill: burl's body text
+    # #505050 on its skyblue, 4.0:1, the "low" the ruling's frame showed.
+    t.slot_contrast(2).not_nil!.should be_close(4.0, 0.1)
     t.slot_contrast(6).should be_nil
 
     # The chrome's inks answer against the page, as the editor's frames
@@ -527,8 +529,9 @@ describe Burl::UI::Theme do
     broken = Theme::BURL.with_slot(5, Theme::RGB.new(244, 244, 244))
     # base01 goes with it: a fill is measured by the body text on it
     # (`Theme::CHROME_SLOTS`, plan 1857 theme item 5a), and body text
-    # this pale cannot be read on a button either.
-    broken.illegible_slots.should eq([1, 5])
+    # this pale cannot be read on a button either, nor on the selection
+    # band (base02, item 5d): 1.8:1 on burl's skyblue.
+    broken.illegible_slots.should eq([1, 2, 5])
 
     # And a fill is caught on its own: a button fill the color of body
     # text leaves its label unreadable, though it stands out on the page.

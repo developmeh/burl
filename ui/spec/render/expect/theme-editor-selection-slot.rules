@@ -1,0 +1,17 @@
+# `base02` selected (plan 1857, theme item 5d, A, Paul 2026-11-26): the
+# selection band, `Chrome.selection`. Its swatch is no longer struck, and
+# as a fill it is measured by the body text on it, as base01 is: burl's
+# own #505050 on its skyblue reads `text on it 4.0:1 -- low`, the line
+# the ruling's frame showed. The caption and its line are
+# checked in `theme_selection_spec.cr`; this frame holds the swatch.
+mode ThemeEditor
+theme burl
+theme_slot 2 #66bfff
+theme_hex #66bfff
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it and their guidance marks
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s

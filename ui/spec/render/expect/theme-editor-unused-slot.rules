@@ -1,6 +1,8 @@
-# `base02`: one of the two slots burl reads for nothing (#166; base06 is
-# the other). It was base01 until THEME-5A (plan 1857, theme item 5a, A)
-# named base01 for the chrome; that frame is `theme-editor-fill-slot`.
+# `base06`: the one slot burl reads for nothing (#166). It was base01
+# until THEME-5A (plan 1857, theme item 5a, A) named base01 for the
+# chrome (that frame is `theme-editor-fill-slot`), then base02 until
+# THEME-5D (item 5d, A) made base02 the selection band (that frame is
+# `theme-editor-selection-slot`).
 #
 # **This frame is why the manifest grew a `theme` field.** Selecting a
 # slot nothing draws with changes no pixel in the note beside the
@@ -11,8 +13,8 @@
 # in `palette.cr` and against `Theme::CHROME_SLOTS`.
 mode ThemeEditor
 theme burl
-theme_slot 2 #66bfff
-theme_hex #66bfff
+theme_slot 6 #000000
+theme_hex #000000
 
 # The theme editor sits over the tree pane on purpose, so the note beside
 # it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints

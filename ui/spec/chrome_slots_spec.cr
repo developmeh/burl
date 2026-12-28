@@ -24,8 +24,10 @@ private CHROME_ROLES = Hash(String, Proc(Raylib::Color)).new.tap do |roles|
 end
 
 # The roles that read no base16 slot: `Theme#chrome_dark` (`burl01`) and
-# `Theme#chrome_error` (`burl02`). Those inks are theme item 5c's.
-private NOT_A_SLOT = %w[border text control_on error]
+# `Theme#chrome_error` (`burl02`), which are theme item 5c's inks, and
+# `accent`, the SKYBLUE that item 5d left fixed for what is not a
+# selection (`selection_sites_spec.cr`).
+private NOT_A_SLOT = %w[border text control_on error accent]
 
 # BURL with each of the seventeen slots a color no other slot, and
 # neither burl ink, holds.

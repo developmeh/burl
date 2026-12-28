@@ -3566,7 +3566,8 @@ theme-editor-open	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line w
 # note beside it is identical to the one above -- so the manifest's
 # `theme_slot` is the only thing that can say the editor is pointed
 # where it looks. It selected base01 until THEME-5A named that slot.
-theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:2
+theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:6
+theme-editor-selection-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:2
 # `base01`, a fill the chrome reads (rules, buttons, chips), as Paul
 # ruled it (plan 1857, "Decoration review, item 5a", A): not struck,
 # captioned `rules, fills`, and measured by the body text on it, `text
