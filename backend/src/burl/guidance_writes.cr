@@ -223,6 +223,18 @@ module Burl
 
     HOW = {"yours", "linked", "trusted", "ticked"}
 
+    # The signer of this exact text whose key counts here now, or nil:
+    # this machine's own first, then a linked machine, a trusted person, a
+    # ticked agent; the earliest row within each. It says who wrote a text
+    # and nothing about whether the text is in force (`.in_force`).
+    def self.signer(db : DB::Database | DB::Connection, note_stable_id : String,
+                    guidance_hash : String) : Signed?
+      found = reads(db, note_stable_id).select { |row| row.hash == guidance_hash && row.how }
+      found.min_by? { |row| HOW.index!(row.how.not_nil!) }.try do |row|
+        Signed.new(row.name, row.fingerprint, row.how.not_nil!)
+      end
+    end
+
     # A removal that is waiting for a press: the text that was in force
     # here and is gone (nil when this machine cannot say which), and the
     # counter Accept removal records.
