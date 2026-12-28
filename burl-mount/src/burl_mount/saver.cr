@@ -1,0 +1,240 @@
+require "burl-backend/burl"
+require "burl-backend/burl/notes_file_save"
+require "./given"
+require "./held"
+require "./save_base"
+
+module Burl
+  module Mount
+    # One save of one note, from the bytes a file was left with (ADR-0078).
+    # Saves run one at a time.
+    class Saver
+      # The most a saved file may hold.
+      LIMIT = 4 * 1024 * 1024
+      # How often a note that changes under a save is compared again.
+      TRIES = 3
+
+      enum Reason
+        NotText
+        TooLarge
+        NoteGone
+        ReadOnlyNote
+        Busy
+        NotWritable
+      end
+
+      # Nothing was written to the notebook or its log.
+      class Refusal < Exception
+        getter reason : Reason
+
+        def initialize(@reason : Reason)
+          super(@reason.to_s)
+        end
+      end
+
+      enum Outcome
+        Saved
+        Unchanged
+        # In the write log, for the newer burl that upgraded the notebook.
+        Kept
+      end
+
+      record Result, outcome : Outcome, waiting : Int32 = 0, restored : Int32 = 0,
+        ticks_dropped : Int32 = 0
+
+      # A save as the filesystem saw it. `at_open` is the version the file
+      # held when it was opened for writing, nil when the open emptied it. A
+      # nil writer is one whose process is not known.
+      record Save, note : String, bytes : Bytes, at_open : String?,
+        opener : Given::Owner?, writers : Array(Given::Owner?), program : String
+
+      # The note as one try reads it.
+      private record Found, id : Int64, markdown : Bool, hash : String?,
+        lines : Array(SaveBase::Line)
+
+      # What the log was given for a note, which its next save starts from.
+      private record Logged, text : String, lines : Array(SaveBase::Line)
+
+      @notes : Notes
+      @logged = {} of String => Logged
+
+      def initialize(@database : Database, @given : Given)
+        @notes = Notes.new(@database.db, writer: nil)
+        NoteLog.by = "mount:"
+      end
+
+      def save(save : Save) : Result
+        text = text_of(save.bytes)
+        # A save that would leave the note empty changes nothing.
+        return Result.new(Outcome::Unchanged) if text.blank?
+        by = NoteLog.by
+        begin
+          NoteLog.by = "mount:#{Saver.plain(save.program)}"
+          TRIES.times do
+            return attempt(save, text)
+          rescue Notes::FileSaveStale
+          end
+          raise Refusal.new(Reason::Busy)
+        ensure
+          NoteLog.by = by
+        end
+      rescue WriteRefused | HeldElsewhereRefused
+        raise Refusal.new(Reason::Busy)
+      rescue ReadOnly::Refused
+        raise Refusal.new(Reason::ReadOnlyNote)
+      rescue DB::Error | SQLite3::Exception | NewerFileRefused | UnknownSchemaRefused | ReplacedRefused
+        raise Refusal.new(Reason::NotWritable)
+      end
+
+      # A program's name as History may hold it: what it calls itself, made
+      # plain and short. Nothing is decided by it.
+      def self.plain(name : String) : String
+        plain = String.build do |io|
+          name.scrub.each_char do |char|
+            io << char unless char.control? || UNPRINTED.matches?(char.to_s)
+          end
+        end
+        while plain.bytesize > 15
+          plain = plain[0...-1]
+        end
+        plain
+      end
+
+      UNPRINTED = /[\p{Cf}\p{Zl}\p{Zp}]/
+
+      private def text_of(bytes : Bytes) : String
+        raise Refusal.new(Reason::TooLarge) if bytes.size > LIMIT
+        text = String.new(bytes)
+        raise Refusal.new(Reason::NotText) if !text.valid_encoding? || bytes.includes?(0_u8)
+        text
+      end
+
+      private def look(note : String) : Found
+        row = @database.db.query_one?("SELECT id, format FROM notes WHERE stable_id = ?", note,
+          as: {Int64, String})
+        raise Refusal.new(Reason::NoteGone) unless row
+        id, format = row
+        # The hash first: a change between the two reads fails the check the
+        # write makes against it.
+        hash = @notes.merkle.hash_of(id)
+        lines = @notes.blocks.of(id).map { |block| {block.stable_id, block.text} }
+        Found.new(id, format == "markdown", hash, lines)
+      end
+
+      private def owners(save : Save) : Array(Given::Owner?)
+        ([save.opener] + save.writers).uniq
+      end
+
+      private def readings(save : Save, found : Found) : Array(SaveBase::Reading)
+        owners(save).map do |owner|
+          next Given::Unknown.new.as(SaveBase::Reading) unless owner
+          SaveBase.reading(@given.of(owner, save.note), ->(hash : String) { version(found.id, hash) })
+        end
+      end
+
+      private def version(id : Int64, hash : String) : Array(SaveBase::Line)?
+        @notes.blocks_at(id, hash).try(&.map { |block| {block.stable_id, block.text} })
+      rescue Notes::BaseMismatch | Notes::BaseUnreadable
+        nil
+      end
+
+      private def attempt(save : Save, text : String) : Result
+        found = look(save.note)
+        at_open = save.at_open.try do |hash|
+          version(found.id, hash) || raise Refusal.new(Reason::NotWritable)
+        end
+        decision = SaveBase.choose(text, found.lines, at_open, readings(save, found))
+        read = decision.is_a?(SaveBase::Merge) ? decision.read : nil
+        # Every new line is named before the write, so what the writer holds
+        # and what the note gets name the same lines.
+        saved = decision.lines.map { |(id, line)| {(id || Notes.new_stable_id).as(String?), line} }
+
+        unchanged = saved.map(&.[1]) == found.lines.map(&.[1])
+        if unchanged && !@logged.has_key?(save.note)
+          record(save, found.hash, saved)
+          return Result.new(Outcome::Unchanged)
+        end
+
+        saved, kept, dropped = kept_entry(save.note, saved, read, found)
+        if (logged = @logged[save.note]?) && logged.text == text
+          return Result.new(Outcome::Kept, ticks_dropped: dropped)
+        end
+
+        base = case decision
+               in SaveBase::Merge   then decision.base
+               in SaveBase::Replace then found.lines
+               in SaveBase::Card    then [] of SaveBase::Line
+               end
+        lines = read ? Held.keep_moves(saved, read, found.lines) : saved
+        held = if found.markdown
+                 Held.questions(lines, found.lines, read, -> { Notes.new_stable_id })
+               else
+                 Held::Result.new(lines, [] of Held::Waiting, 0)
+               end
+        cards = held.waiting.map { |w| Notes::FileCard.new(w.id, w.base, w.text) }
+
+        begin
+          merged = @notes.file_save(found.id, found.hash, held.lines, base,
+            decision.is_a?(SaveBase::Card), cards, kept)
+        rescue KeptInLog
+          named = saved.compact_map { |(id, line)| id.try { |known| {known, line} } }
+          @logged[save.note] = Logged.new(text, named)
+          return Result.new(Outcome::Kept, ticks_dropped: dropped)
+        end
+        publish
+        hash = @notes.merkle.hash_of(found.id)
+        if merged.body == saved.join('\n', &.[1])
+          record(save, hash, saved)
+        else
+          record_apart(save, saved)
+        end
+        Result.new(Outcome::Saved, merged.conflicts + cards.size, held.restored)
+      end
+
+      # The log's entry for this save, and the saved lines as it names them.
+      # A save after one already in the log starts from that one, so no line
+      # is added twice.
+      private def kept_entry(note : String, saved : Array(Given::Line),
+                             read : Array(SaveBase::Line)?, found : Found)
+        base = read
+        if logged = @logged[note]?
+          texts = saved.map(&.[1])
+          paired = SaveBase.pair(logged.lines.map(&.[1]), texts)
+          saved = texts.map_with_index do |line, i|
+            id = paired[i].try { |at| logged.lines[at][0] } || Notes.new_stable_id
+            {id.as(String?), line}
+          end
+          base = logged.lines if read
+        end
+        change, dropped = saved, 0
+        if found.markdown
+          kept = Held.kept(saved, base, found.lines)
+          change, dropped = kept.lines, kept.dropped
+        end
+        entry = base ? base.to_json : WriteLog::UNKNOWN_BASE
+        {saved, Notes::FileKept.new(entry, change), dropped}
+      end
+
+      private def record(save : Save, hash : String?, saved : Array(Given::Line)) : Nil
+        return unless hash
+        digest = Given.digest(saved.join('\n', &.[1]))
+        owners(save).each do |owner|
+          @given.saved(owner, save.note, hash, digest) if owner
+        end
+      end
+
+      private def record_apart(save : Save, saved : Array(Given::Line)) : Nil
+        owners(save).each do |owner|
+          @given.saved_apart(owner, save.note, saved) if owner
+        end
+      end
+
+      # The lean tail, as burl-mcp refreshes it after a write. The write is
+      # committed, so a busy checkpoint is left for the next one.
+      private def publish : Nil
+        @database.save
+      rescue Database::CheckpointBusy
+      end
+    end
+  end
+end
