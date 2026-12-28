@@ -3558,10 +3558,9 @@ settings-theme-dropdown-open	settings,theme-dropdown-toggle
 # scheme's name and credit above them, and burl's own colours
 # everywhere because opening the editor deliberately forks nothing.
 theme-editor-open	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor
-# `base02`, one of the two slots burl draws nothing with (base06 is the
-# other; the selection band is `App::HIGHLIGHT`, plan 1857 theme item
-# 5d). The swatch is struck through, the caption reads `(unused)` and
-# the contrast row says so instead of quoting a ratio about nothing.
+# `base06`, the one slot burl draws nothing with. The swatch is struck
+# through, the caption reads `(unused)` and the contrast row says so
+# instead of quoting a ratio about nothing.
 # This is the frame with no pixels in the body pane to assert -- the
 # note beside it is identical to the one above -- so the manifest's
 # `theme_slot` is the only thing that can say the editor is pointed
