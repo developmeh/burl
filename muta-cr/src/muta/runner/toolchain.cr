@@ -109,15 +109,20 @@ module Muta
       # one where nothing failed.
       #
       # With `only`, each a `file:line`, the same program is compiled and
-      # runs just the examples at those lines.
+      # runs just the examples at those lines. They follow the directory or
+      # the file they are in: alone, they would be all that is compiled.
+      # `--location` cannot name them, because `crystal spec` takes an
+      # argument ending in `.cr:<line>` for a file and leaves the option
+      # without its value (Crystal 1.21.0).
       def spec(target : String?, dir : String, supervised : Supervised, only : Array(String) = [] of String) : Int32
         FileUtils.rm_rf(dir)
         Dir.mkdir_p(dir)
         cmd = [compiler, "spec", "--no-color"]
         cmd << "--link-flags" << @root.link_flags.join(" ") unless @root.link_flags.empty?
         cmd << "--junit_output" << File.join(dir, "output.xml")
-        only.each { |location| cmd << "--location" << location }
         cmd << target if target
+        cmd << "spec" if target.nil? && !only.empty?
+        cmd.concat(only)
         supervised.run(cmd, chdir: @root.root, env: @env,
           log: File.join(dir, "stdout.log"), readings: File.join(dir, "readings.tsv"))
       end
