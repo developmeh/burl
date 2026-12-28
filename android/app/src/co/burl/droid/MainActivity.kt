@@ -48,6 +48,8 @@ object Engine {
     // REVIEW 1588's screens (DROID-SCREENS): the bell's list, a note's open
     // questions for the answer sheet, and an Other field's text answer.
     external fun bell(): String
+    external fun conflictList(): String
+    external fun conflictsAt(path: String): String
     external fun questions(note: Long): String
     external fun answerText(note: Long, question: Int, option: Int, text: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
     // REMARKS (REVIEW 1908): write a remark on a line, a note's remarks as
@@ -396,6 +398,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // (REVIEW 2558 item 5). Null when Connect met no home key.
     @Volatile private var addHomeWords: String? = null
     private val ui by lazy { android.os.Handler(mainLooper) }
+    // Where a press on a pill or a list row is going: the note whose sheet
+    // comes up, the line it starts on, and which tab (REVIEW 3116). Null
+    // once the sheet is asked for or the page has landed.
+    private data class Aim(val sid: String, val line: String, val conflicts: Boolean)
+    private var aim: Aim? = null
+    private var conflictBox: FrameLayout? = null
+
     private var bellBox: FrameLayout? = null
     private var sheet: Sheet? = null
     private var footView: View? = null
@@ -632,6 +641,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     if (prefs.getString(PageGone.KEY, null) == it.page) prefs.edit().remove(PageGone.KEY).apply()
                 }
                 paintCounts()
+                if (samePage(url, landedPage)) aim = null
                 view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
                 view.evaluateJavascript(Pictures.CLICK_JS, null)
                 paintRemarks()
@@ -2139,25 +2149,30 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
-    // DROID-BADGE: each card's open questions, read one notebook at a time so
-    // a tap's work gets in between. The last number read is on the card
-    // meanwhile. The open notebook's is the bar's own total. `counting`
-    // ends an older walk when the list is shown again.
+    // DROID-BADGE: each card's open questions and conflicts, read one
+    // notebook at a time so a tap's work gets in between. The last numbers
+    // read are on the card meanwhile. The open notebook's are the bar's own.
+    // `counting` ends an older walk when the list is shown again.
     private var openCounts = 0
 
-    private fun cachedOpen(id: String): Int =
-        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getInt("openQuestions", 0)
+    private fun cachedCount(id: String, key: String): Int =
+        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getInt(key, 0)
 
     private fun countOpen(ids: List<String>, counting: Int) {
         val id = ids.firstOrNull() ?: return
         engine.execute {
             val file = copyFile(id)
-            val open = tree?.takeIf { id == nb }?.open
+            val own = tree?.takeIf { id == nb }
+            val open = own?.open
                 ?: if (file.exists()) SyncOutcome.count(Engine.openQuestions(file.path)).coerceAtLeast(0) else 0
+            val owed = own?.conflicts
+                ?: if (file.exists()) SyncOutcome.count(Engine.conflictsAt(file.path)).coerceAtLeast(0) else 0
             runOnUiThread {
                 if (counting != openCounts || id !in books.ids) return@runOnUiThread
-                getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit().putInt("openQuestions", open).apply()
+                getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit()
+                    .putInt("openQuestions", open).putInt("openConflicts", owed).apply()
                 multi.paintOpen(id, open)
+                multi.paintConflicts(id, owed)
                 if (root.getChildAt(0) === listFrame) countOpen(ids.drop(1), counting)
             }
         }
@@ -2170,7 +2185,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val cards = books.ids.map { id ->
             val (answers, remarks) = waiting[id] ?: (0 to 0)
             MultiScreens.Card(book(id), pairingOf(id), syncedWords(id), answers, id == nb, remarks,
-                sync = queue.card(id, { book(it).label }, syncProgress()), questions = cachedOpen(id),
+                sync = queue.card(id, { book(it).label }, syncProgress()), questions = cachedCount(id, "openQuestions"), conflicts = cachedCount(id, "openConflicts"),
                 canceled = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("canceled", false),
                 failed = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("failed", false))
         }
@@ -2183,6 +2198,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             onRemove = { id -> askRemove(id) },
             onAdd = { startAdd() },
             phone = phoneRow(),
+            onQuestions = { id -> pressPill(id, conflicts = false) },
+            onConflicts = { id -> pressPill(id, conflicts = true) },
             syncs = MultiScreens.Syncs(onSync = { id -> requestSync(id) }, onStop = { requestCancelPull() },
                 onCancel = { id -> cancelQueued(id) }, onSyncAll = { syncAll() }, running = { runningCardWords = it }))
         listFrame = frame
@@ -2915,7 +2932,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val bell = views.bell(tree?.open ?: 0) { openBell() }
         bellBox = bell
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(views.topBar(prefs.getString("label", null) ?: "burl", bell, chip, onMenu = { pillTap(search = false) }))
+        val conflicts = views.conflictButton(tree?.conflicts ?: 0) { openConflicts() }
+        conflictBox = conflicts
+        column.addView(views.topBar(prefs.getString("label", null) ?: "burl", bell, chip, onMenu = { pillTap(search = false) }, conflicts = conflicts))
         // LINK-A (o3): the add's pair request, still waiting above the new notebook.
         column.addView(newPairSlot())
         val elsewhere = syncingId?.takeIf { it != nb }
@@ -2954,6 +2973,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun paintCounts() {
         val model = tree
         bellBox?.let { views.paintBell(it, model?.open ?: 0) }
+        conflictBox?.let { views.paintConflictButton(it, model?.conflicts ?: 0) }
         paintAnswerStrip(model?.byPage(pageUrl))
     }
 
@@ -3096,6 +3116,14 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             }
             return
         }
+        // A press aimed at this note: its sheet comes up, whatever was there.
+        val aimed = aim?.takeIf { row != null && it.sid == row.sid && (open > 0 || owed > 0) }
+        if (aimed != null && row != null) {
+            aim = null
+            dropAnswerStrip()
+            if (owed > 0) loadConflictStrip(row, open, expand = true, aimed = aimed) else loadAnswerStrip(row, open, expand = true, aimed = aimed)
+            return
+        }
         if (row == null) { dropAnswerStrip(); return }
         val current = answerStrip?.takeIf { !it.closed && answerNote == row.id }
         val up = current != null && sheetUp(current)
@@ -3134,12 +3162,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // through them: "Save, next" writes the picks, redraws the page and the
     // counts, and moves on; Next moves on; Back steps to the one before
     // (REVIEW 2043 item 2, B). Past the last it closes.
-    private fun loadAnswerStrip(row: TreeModel.Row, open: Int, expand: Boolean) {
+    private fun loadAnswerStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null) {
         val frame = notebookFrame ?: return
         engine.execute {
             val answer = Engine.questions(row.id)
             if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
             val steps = AnswerModel.Steps(EngineJson.questions(answer.removePrefix("ok:")))
+            aimed?.takeIf { !it.conflicts }?.let { steps.startAtLine(it.line) }
             if (steps.done) return@execute
             runOnUiThread {
                 // The page or the frame moved on while the questions were read.
@@ -3160,7 +3189,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     halfStop = false, startFull = expand, peek = peek) {
                     if (answerStrip === opened) { answerStrip = null; answerNote = null; answerSteps = null; answerShow = null; setStripSpace(0) }
                 }
-                strip.onStop = { views.paintPeek(peek, tree?.rows?.find { it.id == row.id }?.open ?: open, sheetUp(strip)) }
+                strip.onStop = { views.paintPeek(peek, tree?.row(row.id)?.open ?: open, sheetUp(strip)) }
                 opened = strip
                 answerStrip = strip
                 answerPeek = peek
@@ -3170,6 +3199,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 answerShow = show
                 strip.open()
                 setStripSpace(strip.peekHeight)
+                sheet?.takeIf { !it.closed }?.raise()
                 raiseFoot()
             }
         }
@@ -3182,7 +3212,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // as well it has two tabs and opens on Conflicts, since they block the
     // note's text. A tab that runs out hands over to the other; past both,
     // the sheet closes.
-    private fun loadConflictStrip(row: TreeModel.Row, open: Int, expand: Boolean) {
+    private fun loadConflictStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null) {
         val frame = notebookFrame ?: return
         engine.execute {
             val answer = Engine.conflicts(row.id)
@@ -3196,11 +3226,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 if (answerStrip?.takeIf { !it.closed } != null && answerNote == row.id) return@runOnUiThread
                 val csteps = ConflictModel.Steps(lines)
                 val both = lines.isNotEmpty() && qsteps != null
-                var onConflicts = lines.isNotEmpty()
+                aimed?.let { if (it.conflicts) csteps.startAtLine(it.line) else qsteps?.startAtLine(it.line) }
+                // A press on a question comes up past the conflicts.
+                var onConflicts = lines.isNotEmpty() && !(aimed?.conflicts == false && qsteps != null)
                 val peek = views.conflictPeek(lines.size, if (both) open else 0, csteps.owedKept)
                 var opened: Sheet? = null
                 lateinit var show: (Int?) -> Unit
-                fun questionsOpen(): Int = tree?.rows?.find { it.id == row.id }?.open ?: open
+                fun questionsOpen(): Int = tree?.row(row.id)?.open ?: open
                 fun body(focus: Int?): Sheet.Body {
                     val inner = if (onConflicts) views.conflictBody(csteps, both, { csteps.back(); show(null) }) { v ->
                         if (v == null) { csteps.next(); show(null) } else saveConflict(row.id, csteps, v) { show(null) }
@@ -3220,7 +3252,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     if (answerStrip === opened) { answerStrip = null; answerNote = null; answerSteps = null; answerShow = null; answerConflicts = false; setStripSpace(0) }
                 }
                 strip.onStop = {
-                    val now = tree?.rows?.find { it.id == row.id }
+                    val now = tree?.row(row.id)
                     views.paintConflictPeek(peek, now?.conflicts ?: lines.size, if (both) now?.open ?: open else 0, sheetUp(strip), now?.kept ?: csteps.owedKept)
                 }
                 opened = strip
@@ -3233,6 +3265,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 answerShow = qsteps?.let { { focus: Int? -> onConflicts = false; show(focus) } }
                 strip.open()
                 setStripSpace(strip.peekHeight)
+                sheet?.takeIf { !it.closed }?.raise()
                 raiseFoot()
             }
         }
@@ -3406,6 +3439,47 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         showEntrySheet(frame, e)
     }
 
+    // The conflict list behind the bar's button (conflict-list-a.svg).
+    private fun openConflicts() {
+        engine.execute {
+            val answer = Engine.conflictList()
+            Log.i(TAG, "conflicts: ${answer.take(80)}")
+            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
+            val noted = EngineJson.conflictList(answer.removePrefix("ok:"))
+            runOnUiThread { openSheet(views.conflictListBody(noted) { sid, line -> openAimed(sid, line, conflicts = true) }) }
+        }
+    }
+
+    // A list's row, or the one thing a pill counted: land on its line with
+    // the sheet up on it.
+    private fun openAimed(sid: String, line: String, conflicts: Boolean) {
+        closeSheet()
+        aim = Aim(sid, line, conflicts)
+        openLink(BurlLink(sid, line))
+    }
+
+    // A card's pill: that notebook, then its one question or conflict, or
+    // the list of them. While a sync holds the engine it opens the notebook
+    // only, as the card does.
+    private fun pressPill(id: String, conflicts: Boolean) {
+        val busy = syncingId != null
+        switchTo(id)
+        if (busy) return
+        engine.execute {
+            if (nb != id || !opened) return@execute
+            val answer = if (conflicts) Engine.conflictList() else Engine.bell()
+            if (!answer.startsWith("ok:")) return@execute
+            val json = answer.removePrefix("ok:")
+            val items = if (conflicts) EngineJson.conflictList(json).flatMap { n -> n.lines.map { n.sid to it.line } }
+                else EngineJson.bell(json).flatMap { n -> n.questions.map { n.sid to it.line } }
+            runOnUiThread {
+                val one = items.singleOrNull()
+                if (one != null) openAimed(one.first, one.second, conflicts)
+                else if (items.isNotEmpty()) { if (conflicts) openConflicts() else openBell() }
+            }
+        }
+    }
+
     // The bell's list (5-bell.png B). A row lands on its question as a burl
     // link does.
     private fun openBell() {
@@ -3415,7 +3489,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
             val asked = EngineJson.bell(answer.removePrefix("ok:"))
             runOnUiThread {
-                openSheet(views.bellBody(asked) { sid, line -> closeSheet(); openLink(BurlLink(sid, line)) })
+                openSheet(views.bellBody(asked) { sid, line -> openAimed(sid, line, conflicts = false) })
             }
         }
     }

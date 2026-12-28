@@ -18,18 +18,40 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
     // preferences, its pairing and the answers waiting in its copy.
     class Card(val book: Notebooks.Notebook, val pairing: Notebooks.Pairing, val synced: String, val pending: Int,
                val open: Boolean, val remarks: Int = 0, val sync: SyncQueue.Card = SyncQueue.Card.Idle,
-               val canceled: Boolean = false, val failed: Boolean = false, val questions: Int = 0)
+               val canceled: Boolean = false, val failed: Boolean = false, val questions: Int = 0, val conflicts: Int = 0)
 
-    // DROID-BADGE: each card's badge by notebook id, to paint a count that
-    // arrives without drawing the list again.
-    private val badges = HashMap<String, TextView>()
+    // DROID-BADGE: each card's two pills by notebook id, to paint a count
+    // that arrives without drawing the list again.
+    private val badges = HashMap<String, View>()
+    private val owing = HashMap<String, View>()
 
-    fun paintOpen(id: String, open: Int) {
-        val pill = badges[id] ?: return
-        val words = BellModel.badge(open)
-        pill.visibility = if (words == null) View.GONE else View.VISIBLE
-        pill.text = words ?: ""
-        pill.contentDescription = BellModel.heading(open)
+    fun paintOpen(id: String, open: Int) = paintPill(badges[id], open, BellModel.heading(open))
+    fun paintConflicts(id: String, owed: Int) = paintPill(owing[id], owed, ConflictModel.heading(owed))
+
+    private fun paintPill(press: View?, n: Int, said: String) {
+        if (press !is FrameLayout) return
+        val words = BellModel.badge(n)
+        press.visibility = if (words == null) View.GONE else View.VISIBLE
+        ((press.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = words ?: ""
+        press.contentDescription = said
+    }
+
+    // A pill that takes its own press: the glyph and the number as drawn
+    // (conflict-cards-a.svg), in a press area larger than the pill.
+    private fun pill(kind: Icon.Kind, ink: Int, fill: Int, onPress: () -> Unit): FrameLayout {
+        val look = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = s.rounded(fill, 9f)
+            setPadding(s.dp(5), 0, s.dp(6), 0)
+        }
+        look.addView(Icon(a, kind, ink), LinearLayout.LayoutParams(s.dp(13), s.dp(13)).apply { marginEnd = s.dp(3) })
+        look.addView(s.text("", 11f, ink, bold = true))
+        return FrameLayout(a).apply {
+            minimumWidth = s.dp(44)
+            addView(look, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(18), Gravity.CENTER))
+            setOnClickListener { onPress() }
+        }
     }
 
     // M8 (frame p8): Sync all above the cards, and each card's Sync, Stop or
@@ -44,7 +66,8 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
     // "Remove from this phone" (m6). The frame is returned so m6's sheet
     // can rise over it.
     fun notebooks(cards: List<Card>, back: () -> Unit, onOpen: (String) -> Unit, onPair: (String) -> Unit, onCode: (String) -> Unit, onChange: (String) -> Unit,
-                  onRemove: (String) -> Unit, onAdd: () -> Unit, phone: PhoneRow? = null, syncs: Syncs? = null): FrameLayout {
+                  onRemove: (String) -> Unit, onAdd: () -> Unit, phone: PhoneRow? = null, syncs: Syncs? = null,
+                  onQuestions: (String) -> Unit = {}, onConflicts: (String) -> Unit = {}): FrameLayout {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, s.dp(12), 0, s.dp(16)) }
         // p8: Sync all, full width, above the cards.
         syncs?.let { sy ->
@@ -56,7 +79,7 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
             })
         }
         badges.clear()
-        for (c in cards) body.addView(card(c, onOpen, onPair, onCode, onChange, onRemove, syncs), s.lp(top = 12))
+        for (c in cards) body.addView(card(c, onOpen, onQuestions, onConflicts, onPair, onCode, onChange, onRemove, syncs), s.lp(top = 12))
         // M5 (Paul, REVIEW 1908 item 3): This phone, moved here from the
         // drawer's foot, under the notebooks.
         if (phone != null) {
@@ -82,7 +105,7 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
         return frame
     }
 
-    private fun card(c: Card, onOpen: (String) -> Unit, onPair: (String) -> Unit, onCode: (String) -> Unit, onChange: (String) -> Unit,
+    private fun card(c: Card, onOpen: (String) -> Unit, onQuestions: (String) -> Unit, onConflicts: (String) -> Unit, onPair: (String) -> Unit, onCode: (String) -> Unit, onChange: (String) -> Unit,
                      onRemove: (String) -> Unit, syncs: Syncs? = null): View {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -92,21 +115,22 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
             setOnClickListener { onOpen(c.book.id) }
         }
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        // The badge sits after the name, in the bell's pill. It takes no
-        // press of its own, so the row's press goes through. The name is
-        // the one that shrinks.
+        // The pills sit after the name (REVIEW 3116). Each takes its own
+        // press; the name is the one that shrinks. Their press areas are
+        // taller than the name, taken back by the margins, so the card
+        // keeps its height.
         val name = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         name.addView(s.text(c.book.label, 16f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val pill = s.text("", 11f, Palette.WARN, bold = true, gravity = Gravity.CENTER).apply {
-            background = s.rounded(Palette.WARN_BG, 8f)
-            setPadding(s.dp(5), 0, s.dp(5), 0)
-            minWidth = s.dp(18)
-        }
-        name.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(17))
-            .apply { marginStart = s.dp(8) })
-        badges[c.book.id] = pill
+        val asked = pill(Icon.Kind.QUESTION, Palette.WARN, Palette.WARN_BG) { onQuestions(c.book.id) }
+        val owed = pill(Icon.Kind.CONFLICT, Palette.ACCENT, Palette.ACCENT_BG) { onConflicts(c.book.id) }
+        for (press in listOf(asked, owed)) name.addView(press,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(32))
+                .apply { marginStart = s.dp(4); topMargin = -s.dp(6); bottomMargin = -s.dp(6) })
+        badges[c.book.id] = asked
+        owing[c.book.id] = owed
         paintOpen(c.book.id, c.questions)
+        paintConflicts(c.book.id, c.conflicts)
         // The row wraps its content, so the name's weight only takes from it
         // when the two do not fit, and never pushes the badge to the far side.
         words.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))

@@ -273,14 +273,15 @@ class Drawer(private val a: Activity, private val s: Screens) {
         // the JVM-tested TreeModel).
         fun parse(json: String): TreeModel {
             val tree = JSONObject(json)
-            val arr = tree.getJSONArray("rows")
-            return TreeModel((0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
+            fun read(arr: org.json.JSONArray?): List<TreeModel.Row> = (0 until (arr?.length() ?: 0)).map { i ->
+                val o = arr!!.getJSONObject(i)
                 TreeModel.Row(o.getLong("id"), o.getString("sid"), if (o.isNull("parent")) null else o.getLong("parent"),
                     o.getString("title"), o.getInt("open"), o.optString("page", ""),
                     if (o.isNull("home")) null else o.optLong("home"), o.optString("updated", ""),
                     o.optInt("conflicts", 0), o.optInt("kept", 0))
-            }, open = tree.getInt("open"))
+            }
+            // A reader file written before "off" was sent has none.
+            return TreeModel(read(tree.getJSONArray("rows")), open = tree.getInt("open"), off = read(tree.optJSONArray("off")))
         }
     }
 }

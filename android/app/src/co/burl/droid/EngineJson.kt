@@ -55,6 +55,22 @@ object EngineJson {
             if (o.isNull("ended")) null else o.getString("ended")))
     }
 
+    // Engine.conflictList (DROID-CONFLICT-BADGE): the notes owing answers.
+    fun conflictList(json: String): List<ConflictModel.Noted> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val path = o.getJSONArray("path")
+            val lines = o.getJSONArray("lines")
+            ConflictModel.Noted(o.getString("sid"), if (o.isNull("home")) null else o.getLong("home"), o.getString("title"),
+                (0 until path.length()).map { path.getString(it) }, o.optString("updated", ""),
+                (0 until lines.length()).map { j ->
+                    val l = lines.getJSONObject(j)
+                    ConflictModel.Owed(l.getString("line"), l.getInt("row"), l.getString("mine"))
+                })
+        }
+    }
+
     // Engine.conflicts (plan 2052 PHONEQUEUE P4): the note's lines owed an
     // answer, in note order.
     fun conflicts(json: String): List<ConflictModel.Line> {

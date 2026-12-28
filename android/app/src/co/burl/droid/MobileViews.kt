@@ -38,7 +38,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     // it came back from the pill, which is gone), the notebook's name (M1),
     // the question mark (M6), the chip. `bell` and `chip` are built by the
     // callers so they can repaint them in place.
-    fun topBar(title: String, bell: View, chip: View, onMenu: (() -> Unit)? = null): View {
+    fun topBar(title: String, bell: View, chip: View, onMenu: (() -> Unit)? = null, conflicts: View? = null): View {
         val bar = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -53,6 +53,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         }
         bar.addView(s.text(title, 17f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        conflicts?.let { bar.addView(it, LinearLayout.LayoutParams(s.dp(44), s.dp(48))) }
         bar.addView(bell, LinearLayout.LayoutParams(s.dp(44), s.dp(48)).apply { marginEnd = s.dp(4) })
         bar.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(28)))
         val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -326,6 +327,68 @@ class MobileViews(private val a: Activity, private val s: Screens) {
                 }, LinearLayout.LayoutParams(s.dp(28), s.dp(18)))
                 row.addView(s.text(AnswerModel.title(q.title), 14f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = s.dp(12) })
+                row.addView(s.text("›", 18f, Palette.ACCENT), LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = s.dp(8) })
+                card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)))
+            }
+            body.addView(card, wrap(0, 12))
+        }
+        return body
+    }
+
+    // The conflicts button left of the bell (REVIEW 3116): the conflict
+    // glyph with its count in a blue pill, and no button at 0.
+    fun conflictButton(owed: Int, onTap: () -> Unit): FrameLayout {
+        val box = FrameLayout(a).apply { setOnClickListener { onTap() } }
+        box.addView(Icon(a, Icon.Kind.CONFLICT, Palette.INK), FrameLayout.LayoutParams(s.dp(24), s.dp(24), Gravity.CENTER))
+        box.addView(s.text("", 10f, Palette.ACCENT, bold = true, gravity = Gravity.CENTER).apply {
+            background = s.rounded(Palette.ACCENT_BG, 8f)
+            setPadding(s.dp(4), 0, s.dp(4), 0)
+            minWidth = s.dp(16)
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(16), Gravity.TOP or Gravity.END)
+            .apply { topMargin = s.dp(6); marginEnd = s.dp(2) })
+        paintConflictButton(box, owed)
+        return box
+    }
+
+    fun paintConflictButton(box: FrameLayout, owed: Int) {
+        val words = BellModel.badge(owed)
+        box.visibility = if (words == null) View.GONE else View.VISIBLE
+        (box.getChildAt(1) as TextView).text = words ?: ""
+        box.contentDescription = ConflictModel.heading(owed)
+    }
+
+    // The list of conflicts (conflict-list-a.svg), as the bell's list draws
+    // a note and its rows. A row hands back its note and line.
+    fun conflictListBody(noted: List<ConflictModel.Noted>, onLand: (String, String) -> Unit): View {
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(16), 0, s.dp(16), s.dp(24)) }
+        body.addView(s.text(ConflictModel.heading(ConflictModel.count(noted)), 18f, bold = true), wrap(4, 0))
+        body.addView(s.text(ConflictModel.subline(noted), 13f, Palette.MUTED), wrap(2, 12))
+        for (note in noted) {
+            val card = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                background = s.rounded(Palette.BG, 10f, Palette.RULE)
+                setPadding(s.dp(14), s.dp(12), s.dp(14), s.dp(4))
+            }
+            card.addView(s.text(note.title, 15f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+            val path = BellModel.pathLine(BellModel.Asked(note.sid, note.home, note.title, note.path, note.updated, emptyList()))
+            if (path.isNotEmpty()) card.addView(s.text(path, 12f, Palette.MUTED).apply {
+                isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+            }, wrap(2, 4))
+            for (l in note.lines) {
+                val row = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setOnClickListener { onLand(note.sid, l.line) }
+                }
+                row.addView(FrameLayout(a).apply {
+                    background = s.rounded(Palette.ACCENT_BG, 9f)
+                    addView(Icon(a, Icon.Kind.CONFLICT, Palette.ACCENT), FrameLayout.LayoutParams(s.dp(14), s.dp(14), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(s.dp(28), s.dp(18)))
+                val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+                words.addView(s.text(l.mine, 14f).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+                words.addView(s.text(ConflictModel.where(l), 12f, Palette.MUTED))
+                row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = s.dp(12) })
                 row.addView(s.text("›", 18f, Palette.ACCENT), LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = s.dp(8) })
                 card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)))
@@ -801,6 +864,9 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
             else column.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
+
+    // Over a sheet added after it: a list opened before the note's strip.
+    fun raise() { scrim.bringToFront(); panel.bringToFront() }
 
     fun close() {
         if (closed) return
