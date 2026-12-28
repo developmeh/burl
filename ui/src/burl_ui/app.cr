@@ -7300,7 +7300,8 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: !footer_target_at(mx, my).nil? || path_row_hit?(mx, my) || !link_search_hit(mx, my).nil?,
+          on_footer_target: !footer_target_at(mx, my).nil? || path_row_hit?(mx, my) || !link_search_hit(mx, my).nil? ||
+                            !empty_recent_hit(mx, my).nil?,
           updates_shown: updates_shown?)
       end
 
@@ -7533,6 +7534,7 @@ module Burl
         handle_tree_mouse
         tick_tree_autoscroll
         tick_tree_tooltip
+        tick_empty_recent
         tick_author_card
         tick_bad_date
         tick_recipe_hover

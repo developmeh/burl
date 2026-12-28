@@ -189,18 +189,23 @@ module Burl
       end
 
       private def draw_empty_body : Nil
+        @empty_recent_rows.clear
         return draw_link_search if @link_search && @db.in_memory?
+        recent = empty_recent_entries
+        recent = recent.first(App.empty_recent_fit(content_h, recent.size))
         x, _, w, _ = empty_state_bounds
         hints = EMPTY_BODY_HINTS.join(" " * 4)
         h = EMPTY_TITLE_SIZE + EMPTY_LINE_GAP + EMPTY_TEXT_SIZE +
             2 * EMPTY_LINE_GAP + EMPTY_TEXT_SIZE
+        h += App.empty_recent_extra(recent.size) unless recent.empty?
         y = (content_h - h) // 2
         y = draw_empty_line(EMPTY_BODY_TITLE, x, w, y, EMPTY_TITLE_SIZE, empty_title_color)
         y = draw_empty_line(EMPTY_BODY_TAGLINE, x, w, y, EMPTY_TEXT_SIZE, empty_text_color)
         # One extra gap before the hints: they are a different kind of
         # thing from the sentence above them (what this is vs. what to
         # press), and the mockup separates them the same way.
-        draw_empty_line(hints, x, w, y + EMPTY_LINE_GAP, EMPTY_TEXT_SIZE, empty_hint_color)
+        y = draw_empty_line(hints, x, w, y + EMPTY_LINE_GAP, EMPTY_TEXT_SIZE, empty_hint_color)
+        draw_empty_recent(recent, x, w, y)
       end
 
       # One centred, width-clamped line; returns the `y` the next one

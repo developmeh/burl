@@ -77,6 +77,7 @@ module Burl
         return true if replaced_repaint_hint? || damaged_repaint_hint?
         return true if away_repaint_hint?
         return true if tree_tooltip_repaint_hint?
+        return true if empty_recent_repaint_hint?
         return true if @tree_bar_reveal.holding? || @body_bar_reveal.holding? || @context_bar_reveal.holding?
         return true if author_card_repaint_hint?
         return true if bad_date_repaint_hint?
