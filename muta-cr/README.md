@@ -126,7 +126,10 @@ CRYSTAL_CACHE_DIR=/tmp/mut-cache muta-cr run --sites sites.txt --out /tmp/mut-ou
 It needs a clean git tree at the commit the sites file names, `git`,
 `setsid`, `sh` and `df` on PATH, and a compiler cache no other process
 uses.
-`--out` gets `results.tsv` and one directory per spec run.
+`--out` gets `results.tsv` and one directory per spec run. Each row names
+the baseline it was compared against (`baseline`, for example
+`backend-20261228T034000Z`, the time it was started) and how many seconds
+old that baseline was when the mutant was started (`baseline_age`).
 
 For each mutant it runs the affine spec first: the spec file named after
 the source file, or failing that after a directory above it. A mutant the
@@ -227,7 +230,7 @@ prefix such as `nix develop` is paid for once and not per mutant.
 ### A run that takes days
 
 A run over a whole tree outlasts the shell that started it, and is
-killed at least once before it ends. Three flags are for that run.
+killed at least once before it ends. Four flags are for that run.
 
 ```
 until muta-cr run --sites sites.txt --out /var/mut-out --resume --chunk 50; do
@@ -241,8 +244,8 @@ done
   a mutant on disk also left `in-flight.tsv` in `--out`; the resumed run
   restores the one file the marker names and runs that mutant again.
   Any other change in the tree refuses
-  with 3. The baseline is run again, and the whole-suite budget goes on
-  from what the recorded rows spent.
+  with 3. The baseline is run again unless `--baseline-key` finds one, and the
+  whole-suite budget goes on from what the recorded rows spent.
 - **`--chunk N`** stops after N mutants. The status is 18 while sites
   remain and 0 when the last one is recorded, so a supervisor that
   restarts on 18 and stops on anything else runs the file to its end.
@@ -250,6 +253,22 @@ done
   the cache's filesystems before each mutant. A write to a full disk
   leaves the file cut short, and the file a run writes most is the
   mutated source.
+- **`--baseline-key KEY`** uses the baseline an earlier start in the same
+  `--out` took under the same `KEY`, instead of running the unmutated
+  suite again. The key is how long a baseline may be trusted: give every
+  start of one night the same one, and the next night another. A baseline
+  is kept only when it is all green. It is used again only when the
+  commit, the compiler, the environment, the link flags, the deadline and
+  the memory cap are unchanged. The log names whatever differs.
+
+The machine can change between two starts in a way no such list shows. So
+a kill on a baseline an earlier start took is checked once more: the
+examples that failed are run on the unchanged tree. If they pass, the row
+stands and its `recheck` column reads `passed`. If one fails, or none of
+them can be run by itself, the row is void. It goes to `void.tsv` with the
+reason, a new baseline replaces the old one, and the mutant runs again
+(`recheck` reads `retaken`). The recheck runs only those examples, so it
+does not find an example that fails only in the company of the others.
 
 One run holds a tree at a time. The lock is a `flock` on
 `muta-cr-run.lock` in the tree's git directory, taken before anything is

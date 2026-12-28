@@ -13,6 +13,7 @@ require "./reap"
 require "./lock"
 require "./disk"
 require "./progress"
+require "./kept"
 require "../oracle"
 require "../sites"
 require "../gate/results"
@@ -49,7 +50,11 @@ module Muta
         # The free space asked of the tree's, the output's and the cache's
         # filesystems before each mutant; 0 asks for nothing.
         min_free_mb : Int64 = 0_i64,
-        free_kb : Disk::Probe = Disk::DF
+        free_kb : Disk::Probe = Disk::DF,
+        # A baseline taken under this key is used again by a later start
+        # given the same one; nil takes a baseline at every start.
+        baseline_key : String? = nil,
+        now : Proc(Time) = -> { Time.utc }
 
       # The status of a run that stopped at its `chunk` with sites still
       # to run. Not a refusal: a supervisor starts the next chunk on it,
@@ -62,6 +67,7 @@ module Muta
       @base_ids = {} of String => Set(Identity)
       @base_cases = {} of String => Int32
       @base_rows = {} of String => Array(String)
+      @baselines = {} of String => Kept::Baseline
       @usable = {} of String => Bool
       @cache = ""
       @full_left : Int32? = nil
@@ -100,7 +106,6 @@ module Muta
           end
           precheck(located, dest)
           roots.each { |root| baseline(root, dest) }
-          Tree.assert_clean(@dir, @paths, "after the baseline")
           more = loop_over(located, dest, done)
         ensure
           # On every way out, a refusal included: a guard that refuses
@@ -185,24 +190,36 @@ module Muta
       # first is kept beside it. If the second fails one too, the run
       # refuses with 19 and nothing is dropped from the baseline: a row
       # left out could hide a failure the tree really has.
-      private def baseline(root : Root, dest : String) : Nil
+      private def take_baseline(root : Root, dest : String) : Nil
         dir = File.join(dest, "baseline-#{root.name}")
+        taken = @o.now.call
         rc = @toolchains[root.name].spec(nil, dir, @supervised)
         unless (flaky = Outcome.conditional_failures(dir)).empty?
           kept = "#{dir}-first"
           FileUtils.rm_rf(kept)
           FileUtils.mv(dir, kept)
           @o.stdout.puts "baseline #{root.name}: the suite's own reporter failed (#{flaky.join("; ")}); taking it again, the first kept in #{kept}"
+          taken = @o.now.call
           rc = @toolchains[root.name].spec(nil, dir, @supervised)
           unless (again = Outcome.conditional_failures(dir)).empty?
             raise Refusal.new("the #{root.name} baseline failed the suite's own reporter twice: #{again.join("; ")}. " \
                               "A baseline holding it would refuse every clean run after it; take it on a quieter machine.", 19)
           end
         end
+        read_baseline(root, dir, Kept.fresh(root.name, taken))
+        @o.stdout.puts "baseline #{root.name}: exit #{rc}, #{@base_ids[root.name].size} non-passing example(s)"
+        Tree.assert_clean(@dir, @paths, "after the baseline")
+      end
+
+      private def read_baseline(root : Root, dir : String, baseline : Kept::Baseline) : Nil
         @base_cases[root.name] = Outcome.assert_ran(dir, "the #{root.name} baseline", @o.floor)
         @base_ids[root.name] = Outcome.identities(dir)
         @base_rows[root.name] = Outcome.ids(dir)
-        @o.stdout.puts "baseline #{root.name}: exit #{rc}, #{@base_ids[root.name].size} non-passing example(s)"
+        @baselines[root.name] = baseline
+      end
+
+      private def baseline(root : Root, dest : String) : Nil
+        take_baseline(root, dest)
       end
 
       # Runs every site past the recorded ones, and answers whether it
@@ -265,6 +282,8 @@ module Muta
         rel = rel_to(root, site.path)
         affine = Affine.for(root, rel)
         started = Time.instant
+        base = @baselines[root.name]
+        age = base.age(@o.now.call)
         landed = apply(site, flags)
         verdict = "NOT-APPLIED"
         killers = [] of Gate::Results::Killer
@@ -297,7 +316,8 @@ module Muta
 
         secs = (Time.instant - started).total_seconds.to_i
         row = Gate::Results::Row.new(n.to_s, site.path, site.line, site.op, site.token, landed,
-          affine ? File.join(root.dir, affine) : "none", build, verdict, killers, secs.to_s)
+          affine ? File.join(root.dir, affine) : "none", build, verdict, killers, secs.to_s,
+          base.id, age.to_s)
         {row, crash}
       end
 

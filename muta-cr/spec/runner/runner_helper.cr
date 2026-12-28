@@ -106,15 +106,23 @@ module RunnerSupport
 
   # What the stub does is decided by the comment on the line the tree's
   # diff added (`# mutant: <behaviour>`), so a sites row picks a verdict
-  # by the line it names. With no diff it is the baseline.
+  # by the line it names. With no diff it is the baseline, or a run of
+  # single examples when `--location` names some. A file in `STUB_DIR`
+  # changes every run after it: `green` passes the example that is red in
+  # every run, `drift` fails the example it names, as a changed machine
+  # does, and `rerun-dies` ends a run of single examples with status 9.
+  # `no-lines` leaves the line out of every JUnit row.
   STUB = <<-'SH'
     #!/bin/sh
     cmd="$1"; shift
     mark="$(git diff --unified=0 2>/dev/null | sed -n 's/^+[^+].*# mutant: \([a-z0-9-]*\).*/\1/p' | head -1)"
-    ok()   { printf '  <testcase file="s.cr" classname="%s" name="%s" line="1" time="0.0"/>\n' "$1" "$2" >> "$junit"; }
-    bad()  { printf '  <testcase file="s.cr" classname="%s" name="%s" line="1" time="0.0">\n    <%s message="x">x</%s>\n  </testcase>\n' "$1" "$2" "$3" "$3" >> "$junit"; }
+    only=""
+    at() { case "$1" in "is less"*) echo 1 ;; "is more"*) echo 2 ;; draws) echo 3 ;; "holds together") echo 4 ;; "stays up") echo 5 ;; *) echo 6 ;; esac; }
+    skip() { [ -n "$only" ] && case "$only " in *" s.cr:$(at "$1") "*) false ;; *) true ;; esac; }
+    ok()   { if skip "$2"; then return; fi; if [ "$(cat "$STUB_DIR/drift" 2>/dev/null)" = "$2" ]; then bad "$1" "$2" failure; return; fi; printf '  <testcase file="s.cr" classname="%s" name="%s" line="%s" time="0.0"/>\n' "$1" "$2" "$(at "$2")" >> "$junit"; }
+    bad()  { if skip "$2"; then return; fi; red=1; printf '  <testcase file="s.cr" classname="%s" name="%s" line="%s" time="0.0">\n    <%s message="x">x</%s>\n  </testcase>\n' "$1" "$2" "$(at "$2")" "$3" "$3" >> "$junit"; }
     open() { if [ -d "$junit" ]; then junit=/dev/null; else printf '<?xml version="1.0"?>\n<testsuite>\n' > "$junit"; fi; }
-    shut() { printf '</testsuite>\n' >> "$junit"; }
+    shut() { [ -e "$STUB_DIR/no-lines" ] && sed -i 's/ line="[0-9]*"//' "$junit"; printf '</testsuite>\n' >> "$junit"; }
     case "$cmd" in
     build)
       target=""; for a in "$@"; do target="$a"; done
@@ -128,16 +136,17 @@ module RunnerSupport
       if [ -e "$STUB_DIR/break-the-build" ]; then echo "Error: the tree does not build"; exit 1; fi
       exit 0 ;;
     spec)
-      junit=""; target=""
+      junit=""; target=""; red=0
       while [ $# -gt 0 ]; do
         case "$1" in
           --junit_output) junit="$2"; shift 2 ;;
           --link-flags) echo "link-flags $2" >> "$STUB_LOG"; shift 2 ;;
+          --location) only="$only $2"; shift 2 ;;
           --no-color) shift ;;
           *) target="$1"; shift ;;
         esac
       done
-      echo "spec ${target:-suite} ${mark:-clean}" >> "$STUB_LOG"
+      echo "spec ${target:-suite} ${mark:-clean}$only" >> "$STUB_LOG"
       if [ -n "$target" ]; then
         case "$mark" in
           crash) echo "Invalid memory access (signal 11) at address 0x0"; exit 11 ;;
@@ -154,7 +163,7 @@ module RunnerSupport
         case "$mark" in
           affine-failure) bad calc "is less" failure; ok calc "is more"; shut; exit 1 ;;
           affine-error)   ok calc "is less"; bad calc "is more" error; shut; exit 1 ;;
-          *)              ok calc "is less"; ok calc "is more"; shut; exit 0 ;;
+          *)              ok calc "is less"; ok calc "is more"; shut; exit "$red" ;;
         esac
       fi
       if [ -z "$mark" ] && [ -e "$STUB_DIR/baseline-writes" ]; then echo stray > stray.txt; fi
@@ -163,14 +172,15 @@ module RunnerSupport
       ok calc "is less"; ok calc "is more"; ok widgets "draws"
       if [ "$mark" = suite-failure ]; then bad suite "holds together" failure; else ok suite "holds together"; fi
       if [ "$mark" = suite-error ]; then bad suite "stays up" error; else ok suite "stays up"; fi
-      if [ "$mark" = suite-report ]; then printf '  <testcase file="spec/support/leak_guard.cr" classname="spec.support.leak_guard" name="the ui suite leaves nothing open or behind" line="96">\n    <failure message="x">x</failure>\n  </testcase>\n' >> "$junit"; fi
+      if [ "$mark" = suite-report ]; then red=1; printf '  <testcase file="spec/support/leak_guard.cr" classname="spec.support.leak_guard" name="the ui suite leaves nothing open or behind" line="96">\n    <failure message="x">x</failure>\n  </testcase>\n' >> "$junit"; fi
       if [ "$mark" = busy-report ]; then bad calc "is less [busy guard]" failure; fi
       if [ -z "$mark" ] && [ -s "$STUB_DIR/baseline-flaky" ]; then
         left="$(cat "$STUB_DIR/baseline-flaky")"
         if [ "$left" -gt 0 ]; then bad calc "is more [busy guard]" failure; echo $((left - 1)) > "$STUB_DIR/baseline-flaky"; fi
       fi
-      bad help "is red in every run" failure
-      shut; exit 1 ;;
+      if [ -e "$STUB_DIR/green" ]; then ok help "is red in every run"; else bad help "is red in every run" failure; fi
+      if [ -n "$only" ] && [ -e "$STUB_DIR/rerun-dies" ]; then shut; exit 9; fi
+      shut; exit "$red" ;;
     esac
     echo "stub crystal: unknown command $cmd" >&2; exit 64
     SH
@@ -185,6 +195,8 @@ module RunnerSupport
     getter dir : String
     getter work : String
     getter head : String
+    property now = Time.utc(2026, 12, 28, 3, 40)
+    property key : String? = nil
     getter dest : String
     getter stub_log : String
     getter stub_dir : String
@@ -259,7 +271,7 @@ module RunnerSupport
                 chunk : Int32? = nil, min_free_mb : Int64 = 0_i64,
                 free_kb : Muta::Runner::Disk::Probe = Muta::Runner::Disk::DF) : Muta::Runner::Run::Options
       Muta::Runner::Run::Options.new(project, sites_file(rows), @dest, full_budget, limits, floor, env,
-        @stdout, @stderr, NO_KERNEL_LOG, resume, chunk, min_free_mb, free_kb)
+        @stdout, @stderr, NO_KERNEL_LOG, resume, chunk, min_free_mb, free_kb, key, -> { now })
     end
 
     # Runs the sites and answers the rows written.
@@ -287,6 +299,23 @@ module RunnerSupport
 
     def dirt : String
       RunnerSupport.git(@dir, "status", "--porcelain")
+    end
+
+    # Sets a behaviour of the stub: a file in its directory.
+    def stub(name : String, text : String = "") : Nil
+      File.write(File.join(@stub_dir, name), text)
+    end
+
+    # Commits an edit of a file the sites do not name.
+    def commit(text : String) : Nil
+      File.write(File.join(@dir, "app/src/lonely.cr"), text)
+      RunnerSupport.git(@dir, "commit", "-qam", "more")
+      @head = RunnerSupport.git(@dir, "rev-parse", "HEAD")
+    end
+
+    # How many times the whole unmutated suite was run.
+    def baselines : Int32
+      stub_calls.count("spec suite clean")
     end
 
     def close : Nil

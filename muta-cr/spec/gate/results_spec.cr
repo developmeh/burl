@@ -27,7 +27,7 @@ describe "gate" do
     io = IO::Memory.new
     R.write_header(io)
     R.write_row(io, row)
-    io.to_s.lines.last.split('\t').size.should eq 11
+    io.to_s.lines.last.split('\t').size.should eq 14
     R.parse(io.to_s).should eq [row]
   end
 end

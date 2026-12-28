@@ -12,11 +12,20 @@ module Muta
 
     # One mutant's result, one row of a results file.
     module Results
-      COLUMNS = %w(n file line op token landed affine build verdict killers secs)
+      # The columns of the bash runner and of muta-cr's first format.
+      BASE = %w(n file line op token landed affine build verdict killers secs)
+
+      # `baseline` names the baseline the row was compared against and
+      # `baseline_age` its age in seconds when the mutant was started.
+      # `recheck` is `passed` for a kill on a reused baseline whose examples
+      # pass on the unchanged tree, `retaken` for a row run again after its
+      # first result was void, and `-` for any other.
+      COLUMNS = BASE + %w(baseline baseline_age recheck)
 
       # The first line of a results file in muta-cr's own format. A file
-      # without it is read as the bash runner's.
-      MAGIC = "# muta-cr results v1"
+      # with neither line is read as the bash runner's.
+      MAGIC    = "# muta-cr results v2"
+      MAGIC_V1 = "# muta-cr results v1"
 
       # One example that failed under a mutant and not in the baseline.
       # `kind` is `failure` (an assertion) or `error` (an exception). A row
@@ -27,7 +36,8 @@ module Muta
       record Row,
         n : String, file : String, line : Int32, op : String, token : String,
         landed : String, affine : String, build : String, verdict : String,
-        killers : Array(Killer), secs : String do
+        killers : Array(Killer), secs : String,
+        baseline : String = "-", baseline_age : String = "-", recheck : String = "-" do
         def landed? : Bool
           landed == "yes"
         end
@@ -43,11 +53,14 @@ module Muta
       def self.parse(text : String, source : String = "results") : Array(Row)
         lines = text.split('\n')
         lines.pop if lines.last? == ""
-        ours = lines.first? == MAGIC
-        lines.shift if ours
+        width = case lines.first?
+                when MAGIC    then COLUMNS.size
+                when MAGIC_V1 then BASE.size
+                end
+        lines.shift if width
         lines.shift # the column header
         lines.map_with_index do |line, i|
-          row_of(line.split('\t'), ours, "#{source}: row #{i + 1}")
+          row_of(line.split('\t'), width, "#{source}: row #{i + 1}")
         end
       end
 
@@ -114,20 +127,21 @@ module Muta
 
       def self.write_row(io : IO, r : Row) : Nil
         fields = [r.n, r.file, r.line.to_s, r.op, r.token, r.landed, r.affine,
-                  r.build, r.verdict, encode_killers(r.killers), r.secs]
+                  r.build, r.verdict, encode_killers(r.killers), r.secs, r.baseline, r.baseline_age, r.recheck]
         if bad = fields.find { |f| f.includes?('\t') || f.includes?('\n') }
           raise Refusal.new("a results field holds a tab or a newline: #{bad.inspect}", 3)
         end
         io << fields.join('\t') << '\n'
       end
 
-      private def self.row_of(f : Array(String), ours : Bool, where : String) : Row
-        if ours ? f.size != COLUMNS.size : f.size < COLUMNS.size
-          raise Refusal.new("#{where} has #{f.size} fields; a results row has #{ours ? "" : "at least "}#{COLUMNS.size}", 3)
+      private def self.row_of(f : Array(String), width : Int32?, where : String) : Row
+        if width ? f.size != width : f.size < BASE.size
+          raise Refusal.new("#{where} has #{f.size} fields; a results row has #{width || "at least #{BASE.size}"}", 3)
         end
-        killers = ours ? decode_killers(f[9]) : legacy_killers(f[9..-2].join('\t'))
+        killers = width ? decode_killers(f[9]) : legacy_killers(f[9..-2].join('\t'))
         line = f[2].to_i? || raise Refusal.new("#{where}: line #{f[2].inspect} is not a number", 3)
-        Row.new(f[0], f[1], line, f[3], f[4], f[5], f[6], f[7], f[8], killers, f[-1])
+        return Row.new(f[0], f[1], line, f[3], f[4], f[5], f[6], f[7], f[8], killers, f[-1]) unless width
+        Row.new(f[0], f[1], line, f[3], f[4], f[5], f[6], f[7], f[8], killers, f[10], f[11]? || "-", f[12]? || "-", f[13]? || "-")
       end
     end
   end

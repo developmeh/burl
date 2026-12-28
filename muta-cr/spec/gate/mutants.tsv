@@ -18,7 +18,7 @@ chain: killer present	chain: a kill with no killer	src/muta/gate/chain.cr	if no_
 chain: CRASHED term	chain: CRASHED is its own term	src/muta/gate/chain.cr	 - v("DID-NOT-FINISH") - v("CRASHED")	 - v("DID-NOT-FINISH")
 chain: whole killers	chain: CRASHED is its own term|chain: a later failure is by assertion|chain: a name holding ;failure is still an exception|chain: matches chain.awk on the 40-mutant run|parity: the backend bracket's verdicts equal the bash tool's, and every difference is explained|results: the killers run from field 10 to the one before secs|writer: a drifted site|writer: identical lines in one def get their own keys|writer: matches survivors.sh on the synthetic results|writer: the runner's own paths are not dirt	src/muta/gate/results.cr	legacy_killers(f[9..-2].join('\t'))	legacy_killers(f[9])
 results: a killer starts with its kind and a tab	chain: a name holding ;failure is still an exception|results: a name holding ; and ;failure is one killer	src/muta/gate/results.cr	mark = "#{kind}\t".to_slice	mark = kind.to_slice
-results: row length	results: a short row	src/muta/gate/results.cr	if ours ? f.size != COLUMNS.size : f.size < COLUMNS.size	if false
+results: row length	results: a short row	src/muta/gate/results.cr	if width ? f.size != width : f.size < BASE.size	if false
 results: escape ;	results: muta-cr's format round-trips any example name	src/muta/gate/results.cr	';' => "%3B", 	
 fresh: file exists	fresh: no survivors file	src/muta/gate/ratchet.cr	unless File.file?(survivors) && File.size(survivors) > 0	unless true
 fresh: zero survivors	fresh: zero survivors	src/muta/gate/ratchet.cr	        if rows == 0	        if false

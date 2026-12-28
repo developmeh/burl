@@ -107,12 +107,16 @@ module Muta
       # `crystal spec` runs, prints its examples, exits 0 and writes no
       # XML (Crystal 1.19.1, 2026-09-14), and a run with no XML reads as
       # one where nothing failed.
-      def spec(target : String?, dir : String, supervised : Supervised) : Int32
+      #
+      # With `only`, each a `file:line`, the same program is compiled and
+      # runs just the examples at those lines.
+      def spec(target : String?, dir : String, supervised : Supervised, only : Array(String) = [] of String) : Int32
         FileUtils.rm_rf(dir)
         Dir.mkdir_p(dir)
         cmd = [compiler, "spec", "--no-color"]
         cmd << "--link-flags" << @root.link_flags.join(" ") unless @root.link_flags.empty?
         cmd << "--junit_output" << File.join(dir, "output.xml")
+        only.each { |location| cmd << "--location" << location }
         cmd << target if target
         supervised.run(cmd, chdir: @root.root, env: @env,
           log: File.join(dir, "stdout.log"), readings: File.join(dir, "readings.tsv"))

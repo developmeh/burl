@@ -1,3 +1,4 @@
+require "html"
 require "../oracle"
 require "./suite_text"
 require "./refusal"
@@ -70,15 +71,22 @@ module Muta
       # and whether it failed (a `<failure>` or an `<error>`).
       def self.rows(dir : String) : Array({String, Bool})
         found = [] of {String, Bool}
+        each_row(dir) do |id, _tag, body|
+          found << {id, !body.nil? && (body.includes?("<failure") || body.includes?("<error"))}
+        end
+        found
+      end
+
+      # Each row as its `classname.name`, the rest of its opening tag and
+      # its body.
+      private def self.each_row(dir : String, &) : Nil
         Dir.glob(File.join(dir, "*.xml")).sort!.each do |f|
           Oracle.each_testcase(SuiteText.read(f)) do |tag, body|
             classname = tag[/\bclassname="([^"]*)"/, 1]? || ""
             name = tag[/\bname="([^"]*)"/, 1]? || ""
-            failed = !body.nil? && (body.includes?("<failure") || body.includes?("<error"))
-            found << {"#{classname}.#{name}", failed}
+            yield "#{classname}.#{name}", tag, body
           end
         end
-        found
       end
 
       # Every testcase the baseline recorded, as `classname.name`.
@@ -100,6 +108,19 @@ module Muta
           end
         end
         ids
+      end
+
+      # Where the examples named in `names` are, as `file:line`, for a run of
+      # only those. A busy-guard row carries its example's own file and line.
+      def self.locations(dir : String, names : Array(String)) : Array(String)
+        found = [] of String
+        each_row(dir) do |id, tag, _body|
+          next unless names.includes?(id)
+          file = tag[/\bfile="([^"]*)"/, 1]? || next
+          line = tag[/\bline="(\d+)"/, 1]? || next
+          found << "#{HTML.unescape(file)}:#{line}"
+        end
+        found.uniq!
       end
 
       # The rows a reporter of the suite's own adds, as `classname.name`:

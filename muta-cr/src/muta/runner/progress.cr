@@ -39,9 +39,20 @@ module Muta
                             "These results are another sites file's", 16)
         end
         File.write(path, whole) unless whole == text
+        upgrade(path, rows) unless whole.starts_with?("#{Gate::Results::MAGIC}\n")
         rows
       rescue ex : Gate::Refusal
         raise Refusal.new("#{ex.message}; a results file that does not parse cannot be resumed", 16)
+      end
+
+      # Writes the rows of an older format again in the one the run appends:
+      # a file of two row lengths does not parse.
+      private def self.upgrade(path : String, rows : Array(Gate::Results::Row)) : Nil
+        File.open("#{path}.new", "w") do |f|
+          Gate::Results.write_header(f)
+          rows.each { |row| Gate::Results.write_row(f, row) }
+        end
+        File.rename("#{path}.new", path)
       end
 
       private def self.about?(row : Gate::Results::Row, site : Sites::Site, n : Int32) : Bool
