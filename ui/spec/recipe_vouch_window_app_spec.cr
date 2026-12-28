@@ -395,7 +395,7 @@ describe "text the window writes that no person typed vouches for no recipe" do
   it "asks of a recipe note that a run made from a template" do
     vouch_window do |win|
       win.notes.create(nil, "Place")
-      win.notes.create(nil, "Tmpl", "Recipe: Count\nDoc: Copied.", format: "recipe")
+      win.notes.create(nil, "Tmpl", "Recipe: Count\n  Archive [[Place]]", format: "recipe")
       runner = win.notes.create(nil, "Runner",
         "Recipe: Runner\n  Make note \"Copy\" under [[Place]] from template [[Tmpl]]", format: "recipe")
       win.app.vouchwin_window!
@@ -405,7 +405,7 @@ describe "text the window writes that no person typed vouches for no recipe" do
       win.app.recipe_bar_act!("recipe-run")
       made = win.notes.all.find! { |n| n.title == "Copy" }
       made.format.should eq("recipe")
-      made.body.should contain("Doc: Copied.")
+      made.body.should contain("Archive [[Place]]")
       win.accepted?(made).should be_false
       vouchwin_asks_at_run(win, made)
       vouchwin_still_asks_after_typing(win, made)
