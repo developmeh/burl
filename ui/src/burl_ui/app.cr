@@ -4919,6 +4919,8 @@ module Burl
         # Plan 369 slice 3: the Updates view closes when the selection
         # moves, and '← Updates' stays only on the note a row opened.
         updates_selection_moved!(id)
+        # The To accept page closes with it (REVIEW 3101).
+        close_to_accept_page!
 
         # #213: the selection is leaving the note a table cell is being
         # edited in, so the cell is written *now*, while the buffer it
@@ -5227,6 +5229,8 @@ module Burl
           # arms and the guidance box on that box's reasoning: the view has
           # no note text under it, and the link floats over a note's first
           # line, which would otherwise take the press. See `#updates_press!`.
+        elsif accept_page_press_at!(px, py)
+          # Consumed by the To accept page, or the tree click that closes it.
         elsif updates_press!(px, py)
           # Consumed by the view, its link, or the tree click that closes it.
         elsif @mode == Mode::Find && @panes.tree.contains?(px, py)
@@ -7300,7 +7304,7 @@ module Burl
           on_search_surface: on_search_surface?(mx, my),
           on_footer_target: !footer_target_at(mx, my).nil? || path_row_hit?(mx, my) || !link_search_hit(mx, my).nil? ||
                             !empty_recent_hit(mx, my).nil?,
-          updates_shown: updates_shown?)
+          updates_shown: updates_shown? || to_accept_page_shown?)
       end
 
       # Cyclomatic complexity 46 against the tree's limit of 30 (#304),
@@ -7441,7 +7445,7 @@ module Burl
           escaped = dispatch_keys(Keys::Chain::TreeEscape) do |row|
             next false unless @drag_item_id || matrix_dragging? || table_row_dragging? || table_column_dragging? || board_dragging? ||
                               @armed_attachment || shader_offer_visible? || @search_open || @armed_archive ||
-                              updates_shown? || updates_back_offered? || recipe_panel_open?
+                              updates_shown? || updates_back_offered? || recipe_panel_open? || to_accept_page_shown?
             fire!(row)
             true
           end
@@ -7493,6 +7497,7 @@ module Burl
         # view first, as a scripted one does in `#handle_click`, even on the
         # note already selected, where the selection does not move.
         close_updates! if updates_shown? && Raylib::MouseButton::Left.pressed? && @panes.tree.contains?(mx, my)
+        close_to_accept_page! if to_accept_page_shown? && Raylib::MouseButton::Left.pressed? && @panes.tree.contains?(mx, my)
         case tree_press_route(mx, my, Raylib::MouseButton::Left.pressed?, Raylib::MouseButton::Right.pressed?)
         in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
@@ -7578,7 +7583,8 @@ module Burl
         wheel = Raylib.get_mouse_wheel_move
         # Plan 308's field takes the wheel over itself first (frame Q3c).
         # Plan 369 slice 3's view scrolls its own rows, never the note under it.
-        unless handle_updates_wheel(mx, my, wheel) || handle_question_field_wheel(mx, my, wheel) ||
+        unless handle_updates_wheel(mx, my, wheel) || handle_accept_page_wheel(mx, my, wheel) ||
+               handle_question_field_wheel(mx, my, wheel) ||
                handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel) ||
                handle_recipe_accept_wheel(mx, my, wheel)
           # Plan 1009: Shift and the wheel over a board scroll it sideways.
@@ -7612,7 +7618,7 @@ module Burl
           # which does nothing with them. The row is still taken, so no
           # later row fires; nothing runs, so it is not traced. F2 and
           # F10 keep their meaning.
-          unless read_keys && READ_CARET_SWALLOWS.includes?(row.action)
+          unless tree_plain_swallowed?(row.action, read_keys)
             fire!(row)
           end
           true
@@ -7621,6 +7627,14 @@ module Burl
 
       # The tree's plain-chain actions a reading caret's keys stop (#476).
       READ_CARET_SWALLOWS = {"create-sibling", "create-child", "delete", "indent", "outdent"}
+
+      # Whether a plain-chain row is taken and nothing runs: those actions
+      # while the reading caret has the keys, and while the To accept page
+      # is shown, where no key may create, delete or move a note behind it
+      # (REVIEW 3101).
+      def tree_plain_swallowed?(action : String, read_keys : Bool) : Bool
+        (read_keys || to_accept_page_shown?) && READ_CARET_SWALLOWS.includes?(action)
+      end
     end
   end
 end

@@ -120,6 +120,7 @@ module Burl
         close_bell!
         hide_reference!
         @updates_filter = filter
+        close_to_accept_page!
         @updates_remarks = remarks && !filter
         @updates_window = remembered_updates_window
         @updates_sort = UpdatesWho::Sort::Time

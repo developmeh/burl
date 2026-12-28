@@ -143,6 +143,7 @@ module Burl
         actions.merge!(merge_actions)
         actions.merge!(proposal_actions)
         actions.merge!(proposal_sender_actions)
+        actions.merge!(to_accept_page_actions)
         actions.merge!(export_actions)
         # #563 S6b's Tracing panel (`app_tracing.cr`). Merged **here**
         # rather than merely defined, because `ui/action-names-check.sh`

@@ -462,6 +462,7 @@ module Burl
       private def show_reference!(ref : VirtualNote::Reference) : Nil
         # The pane shows one thing: plan 369 slice 3's Updates view goes.
         close_updates!
+        close_to_accept_page!
         @shown = ref
         @mode = Mode::Tasks
         # The pane's scroll and the matrix's four cells are about *this*

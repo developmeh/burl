@@ -89,7 +89,7 @@ module Burl
       # Whether this frame's body is a markdown note's reading view, the
       # only view these marks are drawn in.
       def reading_remarks_shown? : Bool
-        remark_gutter? && @shown.nil? && !editing_body? && !updates_shown?
+        remark_gutter? && @shown.nil? && !editing_body? && !updates_shown? && !to_accept_page_shown?
       end
 
       # The memo key's entry for everything a card's rows are built from

@@ -672,6 +672,9 @@ module Burl
       def host_body_region_name : String?
         if virtual_note_shown?
           "body.results"
+        elsif to_accept_page_shown?
+          # REVIEW 3101: the To accept page, with or without a note under it.
+          "body.to_accept"
         elsif updates_shown?
           # Plan 369 slice 3: the Updates view, with or without a note
           # under it.

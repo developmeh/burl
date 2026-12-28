@@ -31,7 +31,7 @@ module Burl
       @path_row_measure : Proc(String, Int32)? = nil
 
       def path_row_shown? : Bool
-        !@body_note_id.nil? && @shown.nil? && !updates_shown? && !note_find_open?
+        !@body_note_id.nil? && @shown.nil? && !updates_shown? && !to_accept_page_shown? && !note_find_open?
       end
 
       # Pixels the column's contents are moved down by, 0 when no row shows.

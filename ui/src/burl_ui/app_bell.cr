@@ -5,6 +5,7 @@ require "./app_updates_draw"
 # The popup's Changes and Questions tabs (BELLTABS, REVIEW 1165).
 require "./app_bell_tabs"
 require "./app_bell_to_accept"
+require "./app_to_accept_page_draw"
 require "./app_trust_since"
 require "./app_bell_trust"
 # Clear all and its Undo strip (REVIEW 1522 S4).

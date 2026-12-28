@@ -66,7 +66,7 @@ module Burl
       # Whether this frame's body is a note's page a stamp can be on: any note
       # in any format, not a reference and not the Updates view.
       def page_stamps_shown? : Bool
-        ShaderFeature.on? && !@body_note_id.nil? && @shown.nil? && !updates_shown?
+        ShaderFeature.on? && !@body_note_id.nil? && @shown.nil? && !updates_shown? && !to_accept_page_shown?
       end
 
       # --- the page ---------------------------------------------------------

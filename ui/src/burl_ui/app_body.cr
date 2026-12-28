@@ -3504,6 +3504,11 @@ module Burl
         end
         # ...and the fourth (plan 369 slice 3): the Updates view, which
         # hides any reference as it opens, so the two never meet here.
+        # ...and the fifth (REVIEW 3101): the To accept page.
+        if to_accept_page_shown?
+          draw_to_accept_page
+          return
+        end
         if updates_shown?
           draw_updates_view
           return

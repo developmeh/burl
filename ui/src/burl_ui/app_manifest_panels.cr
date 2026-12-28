@@ -279,6 +279,7 @@ module Burl
         manifest_seen(j)
         manifest_bell(j)
         manifest_updates(j)
+        manifest_to_accept_page(j)
         manifest_cleared(j)
         manifest_animation(j)
         manifest_stamps(j)

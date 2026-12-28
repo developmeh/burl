@@ -241,7 +241,7 @@ module Burl
       # where you most need it, because the box is the only way into
       # the editor. *"Show is the same as add when missing."*
       def guidance_section_shown? : Bool
-        guidance_shown?
+        guidance_shown? && !to_accept_page_shown?
       end
 
       # The lines the section draws when open, ALREADY WRAPPED to the
@@ -667,6 +667,8 @@ module Burl
       # job, and a strip offering an agreement that would change
       # nothing is the control-that-does-nothing failure.
       def guidance_offer_visible? : Bool
+        # Not beside the To accept page, which has its own accept (REVIEW 3101).
+        return false if to_accept_page_shown?
         return false unless view = guidance_view
         return false unless view.enabled
         return false if view.shown.empty? && view.removed.nil?

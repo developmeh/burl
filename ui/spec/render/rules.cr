@@ -807,6 +807,9 @@ class Manifest
   # nil for none.
   getter cleared : String? = nil
   getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String), remarks_filter: Bool, sort: String, who: Array(String), groups: Array(String)}? = nil
+  # REVIEW 3101: the To accept page as the app held it -- nil when the
+  # manifest has no `to_accept_page`, which a `to_accept_page*` rule refuses.
+  getter to_accept_page : {open: Bool, rows: Array(String), text: Array(String), words: Hash(String, String)}? = nil
   # S2c: each open card as drawn, `{row, remarks, rows}`.
   getter remark_cards : Array({Int32, Int32, Int32})
   # Is the pointer being offered a link or a checkbox (#514)?
@@ -1356,6 +1359,11 @@ class Manifest
        remarks: b["remarks"]?.try(&.as_i) || 0}
     end
     @cleared = j["cleared"]?.try(&.as_s?)
+    @to_accept_page = j["to_accept_page"]?.try do |p|
+      words = {} of String => String
+      %w[said banner put_off also accepts button].each { |name| words[name] = p[name].as_s }
+      {open: p["open"].as_bool, rows: p["rows"].as_a.map(&.as_s), text: p["text"].as_a.map(&.as_s), words: words}
+    end
     @updates = j["updates"]?.try do |u|
       {open: u["open"].as_bool, window: u["window"].as_s, filter: u["filter"].as_bool,
        strip: u["strip"].as_bool, back: u["back"].as_bool, wrapped: u["wrapped"].as_bool,
@@ -3013,6 +3021,31 @@ class Rules
         bell_rows_got = @manifest.bell.try(&.[:rows])
         check "bell_rows: expected #{bell_rows_want.inspect}, got #{bell_rows_got.inspect}" do
           bell_rows_got == bell_rows_want
+        end
+      when "to_accept_page"
+        # REVIEW 3101: `to_accept_page true|false`, whether the page is up.
+        to_accept_page_got = @manifest.to_accept_page.try(&.[:open])
+        check "to_accept_page: expected #{parts[1]}, got #{to_accept_page_got.inspect}" do
+          to_accept_page_got == (parts[1] == "true")
+        end
+      when "to_accept_page_rows", "to_accept_page_text"
+        # The page's rows, each `title | what its right side says`, or the
+        # lines its opened rows show, in drawn order and separated by
+        # " ; ", or `-` for none -- exact, as `bell_rows` is.
+        to_accept_list_rest = line.split(' ', 2)[1]? || ""
+        to_accept_list_want = to_accept_list_rest == "-" ? [] of String : to_accept_list_rest.split(" ; ")
+        to_accept_list_got = @manifest.to_accept_page.try { |page| parts[0] == "to_accept_page_rows" ? page[:rows] : page[:text] }
+        check "#{parts[0]}: expected #{to_accept_list_want.inspect}, got #{to_accept_list_got.inspect}" do
+          to_accept_list_got == to_accept_list_want
+        end
+      when "to_accept_page_said", "to_accept_page_banner", "to_accept_page_put_off", "to_accept_page_also",
+           "to_accept_page_accepts", "to_accept_page_button"
+        # One of the page's sentences, whole, or `-` when it draws none.
+        to_accept_words_rest = line.split(' ', 2)[1]? || ""
+        to_accept_words_want = to_accept_words_rest == "-" ? "" : to_accept_words_rest
+        to_accept_words_got = @manifest.to_accept_page.try(&.[:words][parts[0].lchop("to_accept_page_")]?)
+        check "#{parts[0]}: expected #{to_accept_words_want.inspect}, got #{to_accept_words_got.inspect}" do
+          to_accept_words_got == to_accept_words_want
         end
       when "updates", "updates_filter", "updates_strip", "updates_back", "updates_wrapped", "updates_remarks_filter"
         # Plan 369 slice 3: `updates true|false`, whether the view is up;

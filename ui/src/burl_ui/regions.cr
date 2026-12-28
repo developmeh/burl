@@ -298,6 +298,12 @@ module Burl
         body.updates.sort_time
         body.updates.sort_who
         body.updates_back
+        body.to_accept
+        body.to_accept.row
+        body.to_accept.not_now
+        body.to_accept.show
+        body.to_accept.accept
+        body.to_accept.band
         body.path
         body.note_find
         body.note_find.field
