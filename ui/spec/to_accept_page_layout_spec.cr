@@ -169,6 +169,22 @@ describe "REVIEW 3101: the To accept page laid out for a pane" do
     (small.list_bottom - small.list_top).should be >= TplLayout::LIST_MIN
   end
 
+  it "counts the yellow band as shown by the pieces of it in the pane, all of them under a head that stays" do
+    small = tpl_build(tpl_input(TPL_SMALL))
+    band = TplLayout.band(small)
+    band.size.should be > 2 # the fixture: it wrapped
+    band.join(" ").should eq("#{TPL_BANNER} #{TplFace::BANNER_READ}")
+    TplLayout.band_shown(small, 0).size.should be < band.size
+    seen = Set(String).new
+    small.lines.size.times { |scroll| seen.concat(TplLayout.band_shown(small, scroll)) }
+    band.all? { |piece| seen.includes?(piece) }.should be_true
+    TplLayout.band_shown(small, small.lines.size).should be_empty
+    middle = tpl_build(tpl_input(TPL_MIDDLE))
+    TplLayout.band_shown(middle, 0).should eq(TplLayout.band(middle))
+    TplLayout.band_shown(middle, 5).should eq(TplLayout.band(middle))
+    TplLayout.band(tpl_build(tpl_input(TPL_WIDE, banner: nil))).should be_empty
+  end
+
   it "puts what a row's right side says under its name only when the two do not fit one line" do
     page = tpl_build(tpl_input(TPL_WIDE))
     work = page.list.select { |line| line.entry == 0 }
