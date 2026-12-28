@@ -1,0 +1,264 @@
+require "./spec_helper"
+require "../src/burl_mount/saver"
+
+private alias Saver = Burl::Mount::Saver
+private alias Given = Burl::Mount::Given
+
+private VIM  = Given::Owner.new(100_u32, 1_u64)
+private ECHO = Given::Owner.new(200_u32, 2_u64)
+
+private class Scratch
+  getter db : Burl::Database
+  getter notes : Burl::Notes
+  getter given : Given
+  getter saver : Saver
+  getter path : String
+
+  def initialize(@path, @db)
+    @notes = Burl::Notes.new(@db.db)
+    @given = Given.new("#{@path}.given", boot: "boot", alive: ->(_o : Given::Owner) { true })
+    @saver = Saver.new(@db, @given)
+  end
+
+  def note(body : String)
+    notes.create(nil, "Note", body: body)
+  end
+
+  def stable(note) : String
+    db.db.query_one("SELECT stable_id FROM notes WHERE id = ?", note.id, as: String)
+  end
+
+  def body(note) : String
+    notes.find(note.id).not_nil!.body
+  end
+
+  # What a read through the mount records.
+  def read(owner, note) : Nil
+    given.given(owner, stable(note), notes.merkle.hash_of(note.id).not_nil!, Given.digest(body(note)))
+  end
+
+  def save(note, text : String, by owner = VIM, at_open : String? = nil, program = "vim") : Saver::Result
+    saver.save(Saver::Save.new(stable(note), text.to_slice, at_open, owner, [owner] of Given::Owner?, program))
+  end
+
+  def cards(note) : Array(String)
+    Burl::WriteConflicts.pending_for_note(db, note.id).map(&.theirs_text)
+  end
+
+  def history_by(note) : Array(String?)
+    Burl::NoteLog.entries(db.db, stable(note)).map(&.by)
+  end
+
+  def logged : Int64
+    db.db.scalar("SELECT count(*) FROM write_log").as(Int64)
+  end
+
+  # As a newer burl would leave the file while this one has it open.
+  def upgrade : Nil
+    stamp(Burl::Migrate::CURRENT_VERSION + 1)
+  end
+
+  # The burl that can write the upgraded file, played by this build on a
+  # fresh open: it applies the log.
+  def replay(meanwhile : (Burl::Notes ->)? = nil, & : Burl::Database, Burl::Notes, Int32 ->) : Nil
+    stamp(Burl::Migrate::CURRENT_VERSION)
+    newer = Burl::Database.open(path)
+    begin
+      meanwhile.try(&.call(Burl::Notes.new(newer.db)))
+      count = Burl::WriteLog.replay!(newer.db)
+      yield newer, Burl::Notes.new(newer.db), count
+    ensure
+      newer.close
+    end
+  end
+
+  private def stamp(version) : Nil
+    DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |other|
+      other.exec "PRAGMA user_version = #{version}"
+    end
+  end
+end
+
+private def with_scratch(&)
+  path = File.tempname("saver", ".burl")
+  begin
+    db = Burl::Database.create(path)
+    begin
+      yield Scratch.new(path, db)
+    ensure
+      db.close
+    end
+  ensure
+    {"", "-wal", "-shm", ".given"}.each { |tail| File.delete?("#{path}#{tail}") }
+  end
+end
+
+describe Burl::Mount::Saver do
+  it "keeps both changes when the note moved on after the read" do
+    with_scratch do |s|
+      note = s.note("one\ntwo\nthree")
+      s.read(VIM, note)
+      s.notes.set_body(note.id, "one\ntwo\nthree changed")
+      s.save(note, "one changed\ntwo\nthree\n").outcome.should eq Saver::Outcome::Saved
+      s.body(note).should eq "one changed\ntwo\nthree changed"
+      s.cards(note).should be_empty
+    end
+  end
+
+  it "leaves a line deleted elsewhere deleted when the screen still shows it" do
+    with_scratch do |s|
+      note = s.note("milk\neggs")
+      s.read(VIM, note)
+      s.notes.set_body(note.id, "milk")
+      s.save(note, "milk\neggs\n")
+      s.body(note).should eq "milk"
+    end
+  end
+
+  it "asks when both changed the same word" do
+    with_scratch do |s|
+      note = s.note("eggs")
+      s.read(VIM, note)
+      s.notes.set_body(note.id, "ham")
+      s.save(note, "tea")
+      s.body(note).should eq "ham"
+      s.cards(note).should eq ["tea"]
+    end
+  end
+
+  it "combines changes to different places of one line" do
+    with_scratch do |s|
+      note = s.note("eggs")
+      s.read(VIM, note)
+      s.notes.set_body(note.id, "6 eggs")
+      s.save(note, "eggs x12")
+      s.body(note).should eq "6 eggs x12"
+      s.cards(note).should be_empty
+    end
+  end
+
+  it "replaces the text for a program that read nothing, and History holds what it found" do
+    with_scratch do |s|
+      note = s.note("before")
+      # Text that arrived with no history row, as a sync's does.
+      s.db.db.exec "DELETE FROM note_log"
+      s.save(note, "tea\n", by: ECHO, program: "echo").outcome.should eq Saver::Outcome::Saved
+      s.body(note).should eq "tea"
+      s.history_by(note).should eq ["found:mount", "mount:echo"]
+      found = Burl::NoteLog.entries(s.db.db, s.stable(note)).first.version.not_nil!
+      s.notes.blocks_at(note.id, found).not_nil!.map(&.text).should eq ["before"]
+    end
+  end
+
+  it "changes nothing for a save that would leave the note empty" do
+    with_scratch do |s|
+      note = s.note("kept")
+      s.save(note, "\n\n").outcome.should eq Saver::Outcome::Unchanged
+      s.body(note).should eq "kept"
+    end
+  end
+
+  it "refuses bytes that are not text, and text over the limit" do
+    with_scratch do |s|
+      note = s.note("kept")
+      {Bytes[0xff, 0xfe], Bytes[0x61, 0x00], Bytes.new(Saver::LIMIT + 1, 0x61_u8)}.each do |bytes|
+        expect_raises(Saver::Refusal) do
+          s.saver.save(Saver::Save.new(s.stable(note), bytes, nil, VIM, [VIM] of Given::Owner?, "x"))
+        end
+      end
+      s.body(note).should eq "kept"
+    end
+  end
+
+  it "takes no tick as an answer, and the ticked line waits" do
+    with_scratch do |s|
+      note = s.note("## Tea? {single}\n\n- [ ] yes\n- [ ] no")
+      s.read(VIM, note)
+      s.save(note, "## Tea? {single}\n\n- [x] yes\n- [ ] no\n")
+      s.body(note).should eq "## Tea? {single}\n\n- [ ] yes\n- [ ] no"
+      s.cards(note).should eq ["- [x] yes"]
+    end
+  end
+
+  it "keeps an answer over a program that replaces the text" do
+    with_scratch do |s|
+      note = s.note("## Tea? {single}\n\n- [x] yes\n- [ ] no")
+      s.save(note, "## Tea? {single}\n\n- [ ] yes\n- [x] no\n", by: ECHO)
+      s.body(note).should eq "## Tea? {single}\n\n- [x] yes\n- [ ] no"
+      s.cards(note).sort.should eq ["- [ ] yes", "- [x] no"]
+    end
+  end
+
+  it "names its program in History, and never the person" do
+    Saver.plain("vim\u{202e}\n\u{2028}x").should eq "vimx"
+    Saver.plain("é" * 20).bytesize.should eq 14
+    with_scratch do |s|
+      Burl::NoteLog.by.should eq "mount:"
+      note = s.note("a")
+      s.save(note, "b", program: "")
+      s.history_by(note).last.should eq "mount:"
+      Burl::NoteLog.by.should eq "mount:"
+    end
+  end
+
+  describe "on a notebook a newer burl upgraded" do
+    it "keeps three saves in the log, and the replay adds the new line once" do
+      with_scratch do |s|
+        note = s.note("one\ntwo")
+        s.read(VIM, note)
+        s.upgrade
+        s.save(note, "one\ntwo\nthree").outcome.should eq Saver::Outcome::Kept
+        s.save(note, "one\ntwo\nthree").outcome.should eq Saver::Outcome::Kept
+        s.save(note, "one\ntwo\nthree more").outcome.should eq Saver::Outcome::Kept
+        s.save(note, "one!\ntwo\nthree more").outcome.should eq Saver::Outcome::Kept
+        s.logged.should eq 3
+        s.replay do |newer, notes, count|
+          count.should eq 3
+          notes.find(note.id).not_nil!.body.should eq "one!\ntwo\nthree more"
+          Burl::WriteConflicts.pending_for_note(newer, note.id).should be_empty
+        end
+      end
+    end
+
+    it "asks at replay where a program that read nothing would have replaced a line" do
+      with_scratch do |s|
+        note = s.note("green tea")
+        s.upgrade
+        s.save(note, "black tea\n", by: ECHO).outcome.should eq Saver::Outcome::Kept
+        changed = ->(notes : Burl::Notes) do
+          id = notes.blocks.of(note.id).first.stable_id
+          notes.set_body_lines(note.id, [{id.as(String?), "green tea, hot"}])
+          nil
+        end
+        s.replay(changed) do |newer, notes, _|
+          notes.find(note.id).not_nil!.body.should eq "green tea, hot"
+          Burl::WriteConflicts.pending_for_note(newer, note.id).map(&.theirs_text).should eq ["black tea"]
+        end
+      end
+    end
+
+    it "adds at replay a line that pairs with none, and removes none" do
+      with_scratch do |s|
+        note = s.note("before")
+        s.upgrade
+        s.save(note, "tea\n", by: ECHO)
+        s.replay do |newer, notes, _|
+          notes.find(note.id).not_nil!.body.should eq "tea\nbefore"
+          Burl::WriteConflicts.pending_for_note(newer, note.id).should be_empty
+        end
+      end
+    end
+
+    it "carries no tick into the replay" do
+      with_scratch do |s|
+        note = s.note("## Tea? {single}\n\n- [ ] yes\n- [ ] no")
+        s.read(VIM, note)
+        s.upgrade
+        s.save(note, "## Tea? {single}\n\n- [x] yes\n- [ ] no\n").ticks_dropped.should eq 1
+        s.replay do |_, notes, _|
+          notes.find(note.id).not_nil!.body.should eq "## Tea? {single}\n\n- [ ] yes\n- [ ] no"
+        end
+      end
+    end
+  end
+end
