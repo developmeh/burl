@@ -111,10 +111,14 @@ module Burl
         return if @jobs.busy?(ACCEPT_PAGE_JOB)
         refresh_guidance_marks_if_moved!
         db, turn, guided, today, store = @db, @to_accept_turn, @guided_notes.dup, schedule_today, to_accept_store
+        # Whether this read may add rows goes with the read, so an earlier
+        # one that lands after Show adds none and does not take Show back.
+        adds = @accept_page_adds
+        @accept_page_adds = false
         book, all = db.notebook_id, @to_accept_all
         if db.in_memory?
           read = App.accept_page_read_guarded { App.accept_page_read(db.db, guided, today, book, store, all) }
-          return accept_page_landed!(db, turn, read)
+          return accept_page_landed!(db, turn, read, adds)
         end
         path = db.path
         @jobs.submit(ACCEPT_PAGE_JOB) do
@@ -126,7 +130,7 @@ module Burl
               reader.close
             end
           end
-          -> { accept_page_landed!(db, turn, read) }
+          -> { accept_page_landed!(db, turn, read, adds) }
         end
       rescue ex
         STDERR.puts "burl: the texts to accept could not be asked for: #{ex.class}"
@@ -155,16 +159,16 @@ module Burl
       # the page; a later one is compared with it (`#accept_page_merge`).
       # A read that failed leaves the page as it was and is asked again
       # when the notebook next moves.
-      private def accept_page_landed!(db : Burl::Database, turn : Int64, read : AcceptPageRead?) : Nil
+      private def accept_page_landed!(db : Burl::Database, turn : Int64, read : AcceptPageRead?, adds : Bool) : Nil
         return unless db.same?(@db) && @accept_page_open
         @accept_page_turn = turn
         if read
           state, fresh = read
           to_accept_landed!(db, turn, state)
-          @accept_page = accept_page_merge(@accept_page, fresh)
-          @accept_page_adds = false
+          @accept_page = accept_page_merge(@accept_page, fresh, adds)
         else
           @accept_page ||= Burl::ToAccept::Page.new([] of Burl::ToAccept::Entry, 0, 0)
+          @accept_page_adds ||= adds
         end
         @accept_page_version += 1
         accept_page_clamp!
@@ -175,7 +179,7 @@ module Burl
       # it was read, and is marked when it reads differently now; one that
       # no longer waits goes; one the page does not have is added only on
       # the first read and after Show.
-      private def accept_page_merge(old : Burl::ToAccept::Page?, fresh : Burl::ToAccept::Page) : Burl::ToAccept::Page
+      private def accept_page_merge(old : Burl::ToAccept::Page?, fresh : Burl::ToAccept::Page, adds : Bool) : Burl::ToAccept::Page
         held = {} of Int64 => Burl::ToAccept::Entry
         old.try(&.entries.each { |entry| held[to_accept_press_of(entry.row)] = entry })
         was = @accept_page_changed
@@ -183,7 +187,7 @@ module Burl
         entries = fresh.entries.compact_map do |now|
           key = to_accept_press_of(now.row)
           kept = held[key]?
-          next (@accept_page_adds ? now : nil) unless kept
+          next (adds ? now : nil) unless kept
           @accept_page_changed[key] = now if kept.shown != now.shown || (was.has_key?(key) && was[key].nil?)
           kept
         end

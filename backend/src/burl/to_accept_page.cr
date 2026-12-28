@@ -71,13 +71,16 @@ module Burl
         shown = @press.shown(row) || return nil
         about = @writers.about(row) || return nil
         note = @notes.find(row.note) || return nil
-        verbs = shown.reach.keys.compact_map { |stable_id| verb(stable_id) }
+        # Every verb note a press would accept with it is shown, or the
+        # recipe is not on the page at all.
+        reached = shown.reach.keys.reject(Recipe::Acceptance::READS_NOTEBOOK)
+        verbs = reached.compact_map { |stable_id| verb(stable_id) }
+        return nil unless verbs.size == reached.size
         Entry.new(row, shown, about, PageRead.lines_of(note.body), verbs,
           Recipe::Acceptance.reads_notebook?(shown.reach))
       end
 
       private def verb(stable_id : String) : Verb?
-        return nil if stable_id == Recipe::Acceptance::READS_NOTEBOOK
         note = @notes.resolve_stable_id(stable_id).try { |id| @notes.find(id) } || return nil
         lines = PageRead.lines_of(note.body)
         Verb.new(ToAccept.title(note.title), About.new(lines.size, Writers::NOT_SIGNED, false), lines)
@@ -87,10 +90,21 @@ module Burl
         body.lines.map { |line| clean(line) }
       end
 
+      # Said at the end of a line that holds a character the page does not
+      # draw, since an assistant reads that character.
+      HIDDEN = "(this line has characters that do not show)"
+
       # A line of the notebook as the page draws it: its control, format and
-      # separator characters become spaces, and its indent stays.
+      # separator characters become spaces, and its indent stays. A line
+      # that held one says so at its end; a tab is not counted as one.
       def self.clean(line : String) : String
-        Joiners.tidy(line.scrub).gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
+        whole = line.scrub
+        tidied = Joiners.tidy(whole)
+        drawn = tidied.gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
+        hidden = whole != line || tidied != whole ||
+                 whole.matches?(/(?![\x{200C}\x{200D}\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/)
+        return drawn unless hidden
+        drawn.blank? ? HIDDEN : "#{drawn}   #{HIDDEN}"
       end
     end
   end

@@ -75,6 +75,9 @@ module Burl
 
       # Another notebook is open: its list is not this one's.
       private def drop_to_accept! : Nil
+        # The To accept page is the other notebook's too (REVIEW 3101).
+        @accept_page_open = false
+        @accept_page = nil
         @to_accept = nil
         @to_accept_read_at = nil
         @to_accept_turn += 1
