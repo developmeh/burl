@@ -115,7 +115,8 @@ module Burl
           (renamed[text] ||= Deque(String).new) << id unless held.includes?(id) || text.blank?
         end
         lines = candidate.lines.map do |(id, text)|
-          {here.includes?(id) ? id : renamed[text]?.try(&.shift?) || id, text}
+          next {id, text} if here.includes?(id) || id.starts_with?("new-")
+          {renamed[text]?.try(&.shift?) || id, text}
         end
         Candidate.new(lines, candidate.seq)
       end
