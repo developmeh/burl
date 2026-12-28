@@ -4737,18 +4737,20 @@ module Burl
         @creates.each { |sid| create(sid) }
         @updates.each { |sid, fields| update(sid, fields) }
         survivors = reparent_survivors
-        @delete_set.each do |sid|
-          if id = @ids[sid]?
-            Notes.delete_row!(@conn, id)
+        keeping_contents do
+          @delete_set.each do |sid|
+            if id = @ids[sid]?
+              Notes.delete_row!(@conn, id)
+            end
           end
+          settle_archive(survivors)
+          SortTwins.repair!(@conn, rehash: false) # rule:drainrepair
+          write_blocks
+          write_annotations
+          write_attachments
+          fill_empty_records # rule:mergefills
+          insert_conflicts
         end
-        settle_archive(survivors)
-        SortTwins.repair!(@conn, rehash: false) # rule:drainrepair
-        write_blocks
-        write_annotations
-        write_attachments
-        fill_empty_records # rule:mergefills
-        insert_conflicts
         # The halves home lacks are read before the union lands them, and
         # named after it, so a signer is found whether its key came in
         # this drain or was already here.

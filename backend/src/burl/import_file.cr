@@ -1,5 +1,6 @@
 require "./import"
 require "./import_attachments"
+require "./import_kept"
 require "./merkle_stored"
 
 module Burl
