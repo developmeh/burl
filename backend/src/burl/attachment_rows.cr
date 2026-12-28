@@ -146,7 +146,7 @@ module Burl
     end
 
     # The digests `db` holds bytes for, in either tier.
-    def self.held_digests(db : DB::Database) : Set(String)
+    def self.held_digests(db : DB::Database | DB::Connection) : Set(String)
       db.query_all(<<-SQL, as: String?).compact.to_set
         SELECT content_hash FROM sqlar
          UNION SELECT content_hash FROM files f
@@ -267,6 +267,19 @@ module Burl
     def self.drop_sqlar!(conn : DB::Connection, name : String) : Nil
       fill_from_sqlar!(conn, name) # rule:dropfills
       conn.exec "DELETE FROM sqlar WHERE name = :name", name
+    end
+
+    # The file name of each attachment on a note whose contents are among
+    # `held` and are no longer here.
+    def self.unheld_names(conn : DB::Connection, held : Set(String)) : Array(String)
+      here = held_digests(conn)
+      named = conn.query_all(<<-SQL, as: {String, String?})
+        SELECT filename, content_hash FROM sqlar
+         UNION SELECT n.filename, f.content_hash FROM note_files n JOIN files f ON f.id = n.file_id
+        SQL
+      named.compact_map do |(filename, digest)|
+        filename if digest && held.includes?(digest) && !here.includes?(digest)
+      end
     end
 
     # Writes embedded file `name`'s bytes into the `files` row with its

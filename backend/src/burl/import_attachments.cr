@@ -698,6 +698,7 @@ module Burl
                                    theirs_obj : Merkle::NoteObject?, preview : String? = nil) : Nil
         return if asked_before?(sid, filename, m, t)
         park_attachment(t)
+        t.digest.try { |d| @waiting << d }
         mine_obj = @mine_by_sid[sid]?.try(&.other) || base_obj
         queue(sid, Import.attachment_key(sid, filename), base_obj.try(&.hash),
           mine_obj.try(&.hash), theirs_obj.not_nil!.hash, preview || filename,
