@@ -13,6 +13,10 @@ class Burl::UI::App
     Burl::Serve::Client.fetch(url, code, path, identity: identity)
     merge_copy!(QueuedImport.new(path, "Studio Mac", false, "Merge"))
   end
+
+  def mvf_roots(url : String, code)
+    pair_line_roots(url, code)
+  end
 end
 
 # The two computers are one process here, so each writes under its own
@@ -194,6 +198,41 @@ describe "a file moved from one note to another, between two computers" do
       end
       mvf_sync(pair)
       mvf_holders(pair.home, small).should eq(["Newer"])
+    end
+  end
+end
+
+# The second computer holds only the file's name, moves it, and sends its
+# notebook under the pairing.
+describe "a file moved where only its name is held, sent under a pairing" do
+  { {"small", "moved words".to_slice},
+   {"large", Bytes.new(Burl::Attachments::SQLAR_MAX_BYTES + 16, 9_u8)} }.each do |(size, contents)|
+    it "keeps the contents, #{size}" do
+      syn_pair do |pair|
+        pair.paired!
+        mvf_change(pair.home) do |notes|
+          notes.create(nil, "Older", body: "older")
+          notes.create(nil, "Newer", body: "newer")
+          Burl::Attachments.new(pair.home.db).add(mvf_note(pair.home, "Older").id, "kept.bin", contents)
+        end
+        path = File.join(pair.dir, "names.burl")
+        pair.home.publish_stripped_snapshot_to(path)
+        desk = Burl::Database.open(path)
+        begin
+          mvf_holders(desk, contents).should be_empty
+          sleep 20.milliseconds
+          attachments = Burl::Attachments.new(desk.db)
+          attachments.move(attachments.list(mvf_note(desk, "Older").id)[0], mvf_note(desk, "Newer").id)
+          desk.save
+        ensure
+          desk.close
+        end
+        code = pair.app.pair_signed_credential(pair.host.base_url).not_nil!
+        identity, _ = Burl::Serve::Client.authenticate(pair.host.base_url, code,
+          roots: pair.app.mvf_roots(pair.host.base_url, code))
+        Burl::Serve::Client.send(pair.host.base_url, code, path, proved: identity)
+        mvf_holders(pair.home, contents).should eq(["Newer"])
+      end
     end
   end
 end
