@@ -1,4 +1,5 @@
 import co.burl.droid.ConflictModel
+import co.burl.droid.ConflictModel.After
 import co.burl.droid.ConflictModel.Line
 import co.burl.droid.ConflictModel.Steps
 import co.burl.droid.ConflictModel.Version
@@ -87,6 +88,15 @@ fun main() {
     check("notice: two in one note", ConflictModel.notice(2, emptyList(), listOf("A")), "2 answers from before the update are kept in this copy, in \"A\". Open that note to take or leave each one.")
     check("notice: two notes", ConflictModel.notice(2, emptyList(), listOf("A", "B")), "2 answers from before the update are kept in this copy, in \"A\" and \"B\". Open those notes to take or leave each one.")
     check("notice: five notes", ConflictModel.notice(5, emptyList(), listOf("A", "B", "C", "D", "E")), "5 answers from before the update are kept in this copy, in \"A\", \"B\", \"C\" and 2 more. Open those notes to take or leave each one.")
+
+    // What a repaint does to the foot (CONFLICT-HANDOVER).
+    check("after: nothing owed", ConflictModel.after(true, true, 0, 0), After.DROP)
+    check("after: same kind stays", ConflictModel.after(true, true, 1, 1), After.KEEP)
+    check("after: questions stay", ConflictModel.after(false, false, 0, 2), After.KEEP)
+    check("after: no sheet yet", ConflictModel.after(null, false, 1, 0), After.LOAD_AT_REST)
+    check("after: no sheet, questions", ConflictModel.after(null, false, 0, 1), After.LOAD_AT_REST)
+    check("after: a conflict arrives on a note with a question sheet", ConflictModel.after(false, true, 1, 1), After.LOAD_AT_REST)
+    check("after: conflicts gone under a resting strip", ConflictModel.after(true, false, 0, 1), After.LOAD_AT_REST)
 
     if (failures > 0) { println("$failures failure(s)"); exitProcess(1) }
 }

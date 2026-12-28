@@ -3096,15 +3096,20 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             }
             return
         }
-        val current = answerStrip?.takeIf { !it.closed }
-        if (row == null || (open == 0 && owed == 0)) { dropAnswerStrip(); return }
-        if (current != null && answerNote == row.id && answerConflicts == (owed > 0)) {
-            val up = sheetUp(current)
-            answerPeek?.let { if (owed > 0) views.paintConflictPeek(it, owed, open, up, row.kept) else views.paintPeek(it, open, up) }
-            return
+        if (row == null) { dropAnswerStrip(); return }
+        val current = answerStrip?.takeIf { !it.closed && answerNote == row.id }
+        val up = current != null && sheetUp(current)
+        val next = ConflictModel.after(if (current == null) null else answerConflicts, up, owed, open)
+        when (next) {
+            ConflictModel.After.KEEP ->
+                answerPeek?.let { if (owed > 0) views.paintConflictPeek(it, owed, open, up, row.kept) else views.paintPeek(it, open, up) }
+            ConflictModel.After.DROP -> dropAnswerStrip()
+            ConflictModel.After.LOAD_AT_REST, ConflictModel.After.LOAD_UP -> {
+                dropAnswerStrip()
+                val expand = next == ConflictModel.After.LOAD_UP
+                if (owed > 0) loadConflictStrip(row, open, expand) else loadAnswerStrip(row, open, expand)
+            }
         }
-        dropAnswerStrip()
-        if (owed > 0) loadConflictStrip(row, open, expand = false) else loadAnswerStrip(row, open, expand = false)
     }
 
     private fun dropAnswerStrip() {

@@ -131,6 +131,17 @@ object ConflictModel {
         return "${if (v.origin == KEPT) KEPT_WORDS else v.origin} - $at"
     }
 
+    // What the foot does when a note's counts are painted again. `showing`
+    // is the open answers sheet: true for the one with conflicts, false for
+    // the questions one, null for none, or one for another note.
+    enum class After { KEEP, DROP, LOAD_AT_REST, LOAD_UP }
+
+    fun after(showing: Boolean?, up: Boolean, conflicts: Int, open: Int): After = when {
+        open == 0 && conflicts == 0 -> After.DROP
+        showing == (conflicts > 0) -> After.KEEP
+        else -> After.LOAD_AT_REST
+    }
+
     // --- the sheet's state ---
 
     // Which line shows, what was picked on each (0 is mine, N version N),
