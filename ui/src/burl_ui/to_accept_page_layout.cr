@@ -252,7 +252,7 @@ module Burl
       # The words about the rows put off in their pieces, the Show link,
       # its width, and whether it is on the words' one line.
       private def self.put_off_pieces(input : Input, room : Int32, measure : Measure) : {Array(String), String?, Int32, Bool}
-        pair = input.put_off || return({[] of String, nil.as(String?), 0, true})
+        pair = input.put_off || return({Array(String).new, nil.as(String?), 0, true})
         words, link = pair
         link_w = measure.call(link, META_PX, false)
         beside = measure.call(words, META_PX, false) + 12 + link_w <= room

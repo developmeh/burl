@@ -1,15 +1,23 @@
 require "./spec_helper"
 require "../src/burl_ui/to_accept_page_face"
+require "../src/burl_ui/to_accept_page_layout"
 
 # The To accept page in words and lines (REVIEW 3101, frames au-03 to au-07).
 private alias TpFace = Burl::UI::ToAcceptPageFace
 private alias TpAbout = Burl::ToAccept::About
+private alias TpLayout = Burl::UI::ToAcceptPageLayout
 
 private def tpf_entry(id : Int32, title : String, kind : Burl::ToAccept::Kind, lines : Array(String),
                       verbs = [] of Burl::ToAccept::Verb, reads = false, word = "") : Burl::ToAccept::Entry
   row = Burl::ToAccept::Row.new(id.to_i64, "sid#{id}", title, word, id.to_i64, kind)
   shown = Burl::ToAccept::Shown.new(kind, id.to_i64, "h#{id}")
   Burl::ToAccept::Entry.new(row, shown, TpAbout.new(lines.size, "not signed", false, verbs.size), lines, verbs, reads)
+end
+
+# The list of `items` in a pane `right` wide, each character `wide` pixels.
+private def tpf_list(items : Array(TpLayout::Item), right : Int32 = 400, wide : Int32 = 0) : Array(TpFace::Line)
+  input = TpLayout::Input.new(0, right, 0, 600, Array(String).new, TpLayout::Tone::Plain, nil, items)
+  TpLayout.list(input, ->(text : String, _px : Int32, _bold : Bool) { text.size * wide })
 end
 
 private def tpf_shape(lines : Array(TpFace::Line)) : Array(String)
@@ -59,26 +67,24 @@ describe Burl::UI::ToAcceptPageFace do
   end
 
   it "lists a heading over each kind and a row for each text, closed" do
-    entries = [tpf_entry(1, "Work", Burl::ToAccept::Kind::Guidance, ["a"]),
-               tpf_entry(2, "Plans", Burl::ToAccept::Kind::Guidance, ["b"]),
-               tpf_entry(3, "Tidy", Burl::ToAccept::Kind::Recipe, ["c"])]
-    lines = TpFace.lines(entries, Set(Int32).new) { |text, _| [text] }
+    lines = tpf_list([TpLayout::Item.new("Work", "1 line", true), TpLayout::Item.new("Plans", "1 line", true),
+                      TpLayout::Item.new("Tidy", "1 line", false)])
     tpf_shape(lines).should eq(["heading:GUIDANCE", "row:Work", "row:Plans",
                                 "heading:RECIPES THAT START BY THEMSELVES", "row:Tidy"])
     lines.map(&.entry).should eq([nil, 0, 1, nil, 2])
   end
 
   it "shows an opened row's lines, wrapped, then where its Not now is" do
-    entries = [tpf_entry(1, "Work", Burl::ToAccept::Kind::Guidance, ["one two", "three"])]
-    lines = TpFace.lines(entries, Set{0}) { |text, _| text.split(' ') }
+    lines = tpf_list([TpLayout::Item.new("Work", "m", true, true, ["one two", "three"])], right: 93, wide: 10)
     tpf_shape(lines).should eq(["heading:GUIDANCE", "row:Work", "text:one", "text:two", "text:three", "end:"])
   end
 
   it "shows under an opened recipe that it reads the notebook, and each verb note it reaches in full" do
     verb = Burl::ToAccept::Verb.new("Archive both", TpAbout.new(2, "not signed", false), ["Verb: Archive both", "  Archive a"])
-    entries = [tpf_entry(1, "Tidy", Burl::ToAccept::Kind::Recipe, ["Recipe: r", "  Archive both"], [verb], true)]
-    lines = TpFace.lines(entries, Set{0}) { |text, _| [text] }
-    tpf_shape(lines).should eq([
+    head = TpFace.verb_head(verb)
+    head.should eq("A VERB NOTE IT USES:  Archive both · 2 lines · not signed")
+    item = TpLayout::Item.new("Tidy", "m", false, true, ["Recipe: r", "  Archive both"], true, [TpLayout::Verb.new(head, verb.lines)])
+    tpf_shape(tpf_list([item])).should eq([
       "heading:RECIPES THAT START BY THEMSELVES", "row:Tidy",
       "text:Recipe: r", "text:  Archive both",
       "reads:Reads the whole notebook.",
