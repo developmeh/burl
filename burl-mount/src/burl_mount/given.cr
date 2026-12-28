@@ -223,11 +223,15 @@ module Burl
         entries = @seen.to_a.sort_by { |(_, seen)| newest(seen) }
         blocks = entries.map { |(key, seen)| {key, rows(key, seen, now)} }
         total = blocks.sum { |(_, rows)| rows.bytesize }
-        while total > @cap && !blocks.empty?
-          key, rows = blocks.shift
-          total -= rows.bytesize
-          @seen.delete(key)
-          @unknown_before = {@unknown_before, key[1]}.max
+        # Past the ceiling the file is cut to half, so the next open does not
+        # write all of it again. The newest record stays if it fits at all.
+        if total > @cap
+          while total > @cap || (total > @cap // 2 && blocks.size > 1)
+            key, rows = blocks.shift
+            total -= rows.bytesize
+            @seen.delete(key)
+            @unknown_before = {@unknown_before, key[1]}.max
+          end
         end
         head = JSON.build do |json|
           json.object do

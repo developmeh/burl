@@ -10,6 +10,10 @@ module Burl
       # One line of a version of the note.
       alias Line = {String, String}
 
+      # How many versions are lined up in full. A program that reads often is
+      # given many, and one save must not hold the folder up.
+      TRIED = 8
+
       # A version somebody in the save was given. A higher `seq` was given
       # later.
       record Candidate, lines : Array(Line), seq : Int64
@@ -71,9 +75,14 @@ module Burl
           candidates << Candidate.new(at_open, (candidates.last?.try(&.seq) || 0_i64) + 1)
         end
         if unknown || candidates.empty?
-          saved = split(text, note.map(&.[1]))
-          lines = label(saved, pair(note.map(&.[1]), saved), note)
-          return unknown ? Card.new(lines) : Replace.new(lines)
+          old = note.map(&.[1])
+          saved = split(text, old)
+          paired = pair(old, saved)
+          return Card.new(label(saved, paired, note)) if unknown
+          # A replace keeps an id, and what hangs on it, only where the line
+          # is the same one.
+          paired = paired.map_with_index { |at, j| at if at && alike?(old[at], saved[j]) }
+          return Replace.new(label(saved, paired, note))
         end
         merge(text, note, candidates)
       end
@@ -81,35 +90,101 @@ module Burl
       # The candidate closest to the saved text; of two as close, the older,
       # which keeps more of what others changed.
       private def self.merge(text : String, note : Array(Line), candidates : Array(Candidate)) : Merge
-        chosen = candidates.min_by do |candidate|
-          texts = candidate.lines.map(&.[1])
-          {distance(texts, split(text, texts)), candidate.seq}
-        end
+        chosen = closest(text, candidates)
         texts = chosen.lines.map(&.[1])
         saved = split(text, texts)
-        lines = label(saved, pair(texts, saved), chosen.lines)
+        paired = pair(texts, saved)
+        lines = without_standing(label(saved, paired, chosen.lines), saved, paired, chosen.lines)
         lines = without_deleted(lines, chosen, candidates)
         asked = undone(lines, note, candidates)
-        read = chosen.lines.reject { |(id, _)| id.starts_with?("new-") }
+        later = added_later(lines, chosen, candidates)
+        read = chosen.lines.reject { |(id, _)| id.starts_with?("new-") || later.includes?(id) }
         base = read.map { |(id, old)| {id, asked.includes?(id) ? "" : old} }
         Merge.new(lines, base, asked, read)
       end
 
+      private def self.closest(text : String, candidates : Array(Candidate)) : Candidate
+        if candidates.size > TRIED
+          candidates = candidates.sort_by { |c| {unlike(c, text), c.seq} }.first(TRIED)
+        end
+        candidates.min_by do |candidate|
+          texts = candidate.lines.map(&.[1])
+          {distance(texts, split(text, texts)), candidate.seq}
+        end
+      end
+
+      # The distance with the order of the lines not looked at, which is cheap.
+      private def self.unlike(candidate : Candidate, text : String) : Int32
+        texts = candidate.lines.map(&.[1])
+        saved = split(text, texts)
+        left = texts.tally
+        same = saved.count do |line|
+          next false unless (n = left[line]?) && n > 0
+          left[line] = n - 1
+          true
+        end
+        texts.size + saved.size - 2 * same
+      end
+
+      # A saved line that is a line no id is known for, unchanged, is left out:
+      # the note took it when it was saved, and may have dropped it since.
+      private def self.without_standing(lines : Array(Given::Line), saved : Array(String),
+                                        paired : Array(Int32?), old : Array(Line)) : Array(Given::Line)
+        kept = [] of Given::Line
+        lines.each_with_index do |line, j|
+          at = paired[j]
+          kept << line unless at && old[at][0].starts_with?("new-") && old[at][1] == saved[j]
+        end
+        kept
+      end
+
       # A saved line that only an older version has, and that was since
-      # deleted, stays deleted: there is no line left to hang a card on.
+      # deleted, stays deleted: there is no line left to hang a card on. Only
+      # where the old one stood, once for each, and never a blank line, which
+      # the person is as likely to have typed.
       private def self.without_deleted(lines : Array(Given::Line), chosen : Candidate,
                                        candidates : Array(Candidate)) : Array(Given::Line)
-        newest = candidates.last
-        kept = Set(String).new(newest.lines.map(&.[0]))
+        kept = Set(String).new(candidates.last.lines.map(&.[0]))
         held = Set(String).new(chosen.lines.map(&.[0]))
-        gone = Set(String).new
+        # A deleted line's id, the line of `chosen` it stood after, its text.
+        gone = {} of String => {String?, String}
         candidates.each do |candidate|
+          after = nil.as(String?)
           said = candidate.lines
           said.each do |(id, old)|
-            gone << old unless kept.includes?(id) || held.includes?(id)
+            if held.includes?(id)
+              after = id
+            elsif !kept.includes?(id) && !old.blank?
+              gone[id] ||= {after, old}
+            end
           end
         end
-        lines.reject { |(id, saved)| id.nil? && gone.includes?(saved) }
+        left = gone.values.tally
+        after = nil.as(String?)
+        lines.reject do |(id, saved)|
+          if id
+            after = id
+            next false
+          end
+          next false unless (n = left[{after, saved}]?) && n > 0
+          left[{after, saved}] = n - 1
+          true
+        end
+      end
+
+      # The lines of `chosen` that the save lacks and an older version that was
+      # also given lacks too. Somebody added them, and the writer's screen may
+      # be from before that, so their absence deletes nothing.
+      private def self.added_later(lines : Array(Given::Line), chosen : Candidate,
+                                   candidates : Array(Candidate)) : Set(String)
+        named = Set(String).new(lines.compact_map(&.[0]))
+        older = candidates.select { |c| c.seq < chosen.seq }.map { |c| Set(String).new(c.lines.map(&.[0])) }
+        later = Set(String).new
+        said = chosen.lines
+        said.each do |(id, _)|
+          later << id if !named.includes?(id) && older.any? { |ids| !ids.includes?(id) }
+        end
+        later
       end
 
       # The lines that put back what an older version said where the writer
@@ -148,6 +223,14 @@ module Burl
           paired[j] = free[text]?.try(&.shift?)
         end
         paired
+      end
+
+      private def self.alike?(old : String, saved : String) : Bool
+        old == saved || !(words(old) & words(saved)).empty?
+      end
+
+      private def self.words(line : String) : Set(String)
+        line.sub(/\[[ xX]?\]/, "").scan(/[\p{L}\p{N}]+/).map(&.[0].downcase).to_set
       end
 
       private def self.distance(old : Array(String), saved : Array(String)) : Int32

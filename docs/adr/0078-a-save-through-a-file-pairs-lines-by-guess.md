@@ -49,3 +49,10 @@ since it is about running processes.
   nothing by this rule.
 - When the record is lost or full, saves wait on cards. Nothing is replaced on
   a guess about who read what.
+- A program that holds one note twice, such as an assistant with several agents
+  in one process, is one reader. After one of them saves, the older version is
+  forgotten, and a save by the other can take that change back unasked. Keeping
+  the older version would ask at every ordinary undo.
+- A line added after a version the program was also given is kept when the save
+  lacks it, without a card. Somebody who read the newer text and deleted the
+  line has to delete it again.

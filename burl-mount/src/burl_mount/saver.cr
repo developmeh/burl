@@ -151,7 +151,7 @@ module Burl
 
         unchanged = saved.map(&.[1]) == found.lines.map(&.[1])
         if unchanged && !@logged.has_key?(save.note)
-          record(save, found.hash, saved)
+          record(save, found.hash, saved, text, found)
           return Result.new(Outcome::Unchanged)
         end
 
@@ -183,11 +183,7 @@ module Burl
         end
         publish
         hash = @notes.merkle.hash_of(found.id)
-        if merged.body == saved.join('\n', &.[1])
-          record(save, hash, saved)
-        else
-          record_apart(save, saved)
-        end
+        record(save, hash, saved, text, found, merged.body)
         Result.new(Outcome::Saved, merged.conflicts + cards.size, held.restored)
       end
 
@@ -215,17 +211,26 @@ module Burl
         {saved, Notes::FileKept.new(entry, change), dropped}
       end
 
-      private def record(save : Save, hash : String?, saved : Array(Given::Line)) : Nil
-        return unless hash
-        digest = Given.digest(saved.join('\n', &.[1]))
-        owners(save).each do |owner|
-          @given.saved(owner, save.note, hash, digest) if owner
+      # What the program now holds is the whole of what it saved, the lines
+      # the merge was not given too. If that is the note's text it is kept as
+      # a version, and otherwise as lines with the ids they are known by.
+      private def record(save : Save, hash : String?, saved : Array(Given::Line), text : String,
+                         found : Found, body : String? = nil) : Nil
+        full = SaveBase.split(text, found.lines.map(&.[1]))
+        held = full.join('\n')
+        if hash && (body || found.lines.join('\n', &.[1])) == held
+          digest = Given.digest(held)
+          owners(save).each do |owner|
+            @given.saved(owner, save.note, hash, digest) if owner
+          end
+          return
         end
-      end
-
-      private def record_apart(save : Save, saved : Array(Given::Line)) : Nil
+        paired = SaveBase.pair(saved.map(&.[1]), full)
+        lines = full.map_with_index do |line, i|
+          {paired[i].try { |at| saved[at][0] if saved[at][1] == line }, line}
+        end
         owners(save).each do |owner|
-          @given.saved_apart(owner, save.note, saved) if owner
+          @given.saved_apart(owner, save.note, lines) if owner
         end
       end
 
