@@ -3575,10 +3575,11 @@ module Burl
       # takes its place.
       took_in.concat(Drains.taken_in(conn)) unless peer # rule:takenin
       record = shown.select { |row| Meetings.exchange?(row[0]) }.sort! { |a, b| b[2] <=> a[2] }.find do |(name, hash, _)|
-        # In a pull this side is the computer, and the record came with it only
-        # because this file stores its tree (`SyncExchange.plan_pull`).
+        # A record of a tree this file does not store is passed over: a pull
+        # sends none (`SyncExchange.plan_pull`), and a whole file carries all of
+        # home's, about every computer that typed a code.
         known = Meetings.handed_over?(name) ? took_in.includes?(hash) : (peer.nil? || has.includes?(hash))
-        known && !store.root_children(hash).empty?
+        known && store.object_kind(hash) == "root" && !store.root_children(hash).empty? # rule:storedrecord
       end
       return nil unless record
       return nil if fork && fork[1] != record[1] && fork[2] > record[2] # rule:copiedsince
