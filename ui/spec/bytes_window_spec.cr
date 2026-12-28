@@ -9,7 +9,7 @@ require "./support/bad_bytes"
 # prefixed `bw_`.
 
 class Burl::UI::App
-  def bw_select!(id : Int64) : Nil
+  def bytes_select!(id : Int64) : Nil
     @tree.select_item(id)
   end
 
@@ -85,7 +85,7 @@ describe "a note holding a line that is not UTF-8" do
         end
         bw_try(failed, "#{i} #{format} shown") do
           app = Burl::UI::App.new(notes, db).spec_without_queue!
-          app.bw_select!(note.id)
+          app.bytes_select!(note.id)
           app.bw_frames!
         end
         notes.find(note.id).not_nil!.body.to_slice.should eq(stored)
@@ -108,10 +108,10 @@ describe "a task ticked beside lines that are not UTF-8" do
     bw_app("markdown", body) do |notes, db, note|
       before = notes.blocks.of(note.id).map { |block| {block.stable_id, block.text.to_slice} }
       app = Burl::UI::App.new(notes, db).spec_without_queue!
-      app.bw_select!(note.id)
+      app.bytes_select!(note.id)
       app.bw_frames!("down,down")
       app.bw_tick!(0)
-      app.bw_select!(notes.all.find!(&.title.==("Plain first")).id)
+      app.bytes_select!(notes.all.find!(&.title.==("Plain first")).id)
       app.bw_frames!
       db.save
       after = notes.blocks.of(note.id).map { |block| {block.stable_id, block.text.to_slice} }
