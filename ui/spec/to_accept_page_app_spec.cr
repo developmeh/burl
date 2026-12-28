@@ -371,6 +371,26 @@ describe "REVIEW 3101: the To accept page" do
     end
   end
 
+  it "scrolls no recipe panel left open under the page, and notes no end of it as seen" do
+    tall = "Recipe: r\n  Schedule: every day at 07:00\n" + Array.new(120) { "  Archive [[Inbox]]" }.join("\n")
+    tpa_app(tall) do |c|
+      c.app.navigate_to!(c.tidy.id)
+      c.app.recipe_accept!
+      c.app.recipe_accept_window[3].should be > 0 # the fixture: its end is below
+      c.app.tpa_open!
+      c.app.recipe_accept_page!(1)
+      c.app.recipe_accept_scroll!(1_000_000).should be_false
+      c.app.recipe_accept_window[0].should eq(0)
+      c.app.recipe_accept_end_seen?.should be_false
+      c.app.close_to_accept_page!
+      c.app.recipe_accept_confirm!
+      c.recipe_accepted?(c.tidy).should be_false
+      # With the page closed the panel scrolls as it did.
+      c.app.recipe_accept_scroll!(1_000_000).should be_true
+      c.app.recipe_accept_end_seen?.should be_true
+    end
+  end
+
   it "marks a line with a character the window cannot draw, and leaves the others" do
     mark = Burl::ToAccept::PageRead::HIDDEN
     mark.should eq("(this line has characters burl cannot draw)")
