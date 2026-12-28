@@ -109,3 +109,16 @@ describe "Sync of a file held by name alone, to an older computer" do
     end
   end
 end
+
+describe "the footer line of a stopped Sync that also changed someone's trust" do
+  it "begins with Not sent and ends with the trust change" do
+    footer = Burl::UI::Footer
+    seen = Burl::Identity::TrustChanges::Change.new("Dana", "1YRW...8LM", true, false, nil, "trusted", "studio-mac")
+    full, short, refusal = footer.sync_older_ended([seen])
+    full.should eq(%(#{SOL_LINE} Trust: "Dana" 1YRW...8LM trusted by studio-mac.))
+    short.should eq("#{SOL_LINE} Trust: 1YRW...8LM trusted by studio-mac.")
+    refusal.should be_true
+    footer.sync_older_fitted([seen], 90, &.size).should start_with(SOL_LINE)
+    footer.sync_older_ended([] of Burl::Identity::TrustChanges::Change).should eq({SOL_LINE, nil, true})
+  end
+end
