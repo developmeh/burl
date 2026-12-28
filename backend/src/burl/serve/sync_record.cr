@@ -42,6 +42,20 @@ module Burl
         Failed
       end
 
+      # The last pull, send or sync with a computer that was signed and
+      # finished: the new key that computer answered under, the whole
+      # address, and when.
+      struct Transfer
+        include JSON::Serializable
+
+        getter key : String
+        getter url : String
+        getter at : Time
+
+        def initialize(@key, @url, @at)
+        end
+      end
+
       # One computer, for one notebook. `computer` is its key's
       # fingerprint. `used_at` is when it was last paired, pulled from,
       # sent to or synced with. `cause` is what the Serve panel says of a
@@ -61,10 +75,13 @@ module Burl
         # The id that computer gives this notebook. Copies made before
         # notebooks had ids carry different ones.
         getter their_notebook : String?
+        # Nil for a computer that was only paired, and in a record an older
+        # burl wrote.
+        getter signed : Transfer?
 
         def initialize(@notebook, @computer, @name, @url, @used_at,
                        @ended = Ended::Never, @cause = nil, @theirs = nil,
-                       @their_notebook = nil)
+                       @their_notebook = nil, @signed = nil)
         end
       end
 
@@ -99,7 +116,17 @@ module Burl
       def used!(notebook : String, computer : String, name : String, url : String, at : Time = Time.utc) : Nil
         change!(notebook, computer) do |key, was|
           Entry.new(key, computer, name, url, at, was.try(&.ended) || Ended::Never, was.try(&.cause), was.try(&.theirs),
-            was.try(&.their_notebook))
+            was.try(&.their_notebook), was.try(&.signed))
+        end
+      end
+
+      # As `#used!`, for a pull, a send or a sync that was signed and has
+      # finished, with the computer that answered under `key`.
+      def signed!(notebook : String, computer : String, name : String, url : String, key : String,
+                  at : Time = Time.utc) : Nil
+        change!(notebook, computer) do |held, was|
+          Entry.new(held, computer, name, url, at, was.try(&.ended) || Ended::Never, was.try(&.cause), was.try(&.theirs),
+            was.try(&.their_notebook), Transfer.new(key, url, at))
         end
       end
 
@@ -109,7 +136,7 @@ module Burl
                  their_notebook : String? = nil) : Nil
         change!(was.notebook, was.computer) do |key, held|
           Entry.new(key, was.computer, was.name, was.url, at, ended, cause, theirs || (held || was).theirs,
-            their_notebook || (held || was).their_notebook)
+            their_notebook || (held || was).their_notebook, (held || was).signed)
         end
       end
 

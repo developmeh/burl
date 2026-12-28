@@ -279,7 +279,7 @@ module Burl
             {get_capped(http, target, headers), key}
           end
         end
-        raise refusal(response) unless response.success?
+        raise refusal(response, answered_by) unless response.success?
         {response, answered_by}
       end
 

@@ -30,6 +30,9 @@ module Burl
         # A router notebook's gate answered that it is not showing a code,
         # with `Host::CODE_STATE_HEADER` (plan 2542, WORDS).
         getter? not_showing : Bool
+        # The new key the connection was answered under, when the refusal
+        # came over one that shows it. Nil at an `https://` address.
+        property answered_key : String?
 
         def initialize(message : String, @status : Int32? = nil, @detail : String? = nil, @refusal : String? = nil,
                        *, @said_nothing : Bool = false, @not_showing : Bool = false)
@@ -107,9 +110,11 @@ module Burl
         stated if stated && stated.matches?(/\A[0-9a-f]{32}\z/)
       end
 
-      private def self.refusal(response : HTTP::Client::Response) : Refused
+      private def self.refusal(response : HTTP::Client::Response, answered_by : Bytes? = nil) : Refused
         code, reason = settled(response.status_code, response.status.description, response.headers)
-        refused(code, reason, response.body?.try(&.strip) || "", response.headers)
+        refused = refused(code, reason, response.body?.try(&.strip) || "", response.headers)
+        refused.answered_key = answered_by.try { |key| HostKeyPair.fingerprint_of(key) }
+        refused
       end
 
       # The most characters of a host's sentence that a refusal keeps.

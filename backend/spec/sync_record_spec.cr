@@ -48,6 +48,20 @@ describe Burl::Serve::SyncRecord do
     end
   end
 
+  it "keeps the last signed transfer, its key and its address, through all that is not one" do
+    syr_record do |record, notebook|
+      url = "http://studio:7374/n/plans"
+      record.used!(notebook, "SHA256:a", "Studio Mac", url, SYR_T)
+      record.computers(notebook).first.signed.should be_nil
+      record.signed!(notebook, "SHA256:a", "Studio Mac", url, "v2:key", SYR_T + 1.hour)
+      record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:9000/n/plans", SYR_T + 2.hours)
+      record.ended!(record.computers(notebook).first, SyrEnded::Failed, cause: "it said no", at: SYR_T + 3.hours)
+      entry = record.computers(notebook).first
+      entry.url.should eq("http://studio:9000/n/plans")
+      entry.signed.not_nil!.try { |done| {done.key, done.url, done.at} }.should eq({"v2:key", url, SYR_T + 1.hour})
+    end
+  end
+
   it "is this user's file alone, and one it cannot read holds no computers" do
     syr_record do |record, notebook|
       record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T)
