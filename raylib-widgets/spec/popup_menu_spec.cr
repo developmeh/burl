@@ -216,4 +216,72 @@ describe RaylibWidgets::PopupMenu do
       m.click(75, 105).should eq("c")
     end
   end
+
+  describe "a row with a note" do
+    it "carries an optional note and leaves it nil when none is given" do
+      Entry.new("Save", "save").note.should be_nil
+      Entry.new("Read", "read", note: "Two waits").note.should eq("Two waits")
+      Entry.heading("Recent").note.should be_nil
+    end
+
+    it "keeps every bound and every row under the pointer of a menu without notes, at each row height" do
+      [18, 20, 22, 40].each do |rh|
+        [1, 2, 5, 17].each do |count|
+          entries = Array.new(count) { |i| i == 1 ? Entry.heading("H") : Entry.new("R#{i}", "r#{i}") }
+          m = RaylibWidgets::PopupMenu.new(row_height: rh, width: 100)
+          m.open_at(50, 60, entries)
+          m.menu_bounds.should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 60, 100, count * rh))
+          m.height_for(entries).should eq(count * rh)
+          count.times do |i|
+            m.bounds_for(i).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 60 + i * rh, 100, rh))
+          end
+          (57..(63 + count * rh)).each do |py|
+            row = py < 60 || py >= 60 + count * rh ? nil : (py - 60) // rh
+            row = nil if row == 1 # the heading
+            m.index_at(75, py).should eq(row)
+          end
+        end
+      end
+    end
+
+    it "is taller by the note's height, and the rows under it start where it ends" do
+      m = RaylibWidgets::PopupMenu.new(row_height: 22, width: 100, note_height: 18)
+      m.note_height.should eq(18)
+      entries = [Entry.new("A", "a"), Entry.new("Read", "read", note: "Two wait"), Entry.new("C", "c"), Entry.new("D", "d")]
+      m.open_at(50, 60, entries)
+      m.bounds_for(0).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 60, 100, 22))
+      m.bounds_for(1).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 82, 100, 40))
+      m.bounds_for(2).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 122, 100, 22))
+      m.bounds_for(3).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 144, 100, 22))
+      m.menu_bounds.should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 60, 100, 106))
+      m.height_for(entries).should eq(106)
+    end
+
+    it "is picked by a press on either of its lines, and the rows around it are hit to the pixel" do
+      m = RaylibWidgets::PopupMenu.new(row_height: 22, width: 100, note_height: 18)
+      entries = [Entry.new("A", "a"), Entry.new("Read", "read", note: "Two wait"), Entry.new("C", "c")]
+      m.open_at(50, 60, entries)
+      m.index_at(75, 81).should eq(0)                         # the last pixel of the row above
+      (82..121).each { |py| m.index_at(75, py).should eq(1) } # the label's line and the note's
+      m.index_at(75, 122).should eq(2)                        # the first pixel of the row below
+      m.index_at(75, 143).should eq(2)                        # and its last
+      m.index_at(75, 144).should be_nil
+      m.open_at(50, 60, entries)
+      m.click(75, 90).should eq("read") # the label's line
+      m.open_at(50, 60, entries)
+      m.click(75, 115).should eq("read") # the note's line
+      m.open_at(50, 60, entries)
+      m.click(75, 125).should eq("c")
+    end
+
+    it "moves the highlight over a row with a note as over any other" do
+      m = RaylibWidgets::PopupMenu.new(row_height: 22, width: 100)
+      m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("Read", "read", note: "Two wait"), Entry.new("C", "c")])
+      m.move_highlight(1)
+      m.move_highlight(1)
+      m.highlighted_action.should eq("read")
+      m.move_highlight(1)
+      m.highlighted_action.should eq("c")
+    end
+  end
 end
