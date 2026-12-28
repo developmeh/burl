@@ -36,6 +36,13 @@ module Burl
         open_recent!(index)
       end
 
+      # A path as the tip writes it: the home directory as ~, as the file
+      # browser writes it.
+      def self.empty_recent_shown(path : String) : String
+        home = Path.home.to_s
+        path.starts_with?("#{home}/") ? "~#{path[home.size..]}" : path
+      end
+
       # How many of `count` rows a content area `height` high has room for,
       # beside the lines above them and the button's place below.
       def self.empty_recent_fit(height : Int32, count : Int32) : Int32
@@ -98,7 +105,7 @@ module Burl
       private def draw_empty_recent_tip : Nil
         return unless @mode.tree? && empty_tree?
         return unless row = @empty_recent_over.try { |i| @empty_recent_rows.find { |r| r.index == i } }
-        lines = link_wrap(row.path, @window_w - 2 * (EMPTY_PAD + EMPTY_RECENT_TIP), EMPTY_TEXT_SIZE)
+        lines = link_wrap(App.empty_recent_shown(row.path), @window_w - 2 * (EMPTY_PAD + EMPTY_RECENT_TIP), EMPTY_TEXT_SIZE)
         return if lines.empty?
         step = EMPTY_TEXT_SIZE + 4
         w = lines.max_of { |line| measure_text(line, EMPTY_TEXT_SIZE) } + 2 * EMPTY_RECENT_TIP
