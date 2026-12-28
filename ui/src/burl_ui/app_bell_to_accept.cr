@@ -95,9 +95,10 @@ module Burl
 
       # Starts a read, off the frame, unless the list shown is current or a
       # read is already out; that one's landing asks again when the notebook
-      # moved meanwhile. About a quarter second on a notebook of 3,000
-      # notes (measured 2026-12-24), so not work for a frame. A notebook in
-      # memory has no file to open a second handle on and is read here.
+      # moved meanwhile. Between 30 and 90 ms on a notebook of 3,070 notes
+      # (measured 2026-12-28, file cache warm), so not work for a frame. A
+      # notebook in memory has no file to open a second handle on and is
+      # read here.
       #
       # The notes that carry guidance are the window's own set, brought up
       # to date first, since the tab can be asked before the frame that makes

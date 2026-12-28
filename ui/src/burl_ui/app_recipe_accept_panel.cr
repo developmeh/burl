@@ -91,6 +91,8 @@ module Burl
       private def recipe_accept_note_end! : Nil
         state = recipe_run_state || return
         return unless recipe_run_bar? && state.panel.accept?
+        # Covered by the To accept page, nothing of the panel is on screen.
+        return if to_accept_page_shown?
         recipe_accept_follow_text!(state)
         return unless recipe_accept_window[3].zero? && state.accept_seen != state.accept_key
         state.accept_seen = state.accept_key
@@ -114,6 +116,7 @@ module Burl
       def recipe_accept_scroll!(rows : Int32) : Bool
         state = recipe_run_state || return false
         return false unless recipe_run_bar? && state.panel.accept?
+        return false if to_accept_page_shown?
         recipe_accept_follow_text!(state)
         state.accept_first = (recipe_accept_window[0] + rows).clamp(0, recipe_accept_last_first)
         recipe_accept_note_end!
