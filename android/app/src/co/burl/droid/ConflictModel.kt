@@ -139,6 +139,9 @@ object ConflictModel {
     fun after(showing: Boolean?, up: Boolean, conflicts: Int, open: Int): After = when {
         open == 0 && conflicts == 0 -> After.DROP
         showing == (conflicts > 0) -> After.KEEP
+        // The sheet was up and its conflicts ran out: its questions, read
+        // again, since a version taken may have changed them.
+        showing == true && up -> After.LOAD_UP
         else -> After.LOAD_AT_REST
     }
 
