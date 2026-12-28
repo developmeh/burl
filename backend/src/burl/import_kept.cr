@@ -30,14 +30,15 @@ module Burl
         held.delete(SyncExchange::EMPTY_DIGEST)
         wait_for_open_questions
         linked = @conn.query_all("SELECT DISTINCT file_id FROM note_files", as: Int64)
-        copies = copy_embedded
-        trigger = @conn.query_one("SELECT sql FROM main.sqlite_schema WHERE type = 'trigger' " \
-                                  "AND name = 'note_files_gc_delete'", as: String)
-        @conn.exec "DROP TRIGGER main.note_files_gc_delete"
+        copies = copy_embedded(held)
+        trigger = @conn.query_one?("SELECT sql FROM main.sqlite_schema WHERE type = 'trigger' " \
+                                   "AND name = 'note_files_gc_delete'", as: String)
+        @conn.exec "DROP TRIGGER main.note_files_gc_delete" if trigger
         yield
         Import.before_trigger_return.try(&.call(@conn))
-        @conn.exec trigger
-        sweep_files(linked + copies)
+        @conn.exec trigger if trigger
+        # A notebook without the trigger keeps its unlinked files.
+        sweep_files(trigger ? linked + copies : copies)
         keep_contents!(held)
       end
 
@@ -64,11 +65,15 @@ module Burl
         asked
       end
 
-      # A `files` copy of each such embedded file on a note the merge
-      # changes or deletes, so its contents outlast its row. The ids of
-      # the copies made here.
-      private def copy_embedded : Array(Int64)
+      # A `files` copy of each such embedded file the merge may take off its
+      # note, so its contents outlast its row. The ids of the copies made here.
+      #
+      # Contents this notebook cannot read, or that are not what their digest
+      # says, were lost before this merge: they leave `held`, unless an intact
+      # copy of them is here too.
+      private def copy_embedded(held : Set(String)) : Array(Int64)
         made = [] of Int64
+        bad, good = Set(String).new, Set(String).new
         asked = asked_for
         reader = Attachments.new(@conn)
         (@attachment_notes.keys + @delete_set.to_a).uniq!.each do |sid|
@@ -76,14 +81,37 @@ module Burl
           rows = @conn.query_all("SELECT name, filename, mime_type, content_hash FROM sqlar WHERE note_id = ?",
             note_id, as: {String, String, String?, String?})
           rows.each do |(name, filename, mime, digest)|
-            next unless digest && asked.includes?(digest)
-            bytes = reader.sqlar_bytes?(name) || next
+            next if !digest || !asked.includes?(digest) || stays?(sid, filename, digest)
+            bytes = readable(reader, name)
+            next bad << digest unless bytes && Attachments.content_digest(bytes) == digest
+            good << digest
             fresh = Attachments.file_id_for(@conn, digest).nil?
             id = Attachments.store_file(@conn, filename, bytes, mime)[0]
             made << id if fresh
           end
         end
+        (bad - good).each { |d| held.delete(d) unless chunked?(d) }
         made
+      end
+
+      # Theirs has these contents on this note under this name, so the merge
+      # leaves the file where it is.
+      private def stays?(sid : String, filename : String, digest : String) : Bool
+        return false if @delete_set.includes?(sid)
+        !!@source.attachments[sid]?.try(&.any? do |r|
+          !r.kind.shortcut? && r.filename == filename && r.digest == digest
+        end)
+      end
+
+      private def readable(reader : Attachments, name : String) : Bytes?
+        reader.sqlar_bytes?(name)
+      rescue
+        nil
+      end
+
+      private def chunked?(digest : String) : Bool
+        id = Attachments.file_id_for(@conn, digest)
+        !!id && Attachments.chunks?(@conn, id)
       end
 
       # What the dropped trigger would have deleted, less what a question
