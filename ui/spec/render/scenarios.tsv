@@ -10257,7 +10257,7 @@ to-accept-page-left	expand-all,open-to-accept,hold:to-accept-page,remote-line:00
 to-accept-page-one	expand-all,open-to-accept	6	1280x800
 to-accept-page-middle	expand-all,open-to-accept	6	1000x700
 to-accept-page-small	expand-all,open-to-accept	6	800x450
-to-accept-page-small-rows	expand-all,open-to-accept,to-accept-scroll:999	6	800x450
+to-accept-page-small-rows	expand-all,open-to-accept,to-accept-scroll:3,to-accept-scroll:6,to-accept-scroll:9,to-accept-scroll:12,to-accept-scroll:15,to-accept-scroll:18,to-accept-scroll:21,to-accept-scroll:24,to-accept-scroll:27,to-accept-scroll:30,to-accept-scroll:33,to-accept-scroll:36,to-accept-scroll:39,to-accept-scroll:42,to-accept-scroll:45,to-accept-scroll:48,to-accept-scroll:999	6	800x450
 kept-offer	expand-all,down,kept-copy:Typed and never saved.	4	1280x800
 kept-offer-narrow	expand-all,down,kept-copy:Typed and never saved.	4	500x300
 kept-opened	expand-all,down,kept-copy:Typed and never saved.,kept-open	4	1280x800
