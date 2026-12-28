@@ -27,6 +27,17 @@ module Burl
   # overlapping rewrites produces text neither author wrote, which is the
   # outcome the conflict queue exists to prevent.
   #
+  # ## One word, two writers
+  #
+  # A word is what stands between white space, so a number, a date and
+  # "(A)" are words. When both sides changed one word of the base, or stuck
+  # letters to it, and did not leave the same word there, the answer is nil
+  # even though the character hunks would compose: "2 eggs" made "12 eggs"
+  # by one writer and "6 eggs" by the other is not "16 eggs" (Paul,
+  # 2026-12-28). Which words a side changed is read off a diff of the word
+  # lists, not off the character hunks, so a word added beside another is
+  # not a change to it.
+  #
   # ## Cost, and the bail-out
   #
   # Hunks come from a longest-common-subsequence table, which is
@@ -65,11 +76,9 @@ module Burl
       base_chars = base.chars
       mine_hunks = hunks(base_chars, mine.chars) || return nil
       theirs_hunks = hunks(base_chars, theirs.chars) || return nil
+      spans = clashing_words(base_chars, mine.chars, theirs.chars) || return nil
+      return nil unless spans.empty?
       compose(base_chars, mine_hunks, theirs_hunks)
-    end
-
-    def self.widen(base : Array(Char), mine : Array(Hunk), theirs : Array(Hunk)) : {Array(Hunk), Array(Hunk)}
-      {mine, theirs}
     end
 
     # One side's edit as hunks over base offsets, or nil when the
@@ -80,6 +89,13 @@ module Burl
     # that could only observe merged output would pass with off-by-ones
     # that happen to cancel.
     def self.hunks(base : Array(Char), other : Array(Char)) : Array(Hunk)?
+      runs(base, other).try(&.map { |(start, stop, text)| Hunk.new(start, stop, text) })
+    end
+
+    # The replacements that turn `base` into `other`, each as {start, stop,
+    # what goes there} over base offsets: characters for `#hunks`, words for
+    # `#word_changes`.
+    private def self.runs(base : Array(T), other : Array(T)) : Array({Int32, Int32, Array(T)})? forall T
       # Trim the common prefix and suffix; the DP only sees the middle.
       # Suffix stops before the prefix to keep the two claims disjoint
       # ("aba" vs "ababa": the prefix may not also be counted as suffix).
@@ -96,10 +112,10 @@ module Burl
 
       b_mid = base[prefix, base.size - prefix - suffix]
       o_mid = other[prefix, other.size - prefix - suffix]
-      return [] of Hunk if b_mid.empty? && o_mid.empty?
+      return [] of {Int32, Int32, Array(T)} if b_mid.empty? && o_mid.empty?
       if b_mid.empty? || o_mid.empty?
         # Pure insertion or pure deletion: one hunk, no table needed.
-        return [Hunk.new(prefix, prefix + b_mid.size, o_mid)]
+        return [{prefix, prefix + b_mid.size, o_mid}]
       end
       return nil if (b_mid.size.to_i64 + 1) * (o_mid.size + 1) > MAX_TABLE_CELLS
 
@@ -120,7 +136,7 @@ module Burl
         end
       end
 
-      found = [] of Hunk
+      found = [] of {Int32, Int32, Array(T)}
       i = 0
       j = 0
       while i < b_mid.size || j < o_mid.size
@@ -132,7 +148,7 @@ module Burl
         # A maximal run of deletions and insertions becomes one
         # replacement hunk anchored at the base offset it starts on.
         start = i
-        text = [] of Char
+        text = [] of T
         while i < b_mid.size || j < o_mid.size
           if i < b_mid.size && (j >= o_mid.size || table[(i + 1) * cols + j] >= table[i * cols + j + 1])
             i += 1
@@ -142,9 +158,86 @@ module Burl
           end
           break if i < b_mid.size && j < o_mid.size && b_mid[i] == o_mid[j]
         end
-        found << Hunk.new(prefix + start, prefix + i, text)
+        found << {prefix + start, prefix + i, text}
       end
       found
+    end
+
+    # The words of `text`, each with where it stands.
+    private def self.words(text : Array(Char)) : Array({Int32, Int32, String})
+      found = [] of {Int32, Int32, String}
+      start = 0
+      (0..text.size).each do |i|
+        next unless i == text.size || text[i].whitespace?
+        found << {start, i, text[start...i].join} if i > start
+        start = i + 1
+      end
+      found
+    end
+
+    # What one side did to the base's words `from...to`: put `words` there.
+    private record Change, from : Int32, to : Int32, words : Array(String)
+
+    # One side's changes to the words of the base. A run that puts as many
+    # words as it takes is read word by word.
+    private def self.word_changes(base : Array(String), other : Array(String)) : Array(Change)?
+      found = [] of Change
+      (runs(base, other) || return nil).each do |(from, to, words)|
+        if to - from == words.size
+          words.each_with_index { |word, i| found << Change.new(from + i, from + i + 1, [word]) }
+        else
+          found << Change.new(from, to, words)
+        end
+      end
+      found
+    end
+
+    # True when two changes over the same words left the same thing there,
+    # or one of them left it with more words before or after.
+    private def self.agree?(a : Change, b : Change) : Bool
+      return false unless a.from == b.from && a.to == b.to
+      short, long = a.words.size <= b.words.size ? {a.words, b.words} : {b.words, a.words}
+      return long.empty? if short.empty?
+      long.first(short.size) == short || long.last(short.size) == short
+    end
+
+    # Where in the base the words stand that both sides changed differently,
+    # in order. Nil when there are too many words to compare.
+    private def self.clashing_words(base : Array(Char), mine : Array(Char),
+                                    theirs : Array(Char)) : Array({Int32, Int32})?
+      spans = words(base)
+      texts = spans.map(&.[2])
+      mine_changes = word_changes(texts, words(mine).map(&.[2])) || return nil
+      theirs_changes = word_changes(texts, words(theirs).map(&.[2])) || return nil
+      clashing = Set(Int32).new
+      mine_changes.each do |a|
+        theirs_changes.each do |b|
+          from = Math.max(a.from, b.from)
+          to = Math.min(a.to, b.to)
+          (from...to).each { |i| clashing << i } if from < to && !agree?(a, b)
+        end
+      end
+      clashing.to_a.sort!.map { |i| {spans[i][0], spans[i][1]} }
+    end
+
+    # Both sides' hunks with every word they changed differently taken whole:
+    # each side's hunks on such a word become one, so the two collide over
+    # the word and neither side's letters are mixed into the other's.
+    def self.widen(base : Array(Char), mine : Array(Hunk), theirs : Array(Hunk)) : {Array(Hunk), Array(Hunk)}
+      spans = clashing_words(base, stitch(base, mine).chars, stitch(base, theirs).chars)
+      return {mine, theirs} unless spans
+      {whole(base, mine, spans), whole(base, theirs, spans)}
+    end
+
+    private def self.whole(base : Array(Char), hunks : Array(Hunk), spans : Array({Int32, Int32})) : Array(Hunk)
+      spans.reduce(hunks) do |list, (start, stop)|
+        touching = list.select { |hunk| hunk.stop >= start && hunk.start <= stop }
+        next list if touching.empty?
+        from = Math.min(start, touching.first.start)
+        to = Math.max(stop, touching.last.stop)
+        wide = Hunk.new(from, to, reconstruct(base, touching, from, to))
+        list.reject { |hunk| touching.includes?(hunk) }.push(wide).sort_by!(&.start)
+      end
     end
 
     # True when two hunks' base ranges genuinely collide: their ranges
@@ -276,6 +369,7 @@ module Burl
     # would pass with wrong classifications that happen to produce the
     # same text.
     def self.compose_partial(base : Array(Char), mine : Array(Hunk), theirs : Array(Hunk)) : {String, Array(Overlap)}
+      mine, theirs = widen(base, mine, theirs)
       merged = [] of Hunk
       overlaps = [] of Overlap
       i = 0

@@ -188,6 +188,10 @@ module Burl
         # own auto-merge promises.
         mine_hunks = Burl::Diff3.hunks(base_chars, mine_chars)
         theirs_hunks = Burl::Diff3.hunks(base_chars, theirs_chars)
+        # A word both changed is colored and chosen whole.
+        if mine_hunks && theirs_hunks
+          mine_hunks, theirs_hunks = Burl::Diff3.widen(base_chars, mine_hunks, theirs_hunks)
+        end
 
         mine_spans = mine_hunks ? own_side_spans(mine_hunks) : [] of RaylibWidgets::ThreeWayMerge::Span
         theirs_spans = theirs_hunks ? own_side_spans(theirs_hunks) : [] of RaylibWidgets::ThreeWayMerge::Span
