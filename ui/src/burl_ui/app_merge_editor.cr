@@ -179,19 +179,15 @@ module Burl
 
         # `nil` here means "too large to diff" (`Diff3::MAX_CHARS`/
         # `MAX_TABLE_CELLS`) -- vanishingly unlikely for one block
-        # (blocks are lines, #40), but `Diff3.hunks` is honest about it
+        # (blocks are lines, #40), but `Diff3.word_hunks` is honest about it
         # rather than raising, so this is too. The panes still open and
         # are still fully readable; they simply carry no provenance
         # colour on whichever side degraded, and the Resolution pane
         # falls back to mine's plain text with nothing highlighted --
         # the same "no worse than today's Mine/Theirs" floor the ADR's
         # own auto-merge promises.
-        mine_hunks = Burl::Diff3.hunks(base_chars, mine_chars)
-        theirs_hunks = Burl::Diff3.hunks(base_chars, theirs_chars)
-        # A word both changed is colored and chosen whole.
-        if mine_hunks && theirs_hunks
-          mine_hunks, theirs_hunks = Burl::Diff3.widen(base_chars, mine_hunks, theirs_hunks)
-        end
+        mine_hunks = Burl::Diff3.word_hunks(base_chars, mine_chars)
+        theirs_hunks = Burl::Diff3.word_hunks(base_chars, theirs_chars)
 
         mine_spans = mine_hunks ? own_side_spans(mine_hunks) : [] of RaylibWidgets::ThreeWayMerge::Span
         theirs_spans = theirs_hunks ? own_side_spans(theirs_hunks) : [] of RaylibWidgets::ThreeWayMerge::Span
@@ -630,7 +626,7 @@ module Burl
       # coordinates) into `ThreeWayMerge::Span`s in **that side's own**
       # text's offset space -- what the Mine/Theirs panes colour by.
       #
-      # `Diff3.hunks` walks left to right and never overlaps within one
+      # `Diff3.word_hunks` walks left to right and never overlaps within one
       # side, so a hunk's own-side start is simply its base `start` plus
       # however much every earlier hunk on this side has already made the
       # two texts diverge in length (`delta`). No base/own alignment
@@ -659,7 +655,7 @@ module Burl
       # highlight anything. Rather than trust a second, independent
       # positioning scheme to agree with the one the real implementation
       # used, this re-derives the same interleave over `mine_hunks`/
-      # `theirs_hunks` (which this file already computed via `Diff3.hunks`)
+      # `theirs_hunks` (which this file already computed via `Diff3.word_hunks`)
       # using the one ordering rule ADR-0027 pins down for both:
       # ascending base position, mine's hunk kept at any collision. Two
       # hunks (or more, on one side) that fall inside the base range one

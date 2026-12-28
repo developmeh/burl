@@ -274,19 +274,82 @@ describe Burl::Diff3 do
 
     it "names the whole word to a person choosing, and keeps one side of it" do
       base = "2 eggs".chars
-      mine_hunks, theirs_hunks = Burl::Diff3.widen(base,
-        Burl::Diff3.hunks(base, "12 eggs".chars).not_nil!,
-        Burl::Diff3.hunks(base, "6 eggs".chars).not_nil!)
-      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      text, overlaps = Burl::Diff3.compose_partial(base,
+        Burl::Diff3.word_hunks(base, "12 eggs".chars).not_nil!,
+        Burl::Diff3.word_hunks(base, "6 eggs".chars).not_nil!)
       text.should eq("12 eggs")
       overlaps.size.should eq(1)
       {overlaps[0].mine.start, overlaps[0].mine.stop}.should eq({0, 1})
+    end
+  end
 
-      text, overlaps = Burl::Diff3.compose_partial(base,
-        Burl::Diff3.hunks(base, "12 eggs".chars).not_nil!,
-        Burl::Diff3.hunks(base, "6 eggs".chars).not_nil!)
-      text.should eq("12 eggs")
-      overlaps.size.should eq(1)
+  # Letter hunks can pair the letters of two different words and write a
+  # third: "the car cat" and "the cut" of "the cat" made "the cur cat".
+  describe "changes to different words" do
+    {
+      {"the cat", "the car cat", "the cut", "the car cut"},
+      {"call Ana", "call Anna Ana", "call Ada", "call Anna Ada"},
+    }.each do |(base, one, other, merged)|
+      it "writes #{merged.inspect}, only words somebody typed" do
+        Burl::Diff3.merge(base, one, other).should eq(merged)
+        Burl::Diff3.merge(base, other, one).should eq(merged)
+      end
+    end
+
+    it "keeps two properties over many made-up lines" do
+      random = Random.new(3131)
+      vocabulary = %w[a an Ana Anna Ada cat car cut egg eggs 12 6 (A) (B) call buy]
+      spaces = [" ", " ", " ", "  ", "\t"]
+      # Words at even places, the white space between them at odd ones.
+      edit = ->(line : Array(String)) do
+        next_line = line.dup
+        word = random.rand((next_line.size + 1) // 2) * 2
+        case random.rand(6)
+        when 0 then next_line[word] = vocabulary.sample(random)
+        when 1
+          letters = next_line[word].chars
+          letters.insert(random.rand(letters.size + 1), "aersu1".chars.sample(random))
+          next_line[word] = letters.join
+        when 2 then next_line.insert(word, vocabulary.sample(random), spaces.sample(random))
+        when 3
+          next_line.delete_at(word, 2) if word + 2 < next_line.size
+        when 4
+          next_line[word + 1] = spaces.sample(random) if word + 1 < next_line.size
+        else
+          next_line.delete_at(word + 1) if word + 2 < next_line.size
+          next_line = next_line.join.split(/(\s+)/)
+        end
+        next_line
+      end
+
+      combined = asked = 0
+      20_000.times do
+        base = [vocabulary.sample(random)]
+        random.rand(4).times { base.push(spaces.sample(random), vocabulary.sample(random)) }
+        one = edit.call(base)
+        other = edit.call(base)
+        other = edit.call(other) if random.rand(3) == 0
+        b, o, t = base.join, one.join, other.join
+        merged = Burl::Diff3.merge(b, o, t)
+        unless merged
+          asked += 1
+          next
+        end
+        combined += 1
+        typed = o.split.to_set | t.split.to_set
+        merged.split.each do |w|
+          fail "#{b.inspect} #{o.inspect} #{t.inspect} wrote #{merged.inspect}" unless typed.includes?(w)
+        end
+        _, clashes = Burl::Diff3.compose_partial(b.chars,
+          Burl::Diff3.hunks(b.chars, o.chars).not_nil!,
+          Burl::Diff3.hunks(b.chars, t.chars).not_nil!)
+        unless clashes.empty?
+          fail "#{b.inspect} #{o.inspect} #{t.inspect} combined past a clash of letters"
+        end
+      end
+      # Both answers have to occur, or the loop above proved nothing.
+      combined.should be > 1000
+      asked.should be > 1000
     end
   end
 end
