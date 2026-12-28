@@ -96,9 +96,37 @@ module Burl
         @accept_page_scroll = @accept_page_scroll.clamp(0, accept_page_last_first)
       end
 
+      # The pieces of the yellow band that have been in the pane since the
+      # page opened, and the band they are pieces of.
+      @accept_page_band_seen = Set(String).new
+      @accept_page_band_of : String? = nil
+
+      # Notes the pieces of the yellow band that are in the pane now. A
+      # band that says something else starts again.
+      private def accept_page_note_band! : Nil
+        banner = accept_page_banner
+        if banner != @accept_page_band_of
+          @accept_page_band_of = banner
+          @accept_page_band_seen.clear
+        end
+        return unless banner
+        ToAcceptPageLayout.band_shown(accept_page_layout, @accept_page_scroll).each { |piece| @accept_page_band_seen << piece }
+      end
+
+      # Whether every piece of the yellow band has been in the pane: the
+      # button accepts nothing before that. True with no band, and under
+      # a head that stays, where the band is always in the pane.
+      def accept_page_band_seen? : Bool
+        banner = accept_page_banner || return true
+        layout = accept_page_layout
+        return true if layout.head_fixed
+        banner == @accept_page_band_of && ToAcceptPageLayout.band(layout).all? { |piece| @accept_page_band_seen.includes?(piece) }
+      end
+
       # A scripted wheel: the page `lines` down, or at its end.
       def script_accept_page_scroll!(lines : Int32) : Nil
         @accept_page_scroll = lines.clamp(0, accept_page_last_first)
+        accept_page_note_band!
       end
 
       # The head's lines when it stays, each with its top.

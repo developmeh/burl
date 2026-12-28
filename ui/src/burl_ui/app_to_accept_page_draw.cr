@@ -24,6 +24,7 @@ module Burl
         band = [] of Int32
         each_accept_page_head_line { |line, y| draw_accept_page_line(line, y, x, right, entries, band) }
         each_accept_page_line { |line, y| draw_accept_page_line(line, y, x, right, entries, band) }
+        accept_page_note_band!
         record_region("body.to_accept.band", x - 4, band.min, right - x + 8, band.max - band.min) unless band.empty?
         draw_accept_page_thumb
         draw_accept_page_foot(x, right)
@@ -135,7 +136,8 @@ module Burl
         rect = foot.button || return
         label = foot.label || return
         bx, by, bw, bh = rect
-        Raylib.draw_rectangle(bx, by, bw, bh, Palette.link)
+        # Dim until the yellow band has been in the pane.
+        Raylib.draw_rectangle(bx, by, bw, bh, accept_page_band_seen? ? Palette.link : Chrome.hint)
         label_w = measure_text(label, 14, Fonts::Face::Bold)
         updates_text(label, bx + (bw - label_w) // 2, by + 18, 14, Palette.background, Fonts::Face::Bold)
       end
@@ -180,6 +182,7 @@ module Burl
             j.field "foot" do
               j.array { layout.try(&.foot.words.each { |piece| j.string piece.text }) }
             end
+            j.field "button_live", !layout.nil? && !layout.foot.button.nil? && accept_page_band_seen?
             j.field "button_at" do
               j.array { layout.try(&.foot.button).try { |rect| rect.each { |n| j.number n } } }
             end

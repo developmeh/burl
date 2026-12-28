@@ -90,6 +90,26 @@ module Burl
         Layout.new(above, rows, fixed ? rows : above + rows, low, fixed, fixed ? under_head : input.top, bottom)
       end
 
+      # The yellow band in its pieces.
+      def self.band(layout : Layout) : Array(String)
+        layout.head.select { |line| line.kind.band? || line.kind.band_more? }.map(&.text)
+      end
+
+      # The pieces of the yellow band that are in the pane with the lines
+      # scrolled to `scroll`: all of them under a head that stays.
+      def self.band_shown(layout : Layout, scroll : Int32) : Array(String)
+        return band(layout) if layout.head_fixed
+        shown = [] of String
+        y = layout.list_top
+        ({scroll, 0}.max...layout.lines.size).each do |i|
+          line = layout.lines[i]
+          break if y + line.height > layout.list_bottom
+          shown << line.text if line.kind.band? || line.kind.band_more?
+          y += line.height
+        end
+        shown
+      end
+
       # `text` in the pieces that fit `room`: broken at spaces, its indent
       # kept on every piece, and a word wider than the room broken where it
       # stops fitting, so every character is on the page.
