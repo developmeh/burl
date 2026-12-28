@@ -193,20 +193,55 @@ module Burl
     # it is, archived and deleted notes included. Live notes first, the
     # newest conflict first in each half, as the Conflicts view sorts.
     def conflicted : Array(Conflicted)
-      [] of Conflicted
+      notes = Notes.new(@db.db)
+      home_ids = Fork.home_ids(@db)
+      newest = notes.write_conflict_newest
+      found = WriteConflicts.lines_by_note(@db.db).compact_map do |(note_id, rows)|
+        note = notes.find(note_id) || next
+        blocks = notes.blocks.of(note_id)
+        lines = rows.to_a.sort!.compact_map do |row|
+          sid = blocks[row]?.try(&.stable_id) || next
+          OwedLine.new(sid, row, blocks[row].text)
+        end
+        next if lines.empty?
+        home_id = home_ids.empty? ? note.id : home_ids[note.stable_id]?
+        {newest[note_id]? || "", Conflicted.new(note.stable_id, home_id, note.title, path_of(notes, note),
+          note.updated_at, note.read_only?, lines)}
+      end
+      found.sort! do |(at_a, a), (at_b, b)|
+        band = (a.put_away ? 1 : 0) <=> (b.put_away ? 1 : 0)
+        band.zero? ? at_b <=> at_a : band
+      end
+      found.map { |(_, note)| note }
     end
 
     # How many lines of the copy at `path` are owed an answer, for the
     # pill in the Notebooks list. Read as `.open_at` reads; 0 for a copy
     # that cannot be read.
     def self.conflicts_at(path : String) : Int32
+      Database.read_beside(path) do |db|
+        WriteConflicts.lines_by_note(db).values.sum(0, &.size).to_i32
+      end
+    rescue DB::Error | SQLite3::Exception | Database::NotFoundError | IO::Error
       0
     end
 
-    # The rows of notes that owe an answer and are not in `#tree`, which
-    # leaves archived notes out: the app paints their strip from these.
-    def off_tree : Array(TreeRow)
-      [] of TreeRow
+    # The rows of notes that owe an answer and are not in `rows`, the
+    # tree's, which leaves archived notes out: the app paints their strip
+    # from these, and counts them in the bar's pill.
+    def off_tree(rows : Array(TreeRow) = tree) : Array(TreeRow)
+      notes = Notes.new(@db.db)
+      inside = rows.map(&.id).to_set
+      kept = kept_counts
+      home_ids = Fork.home_ids(@db)
+      conflict_counts.compact_map do |(id, owed)|
+        next if inside.includes?(id)
+        n = notes.find(id) || next
+        home_id = home_ids.empty? ? n.id : home_ids[n.stable_id]?
+        TreeRow.new(n.id, n.stable_id, nil, n.title, 0,
+          File.join(HtmlExport::NOTES_DIR, HtmlExport.filename_for(n)), home_id, n.updated_at,
+          owed, kept[id]? || 0)
+      end
     end
 
     # Every open question in the copy, for the bar's pill.
