@@ -437,6 +437,9 @@ module Burl
         @sync = nil
         @sync_queued = false
         ended = sync_ended(run, cause)
+        older = cause == SYNC_OLDER_RECEIVER
+        # The panel and the hover say the trust change too.
+        cause = Footer.sync_with_trust(SYNC_OLDER_RECEIVER, run.trust) if older
         # A tree with clashes waiting is taken in too: they are kept here.
         sync_record.ended!(run.computer, ended, cause, run.landed? ? run.theirs : nil,
           their_notebook: run.their_notebook)
@@ -444,19 +447,22 @@ module Burl
         async_changed!
         trace_sync(run, ended)
         return unless run.db.same?(@db)
-        line, short, refusal = if cause == SYNC_OLDER_RECEIVER && run.trust.empty?
-                                 {Footer::SYNC_OLDER, nil, true}
-                               else
-                                 Footer.sync_ended(ended, run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust)
-                               end
-        refusal ? say_refusal!(line, short) : say_status!(line, short)
-        if run.trust.size == 1
-          name, at, came_in, sent, waiting, trust = run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust
-          fit_status!(line, ->(room : Int32, measure : Proc(String, Int32)) do
-            Footer.sync_ended_fitted(ended, name, at, came_in, sent, waiting, trust, room) { |text| measure.call(text) }
-          end)
-        end
+        say_sync_ended!(run, ended, older)
         follow_awaited_link! if run.landed?
+      end
+
+      private def say_sync_ended!(run : SyncRun, ended : Burl::Serve::SyncRecord::Ended, older : Bool) : Nil
+        name, at, came_in, sent, waiting, trust = run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust
+        line, short, refusal = older ? Footer.sync_older_ended(trust) : Footer.sync_ended(ended, name, at, came_in, sent, waiting, trust)
+        refusal ? say_refusal!(line, short) : say_status!(line, short)
+        return unless trust.size == 1
+        fit_status!(line, ->(room : Int32, measure : Proc(String, Int32)) do
+          if older
+            Footer.sync_older_fitted(trust, room) { |text| measure.call(text) }
+          else
+            Footer.sync_ended_fitted(ended, name, at, came_in, sent, waiting, trust, room) { |text| measure.call(text) }
+          end
+        end)
       end
 
       private def sync_ended(run : SyncRun, cause : String?) : Burl::Serve::SyncRecord::Ended
@@ -494,7 +500,8 @@ module Burl
         return nil if sync_running? || !in_footer_sync?(Raylib.get_mouse_x, Raylib.get_mouse_y)
         target = sync_target || return nil
         return nil unless sync_unfinished?(target)
-        return Footer::SYNC_OLDER if target.cause == SYNC_OLDER_RECEIVER
+        said = target.cause
+        return "#{Footer::SYNC_OLDER}#{said.lchop(SYNC_OLDER_RECEIVER)}" if said && said.starts_with?(SYNC_OLDER_RECEIVER)
         target.ended.waits? ? Footer::SYNC_ANSWER_FIRST : Footer.sync_unfinished(target.ended)
       end
 

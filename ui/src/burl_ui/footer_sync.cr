@@ -12,6 +12,19 @@ module Burl
       # Sent nothing to an older burl: not to be read as a passing fault.
       SYNC_OLDER = "Not sent: the other computer needs an update. Open Serve."
 
+      # `.sync_ended` for a Sync stopped before an older burl: "Not sent"
+      # comes first, whatever their half did to trust.
+      def self.sync_older_ended(trust : Array(Burl::Identity::TrustChanges::Change)) : {String, String?, Bool}
+        full = sync_with_trust(SYNC_OLDER, trust)
+        short = sync_with_trust(SYNC_OLDER, trust, named: false)
+        {full, short == full ? nil : short, true}
+      end
+
+      # `.sync_older_ended`'s line for one change, fitted to `room`.
+      def self.sync_older_fitted(trust : Array(Burl::Identity::TrustChanges::Change), room : Int32, & : String -> Int32) : String
+        trust[0].fitted(room, "#{SYNC_OLDER.rchop('.')}. Trust: ", ".") { |text| yield text }
+      end
+
       def self.sync_running(name : String) : String
         "Syncing with #{name}..."
       end
