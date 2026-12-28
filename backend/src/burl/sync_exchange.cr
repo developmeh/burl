@@ -88,6 +88,11 @@ module Burl
     class Error < Exception
     end
 
+    # A tree naming a file that the list beside it leaves out, as a home
+    # before `rule:unfilledwhole` sends for a file it lists by name alone.
+    class Unlisted < Error
+    end
+
     # Every checkpoint and history root `db` holds, oldest first, with the
     # version of `scope` (a note's stable id) in it. A root in which the
     # scope note sits under other parents than today is skipped: the path is
@@ -400,12 +405,22 @@ module Burl
       end
     end
 
+    # Raises when the tree at `live.root` names a large-format file that the
+    # list of files sent beside it does not: nothing here could build it.
+    private def self.refuse_unlisted!(merkle : Merkle, live : Live) : Nil
+      listed = live.notes.to_h { |n| {n.stable_id, n.attachments.map(&.content_hash)} }
+      linked_entries(merkle, live, always: true).each do |sid, entries|
+        next if entries.all? { |e| listed[sid]?.try(&.includes?(e.content_hash)) }
+        raise Unlisted.new("the tree names a file on note #{sid} that was not listed") # rule:unlisted
+      end
+    end
+
     # The large-format entries of each note in the tree at `live.root`, by
     # the note's stable id. Empty, with no walk, when `live` lists no
     # attachment.
-    private def self.linked_entries(merkle : Merkle, live : Live) : Hash(String, Array(Merkle::LinkedEntry))
+    private def self.linked_entries(merkle : Merkle, live : Live, always : Bool = false) : Hash(String, Array(Merkle::LinkedEntry))
       found = {} of String => Array(Merkle::LinkedEntry)
-      return found if live.notes.all?(&.attachments.empty?)
+      return found if !always && live.notes.all?(&.attachments.empty?)
       pending = merkle.root_children(live.root)
       while hash = pending.pop?
         note = merkle.note_object(hash)

@@ -233,6 +233,25 @@ module Burl
         end
       end
 
+      # The entries here listed by name alone whose contents the sender
+      # sent: it was asked for them, since this side does not hold them.
+      def fillable(conn : DB::Connection) : Array({Int64, String})
+        Attachments.empty_files(conn).select { |(_, digest)| spooled_path(digest) }
+      end
+
+      def fill_empty(conn : DB::Connection) : {Int32, Int64}
+        count, total = 0, 0_i64
+        fillable(conn).each do |(file_id, digest)|
+          path = spooled_path(digest) || next
+          t = AttachmentRow.new(kind: Attachment::Kind::Chunked, filename: digest, digest: digest,
+            size: 0_i64, mime: nil, present: true)
+          chunks_from!(conn, file_id, path, t) # rule:upfillunmoved
+          count += 1
+          total += File.size(path)
+        end
+        {count, total}
+      end
+
       def copy_sqlar(conn : DB::Connection, note_id : Int64, t : AttachmentRow) : Nil
         bytes = bytes!(conn, t)
         mode, mtime = @modes[{t.filename, t.digest}]? || {33188_i64, Time.utc.to_unix}
@@ -339,8 +358,11 @@ module Burl
 
       # The spooled file for `t`'s digest, or nil.
       private def spooled(t : AttachmentRow) : String?
+        t.digest.try { |digest| spooled_path(digest) }
+      end
+
+      private def spooled_path(digest : String) : String?
         spool = @spool || return nil
-        digest = t.digest || return nil
         return nil unless digest.matches?(/\A[0-9a-f]{64}\z/)
         path = File.join(spool, digest)
         File.info?(path, follow_symlinks: false).try(&.file?) ? path : nil
