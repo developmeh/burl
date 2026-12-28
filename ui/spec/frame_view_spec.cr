@@ -92,10 +92,6 @@ class Burl::UI::App
     file_menu_entries.map(&.label)
   end
 
-  def fv_show_labels : Array(String)
-    show_menu_entries.map(&.label)
-  end
-
   def fv_region_names : Array(String)
     layout_regions.map(&.name)
   end
@@ -120,23 +116,20 @@ private def with_fv_app(&)
 end
 
 describe "Burl::UI::App's frame view" do
-  # Under "Show >" (Paul, REVIEW 1532 Q6): the File menu does not grow.
-  it "is off at launch, and Show > offers to show it, after the note-ids row" do
+  # A check box in Settings since MENUSHORT (`file_menu_short_spec.cr`).
+  it "is off at launch, and the File menu has no row for it" do
     with_fv_app do |app|
       app.frame_view_shown?.should be_false
       app.fv_menu_labels.should_not contain("Show frame view")
-      app.fv_menu_labels.should contain("Show >")
-      app.fv_show_labels.should eq(["Show note ids", "Show frame view", "Collapse all"])
       app.fv_region_names.should_not contain("frame_view")
     end
   end
 
-  it "is shown and hidden by the frame-view-toggle action, and the row says which" do
+  it "is shown and hidden by the frame-view-toggle action" do
     with_fv_app do |app|
       app.fv_set_body_width!(640) # a laid-out body, as at 1280x800 (a spec app never lays out)
       app.fv_run("frame-view-toggle")
       app.frame_view_shown?.should be_true
-      app.fv_show_labels.should contain("Hide frame view")
       app.fv_region_names.should contain("frame_view")
       app.fv_run("frame-view-toggle")
       app.frame_view_shown?.should be_false

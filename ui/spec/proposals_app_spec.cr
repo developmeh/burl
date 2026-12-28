@@ -188,8 +188,8 @@ describe "The proposal pane (MR-PANE, note 1068)" do
 end
 
 describe "F10 while a proposal is open (MR-PANE, burl-coordinator 2026-12-07)" do
-  # Never both rows: as one more row "Proposals" pushed "Publish HTML..."
-  # off the 800x450 menu, so it takes "Resolve conflicts (n)"'s place.
+  # Never both rows: as one more row "Proposals" made the menu too tall for
+  # an 800x450 window, so it takes "Resolve conflicts (n)"'s place.
   it "shows Proposals, not Resolve conflicts, and the resolver row only for a row no open proposal holds" do
     pap_arrived do |app, home, _copy_path|
       labels = app.pap_menu

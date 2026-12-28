@@ -18,14 +18,6 @@ class Burl::UI::App
     @actions[name].call
   end
 
-  def ni_file_menu_labels : Array(String)
-    file_menu_entries.map(&.label)
-  end
-
-  def ni_show_labels : Array(String)
-    show_menu_entries.map(&.label)
-  end
-
   def ni_mode : Mode
     @mode
   end
@@ -84,23 +76,6 @@ describe "note ids in the tree (#354)" do
     end
   end
 
-  # Under "Show >" since REVIEW 1532 Q6 (Paul, 2026-11-18): the File menu
-  # has "Show >" where this row was, and the row is in the list it opens.
-  it "names the row after what a click will do, in the list Show > opens" do
-    with_settings_file do |db, _path|
-      app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
-      labels = app.ni_file_menu_labels
-      labels.index!("Decorate").should eq(labels.index!("Settings") + 1)
-      labels.index!("Show >").should eq(labels.index!("Decorate") + 1)
-      labels.none?(&.ends_with?("note ids")).should be_true
-      app.ni_show_labels.should contain("Show note ids")
-
-      app.ni_action("note-ids-toggle")
-      app.ni_show_labels.should contain("Hide note ids")
-      app.ni_show_labels.should_not contain("Show note ids")
-    end
-  end
-
   # A File-menu row that opens no mode and no menu of its own gives the
   # keys back to the tree. On master both rows left `Mode::FileMenu` in
   # place with no menu drawn, so the arrows went nowhere until Escape.
@@ -108,7 +83,7 @@ describe "note ids in the tree (#354)" do
   it "returns to the tree after a menu row that opens nothing of its own" do
     with_settings_file do |db, _path|
       app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
-      {"save", "note-ids-toggle"}.each do |row|
+      {"save", "tree-collapse-all"}.each do |row|
         app.ni_action("file-menu")
         app.ni_mode.should eq(Burl::UI::App::Mode::FileMenu)
         app.ni_choose_menu_row(row)

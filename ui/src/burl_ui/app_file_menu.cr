@@ -501,31 +501,14 @@ module Burl
         unless @settings.existing_recent_paths.empty?
           entries << RaylibWidgets::PopupMenu::Entry.new("Open recent >", "open-recent")
         end
+        entries << RaylibWidgets::PopupMenu::Entry.new("Save and export >", "save-export-menu")
         entries.concat([
-          RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
-          RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
-          # Reintegration (#149), directly under the row that produces
-          # the thing it consumes. "Save as..." writes a `.burl` stamped
-          # with this database's lineage and fork point; this drains one
-          # of those back in.
+          # Reintegration (#149): drains back in a `.burl` that "Save as..."
+          # wrote, stamped with this database's lineage and fork point.
           #
-          # It is *directly* under it now that there is one copy-out
-          # rather than two (#196), which matters more than tidiness:
-          # before #195 the row above wrote a file this row would always
-          # refuse, and the two sitting together made that read as a
-          # broken feature rather than a missing stamp.
-          #
-          # **`...` and not the `Import >` the ticket names.** `>` in
-          # this menu means one specific thing -- the row replaces the
-          # menu with a list of its own, which is what "Open recent >"
-          # does -- and `...` means it opens the file browser. This opens
-          # the file browser. A `>` here would promise a submenu, and the
-          # submenu would today hold exactly one row, so the suffix would
-          # be describing a surface built to justify the punctuation. If
-          # a second import source ever lands (the git merge driver
-          # #149 sketches is the obvious one) this becomes `Import >` and
-          # the two sources become its rows; until then the honest
-          # spelling is the one that says where the click goes.
+          # `...` and not the `Import >` the ticket names: `>` in this menu
+          # means the row replaces the menu with a list of its own, and `...`
+          # means it opens the file browser. This opens the file browser.
           RaylibWidgets::PopupMenu::Entry.new("Import from a copy...", "import-copy"),
         ])
         # #230, and the second entry here whose presence depends on state
@@ -660,11 +643,6 @@ module Burl
         # panel nobody has open.
         entries << RaylibWidgets::PopupMenu::Entry.new(
           @serve_host ? "Serving..." : "Serve", "serve")
-        # Plan 280, ORPHANFORKS (REVIEW 1589; Paul, 2026-11-22: "B. But call it
-        # Held Forks", spelled "Held forks..." like the other rows that open a
-        # dialog): the forks this notebook holds for a phone, with a Forget
-        # each. Always shown, so it is found without opening Serve.
-        entries << RaylibWidgets::PopupMenu::Entry.new("Held forks...", "held-forks")
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           # "Decorate" (plan 186 slice 12 AC 1; REVIEW 1814, Paul 2026-11-25:
@@ -674,140 +652,11 @@ module Burl
           # mean a dialog and this opens a mode Escape leaves, like Settings
           # above it. No chord: the Alt-held column shows an empty cell here.
           RaylibWidgets::PopupMenu::Entry.new("Decorate", "decorate"),
-          # The view toggles, behind one row (Paul, REVIEW 1532 Q6, 2026-11-18:
-          # "Option 2: a Show > row in place of Show note ids, opening both
-          # toggles"), so a new toggle never pushes Help and Quit behind
-          # More >. It opens the way "Open recent >" does (`#show_menu_entries`).
-          RaylibWidgets::PopupMenu::Entry.new("Show >", "show-menu"),
-          RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
-          RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
-          # #336, ADR-0037. The wording is the whole of this row, so both
-          # halves of it are argued rather than chosen.
-          #
-          # ## "Without attachments...", and the 160 pixels that decided
-          # it
-          #
-          # ADR-0037 names the missing entry as *File > Export without
-          # attachments...* and that was the label here first. It does
-          # not fit. `FILE_MENU_WIDTH` is 160px, nothing anywhere
-          # truncated a menu label, and "Export without attachments..."
-          # measures 196px at `MENU_FONT_SIZE` -- so it drew 36px of
-          # itself onto the tree pane, outside its own bordered box. The
-          # render harness could not see it: the menu is inside the
-          # `tree` region either way, so "nothing is drawn outside the
-          # declared regions" is satisfied by the spill. Measured off
-          # the golden, not eyeballed. "Export no attachments..." is 24
-          # characters and still two pixels over; 22 is the budget.
-          #
-          # So the choice was between shortening this row and widening
-          # the menu, and the widening is a real change with its own
-          # questions -- `Settings.recent_labels` truncates against that
-          # same 160, and a wider panel at x=0 reaches past a tree pane
-          # the splitter can drag to 200. That belongs in a ticket
-          # (filed), not smuggled in under a menu row, which is the
-          # argument this file's own header makes about the "File" label
-          # costing a row of the tree pane.
-          #
-          # **#342 fixed the half of that which was not about this row.**
-          # `App#draw_popup_entries` truncates against `PopupMenu#width`
-          # now, so a label that outgrows its menu is shortened rather
-          # than painted over the pane behind it, and the manifest's
-          # `menu_overflow` fails the render suite on any frame where it
-          # had to.
-          #
-          # **The ticket the paragraph above says is filed was #342, and
-          # it is closed by this.** Widening was one of the three answers
-          # it listed and is the one not taken -- not deferred to some
-          # other ticket, so do not go looking for one. The ticket's own
-          # verdict is "not urgent, the menu fits today", and what made
-          # it urgent-sounding was that nothing would have noticed if it
-          # stopped fitting. Something notices now. If the menu really
-          # does outgrow 160 the way #191 found it had outgrown its
-          # height, that is a fresh question with `Settings.recent_labels`
-          # and the 200px splitter attached to it, and it should be filed
-          # then rather than kept open on spec.
-          #
-          # It also corrects "22 is the budget" three paragraphs up,
-          # which is a **character count standing in for a pixel one**
-          # and is wrong in both directions on a proportional font.
-          # Measured against the new check rather than argued:
-          # "Withoutt attachments..." is 23 characters and fits;
-          # "Export no attachments..." is 24 and does not. The budget is
-          # 153px -- `FILE_MENU_WIDTH` less the 6px label inset and the
-          # box's own 1px border -- and no label anywhere needs to know
-          # that, which is the point of measuring it. Do not restore a
-          # character count here: it is the thing that was written down
-          # twice, in two files, and believed.
-          #
-          # Of the labels that fit, this one and "Export light copy..."
-          # were the finalists, and the tie went the way it did because
-          # of which misreading costs something:
-          #
-          #   * **"copy" is the backup word.** It is what "Save as..."
-          #     produces and what "Import from a copy..." consumes, so
-          #     "a light copy" invites exactly the reading this whole
-          #     row exists to prevent -- somebody who thinks they
-          #     understand, does not open the panel, and keeps a file
-          #     that is not a backup. "light" is also a word only
-          #     ADR-0037's reader can decode.
-          #   * **This row makes you look.** It says the one thing that
-          #     cannot be guessed and does not pretend to be the whole
-          #     sentence, and the panel it opens is titled "Export
-          #     without attachments" with a hint that says "not a
-          #     backup" before anything is written. A label that invites
-          #     a click is safer here than one that licenses an
-          #     assumption, because the click costs nothing and the
-          #     assumption costs attachments.
-          #
-          # The verb it drops is supplied by position: this row sits
-          # directly under "Export SQL..." and "Export Markdown...", and
-          # reads as the third of them. "Publish HTML..." goes below it,
-          # not above: with Publish directly above, this row would read
-          # "Publish without attachments" (burl-coordinator, 2026-11-18,
-          # following Paul's rename on REVIEW 1519).
-          #
-          # `...` because it opens the file browser, which is this
-          # menu's own convention and is stated by five rows above.
-          #
-          # ## Under the exports, not beside "Save as..."
-          #
-          # #336 poses this as the open question: it writes a `.burl`,
-          # which argues for the save block, and it is lossy, which
-          # argues for the export block. Both placements teach something
-          # false, so the tie goes to the one whose failure is
-          # survivable.
-          #
-          # Beside "Save as..." the row sits inside the block a person
-          # reaches for when they want a backup, one row from "Import
-          # from a copy...", and a mis-click there produces a file that
-          # *looks* like a complete copy of everything -- opens,
-          # renders, drains back -- and is not. That is the mistake this
-          # feature has to make hard, because its cost is somebody
-          # deleting the original.
-          #
-          # Under the exports, its neighbours are three rows that are
-          # all understood to write a lossy derivative, and a mis-click
-          # produces `notes-html/` instead. What the placement gets
-          # wrong is that a stripped `.burl` *is* reintegrable (ADR-0037
-          # §Context: it names every merkle root its source names, so it
-          # drains back on the terms every other copy gets), which the
-          # other three exports are not. That is a feature somebody
-          # fails to discover, not data they lose.
-          #
-          # Last of the exports rather than first, because the ordering
-          # inside the block is how much of a `.burl` comes out the
-          # other end -- SQL, then markdown, then a file that is still a
-          # `.burl`. "Publish HTML..." follows the block: since Paul's
-          # rename it is publishing rather than export. It also keeps "Quit" where every
-          # existing golden had it, one row from the bottom -- "Help"
-          # (#352) becomes the new one-from-the-bottom row and "Quit"
-          # stays last, so that invariant survives unchanged even though
-          # every golden showing this menu open needed re-recording for
-          # the row it added.
-          RaylibWidgets::PopupMenu::Entry.new("Without attachments...", "export-stripped"),
-          # Paul, REVIEW 1519: export is the notebook as raw files; turning
-          # it into a site that looks like burl is publishing.
-          RaylibWidgets::PopupMenu::Entry.new("Publish HTML...", "export-html"),
+          # "Collapse all" (DESK-TREENAV, plan 285): every note but the
+          # selected one's ancestors. It had a place under "Show >" until
+          # that row went into Settings; Paul, 2026-12-27 (REVIEW note 3106):
+          # "I think this should stay in the root menu for now".
+          RaylibWidgets::PopupMenu::Entry.new("Collapse all", "tree-collapse-all"),
         ])
         # Absent-when-empty like "Dictionary (N)" and "Resolve conflicts
         # (N)" above, on this menu's own standing policy -- a row that
@@ -835,6 +684,28 @@ module Burl
         end
         entries << RaylibWidgets::PopupMenu::Entry.new("Quit", "quit")
         entries
+      end
+
+      # What "Save and export >" opens (Paul, 2026-12-27, REVIEW note 3106:
+      # one row for saving and the exports, so the File menu needs no
+      # "More >"). It replaces the menu, as "Open recent >" does. Autosave
+      # writes the notebook anyway, and Ctrl+S saves without the menu.
+      #
+      # The order is how much of the notebook each writes: the notebook
+      # itself, then a `.burl` without attachment contents (#336,
+      # ADR-0037; "Without attachments..." is the label because the longer
+      # one does not fit the menu's 160 px), then SQL and markdown, then a
+      # site ("Publish HTML...", Paul's word for it, REVIEW 1519). Every
+      # `...` opens the file browser.
+      private def save_export_entries : Array(RaylibWidgets::PopupMenu::Entry)
+        [
+          RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
+          RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
+          RaylibWidgets::PopupMenu::Entry.new("Without attachments...", "export-stripped"),
+          RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
+          RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
+          RaylibWidgets::PopupMenu::Entry.new("Publish HTML...", "export-html"),
+        ]
       end
 
       # --- "Open recent" (ticket #11) ----------------------------------

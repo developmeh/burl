@@ -299,6 +299,7 @@ module Burl
       # dropdown open locks and unlocks raygui itself, releasing the lock
       # part-way through.
       def prepare_frozen_settings! : Nil
+        count_held_forks!
         refresh_settings_menu
         close_settings_dropdowns!
       end
@@ -322,6 +323,7 @@ module Burl
           # new value immediately rather than on next open.
           "settings" => -> {
             @mode = Mode::Settings
+            count_held_forks!
             refresh_identity_agent!
             refresh_settings_menu
             nil

@@ -209,6 +209,7 @@ module Burl
         @held_forks_confirm = nil
         @held_forks = nil
         @held_sizes.clear
+        count_held_forks! if @held_forks_return.settings?
         leave_held_forks_mode!(@held_forks_return)
       end
 

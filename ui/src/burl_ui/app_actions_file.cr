@@ -21,8 +21,9 @@ module Burl
           # remembered databases (ticket #11). See `open_recent_menu!`
           # (`app_file_menu.cr`) for why that is the same panel rather
           # than a second one.
-          "open-recent"      => -> { open_recent_menu! },
-          "show-menu"        => -> { open_menu_with(show_menu_entries) },
+          "open-recent" => -> { open_recent_menu! },
+          # "Save and export >", on "Open recent >"'s terms.
+          "save-export-menu" => -> { open_menu_with(save_export_entries) },
           "composition-view" => -> { open_composition! },
           # "More >" -- the rows that did not fit above the footer
           # (#191), on exactly the row above's terms: the same panel with

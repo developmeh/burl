@@ -229,6 +229,11 @@ module Burl
       # accepted; the rows below are numbered from `SETTINGS_ROW_PAST_PREFS`,
       # so none of them is renumbered by hand.
       SETTINGS_ROW_KEEP_PLACE = 8
+      # The two switches that stood behind the File menu's "Show >" (Paul,
+      # 2026-12-27, REVIEW note 3106), after "Keep my place". The frame view
+      # is for one launch and is not saved, as before.
+      SETTINGS_ROW_SHOW_NOTE_IDS   =  9
+      SETTINGS_ROW_SHOW_FRAME_VIEW = 10
       # Shader trust (ADR-0023 section 5, ticket #128), appended for the
       # third time for the same reason the rows above it were: every row
       # before it has committed goldens, and it has to stay below row 3,
@@ -295,7 +300,7 @@ module Burl
       # shaders would be looking at. -1 is a row index no loop over
       # `0...SETTINGS_FORM_ROWS` can produce, which turns that from a
       # thing to remember into a thing that cannot happen.
-      SETTINGS_ROW_PAST_PREFS = 9
+      SETTINGS_ROW_PAST_PREFS = 11
       SETTINGS_ROW_SHADERS    = ShaderFeature::ENABLED ? SETTINGS_ROW_PAST_PREFS : -1
 
       # #324's frame gates, given the panel rows #326 could not give
@@ -915,6 +920,8 @@ module Burl
         checkbox = row == SETTINGS_ROW_SAVE_ON_CLOSE ||
                    row == SETTINGS_ROW_SPELLCHECK ||
                    row == SETTINGS_ROW_KEEP_PLACE ||
+                   row == SETTINGS_ROW_SHOW_NOTE_IDS ||
+                   row == SETTINGS_ROW_SHOW_FRAME_VIEW ||
                    row == SETTINGS_ROW_COMPOSITE
         width = checkbox ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
         Raylib::Rectangle.new(
@@ -1496,11 +1503,26 @@ module Burl
       # It sits **above** `Close` rather than below it, because `Close`
       # is the way out and a way out in the middle of a list is a row
       # people stop reading past.
+      # How many forks are held, read when Settings opens and when the Held
+      # forks window closes back onto it. The popup is rebuilt every frame
+      # and must not read the notebook.
+      @held_forks_count = 0
+
+      private def count_held_forks! : Nil
+        @held_forks_count = Burl::Fork.listed_forks(@db).size
+      end
+
       private def settings_entries : Array(RaylibWidgets::PopupMenu::Entry)
         [
           RaylibWidgets::PopupMenu::Entry.new("Edit theme...", "theme-editor"),
           RaylibWidgets::PopupMenu::Entry.new("Key bindings...", "key-bindings"),
           RaylibWidgets::PopupMenu::Entry.new("Tracing...", "tracing"),
+          # The forks this notebook holds for a phone (plan 280, ORPHANFORKS),
+          # moved here from the File menu (Paul, 2026-12-27, "move show and
+          # held imports into settings"). The number is the router page's
+          # button's; with none held the row has no number.
+          RaylibWidgets::PopupMenu::Entry.new(
+            @held_forks_count > 0 ? "Held forks (#{@held_forks_count})..." : "Held forks...", "held-forks"),
           RaylibWidgets::PopupMenu::Entry.new("Close", "escape"),
         ]
       end
@@ -1719,8 +1741,8 @@ module Burl
       # and committed back through the `set_*!` methods only when they
       # actually changed -- see `#draw_settings_panel` for why locals
       # rather than ivars.
-      # The three on/off rows share one shape: a label, a check box and a
-      # setter. One arm in `#draw_settings_row` for all three keeps that
+      # The on/off rows share one shape: a label, a check box and a
+      # setter. One arm in `#draw_settings_row` for all of them keeps that
       # method under ameba's complexity limit as rows are added (plan 186's
       # animation rows met TREEJUMP's "Keep my place" there).
       #
@@ -1729,19 +1751,33 @@ module Burl
       # of thing that would otherwise read as a dead control) -- so the
       # change is detected by comparing, not by believing the return value:
       # each setter compares and does nothing when the value is unchanged.
+      private def settings_check_value(row : Int32) : {String, Bool}
+        case row
+        when SETTINGS_ROW_SAVE_ON_CLOSE   then {"Save on close", @settings.save_on_close}
+        when SETTINGS_ROW_SPELLCHECK      then {"Spellcheck", @settings.spellcheck}
+        when SETTINGS_ROW_KEEP_PLACE      then {"Keep my place", @settings.keep_place}
+        when SETTINGS_ROW_SHOW_NOTE_IDS   then {"Show note ids", @settings.show_note_ids}
+        when SETTINGS_ROW_SHOW_FRAME_VIEW then {"Show frame view", frame_view_shown?}
+        else                                   raise ArgumentError.new("no check box in settings row #{row}")
+        end
+      end
+
+      private def set_settings_check!(row : Int32, value : Bool) : Nil
+        case row
+        when SETTINGS_ROW_SAVE_ON_CLOSE   then set_save_on_close!(value)
+        when SETTINGS_ROW_SPELLCHECK      then set_spellcheck!(value)
+        when SETTINGS_ROW_KEEP_PLACE      then set_keep_place!(value)
+        when SETTINGS_ROW_SHOW_NOTE_IDS   then set_show_note_ids!(value) unless value == @settings.show_note_ids
+        when SETTINGS_ROW_SHOW_FRAME_VIEW then toggle_frame_view! unless value == frame_view_shown?
+        else                                   raise ArgumentError.new("no check box in settings row #{row}")
+        end
+      end
+
       private def draw_settings_check_row(row : Int32) : Nil
-        label, value = case row
-                       when SETTINGS_ROW_SAVE_ON_CLOSE then {"Save on close", @settings.save_on_close}
-                       when SETTINGS_ROW_SPELLCHECK    then {"Spellcheck", @settings.spellcheck}
-                       else                                 {"Keep my place", @settings.keep_place}
-                       end
+        label, value = settings_check_value(row)
         draw_settings_label(label, row)
         Raygui.check_box(settings_control_bounds(row), Pointer(LibC::Char).null, pointerof(value))
-        case row
-        when SETTINGS_ROW_SAVE_ON_CLOSE then set_save_on_close!(value)
-        when SETTINGS_ROW_SPELLCHECK    then set_spellcheck!(value)
-        else                                 set_keep_place!(value)
-        end
+        set_settings_check!(row, value)
       end
 
       # The two rows that answer a question about this notebook, words then
@@ -1794,7 +1830,8 @@ module Burl
           draw_settings_label("Theme", row)
         when SETTINGS_ROW_WRAP_AT
           draw_settings_label("Wrap at", row)
-        when SETTINGS_ROW_SAVE_ON_CLOSE, SETTINGS_ROW_SPELLCHECK, SETTINGS_ROW_KEEP_PLACE
+        when SETTINGS_ROW_SAVE_ON_CLOSE, SETTINGS_ROW_SPELLCHECK, SETTINGS_ROW_KEEP_PLACE,
+             SETTINGS_ROW_SHOW_NOTE_IDS, SETTINGS_ROW_SHOW_FRAME_VIEW
           draw_settings_check_row(row)
         when SETTINGS_ROW_ATTACH_THRESHOLD
           # The unit rides in the label rather than sitting after the
