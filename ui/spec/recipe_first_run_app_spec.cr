@@ -77,9 +77,11 @@ end
 
 private def rfr_window(&)
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
+  state = ENV["XDG_STATE_HOME"]?
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
+    ENV["XDG_STATE_HOME"] = File.join(dir, "state")
     db = Burl::Database.create(File.join(dir, "n.burl"))
     notes = Burl::Notes.new(db.db)
     notes.create(nil, "Lists")
@@ -93,6 +95,7 @@ private def rfr_window(&)
   ensure
     previous[0] ? (ENV["BURL_UI_SETTINGS"] = previous[0].not_nil!) : ENV.delete("BURL_UI_SETTINGS")
     previous[1] ? (ENV[Burl::UI::Recovered::DIR_ENV] = previous[1].not_nil!) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
+    state ? (ENV["XDG_STATE_HOME"] = state) : ENV.delete("XDG_STATE_HOME")
   end
 end
 
