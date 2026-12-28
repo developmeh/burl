@@ -51,8 +51,8 @@ private def mvf_holders(db : Burl::Database, contents : Bytes) : Array(String)
 end
 
 private def mvf_held(pair : SynPair, contents : Bytes, step : String, line = __LINE__) : Nil
-  {step, "home", mvf_holders(pair.home, small).empty?}.should eq({step, "home", false}), line: line
-  {step, "b", mvf_holders(pair.db, small).empty?}.should eq({step, "b", false}), line: line
+  {step, "home", mvf_holders(pair.home, contents).empty?}.should eq({step, "home", false}), line: line
+  {step, "b", mvf_holders(pair.db, contents).empty?}.should eq({step, "b", false}), line: line
 end
 
 # Attaches `contents`, in the large format when `large`, which a file of
