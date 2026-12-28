@@ -6,7 +6,16 @@ module Burl
     # What a closed row says about its text: how many lines it has, who
     # wrote it as far as this computer can tell, and whether this computer
     # knows that writer.
-    record About, lines : Int32, words : String, known : Bool
+    # `verbs` is how many verb notes a recipe reaches, which an accept of it
+    # takes in too.
+    record About, lines : Int32, words : String, known : Bool, verbs : Int32 = 0 do
+      # "12 lines", "3 lines and 1 verb note".
+      def size : String
+        text = lines == 1 ? "1 line" : "#{lines.format} lines"
+        return text if verbs.zero?
+        text + (verbs == 1 ? " and 1 verb note" : " and #{verbs.format} verb notes")
+      end
+    end
 
     # Who wrote each text of the list, as this computer reads it (REVIEW
     # 3101). It decides nothing about what is accepted, and writes nothing.
@@ -35,7 +44,8 @@ module Burl
           words, known = guidance_words(note.stable_id, text.hash)
           About.new(lines.size, words, known)
         in .recipe?
-          About.new(note.body.lines.size, NOT_SIGNED, false)
+          _, reach = Recipe::Acceptance.new(@db, @notes, @device_id).fingerprint(note.body)
+          About.new(note.body.lines.size, NOT_SIGNED, false, reach.size)
         in .lines?
           nil
         end
