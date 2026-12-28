@@ -52,7 +52,10 @@ module Burl
       end
 
       # Asks for the list unless the one held is current or a read is out.
+      # Only for a notebook whose first frame has asked: drawing a frame
+      # of it is what makes a window a person's.
       private def accept_menu_ask! : Nil
+        return unless @accept_menu_asked.try(&.same?(@db))
         to_accept_ask!
       end
 
