@@ -170,6 +170,32 @@ describe Burl::Mount::Saver do
     end
   end
 
+  it "adds a line once when it is saved twice after a merge that differed" do
+    with_scratch do |s|
+      note = s.note("milk\neggs")
+      s.read(VIM, note)
+      s.notes.set_body(note.id, "oat milk\neggs")
+      s.save(note, "milk\neggs\ntea\n")
+      s.body(note).should eq "oat milk\neggs\ntea"
+      s.save(note, "milk\neggs\ntea\nbread\n")
+      s.body(note).should eq "oat milk\neggs\ntea\nbread"
+      s.cards(note).should be_empty
+    end
+  end
+
+  it "keeps a line deleted elsewhere deleted through two saves" do
+    with_scratch do |s|
+      note = s.note("milk\neggs")
+      s.read(VIM, note)
+      s.notes.set_body(note.id, "eggs")
+      s.save(note, "milk\neggs x2\n")
+      s.body(note).should eq "eggs x2"
+      s.save(note, "milk\neggs x2\ntea\n")
+      s.body(note).should eq "eggs x2\ntea"
+      s.cards(note).should be_empty
+    end
+  end
+
   it "takes no tick as an answer, and the ticked line waits" do
     with_scratch do |s|
       note = s.note("## Tea? {single}\n\n- [ ] yes\n- [ ] no")
