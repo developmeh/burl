@@ -507,3 +507,5 @@ merged	unit	model
 2026-12-28	CONFLICT-HANDOVER the phone page after the last conflict is answered	Claude Sonnet 5.6
 2026-12-28	DROID-CONFLICT-BADGE conflicts beside the questions on the phone	Claude Sonnet 5.6
 2026-12-28	ACCEPTKEEPS an upgrade keeps what was accepted	Claude Opus 5.6
+2026-12-28	CHECKLISTS a long checklist is read once while one item changes	Claude Sonnet 5.6
+2026-12-28	MOUNT a notebook as a read-only folder	Claude Sonnet 5.6
