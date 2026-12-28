@@ -400,6 +400,44 @@ fun jni_open_questions = "Java_co_burl_droid_Engine_openQuestions"(env : LibJNI:
   BurlJni.answer(env) { Burl::PhoneEngine.open_at(BurlJni.from_jstring(env, path)).to_s }
 end
 
+# Engine.conflictsAt(path): how many lines of the copy at `path` are owed an
+# answer, for the pill in the Notebooks list.
+fun jni_conflicts_at = "Java_co_burl_droid_Engine_conflictsAt"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*
+  BurlJni.answer(env) { Burl::PhoneEngine.conflicts_at(BurlJni.from_jstring(env, path)).to_s }
+end
+
+# Engine.conflictList(): every note owing answers, as JSON
+# [{"sid", "home", "title", "path", "updated", "lines": [{"line", "row", "mine"}]}],
+# for the bar button's list.
+fun jni_conflict_list = "Java_co_burl_droid_Engine_conflictList"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.conflicted.each do |note|
+          json.object do
+            json.field "sid", note.note_sid
+            json.field "home", note.home_id
+            json.field "title", note.title
+            json.field "path", note.path
+            json.field "updated", note.updated_at
+            json.field "lines" do
+              json.array do
+                note.lines.each do |l|
+                  json.object do
+                    json.field "line", l.line_sid
+                    json.field "row", l.row
+                    json.field "mine", l.mine
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 # Engine.holds(path, noteSid): "true" when the copy at `path` holds the
 # note, read on a connection of its own, so any notebook on the phone can
 # be asked while another is open (plan 1507, LINKALL).
@@ -482,6 +520,22 @@ end
 # "sid", "parent", "title", "open", "page", "home"}]}, a row's `open` being the
 # note's own open questions and `page` its published page, relative to the
 # publish directory (plan 1507, DROID-SCREENS: android-tree).
+# A tree row, as `Engine.tree` hands it over in "rows" and "off".
+private def droid_tree_row(json : JSON::Builder, row : Burl::PhoneEngine::TreeRow) : Nil
+  json.object do
+    json.field "id", row.id
+    json.field "sid", row.stable_id
+    json.field "parent", row.parent_id
+    json.field "title", row.title
+    json.field "open", row.open
+    json.field "page", row.page
+    json.field "home", row.home_id
+    json.field "updated", row.updated_at
+    json.field "conflicts", row.conflicts
+    json.field "kept", row.kept
+  end
+end
+
 fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Void*) : Void*
   BurlJni.answer(env) do
     rows, open = BurlJni.engine.tree_with_total
@@ -489,22 +543,11 @@ fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Voi
       json.object do
         json.field "open", open
         json.field "rows" do
-          json.array do
-            rows.each do |row|
-              json.object do
-                json.field "id", row.id
-                json.field "sid", row.stable_id
-                json.field "parent", row.parent_id
-                json.field "title", row.title
-                json.field "open", row.open
-                json.field "page", row.page
-                json.field "home", row.home_id
-                json.field "updated", row.updated_at
-                json.field "conflicts", row.conflicts
-                json.field "kept", row.kept
-              end
-            end
-          end
+          json.array { rows.each { |row| droid_tree_row(json, row) } }
+        end
+        # Notes owing answers that have no row in the tree.
+        json.field "off" do
+          json.array { BurlJni.engine.off_tree(rows).each { |row| droid_tree_row(json, row) } }
         end
       end
     end

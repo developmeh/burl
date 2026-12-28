@@ -105,6 +105,13 @@ fun main() {
     check("typing more does not scroll", TreeModel.returnsToCurrent("Lev", "Leve"), false)
     check("typing into an empty box does not scroll", TreeModel.returnsToCurrent("", "L"), false)
     check("an empty box staying empty does not scroll", TreeModel.returnsToCurrent("", ""), false)
+    // Notes with no row in the tree that owe answers (DROID-CONFLICT-BADGE).
+    val owing = TreeModel(listOf(Row(1, "r", null, "Live", 0, "notes/live.html", conflicts = 2, kept = 1)),
+        off = listOf(Row(2, "o", null, "Old", 0, "notes/old.html", conflicts = 3)))
+    check("the bar counts conflicts, not kept answers, off the tree too", owing.conflicts, 4)
+    check("an archived note's page has its row", owing.byPage("file:///p/notes/old.html")?.id, 2L)
+    check("a row by id, in the tree or off it", listOf(owing.row(1)?.title, owing.row(2)?.title, owing.row(3)?.title), listOf("Live", "Old", null))
+
 
     if (failures > 0) { println("$failures failure(s)"); kotlin.system.exitProcess(1) }
 }

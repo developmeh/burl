@@ -98,6 +98,18 @@ fun main() {
     check("after: a conflict arrives on a note with a question sheet", ConflictModel.after(false, true, 1, 1), After.LOAD_AT_REST)
     check("after: conflicts gone under a resting strip", ConflictModel.after(true, false, 0, 1), After.LOAD_AT_REST)
     check("after: the last conflict answered, the sheet stays up on the question", ConflictModel.after(true, true, 0, 1), After.LOAD_UP)
+    // The list of conflicts (DROID-CONFLICT-BADGE).
+    val noted = listOf(ConflictModel.Noted("a", 41, "Garden", listOf("Home"), "", listOf(ConflictModel.Owed("l3", 2, "x"), ConflictModel.Owed("l4", 3, "y"))),
+        ConflictModel.Noted("b", null, "Shop", emptyList(), "", listOf(ConflictModel.Owed("l9", 8, "z"))))
+    check("list: lines, not notes", ConflictModel.count(noted), 3)
+    check("list: heading", listOf(0, 1, 3).map { ConflictModel.heading(it) }, listOf("No write conflicts", "1 write conflict", "3 write conflicts"))
+    check("list: subline", listOf(emptyList(), noted.take(1), noted).map { ConflictModel.subline(it) },
+        listOf("Nothing in this copy is waiting on you.", "In 1 note.", "In 2 notes. Pull up for all of them."))
+    check("list: a row's line", ConflictModel.where(noted[0].lines[0]), "line 3")
+    val aimed = Steps(lines)
+    check("a row's line starts the sheet", aimed.startAtLine(lines.last().line) to aimed.at, true to lines.size - 1)
+    check("a line not owed moves nothing", aimed.startAtLine("none") to aimed.at, false to lines.size - 1)
+
 
     if (failures > 0) { println("$failures failure(s)"); exitProcess(1) }
 }

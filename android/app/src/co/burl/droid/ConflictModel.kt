@@ -145,6 +145,22 @@ object ConflictModel {
         else -> After.LOAD_AT_REST
     }
 
+    // --- the list of conflicts (DROID-CONFLICT-BADGE) ---
+
+    // One line owed an answer, as a row of the list: its line id, its
+    // place in the note, 0-based, and what it says now.
+    data class Owed(val line: String, val row: Int, val mine: String)
+
+    // A note owing answers, as Engine.conflictList hands it over, live
+    // notes first. `home`, `path` and `updated` as the bell's rows have them.
+    data class Noted(val sid: String, val home: Long?, val title: String, val path: List<String>,
+                     val updated: String, val lines: List<Owed>)
+
+    fun count(list: List<Noted>): Int = 0
+    fun heading(owed: Int): String = ""
+    fun subline(list: List<Noted>): String = ""
+    fun where(o: Owed): String = ""
+
     // --- the sheet's state ---
 
     // Which line shows, what was picked on each (0 is mine, N version N),
@@ -185,6 +201,9 @@ object ConflictModel {
 
         fun back() { if (at > 0) at-- }
         fun next() { if (at < lines.size) at++ }
+
+        // A row of the list was pressed: the sheet starts on its line.
+        fun startAtLine(line: String): Boolean = false
 
         // The line showing was answered with `version`: held so Back shows it.
         fun saved(version: Int) {

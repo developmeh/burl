@@ -138,6 +138,10 @@ object AnswerModel {
         val done: Boolean get() = at >= questions.size
         val canBack: Boolean get() = at > 0
 
+        // A row of the bell was pressed: the sheet starts on its question,
+        // named by its heading's line id.
+        fun startAtLine(line: String): Boolean = false
+
         // The right button's words: "Save, next ›" while the picks differ
         // from what is saved, "Next ›" while they match, so moving on never
         // rewrites an answer (burl-coordinator, 2026-12-01, on 2043 item 3).

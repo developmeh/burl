@@ -441,6 +441,10 @@ fun main() {
             && !SyncWords.offersChange(SyncWords.refusalBanner("no-common-root", null, "Desk", "x", 1, 0))
             && !SyncWords.offersChange(SyncWords.refusalBanner("not-served", null, "Desk", "x", 1, 0))
             && !SyncWords.offersChange(SyncWords.refusalBanner(null, "the pull was cancelled", "Desk", "x", 1, 0)))
+    val rowed = AnswerModel.Steps(listOf(Open(0, "h1", "One", "single", emptyList()), Open(1, "h2", "Two", "single", emptyList())))
+    check("a bell row's question starts the sheet", rowed.startAtLine("h2") to rowed.at, true to 1)
+    check("a heading not open moves nothing", rowed.startAtLine("h9") to rowed.at, false to 1)
+
 
     if (failures > 0) {
         println("$failures check(s) failed")

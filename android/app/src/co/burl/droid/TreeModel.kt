@@ -12,7 +12,13 @@ package co.burl.droid
 class TreeModel(val rows: List<Row>,
                 // Every open question in the copy, a note with no row included:
                 // the bar's pill.
-                val open: Int = 0) {
+                val open: Int = 0,
+                // Notes owing answers that have no row in the tree (archived
+                // ones): their strip is painted from these, and the bar counts them.
+                val off: List<Row> = emptyList()) {
+    val conflicts: Int get() = 0
+    fun row(id: Long): Row? = null
+
     // `page` is the note's published page, relative to the publish
     // directory; `home` its id at home (Engine.tree reads the fork's
     // home_ids), null for a note the fork made itself. `updated` is when the
