@@ -408,7 +408,8 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     // `focus` is a field to start in, the keyboard up (2043 item 1, A).
     // The foot comes back apart from the rest, for the sheet to pin below
     // its scroll (SheetGeometry.slots: OTHERSAVE).
-    fun answerBody(steps: AnswerModel.Steps, onBack: () -> Unit, onNext: (List<AnswerModel.Write>) -> Unit, focus: Int? = null): Sheet.Body {
+    fun answerBody(steps: AnswerModel.Steps, onBack: () -> Unit, onNext: (List<AnswerModel.Write>) -> Unit, focus: Int? = null,
+                   given: String? = null): Sheet.Body {
         val q = steps.current ?: return Sheet.Body(View(a), null)
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(12), 0, s.dp(12), s.dp(16)) }
         body.addView(s.text(AnswerModel.counter(steps.at, steps.questions.size, q.kind), 12f, Palette.MUTED), wrap(4, 2, side = 8))
@@ -483,7 +484,8 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         }
         body.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)).apply { topMargin = s.dp(16) })
-        body.addView(s.text("Saved in this phone's copy; goes home on the next sync.", 12f, Palette.MUTED), wrap(10, 12, side = 4))
+        body.addView(if (given == null) s.text("Saved in this phone's copy; goes home on the next sync.", 12f, Palette.MUTED)
+            else s.text(given, 12f, Palette.WARN, bold = true), wrap(10, 12, side = 4))
         // The buttons as drawn, padded as the body is at its sides and foot.
         val foot = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -571,7 +573,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     // thumb side; the words under them; Back and the right button pinned.
     // `tabbed` when the sheet has tabs over it (cl-7d; `withTabs`). The right
     // button writes `ConflictModel.Steps.writeNow()` (REVIEW 2055 item 12).
-    fun conflictBody(steps: ConflictModel.Steps, tabbed: Boolean, onBack: () -> Unit, onNext: (Int?) -> Unit): Sheet.Body {
+    fun conflictBody(steps: ConflictModel.Steps, tabbed: Boolean, onBack: () -> Unit, given: String? = null, onNext: (Int?) -> Unit): Sheet.Body {
         val c = steps.current ?: return Sheet.Body(View(a), null)
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(12), 0, s.dp(12), s.dp(16)) }
         body.addView(glyphed(Icon.Kind.CONFLICT, s.text(steps.place().let { (at, of) -> ConflictModel.counter(at, of, c.row, tabbed, c.kept) }, 12f, Palette.MUTED)),
@@ -613,7 +615,8 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         }
         body.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)).apply { topMargin = s.dp(16) })
-        body.addView(s.text(ConflictModel.SAVED_WHERE, 12f, Palette.MUTED), wrap(10, 12, side = 4))
+        body.addView(if (given == null) s.text(ConflictModel.SAVED_WHERE, 12f, Palette.MUTED)
+            else s.text(given, 12f, Palette.WARN, bold = true), wrap(10, 12, side = 4))
         val foot = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Palette.BG)

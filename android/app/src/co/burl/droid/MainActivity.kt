@@ -205,6 +205,30 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // TAP-DOWN is load-bearing (STRAYTAP, RESULTS 1709): a touch that lands in the
         // ~40 ms while an answer replaces the page reaches the new page as a pointerup and
         // a trusted click with no pointerdown, which only this check drops.
+        // What was given and is not yet written, marked on its box, with a
+        // line under the question's options.
+        const val GIVEN_JS = """
+            MARKS.forEach(function (m) {
+              var s = document.querySelector('section.burl-question[data-burl-question="' + m.q + '"]');
+              if (!s) return;
+              var one = /\(/.test(s.querySelector('.burl-question-mark').textContent);
+              s.querySelectorAll('li[data-burl-option]').forEach(function (li) {
+                var mine = +li.dataset.burlOption === m.o;
+                if (!mine && !(one && m.want)) return;
+                var on = mine && m.want;
+                li.classList.toggle('burl-question-chosen', on);
+                li.querySelector('.burl-question-mark').textContent = one ? (on ? '(o)' : '( )') : (on ? '[x]' : '[ ]');
+              });
+              if (!s.querySelector('.burl-given')) {
+                var p = document.createElement('p');
+                p.className = 'burl-given';
+                p.style.cssText = 'color:#9a5b00;font-weight:bold;font-size:0.85em';
+                p.textContent = WORDS;
+                s.appendChild(p);
+              }
+            });
+        """
+
         const val TAP_JS = """
             document.querySelectorAll('section.burl-question[data-burl-note] li[data-burl-option]')
               .forEach(function (li) {
@@ -646,6 +670,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
                 view.evaluateJavascript(Pictures.CLICK_JS, null)
                 paintRemarks()
+                paintGivenPage()
                 val js = landingJs
                 if (js != null && samePage(url, landedPage)) {
                     landingJs = null
@@ -1277,6 +1302,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             Log.i(TAG, "open $id to sync it: $opening")
             if (!opening.startsWith("ok:")) return@run opening
             opened = true
+            writeGiven(id)
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile(id).path)).coerceAtLeast(0)
             syncRemarks = SyncOutcome.count(Engine.remarksWaiting(copyFile(id).path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
@@ -1424,6 +1450,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "open $showing again after another notebook's sync: $opening")
         if (!opening.startsWith("ok:")) return
         opened = true
+        writeGiven(showing)
         readPaired()
         republish(showing)
         readOnlyFor = null
@@ -2084,12 +2111,14 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 showFromPages(id, reader!!, readOnly = book(running!!).label)
                 engine.execute {
                     // Behind the sync. The person may have moved on since.
-                    if (nb != id) return@execute
+                    if (nb != id && given(id).waiting().isEmpty()) return@execute
                     if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
                     val opening = Engine.open(copyFile(id).path, Build.MODEL, applicationInfo.dataDir)
                     Log.i(TAG, "open $id behind the sync: $opening")
                     if (!opening.startsWith("ok:")) { show(opening); return@execute }
                     opened = true
+                    writeGiven(id)
+                    if (nb != id) return@execute
                     readPaired()
                     republish(id)
                     runOnUiThread {
@@ -2414,6 +2443,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "open ${notebook.path} as ${Build.MODEL}: $opening")
         if (!opening.startsWith("ok:")) { show(opening); return }
         opened = true
+        writeGiven(nb ?: "none")
         readPaired() // k1's row reads it
         if (!quiet) publishAndShow()
         // After the pages are written: "Open the note" loads one, and nothing
@@ -2475,6 +2505,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 if (held.startsWith("ok:")) held.removePrefix("ok:") else "", rows.removePrefix("ok:"))))
             if (!tmp.renameTo(reader)) Log.w(TAG, "reader: could not write ${reader.path}")
         } else reader.delete()
+        if (index.startsWith("ok:") && rows.startsWith("ok:")) writeAsked(id, rows.removePrefix("ok:"))
         return index
     }
 
@@ -3122,6 +3153,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // questions cannot be read or answered yet. The strip shows grayed
         // and says when; the open behind the sync draws the real one.
         readOnlyFor?.let { label ->
+            val saved = row?.takeIf { open > 0 || owed > 0 }?.let { askedFor(it.id) }
+            if (row != null && saved != null) {
+                if (answerStrip?.takeIf { !it.closed } != null && answerNote == row.id && stripFromAsked) return paintGivenStrip()
+                dropAnswerStrip()
+                if (owed > 0) loadConflictStrip(row, open, expand = false, from = saved) else loadAnswerStrip(row, open, expand = false, from = saved)
+                return
+            }
             dropAnswerStrip()
             val frame = notebookFrame
             if (row != null && (open > 0 || owed > 0) && frame != null) {
@@ -3139,6 +3177,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             }
             return
         }
+        // Read from what was saved: the open copy draws its own.
+        if (stripFromAsked) dropAnswerStrip()
         // A press aimed at this note: its sheet comes up, whatever was there.
         val aimed = aim?.takeIf { row != null && it.sid == row.sid && (open > 0 || owed > 0) }
         if (aimed != null && row != null) {
@@ -3163,7 +3203,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
+    // Whether the strip up was read from what the last publish saved.
+    private var stripFromAsked = false
+
     private fun dropAnswerStrip() {
+        stripFromAsked = false
         answerStrip?.takeIf { !it.closed }?.close()
         answerStrip = null
         answerNote = null
@@ -3185,14 +3229,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // through them: "Save, next" writes the picks, redraws the page and the
     // counts, and moves on; Next moves on; Back steps to the one before
     // (REVIEW 2043 item 2, B). Past the last it closes.
-    private fun loadAnswerStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null) {
+    private fun loadAnswerStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null, from: Given.Asked? = null) {
         val frame = notebookFrame ?: return
-        engine.execute {
-            val answer = Engine.questions(row.id)
-            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
-            val steps = AnswerModel.Steps(EngineJson.questions(answer.removePrefix("ok:")))
+        reading(from) {
+            val answer = if (from != null) "ok:" + from.questions else Engine.questions(row.id)
+            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@reading }
+            val asked = EngineJson.questions(answer.removePrefix("ok:"))
+            val steps = AnswerModel.Steps(if (from != null) withGiven(row.id, asked) else asked)
             aimed?.takeIf { !it.conflicts }?.let { steps.startAtLine(it.line) }
-            if (steps.done) return@execute
+            if (steps.done) return@reading
             runOnUiThread {
                 // The page or the frame moved on while the questions were read.
                 if (notebookFrame !== frame || tree?.byPage(pageUrl)?.id != row.id) return@runOnUiThread
@@ -3206,13 +3251,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 }
                 show = { focus ->
                     val s = opened
-                    if (steps.done) s?.close() else s?.replace(views.answerBody(steps, onBack, onNext, focus))
+                    if (steps.done) s?.close() else s?.replace(views.answerBody(steps, onBack, onNext, focus, givenWords(row.id, steps.current?.index)))
                 }
-                val strip = Sheet(this, screens, frame, views.answerBody(steps, onBack, onNext),
+                val strip = Sheet(this, screens, frame, views.answerBody(steps, onBack, onNext, given = givenWords(row.id, steps.current?.index)),
                     halfStop = false, startFull = expand, peek = peek) {
                     if (answerStrip === opened) { answerStrip = null; answerNote = null; answerSteps = null; answerShow = null; setStripSpace(0) }
                 }
-                strip.onStop = { views.paintPeek(peek, tree?.row(row.id)?.open ?: open, sheetUp(strip)) }
+                strip.onStop = { views.paintPeek(peek, tree?.row(row.id)?.open ?: open, sheetUp(strip)); paintGivenStrip() }
                 opened = strip
                 answerStrip = strip
                 answerPeek = peek
@@ -3220,12 +3265,20 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 answerConflicts = false
                 answerSteps = steps
                 answerShow = show
+                stripFromAsked = from != null
                 strip.open()
+                paintGivenStrip()
                 setStripSpace(strip.peekHeight)
                 sheet?.takeIf { !it.closed }?.raise()
                 raiseFoot()
             }
         }
+    }
+
+    // A sheet reads from the engine, or, while another notebook's sync holds
+    // it, from what was saved: then at once.
+    private fun reading(from: Given.Asked?, block: () -> Unit) {
+        if (from == null) engine.execute(block) else block()
     }
 
     // PHONEQUEUE P5 (REVIEW 2055 items 7b and 12; cl-7d-one-strip,
@@ -3235,19 +3288,25 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // as well it has two tabs and opens on Conflicts, since they block the
     // note's text. A tab that runs out hands over to the other; past both,
     // the sheet closes.
-    private fun loadConflictStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null) {
+    private fun loadConflictStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null, from: Given.Asked? = null) {
         val frame = notebookFrame ?: return
-        engine.execute {
-            val answer = Engine.conflicts(row.id)
-            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
+        reading(from) {
+            val answer = if (from != null) "ok:" + from.conflicts.ifEmpty { "[]" } else Engine.conflicts(row.id)
+            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@reading }
             val lines = EngineJson.conflicts(answer.removePrefix("ok:"))
-            val asked = if (open > 0) Engine.questions(row.id).takeIf { it.startsWith("ok:") } else null
-            val qsteps = asked?.let { AnswerModel.Steps(EngineJson.questions(it.removePrefix("ok:"))) }?.takeIf { !it.done }
-            if (lines.isEmpty() && qsteps == null) return@execute
+            val asked = when {
+                open == 0 -> null
+                from != null -> from.questions.takeIf { it.isNotEmpty() }?.let { "ok:$it" }
+                else -> Engine.questions(row.id).takeIf { it.startsWith("ok:") }
+            }
+            val qsteps = asked?.let { EngineJson.questions(it.removePrefix("ok:")) }
+                ?.let { AnswerModel.Steps(if (from != null) withGiven(row.id, it) else it) }?.takeIf { !it.done }
+            if (lines.isEmpty() && qsteps == null) return@reading
             runOnUiThread {
                 if (notebookFrame !== frame || tree?.byPage(pageUrl)?.id != row.id) return@runOnUiThread
                 if (answerStrip?.takeIf { !it.closed } != null && answerNote == row.id) return@runOnUiThread
                 val csteps = ConflictModel.Steps(lines)
+                if (from != null) givenFor(row.id, true).forEach { csteps.given(it.line, it.version) }
                 val both = lines.isNotEmpty() && qsteps != null
                 aimed?.let { if (it.conflicts) csteps.startAtLine(it.line) else qsteps?.startAtLine(it.line) }
                 // A press on a question comes up past the conflicts.
@@ -3257,11 +3316,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 lateinit var show: (Int?) -> Unit
                 fun questionsOpen(): Int = tree?.row(row.id)?.open ?: open
                 fun body(focus: Int?): Sheet.Body {
-                    val inner = if (onConflicts) views.conflictBody(csteps, both, { csteps.back(); show(null) }) { v ->
+                    val inner = if (onConflicts) views.conflictBody(csteps, both, { csteps.back(); show(null) }, givenWords(row.id, line = csteps.current?.line)) { v ->
                         if (v == null) { csteps.next(); show(null) } else saveConflict(row.id, csteps, v) { show(null) }
                     } else views.answerBody(qsteps!!, { qsteps.back(); show(null) }, { writes ->
                         if (writes.isEmpty()) { qsteps.next(); show(null) } else saveAnswers(row.id, qsteps, writes) { show(null) }
-                    }, focus)
+                    }, focus, givenWords(row.id, qsteps.current?.index))
                     return if (!both) inner else views.withTabs(views.tabs(csteps.owed, questionsOpen(), onConflicts, csteps.owedKept) { c -> onConflicts = c; show(null) }, inner)
                 }
                 show = { focus ->
@@ -3277,6 +3336,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 strip.onStop = {
                     val now = tree?.row(row.id)
                     views.paintConflictPeek(peek, now?.conflicts ?: lines.size, if (both) now?.open ?: open else 0, sheetUp(strip), now?.kept ?: csteps.owedKept)
+                    paintGivenStrip()
                 }
                 opened = strip
                 answerStrip = strip
@@ -3286,7 +3346,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 // A tap on Other in the page opens the questions tab on it.
                 answerSteps = qsteps
                 answerShow = qsteps?.let { { focus: Int? -> onConflicts = false; show(focus) } }
+                stripFromAsked = from != null
                 strip.open()
+                paintGivenStrip()
                 setStripSpace(strip.peekHeight)
                 sheet?.takeIf { !it.closed }?.raise()
                 raiseFoot()
@@ -3299,6 +3361,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // counts are drawn again, and the sheet moves on.
     private fun saveConflict(note: Long, steps: ConflictModel.Steps, version: Int, then: () -> Unit) {
         val c = steps.current ?: return
+        if (readOnlyFor != null) {
+            val chosen = c.versions.firstOrNull { it.number == version }
+            give(listOf(Given.Entry(Given.Kind.CONFLICT, note, tree?.row(note)?.title ?: "", ConflictModel.question(c),
+                if (chosen == null) ConflictModel.keep(c) else ConflictModel.take(chosen, c.versions.size),
+                line = c.line, version = version, text = chosen?.text ?: c.mine)))
+            steps.saved(version)
+            steps.next()
+            then()
+            return
+        }
         engine.execute {
             val result = answerSigner().let { (k, n) -> Engine.answerConflict(note, c.line, version, k, k?.publicKey, n) }
             Log.i(TAG, "sheet conflict note=$note line=${c.line} version=$version: ${result.take(80)}")
@@ -3332,6 +3404,164 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         strip.expand()
         Log.i(TAG, "page Other opens the sheet: note=$note question=$question option=$option")
         return true
+    }
+
+    // --- What is given while another notebook syncs (Given; REVIEW 3133) ---
+
+    private fun given(id: String = nb ?: "none") = Given.Store(File(nbDir(id), "given"))
+
+    // What the notebook's notes asked at its last publish, beside the copy:
+    // the sheets read it while the engine is another notebook's.
+    private fun askedFile(id: String) = File(nbDir(id), "asked")
+
+    private fun askedFor(note: Long): Given.Asked? =
+        Given.readAsked(askedFile(nb ?: "none").takeIf { it.exists() }?.readText()).firstOrNull { it.note == note }
+
+    // On the engine thread, with `id`'s copy open.
+    private fun writeAsked(id: String, rows: String) {
+        fun said(answer: String) = if (answer.startsWith("ok:")) answer.removePrefix("ok:") else ""
+        val list = Drawer.parse(rows).rows.filter { it.open > 0 || it.conflicts > 0 }.map {
+            Given.Asked(it.id, if (it.open > 0) said(Engine.questions(it.id)) else "",
+                if (it.conflicts > 0) said(Engine.conflicts(it.id)) else "")
+        }
+        val tmp = File(askedFile(id).path + ".tmp")
+        tmp.writeText(Given.writeAsked(list))
+        if (!tmp.renameTo(askedFile(id))) Log.w(TAG, "asked: could not write ${askedFile(id).path}")
+    }
+
+    // On the engine thread, with `id`'s copy just opened: what was given for
+    // it is written before anything else is done with it. The publish first:
+    // the engine writes an answer's page, and refuses without one.
+    private fun writeGiven(id: String) {
+        val store = given(id)
+        if (store.waiting().isNotEmpty()) {
+            val index = Engine.publish(pagesFor(id).also { it.parentFile?.mkdirs() }.path)
+            if (index.startsWith("ok:")) Given.replay(store, apply = { e ->
+                val (k, n) = answerSigner()
+                val said = when (e.kind) {
+                    Given.Kind.TAP -> Engine.answer(e.note, e.question, e.option, e.want, k, k?.publicKey, n)
+                    Given.Kind.FILL -> Engine.answerText(e.note, e.question, e.option, e.text, k, k?.publicKey, n)
+                    Given.Kind.CONFLICT -> Engine.answerConflict(e.note, e.line, e.version, k, k?.publicKey, n)
+                }
+                Log.i(TAG, "given ${e.kind} note=${e.note}: ${said.take(80)}")
+                said
+            }, shows = { e ->
+                val lines = Engine.lines(e.note)
+                Given.shows(e, if (lines.startsWith("ok:")) EngineJson.lines(lines.removePrefix("ok:")).firstOrNull { it.sid == e.line }?.text else null)
+            })
+            else Log.w(TAG, "given: not written, ${index.take(120)}")
+        }
+        if (store.all().any { it.refused != null }) runOnUiThread { tellNotSaved(id) }
+    }
+
+    // On the UI thread: keeps what was just given and shows it as given.
+    private fun give(entries: List<Given.Entry>) {
+        val store = given()
+        entries.forEach(store::add)
+        paintGivenPage()
+        paintGivenStrip()
+    }
+
+    private fun givenFor(note: Long, conflicts: Boolean): List<Given.Entry> =
+        given().waiting().filter { it.note == note && (it.kind == Given.Kind.CONFLICT) == conflicts }
+
+    // The words under a question or a conflict already given, or null.
+    private fun givenWords(note: Long, question: Int? = null, line: String? = null): String? {
+        val label = readOnlyFor ?: return null
+        val any = if (line != null) givenFor(note, true).any { it.line == line }
+        else givenFor(note, false).any { it.question == question }
+        return if (any) Given.under(label) else null
+    }
+
+    // The saved questions, showing what has been given since.
+    private fun withGiven(note: Long, list: List<AnswerModel.Open>): List<AnswerModel.Open> {
+        val entries = givenFor(note, false)
+        return list.map { q ->
+            AnswerModel.settle(q, entries.filter { it.question == q.index && it.option < q.choices.size }.map {
+                if (it.kind == Given.Kind.FILL) AnswerModel.Write.Fill(it.option, it.text) else AnswerModel.Write.Tap(it.option, it.want)
+            })
+        }
+    }
+
+    private fun entryFor(note: Long, q: AnswerModel.Open, w: AnswerModel.Write): Given.Entry {
+        val title = tree?.row(note)?.title ?: ""
+        val asked = AnswerModel.title(q.title)
+        return when (w) {
+            is AnswerModel.Write.Tap -> Given.Entry(Given.Kind.TAP, note, title, asked,
+                (if (w.want) "" else "Unticked: ") + q.choices[w.option].text, question = q.index, option = w.option, want = w.want)
+            is AnswerModel.Write.Fill -> Given.Entry(Given.Kind.FILL, note, title, asked, w.text,
+                question = q.index, option = w.option, text = w.text)
+        }
+    }
+
+    // On the UI thread: a tap on a box in a page drawn while another
+    // notebook syncs. False when the page's question was not saved.
+    private fun giveTap(note: Long, question: Int, option: Int, want: Boolean): Boolean {
+        if (openOtherInSheet(note, question, option)) return true
+        val saved = askedFor(note)?.questions?.takeIf { it.isNotEmpty() } ?: return false
+        val q = EngineJson.questions(saved).firstOrNull { it.index == question } ?: return false
+        val choice = q.choices.getOrNull(option) ?: return false
+        if (choice.field) return false
+        give(listOf(entryFor(note, q, AnswerModel.Write.Tap(option, want))))
+        return true
+    }
+
+    // Marks what was given on the page showing, with the line under each.
+    private fun paintGivenPage() {
+        val label = readOnlyFor ?: return
+        val row = tree?.byPage(pageUrl) ?: return
+        val marks = org.json.JSONArray()
+        for (e in givenFor(row.id, false))
+            marks.put(org.json.JSONObject().put("q", e.question).put("o", e.option).put("want", e.want))
+        if (marks.length() == 0) return
+        web.evaluateJavascript(GIVEN_JS.replace("WORDS", org.json.JSONObject.quote(Given.under(label))).replace("MARKS", marks.toString()), null)
+    }
+
+    // The strip's two sides, counting what was given on its note.
+    private fun paintGivenStrip() {
+        val label = readOnlyFor ?: return
+        val peek = answerPeek ?: return
+        val row = answerNote?.let { tree?.row(it) } ?: return
+        val conflicts = row.conflicts > 0
+        val given = givenFor(row.id, conflicts).map { if (conflicts) it.line else it.question.toString() }.distinct().size
+        if (given == 0) return
+        val all = if (conflicts) row.conflicts else row.open
+        (peek.getChildAt(0) as android.widget.TextView).text = Given.foot((all - given).coerceAtLeast(0), given, conflicts)
+        (peek.getChildAt(1) as android.widget.TextView).apply { text = Given.after(label); setTextColor(Palette.WARN) }
+    }
+
+    // Said once in this Activity for each; only Discard drops the words.
+    private val toldNotSaved = mutableSetOf<Given.Entry>()
+
+    private fun tellNotSaved(id: String) {
+        if (id != nb || notebookFrame == null) return
+        val e = given(id).all().firstOrNull { it.refused != null && it !in toldNotSaved } ?: return
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(screens.dp(20), 0, screens.dp(20), screens.dp(24)) }
+        fun line(words: String, size: Float, color: Int = Palette.INK, bold: Boolean = false) =
+            body.addView(screens.text(words, size, color, bold = bold), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = screens.dp(10) })
+        line(Given.NOT_SAVED, 18f, bold = true)
+        line("${book(id).label} - ${e.title}", 13f, Palette.MUTED)
+        line(e.asked, 15f, bold = true)
+        line(Given.YOU_ANSWERED, 12f, Palette.MUTED)
+        line(e.answer, 15f)
+        line(e.refused ?: "", 12f, Palette.WARN)
+        fun button(words: String, primary: Boolean, press: () -> Unit) =
+            body.addView(screens.text(words, 15f, if (primary) android.graphics.Color.WHITE else Palette.INK, bold = true, gravity = Gravity.CENTER).apply {
+                background = if (primary) screens.rounded(Palette.ACCENT, 22f) else screens.rounded(Palette.BG, 22f, Palette.RULE)
+                setOnClickListener { press() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, screens.dp(44)).apply { topMargin = screens.dp(10) })
+        button(Given.OPEN_NOTE, true) {
+            closeSheet()
+            tree?.row(e.note)?.let { web.loadUrl(PageUrl.of(File(pagesDir, it.page).path)) }
+        }
+        button(Given.COPY, false) {
+            (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .setPrimaryClip(android.content.ClipData.newPlainText("burl", e.answer))
+        }
+        button(Given.DISCARD, false) { given(id).remove(e); closeSheet(); tellNotSaved(id) }
+        toldNotSaved += e
+        openFullSheet(body)
     }
 
     // --- The foot: the snackbar or the banner, above the answers strip ---
@@ -3523,6 +3753,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // runs with the sheet moved on.
     private fun saveAnswers(note: Long, steps: AnswerModel.Steps, writes: List<AnswerModel.Write>, then: () -> Unit) {
         val q = steps.current ?: return
+        if (readOnlyFor != null) {
+            give(writes.map { entryFor(note, q, it) })
+            steps.saved(writes)
+            steps.next()
+            then()
+            return
+        }
         engine.execute {
             var page: String? = null
             for (w in writes) {
@@ -3741,7 +3978,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // M7: drawn from its pages while another notebook syncs; the
             // copy is not open, so the answer waits (MidSync).
             readOnlyFor?.let { label ->
-                runOnUiThread { Toast.makeText(this@MainActivity, MidSync.writesWait(label), Toast.LENGTH_LONG).show() }
+                runOnUiThread {
+                    if (!giveTap(id, question, option, want)) Toast.makeText(this@MainActivity, MidSync.writesWait(label), Toast.LENGTH_LONG).show()
+                }
                 return
             }
             if (!taps.admit(generation)) { // TAP-GATE

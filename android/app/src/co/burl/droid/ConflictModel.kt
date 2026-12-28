@@ -211,6 +211,12 @@ object ConflictModel {
         fun next() { if (at < lines.size) at++ }
 
         // A row of the list was pressed: the sheet starts on its line.
+        // A line already answered before this visit.
+        fun given(line: String, version: Int) {
+            val step = lines.indexOfFirst { it.line == line }
+            if (step >= 0) answered[step] = version
+        }
+
         fun startAtLine(line: String): Boolean {
             val step = lines.indexOfFirst { it.line == line }
             if (step >= 0) at = step
