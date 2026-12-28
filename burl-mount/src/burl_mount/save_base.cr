@@ -90,6 +90,7 @@ module Burl
       # The candidate closest to the saved text; of two as close, the older,
       # which keeps more of what others changed.
       private def self.merge(text : String, note : Array(Line), candidates : Array(Candidate)) : Merge
+        candidates = candidates.map { |c| follow(c, note) }
         chosen = closest(text, candidates)
         texts = chosen.lines.map(&.[1])
         saved = split(text, texts)
@@ -101,6 +102,22 @@ module Burl
         read = chosen.lines.reject { |(id, _)| id.starts_with?("new-") || later.includes?(id) }
         base = read.map { |(id, old)| {id, asked.includes?(id) ? "" : old} }
         Merge.new(lines, base, asked, read)
+      end
+
+      # A version's lines under the ids the note has them by now. A whole-body
+      # write gives a line that changed place a new id, and the merge must not
+      # take the one line for a deleted one and an added one.
+      private def self.follow(candidate : Candidate, note : Array(Line)) : Candidate
+        held = Set(String).new(candidate.lines.map(&.[0]))
+        here = Set(String).new(note.map(&.[0]))
+        renamed = {} of String => Deque(String)
+        note.each do |(id, text)|
+          (renamed[text] ||= Deque(String).new) << id unless held.includes?(id) || text.blank?
+        end
+        lines = candidate.lines.map do |(id, text)|
+          {here.includes?(id) ? id : renamed[text]?.try(&.shift?) || id, text}
+        end
+        Candidate.new(lines, candidate.seq)
       end
 
       private def self.closest(text : String, candidates : Array(Candidate)) : Candidate
