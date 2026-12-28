@@ -164,3 +164,44 @@ describe "Burl::Mount::Held.kept" do
     kept.dropped.should eq 1
   end
 end
+
+# The questions the lines read as answered, with their answers.
+private def answered_in(lines : Array(Line)) : Array({String, Array(String)})
+  BurlMd.questions(lines.map(&.[1]).join('\n')).compact_map do |question|
+    {question.title, question.answers} unless question.answers.empty?
+  end
+end
+
+describe "Burl::Mount::Held, a tick and the question it stands under" do
+  note = note_of("## Tea? {single}", "- [x] yes", "- [ ] no", "## Dog? {single}",
+    "- [ ] sure", "- [ ] never")
+  lines = lines_of(note)
+  new_heading = lines.dup.insert(1, {nil.as(String?), "## Cats? {single}"})
+  moved_option = [0, 2, 3, 4, 1, 5].map { |i| lines[i] }
+  moved_heading = [0, 3, 1, 2, 4, 5].map { |i| lines[i] }
+
+  { {"a new heading above an answered option", new_heading},
+   {"an answered option under another open question", moved_option},
+   {"another question's heading above an answered option", moved_heading},
+  }.each do |(what, saved)|
+    it "leaves the answer with its own question: #{what}" do
+      answered_in(hold(saved, note, note).lines).should eq [{"Tea?", ["yes"]}]
+    end
+
+    it "leaves the answer with its own question in the write log: #{what}" do
+      answered_in(Held.kept(saved, note, note).lines).should eq [{"Tea?", ["yes"]}]
+    end
+
+    it "puts no answer under another question with nothing known of the read: #{what}" do
+      others = answered_in(Held.kept(saved, nil, note).lines).reject { |(title, _)| title == "Tea?" }
+      others.should be_empty
+    end
+  end
+
+  it "makes no answer of a ticked task moved under an open question" do
+    tasks = note_of("- [x] fed the cat", "", "## Dog? {single}", "- [ ] sure", "- [ ] never")
+    saved = [1, 2, 3, 0, 4].map { |i| lines_of(tasks)[i] }
+    answered_in(hold(saved, tasks, tasks).lines).should be_empty
+    answered_in(Held.kept(saved, tasks, tasks).lines).should be_empty
+  end
+end
