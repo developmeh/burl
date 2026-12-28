@@ -567,6 +567,42 @@ module Burl
       files : Array(FileEntry),
       linked : Array(LinkedEntry),
       shortcuts : Array(ShortcutEntry) do
+      # Whether `other`, a side compared against this base, holds the files
+      # this one does, however each is stored. A copy without attachments
+      # holds a small file the large way (`Strip`): by name and contents it
+      # is the same file, under the role strip mints. Its type is not
+      # compared across the two ways, since the large way holds one type
+      # per contents. Nor is a second name of one contents missing from
+      # such a side a change: the large way holds one name per note.
+      def same_files?(other : Attached) : Bool
+        return true if self == other
+        return false unless shortcuts.map(&.filename).sort! == other.shortcuts.map(&.filename).sort!
+        mine, theirs = files.dup, other.files.dup
+        mine.reject! { |f| theirs.index(f).try { |at| theirs.delete_at(at) } }
+        large, other_large = linked.dup, other.linked.dup
+        large.reject! { |l| other_large.index(l).try { |at| other_large.delete_at(at) } }
+        mine.reject! { |f| Attached.take_large(other_large, f) }
+        theirs.reject! { |f| Attached.take_large(large, f) }
+        mine.reject! do |f|
+          other.linked.any? do |l|
+            l.role == STRIPPED_ROLE && l.content_hash == f.content_hash && l.name != f.filename &&
+              files.any? { |b| b.filename == l.name && b.content_hash == f.content_hash }
+          end
+        end
+        mine.empty? && theirs.empty? && large.empty? && other_large.empty?
+      end
+
+      # The role of the link `Strip` makes for a small file.
+      STRIPPED_ROLE = "embedded"
+
+      # Takes out of `large` the entry that is `file` held the large way.
+      protected def self.take_large(large : Array(LinkedEntry), file : FileEntry) : Bool
+        at = large.index do |l|
+          l.role == STRIPPED_ROLE && l.name == file.filename && l.content_hash == file.content_hash
+        end
+        at ? !!large.delete_at(at) : false
+      end
+
       def self.none : Attached
         new([] of FileEntry, [] of LinkedEntry, [] of ShortcutEntry)
       end

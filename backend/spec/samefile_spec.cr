@@ -175,9 +175,7 @@ describe "a merge of a copy that holds small files by name" do
     end
   end
 
-  # A limit: a copy holds one name per contents, so removing that name
-  # removes both, as before.
-  it "removes both names when the copy removes the one it shows" do
+  it "keeps the name a copy could never hold when it removes the one it shows" do
     smf_case do |home, copy|
       smf_edit(copy, "b") do |db|
         id = smf_id(db, "Twice")
@@ -185,7 +183,7 @@ describe "a merge of a copy that holds small files by name" do
         attachments.remove(attachments.list(id).first)
       end
       smf_merge(home, copy)
-      smf_listing(home).should eq("Folder[] Small[small.bin:s] Twice[]")
+      smf_listing(home).should eq("Folder[] Small[small.bin:s] Twice[two.bin:s]")
     end
   end
 
@@ -221,5 +219,47 @@ describe "Burl::Merkle::Attached#same_files?" do
     small.same_files?(large.call("cover", "text/plain")).should be_false
     large.call("embedded", nil).same_files?(large.call("cover", nil)).should be_false
     large.call("embedded", nil).same_files?(large.call("embedded", "text/plain")).should be_false
+  end
+end
+
+# Limits, as they are.
+describe "what a names-only copy still cannot tell a merge" do
+  # The only small files are the two of one contents, so the copy that
+  # removed one reads as a whole copy: both go.
+  it "removes both names when the copy has no other small file left" do
+    dir = File.tempname("smf-pair")
+    Dir.mkdir_p(dir)
+    begin
+      home_path, copy = File.join(dir, "home.burl"), File.join(dir, "copy.burl")
+      smf_as("a") do
+        home = Burl::Database.create(home_path)
+        twice = Burl::Notes.new(home.db).create(nil, "Twice", body: "twice").id
+        attachments = Burl::Attachments.new(home.db)
+        attachments.add(twice, "one.bin", "same words".to_slice)
+        attachments.add(twice, "two.bin", "same words".to_slice)
+        home.save
+        home.publish_stripped_snapshot_to(copy)
+        home.close
+      end
+      smf_edit(copy, "b") do |db|
+        attachments = Burl::Attachments.new(db.db)
+        attachments.remove(attachments.list(smf_id(db, "Twice")).first)
+      end
+      smf_merge(home_path, copy)
+      smf_listing(home_path).should eq("Twice[]")
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  # After a merge the copy's tree is the base, with one name, and home holds
+  # two, which reads as home having changed the note's files.
+  it "leaves at home a note with two names that the copy deletes after one merge" do
+    smf_case do |home, copy|
+      smf_merge(home, copy)
+      smf_delete(copy, "b", "Twice")
+      smf_merge(home, copy)
+      smf_listing(home).should eq(SMF_HOME)
+    end
   end
 end

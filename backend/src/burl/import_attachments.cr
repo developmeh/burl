@@ -592,6 +592,25 @@ module Burl
         true
       end
 
+      # Whether `row`, a file the base lists, is a second name of one
+      # contents on its note and theirs holds small files the large way. The
+      # large way holds one name per contents, the first in byte order
+      # (`Strip`), so theirs never showed this one.
+      private def never_held?(sid : String, row : AttachmentRow, base_obj : Merkle::NoteObject?) : Bool
+        earlier = base_obj.try(&.attached.files.any? do |f|
+          f.content_hash == row.digest && f.filename < row.filename
+        end)
+        !!earlier && names_only_theirs?
+      end
+
+      # Whether theirs holds any small file by name, as a copy without
+      # attachments does.
+      private def names_only_theirs? : Bool
+        @source.attachments.each_value.any? do |rows|
+          rows.any? { |r| r.kind.chunked? && 0 < r.size <= Attachments::SQLAR_MAX_BYTES }
+        end
+      end
+
       private def merge_attachment(sid : String, note_id : Int64, filename : String,
                                    b : AttachmentRow?, m : AttachmentRow?, t : AttachmentRow?,
                                    base_obj : Merkle::NoteObject?,
@@ -619,6 +638,8 @@ module Burl
         return queue_attachment(sid, filename, m, t, base_obj, theirs_obj) if m && t && skipped
         # Theirs did not change it.
         return if AttachmentRow.same?(t, b)
+        # A name theirs could never hold is not one it removed.
+        return if t.nil? && b && never_held?(sid, b, base_obj) # rule:neverheld
         if t.nil?
           # Ruling 2: theirs deleted it. Delete if home left it alone;
           # otherwise home's change stands and nothing queues (answer 4).
