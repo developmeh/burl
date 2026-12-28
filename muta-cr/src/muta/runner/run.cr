@@ -61,6 +61,8 @@ module Muta
       # and stops on any other status but 0.
       CHUNK_DONE = 18
 
+      NOTHING_TO_RERUN = "none of its killers is an example that can be run again"
+
       alias Identity = {String, String}
 
       @toolchains = {} of String => Toolchain
@@ -209,6 +211,14 @@ module Muta
         read_baseline(root, dir, Kept.fresh(root.name, taken))
         @o.stdout.puts "baseline #{root.name}: exit #{rc}, #{@base_ids[root.name].size} non-passing example(s)"
         Tree.assert_clean(@dir, @paths, "after the baseline")
+        return unless key = @o.baseline_key
+        # A failing example in a kept baseline would be left out of every
+        # comparison for as long as the key holds.
+        if rc == 0 && @base_ids[root.name].empty?
+          Kept.keep(dir, @baselines[root.name], @base_cases[root.name], conditions(root, key))
+        else
+          @o.stdout.puts "baseline #{root.name}: not kept for another start, because it is not all green"
+        end
       end
 
       private def read_baseline(root : Root, dir : String, baseline : Kept::Baseline) : Nil
@@ -218,7 +228,26 @@ module Muta
         @baselines[root.name] = baseline
       end
 
+      private def conditions(root : Root, key : String) : Hash(String, String)
+        tc = @toolchains[root.name]
+        Kept.conditions(key, Tree.head(@dir), tc.compiler, root, tc.env, @o.limits)
+      end
+
+      # The root's baseline: the one an earlier start kept, or a new one.
+      # Which, and why, is printed, so the log shows a key that never
+      # finds its baseline.
       private def baseline(root : Root, dest : String) : Nil
+        if key = @o.baseline_key
+          dir = File.join(dest, "baseline-#{root.name}")
+          case found = Kept.find(dir, conditions(root, key))
+          in Kept::Baseline
+            read_baseline(root, dir, found)
+            @o.stdout.puts "baseline #{root.name}: using #{found.id} again, #{found.age(@o.now.call)} s old"
+            return
+          in String
+            @o.stdout.puts "baseline #{root.name}: taking a new one: #{found}"
+          end
+        end
         take_baseline(root, dest)
       end
 
@@ -245,7 +274,18 @@ module Muta
           ran += 1
           Disk.require_free([@dir, dest, @cache], @o.min_free_mb, @o.free_kb, "before mutant #{n}")
           Progress.mark(dest, n, site.path)
+          budget = @full_left
           row, crash = mutant(site, root, n, dest, flags)
+          if row.verdict.starts_with?("KILLED") && @baselines[root.name].reused
+            if why = doubt(row, root, n, dest)
+              void(row, why, root, dest)
+              @full_left = budget
+              row, crash = mutant(site, root, n, dest, flags)
+              row = row.copy_with(recheck: "retaken")
+            else
+              row = row.copy_with(recheck: "passed")
+            end
+          end
           File.open(results, "a") { |f| Gate::Results.write_row(f, row) }
 
           reap
@@ -262,6 +302,44 @@ module Muta
           end
         end
         false
+      end
+
+      # Why a kill on a reused baseline does not count, or nil when it does.
+      # The examples that failed are run once more on the unchanged tree:
+      # something outside it may have changed since the baseline was taken,
+      # and one that fails there too was not failed by the mutant. A run
+      # that ends in any other way than green has not shown that, and
+      # neither has one that ran none of them (the leak guard's row is no
+      # example and has no line to run).
+      private def doubt(row : Gate::Results::Row, root : Root, n : Int32, dest : String) : String?
+        reap
+        Tree.restore(@dir)
+        Tree.assert_clean(@dir, @paths, "before the recheck of mutant #{n}")
+        by_affine = row.verdict == "KILLED-BY-AFFINE"
+        names = row.killers.map(&.name)
+        only = Outcome.locations(File.join(dest, "#{by_affine ? "affine" : "full"}-#{n}"), names)
+        # With no line to run, the whole suite would.
+        return NOTHING_TO_RERUN if only.empty?
+        dir = File.join(dest, "recheck-#{n}")
+        target = by_affine ? Affine.for(root, rel_to(root, row.file)) : nil
+        rc = @toolchains[root.name].spec(target, dir, @supervised, only)
+        failed = Outcome.identities(dir).map(&.[1])
+        return "on the unchanged tree these fail too: #{failed.sort!.join("; ")}" unless failed.empty?
+        return "the run of its examples on the unchanged tree exited #{rc}" if rc != 0
+        ran = Outcome.ids(dir)
+        return NOTHING_TO_RERUN if names.none? { |name| ran.includes?(name.rchop(" [busy guard]")) }
+        nil
+      end
+
+      # A row that does not count: written to `void.tsv` with the reason,
+      # its baseline thrown away and a new one taken in its place.
+      private def void(row : Gate::Results::Row, why : String, root : Root, dest : String) : Nil
+        @o.stdout.puts "mutant #{row.n}: #{row.verdict} on #{row.baseline} is void: #{why}"
+        File.open(File.join(dest, "void.tsv"), "a") do |f|
+          f << [row.n, row.file, row.line, row.verdict, row.baseline, row.baseline_age, Gate::Results.escape(why)].join('\t') << '\n'
+        end
+        reap
+        take_baseline(root, dest)
       end
 
       # The whole-suite runs still allowed; nil is no limit. A row with no
