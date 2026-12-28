@@ -29,8 +29,9 @@ module Burl
     # `open` is the note a press on the row shows: the note itself, or for
     # dated lines the first note that holds one.
     # `lines` is a digest of the lines that wait, on a dated-lines row.
+    # `count` is how many lines wait, on a dated-lines row.
     record Row, note : Int64, stable_id : String, title : String, word : String, open : Int64,
-      kind : Kind = Kind::Recipe, lines : String = ""
+      kind : Kind = Kind::Recipe, lines : String = "", count : Int32 = 0
 
     record List, guidance : Array(Row), recipes : Array(Row), lines : Array(Row) do
       # How many rows wait; the lines that wait under one recipe are one.
@@ -83,8 +84,9 @@ module Burl
       text.empty? ? UNTITLED : text
     end
 
-    private def self.row(note : Note, word : String, open : Int64, kind : Kind = Kind::Recipe, lines : String = "") : Row
-      Row.new(note.id, note.stable_id, title(note.title), word, open, kind, lines)
+    private def self.row(note : Note, word : String, open : Int64, kind : Kind = Kind::Recipe, lines : String = "",
+                         count : Int32 = 0) : Row
+      Row.new(note.id, note.stable_id, title(note.title), word, open, kind, lines, count)
     end
 
     private def self.scheduled?(note : Note) : Bool
@@ -106,7 +108,7 @@ module Burl
       place.sorted(held.values.map(&.[0])).map do |recipe|
         _, count, first = held[recipe.id]
         digest = Digest::SHA256.hexdigest(texts[recipe.id].sort!.join("\n\n"))
-        row(recipe, count == 1 ? "1 line waits" : "#{count} lines wait", first.id, Kind::Lines, digest)
+        row(recipe, count == 1 ? "1 line waits" : "#{count} lines wait", first.id, Kind::Lines, digest, count)
       end
     end
 

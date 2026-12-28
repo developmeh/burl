@@ -45,7 +45,8 @@ module Burl
           About.new(lines.size, words, known)
         in .recipe?
           _, reach = Recipe::Acceptance.new(@db, @notes, @device_id).fingerprint(note.body)
-          About.new(note.body.lines.size, NOT_SIGNED, false, reach.size)
+          verbs = reach.count { |stable_id, _| stable_id != Recipe::Acceptance::READS_NOTEBOOK }
+          About.new(note.body.lines.size, NOT_SIGNED, false, verbs)
         in .lines?
           nil
         end
