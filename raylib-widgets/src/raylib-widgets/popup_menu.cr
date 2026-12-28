@@ -39,7 +39,12 @@ module RaylibWidgets
     # only carries it: it owns no font and no keymap, so what the string
     # says and where it is drawn stay the consumer's. A nil chord is a
     # row exactly as it was before the field existed.
-    record Entry, label : String, action : String, clickable : Bool = true, chord : String? = nil do
+    #
+    # `note` is a second, smaller line under the label, or nil for a row
+    # with none. A row with a note is taller by `#note_height`, and a
+    # press on either line is a press on the row. The widget only
+    # carries the words and counts the height: the consumer draws them.
+    record Entry, label : String, action : String, clickable : Bool = true, chord : String? = nil, note : String? = nil do
       # A row that is drawn and takes space but can never be clicked.
       # The action is empty rather than nullable so `entries[i].action`
       # stays a `String` for every consumer that dispatches by name --
@@ -91,7 +96,10 @@ module RaylibWidgets
     # A click ignores it: `#index_at` answers for the point alone.
     getter highlighted : Int32? = nil
 
-    def initialize(@row_height : Int32 = 22, @width : Int32 = 160)
+    # How much taller a row with a note is than one without.
+    getter note_height : Int32
+
+    def initialize(@row_height : Int32 = 22, @width : Int32 = 160, @note_height : Int32 = 18)
       @entries = [] of Entry
       @x = 0
       @y = 0
@@ -141,12 +149,25 @@ module RaylibWidgets
       @highlighted.try { |i| @entries[i].action }
     end
 
+    # The height of one row: `row_height`, and `note_height` more when
+    # the entry has a note.
+    def height_of(entry : Entry) : Int32
+      entry.note ? @row_height + @note_height : @row_height
+    end
+
+    # The height a menu of `entries` takes, for a consumer that places
+    # the menu before it opens it.
+    def height_for(entries : Array(Entry)) : Int32
+      entries.sum { |entry| height_of(entry) }
+    end
+
     def bounds_for(index : Int32) : Bounds
-      Bounds.new(@x, @y + index * @row_height, @width, @row_height)
+      above = height_for(@entries.first({index, 0}.max))
+      Bounds.new(@x, @y + above, @width, @entries[index]?.try { |entry| height_of(entry) } || @row_height)
     end
 
     def menu_bounds : Bounds
-      Bounds.new(@x, @y, @width, @entries.size * @row_height)
+      Bounds.new(@x, @y, @width, height_for(@entries))
     end
 
     # The entry index under `(px, py)`, or `nil` if the point isn't over
