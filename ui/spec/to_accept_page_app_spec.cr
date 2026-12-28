@@ -90,6 +90,19 @@ class Burl::UI::App
   def tpa_note_id : Int64?
     @body_note_id
   end
+
+  # A press at the middle of the page's button, as the window routes it.
+  def tpa_click_button! : Nil
+    x, y, w, h = accept_page_button_rect
+    handle_click(x + w // 2, y + h // 2)
+    tpa_settle!
+  end
+
+  def tpa_button_on_run_bar? : Bool
+    x, y, w, h = accept_page_button_rect
+    top = content_h - RUN_BAR_H
+    recipe_bar? && y + h // 2 >= top && x + w // 2 >= @body_pane_x
+  end
 end
 
 private TPA_SCHEDULED = "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]"
@@ -343,6 +356,44 @@ describe "REVIEW 3101: the To accept page" do
       c.app.navigate_to!(c.work.id)
       c.app.to_accept_page_shown?.should be_false
       c.accepts.should eq(0)
+    end
+  end
+
+  it "takes a press on its button when the note under the page is a recipe" do
+    tpa_app do |c|
+      c.app.navigate_to!(c.tidy.id)
+      c.app.tpa_open!
+      c.app.tpa_button_on_run_bar?.should be_true
+      c.app.tpa_click_button!
+      c.app.tpa_said.should eq("2 accepted on this computer.")
+      c.guidance_accepted?(c.work).should be_true
+      c.recipe_accepted?(c.tidy).should be_true
+    end
+  end
+
+  it "marks a line with a character the window cannot draw, and leaves the others" do
+    mark = Burl::ToAccept::PageRead::HIDDEN
+    mark.should eq("(this line has characters burl cannot draw)")
+    Burl::UI::ShownLine.of("Push \u{0434}\u{0430} now").should eq("Push \u{0434}\u{0430} now   #{mark}")
+    Burl::UI::ShownLine.of("Push \u{1F600}").should eq("Push \u{1F600}   #{mark}")
+    Burl::UI::ShownLine.of("Push\u{FE0F} now").should eq("Push\u{FE0F} now   #{mark}")
+    Burl::UI::ShownLine.of("a\u{200D}b").should end_with(mark)
+    Burl::UI::ShownLine.of("Push \u{00E9}t\u{00E9}").should eq("Push \u{00E9}t\u{00E9}")
+    Burl::UI::ShownLine.of("\tPush now").should eq(" Push now")
+    Burl::UI::ShownLine.of("Push now?").should eq("Push now?")
+  end
+
+  it "marks such a line of guidance and of a recipe on the page" do
+    tpa_app("Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]] \u{0434}\u{0430}") do |c|
+      c.guidance.set(c.work.id, ["Ask before you push.", "\u{4F60}\u{597D}"])
+      c.db.save
+      c.app.tpa_moved!
+      c.app.tpa_open!
+      mark = Burl::ToAccept::PageRead::HIDDEN
+      c.app.tpa_press!(TpaTarget::Row, c.app.tpa_key(c.work, TPA_GUIDANCE))
+      c.app.tpa_text.should eq(["Ask before you push.", "\u{4F60}\u{597D}   #{mark}"])
+      c.app.tpa_press!(TpaTarget::Row, c.app.tpa_key(c.tidy, TPA_RECIPE))
+      c.app.tpa_text.last.should eq("  Archive [[Inbox]] \u{0434}\u{0430}   #{mark}")
     end
   end
 end

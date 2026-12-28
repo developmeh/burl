@@ -141,12 +141,21 @@ describe "Burl::ToAccept::PageRead (REVIEW 3101)" do
 
   it "draws no control or format character of a line, keeps its indent, and says so on the line" do
     note = Burl::ToAccept::PageRead::HIDDEN
-    note.should eq("(this line has characters that do not show)")
+    note.should eq("(this line has characters burl cannot draw)")
     Burl::ToAccept::PageRead.clean("  Archive\u{202E} a\u{0007} ").should eq("  Archive  a   #{note}")
     Burl::ToAccept::PageRead.clean("\u{200B}\u{2060}").should eq(note)
     Burl::ToAccept::PageRead.clean("\u{200D}").should eq(note)
     Burl::ToAccept::PageRead.clean("\tArchive a  ").should eq(" Archive a")
     Burl::ToAccept::PageRead.clean("Archive a").should eq("Archive a")
     Burl::ToAccept::PageRead.lines_of("a\r\nb").should eq(["a", "b"])
+  end
+
+  it "marks a line with a character its caller cannot draw, a tab aside" do
+    note = Burl::ToAccept::PageRead::HIDDEN
+    ascii = ->(char : Char) { char.ascii? && !char.ascii_control? }
+    Burl::ToAccept::PageRead.clean("Push \u{0434}\u{0430}", ascii).should eq("Push \u{0434}\u{0430}   #{note}")
+    Burl::ToAccept::PageRead.clean("\tPush now?", ascii).should eq(" Push now?")
+    Burl::ToAccept::PageRead.lines_of("a\n\u{00E9}", ascii).should eq(["a", "\u{00E9}   #{note}"])
+    Burl::ToAccept::PageRead.clean("Push \u{0434}\u{0430}").should eq("Push \u{0434}\u{0430}")
   end
 end
