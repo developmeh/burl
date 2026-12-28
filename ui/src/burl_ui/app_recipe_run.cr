@@ -523,6 +523,9 @@ module Burl
         refusing("accept the recipe") { accepted = Burl::Recipe::Acceptance.new(@db.db, @notes).accept!(id, shown) }
         return recipe_accept_unseen! if accepted == false
         refusing("accept the recipe") { recipe_accept_triggered!(id) } if accepted
+        # The bell's list and the File menu's row count what still waits.
+        forget_to_accept!
+        accept_menu_ask!
         recipe_close! if recipe_run_state.try(&.panel.accept?)
       end
 

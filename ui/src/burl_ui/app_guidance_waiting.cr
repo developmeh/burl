@@ -245,6 +245,8 @@ module Burl
         # Re-read rather than patch: the marks, the strip and the
         # CONTEXT links all derive from the database.
         refresh_guidance_marks!
+        # The File menu's row counts what still waits.
+        accept_menu_ask!
       end
     end
   end

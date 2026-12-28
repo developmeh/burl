@@ -1,5 +1,6 @@
 require "json"
 require "./app"
+require "./app_accept_menu_row"
 
 module Burl
   module UI
@@ -29,6 +30,7 @@ module Burl
         @menu_overflow << entry.label unless drawn == entry.label
         draw_text(drawn, b.x + MENU_LABEL_PAD, b.y + 3, MENU_FONT_SIZE, colour)
         draw_text(chord, b.x + menu.width - 1 - MENU_LABEL_PAD - chord_w, b.y + 3, MENU_FONT_SIZE, Chrome.text) if chord
+        entry.note.try { |note| draw_popup_note(menu, b, note) }
       end
 
       # Each File menu row the keymap binds, as `label=chord`, in drawn

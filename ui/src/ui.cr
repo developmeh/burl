@@ -1132,7 +1132,14 @@ run_scripted = ->(script : String) do
   end
   nil
 end
-script_schedule.try { |schedule| run_scripted.call(schedule.head) }
+# What waits for an accept is read as a notebook opens (REVIEW 3101). A
+# script runs before the first frame, so the read is asked for and landed
+# here, as the first frames of a window somebody opened would have.
+script_schedule.try do |schedule|
+  app.accept_menu_first_ask!
+  app.jobs.drain
+  run_scripted.call(schedule.head)
+end
 
 # `app.quit_requested?` is File > Quit: the menu sets a flag rather than
 # calling `Raylib.close_window` itself, which would tear down GLFW state

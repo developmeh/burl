@@ -69,6 +69,9 @@ module Burl
       # menu opens (`#open_menu_with`), applied every frame it is up.
       # Written in this file only, initializer included.
       @file_menu_chord_width = FILE_MENU_WIDTH
+      # The width without the chord column: `FILE_MENU_WIDTH`, widened
+      # only as far as a line under a row's label needs.
+      @file_menu_plain_width = FILE_MENU_WIDTH
 
       # What confirming the file browser is going to *do*. One browser,
       # one mode (`Mode::FileBrowser`), one modal panel -- six verbs.
@@ -491,6 +494,9 @@ module Burl
         # real app does not draw. Same fix, same shape, as
         # `#refresh_db_file_size`'s direct call from `#reset_to!`.
         refresh_queued_conflicts
+        # What waits for an accept is asked for as the menu opens; the row
+        # below is built from the last read (`app_accept_menu_row.cr`).
+        accept_menu_ask!
         entries = [
           RaylibWidgets::PopupMenu::Entry.new("New database...", "new-database"),
           RaylibWidgets::PopupMenu::Entry.new("Open database...", "open-database"),
@@ -644,6 +650,9 @@ module Burl
         # panel nobody has open.
         entries << RaylibWidgets::PopupMenu::Entry.new(
           @serve_host ? "Serving..." : "Serve", "serve")
+        # The way to the To accept page, while something waits (REVIEW
+        # 3101). Absent at zero, as the counted rows above are.
+        accept_menu_entry.try { |entry| entries << entry }
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           # "Decorate" (plan 186 slice 12 AC 1; REVIEW 1814, Paul 2026-11-25:
@@ -794,9 +803,11 @@ module Burl
         remember_note_view! # N3: the view the file menu covers
         @mode = Mode::FileMenu
         shown = with_chords(file_menu_page(entries))
+        plain = {FILE_MENU_WIDTH, menu_note_width(shown)}.max
+        @file_menu_plain_width = keep_width ? {plain, @file_menu_plain_width}.max : plain
         @file_menu_chord_width = file_menu_width(shown, keep_width)
         sync_file_menu_width!
-        height = shown.size * FILE_MENU_ROW_H
+        height = @file_menu.height_for(shown)
         top = overlay_budget.top_for(footer_y - height, height)
         @file_menu.open_at(FILE_MENU_X, top, shown)
       end
@@ -812,7 +823,7 @@ module Burl
           c = e.chord
           c ? MENU_LABEL_PAD + measure_text(e.label, MENU_FONT_SIZE) + MENU_CHORD_GAP + measure_text(c, MENU_FONT_SIZE) + MENU_LABEL_PAD + 1 : 0
         end || 0
-        widest = {FILE_MENU_WIDTH, need}.max
+        widest = {@file_menu_plain_width, need}.max
         keep_width ? {widest, @file_menu_chord_width}.max : widest
       end
 
@@ -830,7 +841,7 @@ module Burl
       # opens and on every frame it is up, so pressing or releasing Alt
       # with it open widens or narrows it at once.
       private def sync_file_menu_width! : Nil
-        @file_menu.width = file_menu_chords_shown? ? @file_menu_chord_width : FILE_MENU_WIDTH
+        @file_menu.width = file_menu_chords_shown? ? @file_menu_chord_width : @file_menu_plain_width
       end
 
       # Each row whose action the live keymap binds gets that key's
@@ -864,12 +875,18 @@ module Burl
       # the honest answer to a state nothing can produce.
       private def file_menu_page(entries : Array(RaylibWidgets::PopupMenu::Entry)) : Array(RaylibWidgets::PopupMenu::Entry)
         capacity = overlay_budget.rows(FILE_MENU_ROW_H)
-        if capacity < 2 || entries.size <= capacity
+        # Counted in pixels, since a row with a line under its label is
+        # taller than the others.
+        room = overlay_budget.rows(1)
+        if capacity < 2 || @file_menu.height_for(entries) <= room
           @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
           return entries
         end
-        shown = entries.first(capacity - 1)
-        @file_menu_overflow = entries[(capacity - 1)..]
+        used = FILE_MENU_ROW_H # the `More >` row
+        fit = entries.take_while { |entry| (used += @file_menu.height_of(entry)) <= room }.size
+        fit = {fit, 1}.max
+        shown = entries.first(fit)
+        @file_menu_overflow = entries[fit..]
         shown << RaylibWidgets::PopupMenu::Entry.new("More >", "file-menu-more")
         shown
       end
@@ -1171,6 +1188,7 @@ module Burl
       # rather than silently doing nothing.
       private def update_file_menu : Nil
         sync_file_menu_width!
+        sync_accept_menu_row!
         return if dispatch_keys(Keys::Chain::FileMenuCommit) { |row| fire!(row); true }
         dispatch_keys(Keys::Chain::FileMenuKeys) { |row| fire!(row); true }
 

@@ -6546,6 +6546,7 @@ module Burl
 
       private def update_after_layout : Nil
         observe_notices!
+        accept_menu_first_ask!
         # Ctrl+Q quits from every mode (#579, Paul's ruling of 2026-09-26),
         # so it is asked here, before the offers and before any mode's own
         # keys, rather than as one arm of `#update_tree`'s chord chain --
