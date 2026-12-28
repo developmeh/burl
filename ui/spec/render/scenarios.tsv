@@ -802,7 +802,7 @@ settings-wrap-dropdown-open	settings,wrap-dropdown-toggle
 # show only that this arm leaves the press alone.
 # (a) Tracing... picked by a click on its row, at 1000x700 as its twin
 # tracing-panel-open is, and pixel-equal to it.
-settings-row-clicked	settings,click:75:646	4	1000x700
+settings-row-clicked	settings,click:75:624	4	1000x700
 # (b) A press clear of the panel dismisses it.
 settings-click-away	settings,click:600:300
 # (c) A press on the form (the `Save on close` label) is the control's,
@@ -6119,7 +6119,7 @@ context-rows-menu-open	expand-all,down,edit-body,right-click:650:85
 # -- one per bounded CONTEXT section, in the order the column draws
 # them. The header's right-click writes the same value; this is the
 # surface somebody looking for the setting will find.
-settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
+settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
 # #494: the menu used, not just opened. LINKS OUT overflowing at the
 # default bound of 5, then `all` picked from its header's right-click --
 # the setting written, the bound gone, all six rows drawn and no
@@ -7138,8 +7138,8 @@ guidance-lines-only	expand-all,down,down,down,down,down,toggle-guidance-box
 # #525: the `enable` pin in the settings panel's past-preferences band.
 # `settings-guidance-on` is the demo fixture, which carries guidance on
 # two notes; `settings-guidance-off` is the same panel after the button.
-settings-guidance-on	settings
-settings-guidance-off	settings,disable-guidance
+settings-guidance-on	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down
+settings-guidance-off	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,disable-guidance
 # --- #563: a notebook written by a NEWER burl, open read-only --------
 #
 # The seed plants a `burl-note-v99` note object (v8 to v14 are current note tags since ADR-0052, ADR-0056 and ADR-0066) and points a
@@ -8623,14 +8623,14 @@ updates-back-narrow-esc	expand-all,remote-age:30,enable-changes,remote-insert:-1
 # none.
 identity-settings-off	settings	4	1280x800
 identity-settings-unreadable	settings	4	1280x800
-identity-settings-on	settings	4	1280x800
-identity-settings-pinned	settings	4	1280x800
+identity-settings-on	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down	4	1280x800
+identity-settings-pinned	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down	4	1280x800
 identity-walkthrough-key	settings,identity-set-up	4	1000x700
 identity-walkthrough-passphrase	settings,identity-set-up,type:hunter2	4	1000x700
 identity-walkthrough-key-on	settings,identity-set-up	4	1000x700
 identity-walkthrough-name	settings,identity-set-up,identity-choose-next,identity-next	4	1000x700
 identity-walkthrough-name-file	settings,identity-pin,identity-choose-next,identity-next	4	1000x700
-identity-walkthrough-turned-on	settings,identity-set-up,identity-choose-next,identity-next,identity-next	4	1280x800
+identity-walkthrough-turned-on	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,identity-set-up,identity-choose-next,identity-next,identity-next	4	1280x800
 identity-save-refused	edit-body,type:x,save	4	1280x800
 # Plan 2542 ATREST L3: the same refused save with a key file others can read (external/identity-save-refused-wide.ssh-wide):
 # the footer names the file and gives chmod.
@@ -9157,7 +9157,7 @@ recipe-verb-accept-tall-end	recipe-accept,recipe-accept-page-down,recipe-accept-
 # machines in the file. seed/link-*.sql holds five real roots and four
 # real halves, so every state the dialog draws is computed from
 # signatures that verify; `-empty` has identity on and no other machine.
-link-settings-row	settings	4	1280x800
+link-settings-row	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down	4	1280x800
 link-dialog	settings,identity-machines	4	1280x800
 link-dialog-empty	settings,identity-machines	4	1280x800
 link-picker	settings,identity-machines,identity-link-open	4	1280x800
@@ -9430,7 +9430,7 @@ notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-up,file-menu-enter
 # FILEROUTE: Notices picked by a click on its row rather than by keys,
 # through the menu's own press (`#file_menu_press!`). Pixel-equal to
 # notices-empty above.
-file-menu-row-clicked	file-menu,click:30:264
+file-menu-row-clicked	file-menu,click:30:375
 # A press clear of the menu dismisses it: the click-away dispatches
 # "escape", and nothing under it is clicked.
 file-menu-click-away	file-menu,click:600:300
@@ -9944,20 +9944,20 @@ ground-text-dusk-wash	edge-shader:drift,shader-feature-on,expand-all,down	30	128
 # Plan 430 RECIPE-TIMERS T2 (REVIEW 2188 item 1, frames rt-settings-*): Settings' *Run recipes when closed*
 # row under Guidance, off; after Turn on; after Turn on then Turn off; and on a computer with no systemd
 # user session (the harness's stand-in, external/rt-settings-cannot.recipe-timer), where nothing is listed.
-rt-settings-off	settings
-rt-settings-on	settings,recipe-timer-on
-rt-settings-off-again	settings,recipe-timer-on,recipe-timer-off
-rt-settings-cannot	settings,recipe-timer-on
+rt-settings-off	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down
+rt-settings-on	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,recipe-timer-on
+rt-settings-off-again	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,recipe-timer-on,recipe-timer-off
+rt-settings-cannot	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,recipe-timer-on
 # Plan 430 RECIPE-TIMERS T3: the same press from a nix-store burl with no nix profile holding burl-backend
 # (external/rt-settings-no-profile.recipe-timer-program is empty, so burl-ui looks for the program itself).
 rt-settings-no-profile	settings,recipe-timer-on	4	1280x800
 # Plan 430 RECIPE-TIMERS T4 (REVIEW 2188 item 7): the row when home-manager's services.burl-recipes set the
 # timer (external/*.recipe-timer-list): this notebook listed, and another notebook listed instead.
-rt-settings-declared	settings
-rt-settings-declared-other	settings
+rt-settings-declared	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down
+rt-settings-declared-other	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down
 # Paul's answer A on 430: Show how on each, which says in the footer where to change the list.
-rt-settings-declared-how	settings,recipe-timer-how
-rt-settings-declared-other-how	settings,recipe-timer-how
+rt-settings-declared-how	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,recipe-timer-how
+rt-settings-declared-other-how	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,recipe-timer-how
 # Plan 430 RECIPE-TIMERS T2 (REVIEW 2188 items 5 and 6): opening a notebook the timer ran recipes in while
 # burl was closed, the footer and the RUN bar; the history panel's machine column for timer runs, here and on
 # another machine; and opening one the timer could not write (its last check, external/*.recipe-timer-checks).

@@ -17,4 +17,4 @@ menu_chords New database...=Ctrl+N, Open database...=Ctrl+O, Find=Ctrl+G, Search
 # `file-menu-chords-more.rules` is the second page at 500x300.
 # page two: `file-menu-chords-more.rules`.
 
-region menu 0 12 179 418
+region menu 0 122 182 308

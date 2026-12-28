@@ -4499,7 +4499,9 @@ class Rules
           if parts[0] == "same_as_outside_adapted"
             @manifest.adapted.each do |a|
               ap = a.split
-              same_rects << {ap[1].to_i, ap[2].to_i, ap[3].to_i, ap[4].to_i} if ap.size == 8
+              # One pixel more on the right: a line's width is its advance, and a last glyph's
+              # ink can reach one column past it (a "t" crossbar in the help text).
+              same_rects << {ap[1].to_i, ap[2].to_i, ap[3].to_i + 1, ap[4].to_i} if ap.size == 8
             end
             check "same_as_outside_adapted #{same_other}: this frame changed no line" do
               !same_rects.empty?

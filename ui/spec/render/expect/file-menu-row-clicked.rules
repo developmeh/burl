@@ -1,4 +1,4 @@
-# FILEROUTE: notices-empty's Notices, picked by a click on its row (30, 396).
+# FILEROUTE: notices-empty's Notices, picked by a click on its row (30, 375).
 mode Notices
 notices none
 covered_by_design body.path panel.notices 1

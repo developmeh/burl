@@ -5,4 +5,4 @@ mode FileMenu
 menu_chords Quit=Ctrl+Q
 
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-region menu 0 386 179 44
+region menu 0 214 182 66

@@ -3,15 +3,15 @@
 # panel.settings: each of the border's four lines is a band 64 px either side of it,
 # painted after the panel's fill and before its text.
 mode Settings
-region panel.settings 39 15 302 766
-region panel.settings.border 40 16 300 1
-region panel.settings.border 40 -49 300 131
+region panel.settings 39 19 302 762
+region panel.settings.border 40 20 300 1
+region panel.settings.border 40 -45 300 131
 region panel.settings.border 40 779 300 1
 region panel.settings.border 40 714 300 131
-region panel.settings.border 40 17 1 762
-region panel.settings.border -25 17 131 762
-region panel.settings.border 339 17 1 762
-region panel.settings.border 274 17 131 762
+region panel.settings.border 40 21 1 758
+region panel.settings.border -25 21 131 758
+region panel.settings.border 339 21 1 758
+region panel.settings.border 274 21 131 758
 # The bands reach out over the panes beneath the panel, by design.
 covered_by_design tree panel.settings 1
 covered_by_design divider panel.settings 1

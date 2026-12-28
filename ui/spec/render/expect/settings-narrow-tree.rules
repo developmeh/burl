@@ -29,7 +29,7 @@
 mode Settings
 region tree 0 0 200 430
 region body 220 0 340 430
-region panel.settings 39 3 302 428
+region panel.settings 39 7 302 424
 
 # The settings panel floats over the tree and may cross the divider by
 # design: `App#host_panel_bounds` calls it a floating overlay that "may

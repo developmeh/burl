@@ -54,7 +54,7 @@ setting image_scale_percent 100
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
 # 23 since plan 411 ID1-ROOT added the two identity rows (it was 21).
-settings_scroll 0 13 34
+settings_scroll 0 12 36
 
 # **The shader-trust row is back** (plan 186 slice 12 turned the feature
 # on), so the two directives this file carried before ADR-0023 shipped
@@ -112,11 +112,11 @@ settings_shader_warning none
 # screen instead of 14, at y 4 -- and no invariant fails. That quiet loss is
 # the cost, and `settings-small-window` is where it bites hardest. (This
 # used to say the next row does not fit, which the code does not do.)
-region panel.settings 39 3 302 428
+region panel.settings 39 7 302 424
 # `panel` is the same rectangle under the name that means every panel
 # (ADR-0024 §10), emitted after `panel.settings` so the specific name
 # wins an area tie.
-region panel 39 3 302 428
+region panel 39 7 302 424
 
 # The popup strip under the form, each row paired with the action it
 # dispatches (#563 S6b).
@@ -152,10 +152,10 @@ tracing_state none
 # fills them -- top, bottom, left, right -- one line per rectangle, so
 # the count rule holds. Corners read as border ink on this frame, with
 # page on both sides of the edge.
-region panel.settings.border 40 4 300 1
+region panel.settings.border 40 8 300 1
 region panel.settings.border 40 429 300 1
-region panel.settings.border 40 5 1 424
-region panel.settings.border 339 5 1 424
+region panel.settings.border 40 9 1 420
+region panel.settings.border 339 9 1 420
 # The absence half of settings-section-rows' S1 row: at offset 0 the
 # "This file" section is below the fold, and the row is not drawn.
 region_count panel.settings.changes_row 0

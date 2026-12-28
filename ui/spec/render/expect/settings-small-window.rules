@@ -62,8 +62,8 @@
 # footer -- so there too the next strip row is paid for in form rows.
 # (This used to say "a tenth row", which was never the number.)
 mode Settings
-region panel.settings 39 9 302 272
-settings_scroll 0 7 34
+region panel.settings 39 13 302 268
+settings_scroll 0 6 36
 
 # The rows themselves, at their shipped defaults, exactly as
 # `settings-open.rules` pins them at the larger window. Restated rather
@@ -92,10 +92,10 @@ setting image_scale_percent 100
 # scenario (by name) to draw these. Read off master 974b399f's manifests;
 # the frame count is how many scenarios share this exact geometry.
 # panel.settings.border: 2 frame(s)
-region panel.settings.border 40 10 300 1
+region panel.settings.border 40 14 300 1
 region panel.settings.border 40 279 300 1
-region panel.settings.border 40 11 1 268
-region panel.settings.border 339 11 1 268
+region panel.settings.border 40 15 1 264
+region panel.settings.border 339 15 1 264
 
 # The settings panel is a modal drawn over the panes, so it covers part of
 # both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).

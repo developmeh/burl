@@ -56,8 +56,8 @@ mode Settings
 # **276, and 8 visible rather than 9 -- #563 S6b added a second popup
 # row** (`Tracing...`, 22px). `settings-small-window.rules` carries the
 # arithmetic and what it costs the next row added to that strip.
-region panel.settings 39 9 302 272
-settings_scroll 3 7 34
+region panel.settings 39 13 302 268
+settings_scroll 3 6 36
 
 # Unchanged by scrolling, all eleven of them, which is the point of saying
 # so: scrolling is a change to what is on screen and to nothing else.
