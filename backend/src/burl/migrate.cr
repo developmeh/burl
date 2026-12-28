@@ -76,6 +76,24 @@ module Burl
   # `BEGIN IMMEDIATE` takes the write lock first, so the loser of that
   # race probes a schema that already has everything and does nothing.
   #
+  # ## Accepts are kept as they are (ADR-0077)
+  #
+  # An accept made since format 46 counts after every later step, while the
+  # text and what it does are the same (Paul, 2026-12-27). Its signature
+  # covers what the row stores and the text's hash, so:
+  #
+  #   - **A step keeps every row of `guidance_acceptance` and
+  #     `recipe_acceptance`, of every computer, byte for byte**, the
+  #     signature, the counter, the time and the reach text included. It
+  #     signs nothing: the computer that upgrades a file has no key for
+  #     another's rows.
+  #   - **A change to a hash or to a signed statement keeps the old rule** as
+  #     a frozen function, and a row counts if it verifies under the rule it
+  #     was made with. That is so for a change with no step here, too.
+  #   - **A new format needs a stored notebook** in
+  #     `spec/fixtures/accepts/`. `accepts_survive_upgrades_spec.cr` is red
+  #     until there is one.
+  #
   # ## Titles are copied as they are
   #
   # Every table rebuild below copies `notes.title` without
@@ -87,7 +105,8 @@ module Burl
     end
 
     # The version schema.sql stamps. Bump both together, and add a step
-    # below in the same commit.
+    # below in the same commit, with a stored notebook of the new format
+    # ("Accepts are kept as they are", above).
     #
     # **It is bookkeeping, not control flow** (ticket #162). No step
     # branches on it; see the module comment. What it is still good for
