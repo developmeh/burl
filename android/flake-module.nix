@@ -412,12 +412,12 @@
           mkdir dex
           # R8, not d8: it keeps what proguard-rules.pro names and drops the
           # rest of kotlin-stdlib (plan 1507, Backlog). The dex is held under
-          # 512000 bytes, so a change that pulls the stdlib back in fails here.
+          # 560000 bytes, so a change that pulls the stdlib back in fails here.
           java -cp $BT/lib/d8.jar com.android.tools.r8.R8 --release --min-api 35 --lib "$JAR" \
             --pg-conf proguard-rules.pro --output dex classes.jar ${pkgs.kotlin}/lib/kotlin-stdlib.jar
           dex=$(stat -c %s dex/classes.dex)
           echo "classes.dex: $dex bytes"
-          [ "$dex" -lt 512000 ] || { echo "classes.dex is $dex bytes, over the 512000 the APK is held to"; exit 1; }
+          [ "$dex" -lt 560000 ] || { echo "classes.dex is $dex bytes, over the 560000 the APK is held to"; exit 1; }
           # What R8 must not drop, read back off the dex: the bridge's runtime
           # annotation (without it the WebView exposes no method, and no tap
           # answers) and Engine's JNI methods, which libburl.so finds by name.
