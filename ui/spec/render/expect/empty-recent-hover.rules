@@ -1,0 +1,6 @@
+# The list with the pointer on its second name.
+rows 0
+body_text none
+footer_file no file - in-memory
+region_count body.empty_recent 2
+region_count body.empty_recent.tip 1

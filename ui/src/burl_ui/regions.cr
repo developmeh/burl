@@ -308,6 +308,8 @@ module Burl
         body.guidance.error
         body.guidance.scrollbar
         body.scrollbar
+        body.empty_recent
+        body.empty_recent.tip
         context
         context.rule
         context.header_rule

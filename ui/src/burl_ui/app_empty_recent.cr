@@ -113,7 +113,7 @@ module Burl
           draw_text(line, x + EMPTY_RECENT_TIP, y + EMPTY_RECENT_TIP // 2 + k * step + 2,
             EMPTY_TEXT_SIZE, Chrome.ink)
         end
-        record_region("empty_recent.tip", x, y, w, h)
+        record_region("body.empty_recent.tip", x, y, w, h)
       end
     end
   end

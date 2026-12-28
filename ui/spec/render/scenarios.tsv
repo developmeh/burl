@@ -2181,7 +2181,13 @@ empty-state-first-note	new-empty-database,create-sibling,escape
 empty-recent	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database	4	1280x800
 
 # ...and a window too short for all of it keeps the newest rows that fit.
-empty-recent-short	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database	4	800x330
+empty-recent-short	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database	4	800x220
+
+# The pointer on a name gives the whole path.
+empty-recent-hover	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database,pointer:720:434	4	1280x800
+
+# ...and a press opens that notebook.
+empty-recent-open	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database,frame:1,click:720:434	4	1280x800
 
 # The launch with no path itself (plan 285, BUG UNTITLEDHARNESS).
 # `external/untitled-launch.untitled` tells harness.sh to start burl-ui
