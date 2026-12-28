@@ -51,7 +51,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._]++
 *burl-backend* *pull* _PATH_ _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--resume=true|false]++
-*burl-backend* *send* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._]++
+*burl-backend* *send* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--anyway=_true_]++
 *burl-backend* *absent* _PATH_++
 *burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--resume=true|false]++
 *burl-backend* (*--version*|*-v*)
@@ -858,7 +858,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	do. Never applies one; that is *merge* _PATH_ _DESTINATION_, a
 	verb that takes a local file and knows nothing about a network.
 
-*send* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._]
+*send* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._] [*--anyway=*(*true*|*false*)]
 	Send _PATH_ to the host at _URL_, which merges it into its own
 	notebook. The host must be serving with *--receive=true*, or with
 	"Let other devices send changes back" ticked in *burl-ui*(1).
@@ -866,7 +866,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	host that shares no history. Conflicts wait on the host for its
 	owner. _PATH_ is not changed. Sends nothing while changes pulled
 	from that host wait in _PATH_: answer them (*conflicts*, *resolve*),
-	then send again.
+	then send again. When _PATH_ has files by name alone and the host
+	runs an older burl, nothing is sent; update the host, or add
+	*--anyway=true* to send this once.
 
 *absent* _PATH_
 	List the attachments a stripped export (*snapshot*

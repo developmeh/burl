@@ -93,6 +93,10 @@ module Burl
       SEND_NEEDS_UPDATE = "Update burl on <computer>, then send again."
       PAIR_NEEDS_UPDATE = "Update burl on <home>, then pair again."
       MOVE_NEEDS_UPDATE = "Update burl on <home>, then change the address again."
+      # A send of a copy with files by name alone, to a host that does not
+      # say `Host::KEEPS_FILES_HEADER`.
+      SEND_OLDER_RECEIVER = "The other computer runs an older burl and could lose files " \
+                            "you moved in this copy. Update it first."
 
       # A computer that offers no new key, met where it may not be: by a
       # code or a link for the first time (`.refuse_first_meeting!`), or by

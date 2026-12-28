@@ -81,6 +81,8 @@ module Burl
       @send_total : Int64 = 0
       @send_done : Bool = false
       @send_failed : String? = nil
+      # Set by the fiber when it stopped before an older host.
+      @send_older : Bool = false
       @send_sent : Burl::Serve::Client::Sent? = nil
 
       # Whether bytes are moving either way. Every gate that used to ask
@@ -108,7 +110,7 @@ module Burl
       # about. A check made in another notebook would otherwise let Send now
       # upload this one to a host nobody asked (burl-support's F1).
       def retire_send_check_if_edited! : Nil
-        return unless @send_stage == "related"
+        return unless @send_stage.in?("related", "older")
         return if @pull_url_field.text == @send_checked_url && @pull_code_field.text == @send_checked_code &&
                   @db.path == @send_checked_db
         retire_send_check!
@@ -180,12 +182,13 @@ module Burl
         (suffix = row.suffix) ? "#{row.name} (#{suffix})" : row.name
       end
 
-      # Send now: snapshot and upload, on a fiber.
-      def send_now! : Nil
+      # Send now: snapshot and upload, on a fiber. `anyway` is Send anyway,
+      # for this one send.
+      def send_now!(anyway : Bool = false) : Nil
         # Asked again here, not only per frame: the action can arrive by
         # script, in the frame the notebook changed.
         retire_send_check_if_edited!
-        return unless @send_stage == "related"
+        return unless @send_stage == "related" || (anyway && @send_stage == "older")
         url = pull_address
         code = serve_credential(url, @pull_code_field.text.strip) || return retire_send_check!
         # Asked again: a merge may have landed since the check.
@@ -210,6 +213,7 @@ module Burl
         @send_done = false
         @send_failed = nil
         @send_sent = nil
+        @send_older = false
         @send_note = nil
         @send_error = nil
         @send_stage = "sending"
@@ -228,6 +232,8 @@ module Burl
             # Sleeping first lets a frame show the send started. The snapshot
             # itself runs in a child (`#send_snapshot!`), off this thread.
             sleep SEND_FRAME_FIRST
+            # Asked of the host now, not kept from the check.
+            next if !anyway && stop_at_older?(db, url, code, proved)
             # ID1-SENDER: a copy names this machine to the home it is sent to
             # (app_root_sign.cr); best-effort, as every root signature is.
             begin
@@ -282,11 +288,27 @@ module Burl
       private def send_handoff! : Nil
         return unless @send_stage == "sending" && @send_done
         @send_stage = "ask"
-        if failure = @send_failed
+        if @send_older
+          show_send_older!
+        elsif failure = @send_failed
           @send_error = failure
         elsif sent = @send_sent
           @send_note = sent.line
         end
+      end
+
+      # Whether a notebook with a file by name alone is going to a host
+      # that does not say it keeps files.
+      private def stop_at_older?(db : Burl::Database, url : String, code : Burl::Serve::Client::Credential,
+                                 proved : Burl::Serve::Client::Identity?) : Bool
+        return false unless Burl::Attachments.lacks_contents?(db.db)
+        @send_older = !Burl::Serve::Client.roots(url, code, proved).keeps_files
+      end
+
+      # Stopped before an older host: Send anyway and Cancel.
+      private def show_send_older! : Nil
+        @send_stage = "older"
+        @send_error = "#{Burl::Serve::Client::SEND_OLDER_RECEIVER} Nothing was sent."
       end
 
       # Every failure in the words note 1321 rules (Q5). "Nothing was
@@ -337,6 +359,40 @@ module Burl
       # `192.168.1.40:7373` for `http://192.168.1.40:7373/`.
       private def send_host_port(url : String) : String
         url.sub(%r{^https?://}, "").sub(%r{/.*}, "")
+      end
+
+      # What the Send button's place holds, as {label, action}. Send's
+      # labels follow Pull's: Send asks `/roots`, Send now is the upload
+      # that answer authorises (REVIEW note 1317, Revision 1). After an
+      # older host stopped it, this place is Cancel, so a second press
+      # where Send now was sends nothing; Send anyway is Pair's place.
+      private def send_place : {String, String}
+        case @send_stage
+        when "related" then {"Send now", "send-now"}
+        when "older"   then {"Cancel", "send-cancel"}
+        else                {"Send", "send-check"}
+        end
+      end
+
+      # Cancel after the stop: back to Send. What it said stays until the
+      # next check or send, so a press that lands here still tells why.
+      private def cancel_send_anyway! : Nil
+        said = @send_error
+        retire_send_check!
+        @send_error = said
+      end
+
+      # Enter is Cancel while a send waits to be sent anyway.
+      private def enter_cancels_send? : Bool
+        return false unless @send_stage == "older"
+        cancel_send_anyway!
+        true
+      end
+
+      private def draw_send_button(rect : Raylib::Rectangle, sending : Bool) : Nil
+        return serve_button_label(rect, "sending...") if sending
+        label, action = send_place
+        serve_button(rect, label, action, @pull_stage != "fetching")
       end
 
       # The lines under the fields for this gesture's stage, then its
@@ -438,6 +494,9 @@ module Burl
           pin_send_sending!(bytes.to_i64, total.to_i64)
         when "refused"     then pin_send_refused!(arg.to_i)
         when "unreachable" then pin_send_unreachable!
+        when "held"
+          pin_send_related!(false)
+          show_send_older!
         when "older"
           @send_stage = "ask"
           @send_error = send_failure_text(pull_address, Burl::Serve::Client::OlderHome.new(arg))
