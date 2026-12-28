@@ -244,7 +244,10 @@ module Burl
       end
 
       private def self.alike?(old : String, saved : String) : Bool
-        old == saved || !(words(old) & words(saved)).empty?
+        return true if old == saved
+        a, b = words(old), words(saved)
+        shared = (a & b).size
+        shared > 1 || shared * 2 > {a.size, b.size}.max
       end
 
       private def self.words(line : String) : Set(String)

@@ -56,3 +56,6 @@ since it is about running processes.
 - A line added after a version the program was also given is kept when the save
   lacks it, without a card. Somebody who read the newer text and deleted the
   line has to delete it again.
+- A whole-body write gives a line that changed place a new id. A version's line
+  is then taken to be the note's line with the same text, which is a guess: two
+  lines alike may be taken one for the other.

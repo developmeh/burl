@@ -11,6 +11,8 @@ module Burl
     class Saver
       # The most a saved file may hold.
       LIMIT = 4 * 1024 * 1024
+      # And the most lines, since each becomes a row of the notebook.
+      MAX_LINES = 100_000
       # How often a note that changes under a save is compared again.
       TRIES = 3
 
@@ -103,7 +105,7 @@ module Burl
       UNPRINTED = /[\p{Cf}\p{Zl}\p{Zp}]/
 
       private def text_of(bytes : Bytes) : String
-        raise Refusal.new(Reason::TooLarge) if bytes.size > LIMIT
+        raise Refusal.new(Reason::TooLarge) if bytes.size > LIMIT || bytes.count(10_u8) > MAX_LINES
         text = String.new(bytes)
         raise Refusal.new(Reason::NotText) if !text.valid_encoding? || bytes.includes?(0_u8)
         text
@@ -140,10 +142,11 @@ module Burl
 
       private def attempt(save : Save, text : String) : Result
         found = look(save.note)
-        at_open = save.at_open.try do |hash|
-          version(found.id, hash) || raise Refusal.new(Reason::NotWritable)
-        end
-        decision = SaveBase.choose(text, found.lines, at_open, readings(save, found))
+        at_open = save.at_open.try { |hash| version(found.id, hash) }
+        given = readings(save, found)
+        # A version that is gone says nothing of what the writer started from.
+        given << Given::Unknown.new if save.at_open && !at_open
+        decision = SaveBase.choose(text, found.lines, at_open, given)
         read = decision.is_a?(SaveBase::Merge) ? decision.read : nil
         # Every new line is named before the write, so what the writer holds
         # and what the note gets name the same lines.

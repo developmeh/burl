@@ -12,7 +12,6 @@ module Burl
       # `restored` counts lines of an answered question the file left out.
       record Result, lines : Array(Given::Line), waiting : Array(Waiting), restored : Int32
 
-      TICK   = /\[[xX]\]/
       MARKER = /\s*\{(single|multi)[^}]*\}/
 
       # An answered question of the note: its heading line and option lines.
@@ -25,7 +24,8 @@ module Burl
                          base : Array(SaveBase::Line)?, new_id : -> String) : Result
         now = note.to_h
         read = base.try(&.to_h) || {} of String => String
-        answered, ticked = answers_of(note)
+        answered = answers_of(note)
+        homes = homes(note)
         lines = saved.dup
         waiting = [] of Waiting
         restored = 0
@@ -43,8 +43,9 @@ module Burl
           end
           restored += restore(lines, question.ids, note)
         end
+        restored += put_back(lines, note)
 
-        empty_new_ticks(lines, now, read, ticked, waiting, new_id)
+        empty_new_ticks(lines, now, read, homes, waiting, new_id)
         Result.new(lines, waiting, restored)
       end
 
@@ -67,11 +68,12 @@ module Burl
             end
             restore(lines, ids, base)
           end
+          put_back(lines, base)
         end
         untick_all(lines, base, note)
         was = saved.compact_map { |(id, text)| id.try { |known| {known, text} } }.to_h
         now = lines.compact_map { |(id, text)| id.try { |known| {known, text} } }.to_h
-        dropped = was.count { |id, text| text.matches?(TICK) && now[id]? != text }
+        dropped = was.count { |id, text| ticked?(text) && now[id]? != text }
         Kept.new(lines, dropped)
       end
 
@@ -79,32 +81,92 @@ module Burl
                                   note : Array(SaveBase::Line)) : Nil
         given = base.try(&.to_h) || {} of String => String
         current = note.to_h
-        ticked = base ? ticked_in(base) : Set(String).new
+        homes = homes(base || note)
         BurlMd.questions(lines.map(&.[1]).join('\n')).each do |question|
           question.items.select(&.checked?).each do |item|
             id, text = lines[item.line]
-            next if id && ticked.includes?(id)
-            if id && base && given[id]?.try(&.matches?(TICK))
+            home = !id.nil? && homes[id]? == lines[question.marker_line]
+            next if base && home
+            if id && base && given[id]?.try { |was| ticked?(was) }
               # A ticked line that was no option when it was read: it keeps
               # its tick, and the heading does not make it an answer.
               heading, marked = lines[question.marker_line]
-              lines[question.marker_line] = {heading, heading.try { |h| given[h]? } || marked.sub(MARKER, "")}
+              lines[question.marker_line] = {heading, (heading.try { |h| given[h]? } || marked).sub(MARKER, "")}
               break
             end
             # With nothing known of what was read, a line the note has ticked,
             # alike but for the box, goes in as the note has it.
             now = id ? current[id]? : nil
-            lines[item.line] = if !base && now && now.sub(TICK, "[ ]") == text.sub(TICK, "[ ]")
+            lines[item.line] = if !base && home && now && untick(now) == untick(text)
                                  {id, now}
                                else
-                                 {id, text.sub(TICK, "[ ]")}
+                                 {id, untick(text)}
                                end
           end
         end
       end
 
-      private def self.ticked_in(note : Array(SaveBase::Line)) : Set(String)
-        answers_of(note)[1]
+      # Whether the line's own box is ticked, as burl's parser reads it.
+      private def self.ticked?(text : String) : Bool
+        BurlMd::Doc.checked?(text)
+      end
+
+      private def self.untick(text : String) : String
+        return text unless cell = BurlMd::Reader::CHECKBOX.match(text)
+        at = cell[1].size
+        "#{text[0, at]} #{text[(at + 1)..]}"
+      end
+
+      # For each ticked option of `note`, the heading line of its question.
+      private def self.homes(note : Array(SaveBase::Line)) : Hash(String, Given::Line)
+        homes = {} of String => Given::Line
+        BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
+          id, heading = note[question.marker_line]
+          question.items.select(&.checked?).each do |item|
+            homes[note[item.line][0]] = {id, heading}
+          end
+        end
+        homes
+      end
+
+      # An answered question whose ticked option no longer stands under its
+      # heading is put back together there, from its heading to its last
+      # option as `note` has them. Whatever was written between them follows.
+      # Answers how many options were put back.
+      private def self.put_back(lines : Array(Given::Line), note : Array(SaveBase::Line)) : Int32
+        homes = homes(note)
+        count = 0
+        BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
+          chosen = question.items.select(&.checked?).map { |item| note[item.line][0] }
+          next if chosen.empty?
+          block = note[question.line..question.items.last.last_line]
+          ids = block.map(&.[0]).to_set
+          heading = note[question.marker_line][0]
+          next unless lines.any? { |line| line[0] == heading }
+
+          under = under_headings(lines)
+          astray = chosen.count do |id|
+            i = lines.index { |line| line[0] == id }
+            !i.nil? && under[i]? != homes[id]
+          end
+          next if astray == 0
+
+          at = lines.index! { |line| line[0] == note[question.line][0] }
+          before = lines.first(at).count { |(id, _)| !id || !ids.includes?(id) }
+          lines.reject! { |(id, _)| !id.nil? && ids.includes?(id) }
+          block.each_with_index { |(id, text), n| lines.insert(before + n, {id, text}) }
+          count += astray
+        end
+        count
+      end
+
+      # For each line that is an option, the heading line of its question.
+      private def self.under_headings(lines : Array(Given::Line)) : Hash(Int32, Given::Line)
+        under = {} of Int32 => Given::Line
+        BurlMd.questions(lines.map(&.[1]).join('\n')).each do |question|
+          question.items.each { |item| under[item.line] = lines[question.marker_line] }
+        end
+        under
       end
 
       private def self.lines_of_question(question : BurlMd::Question,
@@ -116,16 +178,14 @@ module Burl
         ids.uniq
       end
 
-      private def self.answers_of(note : Array(SaveBase::Line)) : {Array(Answered), Set(String)}
+      private def self.answers_of(note : Array(SaveBase::Line)) : Array(Answered)
         answered = [] of Answered
-        ticked = Set(String).new
         BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
           chosen = question.items.select(&.checked?)
           next if chosen.empty?
-          chosen.each { |item| ticked << note[item.line][0] }
           answered << Answered.new(lines_of_question(question, note))
         end
-        {answered, ticked}
+        answered
       end
 
       # Puts back the lines of `ids` that `lines` left out, each after the line
@@ -148,21 +208,21 @@ module Burl
       # A tick that no question of the note had is taken out, and the line as
       # the file has it waits.
       private def self.empty_new_ticks(lines : Array(Given::Line), now : Hash(String, String),
-                                       read : Hash(String, String), ticked : Set(String),
+                                       read : Hash(String, String), homes : Hash(String, Given::Line),
                                        waiting : Array(Waiting), new_id : -> String) : Nil
         BurlMd.questions(lines.map(&.[1]).join('\n')).each do |question|
           question.items.select(&.checked?).each do |item|
             id, text = lines[item.line]
-            next if id && ticked.includes?(id)
+            next if id && homes[id]? == lines[question.marker_line]
             was = id ? now[id]? : nil
-            if id && was && was.matches?(TICK)
+            if id && was && ticked?(was)
               # A ticked line of the note that the file turns into an option:
               # the note's line keeps its tick, so the heading is what waits.
               unmark(lines, question.marker_line, now, read, waiting, new_id)
               break
             end
             id ||= new_id.call
-            lines[item.line] = {id, was || text.sub(TICK, "[ ]")}
+            lines[item.line] = {id, was || untick(text)}
             waiting << Waiting.new(id, read[id]?, text)
           end
         end
@@ -173,7 +233,7 @@ module Burl
                               new_id : -> String) : Nil
         id, text = lines[at]
         id ||= new_id.call
-        lines[at] = {id, now[id]? || text.sub(MARKER, "")}
+        lines[at] = {id, (now[id]? || text).sub(MARKER, "")}
         waiting << Waiting.new(id, read[id]?, text)
       end
 
