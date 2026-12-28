@@ -187,6 +187,42 @@ describe "a file moved from one note to another, between two computers" do
     end
   end
 
+  {false, true}.each do |large|
+    format = large ? "in the large format" : "embedded"
+
+    # Home moves it, so the sender's merge of home's change takes it off a
+    # note there and asks.
+    it "holds a file a question waits for that home moved, by Sync, #{format}" do
+      syn_pair do |pair|
+        pair.paired!
+        mvf_change(pair.home) do |notes|
+          notes.create(nil, "Older", body: "older")
+          notes.create(nil, "Newer", body: "newer")
+          mvf_add(pair.home, "Older", "kept.bin", small, large)
+          mvf_add(pair.home, "Newer", "asked.bin", "other words".to_slice, large)
+        end
+        mvf_sync(pair)
+        mvf_change(pair.db) do
+          attachments = Burl::Attachments.new(pair.db.db)
+          attachments.replace(attachments.list(mvf_note(pair.db, "Newer").id)[0], "asked words".to_slice)
+        end
+        mvf_change(pair.home) do
+          attachments = Burl::Attachments.new(pair.home.db)
+          attachments.remove(attachments.list(mvf_note(pair.home, "Older").id)[0])
+          attachments.replace(attachments.list(mvf_note(pair.home, "Newer").id)[0], small)
+        end
+        sleep 20.milliseconds
+        mvf_as(pair.db) { pair.app.syn_sync! }
+        asked = pair.db.pending_conflicts.find!(&.attachment?)
+        mvf_as(pair.db) { pair.db.resolve_conflict!(asked.id, Burl::Conflicts::Resolution::Theirs) }
+        pair.db.save
+        mvf_holders(pair.db, small).should eq(["Newer"])
+        mvf_sync(pair)
+        mvf_holders(pair.home, small).should eq(["Newer"])
+      end
+    end
+  end
+
   it "keeps a large file two notes hold, taken off one and renamed on the other, by Send" do
     syn_pair do |pair|
       pair.paired!
