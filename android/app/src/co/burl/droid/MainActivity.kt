@@ -2540,8 +2540,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // other Sync runs, which then lands on the note if it brought it.
     private fun syncFor(link: BurlLink) {
         syncLink.keep(link, nb ?: "none", System.currentTimeMillis())
-        // One already runs for this notebook: its strip says so, and it lands.
-        if (syncing && syncingHere) showNotebook() else startSync()
+        // With a sync running, this one, or another this one waits behind, the
+        // notebook is where its strip and the notice of the wait are drawn.
+        if (syncing) showNotebook()
+        if (!(syncing && syncingHere)) startSync()
     }
 
     // android-link-missing.svg. Back, like its second button, goes to the tree.
