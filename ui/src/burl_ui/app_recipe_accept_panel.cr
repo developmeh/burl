@@ -34,7 +34,7 @@ module Burl
       RUN_ASK_FIRST_LINES = ["burl asks this once for each recipe on this computer.",
                              "What you type or paste here later does not ask again.",
                              "A change by somebody else, or by an assistant, does."]
-      RUN_ASK_CHANGED_LINES = ["Somebody else, or an assistant, changed this recipe or a verb note it uses.",
+      RUN_ASK_CHANGED_LINES = ["This recipe, or a verb note it uses, is not as you accepted it here.",
                                "Read it to the end before it runs."]
 
       # Asked when the question opens, not for each frame.
