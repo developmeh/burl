@@ -51,11 +51,18 @@ class Burl::UI::App
     text.each_char { |ch| typed_char!(ch) }
   end
 
+  # A whole text typed into the open note, as a person types it.
+  def rfr_type_all!(text : String) : Nil
+    @mode = Mode::EditBody
+    text.each_char { |ch| ch == '\n' ? as_typed { insert_newline! } : typed_char!(ch) }
+  end
+
   def rfr_paused? : Bool
     recipe_run_state.try(&.run.try(&.status.paused?)) || false
   end
 end
 
+private RFR_ONE  = %(Recipe: Weekly\n  Make markdown note "First" under [[Lists]])
 private RFR_TWO  = %(Recipe: Weekly\n  Make markdown note "First" under [[Lists]]\n  Make markdown note "Other" under [[Lists]])
 private RFR_VERB = "Verb: File {n: note}\n  Doc: Files.\n  n: The note.\n  Archive n"
 private RFR_CALL = "Recipe: Call\n  File [[Old]]"
@@ -182,6 +189,20 @@ describe "REVIEW 3101: the question before a first run by hand" do
 
   # A person's own typing is saved before the question is decided, and that
   # save accepts it.
+  # The press saves what was typed before burl looks for an accept.
+  it "asks nothing when a new recipe is typed and run at once" do
+    rfr_window do |c|
+      recipe = c.notes.create(nil, "Weekly", "", format: "recipe")
+      c.app.rfr_open!(recipe.id)
+      c.app.rfr_type_all!(RFR_ONE)
+      c.app.rfr_act!("recipe-run")
+      c.notes.find(recipe.id).not_nil!.body.should start_with(%(Recipe: Weekly\n  Make markdown note "First" under)) # the fixture: it reads as typed
+      c.app.rfr_panel.should_not eq(Burl::UI::App::RecipePanel::Accept)
+      c.titles.should eq(["First"])
+      c.acceptance.accepted?(recipe.id).should be_true
+    end
+  end
+
   it "asks nothing when an accepted recipe was typed into just before the press" do
     rfr_window do |c|
       recipe = c.notes.create(nil, "Weekly", RFR_TWO, format: "recipe")

@@ -134,6 +134,8 @@ describe "stopping a preview that goes through a list" do
 
   it "ends the work when a run starts" do
     ps_app(20) do |app, recipe, _, before|
+      app.ps_open!(recipe)
+      app.spec_accept_recipe!.should be_true
       count = app.ps_preview_held!(recipe)
       app.recipe_step!
       count.stopped?.should be_true

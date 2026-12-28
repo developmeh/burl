@@ -54,6 +54,10 @@ class Burl::UI::App
     @db.path
   end
 
+  def vouchwin_panel : RecipePanel?
+    recipe_run_state.try(&.panel)
+  end
+
   def vouchwin_window! : Nil
     @window_w = 1280
     @window_h = 800
@@ -203,6 +207,19 @@ describe "which saves of the window vouch for a recipe" do
       win.accepted?(recipe).should be_false
     end
   end
+end
+
+# A press on run opens the question for the recipe, and nothing is written
+# or accepted by it.
+private def vouchwin_asks_at_run(win : VouchWin, recipe : Burl::Note) : Nil
+  win.app.vouchwin_reveal!(recipe.id)
+  win.app.vouchwin_open!(recipe.id)
+  before = win.notes.all.map { |n| {n.id, n.title, n.body, n.archived?} }
+  win.app.recipe_bar_act!("recipe-run")
+  win.app.vouchwin_panel.should eq(Burl::UI::App::RecipePanel::Accept)
+  win.notes.all.map { |n| {n.id, n.title, n.body, n.archived?} }.should eq(before)
+  win.accepted?(recipe).should be_false
+  win.app.recipe_bar_act!("recipe-close")
 end
 
 # A person opens the note, types at its end and saves: the recipe still asks.
@@ -384,11 +401,13 @@ describe "text the window writes that no person typed vouches for no recipe" do
       win.app.vouchwin_window!
       win.app.vouchwin_reveal!(runner.id)
       win.app.vouchwin_open!(runner.id)
+      win.app.spec_accept_recipe!.should be_true
       win.app.recipe_bar_act!("recipe-run")
       made = win.notes.all.find! { |n| n.title == "Copy" }
       made.format.should eq("recipe")
       made.body.should contain("Doc: Copied.")
       win.accepted?(made).should be_false
+      vouchwin_asks_at_run(win, made)
       vouchwin_still_asks_after_typing(win, made)
     end
   end
@@ -402,11 +421,38 @@ describe "text the window writes that no person typed vouches for no recipe" do
       win.app.vouchwin_window!
       win.app.vouchwin_reveal!(runner.id)
       win.app.vouchwin_open!(runner.id)
+      win.app.spec_accept_recipe!.should be_true
       win.app.recipe_bar_act!("recipe-run")
       win.notes.all.any? { |n| n.title == "Z2" }.should be_true
       win.body(other).should_not eq(before)
       win.accepted?(other).should be_false
+      vouchwin_asks_at_run(win, other)
       vouchwin_still_asks_after_typing(win, other)
+    end
+  end
+
+  # What is accepted is the text with each link resolved to its note, so a
+  # rename that only rewrites the link changes nothing that was accepted.
+  it "asks nothing of a recipe accepted here whose link a run's rename rewrote" do
+    vouch_window do |win|
+      win.notes.create(nil, "Z")
+      other = win.notes.create(nil, "Other", "Recipe: Other\n  Archive [[Z]]", format: "recipe")
+      runner = win.notes.create(nil, "Runner", "Recipe: Runner\n  Rename [[Z]] to \"Z2\"", format: "recipe")
+      win.app.vouchwin_window!
+      {other, runner}.each do |note|
+        win.app.vouchwin_reveal!(note.id)
+        win.app.vouchwin_open!(note.id)
+        win.app.spec_accept_recipe!.should be_true
+      end
+      before = win.body(other)
+      win.app.recipe_bar_act!("recipe-run")
+      win.body(other).should_not eq(before)
+      win.accepted?(other).should be_true
+      win.app.vouchwin_reveal!(other.id)
+      win.app.vouchwin_open!(other.id)
+      win.app.recipe_bar_act!("recipe-run")
+      win.app.vouchwin_panel.should_not eq(Burl::UI::App::RecipePanel::Accept)
+      win.notes.all.find! { |n| n.title == "Z2" }.archived?.should be_true
     end
   end
 

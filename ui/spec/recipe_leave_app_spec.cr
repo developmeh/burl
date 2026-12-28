@@ -102,6 +102,7 @@ private def lv_window(body : String = LV_PAUSED, &)
     app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
     begin
       app.lv_open!(recipe)
+      app.spec_accept_recipe!.should be_true
       yield LvWindow.new(app, a, b)
     ensure
       app.close_database!

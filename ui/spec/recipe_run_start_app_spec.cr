@@ -77,6 +77,7 @@ private def rs_app(steps : String = RS_LIST, conditions : String = "", &)
     db.save
     app = Burl::UI::App.new(notes, db)
     app.rs_open!(recipe.id)
+    app.spec_accept_recipe!.should be_true
     yield app, -> { notes.children(box).map(&.title) }, -> { notes.find(log).not_nil!.body }
   end
 end

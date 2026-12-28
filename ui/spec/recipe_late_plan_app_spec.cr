@@ -22,6 +22,7 @@ module Burl
       apply_pane_row!(@splitter.position)
       @tree.select_item(id)
       reload_body_from_tree!
+      spec_accept_recipe! || raise "the recipe of the fixture was not accepted"
       Burl::Verbs::TasksMove.lateplan_previews = 0
       recipe_run!
     end

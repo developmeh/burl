@@ -1,9 +1,11 @@
 require "./spec_helper"
 require "./support/app_helpers"
 
-# Plan 430, SLICE ACCEPTOFF (Paul, 2026-12-21: "Lets disable it for now"):
-# a recipe runs and steps with no read and accept. A schedule still needs
-# one until its own rule is built, so a scheduled recipe keeps the button.
+# REVIEW 3101: the window asks once before a run or a step through, by
+# hand, of a recipe this computer has not accepted as it reads; the accept
+# then starts what was pressed. The closed bar stays as plan 430's slice
+# ACCEPTOFF left it. A schedule still needs its own accept, so a scheduled
+# recipe keeps the button.
 # Each `ao_` helper is this file's own: every ui spec compiles into one
 # binary.
 class Burl::UI::App
@@ -30,6 +32,12 @@ class Burl::UI::App
     detect_external_change!
   end
 
+  # The open question read to its end, and its accept pressed.
+  def ao_accept! : Nil
+    recipe_accept_scroll!(1_000_000)
+    recipe_bar_act!("recipe-accept-confirm")
+  end
+
   def ao_mark(line : Int32) : String?
     recipe_run_mark_name(line)
   end
@@ -53,10 +61,11 @@ private def ao_title?(notes : Burl::Notes, title : String) : Bool
   notes.all.any? { |n| n.title == title }
 end
 
-describe "Plan 430, ACCEPTOFF: a recipe runs with no read and accept" do
-  # Predicted: nothing dimmed, no words on the right, and run writes.
-  # Nothing is accepted by it.
-  it "runs a recipe that was never accepted" do
+describe "REVIEW 3101: a run by hand of a recipe that is not accepted asks once" do
+  # Predicted: the closed bar is as it was, nothing dimmed and no words on
+  # the right. A press on run opens the question and writes nothing; its
+  # accept accepts the recipe and runs it.
+  it "asks before a run of a recipe that was never accepted, and runs it once accepted" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       app, recipe = ao_app(db, notes, "Recipe: Tidy\n  Rename [[Z]] to \"Z2\"")
@@ -66,27 +75,38 @@ describe "Plan 430, ACCEPTOFF: a recipe runs with no read and accept" do
       app.recipe_run_dimmed?("recipe-run", right).should be_false
       app.recipe_run_dimmed?("recipe-step", right).should be_false
       app.recipe_bar_act!("recipe-run")
+      app.ao_panel.should eq Burl::UI::App::RecipePanel::Accept
+      app.recipe_run_bar_parts[0].should eq "first run here"
+      ao_title?(notes, "Z2").should be_false
+      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_false
+      app.ao_accept!
+      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_true
       app.ao_panel.should eq Burl::UI::App::RecipePanel::Steps
       ao_title?(notes, "Z2").should be_true
-      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_false
     end
   end
 
-  # Predicted: step through writes its first step and pauses.
-  it "steps through a recipe that was never accepted" do
+  # Predicted: the same question after step through, with nothing written;
+  # its accept writes the first step and pauses.
+  it "asks before a step through a recipe that was never accepted, and then steps once" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       app, _ = ao_app(db, notes, "Recipe: Tidy\n  Rename [[Z]] to \"Z2\"\n  Archive [[X]]")
       app.recipe_bar_act!("recipe-step")
+      app.ao_panel.should eq Burl::UI::App::RecipePanel::Accept
+      app.recipe_run_state.not_nil!.run.should be_nil
+      ao_title?(notes, "Z2").should be_false
+      app.ao_accept!
       app.recipe_run_state.not_nil!.run.not_nil!.status.paused?.should be_true
       ao_title?(notes, "Z2").should be_true
       notes.all.find! { |n| n.title == "X" }.archived?.should be_false
     end
   end
 
-  # Predicted: accepted, then its verb note edited: no amber mark, no
-  # words, and it runs.
-  it "neither marks nor stops on a verb note changed after an acceptance" do
+  # Predicted: accepted, then its verb note changed by a write nobody typed
+  # here: the closed bar has no amber mark and no words, as before. A press
+  # on run asks, says what changed, and archives nothing; its accept runs.
+  it "asks, with no mark on the closed bar, after a verb note changed that nobody typed here" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       app, recipe = ao_app(db, notes, "Recipe: Tidy\n  Archive both [[X]] and [[Y]]")
@@ -97,6 +117,10 @@ describe "Plan 430, ACCEPTOFF: a recipe runs with no read and accept" do
       app.recipe_run_bar_parts[2].should eq ""
       app.ao_mark(2).should be_nil
       app.recipe_bar_act!("recipe-run")
+      app.ao_panel.should eq Burl::UI::App::RecipePanel::Accept
+      app.recipe_run_bar_parts[0].should eq "changed since you accepted it"
+      notes.all.find! { |n| n.title == "Y" }.archived?.should be_false
+      app.ao_accept!
       notes.all.find! { |n| n.title == "Y" }.archived?.should be_true
     end
   end

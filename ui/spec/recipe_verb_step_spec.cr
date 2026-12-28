@@ -20,8 +20,7 @@ class Burl::UI::App
   end
 
   def vs_accept! : Nil
-    recipe_accept!
-    recipe_accept_confirm!
+    spec_accept_recipe! || raise "the recipe of the fixture was not accepted"
   end
 
   # The paused bar's buttons, by their words.

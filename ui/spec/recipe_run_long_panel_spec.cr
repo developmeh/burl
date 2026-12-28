@@ -54,6 +54,7 @@ private def longrun_app(count : Int32, &)
     db.save
     app = Burl::UI::App.new(notes, db)
     app.longrun_open!(recipe.id)
+    app.spec_accept_recipe!.should be_true
     begin
       app.recipe_run!
       app.longrun_turn!

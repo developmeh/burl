@@ -170,6 +170,7 @@ describe "a recipe after another notebook is opened" do
         win.app.ws_db.path.should eq(win.b) # the fixture: it opened
         win.app.ws_open!(win.recipe)
         win.app.ws_drawn!
+        win.app.spec_accept_recipe!.should be_true
         win.app.ws_click!("recipe-run")
         ws_titles(win.b).should eq(["from B", "step two"])
         ws_titles(win.a).should eq(["Inbox", "Other"])
@@ -195,6 +196,7 @@ describe "a run that is open when another notebook is opened" do
   # The first step has run and the second has not.
   it "ends with its notebook when stepped through (Open)" do
     ws_window do |win|
+      win.app.spec_accept_recipe!.should be_true
       win.app.ws_click!("recipe-step")
       win.app.ws_buttons.should contain("continue") # the fixture: it is paused
       win.app.open_database!(win.b)
@@ -209,6 +211,7 @@ describe "a run that is open when another notebook is opened" do
 
   it "ends with its notebook when stepped through (Save As)" do
     ws_window do |win|
+      win.app.spec_accept_recipe!.should be_true
       win.app.ws_click!("recipe-step")
       copy = win.b.sub("b.burl", "copy.burl")
       win.app.save_as!(copy)
@@ -223,6 +226,7 @@ describe "a run that is open when another notebook is opened" do
 
   it "ends with its notebook when stepped through (New)" do
     ws_window do |win|
+      win.app.spec_accept_recipe!.should be_true
       win.app.ws_click!("recipe-step")
       win.app.new_database!(win.b.sub("b.burl", "new.burl"))
       win.app.leave_go!
@@ -240,6 +244,7 @@ describe "a run that is open when another notebook is opened" do
   # A notebook with no file yet: its path is only the name it would save to.
   it "ends with its notebook when stepped through (New, with no file yet)" do
     ws_window do |win|
+      win.app.spec_accept_recipe!.should be_true
       win.app.ws_click!("recipe-step")
       win.app.ws_action!("new-empty-database")
       win.app.leave_go!
@@ -269,6 +274,7 @@ describe "a run that is open when another notebook is opened" do
   # It waits in A's own queue, for the next time A is open.
   it "stays with its notebook when it waits for the write lock" do
     ws_window do |win|
+      win.app.spec_accept_recipe!.should be_true
       DB.open("sqlite3://#{URI.encode_path(win.a)}") do |other|
         other.using_connection do |lock|
           lock.exec "BEGIN IMMEDIATE"
@@ -290,6 +296,7 @@ describe "a run that is open when another notebook is opened" do
   # A merge puts the same notebook back into the window.
   it "stays paused when its own notebook is read again" do
     ws_window do |win|
+      win.app.spec_accept_recipe!.should be_true
       win.app.ws_click!("recipe-step")
       win.app.ws_reset!
       win.app.ws_open!(win.recipe)

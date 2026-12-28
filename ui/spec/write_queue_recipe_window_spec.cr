@@ -105,7 +105,8 @@ private def wqr_make!(path : String, list : Bool) : Burl::Database
   if list
     notes.create(nil, "Inbox", "One\nTwo", format: "todotxt")
     notes.create(nil, "Later", "Three", format: "todotxt")
-    notes.create(nil, "File", "Recipe: File\n  Tasks of [[Inbox]] as all\n  Move all to [[Later]]", format: "recipe")
+    file = notes.create(nil, "File", "Recipe: File\n  Tasks of [[Inbox]] as all\n  Move all to [[Later]]", format: "recipe")
+    Burl::Recipe::Acceptance.new(db.db, notes).accept!(file.id)
   end
   db.save
   db

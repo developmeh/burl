@@ -12,6 +12,7 @@ class Burl::UI::App
     apply_pane_row!(@splitter.position)
     @tree.select_item(id)
     reload_body_from_tree!
+    spec_accept_recipe! || raise "the recipe of the fixture was not accepted"
     recipe_run!
     recipe_frame_drawn!
     recipe_frame_shown!(false)

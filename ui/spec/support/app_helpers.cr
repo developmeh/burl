@@ -11,6 +11,18 @@ class Burl::UI::App
     @tree.select_item(id)
   end
 
+  # The recipe on screen, accepted as a person accepts it: the accept panel
+  # opened, scrolled to its end, its accept pressed. Only this recipe, with
+  # the verb notes it reaches, is accepted: the window still asks before a
+  # first run of every other one. True when the recipe is accepted.
+  def spec_accept_recipe! : Bool
+    return false unless recipe_run_bar?
+    recipe_accept!
+    recipe_accept_scroll!(1_000_000) # to its end, as a person scrolls
+    recipe_accept_confirm! if recipe_run_state.try(&.panel.accept?)
+    recipe_accepted?
+  end
+
   # The window with no write queue (ADR-0074): what a notebook whose queue
   # file cannot be added, or one another window holds, gets. The specs
   # written before the queue pin that path: a write under a held lock is
