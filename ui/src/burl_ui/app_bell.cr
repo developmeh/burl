@@ -68,6 +68,8 @@ module Burl
         # note and kind, and the foot's Show them.
         NotNow
         ShowPutOff
+        # On the To accept tab: the link to the To accept page (REVIEW 3101).
+        OpenToAccept
         # The Changes tab's row for trust (REVIEW 3080); a press opens Identity.
         TrustRow
         Undo
@@ -480,6 +482,7 @@ module Burl
                  in .clear_all?                      then "panel.bell.clear_all"
                  in .not_now?                        then "panel.bell.not_now"
                  in .show_put_off?                   then "panel.bell.show_put_off"
+                 in .open_to_accept?                 then "panel.bell.open_to_accept"
                  in .undo?                           then "panel.bell.undo"
                  in .open_updates?                   then "panel.bell.open_updates"
                  in .turn_on?                        then "panel.bell.turn_on"
@@ -623,10 +626,11 @@ module Burl
           bell = @bell || return
           place = bell_clear_place(bell) || return
           clear_all!(place, place.bell_remarks? ? bell.remarks : bell.changed)
-        in .undo?         then undo_clear_all!
-        in .not_now?      then note_id.try { |carried| to_accept_not_now!(carried) }
-        in .show_put_off? then to_accept_show_put_off!
-        in .tab?          then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
+        in .undo?           then undo_clear_all!
+        in .not_now?        then note_id.try { |carried| to_accept_not_now!(carried) }
+        in .show_put_off?   then to_accept_show_put_off!
+        in .open_to_accept? then open_to_accept_page!
+        in .tab?            then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
           # The view's filter follows the tab (REVIEW 1165 item 4), with
           # tracking on only: off, the view opens on the strip, filter off
           # (Paul, 2026-11-06: "The strip, filter off").

@@ -535,6 +535,7 @@ module Burl
         panel.bell.clear_all
         panel.bell.not_now
         panel.bell.show_put_off
+        panel.bell.open_to_accept
         panel.bell.undo
         panel.composition
         panel.composition.border

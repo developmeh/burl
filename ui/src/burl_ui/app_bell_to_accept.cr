@@ -242,9 +242,21 @@ module Burl
         ToAcceptFace.rows(to_accept_list).empty? ? 0 : TO_ACCEPT_HINT
       end
 
+      # How many texts the To accept page would list from what is shown:
+      # the guidance and recipe rows. The link to the page has a line only
+      # while there is one (REVIEW 3101).
+      def to_accept_page_count : Int32
+        list = to_accept_list
+        list.guidance.size + list.recipes.size
+      end
+
+      private def to_accept_link_h : Int32
+        to_accept_page_count.zero? ? 0 : ToAcceptFace::LINK_H
+      end
+
       private def to_accept_popup_h : Int32
         put_off = to_accept_put_off > 0 ? ToAcceptFace::PUT_OFF_H : 0
-        TO_ACCEPT_TOP + ToAcceptFace.height(to_accept_items) + to_accept_hint_h + put_off + TO_ACCEPT_FOOT
+        TO_ACCEPT_TOP + ToAcceptFace.height(to_accept_items) + to_accept_hint_h + to_accept_link_h + put_off + TO_ACCEPT_FOOT
       end
 
       # Each item with the top of its band, the draw's and the press's one
@@ -276,9 +288,13 @@ module Burl
           targets << {BellTarget::NotNow, {button_x, top + 1, ToAcceptFace::NOT_NOW_W, ToAcceptFace::ROW_H - 2}, carried}
           index += 1
         end
+        if to_accept_link_h > 0
+          targets << {BellTarget::OpenToAccept,
+                      {x + 10, bottom + to_accept_hint_h, ToAcceptFace::LINK_W, ToAcceptFace::LINK_H}, nil.as(Int64?)}
+        end
         if to_accept_put_off > 0
           targets << {BellTarget::ShowPutOff,
-                      {x + w - 10 - ToAcceptFace::SHOW_W, bottom + to_accept_hint_h, ToAcceptFace::SHOW_W, ToAcceptFace::PUT_OFF_H}, nil.as(Int64?)}
+                      {x + w - 10 - ToAcceptFace::SHOW_W, bottom + to_accept_hint_h + to_accept_link_h, ToAcceptFace::SHOW_W, ToAcceptFace::PUT_OFF_H}, nil.as(Int64?)}
         end
         targets
       end
@@ -306,11 +322,15 @@ module Burl
         hint = @to_accept_failed ? ToAcceptFace::FAILED : ToAcceptFace::HINT
         hint = Footer.truncate(hint, w - 20) { |s| measure_text(s, BELL_FONT) }
         bell_text(hint, x + 10, bottom + 16, BELL_FONT, @to_accept_failed ? Chrome.error : Chrome.hint) if hint_h > 0
+        link_h = to_accept_link_h
+        if link_h > 0
+          bell_text(ToAcceptFace.read_and_accept(to_accept_page_count), x + 10, bottom + hint_h + 13, BELL_FONT, Palette.link)
+        end
         put_off = to_accept_put_off
         return if put_off.zero?
-        bell_text(ToAcceptFace.put_off(put_off), x + 10, bottom + hint_h + 13, BELL_FONT, Chrome.hint)
+        bell_text(ToAcceptFace.put_off(put_off), x + 10, bottom + hint_h + link_h + 13, BELL_FONT, Chrome.hint)
         show_w = measure_text(ToAcceptFace::SHOW, BELL_FONT)
-        bell_text(ToAcceptFace::SHOW, x + w - 10 - show_w, bottom + hint_h + 13, BELL_FONT, Palette.link)
+        bell_text(ToAcceptFace::SHOW, x + w - 10 - show_w, bottom + hint_h + link_h + 13, BELL_FONT, Palette.link)
       end
 
       # A row: its title, and at its right end burl's word, or Not now

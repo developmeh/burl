@@ -27,6 +27,10 @@ module Burl
       NOT_NOW_W = 62
       SHOW_W    = 70
       PUT_OFF_H = 18
+      # The link to the To accept page, under the hint: a line of its own,
+      # and the width kept for it, fixed as Not now's is.
+      LINK_H =  18
+      LINK_W = 170
 
       HEADING_H = 24
       ROW_H     = 19
@@ -63,6 +67,12 @@ module Burl
       # The foot, while rows are put off: when one comes back.
       def self.put_off(count : Int32) : String
         count == 1 ? "1 put off until its text changes." : "#{count} put off until their text changes."
+      end
+
+      # The link to the To accept page, and the File menu's row: how many
+      # texts the page lists (REVIEW 3101).
+      def self.read_and_accept(count : Int32) : String
+        "Read and accept (#{count})..."
       end
 
       # The rows the tab draws, in the order it draws them.
