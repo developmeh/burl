@@ -68,6 +68,23 @@ class Burl::UI::App
     @actions["escape"].call
   end
 
+  # A read is asked for and kept from landing until `tpa_release!`.
+  def tpa_hold_read! : Nil
+    @jobs.hold(ACCEPT_PAGE_JOB)
+    refresh_seen!
+    accept_page_ask!
+  end
+
+  def tpa_release! : Nil
+    @jobs.release(ACCEPT_PAGE_JOB)
+    tpa_settle!
+  end
+
+  # What opening another notebook does to the lists of this one.
+  def tpa_notebook_gone! : Nil
+    forget_bell!
+  end
+
   def tpa_note_id : Int64?
     @body_note_id
   end
@@ -265,6 +282,27 @@ describe "REVIEW 3101: the To accept page" do
       c.app.tpa_press!(TpaTarget::Show)
       c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy | schedule · 3 lines · not signed"])
       c.app.accept_page_put_off.should be_nil
+    end
+  end
+
+  it "brings the rows put off back at Show though an earlier read lands after the press" do
+    tpa_app do |c|
+      c.app.tpa_open!
+      c.app.tpa_press!(TpaTarget::NotNow, c.app.tpa_key(c.work, TPA_GUIDANCE))
+      c.app.tpa_rows.size.should eq(1)
+      c.app.tpa_hold_read!
+      c.app.press_accept_page_target!(TpaTarget::Show)
+      c.app.tpa_release!
+      c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy | schedule · 3 lines · not signed"])
+    end
+  end
+
+  it "closes when another notebook is opened" do
+    tpa_app do |c|
+      c.app.tpa_open!
+      c.app.tpa_notebook_gone!
+      c.app.to_accept_page_shown?.should be_false
+      c.app.tpa_rows.should be_empty
     end
   end
 

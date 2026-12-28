@@ -111,8 +111,14 @@ describe "Burl::ToAccept::PageRead (REVIEW 3101)" do
     end
   end
 
-  it "draws no control or format character of a line, and keeps its indent" do
-    Burl::ToAccept::PageRead.clean("  Archive\u{202E} a\u{0007}\t ").should eq("  Archive  a")
+  it "draws no control or format character of a line, keeps its indent, and says so on the line" do
+    note = Burl::ToAccept::PageRead::HIDDEN
+    note.should eq("(this line has characters that do not show)")
+    Burl::ToAccept::PageRead.clean("  Archive\u{202E} a\u{0007} ").should eq("  Archive  a   #{note}")
+    Burl::ToAccept::PageRead.clean("\u{200B}\u{2060}").should eq(note)
+    Burl::ToAccept::PageRead.clean("\u{200D}").should eq(note)
+    Burl::ToAccept::PageRead.clean("\tArchive a  ").should eq(" Archive a")
+    Burl::ToAccept::PageRead.clean("Archive a").should eq("Archive a")
     Burl::ToAccept::PageRead.lines_of("a\r\nb").should eq(["a", "b"])
   end
 end
