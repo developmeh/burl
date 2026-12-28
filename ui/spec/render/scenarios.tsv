@@ -2176,6 +2176,13 @@ empty-state	new-empty-database
 # still drawn over it.
 empty-state-first-note	new-empty-database,create-sibling,escape
 
+# A window with no file, after notebooks were opened: the recent ones are
+# listed under the hints, the newest first (REVIEW 2026-12-28, note 3130).
+empty-recent	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database	4	1280x800
+
+# ...and a window too short for all of it keeps the newest rows that fit.
+empty-recent-short	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database	4	800x330
+
 # The launch with no path itself (plan 285, BUG UNTITLEDHARNESS).
 # `external/untitled-launch.untitled` tells harness.sh to start burl-ui
 # with no `.burl` argument, from this scenario's own directory, so
