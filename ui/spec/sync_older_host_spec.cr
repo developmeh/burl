@@ -75,6 +75,8 @@ private def sol_pair(keeps : Bool, &)
   end
 end
 
+private SOL_LINE = "Not sent: the other computer needs an update. Open Serve."
+
 private SOL_STOPPED = "#{Burl::Serve::Client::SEND_OLDER_RECEIVER} Nothing was sent. " \
                       "Send, in this panel, can send it anyway."
 
@@ -82,9 +84,10 @@ describe "Sync of a file held by name alone, to an older computer" do
   it "sends nothing where the other computer has nothing new, and says why in the Serve panel" do
     sol_pair(keeps: false) do |pair|
       2.times do
-        sol_sync(pair).should_not start_with("Synced with")
+        sol_sync(pair).should eq(SOL_LINE)
         sol_holders(pair.home).should eq(["Older"])
         pair.app.syn_target!.ended.half?.should be_true
+        pair.app.syn_label.should eq("Sync !")
         pair.app.sol_sync_cause!.should eq(SOL_STOPPED)
       end
     end
