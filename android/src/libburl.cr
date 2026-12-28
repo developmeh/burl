@@ -414,6 +414,7 @@ fun jni_conflict_list = "Java_co_burl_droid_Engine_conflictList"(env : LibJNI::J
     JSON.build do |json|
       json.array do
         BurlJni.engine.conflicted.each do |note|
+          owed = note.lines
           json.object do
             json.field "sid", note.note_sid
             json.field "home", note.home_id
@@ -422,7 +423,7 @@ fun jni_conflict_list = "Java_co_burl_droid_Engine_conflictList"(env : LibJNI::J
             json.field "updated", note.updated_at
             json.field "lines" do
               json.array do
-                note.lines.each do |l|
+                owed.each do |l|
                   json.object do
                     json.field "line", l.line_sid
                     json.field "row", l.row
