@@ -372,10 +372,11 @@ describe "REVIEW 3101: the To accept page" do
   end
 
   it "scrolls no recipe panel left open under the page, and notes no end of it as seen" do
-    tall = "Recipe: r\n  Schedule: every day at 07:00\n" + Array.new(120) { "  Archive [[Inbox]]" }.join("\n")
+    tall = "Recipe: r\n  Trigger: the notes under [[Inbox]] change\n" + Array.new(120) { "  Archive [[Inbox]]" }.join("\n")
     tpa_app(tall) do |c|
       c.app.navigate_to!(c.tidy.id)
       c.app.recipe_accept!
+      c.recipe_accepted?(c.tidy).should be_false  # the fixture: the panel opened
       c.app.recipe_accept_window[3].should be > 0 # the fixture: its end is below
       c.app.tpa_open!
       c.app.recipe_accept_page!(1)
