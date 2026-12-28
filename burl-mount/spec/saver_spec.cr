@@ -196,6 +196,24 @@ describe Burl::Mount::Saver do
     end
   end
 
+  it "asks when the version the file was opened on is gone" do
+    with_scratch do |s|
+      note = s.note("milk")
+      s.save(note, "tea", at_open: "f" * 64)
+      s.body(note).should eq "milk"
+      s.cards(note).should eq ["tea"]
+    end
+  end
+
+  it "refuses more lines than a note is given by a save" do
+    with_scratch do |s|
+      note = s.note("milk")
+      refusal = expect_raises(Saver::Refusal) { s.save(note, "\n" * (Saver::MAX_LINES + 1)) }
+      refusal.reason.should eq Saver::Reason::TooLarge
+      s.body(note).should eq "milk"
+    end
+  end
+
   it "takes no tick as an answer, and the ticked line waits" do
     with_scratch do |s|
       note = s.note("## Tea? {single}\n\n- [ ] yes\n- [ ] no")
@@ -281,6 +299,7 @@ describe Burl::Mount::Saver do
         s.read(VIM, note)
         s.upgrade
         s.save(note, "## Tea? {single}\n\n- [x] yes\n- [ ] no\n").ticks_dropped.should eq 1
+        s.logged.should eq 1
         s.replay do |_, notes, _|
           notes.find(note.id).not_nil!.body.should eq "## Tea? {single}\n\n- [ ] yes\n- [ ] no"
         end

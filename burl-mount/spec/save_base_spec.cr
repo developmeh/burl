@@ -167,10 +167,12 @@ describe "Burl::Mount::SaveBase, ids and limits" do
     d.as(Base::Replace).lines.should eq([{nil, "tea"}])
   end
 
-  it "keeps the id in a replace where the lines share a word" do
+  it "keeps the id in a replace where the lines share more than a word" do
     note = version("m:green tea")
-    d = Base.choose("black tea", note, nil, [Given::Nothing.new] of Base::Reading)
-    d.as(Base::Replace).lines.should eq([{"m", "black tea"}])
+    Base.choose("black tea", note, nil, [Given::Nothing.new] of Base::Reading)
+      .as(Base::Replace).lines.should eq([{nil, "black tea"}])
+    d = Base.choose("green tea bags", note, nil, [Given::Nothing.new] of Base::Reading)
+    d.as(Base::Replace).lines.should eq([{"m", "green tea bags"}])
   end
 
   it "finds the closest of more versions than it lines up" do
