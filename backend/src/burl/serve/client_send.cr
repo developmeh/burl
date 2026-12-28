@@ -3,6 +3,11 @@ module Burl
     # What `Client.send` returns and reads through, kept beside `client.cr`
     # so that file stays under the 500-line shape limit (plan 412 F3-P2).
     module Client
+      # Whether a `/roots` reply says `Host::KEEPS_FILES_HEADER`.
+      def self.keeps_files?(headers : HTTP::Headers) : Bool
+        headers[Host::KEEPS_FILES_HEADER]? == "on"
+      end
+
       # What the host answered a `#send` with: `POST /receive`'s JSON,
       # field for field. `#line` says no count of applied changes: a host
       # from before 1.85 sends none (`changes` is nil).

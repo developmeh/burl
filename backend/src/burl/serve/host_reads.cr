@@ -55,6 +55,15 @@ module Burl
         log("200 / (home)")
       end
 
+      # Says this host keeps what a sent copy has only by name, on every
+      # admitted `GET /roots`, and on nothing else. Only "on" counts: a
+      # sender whose copy lacks contents stops at a missing or other value,
+      # the opposite of `RECEIVE_HEADER`, where a missing one is unknown.
+      KEEPS_FILES_HEADER = "X-Burl-Keeps-Files"
+
+      # For a spec: a host that does not say it, as an older one.
+      property? says_keeps_files : Bool = true
+
       private def serve_roots(context : HTTP::Server::Context, signer : String?) : Nil
         roots = SyncExchange.root_rows(@database, signer)
         context.response.content_type = "application/json"
@@ -63,6 +72,7 @@ module Burl
         # A home that drains sends by diff says so, so a sender can say what
         # it will send before it sends it (the Send panel, plan 247 item 7).
         context.response.headers[SYNC_UP_HEADER] = "on" if @sync_enabled # rule:syncupheader
+        context.response.headers[KEEPS_FILES_HEADER] = "on" if says_keeps_files?
         JSON.build(context.response) do |json|
           json.object do
             json.field "live", @database.merkle.root_hash
