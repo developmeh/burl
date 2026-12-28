@@ -209,6 +209,30 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
     end
   end
 
+  it "counts the verb notes a recipe reaches" do
+    with_taw_home do |db, lenovo, _mac, _dana|
+      notes = Burl::Notes.new(db.db, writer: nil)
+      notes.create(nil, "X")
+      notes.create(nil, "Y")
+      notes.create(nil, "Archive both", format: "recipe",
+        body: "Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b")
+      tidy = notes.create(nil, "Tidy", format: "recipe",
+        body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive both [[X]] and [[Y]]")
+      taw_as(lenovo) do
+        about = taw_about(db, tidy, Burl::ToAccept::Kind::Recipe)
+        about.should eq(Burl::ToAccept::About.new(3, "not signed", false, 1))
+        about.size.should eq("3 lines and 1 verb note")
+      end
+    end
+  end
+
+  it "words a row's size" do
+    Burl::ToAccept::About.new(1, "not signed", false).size.should eq("1 line")
+    Burl::ToAccept::About.new(12, "not signed", false).size.should eq("12 lines")
+    Burl::ToAccept::About.new(4012, "not signed", false).size.should eq("4,012 lines")
+    Burl::ToAccept::About.new(9, "not signed", false, 2).size.should eq("9 lines and 2 verb notes")
+  end
+
   it "has nothing to say for dated lines, a note that is gone, or a note with no guidance" do
     with_taw_home do |db, _lenovo, _mac, _dana|
       note = taw_note(db)
