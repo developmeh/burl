@@ -91,7 +91,7 @@ module Burl
       end
 
       # Said at the end of a line that holds a character the page does not
-      # draw, since an assistant reads that character.
+      # draw.
       HIDDEN = "(this line has characters that do not show)"
 
       # A line of the notebook as the page draws it: its control, format and
