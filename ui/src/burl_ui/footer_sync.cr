@@ -9,6 +9,8 @@ module Burl
       SYNC_FAILED       = "Sync did not finish. Open Serve for details."
       SYNC_HALF         = "Got their changes. Yours were not sent. Open Serve for details."
       SYNC_ANSWER_FIRST = "Yours are sent after you answer."
+      # Sent nothing to an older burl: not to be read as a passing fault.
+      SYNC_OLDER = "Not sent: the other computer needs an update. Open Serve."
 
       def self.sync_running(name : String) : String
         "Syncing with #{name}..."
