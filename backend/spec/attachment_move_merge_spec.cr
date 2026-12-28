@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "digest/sha256"
 require "../src/burl/mcp"
 require "../src/burl/serve"
 
@@ -44,6 +45,11 @@ end
 
 private def move_file(db : Burl::Database, from : String, to : String) : Nil
   Burl::Attachments.new(db.db).move(move_files(db, from)[0], move_note(db, to).id)
+end
+
+private def move_named(db : Burl::Database, name : String, from : String, to : String) : Nil
+  file = move_files(db, from).find! { |a| a.filename == name }
+  Burl::Attachments.new(db.db).move(file, move_note(db, to).id)
 end
 
 private def move_drop(db : Burl::Database, title : String) : Nil
@@ -126,9 +132,38 @@ describe "two notes that exchanged their files where the other side holds only n
           move_holders(home, OTHER).should eq(["Newer"])
           asked = home.pending_conflicts.select(&.attachment?)
           asked.size.should eq(2)
-          asked.each { |a| home.resolve_conflict!(a.id, answer) }
+          asked.each do |a|
+            home.resolve_conflict!(a.id, answer)
+            # Between the two answers, contents off a note wait for the other.
+            held = Burl::Attachments.held_digests(home.db)
+            {KEPT, OTHER}.each { |c| held.should contain(Digest::SHA256.hexdigest(c)) }
+          end
           move_holders(home, KEPT).should eq([kept_on])
           move_holders(home, OTHER).should eq([other_on])
+          {"Older", "Newer"}.each { |t| move_files(home, t).map(&.absent?).should eq([false]) }
+        end
+      end
+    end
+  end
+end
+
+describe "a merge of a side that swapped two files of different names between their notes" do
+  {false, true}.each do |large|
+    format = large ? "in the large format" : "embedded"
+
+    {false, true}.each do |names_only|
+      it "keeps both contents on the notes they went to, #{format}#{move_said(names_only)}" do
+        seed = ->(db : Burl::Database) do
+          move_add(db, "Older", "a.bin", KEPT, large)
+          move_add(db, "Newer", "b.bin", OTHER, large)
+        end
+        move_fork(seed) do |home, copy_path|
+          move_merged(home, copy_path, names_only, ->(copy : Burl::Database) do
+            move_named(copy, "a.bin", "Older", "Newer")
+            move_named(copy, "b.bin", "Newer", "Older")
+          end)
+          move_holders(home, KEPT).should eq(["Newer"])
+          move_holders(home, OTHER).should eq(["Older"])
           {"Older", "Newer"}.each { |t| move_files(home, t).map(&.absent?).should eq([false]) }
         end
       end
