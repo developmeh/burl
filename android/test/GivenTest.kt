@@ -87,6 +87,24 @@ fun main() {
     check("the foot, one conflict left", Given.foot(1, 1, conflicts = true), "1 conflict · 1 given")
     check("the foot's right side", Given.after("Trips"), "saves after Trips")
 
+    val app = File("app/src/co/burl/droid/MainActivity.kt").readLines()
+    // Every open of a copy writes what waits for it before anything else, so
+    // before its own next sync, however another notebook's sync ended.
+    val opens = app.indices.filter { "Engine.open(" in app[it] }
+    check("there are opens to hold", opens.isNotEmpty(), true)
+    check("every open writes what was given", opens.filterNot { at -> app.subList(at, minOf(at + 6, app.size)).any { "writeGiven(" in it } }.map { it + 1 }, emptyList<Int>())
+    fun body(head: String): String {
+        val at = app.indexOfFirst { head in it }
+        if (at < 0) return ""
+        val indent = app[at].takeWhile { it == ' ' }
+        val end = (at + 1 until app.size).firstOrNull { app[it] == "$indent}" } ?: app.size - 1
+        return app.subList(at, end + 1).joinToString("\n")
+    }
+    for ((write, keeps) in listOf("fun saveAnswers(" to "give(", "fun saveConflict(" to "give(",
+            "fun answer(generation: Int, note: String" to "giveTap(", "private fun giveTap(" to "give(listOf("))
+        check("$write keeps what is given while read-only", keeps in body(write), true)
+    check("the list is beside the copy, and goes with it", app.any { "Given.Store(File(nbDir(id), " in it }, true)
+
     dir.deleteRecursively()
     if (failures > 0) { println("$failures failed"); kotlin.system.exitProcess(1) }
     println("all passed")
