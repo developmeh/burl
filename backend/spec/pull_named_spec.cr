@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "file_utils"
+require "../src/burl/phone_engine"
 
 # A home that lists a file by name alone cannot send a tree by diff: the
 # list of files beside it has nothing to build that entry from. The pull
@@ -147,6 +148,85 @@ describe "contents arriving for an entry listed by name" do
           FileUtils.rm_rf(spool)
         end
         pn_absent(home).should eq(0)
+      end
+    end
+  end
+end
+
+describe "a whole pull from a home that lists a file by name" do
+  it "keeps the puller's unsent edit, its contents and its unsent note" do
+    pn_pair do |home, desk|
+      pn_by_name!(home)
+      notes = Burl::Notes.new(home.db)
+      notes.set_body(pn_note(home), "written at home")
+      home.save
+      Burl::Notes.new(desk.db).set_body(pn_note(desk), "typed on the desk")
+      desk.save
+      with_scratch_path do |whole|
+        home.publish_snapshot_to(whole)
+        desk.import_from!(whole)
+        desk.save
+        # One line changed on both sides keeps both.
+        desk.db.query_one("SELECT body FROM notes WHERE title = 'Log'", as: String)
+          .should eq("written at home\ntyped on the desk")
+        sleep 20.milliseconds
+        Burl::Notes.new(desk.db).create(nil, "Unsent", body: "u")
+        desk.save
+        home.publish_snapshot_to(whole + ".again")
+        desk.import_from!(whole + ".again")
+        File.delete?(whole + ".again")
+      end
+      desk.db.query_one("SELECT body FROM notes WHERE title = 'Log'", as: String)
+        .should eq("written at home\ntyped on the desk")
+      Burl::Notes.new(desk.db).all.map(&.title).should contain("Unsent")
+      Burl::Attachments.new(desk.db).list(pn_note(desk)).map(&.filename).should eq(["k.bin"])
+      pn_absent(desk).should eq(0)
+    end
+  end
+end
+
+# The phone syncs one note through a copy of it, not by this road.
+describe "a phone syncing with a home that lists a file by name" do
+  it "syncs as before, and the entry stays at home" do
+    saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
+             Burl::Attribution::HOST_ENV_VAR}.map { |v| {v, ENV[v]?} }
+    previous = Burl::Attribution.process
+    with_scratch_path(".app") do |app|
+      begin
+        Burl::PhoneEngine.home!(app)
+        pn_pair do |home, _|
+          pn_by_name!(home)
+          gate = Burl::Serve::Gate.new
+          with_scratch_path(".spool") do |spool|
+            Dir.mkdir_p(spool)
+            host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil,
+              host_key: Burl::Serve::HostKey.generate, receive_enabled: true, forks_enabled: true)
+            host.bind("127.0.0.1", 0)
+            spawn { host.listen }
+            Fiber.yield
+            begin
+              note = home.db.query_one("SELECT stable_id FROM notes WHERE title = 'Log'", as: String)
+              path = File.join(app, "phone.burl")
+              Burl::PhoneEngine.pull_first(host.base_url, gate.code, note, path)
+              engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+              begin
+                Burl::Notes.new(home.db).set_body(pn_note(home), "changed at home")
+                home.save
+                engine.sync(host.base_url, gate.code, note).forked.should_not be_nil
+                engine.db.db.query_one("SELECT body FROM notes WHERE stable_id = ?", note, as: String)
+                  .should eq("changed at home")
+                pn_absent(home).should eq(1)
+              ensure
+                engine.close
+              end
+            ensure
+              host.close
+            end
+          end
+        end
+      ensure
+        saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+        Burl::Attribution.process = previous
       end
     end
   end

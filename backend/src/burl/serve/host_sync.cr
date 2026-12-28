@@ -63,6 +63,13 @@ module Burl
         end
         want, held, said = asked
         return refuse(context, 400, "held names trees by their 64 hex digits") unless held.all?(&.matches?(/\A[0-9a-f]{64}\z/))
+        # The list of files beside a tree has nothing to make an entry
+        # without contents from, so the puller could not build the tree.
+        # A 404 reads as a home without the route, and every release since
+        # it takes the whole file then.
+        if whole_for_unfilled? && Attachments.lacks_contents?(@database.db)
+          return refuse(context, 404, "this notebook lists a file by name alone, so it is pulled whole") # rule:unfilledwhole
+        end
         file, digest = keeping_alive(context) do
           # In a directory of its own that only this user can enter
           # (REVIEW 1990 D6, widened by the coordinator, 2026-12-01).
