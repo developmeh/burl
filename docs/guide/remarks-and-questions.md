@@ -94,6 +94,8 @@ In a notebook with What changed off, the view says so and offers **Turn it on**.
 
 ## When another writer changes a line you have open
 
+burl combines two changes to one line when they touch different words. If one writer changes `(A)` to `(B)` and another adds `+tag` to the same task, the line gets both. When both changed the same word, burl asks you instead of mixing their letters: `2 eggs` made `12 eggs` by one and `6 eggs` by the other is a conflict, not `16 eggs`. A word is whatever stands between spaces, so a number, a date and a word with its comma each count as one, and text written without spaces, such as Japanese, counts as one long word. The same rule applies when you [merge a copy](export-and-sync.md#bring-changes-back).
+
 If an assistant, a second burl window or a peer changes a line while you have it open, your text stays and a mark appears in the gutter beside the line, in the editor and the reading view. A notice at the top of the note says how many lines in it have write conflicts, with arrows to step between them, and the blue "N conflicts" chip beside the footer's bell counts them across the notebook. Click the mark to unfold a card with every version in full, and choose **Keep mine** or **Take this**. The mark waits until you answer, even across restarts. Steps are in [Resolve a write conflict](../how-to/resolve-a-write-conflict.md).
 
 Importing a copy queues a different kind of conflict; see [Export, copies and sync](export-and-sync.md).
