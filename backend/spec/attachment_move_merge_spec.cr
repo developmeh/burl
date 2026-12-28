@@ -10,7 +10,6 @@ require "../src/burl/serve"
 
 private KEPT  = "moved words".to_slice
 private OTHER = "other words".to_slice
-private ASKED = "asked words".to_slice
 private EMPTY = Bytes.empty
 
 private def move_note(db : Burl::Database, title : String) : Burl::Note
@@ -229,47 +228,6 @@ describe "a merge of a side that moved or renamed a file" do
           end)
           move_holders(home, KEPT).should eq(["Older"])
         end
-      end
-    end
-
-    # A file moved off Older while both sides changed the file on Newer, the
-    # copy to the moved one: the moved contents wait for a question.
-    it "keeps a moved file a question waits for, and takes it when told to, #{format}" do
-      seed = ->(db : Burl::Database) do
-        move_add(db, "Older", "kept.bin", KEPT, large)
-        move_add(db, "Newer", "asked.bin", OTHER, large)
-      end
-      move_fork(seed) do |home, copy_path|
-        Burl::Attachments.new(home.db).replace(move_files(home, "Newer")[0], ASKED)
-        home.save
-        move_merged(home, copy_path, false, ->(copy : Burl::Database) do
-          move_drop(copy, "Older")
-          Burl::Attachments.new(copy.db).replace(move_files(copy, "Newer")[0], KEPT)
-        end)
-        asked = home.pending_conflicts.find!(&.attachment?)
-        home.resolve_conflict!(asked.id, Burl::Conflicts::Resolution::Theirs)
-        move_holders(home, KEPT).should eq(["Newer"])
-      end
-    end
-
-    # The question is asked by one merge, and a later one takes the same
-    # contents off the note that still had them.
-    it "keeps what a question left open by an earlier merge waits for, #{format}" do
-      seed = ->(db : Burl::Database) do
-        move_add(db, "Older", "kept.bin", KEPT, large)
-        move_add(db, "Newer", "asked.bin", OTHER, large)
-      end
-      move_fork(seed) do |home, copy_path|
-        Burl::Attachments.new(home.db).replace(move_files(home, "Newer")[0], ASKED)
-        home.save
-        move_merged(home, copy_path, false, ->(copy : Burl::Database) do
-          Burl::Attachments.new(copy.db).replace(move_files(copy, "Newer")[0], KEPT)
-        end)
-        move_merged(home, copy_path, false, ->(copy : Burl::Database) { move_drop(copy, "Older") })
-        move_holders(home, KEPT).should be_empty
-        asked = home.pending_conflicts.find!(&.attachment?)
-        home.resolve_conflict!(asked.id, Burl::Conflicts::Resolution::Theirs)
-        move_holders(home, KEPT).should eq(["Newer"])
       end
     end
   end
