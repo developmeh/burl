@@ -124,3 +124,62 @@ describe Burl::Mount::SaveBase do
     end
   end
 end
+
+describe "Burl::Mount::SaveBase, what a save may not take away" do
+  it "keeps a line that only a newer given version has when the save lacks it" do
+    first = version("m:milk", "e:eggs")
+    second = version("m:milk", "e:6 eggs", "b:bread")
+    d = merge("milk\n6 eggs", second, given(first, second))
+    named = d.lines.compact_map(&.[0])
+    # In the base and not named is a deletion.
+    (d.base.map(&.[0]) - named).should be_empty
+  end
+
+  it "keeps the blank lines the person typed when one was deleted elsewhere" do
+    first = version("m:milk", "x:", "e:eggs")
+    newer = version("m:milk", "e:eggs")
+    d = merge("milk\neggs\n\nbread", newer, given(first, newer))
+    d.lines.map(&.[1]).should eq(["milk", "eggs", "", "bread"])
+  end
+
+  it "keeps a typed line that equals a deleted one and stands somewhere else" do
+    first = version("m:milk", "s:---", "e:eggs")
+    newer = version("m:oat milk", "e:eggs")
+    d = merge("oat milk\neggs\n---\nmore", newer, given(first, newer))
+    d.lines.map(&.[1]).should eq(["oat milk", "eggs", "---", "more"])
+  end
+
+  it "does not add again a line the last save added under no id" do
+    apart = Given::Apart.new(([{"m", "milk"}, {nil, "tea"}] of Given::Line), 1_i64, Time.utc)
+    seen = Given::Seen.new(([] of Given::Version), apart, false)
+    reading = Base.reading(seen, ->(_hash : String) : Array(Base::Line)? { nil })
+    note = version("m:milk", "t:tea")
+    Base.choose("milk\ntea", note, nil, [reading]).as(Base::Merge).lines.should eq([{"m", "milk"}])
+    # And one deleted elsewhere since stays deleted.
+    gone = version("m:milk")
+    Base.choose("milk\ntea", gone, nil, [reading]).as(Base::Merge).lines.should eq([{"m", "milk"}])
+  end
+end
+
+describe "Burl::Mount::SaveBase, ids and limits" do
+  it "gives an unrelated line of a replace no old id" do
+    d = Base.choose("tea", SHOPPING, nil, [Given::Nothing.new] of Base::Reading)
+    d.as(Base::Replace).lines.should eq([{nil, "tea"}])
+  end
+
+  it "keeps the id in a replace where the lines share a word" do
+    note = version("m:green tea")
+    d = Base.choose("black tea", note, nil, [Given::Nothing.new] of Base::Reading)
+    d.as(Base::Replace).lines.should eq([{"m", "black tea"}])
+  end
+
+  it "finds the closest of more versions than it lines up" do
+    versions = (1..40).map { |i| version("m:milk #{i}", "e:eggs") }
+    d = merge("milk 7\neggs\ntea", versions.last, given(*{versions[0], versions[6]}))
+    d.base.should eq(versions[6])
+    many = versions.map_with_index { |v, i| Base::Candidate.new(v, (i + 1).to_i64) }
+    d = Base.choose("milk 7\neggs\ntea", versions.last, nil, [many] of Base::Reading).as(Base::Merge)
+    d.lines.first.should eq({"m", "milk 7"})
+    d.base.first.should eq({"m", "milk 7"})
+  end
+end
