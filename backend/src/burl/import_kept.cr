@@ -4,6 +4,10 @@ module Burl
   # Contents a merge takes off a note are kept until all of its writes are
   # through.
   module Import
+    # For a spec: called once a merge's writes are through and before the
+    # trigger they ran without is put back.
+    class_property before_trigger_return : Proc(DB::Connection, Nil)? = nil
+
     private class Pass
       # Digests an attachment question waits for, from this merge or an
       # earlier one.
@@ -31,6 +35,7 @@ module Burl
                                   "AND name = 'note_files_gc_delete'", as: String)
         @conn.exec "DROP TRIGGER main.note_files_gc_delete"
         yield
+        Import.before_trigger_return.try(&.call(@conn))
         @conn.exec trigger
         sweep_files(linked + copies)
         keep_contents!(held)
