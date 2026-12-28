@@ -63,6 +63,9 @@ module Burl
 
       # For a spec: a host that does not say it, as an older one.
       property? says_keeps_files : Bool = true
+      # Whether a tree asked by diff is refused while a file here is listed
+      # by name alone. Off stands for an older home, in specs.
+      property? whole_for_unfilled : Bool = true
 
       private def serve_roots(context : HTTP::Server::Context, signer : String?) : Nil
         roots = SyncExchange.root_rows(@database, signer)
