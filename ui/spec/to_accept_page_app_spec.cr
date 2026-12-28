@@ -61,7 +61,9 @@ class Burl::UI::App
   end
 
   def tpa_action_names : Array(String)
-    @actions.keys.select(&.includes?("to-accept"))
+    names = [] of String
+    @actions.each_key { |name| names << name if name.includes?("to-accept") }
+    names
   end
 
   def tpa_escape! : Nil
