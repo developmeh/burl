@@ -28,6 +28,16 @@ private def tpg_page(db : Burl::Database, notes : Burl::Notes, guided : Set(Int6
   Burl::ToAccept::PageRead.new(db.db, notes).read(tpg_list(db, notes, guided))
 end
 
+# Notes that do not find one note by its stable id, as when it went
+# between the read of what a recipe reaches and the read of its lines.
+private class TpgLostNotes < Burl::Notes
+  property lost : String? = nil
+
+  def resolve_stable_id(stable_id : String) : Int64?
+    stable_id == lost ? nil : super
+  end
+end
+
 describe "Burl::ToAccept::PageRead (REVIEW 3101)" do
   it "reads each text with its lines and what a press would accept for it" do
     with_tpg do |db, notes|
@@ -74,6 +84,24 @@ describe "Burl::ToAccept::PageRead (REVIEW 3101)" do
       entry.verbs.map(&.title).should eq(["Archive both"])
       entry.verbs.first.lines.should eq(TPG_VERB.lines)
       entry.verbs.first.about.should eq(Burl::ToAccept::About.new(6, "not signed", false))
+    end
+  end
+
+  it "has no entry for a recipe when a verb note it reaches cannot be read, so no press accepts it" do
+    with_tpg do |db, notes|
+      notes.create(nil, "X")
+      notes.create(nil, "Y")
+      verb = notes.create(nil, "Archive both", body: TPG_VERB, format: "recipe")
+      caller = notes.create(nil, "Tidy", body: TPG_CALLER, format: "recipe")
+      plain = notes.create(nil, "Plain", body: TPG_PLAIN, format: "recipe")
+      losing = TpgLostNotes.new(db.db)
+      losing.lost = verb.stable_id
+      page = Burl::ToAccept::PageRead.new(db.db, losing).read(tpg_list(db, notes, Set(Int64).new))
+      page.entries.map(&.row.title).should eq(["Plain"])
+      Burl::ToAccept::Press.new(db.db, notes).accept!(page.entries.map(&.shown))
+      acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+      acceptance.accepted?(plain.id).should be_true
+      acceptance.accepted?(caller.id).should be_false
     end
   end
 
