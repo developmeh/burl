@@ -31,11 +31,10 @@ describe Burl::Diff3 do
         .should eq("START middle END")
     end
 
-    it "composes adjacent hunks — touching is not overlapping" do
-      # mine replaces [0,3), theirs replaces [3,6): they share no base
-      # character and must merge, which is the case a `<=`-happy overlap
-      # test silently breaks.
-      Burl::Diff3.merge("abcdef", "XYZdef", "abcUVW").should eq("XYZUVW")
+    it "composes adjacent hunks on different words -- touching is not overlapping" do
+      # Mine inserts before the space, theirs rewrites the word after it:
+      # the two hunks share no base character and no word.
+      Burl::Diff3.merge("abc def", "abc! def", "abc UVW").should eq("abc! UVW")
     end
 
     it "conflicts when the two sides rewrite overlapping regions" do
@@ -83,10 +82,9 @@ describe Burl::Diff3 do
     end
 
     it "still composes on long text when the trimmed middles are small" do
-      base = "y" * 4_000
-      mine = "A" + base
-      theirs = base + "Z"
-      Burl::Diff3.merge(base, mine, theirs).should eq("A" + base + "Z")
+      middle = "y" * 4_000
+      base = "a #{middle} z"
+      Burl::Diff3.merge(base, "A #{middle} z", "a #{middle} Z").should eq("A #{middle} Z")
     end
   end
 
@@ -125,12 +123,12 @@ describe Burl::Diff3 do
   # as the collision, so long as the text came out the same.
   describe ".compose_partial" do
     it "merges non-overlapping hunks identically to #compose, with no overlaps" do
-      base = "abcdef".chars
-      mine_hunks = Burl::Diff3.hunks(base, "XYZdef".chars).not_nil!
-      theirs_hunks = Burl::Diff3.hunks(base, "abcUVW".chars).not_nil!
+      base = "abc def".chars
+      mine_hunks = Burl::Diff3.hunks(base, "XYZ def".chars).not_nil!
+      theirs_hunks = Burl::Diff3.hunks(base, "abc UVW".chars).not_nil!
 
       text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
-      text.should eq("XYZUVW")
+      text.should eq("XYZ UVW")
       overlaps.should eq([] of Burl::Diff3::Overlap)
     end
 
@@ -215,6 +213,80 @@ describe Burl::Diff3 do
       overlaps.size.should eq(2)
       overlaps.map(&.mine).should eq(mine_hunks)
       overlaps.map(&.theirs).should eq(theirs_hunks)
+    end
+  end
+
+  # When both writers changed one word, burl asks (Paul, 2026-12-28). A word
+  # is what stands between white space. Each row is {base, one writer, the
+  # other}, and every row is merged both ways round.
+  describe "two changes to one word" do
+    {
+      {"a number", "2 eggs", "12 eggs", "6 eggs"},
+      {"a date", "call due:2026-12-01", "call due:2026-12-11", "call due:2027-12-01"},
+      {"a room", "room 101", "room 102", "room 201"},
+      {"a capital and a plural", "buy egg", "buy eggs", "buy Egg"},
+      {"a plural and another word for it", "buy box", "buy boxes", "buy crate"},
+      {"a plural rewritten and another word", "one city", "one cities", "one town"},
+      {"a plural rewritten and a capital", "one city", "one cities", "one City"},
+      {"a plural and a word added after it", "buy egg", "buy eggs", "buy egg today"},
+      {"a spelling fixed and an ending changed", "we accomodate", "we accommodate", "we accomodated"},
+      {"a capital and a comma", "buy eggs now", "buy Eggs now", "buy eggs, now"},
+      {"one end of a word each", "take abcdef", "take XYZdef", "take abcUVW"},
+      {"a word deleted and changed", "one two three", "one three", "one twos three"},
+      {"two words joined", "set up now", "setup now", "set Up now"},
+      {"one word split", "setup the box", "set up the box", "Setup the box"},
+      {"words parted by a tab", "a\t10\tb", "a\t110\tb", "a\t12\tb"},
+      {"an indented line", "    retry 30", "    retry 130", "    retry 36"},
+      {"a line with no spaces", "卵を二個買う", "大きい卵を二個買う", "卵を二個買うよ"},
+      {"the same word under an ideographic space", "卵　20", "卵　120", "卵　26"},
+    }.each do |(what, base, one, other)|
+      it "asks about #{what}" do
+        Burl::Diff3.merge(base, one, other).should be_nil
+        Burl::Diff3.merge(base, other, one).should be_nil
+      end
+    end
+
+    {
+      {"a word added on each side", "eggs", "6 eggs", "eggs x12", "6 eggs x12"},
+      {"a priority and a tag", "(A) task", "(B) task", "(A) task +tag", "(B) task +tag"},
+      {"two different words", "the cat sat", "the dog sat", "the cat ran", "the dog ran"},
+      {"the same change twice", "buy egg", "buy eggs", "buy eggs", "buy eggs"},
+      {"a plural and a number", "1 egg", "1 eggs", "2 egg", "2 eggs"},
+      {"a word deleted and another changed", "one two three", "two three", "one two THREE", "two THREE"},
+      {"the same word deleted twice", "one two three", "one three", "one three", "one three"},
+      {"the same word changed twice beside a change to another", "buy egg now", "buy eggs now", "buy eggs today", "buy eggs today"},
+      {"the same word changed twice, one also adding a word", "buy egg", "buy eggs", "buy fresh eggs", "buy fresh eggs"},
+      {"leading indent and a word", "retry 30", "    retry 30", "retry 60", "    retry 60"},
+      {"a tab for a space and a word", "due 30", "due\t30", "due 60", "due\t60"},
+    }.each do |(what, base, one, other, merged)|
+      it "combines #{what}" do
+        Burl::Diff3.merge(base, one, other).should eq(merged)
+        Burl::Diff3.merge(base, other, one).should eq(merged)
+      end
+    end
+
+    it "asks about one word of a line at the size cap, and combines two far apart" do
+      words = (["ab"] * ((Burl::Diff3::MAX_CHARS - 2) // 3)).join(" ")
+      base = "1 #{words} 2"[0, Burl::Diff3::MAX_CHARS - 1]
+      Burl::Diff3.merge(base, "3" + base[1..], "4" + base[1..]).should be_nil
+      Burl::Diff3.merge(base, "3" + base[1..], base[0..-2] + "Q").should eq("3" + base[1..-2] + "Q")
+    end
+
+    it "names the whole word to a person choosing, and keeps one side of it" do
+      base = "2 eggs".chars
+      mine_hunks, theirs_hunks = Burl::Diff3.widen(base,
+        Burl::Diff3.hunks(base, "12 eggs".chars).not_nil!,
+        Burl::Diff3.hunks(base, "6 eggs".chars).not_nil!)
+      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      text.should eq("12 eggs")
+      overlaps.size.should eq(1)
+      {overlaps[0].mine.start, overlaps[0].mine.stop}.should eq({0, 1})
+
+      text, overlaps = Burl::Diff3.compose_partial(base,
+        Burl::Diff3.hunks(base, "12 eggs".chars).not_nil!,
+        Burl::Diff3.hunks(base, "6 eggs".chars).not_nil!)
+      text.should eq("12 eggs")
+      overlaps.size.should eq(1)
     end
   end
 end

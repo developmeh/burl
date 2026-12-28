@@ -68,6 +68,10 @@ module Burl
       compose(base_chars, mine_hunks, theirs_hunks)
     end
 
+    def self.widen(base : Array(Char), mine : Array(Hunk), theirs : Array(Hunk)) : {Array(Hunk), Array(Hunk)}
+      {mine, theirs}
+    end
+
     # One side's edit as hunks over base offsets, or nil when the
     # post-trim texts are still too large to diff.
     #
