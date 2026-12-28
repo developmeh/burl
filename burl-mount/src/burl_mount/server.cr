@@ -72,6 +72,11 @@ module Burl
         end
       end
 
+      # How many files are open.
+      def open_files : Int32
+        @files.size
+      end
+
       # How many file and folder nodes the kernel holds.
       def node_count : Int32
         @nodes.size

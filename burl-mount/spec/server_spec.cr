@@ -12,9 +12,15 @@ private class Kernel
   property rows : Array(Mount::NoteRow)
   @unique = 0_u64
 
+  property? full = false
+
   def initialize(@rows)
     @server = Mount::Server.new(-> { Mount::Tree.new(@rows) }, 1000_u32, 100_u32,
-      ->(o : Mount::Server::Opened) { @opened << o; nil },
+      ->(o : Mount::Server::Opened) do
+        raise IO::Error.new("no room") if full?
+        @opened << o
+        nil
+      end,
       ->(s : String) { @errors << s; nil })
   end
 
@@ -165,6 +171,15 @@ describe Burl::Mount::Server do
     kernel.read(handle, 4, 3).should eq("456")
     kernel.read(handle, 8).should eq("89")
     kernel.read(handle, UInt64::MAX).should eq("")
+  end
+
+  it "keeps no handle for an open it could not log" do
+    kernel = Kernel.new([row(1, "A", "text")])
+    _, node, _ = kernel.lookup(ROOT, "A.note.md")
+    kernel.full = true
+    kernel.open(node)[0].should eq(Errno::EIO.value)
+    kernel.read(1_u64).should eq("")
+    kernel.server.open_files.should eq(0)
   end
 
   it "refuses an open for writing with the read-only error" do
