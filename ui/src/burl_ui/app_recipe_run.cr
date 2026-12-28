@@ -597,6 +597,8 @@ module Burl
           opened.asked = action
           opened.asked_changed = recipe_accepted_before?
         end
+        # The words changed with what was asked: the end is noted for them.
+        recipe_accept_note_end!
         nil
       end
 
