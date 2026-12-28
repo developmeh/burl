@@ -151,7 +151,7 @@ module Burl
                                 store : Burl::ToAccept::NotNow, all : Bool) : AcceptPageRead
         state = to_accept_read(db, guided, today, book, store)
         full, seen = state
-        page = Burl::ToAccept::PageRead.new(db, Burl::Notes.new(db)).read(all ? full : seen.list)
+        page = Burl::ToAccept::PageRead.new(db, Burl::Notes.new(db), draws: ShownLine::DRAWS).read(all ? full : seen.list)
         {state, page}
       end
 

@@ -34,7 +34,8 @@ module Burl
     # newer than what was read for the press, and the press then leaves the
     # row out (`Press#accept!`).
     class PageRead
-      def initialize(@db : DB::Database, @notes : Notes, @device_id : String = DeviceId.current)
+      def initialize(@db : DB::Database, @notes : Notes, @device_id : String = DeviceId.current,
+                     @draws : Char -> Bool = ALL_DRAWN)
         @press = Press.new(@db, @notes, @device_id)
         @writers = Writers.new(@db, @notes, @device_id)
       end
@@ -64,7 +65,7 @@ module Burl
         shown = @press.shown(row) || return nil
         about = @writers.about(row) || return nil
         lines = Guidance.new(@db, @device_id).stored_lines(row.note) || return nil
-        Entry.new(row, shown, about, lines.map { |line| PageRead.clean(line) })
+        Entry.new(row, shown, about, lines.map { |line| PageRead.clean(line, @draws) })
       end
 
       private def recipe(row : Row) : Entry?
@@ -76,33 +77,38 @@ module Burl
         reached = shown.reach.keys.reject(Recipe::Acceptance::READS_NOTEBOOK)
         verbs = reached.compact_map { |stable_id| verb(stable_id) }
         return nil unless verbs.size == reached.size
-        Entry.new(row, shown, about, PageRead.lines_of(note.body), verbs,
+        Entry.new(row, shown, about, PageRead.lines_of(note.body, @draws), verbs,
           Recipe::Acceptance.reads_notebook?(shown.reach))
       end
 
       private def verb(stable_id : String) : Verb?
         note = @notes.resolve_stable_id(stable_id).try { |id| @notes.find(id) } || return nil
-        lines = PageRead.lines_of(note.body)
+        lines = PageRead.lines_of(note.body, @draws)
         Verb.new(ToAccept.title(note.title), About.new(lines.size, Writers::NOT_SIGNED, false), lines)
       end
 
-      def self.lines_of(body : String) : Array(String)
-        body.lines.map { |line| clean(line) }
+      def self.lines_of(body : String, draws : Char -> Bool = ALL_DRAWN) : Array(String)
+        body.lines.map { |line| clean(line, draws) }
       end
 
-      # Said at the end of a line that holds a character the page does not
-      # draw.
-      HIDDEN = "(this line has characters that do not show)"
+      # Said at the end of a line that holds a character the window does
+      # not draw as it is.
+      HIDDEN = "(this line has characters burl cannot draw)"
+
+      # A caller that names no characters it cannot draw.
+      ALL_DRAWN = ->(_char : Char) { true }
 
       # A line of the notebook as the page draws it: its control, format and
       # separator characters become spaces, and its indent stays. A line
-      # that held one says so at its end; a tab is not counted as one.
-      def self.clean(line : String) : String
+      # that held one says so at its end, and so does a line with a character
+      # `draws` is false for; a tab is not counted as either.
+      def self.clean(line : String, draws : Char -> Bool = ALL_DRAWN) : String
         whole = line.scrub
         tidied = Joiners.tidy(whole)
         drawn = tidied.gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
         hidden = whole != line || tidied != whole ||
-                 whole.matches?(/(?![\x{200C}\x{200D}\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/)
+                 whole.matches?(/(?![\x{200C}\x{200D}\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/) ||
+                 whole.each_char.any? { |char| char != '\t' && !draws.call(char) }
         return drawn unless hidden
         drawn.blank? ? HIDDEN : "#{drawn}   #{HIDDEN}"
       end

@@ -1,6 +1,7 @@
 require "burl-backend/burl"
 require "./to_accept_face"
 require "./bell_face"
+require "./shown_line"
 
 module Burl
   module UI
