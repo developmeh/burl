@@ -6,6 +6,7 @@ require "file_utils"
 require "./zip_writer"
 require "./sql_export"
 require "./html_export"
+require "./attachments_digest"
 require "./raw_export"
 require "./citations"
 # `Notes` only for `#export_html`'s subtree selection: tree traversal is
@@ -3516,6 +3517,23 @@ module Burl
       end
     end
 
+    # The whole notebook's pages, as `#export_html` writes them with
+    # `answerable`, into the folder they were written to last time, or an
+    # empty one: only the files that differ are written (`HtmlExport::Kept`).
+    def update_html(directory : String, title : String? = nil) : Nil
+      notes = Notes.new(@db)
+      selected, lines, attachments = html_export_inputs(notes, nil, HTML_EXPORT_MAX_DEPTH)
+      store = notes.attachments
+      HtmlExport.write(selected, directory, title || File.basename(@path), lines, nil, attachments,
+        answerable: true, kept: kept_tree(directory, store)) do |attachment, file|
+        store.copy_to(attachment, file)
+      end
+    end
+
+    private def kept_tree(directory : String, store : Attachments) : HtmlExport::Kept
+      HtmlExport::Kept.new(directory, ->(attachment : Attachment) { store.stored_digest(attachment) })
+    end
+
     # One note's page, written again into a tree `#export_html` already
     # wrote with `answerable` (the phone's engine, plan 1507, after an
     # answer). It writes in place, over the old page and its files, and
@@ -3528,7 +3546,7 @@ module Burl
       raise ArgumentError.new("note #{note_id} is not in this export") unless selected.any? { |n| n.id == note_id }
       store = notes.attachments
       HtmlExport.write(selected, directory, File.basename(@path), lines, nil, attachments,
-        answerable: true, only: note_id) do |attachment, file|
+        answerable: true, only: note_id, kept: kept_tree(directory, store)) do |attachment, file|
         store.copy_to(attachment, file)
       end
     end

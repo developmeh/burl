@@ -15,6 +15,7 @@ require "./html_export_todo"
 require "./html_export_page"
 require "./html_export_names"
 require "./html_export_furniture"
+require "./html_export_kept"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -510,11 +511,13 @@ module Burl
     # `directory` under its own name, and every page links it after burl's
     # stylesheet, so its rules win (design note 2172). Restyling the site
     # later is replacing that one file.
+    #
+    # `kept` writes into a tree written before (`Kept`), the phone's too.
     def self.write(notes : Array(Note), directory : String, title : String,
                    lines : Hash(String, EmbeddedLine), base_url : String?,
                    attachments : Hash(Int64, Array(Attachment)),
                    answerable : Bool = false, only : Int64? = nil,
-                   stylesheet : String? = nil,
+                   stylesheet : String? = nil, kept : Kept? = nil,
                    & : Attachment, IO ->) : Nil
       # A page is UTF-8 throughout, whatever bytes the notes hold.
       notes = notes.map(&.scrubbed)
@@ -531,19 +534,21 @@ module Burl
       if (path = stylesheet) && (name = site.stylesheet) && !only
         File.copy(path, File.join(directory, name))
       end
-      File.write(File.join(directory, INDEX_FILE), index_html(site, title)) unless only
+      put_page(kept, directory, INDEX_FILE, index_html(site, title)) unless only
       site.pages.each_value do |page|
         next if only && page.note.id != only
-        File.write(File.join(directory, NOTES_DIR, page.filename), note_html(page, site))
+        put_page(kept, directory, File.join(NOTES_DIR, page.filename), note_html(page, site))
       end
       site.files.each do |note_id, entries|
         next if only && note_id != only
         folder = File.join(directory, NOTES_DIR, files_dir_for(note_id))
         Dir.mkdir_p(folder)
         entries.each do |(attachment, name)|
-          File.open(File.join(folder, name), "w") { |file| yield attachment, file }
+          path = File.join(NOTES_DIR, files_dir_for(note_id), name)
+          put_file(kept, directory, path, attachment) { |file| yield attachment, file }
         end
       end
+      only ? kept.try(&.finish_note) : kept.try(&.finish_tree)
     end
 
     # The name a site's stylesheet takes in the export's top folder: its

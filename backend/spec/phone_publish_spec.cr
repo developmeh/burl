@@ -166,7 +166,7 @@ describe "Burl::PhoneEngine#publish into the folder published before" do
   end
 
   it "is still the fresh tree after a tap redrew one page" do
-    with_published_copy do |engine, notes, pages, ids|
+    with_published_copy do |engine, _, pages, ids|
       engine.answer(ids[:second], 0, 0, true)
       engine.publish(pages)
       tree_of(pages).should eq(fresh(engine))

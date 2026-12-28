@@ -154,11 +154,12 @@ module Burl
       LibSQLite3.temp_directory = folder.to_unsafe
     end
 
-    # Publishes the whole copy into `directory`, replacing what was there,
-    # and returns the path of its index page, headed with `#notebook_title`.
+    # Publishes the whole copy into `directory`, writing only what differs
+    # from what was there (`Database#update_html`), and returns the path of
+    # its index page, headed with `#notebook_title`.
     def publish(directory : String) : String
-      FileUtils.rm_rf(directory)
-      @db.export_html(directory, answerable: true, title: notebook_title)
+      File.delete(directory) if File.file?(directory)
+      @db.update_html(directory, notebook_title)
       @pages_dir = directory
       File.join(directory, HtmlExport::INDEX_FILE)
     end
