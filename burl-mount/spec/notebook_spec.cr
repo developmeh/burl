@@ -150,7 +150,11 @@ describe Burl::Mount::Notebook do
     }.each do |change|
       with_notebook do |path, db, notes|
         notes.create(nil, "A", "one")
-        db.db.exec change
+        # As a file made elsewhere would hold them, whatever else points there.
+        db.db.using_connection do |conn|
+          conn.exec "PRAGMA foreign_keys = OFF"
+          conn.exec change
+        end
         expect_raises(Burl::Mount::Notebook::Unreadable) do
           Burl::Mount::Notebook.new(path).tree
         end

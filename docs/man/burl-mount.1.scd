@@ -83,6 +83,12 @@ of each file in a folder you open.
 Do not run build or test tools inside a mounted notebook that somebody else
 wrote.
 
+Listing a folder is not logged, so a program can read every title without a
+line in a log. Neither is a program that was handed a file already open.
+
+Do not mount inside a folder whose files a program obeys by their place, such
+as _.claude_.
+
 # EXAMPLES
 
 ```

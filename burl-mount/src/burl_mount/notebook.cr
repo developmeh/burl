@@ -16,6 +16,12 @@ module Burl
       class Unreadable < Exception
       end
 
+      # A note's stable id as burl writes it, and the length of its hash. Both
+      # go into the read log and into names, so nothing else is taken from a
+      # file.
+      STABLE_ID  = /\A[0-9a-f]{32}\z/
+      HASH_BYTES = 32
+
       NOTES = <<-SQL
         SELECT n.id, n.parent_id, n.stable_id, n.title, n.format, n.extension,
                n.updated_at, h.hash, n.body
@@ -25,24 +31,40 @@ module Burl
 
       @tree : Tree?
       @stamp : String = ""
+      # When rereads began to fail, nil while they work.
+      @failing_since : Time::Instant?
 
       def initialize(@path : String, @on_error : String -> = ->(_s : String) { },
                      @keep_for : Time::Span = 5.seconds)
+        # SQLite keeps its two other files beside the file a link leads to, and
+        # the stamp has to look there.
+        @path = File.realpath(@path) if File.exists?(@path)
       end
 
-      # The notes as they stand. Read again only after the files changed. A
-      # reread that fails answers with the last one read.
+      # The notes as they stand, read again only after the files changed.
+      #
+      # Old text never passes for current: a notebook that is gone, of another
+      # format or not burl's raises. Any other failure, such as a busy file,
+      # answers with the last tree read for `keep_for` and raises after that.
       def tree : Tree
         stamp = current_stamp
         held = @tree
-        return held if held && stamp == @stamp
+        if held && stamp == @stamp
+          @failing_since = nil
+          return held
+        end
         begin
           fresh = load
+        rescue ex : Unreadable | Database::NotFoundError
+          raise ex
         rescue ex
           raise ex unless held
+          since = @failing_since ||= Time.instant
+          raise ex if Time.instant - since >= @keep_for
           @on_error.call("could not reread the notebook: #{ex.class}")
           return held
         end
+        @failing_since = nil
         @stamp = stamp
         @tree = fresh
       end
@@ -82,6 +104,9 @@ module Burl
         updated = rs.read(String)
         hash = rs.read(Bytes?)
         body = rs.read(String)
+        if !stable_id.matches?(STABLE_ID) || (hash && hash.size != HASH_BYTES)
+          raise Unreadable.new("a note's id or hash is not one burl writes")
+        end
         NoteRow.new(id, parent, stable_id, title, format, extension,
           time_of(updated), hash.try(&.hexstring) || "", body)
       end
