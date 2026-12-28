@@ -444,7 +444,11 @@ module Burl
         async_changed!
         trace_sync(run, ended)
         return unless run.db.same?(@db)
-        line, short, refusal = Footer.sync_ended(ended, run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust)
+        line, short, refusal = if cause == SYNC_OLDER_RECEIVER && run.trust.empty?
+                                 {Footer::SYNC_OLDER, nil, true}
+                               else
+                                 Footer.sync_ended(ended, run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust)
+                               end
         refusal ? say_refusal!(line, short) : say_status!(line, short)
         if run.trust.size == 1
           name, at, came_in, sent, waiting, trust = run.name, sync_time, run.came_in, run.sent, run.waiting, run.trust
@@ -490,6 +494,7 @@ module Burl
         return nil if sync_running? || !in_footer_sync?(Raylib.get_mouse_x, Raylib.get_mouse_y)
         target = sync_target || return nil
         return nil unless sync_unfinished?(target)
+        return Footer::SYNC_OLDER if target.cause == SYNC_OLDER_RECEIVER
         target.ended.waits? ? Footer::SYNC_ANSWER_FIRST : Footer.sync_unfinished(target.ended)
       end
 
