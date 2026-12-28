@@ -44,7 +44,9 @@ end
 
 # `burl-backend send` with a code, to a host that serves `home`.
 private def mvn_send(home : Burl::Database, desk_path : String) : Nil
-  with_test_dir do |config|
+  config = File.tempname("burl-mvn-config")
+  Dir.mkdir_p(config)
+  begin
     saved = ENV["XDG_CONFIG_HOME"]?
     ENV["XDG_CONFIG_HOME"] = config
     gate = Burl::Serve::Gate.new
@@ -60,6 +62,8 @@ private def mvn_send(home : Burl::Database, desk_path : String) : Nil
       host.close
       saved ? (ENV["XDG_CONFIG_HOME"] = saved) : ENV.delete("XDG_CONFIG_HOME")
     end
+  ensure
+    FileUtils.rm_rf(config)
   end
 end
 
