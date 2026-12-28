@@ -38,7 +38,10 @@ module Burl
       # The tasks of `lines`, the note's: in a list, the ones its pages keep.
       def self.all(notes : Notes, note : Note, lines : Array(BodyWrite::Line)) : Array(Tasks::Task)
         if (pages = notes.pages) && note.format.in?(Tasks::FORMAT, Tasks::MARKDOWN_FORMAT)
-          return pages.tasks(note).reject(&.question)
+          # A copy at every item is most of a long list's time, so one is
+          # made only to leave questions out.
+          kept = pages.tasks(note)
+          return kept.none?(&.question) ? kept : kept.reject(&.question)
         end
         tasks(note, Blocks.join(lines.map(&.[1])))
       end

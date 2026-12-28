@@ -420,6 +420,27 @@ describe "whether a note could hold a question, kept through a list" do
   end
 end
 
+describe "the tasks a list's step is given" do
+  {
+    {"todotxt", "one\ntwo"},
+    {"markdown", "- [ ] one\n- [ ] two"},
+  }.each do |format, body|
+    it "are the kept ones and no copy of them, in a #{format} note" do
+      wr_list(body, format) do |notes, pages, note|
+        all = Burl::Verbs::TaskLines.all(notes, note, pages.lines(note.id))
+        all.size.should eq(2)
+        all.same?(pages.tasks(note)).should be_true
+      end
+    end
+  end
+
+  it "leave a question out" do
+    wr_list("- [ ] one\n\n## Which? {single}\n\n- [ ] this", "markdown") do |notes, pages, note|
+      Burl::Verbs::TaskLines.all(notes, note, pages.lines(note.id)).map(&.text).should eq(["one"])
+    end
+  end
+end
+
 describe "a recipe that goes through a list" do
   it "does not read a checklist once an item to set each task's priority" do
     with_wire do |db, notes, _|
