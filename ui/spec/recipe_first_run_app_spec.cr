@@ -158,7 +158,7 @@ describe "REVIEW 3101: the question before a first run by hand" do
       c.app.rfr_read_to_end!
       c.app.rfr_bar[0].should eq("changed since you accepted it")
       c.app.rfr_bar[1].should eq(["accept and run", "close"])
-      c.app.rfr_head.should eq(["Somebody else, or an assistant, changed this recipe or a verb note it uses.",
+      c.app.rfr_head.should eq(["This recipe, or a verb note it uses, is not as you accepted it here.",
                                 "Read it to the end before it runs."])
     end
   end
