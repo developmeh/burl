@@ -107,11 +107,14 @@ module RunnerSupport
   # What the stub does is decided by the comment on the line the tree's
   # diff added (`# mutant: <behaviour>`), so a sites row picks a verdict
   # by the line it names. With no diff it is the baseline, or a run of
-  # single examples when `--location` names some. A file in `STUB_DIR`
-  # changes every run after it: `green` passes the example that is red in
-  # every run, `drift` fails the example it names, as a changed machine
-  # does, and `rerun-dies` ends a run of single examples with status 9.
-  # `no-lines` leaves the line out of every JUnit row.
+  # single examples when `file:line` arguments name some, read as the
+  # compiler reads them (spec/integration/spec_lines_spec.cr): `--location`
+  # loses its value, and the lines alone compile only their own files.
+  # A file in `STUB_DIR` changes every run after it: `green` passes the
+  # example that is red in every run, `drift` fails the example it names,
+  # as a changed machine does, and `rerun-dies` ends a run of single
+  # examples with status 9. `no-lines` leaves the line out of every JUnit
+  # row.
   STUB = <<-'SH'
     #!/bin/sh
     cmd="$1"; shift
@@ -136,16 +139,19 @@ module RunnerSupport
       if [ -e "$STUB_DIR/break-the-build" ]; then echo "Error: the tree does not build"; exit 1; fi
       exit 0 ;;
     spec)
-      junit=""; target=""; red=0
+      junit=""; target=""; red=0; all=""
       while [ $# -gt 0 ]; do
         case "$1" in
           --junit_output) junit="$2"; shift 2 ;;
           --link-flags) echo "link-flags $2" >> "$STUB_LOG"; shift 2 ;;
-          --location) only="$only $2"; shift 2 ;;
+          --location) echo "location --location must be file:line"; exit 1 ;;
           --no-color) shift ;;
+          *.cr:[0-9]*) only="$only $1"; shift ;;
+          spec) all=1; shift ;;
           *) target="$1"; shift ;;
         esac
       done
+      if [ -n "$only" ] && [ -z "$target$all" ]; then echo "Error: undefined method 'helper'"; exit 1; fi
       echo "spec ${target:-suite} ${mark:-clean}$only" >> "$STUB_LOG"
       if [ -n "$target" ]; then
         case "$mark" in
