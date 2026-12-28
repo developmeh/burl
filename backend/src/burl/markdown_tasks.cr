@@ -168,14 +168,15 @@ module Burl
       !at.nil? && at < line.size - 1
     end
 
-    # A tab, a line end, or what could be a definition.
+    # A tab, a line end, what could be a definition, or a line that is not
+    # UTF-8.
     private def self.unsure?(line : String) : Bool
-      line.includes?('\t') || line.includes?('\r') || line.includes?('\n') || line.includes?("]:")
+      !line.valid_encoding? || line.includes?('\t') || line.includes?('\r') || line.includes?('\n') || line.includes?("]:")
     end
 
     private def self.ends_above?(sentinel : String, below : String?) : Bool
       return true if below.nil? || below.blank?
-      return false unless bullet = BULLET.match(below)
+      return false unless below.valid_encoding? && (bullet = BULLET.match(below))
       bullet[1].size <= sentinel.size - sentinel.lstrip(' ').size + 4
     end
 

@@ -745,7 +745,7 @@ module Burl
       if item = old.markdown
         MarkdownTasks.replaced(item, raw, below).try { |now| old.copy_with(markdown: now) }
       elsif was = old.todo
-        return if raw.blank? || raw.includes?('\n')
+        return if raw.blank? || raw.includes?('\n') || !raw.valid_encoding?
         todo = Todotxt.parse_line(raw)
         old.copy_with(todo: todo) if todo.layout.indent == was.layout.indent
       end

@@ -265,6 +265,10 @@ describe "a markdown checklist's tasks, kept through a list" do
     end
   end
 
+  it "reads again for a line above one that is not UTF-8" do
+    wr_follows("- [ ] one\n- #{String.new(Bytes[0xff])}", 0, "- [ ] (A) one").should be_false
+  end
+
   it "reads again when the line it replaces held what could be a definition" do
     wr_follows("- [ ] [a]: http://x\n- [ ] see [a]", 0, "- [ ] one").should be_false
   end
