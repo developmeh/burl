@@ -75,6 +75,19 @@ fun main() {
     check("the part taken lacks the note", LinkWords.tookElsewhere("Product", "studio-mac", "Plans › Active"),
         "It is not in Product, the part you took from studio-mac. It is in Plans › Active.")
 
+    // A Sync button calls startSync, which signs when the phone is paired and
+    // asks for a code only when it is not. The code screen is reached from a
+    // Sync only by these three: startSync's own answer for a phone that can
+    // make no key, Back from that notice, and asking again after home did not
+    // take a typed code. Read off the source, since nothing here runs the screens.
+    var within = ""
+    val asking = mutableListOf<String>()
+    for (line in java.io.File("app/src/co/burl/droid/MainActivity.kt").readLines()) {
+        Regex("^    (?:private |internal |override )*fun (\\w+)").find(line)?.let { within = it.groupValues[1] }
+        if ("connect(Purpose.Sync" in line && !line.trimStart().startsWith("//")) asking += within
+    }
+    check("who opens the code screen for a Sync", asking.sorted(), listOf("noKey", "onSyncOutcome", "startSync"))
+
     if (failures > 0) { println("$failures failed"); System.exit(1) }
     println("all passed")
 }
