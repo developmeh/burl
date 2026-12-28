@@ -1,22 +1,7 @@
 require "socket"
 
+# recvmsg and its structs are the standard library's own.
 lib LibBurlMount
-  struct Iovec
-    base : UInt8*
-    len : LibC::SizeT
-  end
-
-  struct Msghdr
-    name : Void*
-    namelen : UInt32
-    iov : Iovec*
-    iovlen : LibC::SizeT
-    control : UInt8*
-    controllen : LibC::SizeT
-    flags : Int32
-  end
-
-  fun recvmsg(fd : Int32, msg : Msghdr*, flags : Int32) : LibC::SSizeT
   fun getgid : UInt32
 end
 
@@ -81,16 +66,18 @@ module Burl
 
       private def self.receive_descriptor(socket : Int32) : Int32?
         byte = 0_u8
-        iov = LibBurlMount::Iovec.new(base: pointerof(byte), len: 1)
+        iov = LibC::Iovec.new
+        iov.iov_base = pointerof(byte).as(Void*)
+        iov.iov_len = 1
         control = StaticArray(UInt64, 8).new(0_u64)
-        message = LibBurlMount::Msghdr.new
-        message.iov = pointerof(iov)
-        message.iovlen = 1
-        message.control = control.to_unsafe.as(UInt8*)
-        message.controllen = sizeof(typeof(control))
-        got = LibBurlMount.recvmsg(socket, pointerof(message), 0)
+        message = LibC::Msghdr.new
+        message.msg_iov = pointerof(iov)
+        message.msg_iovlen = 1
+        message.msg_control = control.to_unsafe.as(Void*)
+        message.msg_controllen = sizeof(typeof(control))
+        got = LibC.recvmsg(socket, pointerof(message), 0)
         # A control message header is 16 bytes: length, level and type.
-        return nil unless got > 0 && message.controllen >= 20
+        return nil unless got > 0 && message.msg_controllen >= 20
         (control.to_unsafe.as(UInt8*) + 16).as(Int32*).value
       end
 

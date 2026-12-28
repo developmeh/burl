@@ -41,7 +41,9 @@ describe Burl::Mount::Notebook do
       tree = Burl::Mount::Notebook.new(path).tree
       shown = names(tree)
       shown.should contain("Top.note.md")
-      shown.should contain("Old.note.md")
+      shown.should_not contain("Old.note.md")
+      archive = tree.child(nil, "Archive").not_nil!.note
+      names(tree, archive.stable_id).should eq(["Old.note.md"])
       shown.join(' ').should_not contain("Gone")
       shown.join(' ').should_not contain("Deleted")
       names(tree, top.stable_id).should eq(["Under.note.md"])

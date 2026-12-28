@@ -8,7 +8,8 @@ module Burl
     # A span holds counts and times only: no title, text or path, and nothing
     # from the read log.
     module Tracing
-      @@exporter : OTel::TraceExporter? = nil
+      # TraceExporter is a module that builds one of these.
+      @@exporter : OTel::Exporter(OTel::Span)? = nil
 
       # Sends the spans still held. For a signal that ends the process.
       def self.flush : Nil
