@@ -156,10 +156,18 @@ object ConflictModel {
     data class Noted(val sid: String, val home: Long?, val title: String, val path: List<String>,
                      val updated: String, val lines: List<Owed>)
 
-    fun count(list: List<Noted>): Int = 0
-    fun heading(owed: Int): String = ""
-    fun subline(list: List<Noted>): String = ""
-    fun where(o: Owed): String = ""
+    fun count(list: List<Noted>): Int = list.sumOf { it.lines.size }
+    fun heading(owed: Int): String = when (owed) {
+        0 -> "No write conflicts"
+        1 -> "1 write conflict"
+        else -> "$owed write conflicts"
+    }
+    fun subline(list: List<Noted>): String = when (list.size) {
+        0 -> "Nothing in this copy is waiting on you."
+        1 -> "In 1 note."
+        else -> "In ${list.size} notes. Pull up for all of them."
+    }
+    fun where(o: Owed): String = "line ${o.row + 1}"
 
     // --- the sheet's state ---
 
@@ -203,7 +211,11 @@ object ConflictModel {
         fun next() { if (at < lines.size) at++ }
 
         // A row of the list was pressed: the sheet starts on its line.
-        fun startAtLine(line: String): Boolean = false
+        fun startAtLine(line: String): Boolean {
+            val step = lines.indexOfFirst { it.line == line }
+            if (step >= 0) at = step
+            return step >= 0
+        }
 
         // The line showing was answered with `version`: held so Back shows it.
         fun saved(version: Int) {

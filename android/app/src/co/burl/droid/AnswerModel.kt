@@ -140,7 +140,11 @@ object AnswerModel {
 
         // A row of the bell was pressed: the sheet starts on its question,
         // named by its heading's line id.
-        fun startAtLine(line: String): Boolean = false
+        fun startAtLine(line: String): Boolean {
+            val step = questions.indexOfFirst { it.line == line }
+            if (step >= 0) at = step
+            return step >= 0
+        }
 
         // The right button's words: "Save, next ›" while the picks differ
         // from what is saved, "Next ›" while they match, so moving on never

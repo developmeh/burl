@@ -16,8 +16,8 @@ class TreeModel(val rows: List<Row>,
                 // Notes owing answers that have no row in the tree (archived
                 // ones): their strip is painted from these, and the bar counts them.
                 val off: List<Row> = emptyList()) {
-    val conflicts: Int get() = 0
-    fun row(id: Long): Row? = null
+    val conflicts: Int get() = (rows + off).sumOf { it.conflicts - it.kept }
+    fun row(id: Long): Row? = byId[id] ?: off.firstOrNull { it.id == id }
 
     // `page` is the note's published page, relative to the publish
     // directory; `home` its id at home (Engine.tree reads the fork's
@@ -74,7 +74,7 @@ class TreeModel(val rows: List<Row>,
     // drawer can mark the note showing.
     fun byPage(url: String?): Row? {
         val tail = PageUrl.path(url) ?: return null
-        return rows.firstOrNull { it.page.isNotEmpty() && (tail == it.page || tail.endsWith("/" + it.page)) }
+        return (rows + off).firstOrNull { it.page.isNotEmpty() && (tail == it.page || tail.endsWith("/" + it.page)) }
     }
 
     // One line of the drawer as drawn: the row, how deep it sits, whether
