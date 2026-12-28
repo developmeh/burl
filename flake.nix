@@ -69,6 +69,9 @@
         # ui/ reaches it transitively (ADR-0044).
         ./burl-otel/flake-module.nix
         ./backend/flake-module.nix
+        # A notebook as a read-only folder (ADR-0076). Linux only; it uses
+        # the backend and nothing uses it.
+        ./burl-mount/flake-module.nix
         ./plantuml/flake-module.nix
         ./raylib-widgets/flake-module.nix
         ./raylib-compose/flake-module.nix

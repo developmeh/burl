@@ -1,0 +1,26 @@
+name: burl-mount
+version: 0.1.0
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+description: >
+  A burl notebook shown as a read-only folder through FUSE, on Linux
+  (ADR-0076). The program is burl-mount.
+
+license: MIT
+
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+
+# One way only: this shard uses the backend's library, and the backend
+# never requires this shard.
+dependencies:
+  burl-backend:
+    path: ../backend
+
+targets:
+  burl-mount:
+    main: src/mount.cr
+
+crystal: ">= 1.19.0"

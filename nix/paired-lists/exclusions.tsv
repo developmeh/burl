@@ -40,3 +40,6 @@ docs	muta-cr	pending	built inside burl to be moved to its own repository after p
 gl-prim	codeql-cr	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen"); codeql-cr reads Crystal source and writes TRAP	
 coverage	codeql-cr	pending	built inside burl to be moved to its own repository once promoted (plan 2459): CONTRIBUTING "Adding a shard" (codeql-cr)	revisit when plan 2459 promotes codeql-cr or slice 3 lands
 docs	codeql-cr	pending	built inside burl to be moved to its own repository once promoted (plan 2459): CONTRIBUTING "Adding a shard" (codeql-cr)	revisit when plan 2459 promotes codeql-cr or slice 3 lands
+gl-prim	burl-mount	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen"); burl-mount serves files (ADR-0076)	
+coverage	burl-mount	pending	in active construction under the burl-mount plan: CONTRIBUTING "Adding a shard" (burl-mount)	revisit when the plan's slice 3 (saving) lands
+docs	burl-mount	pending	in active construction under the burl-mount plan: CONTRIBUTING "Adding a shard" (burl-mount)	revisit when the plan's slice 3 (saving) lands

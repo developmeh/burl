@@ -936,7 +936,7 @@ spec *ARGS:
     # One list. The shard names accepted as the first argument, and the
     # ones named when it is not one, are both this array; they used to
     # be three copies in this recipe.
-    all_shards=(todotxt plantuml burl-md burl-recipe raylib-widgets raylib-compose burl-otel backend ui muta-cr codeql-cr)
+    all_shards=(todotxt plantuml burl-md burl-mount burl-recipe raylib-widgets raylib-compose burl-otel backend ui muta-cr codeql-cr)
     shards=("${all_shards[@]}")
     named=
     case "${1:-}" in
@@ -972,14 +972,15 @@ spec *ARGS:
       echo "=== $shard"
       # burl-md vendors cr-cmark-gfm, whose postinstall needs cmake and the
       # network, so its specs run only in their nix check (nix/cmark-gfm.nix).
-      # burl-recipe depends on burl-md, so the same holds for it. muta-cr's
+      # burl-recipe depends on burl-md and burl-mount on backend, so the same
+      # holds for them. muta-cr's
       # specs need kcov and libyaml, which its nix check provides.
       # codeql-cr's TRAP goldens are what burl's Crystal parses, and another
       # Crystal on PATH can differ (1.19.1 leaves an end location out), so
       # its specs run in their nix check too.
       # Arguments cannot reach a sandboxed spec run: refused when the shard
       # is the one asked for, and said aloud when it is one of all of them.
-      if [ "$shard" = burl-md ] || [ "$shard" = burl-recipe ] || [ "$shard" = muta-cr ] || [ "$shard" = codeql-cr ]; then
+      if [ "$shard" = burl-md ] || [ "$shard" = burl-mount ] || [ "$shard" = burl-recipe ] || [ "$shard" = muta-cr ] || [ "$shard" = codeql-cr ]; then
         if [ "$#" -gt 0 ]; then
           echo "$shard: arguments cannot reach its nix check, so it is not run: $*" >&2
           [ "$named" = "$shard" ] && rc=1
@@ -1270,7 +1271,7 @@ format:
     # in, and no two of them are compared by anything. The grid of which
     # shard is in which, measured rather than recalled, is in
     # CONTRIBUTING.md under "Adding a shard".
-    paths=(backend burl-otel todotxt plantuml burl-md burl-recipe raylib-widgets raylib-compose ui muta-cr codeql-cr play.cr seed_playground.cr)
+    paths=(backend burl-otel todotxt plantuml burl-md burl-mount burl-recipe raylib-widgets raylib-compose ui muta-cr codeql-cr play.cr seed_playground.cr)
     # Never opened: codeql-cr's extractor is tested on these as written,
     # including code that does not parse. nix/format's formatExcludes is
     # the same list.
@@ -1385,7 +1386,7 @@ lint:
     # answer, so a scratch file anywhere else is not this gate's
     # business and blocking on it would teach people to skip the gate.
     untracked="$(git ls-files --others --exclude-standard -- \
-      .ameba.yml backend/src burl-otel/src todotxt/src plantuml/src burl-md/src burl-recipe/src raylib-widgets/src raylib-compose/src \
+      .ameba.yml backend/src burl-otel/src todotxt/src plantuml/src burl-md/src burl-mount/src burl-recipe/src raylib-widgets/src raylib-compose/src \
       ui/src muta-cr/src codeql-cr/src play.cr seed_playground.cr)"
     if [ -n "$untracked" ]; then
       echo "refusing to run: nix cannot see these, so ameba would not read them." >&2

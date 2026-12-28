@@ -15,6 +15,12 @@ Menu F10 offers three exports (SQL, Markdown, and a copy without attachments) an
 
 Attachments missing from such a copy show as "absent" in the ATTACHMENTS section. `burl-backend rehydrate` fetches them back from a host that has them; there is no menu entry for that.
 
+## Read a notebook as a folder
+
+On Linux, `burl-mount NOTEBOOK FOLDER` shows a notebook's notes as files in an empty folder, so grep, an editor or a file manager can read them. The files are read-only, and the notebook is not changed. `fusermount3 -u FOLDER` removes them. It needs FUSE 3. With Nix it is `nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mount'`.
+
+Any program you run can read the folder. Indexers, backup tools and cloud sync programs may copy what they find there. Do not run build or test tools inside a mounted notebook that somebody else wrote.
+
 ## Hand a copy to another machine
 
 To open your notebook on a second computer, choose menu F10 > **Serve**, which opens the "Serve, pull or send" panel. **Start** shares a frozen copy of the open notebook. The panel shows an address, a fingerprint and, for the first 5 minutes, a six-digit code that changes every 30 seconds. The other computer needs the address and the current code. After that no code works until you press **Show a code**, which shows one for 5 minutes more; **Hide** ends it sooner. While none shows, the panel names the last computer that tried to connect, with the time. Show a code only if you know who that is.
@@ -216,3 +222,4 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - How do I make burl forget the hosts I have pulled from?
 - How do I merge changes from a copy back in?
 - What does "N conflicts" in the footer mean?
+- How do I search or read my notes with grep or an editor?

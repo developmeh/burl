@@ -259,6 +259,9 @@ The smaller Crystal libraries, called shards: `todotxt/`, `burl-md/`,
 | `todotxt-conformance` | Every spec example `todotxt/CONFORMANCE.md` cites exists. | An example was renamed or deleted and the table still cites it. |
 | `todotxt-doc-examples` | Every `# =>` example in the shard's doc comments compiles and gives the value it shows. | A doc comment is now false, or the matcher skipped some examples. |
 | `burl-md-spec` | The markdown extensions' specs. | A spec failed. |
+| `burl-mount` | `burl-mount` builds, answers `--version` and `--help`, and refuses, before mounting, a folder that is not empty or is a link, a missing notebook and a notebook of another format, which it leaves byte for byte. No mount is made: the sandbox has no `/dev/fuse`. Linux only. | `FAIL <arm>: <reason>`. |
+| `burl-mount-wire` | The sizes, offsets and numbers of the FUSE structs in `burl-mount/src/burl_mount/wire.cr` are those of the kernel header of the flake's pin. Linux only. | A diff of the two listings: the line marked `<` is the header's. |
+| `burl-mount-spec` | The specs of `burl-mount`. Linux only. | A spec failed. |
 | `burl-recipe-spec` | The recipe language's specs, built without SQLite or the backend. | A spec failed, or the library needs a dependency it must not have. |
 | `burl-otel-spec` | The OpenTelemetry exporter's specs, and that they ran. | A spec failed, or the run reported no examples. |
 | `burl-otel-docs` | `crystal docs` builds for the exporter. | A semantic error the specs did not compile far enough to meet. |

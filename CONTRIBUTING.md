@@ -745,6 +745,11 @@ citing where the decision is recorded. The decisions recorded here:
   good: the plan rules that it owns grammar and model, not drawing. Its
   specs run only in `checks.burl-md-spec`, because cr-cmark-gfm's
   postinstall needs cmake; `just spec burl-md` builds that check.
+- **burl-mount** — no coverage floor and no docs yet (dated under References):
+  the burl-mount plan builds it slice by slice. **Revisit when the plan's
+  saving slice lands.** Out of gl-prim for good: it serves files and draws
+  nothing. It depends on backend, so its specs run only in
+  `checks.burl-mount-spec`; `just spec burl-mount` builds that check.
 - **burl-recipe** — no coverage floor and no docs yet, on burl-md's
   reasoning: the recipe language refactor (ADR-0064) builds it slice by
   slice, and its API settles once the interpreter runs on it. **Revisit
@@ -1038,7 +1043,8 @@ license was read and when.
 
 ## References
 
-Dated decisions: plantuml, 2026-09-26; burl-md, 2026-10-05, in plan 308.
+Dated decisions: plantuml, 2026-09-26; burl-md, 2026-10-05, in plan 308; burl-mount, 2026-12-27, in the
+burl-mount plan (3097).
 
 Component timings under "Verifying a change": measured 2026-10-31 at
 commit `2233524d`, one cold `just check <component>` each, in plan 281.

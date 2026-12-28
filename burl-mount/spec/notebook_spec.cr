@@ -1,0 +1,114 @@
+require "./spec_helper"
+require "../src/burl_mount/notebook"
+
+private def with_notebook(&)
+  path = File.tempname("mount", ".burl")
+  begin
+    db = Burl::Database.create(path)
+    begin
+      yield path, db, Burl::Notes.new(db.db)
+    ensure
+      db.close
+    end
+  ensure
+    {"", "-wal", "-shm"}.each { |tail| File.delete?("#{path}#{tail}") }
+  end
+end
+
+private def names(tree : Burl::Mount::Tree, folder : String? = nil) : Array(String)
+  tree.children(folder).map(&.name)
+end
+
+# Every byte of the notebook and of the files SQLite keeps beside it that
+# carry data. The `-shm` is an index of the `-wal`, which a reader writes.
+private def bytes_of(path : String) : {Bytes?, Bytes?}
+  {path, "#{path}-wal"}.map do |file|
+    File.exists?(file) ? File.read(file).to_slice : nil
+  end
+end
+
+describe Burl::Mount::Notebook do
+  it "shows notes and their children, archived ones too, and no deleted note" do
+    with_notebook do |path, _db, notes|
+      top = notes.create(nil, "Top", "the top\n")
+      notes.create(top.id, "Under", "under it")
+      old = notes.create(nil, "Old", "kept")
+      gone = notes.create(nil, "Gone", "thrown out")
+      notes.create(gone.id, "Its child")
+      Burl::Archive.archive!(notes, old.id)
+      Burl::Deleted.trash!(notes, gone.id)
+
+      tree = Burl::Mount::Notebook.new(path).tree
+      shown = names(tree)
+      shown.should contain("Top.note.md")
+      shown.should contain("Old.note.md")
+      shown.join(' ').should_not contain("Gone")
+      shown.join(' ').should_not contain("Deleted")
+      names(tree, top.stable_id).should eq(["Under.note.md"])
+      tree.child(nil, "Top.note.md").not_nil!.note.body.should eq("the top\n")
+    end
+  end
+
+  it "gives each note the hash burl_note_read answers" do
+    with_notebook do |path, _db, notes|
+      note = notes.create(nil, "A", "text")
+      shown = Burl::Mount::Notebook.new(path).tree.note(note.stable_id).not_nil!
+      shown.version.should eq(notes.merkle.hash_of(note.id))
+      shown.version.size.should eq(64)
+    end
+  end
+
+  it "has no trace of a note's guidance" do
+    with_notebook do |path, db, notes|
+      note = notes.create(nil, "A", "the body")
+      Burl::Guidance.new(db.db).set(note.id, ["never write to production"])
+      tree = Burl::Mount::Notebook.new(path).tree
+      names(tree).join(' ').should_not contain("production")
+      tree.note(note.stable_id).not_nil!.body.should eq("the body")
+    end
+  end
+
+  it "shows an edit made after it first read" do
+    with_notebook do |path, _db, notes|
+      note = notes.create(nil, "A", "one")
+      notebook = Burl::Mount::Notebook.new(path)
+      first = notebook.tree
+      first.note(note.stable_id).not_nil!.body.should eq("one")
+      notebook.tree.should be(first)
+
+      notes.set_body(note.id, "two")
+      after = notebook.tree.note(note.stable_id).not_nil!
+      after.body.should eq("two")
+      after.version.should_not eq(first.note(note.stable_id).not_nil!.version)
+    end
+  end
+
+  it "leaves the notebook byte for byte as it was, open elsewhere or not" do
+    with_notebook do |path, db, notes|
+      notes.create(nil, "A", "one")
+      before = bytes_of(path)
+      Burl::Mount::Notebook.new(path).tree
+      bytes_of(path).should eq(before)
+
+      db.close
+      closed = bytes_of(path)
+      beside = {"-wal", "-shm"}.map { |tail| File.exists?("#{path}#{tail}") }
+      Burl::Mount::Notebook.new(path).tree
+      bytes_of(path).should eq(closed)
+      {"-wal", "-shm"}.map { |tail| File.exists?("#{path}#{tail}") }.should eq(beside)
+    end
+  end
+
+  it "refuses a notebook of another format and leaves it as it was" do
+    with_notebook do |path, db, _notes|
+      {Burl::Migrate::CURRENT_VERSION - 1, Burl::Migrate::CURRENT_VERSION + 1}.each do |format|
+        db.db.exec "PRAGMA user_version = #{format}"
+        before = bytes_of(path)
+        expect_raises(Burl::Mount::Notebook::Unreadable, "format v#{format}") do
+          Burl::Mount::Notebook.new(path).tree
+        end
+        bytes_of(path).should eq(before)
+      end
+    end
+  end
+end

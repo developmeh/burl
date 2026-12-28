@@ -1,0 +1,118 @@
+require "burl-backend/burl"
+require "./tree"
+
+module Burl
+  module Mount
+    # The notebook a mount shows, read and never written.
+    #
+    # Every read is `Database.read_beside`: no migration, no checkpoint, no
+    # file made or removed, the notebook byte for byte as it was. The whole
+    # of it is read at once, inside one statement, so a tree is one moment's.
+    #
+    # Guidance, remarks and marks are never selected, so the folder cannot
+    # show them.
+    class Notebook
+      # The notebook cannot be shown. The message names no note.
+      class Unreadable < Exception
+      end
+
+      NOTES = <<-SQL
+        SELECT n.id, n.parent_id, n.stable_id, n.title, n.format, n.extension,
+               n.updated_at, h.hash, n.body
+        FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
+        WHERE n.deleted = 0
+        SQL
+
+      @tree : Tree?
+      @stamp : String = ""
+
+      def initialize(@path : String, @on_error : String -> = ->(_s : String) { })
+      end
+
+      # The notes as they stand. Read again only after the files changed. A
+      # reread that fails answers with the last one read.
+      def tree : Tree
+        stamp = current_stamp
+        held = @tree
+        return held if held && stamp == @stamp
+        begin
+          fresh = load
+        rescue ex
+          raise ex unless held
+          @on_error.call("could not reread the notebook: #{ex.class}")
+          return held
+        end
+        @stamp = stamp
+        @tree = fresh
+      end
+
+      # The span says what a reread costs: the whole text is held and read again
+      # on each change.
+      private def load : Tree
+        Trace.tracer.span("burl.mount.read", parent: Trace.parent) do |span|
+          load(span)
+        end
+      end
+
+      private def load(span) : Tree
+        rows = [] of NoteRow
+        Database.read_beside(@path) do |db|
+          format = db.scalar("PRAGMA user_version").as(Int64)
+          unless format == Migrate::CURRENT_VERSION
+            raise Unreadable.new("notebook format v#{format}; this burl-mount reads " \
+                                 "v#{Migrate::CURRENT_VERSION} and never changes a notebook")
+          end
+          db.query(NOTES) do |rs|
+            rs.each { rows << read_row(rs) }
+          end
+        end
+        span.attributes["burl.mount.notes"] = rows.size.to_s
+        span.attributes["burl.mount.bytes"] = rows.sum(0_i64) { |r| r.body.bytesize.to_i64 }.to_s
+        Tree.new(rows)
+      end
+
+      private def read_row(rs : DB::ResultSet) : NoteRow
+        id = rs.read(Int64)
+        parent = rs.read(Int64?)
+        stable_id = rs.read(String)
+        title = rs.read(String)
+        format = rs.read(String)
+        extension = rs.read(String?)
+        updated = rs.read(String)
+        hash = rs.read(Bytes?)
+        body = rs.read(String)
+        NoteRow.new(id, parent, stable_id, title, format, extension,
+          time_of(updated), hash.try(&.hexstring) || "", body)
+      end
+
+      private def time_of(text : String) : Time
+        Time.parse_rfc3339(text)
+      rescue Time::Format::Error
+        Time::UNIX_EPOCH
+      end
+
+      # What changes when anything commits to the notebook: the two files'
+      # sizes and dates, and the WAL index's header, which counts commits.
+      #
+      # Reading a `-shm` this way would drop this process's own locks on it,
+      # so it is only done here, where no connection is open: `#load` closes
+      # its own before it returns, and nothing else in this program opens one.
+      private def current_stamp : String
+        String.build do |io|
+          {@path, "#{@path}-wal"}.each do |file|
+            info = File.info?(file)
+            io << (info ? "#{info.size}:#{info.modification_time.to_unix_ns}" : "-") << ' '
+          end
+          if File.exists?("#{@path}-shm")
+            header = Bytes.new(48)
+            File.open("#{@path}-shm") { |shm| shm.read(header) }
+            io << header.hexstring
+          end
+        end
+      rescue ex : IO::Error
+        # A file that left between the look and the read: read it all again.
+        "unstamped #{Time.instant}"
+      end
+    end
+  end
+end

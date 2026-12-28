@@ -49,6 +49,7 @@ burl-unreachable	ui
 burl-backend-spec	backend
 burl-discovery-netns	backend
 burl-mcp-openbusy	backend
+%b
 burl-mcp-selfupgrade	backend
 claude-mod	mod
 claude-mod-launcher	mod
@@ -143,6 +144,9 @@ todotxt-spec	shards
 todotxt-conformance	shards
 todotxt-doc-examples	shards
 burl-md-spec	shards
+burl-mount	shards
+burl-mount-spec	shards
+burl-mount-wire	shards
 burl-recipe-spec	shards
 burl-otel-spec	shards
 burl-otel-docs	shards
