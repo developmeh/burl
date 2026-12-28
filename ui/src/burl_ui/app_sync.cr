@@ -374,6 +374,10 @@ module Burl
         spawn { sync_send!(run, code, exe) }
       end
 
+      # Sync has no way to go on: it is one press, with no panel.
+      SYNC_OLDER_RECEIVER = "#{Burl::Serve::Client::SEND_OLDER_RECEIVER} Nothing was sent. " \
+                            "Send, in this panel, can send it anyway."
+
       # The second half's fiber.
       private def sync_send!(run : SyncRun, code : Burl::Serve::Client::Signed, exe : String?) : Nil
         db, url = run.db, run.url
@@ -388,6 +392,11 @@ module Burl
         if answer.receive == false # rule:syncreceive
           raise Burl::Serve::Client::Refused.new("#{url} is not taking changes", 403, "it is not taking changes",
             Burl::Serve::Host::REFUSED_RECEIVE_OFF)
+        end
+        # Asked of the host now, not kept from the pull.
+        if !answer.keeps_files && Burl::Attachments.lacks_contents?(db.db) # rule:syncolder
+          run.cause = SYNC_OLDER_RECEIVER
+          return
         end
         sent = sync_upload!(run, code, identity, answer, exe)
         note_signed_sync!(code, url)
