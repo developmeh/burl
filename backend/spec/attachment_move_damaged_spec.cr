@@ -127,6 +127,25 @@ describe "a merge into a notebook that holds a damaged file" do
     end
   end
 
+  it "stops, with nothing written, where the database fails to read a file" do
+    mvd_fork([{"kept.bin", KEPT}]) do |home, copy_path|
+      Burl::Import.before_contents_read = ->(conn : DB::Connection) do
+        conn.exec "SELECT 1 FROM no_such_table"
+        nil
+      end
+      begin
+        expect_raises(SQLite3::Exception, "no_such_table") do
+          mvd_merge(home, copy_path, true, ->(copy : Burl::Database) { mvd_move(copy, "kept.bin") })
+        end
+      ensure
+        Burl::Import.before_contents_read = nil
+      end
+      mvd_names(home, "Older").should eq(["kept.bin"])
+      mvd_names(home, "Newer").should be_empty
+      Burl::Attachments.new(home.db).open_bytes(mvd_file(home, "Older", "kept.bin")).should eq(KEPT)
+    end
+  end
+
   it "goes on in a notebook that has no trigger for unlinked files" do
     mvd_fork([{"kept.bin", KEPT}]) do |home, copy_path|
       home.db.exec "DROP TRIGGER note_files_gc_delete"
