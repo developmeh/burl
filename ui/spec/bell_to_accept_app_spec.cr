@@ -136,6 +136,26 @@ private def bta_app(&)
 end
 
 describe "REVIEW 3022: the bell's To accept tab" do
+  # REVIEW 3101: the link under the hint opens the To accept page, and
+  # accepts nothing.
+  it "opens the To accept page from the link under the hint, and has no link when no text waits" do
+    bta_app do |app, notes, db, tidy|
+      app.bta_open_tab!
+      app.to_accept_page_count.should eq(1)
+      Burl::UI::ToAcceptFace.read_and_accept(app.to_accept_page_count).should eq("Read and accept (1)...")
+      app.bta_press!(Burl::UI::App::BellTarget::OpenToAccept)
+      app.mode.bell?.should be_false
+      app.to_accept_page_shown?.should be_true
+      db.db.scalar("SELECT COUNT(*) FROM recipe_acceptance").should eq(0)
+      Burl::Recipe::Acceptance.new(db.db, notes).accept!(tidy.id).should be_true
+      app.close_to_accept_page!
+      app.bta_refresh!
+      app.bta_open_tab!
+      app.to_accept_page_count.should eq(0)
+      app.bta_targets.should be_empty
+    end
+  end
+
   it "lists a scheduled recipe that is not accepted here, and not one that runs by hand" do
     bta_app do |app, _notes, _db, _tidy|
       app.bta_open_tab!
@@ -150,7 +170,8 @@ describe "REVIEW 3022: the bell's To accept tab" do
     bta_app do |app, notes, db, tidy|
       app.bta_open_tab!
       app.bta_targets.should eq([{Burl::UI::App::BellTarget::Row, tidy.id.as(Int64?)},
-                                 {Burl::UI::App::BellTarget::NotNow, (tidy.id * 4 + Burl::ToAccept::Kind::Recipe.value).as(Int64?)}])
+                                 {Burl::UI::App::BellTarget::NotNow, (tidy.id * 4 + Burl::ToAccept::Kind::Recipe.value).as(Int64?)},
+                                 {Burl::UI::App::BellTarget::OpenToAccept, nil.as(Int64?)}])
       app.bta_press_row!(tidy.id)
       app.mode.bell?.should be_false
       app.bta_note_id.should eq(tidy.id)
