@@ -131,16 +131,17 @@
         src = lib.fileset.toSource {
           root = ../.;
           fileset = lib.fileset.unions [
-            ../backend/src ../backend/shard.yml ../backend/shard.lock
+            ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
             ../ui/src/burl_ui/markdown.cr ../ui/src/burl_ui/source_align.cr
             ./complexity.cr
           ];
         };
         nativeBuildInputs = [ pkgs.crystal ];
-        buildInputs = [ pkgs.cmark-gfm ];
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
           cd backend
           ${vendorShards}
+          export BURL_VERSION=${burlVersion}
           crystal build ../perf/complexity.cr -o burl-perf-complexity --release
         '';
         installPhase = ''
