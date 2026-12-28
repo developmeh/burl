@@ -64,6 +64,11 @@ describe "the recent notebooks on the empty page" do
     end
   end
 
+  it "writes the home directory in a path as ~" do
+    Burl::UI::App.empty_recent_shown("#{Path.home}/notes/a.burl").should eq("~/notes/a.burl")
+    Burl::UI::App.empty_recent_shown("/srv/notes/a.burl").should eq("/srv/notes/a.burl")
+  end
+
   it "shows the newest rows that fit a short window" do
     Burl::UI::App.empty_recent_fit(800, 8).should eq(8)
     Burl::UI::App.empty_recent_fit(280, 8).should be < 8
