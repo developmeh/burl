@@ -8,6 +8,17 @@
 # transaction. Each caller is inside a pass that rebuilds the tree itself.
 module Burl
   class Attachments
+    # Whether any note has a file here by name alone. A sender asks before
+    # it sends such a copy to a host that does not keep files.
+    def self.lacks_contents?(conn) : Bool
+      !!conn.query_one?(<<-SQL, as: Int64)
+        SELECT 1 FROM note_files n JOIN files f ON f.id = n.file_id
+         WHERE f.size_raw > 0
+           AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
+         LIMIT 1
+        SQL
+    end
+
     # Every attachment name in `source`, any layout, with its note's id
     # and title.
     def self.each_name(source : DB::Database | DB::Connection, & : Int64, String, String ->) : Nil

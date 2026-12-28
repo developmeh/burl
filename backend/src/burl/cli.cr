@@ -245,6 +245,7 @@ module Burl
                                                     [--resume=true|false]
              burl-backend send PATH URL --code=NNNNNN
                                         [--fingerprint=v2:...]
+                                        [--anyway=true|false]
              burl-backend absent PATH
              burl-backend rehydrate PATH URL --code=NNNNNN
                                              [--fingerprint=v2:...]
@@ -2202,10 +2203,11 @@ module Burl
     # caught here around every request so it is one line rather than a
     # socket backtrace (REVIEW note 1317, item 4).
     private def self.send_to(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[code fingerprint])
+      positional, flags = options(argv, %w[code fingerprint anyway])
       return usage(stderr) unless positional.size == 2
       code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
       path, url = positional
+      anyway = boolean(flags, "anyway") || false
 
       with_source(path) do |db|
         begin
@@ -2222,6 +2224,11 @@ module Burl
           base = Import.shared_base(db, answer.roots.map(&.hash), "Nothing was sent")
           if waits = Proposals.send_waits(Proposals.waiting_from(db, answer.roots.map(&.hash))) # rule:sendwaits
             raise Import::Refused.new("#{waits} burl-backend conflicts #{path} lists what waits")
+          end
+          # Asked of this send's own `/roots`; `--anyway` is for this send.
+          if !anyway && !answer.keeps_files && Attachments.lacks_contents?(db.db)
+            raise Import::Refused.new("#{Serve::Client::SEND_OLDER_RECEIVER} Nothing was sent. " \
+                                      "To send it anyway, add --anyway=true.")
           end
           stdout.puts "related: a merge would use base #{short(base)}"
 

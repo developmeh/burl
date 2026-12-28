@@ -554,6 +554,7 @@ module Burl
             update_text_field_accel
           else
             dispatch_keys(Keys::Chain::ServeKeys) do |row|
+              next true if row.action == "pull-check" && enter_cancels_send?
               next false if row.action == "pull-check" && !get_enter?
               fire!(row)
               true
@@ -936,19 +937,13 @@ module Burl
         else
           serve_button(pull_btn, "Pull", "pull-check", !sending)
         end
-        # Send's labels follow Pull's: Send asks `/roots`, Send now is the
-        # upload that answer authorises (REVIEW note 1317, Revision 1).
-        if sending
-          serve_button_label(send_btn, "sending...")
-        elsif @send_stage == "related"
-          serve_button(send_btn, "Send now", "send-now", @pull_stage != "fetching")
-        else
-          serve_button(send_btn, "Send", "send-check", @pull_stage != "fetching")
-        end
+        draw_send_button(send_btn, sending)
         # Pair, and Cancel while home's word is asked for or this machine
         # waits (`#pair_cancellable?`).
         if pair_cancellable?
           serve_button(pair_btn, "Cancel", "pair-cancel")
+        elsif @send_stage == "older"
+          serve_button(pair_btn, "Send anyway", "send-anyway", @pull_stage != "fetching")
         else
           serve_button(pair_btn, "Pair", "pair-start", !transfer_running?)
         end
