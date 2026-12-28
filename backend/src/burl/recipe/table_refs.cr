@@ -95,8 +95,6 @@ module Burl
       def self.losing(notes : Notes, note : Note, after : Array({String?, String})) : Array({String, String})
         lost = [] of {String, String}
         return lost unless note.format == "markdown"
-        before = TableNames.lines_of(notes, note.id)
-        return lost if BurlMd.named_tables(before.map(&.[1]).join('\n')).empty?
         recipes = [] of {Int64, String, String, String}
         notes.session.query(<<-SQL, note.id, note.id, FORMAT) do |rs|
           SELECT id, title, format, body FROM notes
@@ -107,6 +105,10 @@ module Burl
           rs.each { recipes << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String)} }
         end
         return lost if recipes.empty?
+        # Only now is the note read: a list asks this at every item.
+        before = TableNames.lines_of(notes, note.id)
+        Verbs::Pages.whole_reads += 1
+        return lost if BurlMd.named_tables(before.map(&.[1]).join('\n')).empty?
         vocabulary = Vocabulary.of(notes)
         recipes.each do |id, title, format, body|
           refs(body, format, vocabulary, id).each do |ref|

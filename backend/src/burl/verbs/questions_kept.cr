@@ -38,6 +38,14 @@ module Burl
         asked(lines).each_value { |question| unanswered!(title, question) }
       end
 
+      # Whether `after`, the lines of `before` with some changed, holds no
+      # line that could mark a question, given that `before` holds none. False
+      # when lines came or went.
+      def self.unmarked?(before : Array(Line), after : Array(Line)) : Bool
+        after.size == before.size &&
+          after.each_with_index.all? { |(_, text), at| text == before[at][1] || !marked?(text) }
+      end
+
       # Whether `body` can hold a question at all: a quick look before it is
       # parsed.
       def self.marked?(body : String) : Bool
@@ -53,6 +61,7 @@ module Burl
       # heading the step writes.
       private def self.asked(lines : Array(Line)) : Hash(String | Int32, Asked)
         found = {} of String | Int32 => Asked
+        Pages.whole_reads += 1
         body = Blocks.join(lines.map(&.[1]))
         return found unless marked?(body)
         ticks = MarkdownTasks.scan(body).select(&.checked).map(&.line)

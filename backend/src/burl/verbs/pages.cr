@@ -72,9 +72,9 @@ module Burl
     class Pages
       alias Line = LineRuns::Line
 
-      # How often a list has read a whole note for its tasks or to find a
-      # table by name: what a spec counts, since each takes as long as the
-      # note.
+      # How often a list has read a whole note: for its tasks, to find a table
+      # by name, or to look for a question or a named table. What a spec
+      # counts, since each takes as long as the note.
       class_property whole_reads = 0
 
       # One note: its lines as the file has them, and as the list left them.
@@ -93,6 +93,8 @@ module Burl
         @parsed : Array(Tasks::Task)? = nil
         @named = {} of String => Int32
         @priorities : Tasks::Priorities? = nil
+        # Whether a line could mark a question, once asked.
+        @marked : Bool? = nil
         # The first line that reads each text, built when first asked.
         @places : Hash(String, Int32)? = nil
 
@@ -126,6 +128,13 @@ module Burl
           @lines[at, count] = came
           changed(at, went, came)
           {went, came}
+        end
+
+        def marked? : Bool
+          marked = @marked
+          return marked unless marked.nil?
+          Pages.whole_reads += 1
+          @marked = @lines.any? { |(_, line)| QuestionsKept.marked?(line) }
         end
 
         def table_end(which : Int32) : TableEnd?
@@ -173,6 +182,11 @@ module Burl
         # to `came`.
         private def changed(top : Int32, went : Array(Line), came : Array(Line)) : Nil
           @places = nil
+          if came.any? { |(_, line)| QuestionsKept.marked?(line) }
+            @marked = true
+          elsif went.any? { |(_, line)| QuestionsKept.marked?(line) }
+            @marked = nil
+          end
           if tasks = @tasks
             went.each { |(_, line)| count(tasks, line, -1) }
             came.each { |(_, line)| count(tasks, line, 1) }
@@ -263,6 +277,10 @@ module Burl
 
       def priorities(note : Note, all : Array(Tasks::Task)) : Tasks::Priorities
         page(note.id).priorities(all)
+      end
+
+      def marked?(id : Int64) : Bool
+        page(id).marked?
       end
 
       def table_named(id : Int64, ref : String, & : -> Int32) : Int32

@@ -67,7 +67,11 @@ module Burl
         return plan if lines.is_a?(String)
         ([{plan.note, lines}] + plan.others).each do |id, left|
           note = notes.find(id).not_nil!
-          QuestionsKept.check!(note.title, lines_of(notes, id), left) if note.format == "markdown"
+          next unless note.format == "markdown"
+          before = lines_of(notes, id)
+          # In a list, a note with no question is not read again at every item.
+          next if (pages = notes.pages) && !pages.marked?(id) && QuestionsKept.unmarked?(before, left)
+          QuestionsKept.check!(note.title, before, left)
         end
         plan
       end

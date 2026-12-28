@@ -392,7 +392,49 @@ describe "the priorities of a todo.txt note, kept through a list" do
 end
 
 # The recipes `mcp_recipe_answer_spec` runs on 2,000 items.
+describe "whether a note could hold a question, kept through a list" do
+  it "follows the lines as they change" do
+    wr_list("## Which\n\n- [ ] one", "markdown") do |_, pages, note|
+      pages.marked?(note.id).should be_false
+      wr_splice(pages, note, 2, 1, "- [ ] (A) one")
+      pages.marked?(note.id).should be_false
+      wr_splice(pages, note, 0, 1, "## Which {single}")
+      pages.marked?(note.id).should be_true
+      wr_splice(pages, note, 0, 1, "## Which {multi}")
+      pages.marked?(note.id).should be_true
+      wr_splice(pages, note, 0, 1, "## Which")
+      pages.marked?(note.id).should be_false
+    end
+  end
+
+  it "still refuses a list that would change one" do
+    with_wire do |db, notes, _|
+      now = Time.instant
+      tools = wire_tools(notes, db, Burl::MCP::RecipeLimits.new(clock: -> { now }))
+      note = notes.create(nil, "Nn", "## Which? {single}\n\n- [ ] this\n  - [ ] under it")
+      answer = wire_run(tools, wire_recipe("Tasks of [[Nn]] as t", %(Set status of t to "done")))
+      answer.error.should be_true
+      answer.json.to_json.should contain("does not change a question")
+      notes.find(note.id).not_nil!.body.should eq(note.body)
+    end
+  end
+end
+
 describe "a recipe that goes through a list" do
+  it "does not read a checklist once an item to set each task's priority" do
+    with_wire do |db, notes, _|
+      now = Time.instant
+      tools = wire_tools(notes, db, Burl::MCP::RecipeLimits.new(clock: -> { now }))
+      notes.create(nil, "Nn", (1..60).map { |i| "- [ ] item #{i}" }.join('\n'))
+      reads = wr_reads do
+        answer = wire_run(tools, wire_recipe("Tasks of [[Nn]] as t", %(Set priority of t to "A")), preview: true)
+        answer.error.should be_false
+      end
+      reads.should be > 0
+      reads.should be <= 4
+    end
+  end
+
   {
     {"adds rows to a table it names", %(Add rows to table named "Suppliers" in [[Budget]] from t)},
     {"sets each task's priority", %(Set priority of t to "A")},
