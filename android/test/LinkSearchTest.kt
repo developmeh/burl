@@ -2,6 +2,7 @@ import co.burl.droid.BurlLink
 import co.burl.droid.LinkPart
 import co.burl.droid.LinkSearch
 import co.burl.droid.LinkWords
+import co.burl.droid.SyncLink
 
 // Run by the APK's build (android/flake-module.nix): a failure stops the
 // APK from being built. Which notebook a burl link opens in (plan 1507,
@@ -74,6 +75,18 @@ fun main() {
     check("and whose code to type", LinkWords.onlyItsCode("studio-mac"), "Type only the code \"studio-mac\" itself is showing.")
     check("the part taken lacks the note", LinkWords.tookElsewhere("Product", "studio-mac", "Plans › Active"),
         "It is not in Product, the part you took from studio-mac. It is in Plans › Active.")
+
+    // The link a person asked to sync for is kept for that notebook's sync.
+    val asked4 = SyncLink()
+    asked4.keep(link, "nb1", 1_000)
+    check("another notebook's sync leaves it", asked4.take("nb2", 2_000), null)
+    check("its own notebook's sync takes it", asked4.take("nb1", 2_000), link)
+    check("once", asked4.take("nb1", 2_000), null)
+    asked4.keep(link, "nb1", 1_000)
+    asked4.drop()
+    check("not after it was dropped", asked4.take("nb1", 2_000), null)
+    asked4.keep(link, "nb1", 1_000)
+    check("not after ten minutes, when nobody is waiting for it", asked4.take("nb1", 1_000 + 600_001), null)
 
     // A Sync button calls startSync, which signs when the phone is paired and
     // asks for a code only when it is not. The code screen is reached from a
