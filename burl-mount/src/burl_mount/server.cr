@@ -209,8 +209,10 @@ module Burl
         node = @nodes[header.nodeid]? || raise Refused.new(Errno::ENOENT)
         raise Refused.new(Errno::EISDIR) if node.folder
         @last_handle += 1
-        @files[@last_handle] = node.content
+        # Recorded first: an open that cannot be recorded is refused and keeps
+        # nothing.
         @opened.call(Opened.new(node.stable_id, node.version, @last_handle, header.pid))
+        @files[@last_handle] = node.content
         open_out(@last_handle, OPEN_KEEP_CACHE)
       end
 

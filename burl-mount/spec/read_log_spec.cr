@@ -102,6 +102,16 @@ describe Burl::Mount::ReadLog do
     end
   end
 
+  it "still says rows came before, after a long time with nothing opened" do
+    with_path do |path|
+      Kept.new(path, now: NOW).add("old", "v", 1_u64, caller, NOW)
+      Kept.new(path, now: NOW + 31.days)
+      Kept.new(path, now: NOW + 62.days).add("new", "v", 2_u64, caller, NOW + 62.days)
+      head(path)["earlier_rows"].as_bool.should be_true
+      handles(path).should eq([2])
+    end
+  end
+
   it "gives a file left empty, as by a kill between two steps, its first line again" do
     with_path do |path|
       Kept.new(path, now: NOW).add("kept", "v", 1_u64, caller, NOW)
@@ -119,7 +129,7 @@ describe Burl::Mount::ReadLog do
       with_path do |path|
         Dir.mkdir_p(File.dirname(path))
         File.symlink("/dev/full", path)
-        expect_raises(IO::Error) do
+        expect_raises(IO::Error, "No space left") do
           Kept.new(path, now: NOW).add("n", "v", 1_u64, caller, NOW)
         end
       end

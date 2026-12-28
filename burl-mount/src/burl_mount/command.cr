@@ -17,7 +17,8 @@ module Burl
         yours. The files are read-only and the notebook is not changed. Stop
         with Ctrl-C, or unmount with: fusermount3 -u FOLDER
 
-        Each file opened is logged in burl's state folder, in mount-reads.log.
+        Each file opened is logged in burl's state folder, in mount-reads.log and,
+        for a search, mount-search-reads.log.
         TEXT
 
       def self.run(args : Array(String), out_io : IO = STDOUT, err : IO = STDERR) : Int32
@@ -55,7 +56,7 @@ module Burl
         folder = File.expand_path(point)
         notebook.tree
         FuseDevice.check_point!(folder)
-        log = ReadLog.new(File.join(Paths.state_dir, "mount-reads.log"))
+        log = ReadLogs.new(Paths.state_dir)
         opened = ->(o : Server::Opened) do
           log.add(o.stable_id, o.version, o.handle, ReadLog::Caller.of(o.pid))
           nil

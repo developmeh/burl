@@ -51,12 +51,28 @@ shown.
 
 # WHAT IS RECORDED
 
-Each time a program opens a file, *burl-mount* adds a line to
-_mount-reads.log_ in burl's state folder, normally
-_~/.local/state/burl/_. The line holds the time, the note's id and version,
-and the program's name and process id. It holds no title and no text. The
-file is readable by you alone. Lines are dropped after 30 days, or sooner
-to keep the file under 4 MiB.
+Each time a program opens a file, *burl-mount* adds a line to a log in burl's
+state folder, normally _~/.local/state/burl/_. The line holds the time, the
+note's id and version, and the program's name and process id. It holds no
+title and no text.
+
+There are two logs, and a program's opens can be split between them, so look
+in both:
+
+- _mount-reads.log_ takes a program's first 16 opens in a minute.
+- _mount-search-reads.log_ takes the rest, so that a search pushes out only
+  older searches. When all programs together have opened 200 files in a
+  minute, later opens go here too.
+
+Each log keeps one older file beside it, with _.1_ at the end. The first line
+of each file says from what time it is complete (_complete_from_), and
+whether lines came before that (_earlier_rows_). Lines are dropped after 30
+days, or sooner to keep _mount-reads.log_ and its older file under 4 MiB, and
+the search log and its older file under 32 MiB. When a line cannot be written,
+the file is not opened.
+
+The logs are readable by you alone. They are a record of what honest programs
+opened: any program that runs as you can edit or delete them.
 
 # CAUTIONS
 

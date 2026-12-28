@@ -21,6 +21,8 @@ On Linux, `burl-mount NOTEBOOK FOLDER` shows a notebook's notes as files in an e
 
 Any program you run can read the folder. Indexers, backup tools and cloud sync programs may copy what they find there. Do not run build or test tools inside a mounted notebook that somebody else wrote.
 
+Each file a program opens is logged in `~/.local/state/burl/`, in `mount-reads.log` and, for searches, `mount-search-reads.log`. Look in both. The logs show what honest programs opened: any program that runs as you can edit them.
+
 ## Hand a copy to another machine
 
 To open your notebook on a second computer, choose menu F10 > **Serve**, which opens the "Serve, pull or send" panel. **Start** shares a frozen copy of the open notebook. The panel shows an address, a fingerprint and, for the first 5 minutes, a six-digit code that changes every 30 seconds. The other computer needs the address and the current code. After that no code works until you press **Show a code**, which shows one for 5 minutes more; **Hide** ends it sooner. While none shows, the panel names the last computer that tried to connect, with the time. Show a code only if you know who that is.

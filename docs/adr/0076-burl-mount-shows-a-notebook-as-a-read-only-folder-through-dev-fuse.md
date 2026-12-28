@@ -39,6 +39,13 @@ of another format is refused.
 **The read log is written when a file is opened**, because the kernel serves
 later readers of a version from its cache without asking.
 
+**Every open gets a line, in one of two logs.** A program's first 16 opens in a
+minute go to `mount-reads.log`, and the rest, which is what a search does, to
+`mount-search-reads.log`, so that a search pushes out only older searches.
+Counting the later opens in one line was rejected: after a search by an
+assistant the log could not say which notes it read. A full file is renamed
+and a new one started, so no line is written twice.
+
 ## Consequences
 
 - Linux only. A Mac has no `/dev/fuse` and needs a second front end; the
