@@ -125,7 +125,7 @@
         burl-mount-spec = pkgs.stdenv.mkDerivation ({
           name = "burl-mount-spec";
           src = narrowSrc [ ./src ./spec ./shard.yml ];
-          nativeBuildInputs = [ pkgs.crystal ];
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite ];
           buildInputs = inputs;
           buildPhase = ''
             export HOME=$TMPDIR

@@ -34,8 +34,11 @@ module Burl
       # When rereads began to fail, nil while they work.
       @failing_since : Time::Instant?
 
+      # `changes` is asked in place of reading the WAL index, and must move on
+      # every commit. A program with a connection of its own open has to give
+      # one.
       def initialize(@path : String, @on_error : String -> = ->(_s : String) { },
-                     @keep_for : Time::Span = 5.seconds)
+                     @keep_for : Time::Span = 5.seconds, @changes : (-> String)? = nil)
         # SQLite keeps its two other files beside the file a link leads to, and
         # the stamp has to look there.
         @path = File.realpath(@path) if File.exists?(@path)
@@ -121,15 +124,18 @@ module Burl
       # sizes and dates, and the WAL index's header, which counts commits.
       #
       # Reading a `-shm` this way would drop this process's own locks on it,
-      # so it is only done here, where no connection is open: `#load` closes
-      # its own before it returns, and nothing else in this program opens one.
+      # so it is only done with no connection open: `#load` closes its own before
+      # it returns, and a program that keeps one open gives `changes`, which is
+      # asked instead.
       private def current_stamp : String
         String.build do |io|
           {@path, "#{@path}-wal"}.each do |file|
             info = File.info?(file)
             io << (info ? "#{info.size}:#{info.modification_time.to_unix_ns}" : "-") << ' '
           end
-          if File.exists?("#{@path}-shm")
+          if changes = @changes
+            io << changes.call
+          elsif File.exists?("#{@path}-shm")
             header = Bytes.new(48)
             File.open("#{@path}-shm") { |shm| shm.read(header) }
             io << header.hexstring
