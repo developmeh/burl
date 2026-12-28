@@ -47,6 +47,12 @@ fun main() {
     check("one notebook", LinkWords.missingLine(1), "The notebook on this phone does not hold it. A sync may bring it, if it is newer than the last one.")
     check("several notebooks", LinkWords.missingLine(3), "None of the 3 notebooks on this phone holds it. A sync may bring it, if it is newer than the last one.")
 
+    // After a sync that did not bring it, the screen does not offer that a sync may (REVIEW 3105).
+    check("one notebook, after a sync", LinkWords.stillMissingLine(1, "studio-mac"),
+        "The notebook on this phone does not hold it. The sync did not bring it. It may be in another notebook, or not on studio-mac yet.")
+    check("several notebooks, after a sync", LinkWords.stillMissingLine(3, "studio-mac"),
+        "None of the 3 notebooks on this phone holds it. The sync did not bring it. It may be in another notebook, or not on studio-mac yet.")
+
     // LINKHOME part 6 (REVIEW 3020). Which notebook a link's eight name: a
     // copy says its own id, since its folder is named "nb1".
     val idOf = mapOf("nb1" to "6a1b2c3d99", "nb2" to "77778888aa", "nb3" to "")
