@@ -53,7 +53,8 @@ describe "the shorter File menu (MENUSHORT)" do
               "Decorate", "Collapse all", "Notices"]
       rows << "Help" if Burl::UI::HelpText.available?
       rows << "Quit"
-      app.fms_menu.should eq(rows)
+      # "Open recent >" is there when the settings file has a path to reopen.
+      app.fms_menu.reject("Open recent >").should eq(rows)
     end
   end
 
