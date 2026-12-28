@@ -179,6 +179,36 @@ module Burl
       out.sort_by! { |a| {a.updated_at, a.note_sid} }.reverse!
     end
 
+    # One line owed an answer, as the conflict list's row shows it.
+    record OwedLine, line_sid : String, row : Int32, mine : String
+
+    # A note that owes answers, as the conflict list lists it: what the
+    # bell's `Asked` says of a note, its lines in body order, and whether
+    # it is archived or deleted, which the list puts last.
+    record Conflicted, note_sid : String, home_id : Int64?, title : String, path : Array(String),
+      updated_at : String, put_away : Bool, lines : Array(OwedLine)
+
+    # Every unanswered line in the copy, by note, counted as the desktop's
+    # conflict chip counts them (`WriteConflicts.pending_count`): wherever
+    # it is, archived and deleted notes included. Live notes first, the
+    # newest conflict first in each half, as the Conflicts view sorts.
+    def conflicted : Array(Conflicted)
+      [] of Conflicted
+    end
+
+    # How many lines of the copy at `path` are owed an answer, for the
+    # pill in the Notebooks list. Read as `.open_at` reads; 0 for a copy
+    # that cannot be read.
+    def self.conflicts_at(path : String) : Int32
+      0
+    end
+
+    # The rows of notes that owe an answer and are not in `#tree`, which
+    # leaves archived notes out: the app paints their strip from these.
+    def off_tree : Array(TreeRow)
+      [] of TreeRow
+    end
+
     # Every open question in the copy, for the bar's pill.
     def open_total : Int32
       tree_with_total[1]
