@@ -24,7 +24,6 @@ module Burl
         band = [] of Int32
         each_accept_page_head_line { |line, y| draw_accept_page_line(line, y, x, right, entries, band) }
         each_accept_page_line { |line, y| draw_accept_page_line(line, y, x, right, entries, band) }
-        accept_page_note_band!
         record_region("body.to_accept.band", x - 4, band.min, right - x + 8, band.max - band.min) unless band.empty?
         draw_accept_page_thumb
         draw_accept_page_foot(x, right)
@@ -189,7 +188,8 @@ module Burl
             j.field "put_off", (open && accept_page_put_off.try(&.[0])) || ""
             j.field "also", (open && accept_page_also) || ""
             count = open ? accept_page_button_entries.size : 0
-            j.field "accepts", count.zero? ? "" : ToAcceptPageFace.accepts(count, accept_page_left_titles)
+            words = accept_page_band_seen? ? ToAcceptPageFace.accepts(count, accept_page_left_titles) : ToAcceptPageFace::BAND_FIRST
+            j.field "accepts", count.zero? ? "" : words
             j.field "button", count.zero? ? "" : ToAcceptPageFace.button(count)
           end
         end

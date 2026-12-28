@@ -12,15 +12,26 @@ module Burl
       ACCEPT_PAGE_TEXT_X    = ToAcceptPageLayout::TEXT_X
       ACCEPT_PAGE_VERB_STEP = ToAcceptPageLayout::VERB_STEP
 
-      # The page laid out, with what it was laid out from. An opened text
-      # can be thousands of lines, so it is kept until the list, the words
-      # or the pane change.
-      @accept_page_layout : {UInt64, ToAcceptPageLayout::Layout}? = nil
+      # The page laid out as it reads with a live button, the same with the
+      # dim button's words when that was needed, and what both were laid out
+      # from. An opened text can be thousands of lines, so they are kept
+      # until the list, the words or the pane change; a scroll changes none.
+      @accept_page_layout : {UInt64, ToAcceptPageLayout::Layout, ToAcceptPageLayout::Layout?}? = nil
+      # The pieces of the yellow band that have been in the pane since the
+      # page opened, and the band they are pieces of.
+      @accept_page_band_seen = Set(String).new
+      @accept_page_band_of : String? = nil
+      # Whether the layout last asked for has a live button.
+      @accept_page_live = true
 
       private def accept_page_right : Int32
         @body_pane_x + @body_pane_width - UPDATES_RIGHT
       end
 
+      # The page laid out for the pane as it is. In a pane where the yellow
+      # band scrolls with the list, the pieces of the band in the pane are
+      # noted here, and until every piece has been in the pane the button
+      # is dim and the foot says why in place of what the button accepts.
       private def accept_page_layout : ToAcceptPageLayout::Layout
         x, right, top, bottom = body_text_x, accept_page_right, virtual_header_top, content_h
         under, tone = accept_page_under
@@ -30,17 +41,57 @@ module Burl
         button = count.zero? ? nil : ToAcceptPageFace.button(count)
         key = {@accept_page_version, x, right, top, bottom, under, tone, banner, put_off, also, accepts, button,
                @accept_page_changed.keys}.hash
-        if (memo = @accept_page_layout) && memo[0] == key
-          return memo[1]
-        end
-        input = ToAcceptPageLayout::Input.new(x, right, top, bottom, under, tone, banner, accept_page_items,
-          put_off, also, accepts, button)
+        memo = @accept_page_layout
+        memo = nil unless memo && memo[0] == key
         measure = ->(text : String, px : Int32, bold : Bool) do
           measure_text(text, px, bold ? Fonts::Face::Bold : Fonts::Face::Regular)
         end
-        layout = ToAcceptPageLayout.build(input, measure)
-        @accept_page_layout = {key, layout}
-        layout
+        plain = memo.try(&.[1]) || begin
+          input = ToAcceptPageLayout::Input.new(x, right, top, bottom, under, tone, banner, accept_page_items,
+            put_off, also, accepts, button)
+          ToAcceptPageLayout.build(input, measure)
+        end
+        gated = memo.try(&.[2])
+        @accept_page_layout = {key, plain, gated}
+        if banner != @accept_page_band_of
+          @accept_page_band_of = banner
+          @accept_page_band_seen.clear
+        end
+        @accept_page_live = true
+        return plain if banner.nil? || button.nil? || plain.head_fixed
+        return plain if accept_page_band_noted?(plain, plain)
+        gated ||= begin
+          input = ToAcceptPageLayout::Input.new(x, right, top, bottom, under, tone, banner, accept_page_items,
+            put_off, also, ToAcceptPageFace::BAND_FIRST, button)
+          ToAcceptPageLayout.build(input, measure)
+        end
+        @accept_page_layout = {key, plain, gated}
+        return plain if accept_page_band_noted?(gated, plain)
+        @accept_page_live = false
+        gated
+      end
+
+      # Notes the pieces of the yellow band that `shown` has in the pane at
+      # this scroll; whether every piece of `whole`'s band has now been in
+      # the pane.
+      private def accept_page_band_noted?(shown : ToAcceptPageLayout::Layout, whole : ToAcceptPageLayout::Layout) : Bool
+        ToAcceptPageLayout.band_shown(shown, @accept_page_scroll).each { |piece| @accept_page_band_seen << piece }
+        ToAcceptPageLayout.band(whole).all? { |piece| @accept_page_band_seen.includes?(piece) }
+      end
+
+      # Whether the button accepts: always, but in a pane where the yellow
+      # band scrolls, and there once every piece of the band has been in
+      # the pane.
+      def accept_page_band_seen? : Bool
+        accept_page_layout
+        @accept_page_live
+      end
+
+      # A press on the dim button: the page goes to the yellow band.
+      private def accept_page_to_band! : Nil
+        at = accept_page_layout.lines.index(&.kind.band_pad?) || 0
+        @accept_page_scroll = at.clamp(0, accept_page_last_first)
+        accept_page_layout
       end
 
       # The lines under the title: what the last press said, that a read
@@ -96,37 +147,10 @@ module Burl
         @accept_page_scroll = @accept_page_scroll.clamp(0, accept_page_last_first)
       end
 
-      # The pieces of the yellow band that have been in the pane since the
-      # page opened, and the band they are pieces of.
-      @accept_page_band_seen = Set(String).new
-      @accept_page_band_of : String? = nil
-
-      # Notes the pieces of the yellow band that are in the pane now. A
-      # band that says something else starts again.
-      private def accept_page_note_band! : Nil
-        banner = accept_page_banner
-        if banner != @accept_page_band_of
-          @accept_page_band_of = banner
-          @accept_page_band_seen.clear
-        end
-        return unless banner
-        ToAcceptPageLayout.band_shown(accept_page_layout, @accept_page_scroll).each { |piece| @accept_page_band_seen << piece }
-      end
-
-      # Whether every piece of the yellow band has been in the pane: the
-      # button accepts nothing before that. True with no band, and under
-      # a head that stays, where the band is always in the pane.
-      def accept_page_band_seen? : Bool
-        banner = accept_page_banner || return true
-        layout = accept_page_layout
-        return true if layout.head_fixed
-        banner == @accept_page_band_of && ToAcceptPageLayout.band(layout).all? { |piece| @accept_page_band_seen.includes?(piece) }
-      end
-
       # A scripted wheel: the page `lines` down, or at its end.
       def script_accept_page_scroll!(lines : Int32) : Nil
         @accept_page_scroll = lines.clamp(0, accept_page_last_first)
-        accept_page_note_band!
+        accept_page_layout
       end
 
       # The head's lines when it stays, each with its top.

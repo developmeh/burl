@@ -305,17 +305,11 @@ module Burl
       # that cannot be written, nothing is accepted, the list stays, and
       # the page says why where the result would be. In a pane where the
       # yellow band scrolls, the button accepts nothing until every piece
-      # of the band has been in the pane.
+      # of the band has been in the pane: a press then goes to the band.
       def accept_page_press! : Nil
         entries = accept_page_button_entries
         return if entries.empty?
-        accept_page_note_band!
-        unless accept_page_band_seen?
-          # The page goes to its top, where the band is.
-          @accept_page_said = {ToAcceptPageFace::BAND_FIRST, false}
-          @accept_page_scroll = 0
-          return
-        end
+        return accept_page_to_band! unless accept_page_band_seen?
         flush_body! if @body_autosaver.dirty?
         pressed = begin
           Burl::ToAccept::Press.new(@db.db, @notes).accept!(entries.map(&.shown))

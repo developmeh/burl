@@ -15,7 +15,7 @@ module Burl
       INTRO = {"Accepting lets a text act on this computer. Guidance tells an assistant what to do here.",
                "These recipes start by themselves, on a schedule or when a note changes."}
       BANNER_READ = "If this notebook came from somebody else, read each one before you accept."
-      BAND_FIRST  = "Read the yellow note before you accept."
+      BAND_FIRST  = "read the yellow note to accept"
       CHANGED     = "changed while this list was open. Open it to read it again."
       VERB_HEAD   = "A VERB NOTE IT USES:"
       READS       = "Reads the whole notebook."
