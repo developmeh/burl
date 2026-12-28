@@ -180,6 +180,8 @@ describe "Burl::Mount::SaveBase, ids and limits" do
     many = versions.map_with_index { |v, i| Base::Candidate.new(v, (i + 1).to_i64) }
     d = Base.choose("milk 7\neggs\ntea", versions.last, nil, [many] of Base::Reading).as(Base::Merge)
     d.lines.first.should eq({"m", "milk 7"})
-    d.base.first.should eq({"m", "milk 7"})
+    # Also given a newer one, so putting the old text back is asked about.
+    d.asked.should eq(Set{"m"})
+    d.read.first.should eq({"m", "milk 7"})
   end
 end
