@@ -185,3 +185,12 @@ describe "Burl::Mount::SaveBase, ids and limits" do
     d.read.first.should eq({"m", "milk 7"})
   end
 end
+
+describe "Burl::Mount::SaveBase, a line given a new id" do
+  it "follows a line the note has under a new id, so a change to it is one line" do
+    read = version("m:milk", "e:eggs")
+    d = merge("milk\neggs x2", version("f:eggs"), given(read))
+    d.lines.should eq([{"m", "milk"}, {"f", "eggs x2"}])
+    d.base.should eq([{"m", "milk"}, {"f", "eggs"}])
+  end
+end
