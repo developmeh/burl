@@ -41,7 +41,7 @@ module Burl
           lock.flock_exclusive(blocking: false)
         rescue IO::Error
           lock.close
-          raise Refused.new("another burl-mount --write has #{notebook}")
+          raise Refused.new("another burl-mount --write already has #{notebook}")
         end
         lock
       end
