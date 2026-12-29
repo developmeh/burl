@@ -139,6 +139,54 @@ private class Mounted
     saves.map { |s| String.new(s.bytes) }
   end
 
+  def create(name : String, pid = VIM, parent = ROOT) : {Int32, UInt64, UInt64}
+    ask = Wire::CreateIn.new
+    ask.flags = WRONLY
+    ask.mode = 0o100600_u32
+    error, body = call(Mount::Op::CREATE, parent, named(bytes(ask), name), pid)
+    return {error, 0_u64, 0_u64} unless error == 0
+    entry = body.to_unsafe.as(Wire::EntryOut*).value
+    out = (body.to_unsafe + sizeof(Wire::EntryOut)).as(Wire::OpenOut*).value
+    {0, entry.nodeid, out.fh}
+  end
+
+  # A temp file of `text`, written and closed by `pid`.
+  def temp(name : String, text : String, pid = VIM) : UInt64
+    error, node, handle = create(name, pid)
+    raise "not created: #{Errno.new(error)}" unless error == 0
+    write(handle, text, pid: pid)
+    release(handle)
+    node
+  end
+
+  def find(name : String) : Int32
+    call(Mount::Op::LOOKUP, ROOT, named(Bytes.empty, name))[0]
+  end
+
+  def rename(from : String, to : String, pid = VIM) : Int32
+    ask = Wire::RenameIn.new
+    ask.newdir = ROOT
+    body = named(named(bytes(ask), from), to)
+    call(Mount::Op::RENAME, ROOT, body, pid)[0]
+  end
+
+  def remove(name : String, op = Mount::Op::UNLINK) : Int32
+    call(op, ROOT, named(Bytes.empty, name))[0]
+  end
+
+  def mode(node : UInt64) : UInt32
+    ask = Wire::GetattrIn.new
+    body = call(Mount::Op::GETATTR, node, bytes(ask))[1]
+    body.to_unsafe.as(Wire::AttrOut*).value.attr.mode
+  end
+
+  private def named(head : Bytes, name : String) : Bytes
+    body = Bytes.new(head.size + name.bytesize + 1)
+    head.copy_to(body)
+    name.to_slice.copy_to(body[head.size..])
+    body
+  end
+
   private def bytes(value : T) : Bytes forall T
     msg = Bytes.new(sizeof(T))
     msg.copy_from(pointerof(value).as(UInt8*), sizeof(T))
@@ -346,5 +394,92 @@ describe "Burl::Mount::Server taking saves" do
     m.server.abandon
     m.refused.should eq [{"s1", "half", nil}]
     m.saves.should be_empty
+  end
+end
+
+describe "Burl::Mount::Server and the files an editor makes" do
+  it "takes the names editors make beside a note, and no other" do
+    m = Mounted.new
+    {".A.note.md.swp", ".A.note.md.swx", "A.note.md~", "sedAb12Cd", ".goutputstream-AB12CD"}.each do |name|
+      {name, m.create(name)[0]}.should eq({name, 0})
+    end
+    {"4913", "B.note.md", ".B.note.md.swp", "B.note.md~", "CLAUDE.md", ".envrc", "sed",
+     "sedAb12Cd.sh", ".goutputstream-ab"}.each do |name|
+      {name, m.create(name)[0]}.should eq({name, Errno::EPERM.value})
+    end
+    m.create("A.note.md")[0].should eq Errno::EEXIST.value
+  end
+
+  it "holds what is written to one, and records nothing as read" do
+    m = Mounted.new
+    _, node, handle = m.create("A.note.md~")
+    m.write(handle, "tea\n")
+    m.size(node).should eq 4
+    again = m.open(RDWR, at: node)[1]
+    m.read(again).should eq "tea\n"
+    m.reads.should be_empty
+    m.saves.should be_empty
+    m.remove("A.note.md~").should eq 0
+    m.find("A.note.md~").should eq Errno::ENOENT.value
+    m.read(again).should eq "tea\n"
+  end
+
+  it "saves the note when a temp file is renamed over it" do
+    m = Mounted.new
+    m.temp("sedAb12Cd", "two\n")
+    m.saves.should be_empty
+    m.rename("sedAb12Cd", "A.note.md").should eq 0
+    m.saved.should eq ["two\n"]
+    save = m.saves.first
+    save.note.should eq "s1"
+    save.at_open.should be_nil
+    save.opener.should eq owner(VIM)
+    save.writers.should eq [owner(VIM)]
+    m.find("sedAb12Cd").should eq Errno::ENOENT.value
+  end
+
+  it "leaves the temp file when the save is refused, and tells the program" do
+    m = Mounted.new
+    m.temp("sedAb12Cd", "two\n")
+    m.refuse = Saver::Reason::Busy
+    m.rename("sedAb12Cd", "A.note.md").should eq Errno::EBUSY.value
+    m.refused.should eq [{"s1", "two\n", Saver::Reason::Busy}]
+    m.find("sedAb12Cd").should eq 0
+  end
+
+  it "refuses every other rename and removal, and new folders and links" do
+    m = Mounted.new
+    m.temp("sedAb12Cd", "two\n")
+    m.rename("A.note.md", "A.note.md~").should eq Errno::EPERM.value
+    m.rename("sedAb12Cd", "B.note.md").should eq Errno::EPERM.value
+    m.rename("sedAb12Cd", "A.note.md~").should eq Errno::EPERM.value
+    m.remove("A.note.md").should eq Errno::EPERM.value
+    {Mount::Op::MKDIR, Mount::Op::MKNOD, Mount::Op::RMDIR, Mount::Op::SYMLINK, Mount::Op::LINK}.each do |op|
+      m.remove("x", op).should eq Errno::EPERM.value
+    end
+    m.saves.should be_empty
+  end
+
+  it "says no space past a file's limit, the files' limit together and their number" do
+    m = Mounted.new
+    _, _, handle = m.create("sedAb12Cd")
+    m.write(handle, "x", offset: Saver::LIMIT)[0].should eq Errno::ENOSPC.value
+    m.rename("sedAb12Cd", "A.note.md").should eq Errno::EFBIG.value
+    m.remove("sedAb12Cd")
+    m.release(handle)
+
+    full = Mounted.new
+    handles = (0...5).map { |i| full.create("sedAb12C#{i}")[2] }
+    handles.first(4).each { |h| full.write(h, "x", offset: Saver::LIMIT - 1)[0].should eq 0 }
+    full.write(handles[4], "x")[0].should eq Errno::ENOSPC.value
+
+    many = Mounted.new
+    32.times { |i| many.create("sedAb1%03d" % i)[0].should eq 0 }
+    many.create("sedAb1999")[0].should eq Errno::ENOSPC.value
+  end
+
+  it "shows folders that can be written in, so the calls reach it" do
+    m = Mounted.new
+    m.mode(ROOT).should eq 0o040700
   end
 end
