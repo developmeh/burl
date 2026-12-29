@@ -5229,10 +5229,9 @@ module Burl
           # arms and the guidance box on that box's reasoning: the view has
           # no note text under it, and the link floats over a note's first
           # line, which would otherwise take the press. See `#updates_press!`.
-        elsif accept_page_press_at!(px, py)
-          # Consumed by the To accept page, or the tree click that closes it.
-        elsif updates_press!(px, py)
-          # Consumed by the view, its link, or the tree click that closes it.
+        elsif pane_page_press!(px, py)
+          # Consumed by the To accept page or the Updates view, its link, or
+          # the tree click that closes either.
         elsif @mode == Mode::Find && @panes.tree.contains?(px, py)
           handle_find_click(px, py)
           # ...and the same for the task list (#180), which replaces that

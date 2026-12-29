@@ -194,6 +194,34 @@ module Burl
           end
         end
       end
+
+      # --- the pages that fill the pane ----------------------------------------
+      #
+      # The To accept page and the Updates view each take the whole note
+      # pane. These three ask both, the To accept page first where a press
+      # or a draw could be either's; only one is shown at a time.
+
+      # Esc, for whichever page is shown. True when one closed.
+      def pane_page_escape! : Bool
+        updates_escape! || accept_page_escape!
+      end
+
+      # A press, for whichever page is shown. True when one took it.
+      def pane_page_press!(px : Int32, py : Int32) : Bool
+        accept_page_press_at!(px, py) || updates_press!(px, py)
+      end
+
+      # Draws the page that is shown. True when one was drawn.
+      private def draw_pane_page? : Bool
+        if to_accept_page_shown?
+          draw_to_accept_page
+        elsif updates_shown?
+          draw_updates_view
+        else
+          return false
+        end
+        true
+      end
     end
   end
 end
