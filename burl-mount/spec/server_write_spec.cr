@@ -273,6 +273,7 @@ describe "Burl::Mount::Server taking saves" do
     m.open(RDWR)[0].should eq Errno::EFBIG.value
     m.reads.should be_empty
     m.open(WRONLY | TRUNCATE)[0].should eq 0
+    Mounted.new([row("a" * Saver::LIMIT)]).open(RDWR)[0].should eq 0
   end
 
   it "keeps the text of a save that was under way when the mount ended" do
