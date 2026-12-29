@@ -97,10 +97,15 @@ vim, nano, VS Code, pluma and *sed -i* can save a note through *--write*.
 Some of them make a file of their own beside the note: a swap file, a backup,
 or a new copy that is renamed over the note, which saves it. Those are taken
 under the names these programs use and no others. They are held in memory: a
-listing does not show them, opening one is not recorded, and they are gone at
-unmount, so an editor cannot recover from a swap file after that. A file holds
+listing does not show them, and they are gone at unmount, so an editor cannot
+recover from a swap file after that. A file holds
 4 MiB at most, and there is room for 32 files and 16 MiB in all; past that the
 program is told there is no space.
+
+Such a file holds note text. The program that made it opens it without a line
+in the log; any other program's open is logged, under the note it stands
+beside, or the folder for a new copy, with *temp* for the version. A new copy
+not yet renamed when *burl-mount* ends is gone, and a line says so.
 
 No other file or folder can be made, and nothing can be renamed or removed, so
 *sed -i.bak* fails.
@@ -123,6 +128,14 @@ the notebook, and it stays when its note is deleted. Only you can read it. A
 file older than 30 days is removed when a *--write* mount next starts or keeps
 a text, and the oldest go sooner to stay under 16 MiB; delete them yourself at
 any time.
+
+# TEXT THAT WAS NOT SAVED
+
+While *burl-mount* holds a refused text, the mounted folder has _\_not-saved/_
+at the top: one read-only file for each, named by the note's title and the
+time. An open there is logged under the note with *not-saved* for the version.
+A text that could not be written to the folder above is held in memory, and
+is lost at unmount.
 
 # WHAT IS RECORDED
 

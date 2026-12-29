@@ -100,6 +100,9 @@ module Burl
       # ending, when nothing more will be written.
       def abandon : Nil
         return unless hooks = @writing
+        if @temps.copies_left?
+          hooks.said.call("an editor's new copy was not renamed over its note, and is gone")
+        end
         @writers.each_value do |writer|
           draft = writer.draft
           hooks.refused.call(draft.note, draft.content.dup, nil) if draft.unsaved?
@@ -362,6 +365,7 @@ module Burl
         # itself; this holds if the folder is ever mounted without it.
         raise Refused.new(Errno::EROFS) if writes && !@writing
         if temp = @temps[header.nodeid]?
+          seen(temp, header.pid)
           return open_temp(temp, truncated)
         end
         node = @nodes[header.nodeid]? || raise Refused.new(Errno::ENOENT)
@@ -399,6 +403,15 @@ module Burl
         open_out(@last_handle, OPEN_DIRECT_IO)
       end
 
+      # A temp file holds note text. Its own program's opens are not logged;
+      # anyone else's is, and an open that cannot be logged is refused.
+      private def seen(temp : Temps::Entry, tid : UInt32) : Nil
+        return unless hooks = @writing
+        owner = Draft.owner(hooks.who.call(tid))
+        return if owner && (owner == temp.held.opener || temp.held.writers.includes?(owner))
+        @opened.call(Opened.new(temp.about, "temp", @last_handle + 1, tid))
+      end
+
       private def open_temp(temp : Temps::Entry, truncated : Bool) : Bytes
         @temps.resize(temp, 0_u64) if truncated
         @temp_handles[@last_handle += 1] = temp
@@ -414,16 +427,19 @@ module Burl
         folder = folder_of(tree, header.nodeid)
         raise Refused.new(Errno::EPERM) if folder == KeptFolder::NAME
         raise Refused.new(Errno::EEXIST) if tree.child(folder, name) || @temps.find(folder, name)
+        about = nil.as(String?)
         taken = Temps.name?(name) do |beside|
           note = tree.child(folder, beside)
-          !note.nil? && !note.folder
+          next false if note.nil? || note.folder
+          about = note.note.stable_id
+          true
         end
         raise Refused.new(Errno::EPERM) unless taken
         raise Refused.new(Errno::ENOSPC) if @temps.full?
         caller = hooks.who.call(header.pid)
         held = Draft.new("", Bytes.empty, "", truncated: true, append: false,
           opener: Draft.owner(caller), program: caller.program)
-        temp = @temps.add(folder, name, @last_node += 1, held, Time.utc)
+        temp = @temps.add(folder, name, @last_node += 1, held, Time.utc, about || folder || "")
         temp.lookups = 1_u64
         entry = entry_of(temp)
         opened = open_temp(temp, false)

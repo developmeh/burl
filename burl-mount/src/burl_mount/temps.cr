@@ -24,12 +24,14 @@ module Burl
         getter node : UInt64
         getter held : Draft
         getter mtime : Time
+        # The note it stands beside, else its folder, empty at the top.
+        getter about : String
         property lookups = 0_u64
         property opens = 0
         property? linked = true
 
         def initialize(@folder : String?, @name : String, @node : UInt64, @held : Draft,
-                       @mtime : Time)
+                       @mtime : Time, @about : String)
         end
       end
 
@@ -51,9 +53,10 @@ module Burl
         @entries.size >= MAX
       end
 
-      def add(folder : String?, name : String, node : UInt64, held : Draft, mtime : Time) : Entry
+      def add(folder : String?, name : String, node : UInt64, held : Draft, mtime : Time,
+              about : String) : Entry
         @names[{folder, name}] = node
-        @entries[node] = Entry.new(folder, name, node, held, mtime)
+        @entries[node] = Entry.new(folder, name, node, held, mtime, about)
       end
 
       def find(folder : String?, name : String) : Entry?
@@ -62,6 +65,13 @@ module Burl
 
       def []?(node : UInt64) : Entry?
         @entries[node]?
+      end
+
+      # Whether a new copy holds text that was never renamed over its note.
+      def copies_left? : Bool
+        @entries.each_value.any? do |entry|
+          entry.linked? && entry.held.size > 0 && ALONE.any?(&.matches?(entry.name))
+        end
       end
 
       # An errno, and a file that is never saved, past a limit.
