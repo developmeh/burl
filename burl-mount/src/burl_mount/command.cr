@@ -42,10 +42,10 @@ module Burl
         err.puts "burl-mount: #{ex.message}"
         1
       rescue ex : Database::NotFoundError
-        err.puts "burl-mount: no notebook at #{ex.message}"
+        err.puts "burl-mount: no notebook at #{args.find { |a| !a.starts_with?('-') }}"
         1
       rescue ex : DB::Error | SQLite3::Exception
-        err.puts "burl-mount: that is not a notebook that can be read"
+        err.puts "burl-mount: #{args.find { |a| !a.starts_with?('-') }} is not a notebook that can be read"
         1
       end
 
