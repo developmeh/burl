@@ -1,4 +1,5 @@
 require "./read_log"
+require "./not_saved"
 require "./saver"
 
 module Burl
@@ -18,7 +19,8 @@ module Burl
         read : Proc(ReadLog::Caller, String, String, Bytes, Nil),
         refused : Proc(String, Bytes, Saver::Reason?, Nil),
         said : Proc(String, Nil),
-        shut : Proc(String, Bool)
+        shut : Proc(String, Bool),
+        kept : Proc(Array(NotSaved::Text)) = -> { [] of NotSaved::Text }
 
       getter note : String
       getter size : Int32 = 0

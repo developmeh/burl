@@ -57,8 +57,10 @@ module Burl
       # children or without, so a first child renames nothing. Where two
       # would be the same, the oldest note (stable ids sort by age) keeps the
       # plain name and the others take a piece of their own id.
-      def self.folder(entries : Array(Entry)) : Hash(String, Named)
-        taken = Set(String).new
+      # `reserved` names belong to the mount, and no note gets one.
+      def self.folder(entries : Array(Entry),
+                      reserved : Array(String) = [] of String) : Hash(String, Named)
+        taken = reserved.to_set
         out = {} of String => Named
         entries.sort_by(&.stable_id).each do |entry|
           title = stem(entry.title)
@@ -78,6 +80,21 @@ module Burl
       end
 
       # The title made safe to be part of a file name.
+      def self.stem(title : String, max_bytes : Int32) : String
+        cut(stem(title), max_bytes)
+      end
+
+      private def self.cut(text : String, max_bytes : Int32) : String
+        return text if text.bytesize <= max_bytes
+        bytes = 0
+        String.build do |io|
+          text.each_char do |char|
+            break if (bytes += char.bytesize) > max_bytes
+            io << char
+          end
+        end
+      end
+
       private def self.stem(title : String) : String
         leading = true
         safe = String.build do |io|
@@ -102,16 +119,7 @@ module Burl
       # the two fits.
       private def self.named_with(title : String, piece : String, tail : String) : Named
         room = MAX_BYTES - piece.bytesize - tail.bytesize
-        cut = title
-        if cut.bytesize > room
-          bytes = 0
-          cut = String.build do |io|
-            title.each_char do |char|
-              break if (bytes += char.bytesize) > room
-              io << char
-            end
-          end
-        end
+        cut = cut(title, room)
         Named.new("#{cut}#{piece}#{tail}", "#{cut}#{piece}")
       end
     end

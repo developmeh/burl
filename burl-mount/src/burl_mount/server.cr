@@ -1,6 +1,7 @@
 require "./wire"
 require "./tree"
 require "./draft"
+require "./kept_folder"
 require "./temps"
 
 module Burl
@@ -23,6 +24,9 @@ module Burl
       # its version, and the text itself, so a version hash that lags the body
       # cannot leave old text in the kernel's cache.
       private alias Key = {Bool, String, String, UInt64}
+
+      # Inode numbers above every note's, for what is in `_not-saved/`.
+      private KEPT_INO = 1_u64 << 61
 
       private class Node
         getter folder, stable_id, version, ino, mtime, content, key
@@ -162,6 +166,7 @@ module Burl
         return nil if nodeid == ROOT_NODE
         node = @nodes[nodeid]? || raise Refused.new(Errno::ENOENT)
         raise Refused.new(Errno::ENOTDIR) unless node.folder
+        return KeptFolder::NAME if node.stable_id == KeptFolder::NAME
         raise Refused.new(Errno::ENOENT) unless tree.folder?(node.stable_id)
         node.stable_id
       end
@@ -170,9 +175,48 @@ module Burl
         name, _ = name_in(body)
         tree = @tree.call
         folder = folder_of(tree, parent)
+        return lookup_kept(tree, name) if folder == KeptFolder::NAME
+        return lookup_kept_folder if !folder && name == KeptFolder::NAME
         child = tree.child(folder, name)
         return lookup_temp(folder, name) unless child
         nodeid = node_for(child)
+        node = @nodes[nodeid]
+        node.lookups += 1
+        entry = Wire::EntryOut.new
+        entry.nodeid = nodeid
+        entry.attr = attr_of(node)
+        bytes_of(entry)
+      end
+
+      private def texts : Array(NotSaved::Text)
+        @writing.try(&.kept.call) || [] of NotSaved::Text
+      end
+
+      private def lookup_kept_folder : Bytes
+        raise Refused.new(Errno::ENOENT) if texts.empty?
+        key = {true, KeptFolder::NAME, "", 0_u64}
+        found_node(key) do
+          Node.new(true, KeptFolder::NAME, "", KEPT_INO, Time.utc, Bytes.empty, key)
+        end
+      end
+
+      private def lookup_kept(tree : Tree, name : String) : Bytes
+        found = KeptFolder.files(texts, tree).find { |(known, _)| known == name }
+        raise Refused.new(Errno::ENOENT) unless found
+        text = found[1]
+        content = text.content
+        key = {false, text.note, "#{KeptFolder::VERSION} #{name}", content.hash}
+        found_node(key) do
+          Node.new(false, text.note, KeptFolder::VERSION, KEPT_INO + @last_node, text.at, content, key)
+        end
+      end
+
+      private def found_node(key : Key, & : -> Node) : Bytes
+        nodeid = @keys[key]? || begin
+          @last_node += 1
+          @nodes[@last_node] = yield
+          @keys[key] = @last_node
+        end
         node = @nodes[nodeid]
         node.lookups += 1
         entry = Wire::EntryOut.new
@@ -283,6 +327,8 @@ module Burl
       end
 
       private def attr_of(node : Node, size : Int32 = node.content.size) : Wire::Attr
+        return attr(node.ino, 4096_u64, MODE_DIR, node.mtime) if node.stable_id == KeptFolder::NAME
+        return attr(node.ino, size.to_u64, MODE_FILE, node.mtime) if node.version == KeptFolder::VERSION
         if node.folder
           attr(node.ino, 4096_u64, dir_mode, node.mtime)
         else
@@ -320,6 +366,7 @@ module Burl
         end
         node = @nodes[header.nodeid]? || raise Refused.new(Errno::ENOENT)
         raise Refused.new(Errno::EISDIR) if node.folder
+        raise Refused.new(Errno::EROFS) if writes && node.version == KeptFolder::VERSION
         # A writing open holds the whole text, so never more than a save may be.
         if writes && !truncated && node.content.size > Saver::LIMIT
           raise Refused.new(Errno::EFBIG)
@@ -331,7 +378,7 @@ module Burl
         @opened.call(Opened.new(node.stable_id, node.version, @last_handle, header.pid))
         if hooks = @writing
           caller = hooks.who.call(header.pid)
-          if access != 1 && !truncated
+          if access != 1 && !truncated && node.version != KeptFolder::VERSION
             hooks.read.call(caller, node.stable_id, node.version, node.content)
           end
           return open_to_write(header.nodeid, node, flags, caller) if writes
@@ -365,6 +412,7 @@ module Burl
         name, _ = name_in(body[sizeof(Wire::CreateIn)..])
         tree = @tree.call
         folder = folder_of(tree, header.nodeid)
+        raise Refused.new(Errno::EPERM) if folder == KeptFolder::NAME
         raise Refused.new(Errno::EEXIST) if tree.child(folder, name) || @temps.find(folder, name)
         taken = Temps.name?(name) do |beside|
           note = tree.child(folder, beside)
@@ -390,6 +438,7 @@ module Burl
         name, _ = name_in(body)
         tree = @tree.call
         folder = folder_of(tree, parent)
+        raise Refused.new(Errno::EPERM) if folder == KeptFolder::NAME
         @temps.unlink(temp_named(tree, folder, name))
         Bytes.empty
       end
@@ -509,6 +558,13 @@ module Burl
         folder = folder_of(tree, nodeid)
         own = nodeid == ROOT_NODE ? ROOT_NODE : @nodes[nodeid].ino
         entries = [Listed.new(".", own, DT_DIR), Listed.new("..", own, DT_DIR)]
+        if folder == KeptFolder::NAME
+          KeptFolder.files(texts, tree).each_with_index do |(name, _), i|
+            entries << Listed.new(name, KEPT_INO + i + 1, DT_REG)
+          end
+        elsif !folder && !texts.empty?
+          entries << Listed.new(KeptFolder::NAME, KEPT_INO, DT_DIR)
+        end
         tree.children(folder).each do |child|
           entries << Listed.new(child.name, ino_of(child.note, child.folder),
             child.folder ? DT_DIR : DT_REG)

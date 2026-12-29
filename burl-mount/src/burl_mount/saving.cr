@@ -27,7 +27,8 @@ module Burl
             nil
           end,
           said: said,
-          shut: ->(note : String) { shut?(writing, note) })
+          shut: ->(note : String) { shut?(writing, note) },
+          kept: -> { keeper.texts })
       end
 
       # Whether the note is archived, by the rule the save itself is held to,

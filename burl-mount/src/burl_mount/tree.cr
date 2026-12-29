@@ -1,3 +1,4 @@
+require "./kept_folder"
 require "./names"
 
 module Burl
@@ -31,7 +32,7 @@ module Burl
           next unless notes
           names = Names.folder(notes.map do |n|
             Names::Entry.new(n.stable_id, n.title, n.format, n.extension)
-          end)
+          end, key ? [] of String : [KeptFolder::NAME])
           children = [] of Child
           notes.each do |note|
             @notes[note.stable_id] = note

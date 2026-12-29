@@ -13,6 +13,16 @@ module Burl
 
       private record Kept, path : String, at : Time, size : Int64
 
+      # One kept text: in a file at `path`, or in memory.
+      record Text, note : String, at : Time, size : Int32, path : String?, held : Bytes? do
+        def content : Bytes
+          held || File.open(path.not_nil!, &.getb_to_end)
+        end
+      end
+
+      # What could not be written, until the program ends.
+      @held = [] of Text
+
       # The folder for this notebook, made when first needed.
       getter folder : String
 
@@ -32,8 +42,30 @@ module Burl
         prune(path, now)
         path
       rescue File::Error | IO::Error
-        @said.call("note #{note} was not saved: #{reason}. The text could not be kept either")
+        hold(note, bytes, now)
+        @said.call("note #{note} was not saved: #{reason}. The text could not be written, " \
+                   "and is held until unmount")
         nil
+      end
+
+      # What is kept, for the mount to show.
+      def texts : Array(Text)
+        written = entries.compact_map do |kept|
+          note = File.basename(kept.path)[/\A([0-9a-f]{32})-/, 1]?
+          note && Text.new(note, kept.at, kept.size.to_i, kept.path, nil)
+        end
+        written + @held
+      rescue File::Error | IO::Error
+        @held.dup
+      end
+
+      # The oldest go past the ceiling, and the newest stays.
+      private def hold(note : String, bytes : Bytes, now : Time) : Nil
+        return if @held.any? { |text| text.note == note && text.content == bytes }
+        @held << Text.new(note, now, bytes.size, nil, bytes.dup)
+        while @held.size > 1 && @held.sum(&.size) > @max_bytes
+          @held.shift
+        end
       end
 
       # Removes what is past its age, though nothing new is kept.
