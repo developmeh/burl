@@ -84,6 +84,19 @@ describe Burl::Mount::Held do
     result.waiting.map(&.text).should eq ["do we not want? {single}"]
   end
 
+  it "puts a ticked task the file moved into an answered question above its heading" do
+    note = note_of("- [x] buy cups", "", "## Tea? {single}", "", "- [x] green", "- [ ] black")
+    saved = lines_of(note)
+    saved.push(saved.shift)
+    result = hold(saved, note, note)
+    texts(result).should eq ["", "- [x] buy cups", "## Tea? {single}", "", "- [x] green", "- [ ] black"]
+    result.waiting.should be_empty
+    result.options.should eq 0
+    kept = Held.kept(saved, note, note)
+    kept.lines.map(&.[1]).should eq texts(result)
+    kept.dropped.should eq 0
+  end
+
   it "leaves a new option in an answered question unticked, and counts it" do
     saved = lines_of(answered) + [{nil.as(String?), "- [ ] later"}]
     result = hold(saved, answered, answered)

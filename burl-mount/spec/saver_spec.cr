@@ -246,6 +246,36 @@ describe Burl::Mount::Saver do
     end
   end
 
+  moved_in = "\n## Tea? {single}\n\n- [x] green\n- [ ] black\n- [x] buy cups\n"
+  tasked = "- [x] buy cups\n\n## Tea? {single}\n\n- [x] green\n- [ ] black"
+
+  it "keeps a question answered when the file moves a done task into its list" do
+    with_scratch do |s|
+      note = s.note(tasked)
+      s.read(VIM, note)
+      s.save(note, moved_in)
+      body = s.body(note)
+      BurlMd.questions(body).map(&.answers).should eq [["green"]]
+      body.should contain "- [x] buy cups\n## Tea? {single}"
+      s.cards(note).should be_empty
+    end
+  end
+
+  it "names the same lines after a line is put above an underlined heading" do
+    with_scratch do |s|
+      note = s.note("Which tea? {single}\n---\n\n- [x] green\n- [ ] black")
+      s.read(VIM, note)
+      file = "Which tea? {single}\n---\nthe small cup\n\n- [x] green\n- [ ] black\n"
+      s.save(note, file).outcome.should eq Saver::Outcome::Saved
+      first = s.body(note)
+      first.should start_with "the small cup\n"
+      BurlMd.questions(first).map(&.answers).should eq [["green"]]
+      s.save(note, file)
+      s.body(note).should eq first
+      s.cards(note).should be_empty
+    end
+  end
+
   describe "on a notebook a newer burl upgraded" do
     it "keeps three saves in the log, and the replay adds the new line once" do
       with_scratch do |s|
@@ -313,6 +343,20 @@ describe Burl::Mount::Saver do
               answered.map { |q| {q.title, q.answers} }.should eq [{"Tea?", ["b"]}]
             end
           end
+        end
+      end
+    end
+
+    it "replays a done task moved into an answered question above its heading" do
+      with_scratch do |s|
+        note = s.note(tasked)
+        s.read(VIM, note)
+        s.upgrade
+        s.save(note, moved_in).outcome.should eq Saver::Outcome::Kept
+        s.replay do |_, notes, _|
+          body = notes.find(note.id).not_nil!.body
+          BurlMd.questions(body).map(&.answers).should eq [["green"]]
+          body.should contain "- [x] buy cups\n## Tea? {single}"
         end
       end
     end
