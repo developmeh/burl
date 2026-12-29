@@ -149,6 +149,24 @@ private CHANGES = {
   "a body changed"           => ->(book : Book) { book.notes.set_body(book.ids["alone"], "something") },
 }
 
+describe "the files that draw a page" do
+  sources = File.join(__DIR__, "..", "src", "burl")
+
+  it "call no clock, environment or file, which a publish could not ask about again" do
+    found = Burl::HtmlExport::DRAWING_FILES.flat_map do |name|
+      File.read_lines(File.join(sources, name)).reject(&.lstrip.starts_with?('#'))
+        .select(&.matches?(/\bTime\.|\bENV\b|\bDir\.|\bFile\.(?!join\b|basename\b|extname\b)/))
+        .map { |line| "#{name}: #{line.strip}" }
+    end
+    found.should be_empty
+  end
+
+  it "are every file of the export but the two that write it" do
+    named = Dir.children(sources).select { |name| name.starts_with?("html_export") && name.ends_with?(".cr") }
+    (named - Burl::HtmlExport::DRAWING_FILES).sort!.should eq(["html_export_kept.cr", "html_export_write.cr"])
+  end
+end
+
 describe "a publish into the folder published before, by the pages it draws" do
   it "draws none when nothing changed" do
     with_book do |book|

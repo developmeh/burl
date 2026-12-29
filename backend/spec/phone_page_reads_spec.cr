@@ -88,7 +88,7 @@ module Burl
       asked "pages", "base", "files", "answerable", "title", "stylesheet", "furniture", "roots",
         "children_of(id : Int64)", "resolve(ref : WikiLinks::Ref)", "page(id : Int64)",
         "page_href?(href : String)", "stylesheet_href(nested : Bool)", "line(ref : WikiLinks::Ref)",
-        "holds?(char : Char)", "attachment_href(note_id : Int64, url : String)"
+        "holds?(char : Char)", "attachment_href(note_id : Int64, url : String)", "files?(note_id : Int64)"
     end
 
     private def self.note_html(page : Page, site : Site) : String
@@ -181,7 +181,7 @@ READ = [
   "other id", "other parent_id", "other title",
   "own body", "own format", "own id", "own parent_id", "own stable_id", "own title",
   "page note",
-  "site answerable", "site attachment_href", "site base", "site children_of", "site files",
+  "site answerable", "site attachment_href", "site base", "site children_of", "site files?",
   "site furniture", "site holds?", "site href", "site line", "site page", "site page_href?",
   "site resolve", "site stylesheet_href",
 ]
@@ -200,9 +200,10 @@ describe "what a note's page is drawn from" do
       id parent_id rich_spans sort_key stable_id title updated_at view])
     Burl::Attachment.field_names.sort.should eq(%w[created_at external_path file_id filename kind
       mime note_id origin presence row_id shortcut_id size])
-    Burl::HtmlExport.site_methods.should eq(%w[answerable answerable= attachment_href base
-      children_of files files_named_by_lines furniture furniture= holds? initialize line name_files
-      page page_href? pages resolve roots stylesheet stylesheet= stylesheet_href title title=])
+    Burl::HtmlExport.site_methods.should eq(%w[answer answerable answerable= answers ask attachment_href base
+      children_of describe drawing files files? files_named_by_lines furniture furniture= holds?
+      initialize line name_files page page_href? pages resolve roots stylesheet stylesheet=
+      stylesheet_href title title=])
   end
 
   it "has no remark in it" do

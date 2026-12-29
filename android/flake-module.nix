@@ -140,6 +140,8 @@
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR CRYSTAL_CACHE_DIR=$TMPDIR/crystal-cache
+          # A new engine draws every published page once (HtmlExport::RENDERER).
+          export BURL_BUILD_STAMP=$out
           cd backend
           ${(import ../backend/shards.nix { inherit pkgs lib; }).vendorShards}
           chmod -R u+w lib/cmark/ext src

@@ -16,6 +16,8 @@ require "./html_export_page"
 require "./html_export_names"
 require "./html_export_furniture"
 require "./html_export_kept"
+require "./html_export_asked"
+require "./html_export_write"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -390,6 +392,7 @@ module Burl
       # burl-ui's own rule, so the page shows the attachment the app draws
       # for the same text.
       def attachment_href(note_id : Int64, url : String) : String?
+        ask("a", note_id.to_s, url)
         return nil unless list = @attachments[note_id]?
         return nil unless attachment = AttachmentDestinations.resolve(list, url)
         return nil unless name = @file_names[note_id]?.try(&.[attachment.filename]?)
@@ -397,11 +400,17 @@ module Burl
         base ? "#{base}#{NOTES_DIR}/#{relative}" : relative
       end
 
+      def files?(note_id : Int64) : Bool
+        ask("f", note_id.to_s)
+        @files.has_key?(note_id)
+      end
+
       def roots : Array(Note)
         @roots
       end
 
       def children_of(id : Int64) : Array(Note)
+        ask("c", id.to_s)
         @children[id]? || [] of Note
       end
 
@@ -424,21 +433,26 @@ module Burl
       # as a title outside it does, and the caller writes plain text.
       def resolve(ref : WikiLinks::Ref) : Page?
         id = if stable_id = ref.id
+               ask("r", stable_id)
                @by_stable_id[stable_id]?
              else
-               @by_title[LinkIdentity.resolution_key(ref.target)]?
+               key = LinkIdentity.resolution_key(ref.target)
+               ask("t", key)
+               @by_title[key]?
              end
         return nil unless id
         @pages[id]?
       end
 
       def page(id : Int64) : Page?
+        ask("p", id.to_s)
         @pages[id]?
       end
 
       # Whether `href`, as a page of this export writes it, is a link to
       # another of its pages (`HtmlExport.note_link_names`).
       def page_href?(href : String) : Bool
+        ask("h", href)
         hrefs = @page_hrefs ||= @pages.each_value.flat_map { |page| [page.href, page.index_href] }.to_set
         hrefs.includes?(href)
       end
@@ -459,6 +473,7 @@ module Burl
       # text never carries.
       def line(ref : WikiLinks::Ref) : EmbeddedLine?
         return nil unless ref.transclude && (line_id = ref.id)
+        ask("l", line_id)
         @lines[line_id]?
       end
 
@@ -467,88 +482,12 @@ module Burl
       # (`HtmlExport.code_link_marks`): a line an embed brings in, and a
       # note's title, which a citation's footnote writes (`#footnotes`).
       def holds?(char : Char) : Bool
-        @lines.each_value.any?(&.text.includes?(char)) ||
-          @pages.each_value.any?(&.note.title.includes?(char)) # rule:codelinktitles
-      end
-    end
-
-    # Writes `notes` to `directory` as an index plus one page each.
-    #
-    # Takes an `Array(Note)` rather than a `DB::Database` -- unlike
-    # `SqlExport`, whose subject genuinely *is* a database. What gets
-    # exported (everything, or one subtree) is `Database#export_html`'s
-    # question to answer with `Notes`, and keeping it out of here is
-    # what lets the whole exporter be specced over plain values, links
-    # and all, with no SQLite in the way.
-    #
-    # `lines` is the same bargain for embeds: the lines the notes' embeds
-    # name, keyed by line id, looked up by the caller (`.embedded_line_ids`
-    # says which) so a line stays a plain value here too.
-    def self.write(notes : Array(Note), directory : String, title : String,
-                   lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
-                   base_url : String? = nil, stylesheet : String? = nil) : Nil
-      write(notes, directory, title, lines, base_url, {} of Int64 => Array(Attachment), stylesheet: stylesheet) { }
-    end
-
-    # The same, with each note's attachments written beside the pages, in
-    # `notes/<id>-files/`, and every `src` or `href` in a markdown body
-    # that names one pointed at its file (BUG EXPORTIMG, plan 285).
-    # `attachments` holds the ones to write, keyed by note id; the block
-    # writes one attachment's bytes to the file it is handed, which keeps
-    # reading the database with the caller, as `lines` does, and lets a
-    # large file go through a chunk at a time rather than whole (plan 285
-    # backlog).
-    #
-    # Two options the phone's engine uses (plan 1507, DROID-ENGINE), both
-    # off for the desktop's publish. `answerable` marks the question cards
-    # with the note, question and option they draw (`Site#answerable`).
-    # `only` writes that one note's page and its attachments into an
-    # existing tree and nothing else, which is how the phone redraws a page
-    # after an answer without writing the whole notebook again. The site is
-    # still built from every note, so the page's links resolve as before.
-    #
-    # `stylesheet` is a CSS file of the site's own: it is copied into
-    # `directory` under its own name, and every page links it after burl's
-    # stylesheet, so its rules win (design note 2172). Restyling the site
-    # later is replacing that one file.
-    #
-    # `kept` writes into a tree written before (`Kept`), the phone's too.
-    def self.write(notes : Array(Note), directory : String, title : String,
-                   lines : Hash(String, EmbeddedLine), base_url : String?,
-                   attachments : Hash(Int64, Array(Attachment)),
-                   answerable : Bool = false, only : Int64? = nil,
-                   stylesheet : String? = nil, kept : Kept? = nil,
-                   & : Attachment, IO ->) : Nil
-      # A page is UTF-8 throughout, whatever bytes the notes hold.
-      notes = notes.map(&.scrubbed)
-      lines = lines.transform_values { |line| EmbeddedLine.new(line.text.scrub, line.format, line.note_id) }
-      title = title.scrub
-      notes, furniture = answerable ? {notes, {} of Int64 => Furniture} : split_furniture(notes)
-      furniture_ids = furniture.each_value.flat_map { |pair| [pair.header, pair.footer].compact.map(&.id) }.to_set
-      site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" }, attachments, furniture_ids)
-      site.furniture = furniture
-      site.answerable = answerable
-      site.title = title
-      site.stylesheet = stylesheet.try { |path| stylesheet_name(path) }
-      Dir.mkdir_p(File.join(directory, NOTES_DIR))
-      if (path = stylesheet) && (name = site.stylesheet) && !only
-        File.copy(path, File.join(directory, name))
-      end
-      put_page(kept, directory, INDEX_FILE, index_html(site, title)) unless only
-      site.pages.each_value do |page|
-        next if only && page.note.id != only
-        put_page(kept, directory, File.join(NOTES_DIR, page.filename), note_html(page, site))
-      end
-      site.files.each do |note_id, entries|
-        next if only && note_id != only
-        folder = File.join(directory, NOTES_DIR, files_dir_for(note_id))
-        Dir.mkdir_p(folder)
-        entries.each do |(attachment, name)|
-          path = File.join(NOTES_DIR, files_dir_for(note_id), name)
-          put_file(kept, directory, path, attachment) { |file| yield attachment, file }
+        ask("x", char.ord.to_s)
+        @holds.fetch(char) do
+          @holds[char] = @lines.each_value.any?(&.text.includes?(char)) ||
+                         @pages.each_value.any?(&.note.title.includes?(char)) # rule:codelinktitles
         end
       end
-      only ? kept.try(&.finish_note) : kept.try(&.finish_tree)
     end
 
     # The name a site's stylesheet takes in the export's top folder: its
@@ -849,7 +788,7 @@ module Burl
     # name, and an embedded line is mapped against the note it is a line
     # of, by `#embedded_markdown` (burl-support's X1 and X3).
     private def self.map_attachments(markdown : String, note_id : Int64, site : Site) : String
-      return markdown unless site.files.has_key?(note_id)
+      return markdown unless site.files?(note_id)
       AttachmentDestinations.map(markdown) { |url| site.attachment_href(note_id, url) }
     end
 

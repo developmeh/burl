@@ -235,7 +235,7 @@ describe "what a publish leaves when it is stopped, or its list is not to be tru
   {
     "is missing"               => ->(_list : String) { nil.as(String?) },
     "is damaged"               => ->(list : String) { (list + "half a li").as(String?) },
-    "is from another version"  => ->(list : String) { list.sub("burl-kept 1 ", "burl-kept 0 ").as(String?) },
+    "is from another version"  => ->(list : String) { list.sub("burl-kept 2 ", "burl-kept 1 ").as(String?) },
     "is not the list it wrote" => ->(_list : String) { "nonsense\n".as(String?) },
   }.each do |how, spoil|
     it "writes every file again when the list #{how}" do
