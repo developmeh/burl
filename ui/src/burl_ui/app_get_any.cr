@@ -252,7 +252,7 @@ module Burl
         h = {lines.size * (EMPTY_TEXT_SIZE + 2) + 10, LINK_BUTTON_HEIGHT}.max
         x = pane_x + (pane_w - w) // 2
         draw_get_button(lines, x, y, w, h, EMPTY_TEXT_SIZE)
-        record_region("body.get.button", x, y, w, h)
+        record_region("body.get_button", x, y, w, h)
         @empty_get_rect = {x, y, w, h}
       end
 
@@ -264,7 +264,7 @@ module Burl
         lw = measure_text(GET_TYPE_LABEL, EMPTY_TEXT_SIZE)
         lx = pane_x + (pane_w - lw) // 2
         draw_text(GET_TYPE_LABEL, lx, y, EMPTY_TEXT_SIZE, Palette.link)
-        record_region("body.get.type", lx, y, lw, EMPTY_TEXT_SIZE)
+        record_region("body.get_type", lx, y, lw, EMPTY_TEXT_SIZE)
         @get_type_rect = {lx, y - 4, lw, EMPTY_TEXT_SIZE + 8}
       end
 

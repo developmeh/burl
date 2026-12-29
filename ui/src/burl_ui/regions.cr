@@ -310,18 +310,17 @@ module Burl
         body.scrollbar
         body.empty_recent
         body.empty_recent.tip
-        body.get
-        body.get.button
-        body.get.type
-        body.get.disc
-        body.get.disc.list
-        body.get.disc.row
-        body.get.disc.tag
-        body.get.disc.get
-        body.get.disc.look_again
-        body.get.disc.status
-        body.get.disc.status_room
-        body.get.disc.bar
+        body.get_button
+        body.get_type
+        body.get_disc
+        body.get_disc.list
+        body.get_disc.row
+        body.get_disc.tag
+        body.get_disc.get
+        body.get_disc.look_again
+        body.get_disc.status
+        body.get_disc.status_room
+        body.get_disc.bar
         get_offer
         get_offer.button
         context

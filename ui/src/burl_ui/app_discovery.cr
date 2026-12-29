@@ -775,7 +775,7 @@ module Burl
       # `#record_in_serve_band` does for a line of text.
       private def record_disc_rect(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
         if get_page_listing?
-          record_region(name.sub("panel.serve.", "body.get."), x, y, w, h) if w > 0
+          record_region(name.sub("panel.serve.", "body.get_"), x, y, w, h) if w > 0
           return
         end
         top, band_h = serve_scroll_band
