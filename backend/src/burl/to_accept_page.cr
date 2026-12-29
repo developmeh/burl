@@ -98,19 +98,35 @@ module Burl
       # A caller that names no characters it cannot draw.
       ALL_DRAWN = ->(_char : Char) { true }
 
-      # A line of the notebook as the page draws it: its control, format and
-      # separator characters become spaces, and its indent stays. A line
-      # that held one says so at its end, and so does a line with a character
-      # `draws` is false for; a tab is not counted as either.
-      def self.clean(line : String, draws : Char -> Bool = ALL_DRAWN) : String
+      # Control, format, line separator and paragraph separator characters,
+      # the tab apart.
+      UNSEEN = /(?!\t)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/
+
+      # Whether `char` is drawn as it is: a tab, or a character `draws` is
+      # true for that is no control, format or separator character.
+      def self.draws?(char : Char, draws : Char -> Bool = ALL_DRAWN) : Bool
+        char == '\t' || (draws.call(char) && !UNSEEN.matches?(char.to_s))
+      end
+
+      # A line as written, the way every text that waits for a press is
+      # drawn: `?` for each character that is not drawn as it is.
+      def self.drawn(line : String, draws : Char -> Bool = ALL_DRAWN) : String
+        line.scrub.gsub { |char| draws?(char, draws) ? char : '?' }
+      end
+
+      # Whether the line holds a character that is not drawn as it is.
+      def self.marked?(line : String, draws : Char -> Bool = ALL_DRAWN) : Bool
         whole = line.scrub
-        tidied = Joiners.tidy(whole)
-        drawn = tidied.gsub(/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").rstrip
-        hidden = whole != line || tidied != whole ||
-                 whole.matches?(/(?![\x{200C}\x{200D}\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/) ||
-                 whole.each_char.any? { |char| char != '\t' && !draws.call(char) }
-        return drawn unless hidden
-        drawn.blank? ? HIDDEN : "#{drawn}   #{HIDDEN}"
+        whole != line || whole.each_char.any? { |char| !draws?(char, draws) }
+      end
+
+      # A line of the notebook as the page draws it: the line as `.drawn`
+      # gives it, a tab as one space, its indent kept and its end trimmed.
+      # A marked line says so at its end.
+      def self.clean(line : String, draws : Char -> Bool = ALL_DRAWN) : String
+        shown = drawn(line, draws).tr("\t", " ").rstrip
+        return shown unless marked?(line, draws)
+        shown.blank? ? HIDDEN : "#{shown}   #{HIDDEN}"
       end
     end
   end
