@@ -392,13 +392,13 @@ describe "REVIEW 3101: the To accept page" do
     end
   end
 
-  it "marks a line with a character the window cannot draw, and leaves the others" do
+  it "draws ? for a character the window cannot draw and marks the line, and leaves the others" do
     mark = Burl::ToAccept::PageRead::HIDDEN
     mark.should eq("(this line has characters burl cannot draw)")
-    Burl::UI::ShownLine.of("Push \u{0434}\u{0430} now").should eq("Push \u{0434}\u{0430} now   #{mark}")
-    Burl::UI::ShownLine.of("Push \u{1F600}").should eq("Push \u{1F600}   #{mark}")
-    Burl::UI::ShownLine.of("Push\u{FE0F} now").should eq("Push\u{FE0F} now   #{mark}")
-    Burl::UI::ShownLine.of("a\u{200D}b").should end_with(mark)
+    Burl::UI::ShownLine.of("Push \u{0434}\u{0430} now").should eq("Push ?? now   #{mark}")
+    Burl::UI::ShownLine.of("Push \u{1F600}").should eq("Push ?   #{mark}")
+    Burl::UI::ShownLine.of("Push\u{FE0F} now").should eq("Push? now   #{mark}")
+    Burl::UI::ShownLine.of("a\u{200D}b").should eq("a?b   #{mark}")
     Burl::UI::ShownLine.of("Push \u{00E9}t\u{00E9}").should eq("Push \u{00E9}t\u{00E9}")
     Burl::UI::ShownLine.of("\tPush now").should eq(" Push now")
     Burl::UI::ShownLine.of("Push now?").should eq("Push now?")
@@ -412,9 +412,9 @@ describe "REVIEW 3101: the To accept page" do
       c.app.tpa_open!
       mark = Burl::ToAccept::PageRead::HIDDEN
       c.app.tpa_press!(TpaTarget::Row, c.app.tpa_key(c.work, TPA_GUIDANCE))
-      c.app.tpa_text.should eq(["Ask before you push.", "\u{4F60}\u{597D}   #{mark}"])
+      c.app.tpa_text.should eq(["Ask before you push.", "??   #{mark}"])
       c.app.tpa_press!(TpaTarget::Row, c.app.tpa_key(c.tidy, TPA_RECIPE))
-      c.app.tpa_text.last.should eq("  Archive [[Inbox]] \u{0434}\u{0430}   #{mark}")
+      c.app.tpa_text.last.should eq("  Archive [[Inbox]] ??   #{mark}")
     end
   end
 end

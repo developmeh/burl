@@ -139,23 +139,27 @@ describe "Burl::ToAccept::PageRead (REVIEW 3101)" do
     end
   end
 
-  it "draws no control or format character of a line, keeps its indent, and says so on the line" do
+  it "draws ? for each control or format character of a line, keeps its indent, and says so on the line" do
     note = Burl::ToAccept::PageRead::HIDDEN
     note.should eq("(this line has characters burl cannot draw)")
-    Burl::ToAccept::PageRead.clean("  Archive\u{202E} a\u{0007} ").should eq("  Archive  a   #{note}")
-    Burl::ToAccept::PageRead.clean("\u{200B}\u{2060}").should eq(note)
-    Burl::ToAccept::PageRead.clean("\u{200D}").should eq(note)
+    Burl::ToAccept::PageRead.clean("  Archive\u{202E} a\u{0007} ").should eq("  Archive? a?   #{note}")
+    Burl::ToAccept::PageRead.clean("\u{200B}\u{2060}").should eq("??   #{note}")
+    Burl::ToAccept::PageRead.clean("\u{200D}").should eq("?   #{note}")
     Burl::ToAccept::PageRead.clean("\tArchive a  ").should eq(" Archive a")
     Burl::ToAccept::PageRead.clean("Archive a").should eq("Archive a")
     Burl::ToAccept::PageRead.lines_of("a\r\nb").should eq(["a", "b"])
+    # The line as written, for a caller that says so beside it: a tab stays.
+    Burl::ToAccept::PageRead.drawn("a\u{202E}\tb ").should eq("a?\tb ")
+    Burl::ToAccept::PageRead.marked?("a\u{202E}b").should be_true
+    Burl::ToAccept::PageRead.marked?("\ta b").should be_false
   end
 
-  it "marks a line with a character its caller cannot draw, a tab aside" do
+  it "draws ? for a character its caller cannot draw and marks the line, a tab aside" do
     note = Burl::ToAccept::PageRead::HIDDEN
     ascii = ->(char : Char) { char.ascii? && !char.ascii_control? }
-    Burl::ToAccept::PageRead.clean("Push \u{0434}\u{0430}", ascii).should eq("Push \u{0434}\u{0430}   #{note}")
+    Burl::ToAccept::PageRead.clean("Push \u{0434}\u{0430}", ascii).should eq("Push ??   #{note}")
     Burl::ToAccept::PageRead.clean("\tPush now?", ascii).should eq(" Push now?")
-    Burl::ToAccept::PageRead.lines_of("a\n\u{00E9}", ascii).should eq(["a", "\u{00E9}   #{note}"])
+    Burl::ToAccept::PageRead.lines_of("a\n\u{00E9}", ascii).should eq(["a", "?   #{note}"])
     Burl::ToAccept::PageRead.clean("Push \u{0434}\u{0430}").should eq("Push \u{0434}\u{0430}")
   end
 end
