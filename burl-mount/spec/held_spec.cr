@@ -65,6 +65,24 @@ describe Burl::Mount::Held do
     result.restored.should eq 1
   end
 
+  it "puts a line written inside an answered question above its heading" do
+    saved = lines_of(answered)
+    saved.insert(1, {nil.as(String?), "only the green one"})
+    saved.insert(4, {nil.as(String?), "  - and no milk"})
+    texts(hold(saved, answered, answered)).should eq [
+      "only the green one", "  - and no milk", "## Tea? {single}", "", "- [x] yes", "- [ ] no",
+    ]
+  end
+
+  it "holds every line of a heading that is wrapped over several" do
+    note = note_of("Which tea", "do we want? {single}", "---", "", "- [x] green", "- [ ] black")
+    saved = lines_of(note)
+    saved[1] = {"l1", "do we not want? {single}"}
+    result = hold(saved, note, note)
+    texts(result).should eq note.map(&.[1])
+    result.waiting.map(&.text).should eq ["do we not want? {single}"]
+  end
+
   it "lets the whole of an answered question go" do
     result = hold([{nil, "gone"}] of Line, answered, answered)
     texts(result).should eq ["gone"]

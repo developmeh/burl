@@ -293,6 +293,31 @@ describe Burl::Mount::Saver do
       end
     end
 
+    TWO = "## Tea? {single}\n\n- [ ] a\n- [ ] b\n\n## Cats? {single}\n\n- [ ] c\n- [ ] d"
+
+    { {"moved under another question", "## Tea? {single}\n\n- [ ] a\n\n## Cats? {single}\n\n- [ ] b\n- [ ] c\n- [ ] d"},
+     {"moved there with its heading gone", "- [ ] a\n\n## Cats? {single}\n\n- [ ] b\n- [ ] c\n- [ ] d"},
+    }.each do |(what, file)|
+      {VIM, ECHO}.each do |who|
+        it "keeps a tick given since under its own question: the option #{what}, pid #{who.pid}" do
+          with_scratch do |s|
+            note = s.note(TWO)
+            s.read(VIM, note)
+            lines = s.notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+            lines[3] = {lines[3][0], "- [x] b"}
+            s.notes.set_body_lines(note.id, lines)
+            s.upgrade
+            s.save(note, file, by: who).outcome.should eq Saver::Outcome::Kept
+            s.replay do |_, notes, _|
+              body = notes.find(note.id).not_nil!.body
+              answered = BurlMd.questions(body).reject(&.answers.empty?)
+              answered.map { |q| {q.title, q.answers} }.should eq [{"Tea?", ["b"]}]
+            end
+          end
+        end
+      end
+    end
+
     it "carries no tick into the replay" do
       with_scratch do |s|
         note = s.note("## Tea? {single}\n\n- [ ] yes\n- [ ] no")
