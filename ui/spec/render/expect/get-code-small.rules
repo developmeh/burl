@@ -1,7 +1,0 @@
-# The same in burl's own 800x450 window: the line is in view with the field.
-mode Serve
-region_count panel.serve.get_unmet 2
-covered_by_design body.path panel.serve 1
-covered_by_design context.rule panel.serve 1
-covered_by_design context.switch panel.serve 1
-covered_by_design context.header_rule panel.serve 1

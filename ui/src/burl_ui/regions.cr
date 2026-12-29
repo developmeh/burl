@@ -453,7 +453,6 @@ module Burl
         panel.serve.disc.get
         panel.serve.get_type
         panel.serve.get_address
-        panel.serve.get_unmet
         panel.serve.pair-request
         panel.serve.pair-request.rows
         panel.serve.pair-request.passphrase

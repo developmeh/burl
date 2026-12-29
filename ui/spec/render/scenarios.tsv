@@ -2199,7 +2199,6 @@ get-code	file-menu,serve,disc:lan,disc-hover:none,get-row:0,browse-confirm	4	128
 get-second	file-menu,serve,disc:lan,disc-hover:none,get-pin:second	4	1280x800
 get-fetching	file-menu,serve,disc:lan,disc-hover:none,get-pin:fetching	4	1280x800
 get-offer	get-pin:offer	4	1280x800
-get-code-small	file-menu,serve,disc:lan,disc-hover:none,get-row:0,browse-confirm	4	800x450
 get-list-panel-small	file-menu,get-list,disc:lan,disc-hover:none	4	800x450
 get-open-here-small	file-menu,serve,disc:lan,disc-hover:none,get-open-here:2,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down	4	800x450
 

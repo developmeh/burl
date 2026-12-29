@@ -285,34 +285,21 @@ describe "the open here mark on a row" do
   end
 end
 
-private UNMET = "burl has not met this computer before. Another computer could be using its name."
-
-# The press on the listed row, the file chosen: the code step.
-private def ga_row_get(w : GaWorld) : Nil
-  w.app.get_from!("http://10.0.0.5:7373", "research on nixos")
-  w.app.spec_actions["escape"].call
-  w.app.get_notebook_into!("http://10.0.0.5:7373", File.join(w.folder, "research.burl")).should be_nil
-end
-
 describe "what a row of the list says about its computer" do
-  it "says unverified for one not met, at the code step too" do
+  it "says unverified for one not met" do
     ga_world(:other) do |w|
       w.app.spec_actions["serve"].call
       w.app.ga_list!
       w.app.ga_marks.should eq(["unverified"])
-      ga_row_get(w)
-      w.app.unmet_line.should eq(UNMET)
     end
   end
 
-  it "says trusted for one synced with by signature, and nothing more at the code step" do
+  it "says trusted for one synced with by signature" do
     ga_world(:other) do |w|
       w.app.spec_actions["serve"].call
       w.app.ga_list!
       w.app.ga_trust!
       w.app.ga_marks.should eq(["trusted"])
-      ga_row_get(w)
-      w.app.unmet_line.should be_nil
     end
   end
 
@@ -322,8 +309,6 @@ describe "what a row of the list says about its computer" do
       ga_synced(w)
       w.app.ga_list!
       w.app.ga_marks.should eq(["unverified", "open here"])
-      ga_row_get(w)
-      w.app.unmet_line.should eq(UNMET)
     end
   end
 
@@ -332,18 +317,6 @@ describe "what a row of the list says about its computer" do
       w.app.spec_actions["get-list"].call
       w.app.ga_list!
       w.app.ga_marks.should eq(["unverified"])
-    end
-  end
-
-  it "adds nothing for a typed address" do
-    ga_world(:other) do |w|
-      w.app.spec_actions["serve"].call
-      w.app.ga_list!
-      w.app.ga_type_url!(w.url)
-      w.app.spec_actions["get-from-address"].call
-      w.app.spec_actions["escape"].call
-      w.app.get_notebook_into!(w.url, File.join(w.folder, "research.burl")).should be_nil
-      w.app.unmet_line.should be_nil
     end
   end
 end

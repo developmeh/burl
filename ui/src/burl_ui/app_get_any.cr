@@ -30,11 +30,7 @@ module Burl
         Panel
       end
 
-      GET_UNMET = "burl has not met this computer before. Another computer could be using its name."
-
       @get_list : GetList? = nil
-      # The address of the row pressed, when that row was not a trusted one.
-      @get_unmet : String? = nil
 
       # The fetch under way is a get: the computer named, and whether a code
       # was needed for it.
@@ -56,19 +52,9 @@ module Burl
         name, on, host = stated.rpartition(" on ")
         name, host = stated, on_computer || pull_host_of(url) || url if on.empty?
         @get_asked = {url, App.bare_file_stem(name), host, name}
-        # Taken at the press: the row may have left the list by the code step.
-        row = @disc_source.try(&.snapshot.rows.find { |r| r.base_url == url })
-        @get_unmet = row && !disc_row_trusted?(row) ? url : nil
+
         last = @settings.existing_recent_paths.first?
         open_file_browser!(BrowsePurpose::GetNotebook, start_dir: last.try { |path| File.dirname(path) })
-      end
-
-      # The line under the code field: a code is about to be typed for a
-      # computer the list did not show as trusted.
-      def unmet_line : String?
-        url = pull_address
-        return unless @get_unmet == url && @get_needs_code && get_destination_for(url)
-        GET_UNMET
       end
 
       # The first button's word: while getting, Pull would mean something else.

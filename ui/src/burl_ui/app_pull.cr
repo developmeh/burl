@@ -677,8 +677,7 @@ module Burl
         row += PULL_LINE_H
         draw_pull_field(@pull_code_field, left, row, 120, @pull_focus == "code" && @send_stage != "sending")
         @pull_code_rect = {left, row, 120, PULL_FIELD_H}
-        row = draw_get_unmet(left, row + PULL_FIELD_H + 4, text_w)
-        row = draw_web_server_warning(left, row, text_w)
+        row = draw_web_server_warning(left, row + PULL_FIELD_H + 4, text_w)
         under = serve_no_code_line.try { |line| Footer.truncate(line, text_w) { |s| measure_text(s, MENU_FONT_SIZE) } }
         draw_text(under || "Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
         row + PULL_LINE_H
@@ -694,21 +693,6 @@ module Burl
         record_in_serve_band("panel.serve.get_address", x, row, w)
         @get_address_rect = {x, row - 2, w, MENU_FONT_SIZE + 4}
       end
-
-      # Under the code field, so it is in view with the field (`GET_UNMET`).
-      private def draw_get_unmet(left : Int32, row : Int32, text_w : Int32) : Int32
-        @get_unmet_bottom = nil
-        return row unless line = unmet_line
-        Footer.wrap(line, text_w, PULL_REFUSAL_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |chunk|
-          draw_text(chunk, left, row, MENU_FONT_SIZE, Palette.remark)
-          record_in_serve_band("panel.serve.get_unmet", left, row, measure_text(chunk, MENU_FONT_SIZE))
-          row += PULL_LINE_H
-        end
-        @get_unmet_bottom = row
-        row
-      end
-
-      @get_unmet_bottom : Int32? = nil
 
       # What stands where the fields do while a link is being pulled
       # (#520 S2, frame (1) as Paul approved it): where it came from, the
