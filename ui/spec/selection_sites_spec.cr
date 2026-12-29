@@ -27,6 +27,7 @@ private SELECTION_SITES = {
   "app_decorate_panels.cr"      => 1,
   "app_dictionary.cr"           => 1,
   "app_draw.cr"                 => 3,
+  "app_empty_recent.cr"         => 1,
   "app_export_links.cr"         => 1,
   "app_file_menu.cr"            => 2,
   "app_find.cr"                 => 2,

@@ -66,7 +66,7 @@ module Burl
         return if w <= 0
         x = pane_x + (pane_w - w) // 2
         entries.each_with_index do |(label, path), i|
-          Raylib.draw_rectangle(x, y, w, EMPTY_RECENT_ROW, HIGHLIGHT) if @empty_recent_over == i
+          Raylib.draw_rectangle(x, y, w, EMPTY_RECENT_ROW, Chrome.selection) if @empty_recent_over == i
           draw_empty_line(label, pane_x, pane_w, y + (EMPTY_RECENT_ROW - EMPTY_TEXT_SIZE) // 2,
             EMPTY_TEXT_SIZE, empty_title_color)
           record_region("body.empty_recent", x, y, w, EMPTY_RECENT_ROW)
