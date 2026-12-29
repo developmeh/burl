@@ -238,11 +238,12 @@
             # is the count that check prints. It reads fixtures by
             # `__DIR__` and kcov maps it by its line tables, and both name
             # the directory it was compiled in, so each suite's source is
-            # unpacked there, under $NIX_BUILD_TOP/source. The four
+            # unpacked there whole (backend reads the guide), under
+            # $NIX_BUILD_TOP/source. The four
             # sources hold disjoint directories, so they share one tree
             # and nothing is ever removed.
             mkdir "$NIX_BUILD_TOP/source"
-            ${lib.concatMapStringsSep "\n" (s: ''cp -r ${s.bin.src}/${s.name} "$NIX_BUILD_TOP/source/${s.name}"'') suiteBins}
+            ${lib.concatMapStringsSep "\n" (s: ''cp -r ${s.bin.src}/. "$NIX_BUILD_TOP/source/"'') suiteBins}
             chmod -R u+w "$NIX_BUILD_TOP/source"
 
             # Called plainly, never inside `( ... ) || ...` or an `if`:
