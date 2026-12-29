@@ -723,8 +723,8 @@ module Burl
           "#{base} · last answered #{App.disc_ago(at, snap.taken_at)}"
         elsif from = r.moved_from
           "#{base} · moved from #{from}"
-        elsif at = r.synced_at
-          "#{base} · #{App.disc_synced(at, snap.taken_at)}"
+        elsif r.synced_at
+          [base, disc_when(r, snap.taken_at)].compact.join(" · ")
         elsif at = r.name_recorded_at
           "#{base} · name from last pull, #{App.disc_ago(at, snap.taken_at)}"
         else

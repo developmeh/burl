@@ -84,7 +84,7 @@ module Burl
         # for a row that has not moved while the panel was open. A row moves
         # only once its old address has stopped answering (REVIEW 2582).
         getter moved_from : String?
-        # For a computer this notebook syncs with, when it was last synced
+        # For a computer this notebook syncs with, when it was last paired or synced
         # (plan 411, SLICE SERVELAST). Its row is listed before anything
         # answers.
         getter synced_at : Time?

@@ -39,9 +39,11 @@ module Burl
       # which its row reads "trusted" for, and "sync to finish" without.
       def self.linked(finished : Bool = true) : Array(Burl::Serve::SyncRecord::Entry)
         signed = Burl::Serve::SyncRecord::Transfer.new(STUDIO_KEY, STUDIO_URL, AT) if finished
+        laptop_at = Time.utc(2026, 10, 12, 9, 0, 0)
         [
-          Burl::Serve::SyncRecord::Entry.new("", STUDIO_KEY, "Studio Mac", STUDIO_URL, AT, signed: signed),
-          Burl::Serve::SyncRecord::Entry.new("", "v2:laptop", "Old laptop", LAPTOP_URL, Time.utc(2026, 10, 12, 9, 0, 0)),
+          Burl::Serve::SyncRecord::Entry.new("", STUDIO_KEY, "Studio Mac", STUDIO_URL, AT, signed: signed, paired_at: AT),
+          Burl::Serve::SyncRecord::Entry.new("", "v2:laptop", "Old laptop", LAPTOP_URL, laptop_at,
+            signed: Burl::Serve::SyncRecord::Transfer.new("v2:laptop", LAPTOP_URL, laptop_at)),
         ]
       end
 

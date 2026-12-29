@@ -12,12 +12,22 @@ module Burl
         @mode == Mode::Serve ? linked_sync_computers : [] of Burl::Serve::SyncRecord::Entry
       end
 
+      # When a remembered computer last finished a signed sync, or was
+      # paired if none has. `PairedComputer#synced?` decides which, as it
+      # does for the row's tag. Nil where the record has no such time.
+      private def disc_when(r : Burl::Discovery::Listing::Row, now : Time) : String?
+        computer = paired_computer(r.base_url) || return nil
+        done = computer.entry.signed if computer.synced? # rule:rowsynced
+        return App.disc_dated("synced", done.at, now) if done
+        computer.entry.paired_at.try { |at| App.disc_dated("paired", at, now) }
+      end
+
       # "synced today 14:32", else "synced Dec 19", with the year when it
-      # is not this one, on this machine's clock.
-      def self.disc_synced(at : Time, now : Time, location : Time::Location = Time::Location.local) : String
+      # is not this one, on this machine's clock. `word` comes first.
+      def self.disc_dated(word : String, at : Time, now : Time, location : Time::Location = Time::Location.local) : String
         local, today = at.in(location), now.in(location)
-        return "synced today #{local.to_s("%H:%M")}" if local.date == today.date
-        "synced #{local.to_s(local.year == today.year ? "%b %-d" : "%b %-d %Y")}"
+        return "#{word} today #{local.to_s("%H:%M")}" if local.date == today.date
+        "#{word} #{local.to_s(local.year == today.year ? "%b %-d" : "%b %-d %Y")}"
       end
 
       # "address:port", with the path for a remembered computer, whose

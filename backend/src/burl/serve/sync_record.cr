@@ -61,6 +61,7 @@ module Burl
       # sent to or synced with. `cause` is what the Serve panel says of a
       # sync that did not finish. `theirs` is the last tree of that
       # computer's that this notebook has taken in whole.
+      # `paired_at` is when it was last paired.
       struct Entry
         include JSON::Serializable
 
@@ -78,10 +79,12 @@ module Burl
         # Nil for a computer that was only paired, and in a record an older
         # burl wrote.
         getter signed : Transfer?
+        # Nil in a record an older burl wrote, until the next pairing.
+        getter paired_at : Time?
 
         def initialize(@notebook, @computer, @name, @url, @used_at,
                        @ended = Ended::Never, @cause = nil, @theirs = nil,
-                       @their_notebook = nil, @signed = nil)
+                       @their_notebook = nil, @signed = nil, @paired_at = nil)
         end
       end
 
@@ -111,22 +114,22 @@ module Burl
         load.select { |entry| entry.notebook == key }.sort! { |a, b| b.used_at <=> a.used_at }
       end
 
-      # A pairing, a pull or a send with `computer` at `url` was done. How
-      # the last sync ended stays as it was.
+      # `computer` was paired, and answers at `url`. How the last sync ended
+      # stays as it was.
       def used!(notebook : String, computer : String, name : String, url : String, at : Time = Time.utc) : Nil
         change!(notebook, computer) do |key, was|
           Entry.new(key, computer, name, url, at, was.try(&.ended) || Ended::Never, was.try(&.cause), was.try(&.theirs),
-            was.try(&.their_notebook), was.try(&.signed))
+            was.try(&.their_notebook), was.try(&.signed), at)
         end
       end
 
-      # As `#used!`, for a pull, a send or a sync that was signed and has
-      # finished, with the computer that answered under `key`.
+      # A pull, a send or a sync that was signed has finished, with the
+      # computer that answered under `key`.
       def signed!(notebook : String, computer : String, name : String, url : String, key : String,
                   at : Time = Time.utc) : Nil
         change!(notebook, computer) do |held, was|
           Entry.new(held, computer, name, url, at, was.try(&.ended) || Ended::Never, was.try(&.cause), was.try(&.theirs),
-            was.try(&.their_notebook), Transfer.new(key, url, at))
+            was.try(&.their_notebook), Transfer.new(key, url, at), was.try(&.paired_at))
         end
       end
 
@@ -136,7 +139,7 @@ module Burl
                  their_notebook : String? = nil) : Nil
         change!(was.notebook, was.computer) do |key, held|
           Entry.new(key, was.computer, was.name, was.url, at, ended, cause, theirs || (held || was).theirs,
-            their_notebook || (held || was).their_notebook, (held || was).signed)
+            their_notebook || (held || was).their_notebook, (held || was).signed, (held || was).paired_at)
         end
       end
 
