@@ -35,10 +35,10 @@ module Burl
           kept: -> { shown(writing, keeper.texts) })
       end
 
-      # With `--note`, only the texts of notes inside that part.
+      # Only the texts of notes the folder shows: a deleted note, or one outside
+      # `--note`, has none here.
       private def self.shown(writing : Writing,
                              texts : Array(NotSaved::Text)) : Array(NotSaved::Text)
-        return texts unless writing.part
         tree = writing.notebook.tree
         texts.select { |text| tree.note(text.note) }
       end

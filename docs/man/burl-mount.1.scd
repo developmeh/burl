@@ -146,6 +146,7 @@ any time.
 While *burl-mount* holds a refused text, the mounted folder has _\_not-saved/_
 at the top: one read-only file for each, named by the note's title and the
 time. An open there is logged under the note with *not-saved* for the version.
+A text of a note that is deleted is not shown; its file is still there.
 A text that could not be written to the folder above is held in memory, and
 is lost at unmount.
 

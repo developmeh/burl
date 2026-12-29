@@ -556,7 +556,8 @@ describe "Burl::Mount::Server and the texts nothing took" do
     ask.fh = handle
     ask.size = 4096_u32
     ask.offset = 2_u64
-    listed = m.call(Mount::Op::READDIR, folder, m.bytes(ask))[1]
+    listed = m.call(Mount::Op::READDIR, folder,
+      Bytes.new(pointerof(ask).as(UInt8*), sizeof(Wire::ReadIn)))[1]
     listed.to_unsafe.as(Wire::Dirent*).value.ino.should eq looked
   end
 

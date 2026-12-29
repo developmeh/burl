@@ -419,8 +419,8 @@ module Burl
         own = nodeid == ROOT_NODE ? ROOT_NODE : @nodes[nodeid].ino
         entries = [Listed.new(".", own, DT_DIR), Listed.new("..", own, DT_DIR)]
         if folder == KeptFolder::NAME
-          KeptFolder.files(texts, tree).each_with_index do |(name, _), i|
-            entries << Listed.new(name, KEPT_INO + i + 1, DT_REG)
+          KeptFolder.files(texts, tree).each do |(name, _)|
+            entries << Listed.new(name, kept_ino(name), DT_REG)
           end
         elsif !folder && !texts.empty?
           entries << Listed.new(KeptFolder::NAME, KEPT_INO, DT_DIR)

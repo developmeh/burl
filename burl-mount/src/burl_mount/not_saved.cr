@@ -51,6 +51,7 @@ module Burl
       # What is kept, for the mount to show.
       def texts : Array(Text)
         written = entries.compact_map do |kept|
+          next if kept.size > MAX_BYTES
           note = File.basename(kept.path)[/\A([0-9a-f]{32})-/, 1]?
           note && Text.new(note, kept.at, kept.size.to_i, kept.path, nil)
         end
