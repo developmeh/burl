@@ -141,6 +141,7 @@ module Burl
       @pull_code_field = RaylibWidgets::LineEdit.new
       @pull_focus : String = "url"
       @pull_error : String? = nil
+      @pull_unrelated_cause : String? = nil
       # What `#pull_check!` learned: the base a drain would use, and how
       # many roots the two files share. Nil until asked.
       @pull_base : String? = nil
@@ -443,7 +444,8 @@ module Burl
           @pull_error = paired_refusal(transfer_from(url), code, ex, "Pull") || refusal_line(url, ex, RefusalWords::PULL)
         rescue ex : Burl::Import::Refused
           unrelated = ex.message.try(&.starts_with?("no shared root"))
-          @pull_error = unrelated ? GET_PULL_UNRELATED : error_line(url, ex, "Pull")
+          @pull_unrelated_cause = error_line(url, ex, "Pull")
+          @pull_error = unrelated ? GET_PULL_UNRELATED : @pull_unrelated_cause
         rescue ex
           # `Import::Refused`'s "no shared root: ..." is written for a
           # terminal and is the sentence a person needs here too, so it is

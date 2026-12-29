@@ -237,6 +237,9 @@ module Burl
       end
 
       private def pair_first_stopped(name : String, failure : String) : String
+        # A Pull's own line for two unrelated notebooks names Get notebook;
+        # this sentence quotes the cause.
+        failure = @pull_unrelated_cause || failure if failure == GET_PULL_UNRELATED
         "Paired with #{name}, but the first sync did not finish: #{failure.rchop('.')}. Pull to finish."
       end
     end
