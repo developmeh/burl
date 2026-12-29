@@ -14,14 +14,14 @@ private class Kernel
 
   property? full = false
 
-  def initialize(@rows)
+  def initialize(@rows, writing : Mount::Draft::Hooks? = nil)
     @server = Mount::Server.new(-> { Mount::Tree.new(@rows) }, 1000_u32, 100_u32,
       ->(o : Mount::Server::Opened) do
         raise IO::Error.new("no room") if full?
         @opened << o
         nil
       end,
-      ->(s : String) { @errors << s; nil })
+      ->(s : String) { @errors << s; nil }, writing)
   end
 
   def request(opcode : UInt32, node : UInt64, body : Bytes, pid = 4242_u32) : Bytes
