@@ -177,7 +177,7 @@ describe "getting a linked notebook" do
       w.app.gn_code!(w.code)
       w.app.spec_actions["pull-check"].call
       w.app.gn_finish!
-      w.app.gn_error.to_s.should contain("no shared root")
+      w.app.gn_error.to_s.should contain("they share no history")
       gn_files(w.folder).should eq([] of String)
     end
   end
@@ -193,7 +193,7 @@ describe "getting a linked notebook" do
         w.app.gn_code!(w.code)
         w.app.spec_actions["pull-check"].call
         w.app.gn_finish!
-        w.app.gn_error.to_s.should contain("no shared root")
+        w.app.gn_error.to_s.should contain("they share no history")
         gn_files(w.folder).should eq([] of String)
       end
     end

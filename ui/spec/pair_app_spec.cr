@@ -191,7 +191,7 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         app.pull_check!
         # Admitted by signature: /roots answered, and the refusal is the
         # two scratch notebooks sharing no history, not a missing code.
-        app.pairapp_pull_error.not_nil!.should start_with("no shared root")
+        app.pairapp_pull_error.not_nil!.should start_with("Pull cannot join this notebook and theirs")
         host.signed_seen(me.fingerprint).should_not be_nil
         app.paired_computer(host.base_url, fresh: true).not_nil!.synced?.should be_false
       end
