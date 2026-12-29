@@ -36,6 +36,12 @@ module Burl
         nil
       end
 
+      # Removes what is past its age, though nothing new is kept.
+      def sweep(now : Time = Time.utc) : Nil
+        prune("", now)
+      rescue File::Error | IO::Error
+      end
+
       private def same(note : String, bytes : Bytes) : String?
         entries.find do |kept|
           File.basename(kept.path).starts_with?("#{note}-") && kept.size == bytes.size &&

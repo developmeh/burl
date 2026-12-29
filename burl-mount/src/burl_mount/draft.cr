@@ -83,26 +83,35 @@ module Burl
       # tried again until something more is written.
       def commit(hooks : Hooks) : Errno?
         return nil unless @dirty
-        @dirty = @written = false
         bytes = content.dup
         if @spoiled
+          handed_over
           hooks.refused.call(@note, bytes, Saver::Reason::TooLarge)
           return Errno::EFBIG
         end
         result = begin
           hooks.save.call(Saver::Save.new(@note, bytes, @at_open, @opener, @writers.dup, @program))
         rescue ex : Saver::Refusal
+          handed_over
           hooks.refused.call(@note, bytes, ex.reason)
           return errno(ex.reason)
         rescue ex
+          handed_over
           hooks.refused.call(@note, bytes, nil)
           raise ex
         end
+        handed_over
         # The next save starts from what the writer is now recorded to hold.
         @writers.clear
         @at_open = nil
         say(hooks, result)
         nil
+      end
+
+      # What is held has been handed over. Not before: a mount that ends during
+      # a save still keeps its text.
+      private def handed_over : Nil
+        @dirty = @written = false
       end
 
       private def say(hooks : Hooks, result : Saver::Result) : Nil

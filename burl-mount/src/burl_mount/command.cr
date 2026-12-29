@@ -77,6 +77,7 @@ module Burl
         given = Given.new(Given.path(Saving.given_dir(state), path), boot: Saving.boot,
           alive: ->(o : Given::Owner) { Saving.alive?(o) })
         keeper = NotSaved.new(state, File.realpath(path), report)
+        keeper.sweep
         report.call("every note in this notebook can be replaced by any program you run")
         Saving.hooks(writing, given, keeper, report, ->(tid : UInt32) { ReadLog::Caller.of(tid) })
       end

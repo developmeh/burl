@@ -99,8 +99,10 @@ without a word.
 *burl-mount* keeps the refused text and prints where: in
 _~/.local/state/burl/mount-unsaved/_, one folder for each notebook, one file
 for each text, named by the note's id and the time. This is note text outside
-the notebook. Only you can read it. Files are removed after 30 days, or sooner
-to stay under 16 MiB; delete them yourself at any time.
+the notebook, and it stays when its note is deleted. Only you can read it. A
+file older than 30 days is removed when a *--write* mount next starts or keeps
+a text, and the oldest go sooner to stay under 16 MiB; delete them yourself at
+any time.
 
 # WHAT IS RECORDED
 

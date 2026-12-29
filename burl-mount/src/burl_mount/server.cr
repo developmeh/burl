@@ -264,6 +264,10 @@ module Burl
         raise Refused.new(Errno::EROFS) if writes && !@writing
         node = @nodes[header.nodeid]? || raise Refused.new(Errno::ENOENT)
         raise Refused.new(Errno::EISDIR) if node.folder
+        # A writing open holds the whole text, so never more than a save may be.
+        if writes && !truncated && node.content.size > Saver::LIMIT
+          raise Refused.new(Errno::EFBIG)
+        end
         @last_handle += 1
         # Recorded first: an open that cannot be recorded is refused and keeps
         # nothing.
