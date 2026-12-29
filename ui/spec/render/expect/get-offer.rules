@@ -1,0 +1,4 @@
+# A got notebook is open: the offer to pair.
+rows 2
+region_count get_offer 1
+region_count get_offer.button 2

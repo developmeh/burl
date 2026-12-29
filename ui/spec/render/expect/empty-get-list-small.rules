@@ -1,0 +1,5 @@
+# A page too narrow for the list: the button brings it up in a panel.
+mode Serve
+disc_rows 3
+region_count panel.serve.disc.get 3
+region_count panel.serve.field 0

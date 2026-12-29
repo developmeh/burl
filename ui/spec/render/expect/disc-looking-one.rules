@@ -10,7 +10,7 @@ disc_looking 2 s of 3
 disc_rows 1
 disc_row 0 name burl on pauls-mbp (Qm9u)
 disc_row 0 detail 192.168.1.23:7373
-disc_row 0 tags unverified,LAN
+disc_row 0 tags unverified
 disc_row 0 look plain
 region panel.serve.disc.list 430 393 420 92
 region panel.serve.disc.row 431 394 418 44

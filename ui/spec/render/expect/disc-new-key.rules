@@ -9,9 +9,9 @@ disc_row 0 name burl on pauls-mbp (T4kW)
 disc_row 1 name notes on nixos (y3TY)
 disc_row 2 name notes on nixos (c7E0)
 disc_row 1 detail 192.168.1.40:7373
-disc_row 0 tags unverified,LAN
-disc_row 1 tags unverified,LAN
-disc_row 2 tags unverified,LAN
+disc_row 0 tags unverified
+disc_row 1 tags unverified
+disc_row 2 tags unverified
 disc_row 0 look plain
 disc_row 1 look plain
 disc_row 2 look plain

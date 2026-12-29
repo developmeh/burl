@@ -1,0 +1,5 @@
+# An address in no row: the words beside its label get its notebook.
+mode Serve
+disc_address 192.168.1.90
+region_count panel.serve.get_address 1
+region_count panel.serve.disc.get 3

@@ -1,0 +1,3 @@
+# The open notebook's own: burl stops and asks before fetching.
+mode Serve
+rows 2

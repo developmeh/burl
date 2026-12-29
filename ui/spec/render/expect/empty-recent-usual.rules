@@ -1,0 +1,5 @@
+# Several recent notebooks and the button, in burl's own 800x450 window.
+rows 0
+body_text none
+region_count body.get_button 1
+region_within body.get_button body
