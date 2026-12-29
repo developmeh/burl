@@ -395,3 +395,36 @@ describe Burl::Mount::Saver do
     end
   end
 end
+
+# A key of the suite's own, so no example reads or makes this account's.
+Burl::AcceptSignature.keys = Burl::AcceptSignature::FileKeys.new(
+  File.join(File.tempname("mount-keys").tap { |dir| Dir.mkdir_p(dir, 0o700) }, "key"))
+
+describe "Burl::Mount::Saver and what a save never grants" do
+  it "leaves a recipe it wrote not accepted" do
+    with_scratch do |s|
+      s.notes.create(nil, "Inbox", "")
+      recipe = s.notes.create(nil, "Tidy", body: "Recipe: Tidy\n  Add text \"a\" to [[Inbox]]", format: "recipe")
+      acceptance = Burl::Recipe::Acceptance.new(s.db.db, s.notes, "device-a")
+      acceptance.accept!(recipe.id)
+      s.read(VIM, recipe)
+      s.save(recipe, "Recipe: Tidy\n  Add text \"b\" to [[Inbox]]").outcome.should eq Saver::Outcome::Saved
+      acceptance.accepted?(recipe.id).should be_false
+    end
+  end
+
+  it "leaves a dated todo line it wrote waiting for a press" do
+    with_scratch do |s|
+      s.notes.create(nil, "Inbox", "")
+      recipe = s.notes.create(nil, "Tidy", body: "Recipe: Tidy\n  Add text \"a\" to [[Inbox]]", format: "recipe")
+      acceptance = Burl::Recipe::Acceptance.new(s.db.db, s.notes, "device-a")
+      acceptance.accept!(recipe.id)
+      todo = s.notes.create(nil, "Todo", body: "buy milk", format: "todotxt")
+      s.read(VIM, todo)
+      s.save(todo, "buy milk\ntidy [[Tidy]] due:2020-01-02").outcome.should eq Saver::Outcome::Saved
+
+      Burl::Recipe::TodoSchedule.due_lines(s.notes, acceptance, "2026-01-01").size.should eq 1
+      Burl::Recipe::TodoSchedule.entries(s.notes, acceptance, "2026-01-01").should be_empty
+    end
+  end
+end
