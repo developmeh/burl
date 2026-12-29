@@ -475,3 +475,22 @@ describe "Burl::Mount::Saver, line ends and a record that cannot be written" do
     end
   end
 end
+
+describe "Burl::Mount::Saver and a busy notebook" do
+  it "waits, then refuses the save as busy and writes nothing" do
+    with_scratch do |s|
+      note = s.note("one")
+      s.read(VIM, note)
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(s.path))}") do |other|
+        other.using_connection do |held|
+          held.exec "BEGIN IMMEDIATE"
+          began = Time.instant
+          expect_raises(Saver::Refusal, "Busy") { s.save(note, "two") }
+          (Time.instant - began).should be >= 4.seconds
+          held.exec "ROLLBACK"
+        end
+      end
+      s.body(note).should eq "one"
+    end
+  end
+end
