@@ -23,12 +23,14 @@ module Burl
       getter note : String
       getter size : Int32 = 0
       getter? append : Bool
+      getter? spoiled : Bool = false
+      getter writers = [] of Given::Owner?
+      getter opener : Given::Owner?
+      getter program : String
 
       @data = Bytes.empty
-      @writers = [] of Given::Owner?
       @dirty = false
       @written = false
-      @spoiled = false
 
       # `content` and `version` are the file as it was opened. An open that
       # empties it gives no version.
@@ -36,6 +38,16 @@ module Burl
                      @append : Bool, @opener : Given::Owner?, @program : String)
         @at_open = truncated ? nil.as(String?) : version.as(String?)
         put(0, content) unless truncated
+      end
+
+      # Takes what `from` holds, as if it had been written here: the save a
+      # rename over a note makes.
+      def adopt(from : Draft) : Nil
+        @data = from.content.dup
+        @size = from.size
+        @writers = from.writers.dup
+        @spoiled = from.spoiled?
+        @dirty = @written = true
       end
 
       def self.owner(caller : ReadLog::Caller) : Given::Owner?

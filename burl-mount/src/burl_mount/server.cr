@@ -1,6 +1,7 @@
 require "./wire"
 require "./tree"
 require "./draft"
+require "./temps"
 
 module Burl
   module Mount
@@ -50,6 +51,8 @@ module Burl
       @files = {} of UInt64 => Bytes
       @writers = {} of UInt64 => Writer
       @listings = {} of UInt64 => Array(Listed)
+      @temps = Temps.new
+      @temp_handles = {} of UInt64 => Temps::Entry
       @last_node : UInt64 = ROOT_NODE
       @last_handle = 0_u64
 
@@ -81,7 +84,7 @@ module Burl
 
       # How many files are open.
       def open_files : Int32
-        @files.size + @writers.size
+        @files.size + @writers.size + @temp_handles.size
       end
 
       # How many file and folder nodes the kernel holds.
@@ -114,9 +117,16 @@ module Burl
         when Op::OPENDIR    then opendir(header.nodeid)
         when Op::READDIR    then readdir(body)
         when Op::RELEASEDIR then release(@listings, body)
-        when Op::FLUSH      then flush(header.pid, body)
-        when Op::STATFS     then statfs
-        when Op::DESTROY    then Bytes.empty
+        when Op::CREATE     then create(header, body)
+        when Op::UNLINK     then unlink(header.nodeid, body)
+        when Op::RENAME then rename(header.nodeid, take(Wire::RenameIn, body).newdir,
+          body[sizeof(Wire::RenameIn)..])
+        when Op::RENAME2 then rename2(header.nodeid, body)
+        when Op::MKNOD, Op::MKDIR, Op::RMDIR, Op::LINK, Op::SYMLINK
+          raise Refused.new(Errno::EPERM)
+        when Op::FLUSH   then flush(header.pid, body)
+        when Op::STATFS  then statfs
+        when Op::DESTROY then Bytes.empty
         when Op::FORGET
           forget(header.nodeid, take(Wire::ForgetIn, body).nlookup)
           nil
@@ -157,10 +167,11 @@ module Burl
       end
 
       private def lookup(parent : UInt64, body : Bytes) : Bytes
-        stop = body.index(0_u8) || raise Refused.new(Errno::EINVAL)
+        name, _ = name_in(body)
         tree = @tree.call
-        child = tree.child(folder_of(tree, parent), String.new(body[0, stop])) ||
-                raise Refused.new(Errno::ENOENT)
+        folder = folder_of(tree, parent)
+        child = tree.child(folder, name)
+        return lookup_temp(folder, name) unless child
         nodeid = node_for(child)
         node = @nodes[nodeid]
         node.lookups += 1
@@ -168,6 +179,25 @@ module Burl
         entry.nodeid = nodeid
         entry.attr = attr_of(node)
         bytes_of(entry)
+      end
+
+      private def lookup_temp(folder : String?, name : String) : Bytes
+        temp = @temps.find(folder, name) || raise Refused.new(Errno::ENOENT)
+        temp.lookups += 1
+        entry_of(temp)
+      end
+
+      private def entry_of(temp : Temps::Entry) : Bytes
+        entry = Wire::EntryOut.new
+        entry.nodeid = temp.node
+        entry.attr = attr_of(temp)
+        bytes_of(entry)
+      end
+
+      # The terminated name at the start of `body`, and what follows it.
+      private def name_in(body : Bytes) : {String, Bytes}
+        stop = body.index(0_u8) || raise Refused.new(Errno::EINVAL)
+        {String.new(body[0, stop]), body[(stop + 1)..]}
       end
 
       private def node_for(child : Child) : UInt64
@@ -192,7 +222,9 @@ module Burl
       private def getattr(nodeid : UInt64, body : Bytes) : Bytes
         msg = Wire::AttrOut.new
         msg.attr = if nodeid == ROOT_NODE
-                     attr(ROOT_NODE, 4096_u64, MODE_DIR, Time.utc)
+                     attr(ROOT_NODE, 4096_u64, dir_mode, Time.utc)
+                   elsif temp = @temps[nodeid]?
+                     attr_of(temp)
                    elsif writer = named_writer(body)
                      attr_of(writer.node, writer.draft.size)
                    else
@@ -215,6 +247,9 @@ module Burl
       private def setattr(nodeid : UInt64, body : Bytes) : Bytes
         raise Refused.new(Errno::ENOSYS) unless @writing
         ask = take(Wire::SetattrIn, body)
+        if temp = @temps[nodeid]?
+          return set_temp(temp, ask)
+        end
         writer = @writers[ask.fh]? unless ask.valid & FATTR_FH == 0
         unless ask.valid & FATTR_SIZE == 0
           raise Refused.new(Errno::EPERM) unless writer
@@ -229,9 +264,27 @@ module Burl
         bytes_of(msg)
       end
 
+      private def set_temp(temp : Temps::Entry, ask : Wire::SetattrIn) : Bytes
+        unless ask.valid & FATTR_SIZE == 0
+          @temps.resize(temp, ask.size).try { |errno| raise Refused.new(errno) }
+        end
+        msg = Wire::AttrOut.new
+        msg.attr = attr_of(temp)
+        bytes_of(msg)
+      end
+
+      # A number no note's file or folder has.
+      private def attr_of(temp : Temps::Entry) : Wire::Attr
+        attr((1_u64 << 62) + temp.node, temp.held.size.to_u64, MODE_WRITABLE, temp.mtime)
+      end
+
+      private def dir_mode : UInt32
+        @writing ? MODE_DIR_WRITABLE : MODE_DIR
+      end
+
       private def attr_of(node : Node, size : Int32 = node.content.size) : Wire::Attr
         if node.folder
-          attr(node.ino, 4096_u64, MODE_DIR, node.mtime)
+          attr(node.ino, 4096_u64, dir_mode, node.mtime)
         else
           attr(node.ino, size.to_u64, @writing ? MODE_WRITABLE : MODE_FILE, node.mtime)
         end
@@ -247,7 +300,7 @@ module Burl
         msg.atime = msg.mtime = msg.ctime = seconds
         msg.atimensec = msg.mtimensec = msg.ctimensec = nanos
         msg.mode = mode
-        msg.nlink = mode == MODE_DIR ? 2_u32 : 1_u32
+        msg.nlink = mode == MODE_DIR || mode == MODE_DIR_WRITABLE ? 2_u32 : 1_u32
         msg.uid = @uid
         msg.gid = @gid
         msg.blksize = 4096_u32
@@ -262,6 +315,9 @@ module Burl
         # Without saves the mount is `ro`, so the kernel refuses a writing open
         # itself; this holds if the folder is ever mounted without it.
         raise Refused.new(Errno::EROFS) if writes && !@writing
+        if temp = @temps[header.nodeid]?
+          return open_temp(temp, truncated)
+        end
         node = @nodes[header.nodeid]? || raise Refused.new(Errno::ENOENT)
         raise Refused.new(Errno::EISDIR) if node.folder
         # A writing open holds the whole text, so never more than a save may be.
@@ -296,16 +352,103 @@ module Burl
         open_out(@last_handle, OPEN_DIRECT_IO)
       end
 
+      private def open_temp(temp : Temps::Entry, truncated : Bool) : Bytes
+        @temps.resize(temp, 0_u64) if truncated
+        @temp_handles[@last_handle += 1] = temp
+        temp.opens += 1
+        open_out(@last_handle, OPEN_DIRECT_IO)
+      end
+
+      private def create(header : Wire::InHeader, body : Bytes) : Bytes
+        raise Refused.new(Errno::ENOSYS) unless hooks = @writing
+        take(Wire::CreateIn, body)
+        name, _ = name_in(body[sizeof(Wire::CreateIn)..])
+        tree = @tree.call
+        folder = folder_of(tree, header.nodeid)
+        raise Refused.new(Errno::EEXIST) if tree.child(folder, name) || @temps.find(folder, name)
+        taken = Temps.name?(name) do |beside|
+          note = tree.child(folder, beside)
+          !note.nil? && !note.folder
+        end
+        raise Refused.new(Errno::EPERM) unless taken
+        raise Refused.new(Errno::ENOSPC) if @temps.full?
+        caller = hooks.who.call(header.pid)
+        held = Draft.new("", Bytes.empty, "", truncated: true, append: false,
+          opener: Draft.owner(caller), program: caller.program)
+        temp = @temps.add(folder, name, @last_node += 1, held, Time.utc)
+        temp.lookups = 1_u64
+        entry = entry_of(temp)
+        opened = open_temp(temp, false)
+        msg = Bytes.new(entry.size + opened.size)
+        entry.copy_to(msg)
+        opened.copy_to(msg[entry.size..])
+        msg
+      end
+
+      private def unlink(parent : UInt64, body : Bytes) : Bytes
+        raise Refused.new(Errno::ENOSYS) unless @writing
+        name, _ = name_in(body)
+        tree = @tree.call
+        folder = folder_of(tree, parent)
+        @temps.unlink(temp_named(tree, folder, name))
+        Bytes.empty
+      end
+
+      # A temp file to remove or rename. A note is neither.
+      private def temp_named(tree : Tree, folder : String?, name : String) : Temps::Entry
+        @temps.find(folder, name) ||
+          raise Refused.new(tree.child(folder, name) ? Errno::EPERM : Errno::ENOENT)
+      end
+
+      private def rename2(parent : UInt64, body : Bytes) : Bytes
+        ask = take(Wire::Rename2In, body)
+        raise Refused.new(Errno::EINVAL) unless ask.flags == 0
+        rename(parent, ask.newdir, body[sizeof(Wire::Rename2In)..])
+      end
+
+      # A temp file renamed over a note of its own folder is a save of that
+      # note, and every other rename is refused. Which note is written comes
+      # from the name it lands on alone.
+      private def rename(parent : UInt64, newdir : UInt64, names : Bytes) : Bytes
+        raise Refused.new(Errno::ENOSYS) unless hooks = @writing
+        from, rest = name_in(names)
+        to, _ = name_in(rest)
+        tree = @tree.call
+        folder = folder_of(tree, parent)
+        into = folder_of(tree, newdir)
+        temp = temp_named(tree, folder, from)
+        target = tree.child(into, to)
+        if into != folder || !target || target.folder
+          raise Refused.new(Errno::EPERM)
+        end
+        held = temp.held
+        draft = Draft.new(target.note.stable_id, Bytes.empty, "", truncated: true,
+          append: false, opener: held.opener, program: held.program)
+        draft.adopt(held)
+        draft.commit(hooks).try { |errno| raise Refused.new(errno) }
+        @temps.unlink(temp)
+        Bytes.empty
+      end
+
       private def write(tid : UInt32, body : Bytes) : Bytes
         raise Refused.new(Errno::ENOSYS) unless hooks = @writing
         ask = take(Wire::WriteIn, body)
         data = body[sizeof(Wire::WriteIn)..]
         raise Refused.new(Errno::EINVAL) if ask.size > data.size
+        if temp = @temp_handles[ask.fh]?
+          @temps.write(temp, ask.offset, data[0, ask.size], hooks.who.call(tid))
+            .try { |errno| raise Refused.new(errno) }
+          return written(ask.size)
+        end
         writer = @writers[ask.fh]? || raise Refused.new(Errno::EBADF)
         failed = writer.draft.write(ask.offset, data[0, ask.size], hooks.who.call(tid))
         failed.try { |errno| raise Refused.new(errno) }
+        written(ask.size)
+      end
+
+      private def written(size : UInt32) : Bytes
         msg = Wire::WriteOut.new
-        msg.size = ask.size
+        msg.size = size
         bytes_of(msg)
       end
 
@@ -335,6 +478,7 @@ module Burl
           writer.draft.commit(hooks)
         end
         @files.delete(handle)
+        @temp_handles.delete(handle).try { |temp| @temps.closed(temp) }
         Bytes.empty
       end
 
@@ -348,6 +492,7 @@ module Burl
       private def read(body : Bytes) : Bytes
         ask = take(Wire::ReadIn, body)
         content = @files[ask.fh]? || @writers[ask.fh]?.try(&.draft.content) ||
+                  @temp_handles[ask.fh]?.try(&.held.content) ||
                   raise Refused.new(Errno::EBADF)
         from = {ask.offset, content.size.to_u64}.min.to_i
         size = {ask.size.to_u64, (content.size - from).to_u64, MAX_READ.to_u64}.min.to_i
@@ -406,6 +551,9 @@ module Burl
       end
 
       private def forget(nodeid : UInt64, count : UInt64) : Nil
+        if temp = @temps[nodeid]?
+          return @temps.forget(temp, count)
+        end
         return unless node = @nodes[nodeid]?
         node.lookups -= {count, node.lookups}.min
         return unless node.lookups == 0

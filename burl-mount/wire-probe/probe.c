@@ -104,6 +104,20 @@ int main(void) {
   AT("FsyncIn", fuse_fsync_in, fh); AT("FsyncIn", fuse_fsync_in, fsync_flags);
   AT("FsyncIn", fuse_fsync_in, padding);
 
+  SIZE("CreateIn", fuse_create_in);
+  AT("CreateIn", fuse_create_in, flags); AT("CreateIn", fuse_create_in, mode);
+  AT("CreateIn", fuse_create_in, umask); AT("CreateIn", fuse_create_in, open_flags);
+  SIZE("RenameIn", fuse_rename_in);
+  AT("RenameIn", fuse_rename_in, newdir);
+  SIZE("Rename2In", fuse_rename2_in);
+  AT("Rename2In", fuse_rename2_in, newdir); AT("Rename2In", fuse_rename2_in, flags);
+  AT("Rename2In", fuse_rename2_in, padding);
+
+  NUMBER("SYMLINK", FUSE_SYMLINK); NUMBER("MKNOD", FUSE_MKNOD);
+  NUMBER("MKDIR", FUSE_MKDIR); NUMBER("UNLINK", FUSE_UNLINK);
+  NUMBER("RMDIR", FUSE_RMDIR); NUMBER("RENAME", FUSE_RENAME);
+  NUMBER("LINK", FUSE_LINK); NUMBER("CREATE", FUSE_CREATE);
+  NUMBER("RENAME2", FUSE_RENAME2);
   NUMBER("SETATTR", FUSE_SETATTR); NUMBER("WRITE", FUSE_WRITE);
   NUMBER("FSYNC", FUSE_FSYNC);
   NUMBER("OPEN_DIRECT_IO", FOPEN_DIRECT_IO);

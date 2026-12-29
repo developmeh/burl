@@ -126,6 +126,21 @@ module Burl
         fsync_flags, padding : UInt32
       end
 
+      # The name follows, terminated.
+      struct CreateIn
+        flags, mode, umask, open_flags : UInt32
+      end
+
+      # The old name and the new one follow, each terminated.
+      struct RenameIn
+        newdir : UInt64
+      end
+
+      struct Rename2In
+        newdir : UInt64
+        flags, padding : UInt32
+      end
+
       struct StatfsOut
         blocks, bfree, bavail, files, ffree : UInt64
         bsize, namelen, frsize, padding : UInt32
@@ -140,6 +155,13 @@ module Burl
       FORGET       =  2_u32
       GETATTR      =  3_u32
       SETATTR      =  4_u32
+      SYMLINK      =  6_u32
+      MKNOD        =  8_u32
+      MKDIR        =  9_u32
+      UNLINK       = 10_u32
+      RMDIR        = 11_u32
+      RENAME       = 12_u32
+      LINK         = 13_u32
       OPEN         = 14_u32
       READ         = 15_u32
       WRITE        = 16_u32
@@ -151,9 +173,11 @@ module Burl
       OPENDIR      = 27_u32
       READDIR      = 28_u32
       RELEASEDIR   = 29_u32
+      CREATE       = 35_u32
       INTERRUPT    = 36_u32
       DESTROY      = 38_u32
       BATCH_FORGET = 42_u32
+      RENAME2      = 45_u32
     end
 
     # The protocol version spoken, and the flags used.
@@ -185,6 +209,8 @@ module Burl
     MODE_FILE = 0o100400_u32
     # A file of a mount that takes saves.
     MODE_WRITABLE = 0o100600_u32
+    # A folder of one, so that an editor's new files and renames are asked.
+    MODE_DIR_WRITABLE = 0o040700_u32
 
     # The nodeid of the mounted folder itself.
     ROOT_NODE = 1_u64

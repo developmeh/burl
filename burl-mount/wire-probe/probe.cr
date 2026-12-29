@@ -11,7 +11,8 @@ end
 
 {% for name in %w[InHeader OutHeader InitIn InitOut Attr EntryOut AttrOut GetattrIn
                  OpenIn OpenOut ReadIn ReleaseIn ForgetIn BatchForgetIn ForgetOne
-                 Dirent StatfsOut WriteIn WriteOut SetattrIn FlushIn FsyncIn] %}
+                 Dirent StatfsOut WriteIn WriteOut SetattrIn FlushIn FsyncIn
+                 CreateIn RenameIn Rename2In] %}
   layout(Burl::Mount::Wire::{{ name.id }})
 {% end %}
 
