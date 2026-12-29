@@ -6,7 +6,7 @@ burl-mount - show the notes of a .burl notebook as files in a folder
 
 # SYNOPSIS
 
-*burl-mount* _NOTEBOOK_ _FOLDER_++
+*burl-mount* [*--write*] _NOTEBOOK_ _FOLDER_++
 *burl-mount* (*--help*|*--version*)
 
 # DESCRIPTION
@@ -18,9 +18,10 @@ folder or press Ctrl-C. It needs Linux and FUSE 3 (*fusermount3*(1)).
 _FOLDER_ must be an empty folder of yours. Only you can read what appears
 in it.
 
-The files are read-only: saving is refused with the system's read-only
-error. The notebook itself is never changed, and *burl-mount* reads only a
-notebook of the format it was built for.
+Without *--write* the files are read-only: saving is refused with the
+system's read-only error, and the notebook is never changed. With it, see
+*SAVING*. Either way *burl-mount* reads only a notebook of the format it was
+built for.
 
 A change made in burl shows the next time you open the file. A file that
 is already open keeps the text it had when it was opened. An editor that
@@ -57,6 +58,49 @@ the newer note's name ends in *~* and part of its id.
 
 Notes in Deleted are not shown. Guidance, remarks and attachments are not
 shown.
+
+# SAVING
+
+*burl-mount --write* lets a file that is saved change its note. *Every note in
+the notebook can then be replaced by any program you run*, a script or an
+assistant with file tools included, without going through *burl-mcp*(1).
+
+*>* and *cp* replace a note's whole text. One wrong command rewrites a note.
+A save that would leave a note empty, or holding only blank space, changes
+nothing.
+
+A save is taken when a program syncs the file, when the program that opened it
+closes it after writing, and otherwise at the last close. A program that saves
+in steps can leave each step in the note.
+
+burl merges a save with what changed since the program read the file. A file
+does not say which version it came from, so this is a guess from what that
+program was given; where it cannot tell, lines wait on a card for you to
+decide and the note keeps its own. A tick put on a question's option in a file
+is not an answer: the note keeps its line and yours waits on the card. An
+option added to an answered question stays unticked. *burl-mount* prints a
+line when either happens.
+
+*--write* opens only a notebook in this build's format and never upgrades one:
+run *burl-backend upgrade* first. One *--write* mount of a notebook runs at a
+time. If a newer burl upgrades the notebook while it is mounted, a program that
+already had a file open is told its save worked, and the save is kept in the
+notebook's write log for the newer burl to take. Files can no longer be opened;
+unmount, and mount again with the newer *burl-mount*.
+
+# SAVES THAT ARE REFUSED
+
+A save is refused, and the program gets an error, when the file is not text
+(not UTF-8, or it holds a NUL byte), is over 4 MiB or 100,000 lines, its note
+is gone or read-only, or the notebook is busy for 5 seconds or cannot be
+written. Some programs do not report the error: a redirect in a shell can fail
+without a word.
+
+*burl-mount* keeps the refused text and prints where: in
+_~/.local/state/burl/mount-unsaved/_, one folder for each notebook, one file
+for each text, named by the note's id and the time. This is note text outside
+the notebook. Only you can read it. Files are removed after 30 days, or sooner
+to stay under 16 MiB; delete them yourself at any time.
 
 # WHAT IS RECORDED
 
