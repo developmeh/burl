@@ -334,6 +334,68 @@ module Burl
         end
         record_region("get_offer", 0, y, @window_w, GET_OFFER_H)
       end
+
+      # "open here": the row is a computer this notebook is paired with
+      # (`#paired_row`), and that computer has not said its copy is another
+      # notebook.
+      private def disc_row_open_here?(r : Burl::Discovery::Listing::Row) : Bool
+        return true if @get_open_pin == r.base_url
+        computer = paired_row(r) || return false
+        theirs = computer.entry.their_notebook
+        theirs.nil? || theirs == Burl::Identity::Link.notebook_of(@db.db)
+      end
+
+      # The name comes first: "recent host" leaves a row too narrow for both.
+      private def disc_make_room!(tags : Array(Tuple(String, Raylib::Color, Raylib::Color)),
+                                  name_w : Int32, room : Int32) : Nil
+        taken = tags.sum { |label, _, _| measure_text(label, DISC_TAG_FONT_SIZE) + 18 }
+        tags.reject! { |label, _, _| label == "recent host" } if name_w > room - taken
+      end
+
+      # "Get notebook..." on a row, but not while a transfer runs. Returns
+      # where the space left of it ends.
+      private def draw_get_row_button(r : Burl::Discovery::Listing::Row, right : Int32, y : Int32,
+                                      moving : String?) : Int32
+        return right if moving || transfer_running?
+        w = measure_text(GET_ROW_LABEL, DISC_DETAIL_FONT_SIZE) + 12
+        x = right - w
+        by = y + (DISC_ROW_H - GET_ROW_BUTTON_H) // 2
+        draw_get_button([GET_ROW_LABEL], x, by, w, GET_ROW_BUTTON_H, DISC_DETAIL_FONT_SIZE)
+        record_disc_rect("panel.serve.disc.get", x, by, w, GET_ROW_BUTTON_H)
+        @get_row_hits << {x, by, w, GET_ROW_BUTTON_H, r.base_url, r.name}
+        x - 6
+      end
+
+      # Beside the label, once the field holds an address no row names.
+      private def draw_get_address(left : Int32, row : Int32, text_w : Int32) : Nil
+        return unless get_address_offered? && get_destination_for(pull_address).nil?
+        w = measure_text(GET_ADDRESS_LABEL, MENU_FONT_SIZE)
+        return if w + measure_text("Address of the host", MENU_FONT_SIZE) + 8 > text_w
+        x = left + text_w - w
+        draw_text(GET_ADDRESS_LABEL, x, row, MENU_FONT_SIZE, Palette.link)
+        record_in_serve_band("panel.serve.get_address", x, row, w)
+        @get_address_rect = {x, row - 2, w, MENU_FONT_SIZE + 4}
+      end
+
+      # The open notebook was asked for: say so, and wait for the press.
+      private def draw_get_second(left : Int32, row : Int32, text_w : Int32) : Int32
+        return row unless line = second_copy_line
+        Footer.wrap(line, text_w, PULL_REFUSAL_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |chunk|
+          draw_text(chunk, left, row, MENU_FONT_SIZE, Palette.remark)
+          row += PULL_LINE_H
+        end
+        {% for spec in [{"Get", "get-second", 0}, {"Cancel", "get-cancel", 110}] %}
+          serve_button(Raylib::Rectangle.new(x: (left + {{spec[2]}}).to_f32, y: row.to_f32,
+            width: 100_f32, height: SERVE_BUTTON_H.to_f32), {{spec[0]}}, {{spec[1]}})
+        {% end %}
+        row + SERVE_BUTTON_H + 6
+      end
+
+      private def get_address_click?(px : Int32, py : Int32) : Bool
+        return false unless serve_in_band?(px, py) && get_hit?(@get_address_rect, px, py)
+        @actions["get-from-address"].call
+        true
+      end
     end
   end
 end

@@ -106,16 +106,6 @@ module Burl
       @disc_drawn_looking : String? = nil
       @disc_drawn_rows = [] of DiscDrawnRow
 
-      # "open here": the row is a computer this notebook is paired with
-      # (`#paired_row`), and that computer has not said its copy is another
-      # notebook.
-      private def disc_row_open_here?(r : Burl::Discovery::Listing::Row) : Bool
-        return true if @get_open_pin == r.base_url
-        computer = paired_row(r) || return false
-        theirs = computer.entry.their_notebook
-        theirs.nil? || theirs == Burl::Identity::Link.notebook_of(@db.db)
-      end
-
       def disc_source : Burl::Discovery::Listing::Source?
         @disc_source
       end
@@ -704,27 +694,6 @@ module Burl
         @disc_drawn_rows << DiscDrawnRow.new(name, detail, drawn_tags, look)
       end
 
-      # The name comes first: "recent host" leaves a row too narrow for both.
-      private def disc_make_room!(tags : Array(Tuple(String, Raylib::Color, Raylib::Color)),
-                                  name_w : Int32, room : Int32) : Nil
-        taken = tags.sum { |label, _, _| measure_text(label, DISC_TAG_FONT_SIZE) + 18 }
-        tags.reject! { |label, _, _| label == "recent host" } if name_w > room - taken
-      end
-
-      # "Get notebook..." on a row, but not while a transfer runs. Returns
-      # where the space left of it ends.
-      private def draw_get_row_button(r : Burl::Discovery::Listing::Row, right : Int32, y : Int32,
-                                      moving : String?) : Int32
-        return right if moving || transfer_running?
-        w = measure_text(GET_ROW_LABEL, DISC_DETAIL_FONT_SIZE) + 12
-        x = right - w
-        by = y + (DISC_ROW_H - GET_ROW_BUTTON_H) // 2
-        draw_get_button([GET_ROW_LABEL], x, by, w, GET_ROW_BUTTON_H, DISC_DETAIL_FONT_SIZE)
-        record_disc_rect("panel.serve.disc.get", x, by, w, GET_ROW_BUTTON_H)
-        @get_row_hits << {x, by, w, GET_ROW_BUTTON_H, r.base_url, r.name}
-        x - 6
-      end
-
       # Right to left: what matters most sits at the right edge. A quiet
       # row and the row being pulled from or sent to carry one tag that
       # replaces the rest (frames 06 and 07, send-sending); every other row
@@ -774,20 +743,6 @@ module Burl
         else
           base
         end
-      end
-
-      # A rectangle recorded as the part of it inside the band, as
-      # `#record_in_serve_band` does for a line of text.
-      private def record_disc_rect(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
-        if get_page_listing?
-          record_region(name.sub("panel.serve.", "body.get_"), x, y, w, h) if w > 0
-          return
-        end
-        top, band_h = serve_scroll_band
-        y0 = {y, top}.max
-        y1 = {y + h, top + band_h}.min
-        return unless y1 > y0 && w > 0
-        record_region(name, x, y0, w, y1 - y0)
       end
 
       # The list as drawn this frame, for the manifest's `discovery` key.

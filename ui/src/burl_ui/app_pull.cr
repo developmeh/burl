@@ -685,17 +685,6 @@ module Burl
         row + PULL_LINE_H
       end
 
-      # Beside the label, once the field holds an address no row names.
-      private def draw_get_address(left : Int32, row : Int32, text_w : Int32) : Nil
-        return unless get_address_offered? && get_destination_for(pull_address).nil?
-        w = measure_text(GET_ADDRESS_LABEL, MENU_FONT_SIZE)
-        return if w + measure_text("Address of the host", MENU_FONT_SIZE) + 8 > text_w
-        x = left + text_w - w
-        draw_text(GET_ADDRESS_LABEL, x, row, MENU_FONT_SIZE, Palette.link)
-        record_in_serve_band("panel.serve.get_address", x, row, w)
-        @get_address_rect = {x, row - 2, w, MENU_FONT_SIZE + 4}
-      end
-
       # What stands where the fields do while a link is being pulled
       # (#520 S2, frame (1) as Paul approved it): where it came from, the
       # address it named, and -- once `/host` has answered -- which host
@@ -783,43 +772,6 @@ module Burl
         record_region(name, x, y0, w, y1 - y0)
       end
 
-      # Step one's answer, which is the whole reason `/roots` is asked
-      # before a byte moves: what a merge would use, and who the host
-      # turned out to be.
-      private def draw_pull_related(left : Int32, row : Int32, text_w : Int32) : Int32
-        draw_text("#{@pull_shared} shared root(s)", left, row, MENU_FONT_SIZE, Palette.text)
-        row += PULL_LINE_H
-        if base = @pull_base
-          draw_text("a merge would use #{base[0, 12]}", left, row,
-            MENU_FONT_SIZE, Palette.text)
-          row += PULL_LINE_H
-        end
-        # Both of the lines below **wrap**, and both were found
-        # overflowing by driving the real binary rather than by the
-        # golden -- which photographs the empty first stage at 1000x700
-        # and can show neither. A `SHA256:` fingerprint is 43 characters
-        # after its prefix and an absolute path is unbounded; at the
-        # render suite's 800x450 both ran off the panel's right edge and
-        # over the CONTEXT column.
-        if fingerprint = @pull_fingerprint
-          row = draw_pull_host(fingerprint, left, row, text_w)
-        end
-        row += PULL_LINE_H // 2
-        # Where the bytes are going, before the button rather than after
-        # (#433's ask, restated for this surface).
-        #
-        # Relative to the notebook, not absolute: the directory is the
-        # one this database already lives in, so the interesting half is
-        # `.pulls/<host>.burl` and the rest is the path the person is
-        # already standing in -- the same argument `Footer.file_details`
-        # makes for showing a basename.
-        if destination = @pull_destination
-          row = draw_pull_wrapped("into #{pull_relative(destination)}",
-            left, row, text_w)
-        end
-        row
-      end
-
       # A path shown the way the footer shows one: relative to the
       # notebook's own directory when it is under it, absolute only when
       # it is not.
@@ -852,26 +804,6 @@ module Burl
           measure_text(s, MENU_FONT_SIZE)
         }.each do |line|
           draw_text(line, left, row, MENU_FONT_SIZE, Palette.muted)
-          row += PULL_LINE_H
-        end
-        row
-      end
-
-      private def draw_pull_fetching(left : Int32, row : Int32, text_w : Int32) : Int32
-        have = @pull_bytes
-        total = @pull_total
-        line = if @pull_rebuilding
-                 "#{Footer.human_size(have)} received; rebuilding the copy here"
-               elsif total
-                 "#{Footer.human_size(have)} of #{Footer.human_size(total)}"
-               else
-                 Footer.human_size(have)
-               end
-        draw_text(line, left, row, MENU_FONT_SIZE, Palette.text)
-        row += PULL_LINE_H
-        if destination = @pull_destination
-          draw_text("into #{File.basename(destination)}", left, row,
-            MENU_FONT_SIZE, Palette.muted)
           row += PULL_LINE_H
         end
         row
