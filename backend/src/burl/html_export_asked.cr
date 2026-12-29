@@ -17,7 +17,6 @@ module Burl
     # Which build drew a page. The app's engine is built with its own nix
     # output path, which differs whenever anything it is made from does; the
     # digest of the drawing sources covers a build made without one.
-    # The second expression stays on one line: muta-cr puts one name in its place.
     RENDERER = Digest::SHA256.hexdigest(
       {{ env("BURL_BUILD_STAMP") || "" }} + VERSION +
       {{ (DRAWING_FILES + %w[html_export_kept.cr html_export_write.cr]).map { |name| read_file("#{__DIR__}/#{name.id}") }.join("") }})
