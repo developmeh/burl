@@ -24,6 +24,7 @@ private class Mounted
   getter server : Mount::Server
   property rows : Array(Mount::NoteRow)
   property refuse : Saver::Reason? = nil
+  property during : Proc(Nil)? = nil
   property answer = Saver::Result.new(Saver::Outcome::Saved)
   @unique = 0_u64
 
@@ -34,6 +35,7 @@ private class Mounted
       end,
       save: ->(save : Saver::Save) do
         @refuse.try { |reason| raise Saver::Refusal.new(reason) }
+        @during.try(&.call)
         @saves << save
         @answer
       end,
@@ -264,6 +266,22 @@ describe "Burl::Mount::Server taking saves" do
     m.open(WRONLY)
     m.open(RDWR | TRUNCATE)
     m.reads.should eq [{VIM, "s1", "v1", "one\n"}, {VIM, "s1", "v1", "one\n"}]
+  end
+
+  it "refuses a writing open of a note over the limit, unless it empties it" do
+    m = Mounted.new([row("a" * (Saver::LIMIT + 1))])
+    m.open(RDWR)[0].should eq Errno::EFBIG.value
+    m.reads.should be_empty
+    m.open(WRONLY | TRUNCATE)[0].should eq 0
+  end
+
+  it "keeps the text of a save that was under way when the mount ended" do
+    m = Mounted.new
+    m.during = -> { m.server.abandon }
+    handle = m.open(WRONLY | TRUNCATE)[1]
+    m.write(handle, "tea\n")
+    m.fsync(handle)
+    m.refused.should eq [{"s1", "tea\n", nil}]
   end
 
   it "gives a node opened for writing to no later lookup" do

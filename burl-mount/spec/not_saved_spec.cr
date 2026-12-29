@@ -36,6 +36,17 @@ describe Burl::Mount::NotSaved do
     end
   end
 
+  it "removes what is past its age when asked, with nothing new to keep" do
+    with_keeper do |keeper, _, folder|
+      keeper.keep(ID, "old\n".to_slice, "busy", NOW)
+      keeper.keep(OTHER, "new\n".to_slice, "busy", NOW + 2.days)
+      keeper.sweep(NOW + 31.days)
+      kept(folder).should eq ["new\n"]
+      keeper.sweep(NOW + 40.days)
+      kept(folder).should be_empty
+    end
+  end
+
   it "keeps the same bytes of a note once, and nothing for a blank save" do
     with_keeper do |keeper, _, folder|
       keeper.keep(ID, "tea\n".to_slice, "busy", NOW)
