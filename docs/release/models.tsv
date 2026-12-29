@@ -520,3 +520,10 @@ merged	unit	model
 2026-12-28	SAMEFILE a file held by name is the file it names	Claude Sonnet 5.6
 2026-12-28	PULLWHOLE a notebook that lists a file by name is pulled whole	Claude Sonnet 5.6
 2026-12-28	GUIDEBOX waiting guidance is shown as written	Claude Mythos 5.2
+2026-12-29	GETANY-1 the empty page lists the recent notebooks	Claude Sonnet 5.6
+2026-12-29	THEME-5D the selection band reads the scheme's base02	Claude Sonnet 5.6
+2026-12-29	PHONEKEPT the phone's publish writes only the files that differ	Claude Sonnet 5.6
+2026-12-29	PHONEREDRAW the phone's publish draws only the pages that would differ	Claude Sonnet 5.6
+2026-12-29	MOUNTSWITCH programs.burl-mount.enable, off by default	Claude Sonnet 5.6
+2026-12-29	PAIR a paired computer is remembered as trusted and the first sync runs by itself	Claude Opus 5.6
+2026-12-29	RECIPE-IR burl-backend recipes ir	Claude Sonnet 5.6
