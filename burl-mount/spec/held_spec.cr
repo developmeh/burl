@@ -90,6 +90,11 @@ describe Burl::Mount::Held do
     texts(result).should eq answered.map(&.[1]) + ["- [ ] later"]
     result.options.should eq 1
     hold(lines_of(answered), answered, answered).options.should eq 0
+
+    ticked = hold(lines_of(answered) + [{nil.as(String?), "- [x] later"}], answered, answered)
+    texts(ticked).should eq answered.map(&.[1]) + ["- [ ] later"]
+    ticked.options.should eq 1
+    ticked.waiting.map(&.text).should eq ["- [x] later"]
   end
 
   it "lets the whole of an answered question go" do
