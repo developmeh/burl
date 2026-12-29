@@ -260,6 +260,7 @@ The smaller Crystal libraries, called shards: `todotxt/`, `burl-md/`,
 | `todotxt-doc-examples` | Every `# =>` example in the shard's doc comments compiles and gives the value it shows. | A doc comment is now false, or the matcher skipped some examples. |
 | `burl-md-spec` | The markdown extensions' specs. | A spec failed. |
 | `burl-mount` | `burl-mount` builds, answers `--version` and `--help`, and refuses, before mounting, a folder that is not empty or is a link, a missing notebook and a notebook of another format, which it leaves byte for byte. No mount is made: the sandbox has no `/dev/fuse`. Linux only. | `FAIL <arm>: <reason>`. |
+| `burl-mount-unit` | `programs.burl-mount`, the NixOS module and the home-manager one (`burl-mount/nixos-module.nix`, `burl-mount/home-module.nix`): off by default; enabled, the flake's `burl-mount` or a given package is installed, NixOS also gets `programs.fuse.enable`, and macOS fails an assertion. Evaluation only: nothing is built or mounted. Linux only. | `FAIL <case>: got ..., want ...` |
 | `burl-mount-wire` | The sizes, offsets and numbers of the FUSE structs in `burl-mount/src/burl_mount/wire.cr` are those of the kernel header of the flake's pin. Linux only. | A diff of the two listings: the line marked `<` is the header's. |
 | `burl-mount-spec` | The specs of `burl-mount`. Linux only. | A spec failed. |
 | `burl-recipe-spec` | The recipe language's specs, built without SQLite or the backend. | A spec failed, or the library needs a dependency it must not have. |

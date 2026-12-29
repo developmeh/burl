@@ -145,6 +145,7 @@ todotxt-doc-examples	shards
 burl-md-spec	shards
 burl-mount	shards
 burl-mount-spec	shards
+burl-mount-unit	shards
 burl-mount-wire	shards
 burl-recipe-spec	shards
 burl-otel-spec	shards

@@ -26,6 +26,15 @@ A change made in burl shows the next time you open the file. A file that
 is already open keeps the text it had when it was opened. An editor that
 watches for changes is not told of them; use its reload command.
 
+# SWITCHING IT ON
+
+With Nix, _programs.burl-mount.enable = true;_ installs *burl-mount*, from the
+flake's _nixosModules.burl-mount_ or _homeManagerModules.burl-mount_. The
+NixOS one also sets up FUSE. The home-manager one cannot: on NixOS set
+_programs.fuse.enable = true;_ in the system configuration, and on another
+system install its fuse3 package. It is off unless enabled, and nothing is
+mounted until you run *burl-mount*.
+
 # FILES AND NAMES
 
 Each note is one file, _TITLE_*.note.*_ENDING_. A note's children are in a

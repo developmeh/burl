@@ -3,6 +3,8 @@
 #                                          ./home-module.nix)
 #   flake.homeManagerModules.burl-router  (plan 1629, SLICE ROUTER-7;
 #                                          ../router-unit/home-module.nix)
+#   flake.homeManagerModules.burl-mount   (plan 3097;
+#                                          ../../burl-mount/home-module.nix)
 #   flake.homeManagerModules.burl-recipes (plan 430, RECIPE-TIMERS T4;
 #                                          ../recipes-unit/home-module.nix)
 # All sit in one definition because flake-parts has no option to merge
@@ -20,6 +22,7 @@
     burl-serve = import ./home-module.nix { inherit self; };
     burl-router = import ../router-unit/home-module.nix { inherit self; };
     burl-recipes = import ../recipes-unit/home-module.nix { inherit self; };
+    burl-mount = import ../../burl-mount/home-module.nix { inherit self; };
   };
 
   perSystem = { pkgs, system, ... }:

@@ -17,7 +17,9 @@ Attachments missing from such a copy show as "absent" in the ATTACHMENTS section
 
 ## Read a notebook as a folder
 
-On Linux, `burl-mount NOTEBOOK FOLDER` shows a notebook's notes as files in an empty folder, so grep, an editor or a file manager can read them. The files are read-only, and the notebook is not changed. `fusermount3 -u FOLDER` removes them. It needs FUSE 3. With Nix it is `nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mount'`.
+On Linux, `burl-mount NOTEBOOK FOLDER` shows a notebook's notes as files in an empty folder, so grep, an editor or a file manager can read them. The files are read-only, and the notebook is not changed. It runs until you press Ctrl-C in its terminal or run `fusermount3 -u FOLDER`, which removes the files.
+
+It needs FUSE 3 and is off until you switch it on. With Nix, `programs.burl-mount.enable = true;` installs it, from the flake's `nixosModules.burl-mount` or `homeManagerModules.burl-mount`. The NixOS module also sets up FUSE. With home-manager, set `programs.fuse.enable = true;` in the NixOS configuration, or install your system's fuse3 package. To try it once: `nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mount'`.
 
 Any program you run can read the folder. Indexers, backup tools and cloud sync programs may copy what they find there. Do not run build or test tools inside a mounted notebook that somebody else wrote.
 

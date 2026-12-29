@@ -33,6 +33,9 @@ refused link "is a link" "$mount" n.burl link
 refused no-folder "does not exist" "$mount" n.burl nowhere
 refused not-folder "is not a folder" "$mount" n.burl full/file
 
+refused no-fusermount "programs.fuse.enable = true;" env PATH=/nowhere "$mount" n.burl empty
+refused no-fusermount-elsewhere "install the fuse3 package" env PATH=/nowhere "$mount" n.burl empty
+
 sqlite3 n.burl 'PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 45' >/dev/null
 before=$(sha256sum n.burl)
 refused older "notebook format v45" "$mount" n.burl empty

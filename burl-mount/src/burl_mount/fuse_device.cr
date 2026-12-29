@@ -34,7 +34,8 @@ module Burl
         {"/run/wrappers/bin/fusermount3", "/usr/bin/fusermount3", "/bin/fusermount3"}
           .find { |path| File.exists?(path) } ||
           Process.find_executable("fusermount3") ||
-          raise Failed.new("fusermount3 is not installed; it is part of FUSE 3")
+          raise Failed.new("fusermount3 is not installed; it is part of FUSE 3. On NixOS set " \
+                           "`programs.fuse.enable = true;`, on other systems install the fuse3 package")
       end
 
       # Refuses a mount point that is not an empty folder of the user's own.
