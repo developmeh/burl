@@ -91,6 +91,10 @@ An assistant can also write guidance, but doing so never accepts it. Every chang
 
 When a note you are viewing has guidance this machine has not accepted, a strip appears at the bottom of the window: `this machine has not accepted "<title>"'s guidance`. Press `Show to accept` to display the rules, read them, then press `Accept guidance`. `Not now` dismisses the strip for that note. The bell's **To accept** tab lists every note whose guidance waits for you on this computer; see [the bell in the footer](remarks-and-questions.md#the-bell-in-the-footer).
 
+While guidance waits for your press, the box shows it as written, every line: markdown marks such as `##`, a link with its address, and an HTML comment are all there to read. Its heading says `GUIDANCE - waiting, shown as written`. A line that holds a character burl cannot draw, such as a zero-width space or a letter outside its font, shows `?` for that character and ends with `(this line has characters burl cannot draw)`. When the text is longer than the box, the last row of the box says how many lines are below, and how many of those are marked. After you press `Accept guidance` the box shows the text formatted.
+
+The press accepts the text the box shows. If the guidance was changed after the box drew it, nothing is accepted: the footer says `The guidance changed. Read it again.` and the box shows the new text.
+
 Guidance on an ancestor is accepted where it lives. GUIDANCE in the context column lists the ancestors that carry their own guidance, marked accepted or not; clicking one takes you to it.
 
 Acceptance is also available from the command line, which is how you handle a note without opening burl:
