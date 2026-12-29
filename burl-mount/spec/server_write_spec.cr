@@ -25,6 +25,7 @@ private class Mounted
   property rows : Array(Mount::NoteRow)
   property refuse : Saver::Reason? = nil
   property during : Proc(Nil)? = nil
+  property shut = false
   property answer = Saver::Result.new(Saver::Outcome::Saved)
   @unique = 0_u64
 
@@ -47,7 +48,8 @@ private class Mounted
         @refused << {id, String.new(bytes), reason}
         nil
       end,
-      said: ->(s : String) { @said << s; nil })
+      said: ->(s : String) { @said << s; nil },
+      shut: ->(_id : String) { @shut })
     @server = Mount::Server.new(-> { Mount::Tree.new(@rows) }, 1000_u32, 100_u32, writing: hooks)
   end
 
@@ -274,6 +276,14 @@ describe "Burl::Mount::Server taking saves" do
     m.reads.should be_empty
     m.open(WRONLY | TRUNCATE)[0].should eq 0
     Mounted.new([row("a" * Saver::LIMIT)]).open(RDWR)[0].should eq 0
+  end
+
+  it "refuses a writing open of a read-only note, and still reads it" do
+    m = Mounted.new
+    m.shut = true
+    m.open(WRONLY)[0].should eq Errno::EROFS.value
+    m.open(WRONLY | TRUNCATE)[0].should eq Errno::EROFS.value
+    m.open(0_u32)[0].should eq 0
   end
 
   it "keeps the text of a save that was under way when the mount ended" do

@@ -55,6 +55,14 @@ describe Burl::Mount::Saving do
     end
   end
 
+  it "calls an archived note shut, and another open" do
+    with_saving do |hooks, row, notes, note|
+      hooks.shut.call(row.stable_id).should be_false
+      Burl::Archive.archive!(notes, note.id)
+      hooks.shut.call(row.stable_id).should be_true
+    end
+  end
+
   it "keeps the text of a refused save and says why" do
     with_saving do |hooks, row, _, _, said|
       hooks.refused.call(row.stable_id, "lost?".to_slice, Mount::Saver::Reason::Busy)
