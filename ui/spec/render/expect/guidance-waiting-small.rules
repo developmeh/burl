@@ -1,0 +1,4 @@
+# REVIEW 3132: the same text in a box it does not fit. The box's last row
+# says how much is below.
+guidance_waiting true
+guidance_below 8 more below, 2 marked

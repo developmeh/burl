@@ -1,0 +1,4 @@
+# REVIEW 3132: the same box scrolled to the end of its text. The row that
+# said how much is below is kept, and says nothing.
+guidance_waiting true
+guidance_below none

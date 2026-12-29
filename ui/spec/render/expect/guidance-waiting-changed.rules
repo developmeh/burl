@@ -1,0 +1,4 @@
+# REVIEW 3132: the note held another text than the box at the press.
+# Nothing was accepted, and the box draws the text the note holds now.
+guidance_waiting true
+guidance_box_row <!-- another comment -->

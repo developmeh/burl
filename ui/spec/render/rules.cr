@@ -452,6 +452,11 @@ class Manifest
   # `guidance_notice` and `guidance_standing` rules.
   getter guidance_notice : String
   getter guidance_standing : String
+  # The guidance box while its text waits (REVIEW 3132): whether it draws
+  # the text as written, each row it drew, and the line at its foot.
+  getter guidance_waiting : Bool
+  getter guidance_box_rows : Array(String)
+  getter guidance_below : String
   getter guidance_scroll_offset : Int32
   getter guidance_scroll_total : Int32
   getter guidance_scroll_visible : Int32
@@ -1163,6 +1168,9 @@ class Manifest
     @settings_recipe_timer_button = rt.try { |r| r["button"]?.try(&.["label"].as_s) } || ""
     @guidance_notice = j["guidance_notice"]?.try(&.as_s) || ""
     @guidance_standing = j["guidance_standing"]?.try(&.as_s) || ""
+    @guidance_waiting = j["guidance_waiting"]?.try(&.as_bool) || false
+    @guidance_box_rows = j["guidance_box_rows"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @guidance_below = j["guidance_below"]?.try(&.as_s) || ""
     gs = j["guidance_scroll"]?
     @guidance_scroll_offset = gs.try(&.["offset"].as_i) || -1
     @guidance_scroll_total = gs.try(&.["total"].as_i) || -1
@@ -6050,6 +6058,28 @@ class Rules
         want_annotation_rows = parts[1].to_i
         check "annotations: expected #{want_annotation_rows} rows, got #{@manifest.annotations.inspect}" do
           @manifest.annotations.size == want_annotation_rows
+        end
+      when "guidance_waiting"
+        # `guidance_waiting true|false` -- whether the open guidance box
+        # draws its text as written, because it waits for a press.
+        want_guidance_waiting = parts[1]? == "true"
+        check "expected guidance_waiting #{want_guidance_waiting}, got #{@manifest.guidance_waiting}" do
+          @manifest.guidance_waiting == want_guidance_waiting
+        end
+      when "guidance_box_row"
+        # `guidance_box_row <text>` -- a row the guidance box drew this
+        # frame reads exactly <text>.
+        want_guidance_box_row = line.split(' ', 2)[1]? || ""
+        check "expected a guidance box row #{want_guidance_box_row.inspect}, got #{@manifest.guidance_box_rows.inspect}" do
+          @manifest.guidance_box_rows.includes?(want_guidance_box_row)
+        end
+      when "guidance_below"
+        # `guidance_below <the line>` or `guidance_below none` -- the line
+        # at the box's foot that says how much of a waiting text is below.
+        want_guidance_below = line.split(' ', 2)[1]? || ""
+        want_guidance_below = "" if want_guidance_below == "none"
+        check "expected guidance_below #{want_guidance_below.inspect}, got #{@manifest.guidance_below.inspect}" do
+          @manifest.guidance_below == want_guidance_below
         end
       when "guidance_notice"
         # `guidance_notice <the sentence>` or `guidance_notice none` -- what
