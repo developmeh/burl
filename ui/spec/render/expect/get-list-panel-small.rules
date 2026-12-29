@@ -3,3 +3,7 @@ mode Serve
 disc_rows 3
 disc_row 0 tags unverified
 region_count panel.serve.disc.get 3
+covered_by_design body.path panel.serve 1
+covered_by_design context.rule panel.serve 1
+covered_by_design context.switch panel.serve 1
+covered_by_design context.header_rule panel.serve 1

@@ -48,7 +48,8 @@ end
 describe "the shorter File menu (MENUSHORT)" do
   it "lists these rows, saving and exports behind one of them" do
     with_fms_app do |app|
-      rows = ["New database...", "Open database...", "Save and export >",
+      rows = ["New database...", "Open database...", "Get notebook...",
+              "Save and export >",
               "Import from a copy...", "Find", "Search", "Serve", "Settings",
               "Decorate", "Collapse all", "Notices"]
       rows << "Help" if Burl::UI::HelpText.available?

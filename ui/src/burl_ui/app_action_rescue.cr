@@ -104,6 +104,8 @@ module Burl
       # progress ends here, while that connection is open: asked of a closed
       # one, the pool makes a new connection that nothing closes.
       private def begin_notebook_swap! : Nil
+        # A get still waiting for its code is for the window it was asked in.
+        forget_get!
         recipe_abandon_work!
         stop_recipe_counts!
         @notebook_swap_unfinished = true

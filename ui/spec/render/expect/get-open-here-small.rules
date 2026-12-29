@@ -1,3 +1,7 @@
 # A computer this notebook has synced with: open here stands beside the tag.
 mode Serve
 disc_row 2 tags unverified,open here
+covered_by_design body.path panel.serve 1
+covered_by_design context.rule panel.serve 1
+covered_by_design context.switch panel.serve 1
+covered_by_design context.header_rule panel.serve 1

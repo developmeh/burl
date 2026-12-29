@@ -19,3 +19,4 @@ covered_by_design context.rule panel.file_browser 1
 
 # The panel is drawn over the recent list of the window under it.
 covered_by_design body.empty_recent panel.file_browser 1
+covered_by_design body.get_button panel.file_browser 1

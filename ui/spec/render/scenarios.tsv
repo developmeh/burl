@@ -8373,7 +8373,7 @@ note-ids-on-selected	expand-all,down,down,note-ids-toggle
 note-ids-on-long-title	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,up,note-ids-toggle
 note-ids-settings-off	settings
 note-ids-settings-on	note-ids-toggle,settings
-note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,note-ids-toggle
+note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,note-ids-toggle
 # The arms the scenarios above leave out (burl-support's break pass,
 # 2026-10-30): the armed archive question, whose width stops at the
 # cut, at the default window and at 500x300; the copy a drag carries,
@@ -9320,8 +9320,8 @@ held-forks-counting	serve-fork:Second root note:drained,serve-fork:Welcome,hold:
 # drew, which then swallowed F10. These two go in by the menu's own keys, as
 # `note-ids-from-menu` does: the first is the panel open (the presence
 # control), the second the same with Escape, which must leave the tree.
-held-forks-from-menu	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks	4	1000x700
-held-forks-from-menu-closed	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks,held-forks-escape	4	1000x700
+held-forks-from-menu	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks	4	1000x700
+held-forks-from-menu-closed	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks,held-forks-escape	4	1000x700
 # REVIEW 1686 (Paul, 2026-11-22): the Settings identity section with a real
 # ssh-agent holding the key (`external/<name>.agent`): the presence control for
 # the agent lines the other `identity-settings-*` frames carry. This notebook
