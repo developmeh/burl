@@ -428,3 +428,50 @@ describe "Burl::Mount::Saver and what a save never grants" do
     end
   end
 end
+
+describe "Burl::Mount::Saver, line ends and a record that cannot be written" do
+  it "takes Windows line ends as plain ones, a ticked question included" do
+    with_scratch do |s|
+      note = s.note(TWO)
+      s.read(VIM, note)
+      s.save(note, TWO.sub("- [ ] a", "- [x] a").gsub("\n", "\r\n"))
+      s.body(note).should eq TWO
+      s.cards(note).size.should eq 1
+    end
+  end
+
+  it "keeps the line ends a note already has" do
+    with_scratch do |s|
+      note = s.note("one\r\ntwo")
+      s.read(VIM, note)
+      s.save(note, "one\r\ntwo\r\nthree")
+      s.body(note).should eq "one\r\ntwo\r\nthree"
+    end
+  end
+
+  it "takes a written save as saved when it cannot record it, and forgets what the writer holds" do
+    with_scratch do |s|
+      note = s.note("one")
+      s.read(VIM, note)
+      File.delete("#{s.path}.given")
+      Dir.mkdir("#{s.path}.given")
+      begin
+        s.save(note, "two").outcome.should eq Saver::Outcome::Saved
+        s.body(note).should eq "two"
+        s.given.of(VIM, s.stable(note)).as(Given::Seen).lost.should be_true
+      ensure
+        Dir.delete("#{s.path}.given")
+      end
+    end
+  end
+
+  it "leaves a record that a later mount cannot trust" do
+    with_scratch do |s|
+      note = s.note("one")
+      s.read(VIM, note)
+      s.given.forget(VIM, s.stable(note))
+      later = Given.new("#{s.path}.given", boot: "boot", alive: ->(_o : Given::Owner) { true })
+      later.of(VIM, s.stable(note)).should be_a(Given::Unknown)
+    end
+  end
+end
