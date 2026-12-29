@@ -2101,6 +2101,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val running = syncingId
         val reader = MidSync.read(readerFile(id).takeIf { it.exists() }?.readText())
             ?.takeIf { File(it.page).exists() && runCatching { Drawer.parse(it.tree) }.isSuccess }
+            // The engine saves this list after the last file of a publish.
+            ?.takeIf { File(pagesFor(id).path + ".kept").exists() }
         when (MidSync.switch(running, id, reader != null)) {
             MidSync.Switch.OPEN -> {}
             MidSync.Switch.WAIT -> {
