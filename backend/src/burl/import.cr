@@ -3834,7 +3834,8 @@ module Burl
           @theirs_removed << sid
           # Mine only moved or reordered it: not an edit, so theirs'
           # deletion wins (Paul, 2026-10-31: "Deletion wins").
-          untouched = mine.nil? || (mine.placement_only? && !phantom_placement?(mine))
+          untouched = mine.nil? || (mine.placement_only? && !phantom_placement?(mine)) ||
+                      moved_off?(mine, ->mine_elsewhere(String, String))
           if untouched && uncarried_children?(sid)
             @kept_linked << sid
           elsif untouched
@@ -3850,7 +3851,7 @@ module Burl
             # edited what mine deleted, so theirs' version comes back
             # whole. Theirs only moving or reordering it is not an edit,
             # and mine's deletion stands.
-            unless change.placement_only?
+            unless change.placement_only? || moved_off?(change, ->theirs_elsewhere(String, String))
               @creates << sid
               @created << sid
             end
@@ -3911,7 +3912,7 @@ module Burl
         reasons = {} of String => String
         @mine_by_sid.each do |sid, change|
           # A move or reorder under the folder is not a change to it.
-          next if change.placement_only?
+          next if change.placement_only? || moved_off?(change, ->mine_elsewhere(String, String))
           top = highest_in(@theirs_removed, sid) { |at| parents[at]? } || next
           each_below(top, children) { |below| saved << top if @delete_set.delete(below) }
           # A real change under the folder outranks a note the fork never
