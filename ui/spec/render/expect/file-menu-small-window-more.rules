@@ -21,7 +21,7 @@
 # structurally blind to input paths.
 mode FileMenu
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu Notices, Help, Quit
+menu Collapse all, Notices, Help, Quit
 
 # Unchanged underneath, as on page one.
 rows 2

@@ -192,7 +192,7 @@ module Burl
       # `serve_intro`, on `#browse_hint`'s reason: a rule can only say
       # the sentence on screen is the whole sentence if both read it here.
       def serve_intro : String
-        if line = get_code_line || get_fetching_line
+        if line = get_fetching_line || get_code_line
           return line
         end
         intro = "Starts a server other machines on this network can fetch a copy of this database from."

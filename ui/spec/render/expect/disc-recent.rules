@@ -9,10 +9,10 @@ disc_reason none
 disc_rows 2
 disc_row 0 name burl on pauls-mbp (Qm9u)
 disc_row 0 detail 192.168.1.23:7373 · name from last pull, 2 days ago
-disc_row 0 tags unverified,recent host
+disc_row 0 tags unverified
 disc_row 1 name notes on studio-pi (Zx3k)
 disc_row 1 detail 10.0.4.12:7374 · name from last pull, 9 Oct
-disc_row 1 tags unverified,recent host
+disc_row 1 tags unverified
 # Neither row is hovered, as frame 05 draws them (plan 411, BUG DISCHOVER).
 disc_row 0 look plain
 disc_row 1 look plain

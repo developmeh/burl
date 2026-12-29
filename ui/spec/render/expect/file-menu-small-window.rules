@@ -33,7 +33,7 @@
 # of them at a size where the answer can be no.
 mode FileMenu
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu New database..., Open database..., Open recent >, Save and export >, Import from a copy..., Find, Search, Serve, Settings, Decorate, Collapse all, More >
+menu New database..., Open database..., Get notebook..., Open recent >, Save and export >, Import from a copy..., Find, Search, Serve, Settings, Decorate, More >
 
 # The tree is still underneath and still a dropdown over it, not a
 # screen of its own -- the same claim `file-menu-open` makes at 800x450,

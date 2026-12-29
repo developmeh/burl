@@ -2,7 +2,7 @@
 # "More >", Notices, Help and Quit. Quit shows its chord, read from the
 # keymap, and Help, which the keymap does not bind in the tree, shows none.
 mode FileMenu
-menu_chords Quit=Ctrl+Q
+menu_chords Collapse all=Ctrl+Shift+M, Quit=Ctrl+Q
 
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-region menu 0 214 182 66
+region menu 0 192 182 88
