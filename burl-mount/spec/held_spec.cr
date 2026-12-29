@@ -97,6 +97,16 @@ describe Burl::Mount::Held do
     kept.dropped.should eq 0
   end
 
+  it "logs a done task above a question that was answered after the file was read" do
+    read = note_of("- [x] buy cups", "", "## Tea? {single}", "", "- [ ] green", "- [ ] black")
+    now = note_of("- [x] buy cups", "", "## Tea? {single}", "", "- [x] green", "- [ ] black")
+    saved = lines_of(read)
+    saved.push(saved.shift)
+    kept = Held.kept(saved, read, now)
+    kept.lines.map(&.[1]).should eq ["", "- [x] buy cups", "## Tea? {single}", "", "- [ ] green", "- [ ] black"]
+    kept.dropped.should eq 0
+  end
+
   it "leaves a new option in an answered question unticked, and counts it" do
     saved = lines_of(answered) + [{nil.as(String?), "- [ ] later"}]
     result = hold(saved, answered, answered)
