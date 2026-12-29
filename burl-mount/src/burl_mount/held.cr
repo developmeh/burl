@@ -243,10 +243,23 @@ module Burl
           moved = inside.map { |i| lines[i] }
           inside.reverse_each { |i| lines.delete_at(i) }
           # A heading underlined rather than marked with `#` would take them in.
-          moved << {nil.as(String?), ""} unless lines[saved.line][1].lstrip.starts_with?('#')
+          # The blank the note already has there is used if the file lacks it, so
+          # saving the same file again adds no second one.
+          unless lines[saved.line][1].lstrip.starts_with?('#')
+            moved << (blank_above(question, note, lines) || {nil.as(String?), ""})
+          end
           moved.each_with_index { |line, n| lines.insert(saved.line + n, line) }
         end
         options
+      end
+
+      # The note's blank line above `question`, when `lines` have no such id.
+      private def self.blank_above(question : BurlMd::Question, note : Array(SaveBase::Line),
+                                   lines : Array(Given::Line)) : Given::Line?
+        return nil if question.line == 0
+        id, text = note[question.line - 1]
+        return nil unless text.blank? && lines.none? { |line| line[0] == id }
+        {id, text}
       end
 
       # A question's lines as the note has them, from its heading to the end of
