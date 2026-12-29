@@ -679,7 +679,7 @@ module Burl
             fg, bg_tag = DISC_DIM, DISC_GREY_BG
           end
           x = right - tw
-          ty = y + (DISC_ROW_H - DISC_TAG_H) // 2
+          ty = y + 6
           Raylib.draw_rectangle(x, ty, tw, DISC_TAG_H, bg_tag)
           draw_thin_outline(x, ty, tw, DISC_TAG_H, fg)
           draw_text(label, x + 6, ty + 2, DISC_TAG_FONT_SIZE, fg)
