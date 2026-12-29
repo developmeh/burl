@@ -219,7 +219,10 @@ module Burl
         return leave_guidance_editor! if @mode == Mode::EditGuidance
         view = guidance_view
         return if view && (view.note_id != id || !view.enabled)
-        return if view && view.own_accepted && view.removed.nil?
+        # A press is for a text the box drew as written, or for a removal.
+        # With no stored text to name, the press goes on and records nothing:
+        # it says so when the note cannot be read.
+        return if view && view.removed.nil? && view.own_hash && !guidance_waiting?
         guidance = Burl::Guidance.new(@db.db)
         begin
           accepted = if view && view.removed
