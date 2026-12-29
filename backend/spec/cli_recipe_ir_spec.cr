@@ -88,6 +88,8 @@ describe "burl-backend recipes ir" do
       steps = ir["steps"]
       nodes(steps).should eq([{2, "read"}, {3, "list"}, {4, "read"}, {5, "write"}, {6, "deferred"}])
       steps[0]["slots"].as_h.values.compact_map { |slot| slot["note"]?.try(&.["title"].as_s) }.should eq(["Inbox"])
+      steps[0]["pattern"].as_s.should eq("Tasks of {x} with project {p}")
+      steps[3]["pattern"].as_s.should eq("Add text {t} to {n}")
       steps[0]["binds"]["t"]["items"].as_a.map(&.["text"].as_s).should eq(["Call the plumber +office", "Buy stamps +office"])
       list = steps[1]
       list["verb"]["title"].as_s.should eq("file")
@@ -111,7 +113,7 @@ describe "burl-backend recipes ir" do
       planned = ir_cli([book.path, book.recipe, "--plan", "--text"])
       {planned.status, planned.stderr}.should eq({0, ""})
       planned.stdout.should eq(<<-TEXT + "\n")
-        2  tasks.of [[Inbox]] "office"    reads 2 tasks -> t
+        2  tasks.of [[Inbox]] with project "office"    reads 2 tasks -> t
         3  File t    2 tasks, note "file"
              Call the plumber +office
                Inbox: - Call the plumber +office
@@ -120,7 +122,7 @@ describe "burl-backend recipes ir" do
                Inbox: - Buy stamps +office
                Office: + Buy stamps +office
         4  count.tasks t    reads "2" -> n
-        5  text.add_note "Filed {n}" [[Log]]    Log: + Filed 2
+        5  text.add_note "Filed {n}" to [[Log]]    Log: + Filed 2
         6  tasks.of [[Office]]    known once line 3 has run -> now
         TEXT
     end
@@ -140,7 +142,7 @@ describe "burl-backend recipes ir" do
 
   it "says why there is no IR or no plan, and writes nothing to stdout" do
     office_notebook do |book|
-      { {book.plain, [] of String, "is not a recipe"},
+      { {book.plain, [] of String, "note #{book.plain} is not a recipe, and has no ```recipe fence\n"},
        {book.verb, ["--plan"], "A verb note runs when a recipe calls it."},
        {book.broken, ["--plan"], "has 1 problem, so it has no plan"},
       }.each do |note, flags, said|
