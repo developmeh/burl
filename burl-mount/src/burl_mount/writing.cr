@@ -14,11 +14,14 @@ module Burl
 
       getter database : Database
       getter notebook : Notebook
+      # The one note a `--note` mount shows, with what is under it.
+      getter part : String?
 
       # `dir` holds the lock that keeps this the only writing mount of the
       # notebook.
       def self.open(path : String, dir : String,
-                    on_error : String -> = ->(_s : String) { }) : Writing
+                    on_error : String -> = ->(_s : String) { },
+                    part : String? = nil) : Writing
         raise Database::NotFoundError.new(path) unless File.exists?(path)
         real = File.realpath(path)
         lock = take_lock(dir, real)
@@ -26,7 +29,7 @@ module Burl
           if why = Migrate.no_migrate_refusal(real, "burl-backend upgrade #{real}")
             raise Refused.new(why)
           end
-          new(real, lock, database(real), on_error)
+          new(real, lock, database(real), on_error, part)
         rescue ex
           lock.close
           raise ex
@@ -56,12 +59,13 @@ module Burl
       end
 
       private def initialize(@path : String, @lock : File, @database : Database,
-                             on_error : String ->)
+                             on_error : String ->, @part : String?)
         @file = File.info(@path)
         # A connection that never writes, so its `data_version` moves on
         # every commit, this program's own included.
         @reader = Database.open_reader(@path, read_only: true, checkpoint_on_close: false)
-        @notebook = Notebook.new(@path, on_error, changes: -> { @reader.data_version.to_s })
+        @notebook = Notebook.new(@path, on_error, changes: -> { @reader.data_version.to_s },
+          part: @part)
       end
 
       # Whether the file at the path is still the one opened. A save into a

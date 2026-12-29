@@ -164,6 +164,7 @@ module Burl
         in .not_text?       then Errno::EINVAL
         in .too_large?      then Errno::EFBIG
         in .note_gone?      then Errno::ENOENT
+        in .moved_out?      then Errno::ENOENT
         in .read_only_note? then Errno::EROFS
         in .busy?           then Errno::EBUSY
         in .not_writable?   then Errno::EIO

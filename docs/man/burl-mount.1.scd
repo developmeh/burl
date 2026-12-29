@@ -6,7 +6,7 @@ burl-mount - show the notes of a .burl notebook as files in a folder
 
 # SYNOPSIS
 
-*burl-mount* [*--write*] _NOTEBOOK_ _FOLDER_++
+*burl-mount* [*--write*] [*--note* _id_] _NOTEBOOK_ _FOLDER_++
 *burl-mount* (*--help*|*--version*)
 
 # DESCRIPTION
@@ -89,6 +89,15 @@ time. If a newer burl upgrades the notebook while it is mounted, a program that
 already had a file open is told its save worked, and the save is kept in the
 notebook's write log for the newer burl to take. Files can no longer be opened;
 unmount, and mount again with the newer *burl-mount*.
+
+# ONE NOTE AND WHAT IS UNDER IT
+
+*--note* _id_ shows the note of that id at the top of the folder, with what is
+under it, and nothing else. _id_ is the note's 32 hex digits or its
+_burl://note/_ link. With *--write*, only those notes can be saved; a note
+moved out while mounted refuses the save, and _\_not-saved/_ shows only texts
+of notes inside. It limits what is in the folder, not what a program can read:
+the notebook file is still yours to open.
 
 # EDITORS AND THEIR OWN FILES
 

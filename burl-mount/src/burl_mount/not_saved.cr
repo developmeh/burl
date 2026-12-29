@@ -64,7 +64,8 @@ module Burl
         return if @held.any? { |text| text.note == note && text.content == bytes }
         @held << Text.new(note, now, bytes.size, nil, bytes.dup)
         while @held.size > 1 && @held.sum(&.size) > @max_bytes
-          @held.shift
+          gone = @held.shift
+          @said.call("a text of note #{gone.note} held in memory was dropped to make room")
         end
       end
 

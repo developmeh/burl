@@ -38,7 +38,8 @@ module Burl
       # every commit. A program with a connection of its own open has to give
       # one.
       def initialize(@path : String, @on_error : String -> = ->(_s : String) { },
-                     @keep_for : Time::Span = 5.seconds, @changes : (-> String)? = nil)
+                     @keep_for : Time::Span = 5.seconds, @changes : (-> String)? = nil,
+                     @part : String? = nil)
         # SQLite keeps its two other files beside the file a link leads to, and
         # the stamp has to look there.
         @path = File.realpath(@path) if File.exists?(@path)
@@ -94,7 +95,23 @@ module Burl
         end
         span.attributes["burl.mount.notes"] = rows.size.to_s
         span.attributes["burl.mount.bytes"] = rows.sum(0_i64) { |r| r.body.bytesize.to_i64 }.to_s
-        Tree.new(rows)
+        Tree.new((part = @part) ? under(rows, part) : rows)
+      end
+
+      # The note of that id, at the top, and every note under it.
+      private def under(rows : Array(NoteRow), part : String) : Array(NoteRow)
+        root = rows.find { |row| row.stable_id == part }
+        return [] of NoteRow unless root
+        by_parent = rows.group_by(&.parent_id)
+        kept = [root.copy_with(parent_id: nil)]
+        pending = [root.id]
+        while id = pending.pop?
+          by_parent[id]?.try &.each do |row|
+            kept << row
+            pending << row.id
+          end
+        end
+        kept
       end
 
       private def read_row(rs : DB::ResultSet) : NoteRow

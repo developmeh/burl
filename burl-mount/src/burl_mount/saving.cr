@@ -17,6 +17,10 @@ module Burl
             # A save into a file that was moved or replaced would be seen by
             # nobody.
             raise Saver::Refusal.new(Saver::Reason::NotWritable) unless writing.intact?
+            # Moved out of `--note` since it was opened.
+            if writing.part && !writing.notebook.tree.note(save.note)
+              raise Saver::Refusal.new(Saver::Reason::MovedOut)
+            end
             saver.save(save)
           end,
           read: ->(caller : ReadLog::Caller, note : String, version : String, content : Bytes) do
@@ -28,7 +32,15 @@ module Burl
           end,
           said: said,
           shut: ->(note : String) { shut?(writing, note) },
-          kept: -> { keeper.texts })
+          kept: -> { shown(writing, keeper.texts) })
+      end
+
+      # With `--note`, only the texts of notes inside that part.
+      private def self.shown(writing : Writing,
+                             texts : Array(NotSaved::Text)) : Array(NotSaved::Text)
+        return texts unless writing.part
+        tree = writing.notebook.tree
+        texts.select { |text| tree.note(text.note) }
       end
 
       # Whether the note is archived, by the rule the save itself is held to,
@@ -81,6 +93,7 @@ module Burl
         in .not_text?       then "it is not text (not UTF-8, or it holds a NUL byte)"
         in .too_large?      then "it is over 4 MiB or 100,000 lines"
         in .note_gone?      then "the note is gone"
+        in .moved_out?      then "the note is not under the one given to --note"
         in .read_only_note? then "the note is read-only"
         in .busy?           then "the notebook is busy"
         in .not_writable?   then "the notebook cannot be written"

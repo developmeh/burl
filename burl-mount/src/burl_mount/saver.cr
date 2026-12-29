@@ -23,6 +23,7 @@ module Burl
         ReadOnlyNote
         Busy
         NotWritable
+        MovedOut
       end
 
       # Nothing was written to the notebook or its log.
