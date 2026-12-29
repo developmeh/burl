@@ -6,6 +6,7 @@ private alias Given = Burl::Mount::Given
 
 private VIM  = Given::Owner.new(100_u32, 1_u64)
 private ECHO = Given::Owner.new(200_u32, 2_u64)
+private TWO  = "## Tea? {single}\n\n- [ ] a\n- [ ] b\n\n## Cats? {single}\n\n- [ ] c\n- [ ] d"
 
 private class Scratch
   getter db : Burl::Database
@@ -292,8 +293,6 @@ describe Burl::Mount::Saver do
         end
       end
     end
-
-    TWO = "## Tea? {single}\n\n- [ ] a\n- [ ] b\n\n## Cats? {single}\n\n- [ ] c\n- [ ] d"
 
     { {"moved under another question", "## Tea? {single}\n\n- [ ] a\n\n## Cats? {single}\n\n- [ ] b\n- [ ] c\n- [ ] d"},
      {"moved there with its heading gone", "- [ ] a\n\n## Cats? {single}\n\n- [ ] b\n- [ ] c\n- [ ] d"},
