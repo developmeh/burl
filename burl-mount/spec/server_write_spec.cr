@@ -539,7 +539,7 @@ describe "Burl::Mount::Server and the texts nothing took" do
     m.names(ROOT).should eq ["A.note.md"]
     m.child(ROOT, "_not-saved")[0].should eq Errno::ENOENT.value
     m.kept = [text.call("s1", "lost\n"), text.call("s1", "more\n"), text.call("gone", "old\n")]
-    m.names(ROOT).should eq ["A.note.md", "_not-saved"]
+    m.names(ROOT).should eq ["_not-saved", "A.note.md"]
     _, folder = m.child(ROOT, "_not-saved")
     m.mode(folder).should eq 0o040500
     m.names(folder).should eq [file, "A 2026-01-02T030405Z 2.txt", "gone 2026-01-02T030405Z.txt"]
