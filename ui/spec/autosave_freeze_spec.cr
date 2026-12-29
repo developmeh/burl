@@ -429,7 +429,7 @@ end
 # is still waiting, and says so while the window loops.
 describe "the waiting footer while a quit waits on guidance (plan 285)" do
   it "counts while the guidance write is refused" do
-    with_open_note do |app, db, notes, note|
+    with_open_note do |app, db, _, note|
       app.af_step("escape")
       app.af_step("edit-guidance")
       app.af_mode.should eq(Burl::UI::App::Mode::EditGuidance) # the door opened
@@ -466,6 +466,39 @@ describe "the waiting footer while only the tail is owed (plan 285)" do
         app.af_write!(0.0)
         app.footer_save_state.should eq("waiting 2 s")
       end
+    end
+  end
+end
+
+# A copy of the notebook is built from one reading of it, and the .burl
+# cannot be rewritten while that reading lasts.
+describe "the autosave while a copy is being read" do
+  it "keeps the save owed, says nothing, and lands it afterwards" do
+    with_open_note do |app, db, _, note|
+      app.af_type!("typed ")
+      app.af_write!(10.0) # flushed, which arms the tail
+      app.af_announce_save!
+      path = File.tempname("burl-copy-read", ".burl")
+      Burl::Fork.on_read = ->(_note_id : Int64) do
+        began_at_zero { app.af_write!(0.0) }
+        nil
+      end
+      begin
+        Burl::Fork.build_only!(db, note.id, path)
+      ensure
+        Burl::Fork.on_read = nil
+        File.delete?(path)
+      end
+      app.af_refusals.should eq(1)
+      app.af_tail_dirty?.should be_true
+      app.footer_save_state.should_not start_with("waiting")
+
+      app.af_to_retry_frame!
+      app.af_announce_save!
+      app.af_write!(0.0)
+      app.af_refusals.should eq(0)
+      app.af_tail_dirty?.should be_false
+      db.unflushed?.should be_false
     end
   end
 end
