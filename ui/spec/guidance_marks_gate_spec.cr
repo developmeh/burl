@@ -125,6 +125,7 @@ describe "the guidance marks' gate (BUG GUIDEPERF, note 736)" do
   # frame.
   it "shows an accepted text as not accepted once its stored body is another, from outside" do
     with_guided_notes do |app, db, guided, _|
+      app.show_guidance_box!
       app.accept_guidance!
       app.gm_unaccepted.should_not contain(guided.id)
       app.gm_box.not_nil!.own_accepted.should be_true
@@ -149,6 +150,7 @@ describe "the guidance marks' gate (BUG GUIDEPERF, note 736)" do
   it "shows an accept made in the window" do
     with_guided_notes do |app, _, guided, _|
       app.gm_unaccepted.should contain(guided.id)
+      app.show_guidance_box!
       app.accept_guidance!
       app.gm_unaccepted.should_not contain(guided.id)
       # The accept rebuilt them itself, and stored the key, so the next

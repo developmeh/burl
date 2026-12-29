@@ -117,6 +117,8 @@ describe "an action on a note burl cannot read" do
         uact_damage!(db, parent.id)
         app = uact_app(db)
         app.uact_select!(parent.id).should be_true
+        # The press accepts only what the box shows, so the box is open.
+        app.uact_step!("toggle-guidance-box")
         app.uact_step!("accept-guidance")
         app.uact_footer_status.should eq("accept-guidance failed - #{uact_sentence(parent.id, "Parent")}")
         db.db.scalar("SELECT COUNT(*) FROM guidance_acceptance").should eq(0)
