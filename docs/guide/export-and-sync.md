@@ -17,7 +17,9 @@ Attachments missing from such a copy show as "absent" in the ATTACHMENTS section
 
 ## Read a notebook as a folder
 
-On Linux, `burl-mount NOTEBOOK FOLDER` shows a notebook's notes as files in an empty folder, so grep, an editor or a file manager can read them. The files are read-only, and the notebook is not changed. It runs until you press Ctrl-C in its terminal or run `fusermount3 -u FOLDER`, which removes the files.
+On Linux, `burl-mount NOTEBOOK FOLDER` shows a notebook's notes as files in an empty folder, so grep, an editor or a file manager can read them. Without `--write` the files are read-only, and the notebook is not changed. It runs until you press Ctrl-C in its terminal or run `fusermount3 -u FOLDER`, which removes the files.
+
+`burl-mount --write NOTEBOOK FOLDER` also lets a saved file change its note. *Every note in the notebook can then be replaced by any program you run.* Writing over a file with `>` or `cp` replaces the note's text. If the note changed after your program read it, burl merges the two. Where both changed the same word it asks: the note keeps its line, and yours waits on a card. See [When another writer changes a line you have open](remarks-and-questions.md#when-another-writer-changes-a-line-you-have-open). Where burl cannot tell what your program read, it may ask more, or replace the text and keep the old version in History. `man burl-mount` says which saves are refused, where their text is kept, and how `--note` limits the folder to one note.
 
 It needs FUSE 3 and is off until you switch it on. With Nix, `programs.burl-mount.enable = true;` installs it, from the flake's `nixosModules.burl-mount` or `homeManagerModules.burl-mount`. The NixOS module also sets up FUSE. With home-manager, set `programs.fuse.enable = true;` in the NixOS configuration, or install your system's fuse3 package. To try it once: `nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mount'`.
 

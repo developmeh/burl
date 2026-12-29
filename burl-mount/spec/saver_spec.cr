@@ -138,6 +138,17 @@ describe Burl::Mount::Saver do
     end
   end
 
+  it "asks about a number the note and the file both changed, and takes the other lines" do
+    with_scratch do |s|
+      note = s.note("milk\n2 eggs\nbread")
+      s.read(VIM, note)
+      s.notes.set_body(note.id, "milk\n12 eggs\nbread")
+      s.save(note, "oat milk\n6 eggs\nbread\n").outcome.should eq Saver::Outcome::Saved
+      s.body(note).should eq "oat milk\n12 eggs\nbread"
+      s.cards(note).should eq ["6 eggs"]
+    end
+  end
+
   it "replaces the text for a program that read nothing, and History holds what it found" do
     with_scratch do |s|
       note = s.note("before")
