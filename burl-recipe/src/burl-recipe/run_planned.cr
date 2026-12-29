@@ -34,7 +34,7 @@ module BurlRecipe
           reads_of = made.reads(id, text, vocabulary)
           planned_call(read, sig, bind, split, id, title, {reads_of, text, id}, vocabulary, depth, list, nil, made)
         in .built_in?
-          Step.new(read.line, sig, read.slots, bind, split: split, skip: read.skip, recipe: made.recipe)
+          Step.new(read.line, sig, read.slots, bind, split: split, skip: read.skip, recipe: made.recipe, tokens: read.tokens)
         end
       end
     end
@@ -56,11 +56,11 @@ module BurlRecipe
                                   made : Planning) : Step
       all, text, id = callee
       if list && sig.line == list.line && on_the_rest?(read, list)
-        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, list: list, rest: true)
+        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, list: list, rest: true, tokens: read.tokens)
       end
       if depth >= MAX_DEPTH || made.over?
         cut = made.over? ? TOO_MANY_STEPS : "Verbs nest more than #{MAX_DEPTH} deep here; the limit is #{MAX_DEPTH}."
-        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, cut: cut)
+        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, cut: cut, tokens: read.tokens)
       end
       at = sig.line
       clause_reads = all.select(&.block.== at)
@@ -68,7 +68,7 @@ module BurlRecipe
       unless found
         inner = planned(clause_reads, all, vocabulary, id, depth + 1, text, made: made)
         inner = skipping(inner) if read.skip
-        return Step.new(read.line, sig, read.slots, bind, note, title, inner, local_line: local, split: split, skip: read.skip)
+        return Step.new(read.line, sig, read.slots, bind, note, title, inner, local_line: local, split: split, skip: read.skip, tokens: read.tokens)
       end
       empty_at, slot, rests = found
       call = ListCall.new(at, slot, rests)
@@ -78,7 +78,7 @@ module BurlRecipe
         call.inner = skipping(call.inner)
         call.empty = skipping(call.empty)
       end
-      Step.new(read.line, sig, read.slots, bind, note, title, call.inner, local_line: local, split: split, list: call, skip: read.skip)
+      Step.new(read.line, sig, read.slots, bind, note, title, call.inner, local_line: local, split: split, list: call, skip: read.skip, tokens: read.tokens)
     end
 
     # Whether `read`, in a clause for a list, gives that clause the rest of

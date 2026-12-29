@@ -121,17 +121,18 @@ module BurlRecipe
       end
     end
 
-    # A call is written as the step reads; burl's own step as its name and
-    # its values.
+    # A call is written as the step reads; burl's own step as its name, then
+    # what stands from its first value to its last.
     private def self.head(io : IO, step : Run::Step, pad : String) : Nil
       io << pad << step.line << "  "
-      values = step.slots.map { |_, token| IrWrite.written(token) }
       if step.verb_note
         given = step.slots.to_h { |slot, token| {slot.name, IrWrite.written(token)} }
         io << step.signature.elements.map { |element| element.is_a?(String) ? element : given[element.name]? || element.name }.join(' ')
       else
         io << step.signature.name
-        values.each { |value| io << ' ' << value }
+        IrWrite.said(step).each do |token|
+          io << ' ' << (token.kind.block? ? "<text>" : IrWrite.written(token))
+        end
       end
     end
 

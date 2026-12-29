@@ -254,6 +254,7 @@ module BurlRecipe
           json.field "clause", step.signature.pattern
         else
           json.field "step", step.signature.name
+          json.field "pattern", IrWrite.pattern(step)
         end
         json.field("slots") do
           json.object { step.slots.each { |slot, token| json.field(slot.name) { slot(json, slot, token, refs) } } }
@@ -271,6 +272,21 @@ module BurlRecipe
           json.field("note") { note(json, id, refs) }
         end
       end
+    end
+
+    # The step's own words with each slot's name where its value stands:
+    # "Tasks of {x} with project {p}".
+    def self.pattern(step : Run::Step) : String
+      named = step.slots.to_h { |slot, token| {token.start, slot.name} }
+      step.tokens.map { |token| named[token.start]?.try { |name| "{#{name}}" } || written(token) }.join(' ')
+    end
+
+    # What stands from the step's first slot to its last, as the line has
+    # it: its values and the words between them.
+    def self.said(step : Run::Step) : Array(Token)
+      starts = step.slots.map { |_, token| token.start }
+      return [] of Token if starts.empty?
+      step.tokens.select { |token| starts.min <= token.start <= starts.max }
     end
 
     # A token as the recipe writes it.

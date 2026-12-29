@@ -225,7 +225,8 @@ module BurlRecipe
       verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step,
       local_line : Int32? = nil, split : Array(String) = [] of String,
       list : ListCall? = nil, rest : Bool = false, cut : String? = nil, skip : Bool = false,
-      recipe : Int64? = nil
+      recipe : Int64? = nil,
+      tokens : Array(Token) = [] of Token
 
     # What one step did: its outcome, the reason when it failed, the
     # changes its preview named, what it could not predict, the

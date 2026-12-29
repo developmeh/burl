@@ -6,7 +6,8 @@ module BurlRecipe
   # from these, so it runs the clause the linter chose.
   record StepRead, line : Int32, signature : Signature, words : Array({Int32, Int32}),
     block : Int32 = 0, slots : Array({Slot, Token}) = [] of {Slot, Token}, names : Array(Token) = [] of Token,
-    skip : Bool = false
+    skip : Bool = false,
+    tokens : Array(Token) = [] of Token
 
   # What a recipe or verb calls, each once, in the order its steps first
   # do: verb notes by id, then the note's own verbs, then built-ins

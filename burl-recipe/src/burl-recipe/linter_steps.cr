@@ -28,7 +28,8 @@ module BurlRecipe
       table_text(sig, slots, line)
       taking_problems(sig, slots, line)
       skip.try { |word| no_skip(line, sig, word) } unless sig.skippable?
-      @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names, !skip.nil? && sig.skippable?)
+      @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names,
+        !skip.nil? && sig.skippable?, tokens)
       @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
       @fields = [] of String

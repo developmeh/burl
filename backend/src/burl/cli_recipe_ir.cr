@@ -27,7 +27,7 @@ module Burl
         note = resolve_note(notes, argv[1])
         fences = note.format == "markdown" ? Recipe.fences(note.body) : [] of BurlRecipe::Fence
         if note.format != Recipe::FORMAT && fences.empty?
-          stderr.puts "burl-backend: note #{note.id} is not a recipe: it is neither a recipe note nor a note with a ```recipe fence"
+          stderr.puts "burl-backend: note #{note.id} is not a recipe, and has no ```recipe fence"
           next REFUSED
         end
         if plan
