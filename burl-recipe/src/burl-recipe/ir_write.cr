@@ -72,7 +72,8 @@ module BurlRecipe
         json.field "line", block.line
         json.field "head", block.head
         json.field("lines") do
-          json.array { block.lines.each { |line| line(json, line) } }
+          written = block.lines
+          json.array { written.each { |line| line(json, line) } }
         end
       end
     end

@@ -87,7 +87,7 @@ describe "burl-backend recipes ir" do
       ir["form"].as_s.should eq("resolved")
       steps = ir["steps"]
       nodes(steps).should eq([{2, "read"}, {3, "list"}, {4, "read"}, {5, "write"}, {6, "deferred"}])
-      steps[0]["slots"].as_h.values.map { |slot| slot["note"]?.try(&.["title"].as_s) }.compact.should eq(["Inbox"])
+      steps[0]["slots"].as_h.values.compact_map { |slot| slot["note"]?.try(&.["title"].as_s) }.should eq(["Inbox"])
       steps[0]["binds"]["t"]["items"].as_a.map(&.["text"].as_s).should eq(["Call the plumber +office", "Buy stamps +office"])
       list = steps[1]
       list["verb"]["title"].as_s.should eq("file")
@@ -207,7 +207,7 @@ describe "burl-backend recipes ir on the guide's recipes" do
       notes = Burl::Notes.new(db.db)
       recipes = guide_blocks.select { |lines| lines.first.strip.starts_with?("Recipe:") || lines.first.strip.starts_with?("Verb:") }
       recipes.size.should be > 20
-      recipes.flat_map { |lines| lines.join('\n').scan(/\[\[([^\]:|#]+)/).map(&.[1]) }.uniq.each do |title|
+      recipes.flat_map { |lines| lines.join('\n').scan(/\[\[([^\]:|#]+)/).map(&.[1]) }.uniq!.each do |title|
         notes.create(nil, title) unless title.includes?('{')
       end
       made = recipes.map_with_index do |lines, i|

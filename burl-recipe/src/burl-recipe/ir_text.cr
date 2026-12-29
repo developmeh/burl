@@ -6,7 +6,8 @@ module BurlRecipe
         io << block.kind.to_s.downcase
         io << ' ' << block.head.inspect unless block.head.empty?
         io << '\n'
-        block.lines.each { |line| line(io, line) }
+        written = block.lines
+        written.each { |line| line(io, line) }
       end
       mod.problems.each do |problem|
         io << "line " << problem.line << ':' << problem.start << ' ' << problem.message << '\n'
