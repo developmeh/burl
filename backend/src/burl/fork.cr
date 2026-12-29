@@ -197,13 +197,11 @@ module Burl
       if File.expand_path(destination) == File.expand_path(home.path)
         raise Error.new("a fork cannot be written over the notebook it is forked from")
       end
-      selection = choose(home, note_id, choices)
-      given = given_guidance(home, note_id, choices)
       copy_id = UUID.random.hexstring
       temp = "#{destination}.forking-#{copy_id}"
 
       begin
-        root, objects = build(home, selection, temp, copy_id, choices, given)
+        rows, root, objects = build_current(home, note_id, temp, copy_id, choices, collect: true)
         stamp_home!(home, copy_id, root, objects, reason, holder)
         begin
           place(temp, destination)
@@ -211,7 +209,7 @@ module Burl
           unstamp_home(home, copy_id)
           raise ex
         end
-        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64, given.words)
+        Result.new(destination, copy_id, root, rows.selection.count, File.size(destination).to_i64, rows.given.words)
       ensure
         {temp, "#{temp}-wal", "#{temp}-shm"}.each { |path| File.delete?(path) }
       end
@@ -232,15 +230,13 @@ module Burl
       if File.expand_path(destination) == File.expand_path(home.path)
         raise Error.new("a fork cannot be written over the notebook it is forked from")
       end
-      selection = choose(home, note_id, choices)
-      given = given_guidance(home, note_id, choices)
       copy_id = UUID.random.hexstring
       temp = "#{destination}.forking-#{copy_id}"
 
       begin
-        root, _ = build(home, selection, temp, copy_id, choices, given, collect: false)
+        rows, root, _ = build_current(home, note_id, temp, copy_id, choices, collect: false)
         place(temp, destination)
-        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64, given.words)
+        Result.new(destination, copy_id, root, rows.selection.count, File.size(destination).to_i64, rows.given.words)
       ensure
         {temp, "#{temp}-wal", "#{temp}-shm"}.each { |path| File.delete?(path) }
       end
@@ -314,9 +310,10 @@ module Burl
 
     # Builds the fork file at `temp`, stamps it as a copy, and returns
     # its tree and every object in its store, for home to adopt.
-    private def self.build(home : Database, selection : Selection, temp : String,
-                           copy_id : String, choices : Choices, given : Guidance::Settled,
-                           collect : Bool = true) : {String, Array(Merkle::Stored)}
+    private def self.build(home : Database, rows : Rows, temp : String, copy_id : String,
+                           choices : Choices, collect : Bool) : {String, Array(Merkle::Stored)}
+      selection = rows.selection
+      given = rows.given
       fork = Database.create(temp)
       begin
         on_create.try { |hook| fork.db.using_connection { |conn| hook.call(conn) } }
@@ -324,8 +321,7 @@ module Burl
         WriteTransaction.open(fork.db) do |conn|
           selection.top.each do |note|
             parent = note.id == selection.note.id ? nil : ids[note.parent_id.not_nil!]
-            own = choices.guidance && note.id != selection.note.id
-            ids[note.id] = copy_note(home, conn, note, parent, note.sort_key, own)
+            ids[note.id] = copy_note(rows, conn, note, parent, note.sort_key)
           end
           SortTwins.repair!(conn) # rule:forkrepair
         end
@@ -342,7 +338,7 @@ module Burl
             key = nil.as(String?)
             selection.linked.each do |note|
               key = SortKey.key_between(key, nil, DeviceId.current)
-              ids[note.id] = copy_note(home, conn, note, folder.id, key, choices.guidance)
+              ids[note.id] = copy_note(rows, conn, note, folder.id, key)
             end
           end
         end
@@ -356,9 +352,9 @@ module Burl
           FileSettings.new(fork.db, Merkle.new(conn)).set!("home_ids", home_ids_json(selection), on: conn)
         end
 
-        copy_attachments(home, fork, ids)
-        copy_identity(home, fork)
-        copy_decoration(home, fork)
+        copy_attachments(home, rows, fork, ids)
+        copy_identity(rows, fork)
+        copy_decoration(rows, fork)
 
         fork_notes = Notes.new(fork.db)
         ids.each_value do |id|
@@ -409,73 +405,6 @@ module Burl
         selection.notes.each do |note|
           next unless id = ids[note.id]?
           Notes.set_times!(conn, id, note.created_at, note.updated_at) # rule:keeptimes
-        end
-      end
-    end
-
-    # One note's row, its lines and its live remarks, with every stable id
-    # as home has it. A remark somebody removed stays home: it is not
-    # shown, and a fork is read by people the remover may not have meant
-    # it for. Writes through `conn` directly, as `Checkout` does.
-    #
-    # The lines land inside the `blocks_deferred` window, and the body is
-    # materialized once after them, as `Checkout` and `Import` do.
-    # Outside it every block insert re-materializes the whole body and
-    # `notes_fts_au` re-indexes it, so a note costs the square of its
-    # length: a fork of a home with two 2.65 MB notes ran over 12 minutes,
-    # 93% of it here (measured 2026-11-28 with perf on a copy;
-    # `fork_materialise_spec.cr`). A fork is every phone's first sync.
-    private def self.copy_note(home : Database, conn : DB::Connection, note : Note,
-                               parent_id : Int64?, sort_key : String,
-                               own_guidance : Bool) : Int64
-      id = Notes.insert_copy!(conn, parent_id, sort_key, note.title, note.icon, note.format, note.extension,
-        note.rich_spans, note.view, note.archived?, note.deleted?, note.stable_id)
-
-      Blocks.defer!(conn, id) # rule:deferblocks
-      Blocks.raw_lines(home.db, note.id).each { |line| Blocks.insert_raw!(conn, id, line) }
-      Blocks.undefer!(conn, id)
-      Blocks.new(conn, merkle: Merkle.new(conn)).materialise!(conn, id)
-
-      if own_guidance
-        Guidance.raw_lines(home.db, note.id).each { |line| Guidance.insert_raw!(conn, id, line) }
-      end
-
-      Annotations.rows_of_note(home.db, note.stable_id, live_only: true).each { |row| Annotations.copy_in!(conn, row) }
-      copy_write_conflicts(home, conn, note.id)
-      id
-    end
-
-    # The note's unanswered write conflicts (plan 2052 PHONEQUEUE P1), so
-    # a phone answers what home owes. Each row is copied as home holds it:
-    # the same line, versions, origin and time. Answered rows stay home's,
-    # since they are its record and owe nothing. The table is outside the
-    # Merkle tree (`migrate.cr`, v15), so the copy's root hash is the
-    # notes' alone, as before.
-    private def self.copy_write_conflicts(home : Database, conn : DB::Connection, note_id : Int64) : Nil
-      WriteConflicts.carry_in!(conn, WriteConflicts.carried_rows(home.db, note_id))
-    end
-
-    # Every embedded attachment of every carried note (Paul, F1 review
-    # item 3, "Yes, always"), read from home and
-    # added to the fork's copy of the note through `Attachments#add`, so
-    # the fork stores it the way any attach would. Skipped: a shortcut,
-    # which is a path on this machine, and an absent one, whose bytes
-    # this notebook does not have either.
-    #
-    # Each is written without rehashing the note (`Attachments#insert_unhashed`):
-    # the tree is rebuilt once after this (`Merkle#rebuild!` in `.build`),
-    # so the hash is the one the finished rows give. An archived note
-    # needs nothing lifted, since no `ReadOnly` check runs. One window
-    # per note.
-    private def self.copy_attachments(home : Database, fork : Database,
-                                      ids : Hash(Int64, Int64)) : Nil
-      from = Attachments.new(home.db)
-      ids.each do |home_id, fork_id|
-        found = from.list(home_id).reject { |a| a.kind.shortcut? || a.absent? }
-        next if found.empty?
-        WriteTransaction.open(fork.db) do |conn|
-          to = Attachments.new(conn)
-          found.each { |a| to.insert_unhashed(conn, fork_id, a.filename, from.open_bytes(a), a.mime) }
         end
       end
     end
@@ -633,6 +562,7 @@ module Burl
   end
 end
 
+require "./fork_read"
 require "./fork_held"
 require "./fork_carry"
 require "./fork_guidance"

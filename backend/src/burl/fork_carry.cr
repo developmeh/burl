@@ -25,10 +25,8 @@ module Burl
     # against. It lives in the fork, not at home, because writing a fork
     # leaves home's tree alone; home keeps its own copy only once a drain
     # has consumed the fork (`decor_base.<copy_id>`).
-    private def self.copy_decoration(home : Database, fork : Database) : Nil
-      shaders = Shaders.rows_on(home.db)
-      bindings = Bindings.rows_on(home.db)
-      reaches = FileSettings.new(home.db, home.merkle).pairs.select { |(key, _)| key.starts_with?(FileSettings::REACH_PREFIX) }
+    private def self.copy_decoration(rows : Rows, fork : Database) : Nil
+      shaders, bindings, reaches = rows.shaders, rows.bindings, rows.reaches
       return if shaders.empty? && bindings.empty? && reaches.empty?
       WriteTransaction.open(fork.db) do |conn|
         shaders.each { |s| Shaders.insert_on!(conn, s.name, s.source, s.created_at, s.updated_at) }
@@ -39,40 +37,15 @@ module Burl
       end
     end
 
-    # Plan 411 ID1-SCHEMA: home's identity rows the fork needs. Every key,
-    # alias certificate and cross-signature, so the fork's reader can
-    # verify without home. Only the attributions of lines the fork carries
-    # under home's ids, and only the writes those name: an attribution
-    # names a line, and a left-out line's author is about text the fork
-    # does not hold. No root signature: home's roots are not the fork's
-    # tree.
-    private def self.copy_identity(home : Database, fork : Database) : Nil
-      lines = Blocks.all_line_ids(fork.db).to_json
-      # The fork's own "Linked from home" folder is new and has no rows at
-      # home. A fresh fork's digest reads the same selection
-      # (`Fresh.identity`), so it covers exactly what this copies.
-      notes = Notes.all_stable_ids(fork.db).to_json
-      chosen = Identity::Rows.for_fork(home.db, lines, notes)
-      # Who wrote each shader source the fork is given, so a signed sticker
-      # draws there without asking (SHADER-TRUST). `#copy_decoration` copies
-      # every shader home holds, so this picks home's rows for home's
-      # shaders; it runs first, so it cannot ask the fork.
-      chosen << ShaderWrites.for_fork(home.db)
-      rows = Identity::Rows::Tables.new
-      chosen.each do |(table, where, args)|
-        # In the order the rows arrived here, so the fork's reader can tell
-        # which arrived last (`Attribution.line_author`). A `WHERE` on the
-        # key reads it through its covering index, in key order, otherwise
-        # (measured: `SEARCH ... USING COVERING INDEX`).
-        rows[table] = Identity::Rows.read(home.db, table, where, args)
-      end
+    # Home's identity rows the fork was read with (`.identity_of`).
+    private def self.copy_identity(rows : Rows, fork : Database) : Nil
       WriteTransaction.open(fork.db) do |conn|
-        Identity::Rows.union!(conn, rows)
+        Identity::Rows.union!(conn, rows.identity)
         # The fork is home's notebook for links (ADR-0059): `Database.create`
         # minted it an id of its own, which is replaced by home's here, in the
         # window that gives it home's link rows. A fork that kept its own id
         # would be a different notebook, and those rows would verify nowhere.
-        conn.exec("UPDATE notebook_identity SET id = ?", home.notebook_id)
+        conn.exec("UPDATE notebook_identity SET id = ?", rows.notebook_id)
       end
     end
   end
