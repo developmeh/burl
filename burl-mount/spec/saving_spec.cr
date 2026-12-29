@@ -78,7 +78,7 @@ describe Burl::Mount::Saving do
       under = hooks.save.call(Mount::Saver::Save.new(child.stable_id, "x".to_slice, "", nil,
         [] of Mount::Given::Owner?, "vim"))
       under.outcome.should eq Mount::Saver::Outcome::Saved
-      notes.move(child.id, top.id)
+      notes.move(child.id, top.id, "V")
       expect_raises(Mount::Saver::Refusal, "MovedOut") do
         hooks.save.call(Mount::Saver::Save.new(child.stable_id, "y".to_slice, "", nil,
           [] of Mount::Given::Owner?, "vim"))

@@ -14,7 +14,7 @@ refused() {
   said=$("$@" 2>&1)
   got=$?
   [ "$got" -ne 0 ] || fail "$arm" "exit 0"
-  echo "$said" | grep -qF "$want" || fail "$arm" "said: $said"
+  echo "$said" | grep -qF -- "$want" || fail "$arm" "said: $said"
   echo "ok $arm"
 }
 
