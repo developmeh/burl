@@ -2,4 +2,3 @@
 rows 0
 body_text none
 region_count body.get_button 1
-region_within body.get_button body

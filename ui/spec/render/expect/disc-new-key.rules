@@ -15,4 +15,4 @@ disc_row 2 tags unverified
 disc_row 0 look plain
 disc_row 1 look plain
 disc_row 2 look plain
-region_count panel.serve.disc.tag 6
+region_count panel.serve.disc.tag 3

@@ -1,7 +1,6 @@
 # The empty page after its button: the list, a Get button on each row.
 rows 0
 mode Tree
-disc_rows 3
 region_count body.get_disc.get 3
 region_count body.get_disc.tag 0
 region_count body.get_type 1

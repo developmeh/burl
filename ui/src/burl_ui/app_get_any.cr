@@ -261,7 +261,8 @@ module Burl
       # The button under the hints and the recent list: its lines and height
       # in a pane `pane_w` wide.
       private def empty_get_lines(pane_w : Int32) : Array(String)
-        room = pane_w - 2 * EMPTY_PAD - 2 * LINK_BUTTON_PADDING
+        # A narrow pane gives the words the padding, to keep them two lines.
+        room = pane_w - 2 * EMPTY_PAD - 2 * EMPTY_LINE_GAP
         return [] of String if room <= 0
         link_wrap(GET_EMPTY_LABEL, room, EMPTY_TEXT_SIZE)
       end
@@ -270,6 +271,7 @@ module Burl
         lines = empty_get_lines(pane_w)
         return if lines.empty?
         w = lines.max_of { |l| measure_text(l, EMPTY_TEXT_SIZE) } + 2 * LINK_BUTTON_PADDING
+        w = {w, pane_w - 2 * EMPTY_PAD}.min
         h = {lines.size * (EMPTY_TEXT_SIZE + 2) + 10, LINK_BUTTON_HEIGHT}.max
         x = pane_x + (pane_w - w) // 2
         draw_get_button(lines, x, y, w, h, EMPTY_TEXT_SIZE)

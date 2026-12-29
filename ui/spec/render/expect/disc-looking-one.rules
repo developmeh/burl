@@ -15,4 +15,4 @@ disc_row 0 look plain
 region panel.serve.disc.list 430 393 420 92
 region panel.serve.disc.row 431 394 418 44
 region panel.serve.disc.bar 440 469 267 4
-region_count panel.serve.disc.tag 2
+region_count panel.serve.disc.tag 1

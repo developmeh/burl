@@ -671,21 +671,23 @@ module Burl
         # second line stops short of it.
         right = draw_get_row_button(r, left + text_w - 10, y, moving)
         detail_w = right - (left + 10)
+        name = (suffix = r.suffix) && !r.synced_at ? "#{r.name} (#{suffix})" : r.name
+        disc_make_room!(tags, measure_text(name, MENU_FONT_SIZE), right - 4 - (left + 10))
         drawn_tags = tags.map do |label, fg, bg_tag|
           tw = measure_text(label, DISC_TAG_FONT_SIZE) + 12
           if dim && label != "not answering"
             fg, bg_tag = DISC_DIM, DISC_GREY_BG
           end
           x = right - tw
-          Raylib.draw_rectangle(x, y + 6, tw, DISC_TAG_H, bg_tag)
-          draw_thin_outline(x, y + 6, tw, DISC_TAG_H, fg)
-          draw_text(label, x + 6, y + 8, DISC_TAG_FONT_SIZE, fg)
-          record_disc_rect("panel.serve.disc.tag", x, y + 6, tw, DISC_TAG_H)
+          ty = y + (DISC_ROW_H - DISC_TAG_H) // 2
+          Raylib.draw_rectangle(x, ty, tw, DISC_TAG_H, bg_tag)
+          draw_thin_outline(x, ty, tw, DISC_TAG_H, fg)
+          draw_text(label, x + 6, ty + 2, DISC_TAG_FONT_SIZE, fg)
+          record_disc_rect("panel.serve.disc.tag", x, ty, tw, DISC_TAG_H)
           right = x - 6
           label
         end
 
-        name = (suffix = r.suffix) && !r.synced_at ? "#{r.name} (#{suffix})" : r.name
         name_w = right - 4 - (left + 10)
         name = Footer.truncate(name, name_w) { |s| measure_text(s, MENU_FONT_SIZE) }
         draw_text(name, left + 10, y + 5, MENU_FONT_SIZE, dim ? DISC_DIM : Chrome.ink)
@@ -704,6 +706,13 @@ module Burl
           end
         end
         @disc_drawn_rows << DiscDrawnRow.new(name, detail, drawn_tags, look)
+      end
+
+      # The name comes first: "recent host" leaves a row too narrow for both.
+      private def disc_make_room!(tags : Array(Tuple(String, Raylib::Color, Raylib::Color)),
+                                  name_w : Int32, room : Int32) : Nil
+        taken = tags.sum { |label, _, _| measure_text(label, DISC_TAG_FONT_SIZE) + 18 }
+        tags.reject! { |label, _, _| label == "recent host" } if name_w > room - taken
       end
 
       # "Get notebook..." on a row, but not while a transfer runs. Returns
