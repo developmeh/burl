@@ -119,6 +119,9 @@ not yet renamed when *burl-mount* ends is gone, and a line says so.
 No other file or folder can be made, and nothing can be renamed or removed, so
 *sed -i.bak* fails.
 
+Windows line ends in a saved file are taken as plain ones, unless the note
+already has them.
+
 # SAVES THAT ARE REFUSED
 
 A save is refused, and the program gets an error, when the file is not text

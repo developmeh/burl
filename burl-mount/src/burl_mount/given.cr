@@ -119,6 +119,21 @@ module Burl
         record(owner, note, "lost", now, &.bool(true))
       end
 
+      # A save was written and could not be recorded: what the process holds is
+      # not known from now on. The file is cut inside its last line, which a full
+      # disk allows, so a later mount trusts none of it for a running process.
+      def forget(owner : Owner, note : String) : Nil
+        return if owner.pid == 0 || owner.start == 0
+        key = {owner.pid, owner.start, note}
+        held = @seen[key]? || Seen.empty
+        @seen[key] = Seen.new(held.versions, nil, true)
+        File.open(@path, "r+") do |file|
+          size = file.info.size
+          file.truncate(size - 1) if size > 0
+        end
+      rescue File::Error | IO::Error
+      end
+
       private def pair(json : JSON::Builder, hash : String, digest : String) : Nil
         json.array { json.string(hash); json.string(digest) }
       end

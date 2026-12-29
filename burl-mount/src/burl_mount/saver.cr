@@ -143,6 +143,8 @@ module Burl
 
       private def attempt(save : Save, text : String) : Result
         found = look(save.note)
+        # Windows line ends would rewrite every line of a note that has none.
+        text = text.gsub("\r\n", "\n") if found.lines.none? { |(_, line)| line.ends_with?('\r') }
         at_open = save.at_open.try { |hash| version(found.id, hash) }
         given = readings(save, found)
         # A version that is gone says nothing of what the writer started from.
@@ -155,7 +157,7 @@ module Burl
 
         unchanged = saved.map(&.[1]) == found.lines.map(&.[1])
         if unchanged && !@logged.has_key?(save.note)
-          record(save, found.hash, saved, text, found)
+          recording(save) { record(save, found.hash, saved, text, found) }
           return Result.new(Outcome::Unchanged)
         end
 
@@ -185,11 +187,20 @@ module Burl
           @logged[save.note] = Logged.new(text, named)
           return Result.new(Outcome::Kept, ticks_dropped: dropped, options_added: held.options)
         end
-        publish
-        hash = @notes.merkle.hash_of(found.id)
-        record(save, hash, saved, text, found, merged.body)
+        recording(save) do
+          publish
+          hash = @notes.merkle.hash_of(found.id)
+          record(save, hash, saved, text, found, merged.body)
+        end
         Result.new(Outcome::Saved, merged.conflicts + cards.size, held.restored,
           options_added: held.options)
+      end
+
+      # The note has the text by now, so a failure here is not a failed save.
+      private def recording(save : Save, &) : Nil
+        yield
+      rescue IO::Error | File::Error | DB::Error | SQLite3::Exception
+        owners(save).each { |owner| @given.forget(owner, save.note) if owner }
       end
 
       # The log's entry for this save, and the saved lines as it names them.
