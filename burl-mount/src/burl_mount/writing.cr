@@ -26,11 +26,20 @@ module Burl
           if why = Migrate.no_migrate_refusal(real, "burl-backend upgrade #{real}")
             raise Refused.new(why)
           end
-          new(real, lock, Database.open(real), on_error)
+          new(real, lock, database(real), on_error)
         rescue ex
           lock.close
           raise ex
         end
+      end
+
+      # The check above reads the file before it is opened; this holds for the
+      # file the open gets, if another took its place meanwhile.
+      private def self.database(path : String) : Database
+        Database.open(path, migrate: false)
+      rescue Database::OtherFormat
+        raise Refused.new("#{path} has another notebook format and must be opened in burl " \
+                          "first; nothing was changed")
       end
 
       private def self.take_lock(dir : String, notebook : String) : File
