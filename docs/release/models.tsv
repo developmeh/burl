@@ -527,3 +527,4 @@ merged	unit	model
 2026-12-29	MOUNTSWITCH programs.burl-mount.enable, off by default	Claude Sonnet 5.6
 2026-12-29	PAIR a paired computer is remembered as trusted and the first sync runs by itself	Claude Opus 5.6
 2026-12-29	RECIPE-IR burl-backend recipes ir	Claude Sonnet 5.6
+2026-12-29	LINE-MERGE two changes to one word are asked about, never joined	Claude Sonnet 5.6
