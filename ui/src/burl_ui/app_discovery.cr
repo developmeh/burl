@@ -106,10 +106,6 @@ module Burl
       @disc_drawn_looking : String? = nil
       @disc_drawn_rows = [] of DiscDrawnRow
 
-      private def disc_row_trusted?(r : Burl::Discovery::Listing::Row) : Bool
-        paired_row(r).try(&.synced?) == true
-      end
-
       # "open here": the row is a computer this notebook is paired with
       # (`#paired_row`), and that computer has not said its copy is another
       # notebook.

@@ -45,15 +45,20 @@ class Burl::UI::App
       new_fingerprint: new_key, moved_from: moved)
     use_discovery_source!(Burl::Discovery::FakeListing.new(Burl::Discovery::Listing::Snapshot.new(
       Burl::Discovery::Listing::State::Listed, [row], taken_at: Time.utc)))
-    @disc_synced = @db.in_memory? ? [] of Burl::Serve::SyncRecord::Entry : sync_record.computers(@db.path)
   end
 
   def ga_marks : Array(String)
     disc_tags(@disc_source.not_nil!.snapshot.rows.first, nil, false).map(&.[0])
   end
 
-  def ga_trust! : Nil
-    @signed_synced << {"SHA256:old", "10.0.0.5:7373"}
+  # The computer at `url` as one the open notebook is paired with, with or
+  # without a finished signed sync. `#paired_row` has its own specs.
+  def ga_paired!(synced : Bool, url : String = "http://10.0.0.5:7373",
+                 their_notebook : String? = nil) : Nil
+    done = synced ? Burl::Serve::SyncRecord::Transfer.new("v2:new", url, Time.utc) : nil
+    pin_linked_computers!([Burl::Serve::SyncRecord::Entry.new(@db.path, "v2:new", "nixos", url, Time.utc,
+      their_notebook: their_notebook, signed: done)])
+    forget_paired_computers!
   end
 
   def ga_disc_source : Burl::Discovery::FakeListing
@@ -239,54 +244,8 @@ describe "Get notebook from a typed address" do
   end
 end
 
-# What the app records for a computer it syncs with: that computer's root in
-# synced.json, and the key kept for its address under that root.
-private def ga_synced(w : GaWorld, url = "http://10.0.0.5:7373", ended = false) : Nil
-  Burl::Serve::KnownHosts.pin!("10.0.0.5", "SHA256:old")
-  root = ended ? "ended:v2:root" : "v2:root"
-  File.write(Burl::Serve::KnownHostKeys.path, "10.0.0.5 SHA256:old v2:new #{root} -\n")
-  Burl::Serve::SyncRecord.new.used!(w.local, "v2:root", "nixos", url)
-end
-
-describe "the open here mark on a row" do
-  it "is on the row of a computer this notebook has synced with" do
-    ga_world(:other) do |w|
-      w.app.ga_list!
-      w.app.ga_marks.should_not contain("open here")
-      ga_synced(w)
-      w.app.ga_list!
-      w.app.ga_marks.should contain("open here")
-    end
-  end
-
-  it "is not on a row with another key, none, a moved computer or another address" do
-    ga_world(:other) do |w|
-      ga_synced(w)
-      {"v2:another", nil}.each do |key|
-        w.app.ga_list!(new_key: key)
-        w.app.ga_marks.should_not contain("open here")
-      end
-      w.app.ga_list!(moved: "10.0.0.4:7373")
-      w.app.ga_marks.should_not contain("open here")
-      ga_synced(w, url: "http://10.0.0.5:7373/n/other/")
-      File.delete(File.join(w.config, "burl", "synced.json"))
-      Burl::Serve::SyncRecord.new.used!(w.local, "v2:root", "nixos", "http://10.0.0.5:7373/n/other/")
-      w.app.ga_list!
-      w.app.ga_marks.should_not contain("open here")
-    end
-  end
-
-  it "is not for a key whose root was ended" do
-    ga_world(:other) do |w|
-      ga_synced(w, ended: true)
-      w.app.ga_list!
-      w.app.ga_marks.should_not contain("open here")
-    end
-  end
-end
-
 describe "what a row of the list says about its computer" do
-  it "says unverified for one not met" do
+  it "says unverified for one not paired with" do
     ga_world(:other) do |w|
       w.app.spec_actions["serve"].call
       w.app.ga_list!
@@ -294,21 +253,44 @@ describe "what a row of the list says about its computer" do
     end
   end
 
-  it "says trusted for one synced with by signature" do
+  it "says sync to finish and open here for one paired with and not yet synced" do
     ga_world(:other) do |w|
       w.app.spec_actions["serve"].call
+      w.app.ga_paired!(synced: false)
       w.app.ga_list!
-      w.app.ga_trust!
-      w.app.ga_marks.should eq(["trusted"])
+      w.app.ga_marks.should eq(["sync to finish", "open here"])
     end
   end
 
-  it "says open here beside the trust tag, not in place of it" do
+  it "says trusted and open here for one synced with by signature" do
     ga_world(:other) do |w|
       w.app.spec_actions["serve"].call
-      ga_synced(w)
+      w.app.ga_paired!(synced: true)
       w.app.ga_list!
-      w.app.ga_marks.should eq(["unverified", "open here"])
+      w.app.ga_marks.should eq(["trusted", "open here"])
+    end
+  end
+
+  it "has no open here on another key, none, a moved computer or another address" do
+    ga_world(:other) do |w|
+      w.app.ga_paired!(synced: true)
+      {"v2:another", nil}.each do |key|
+        w.app.ga_list!(new_key: key)
+        w.app.ga_marks.should_not contain("open here")
+      end
+      w.app.ga_list!(moved: "10.0.0.4:7373")
+      w.app.ga_marks.should_not contain("open here")
+      w.app.ga_paired!(synced: true, url: "http://10.0.0.5:7373/n/other/")
+      w.app.ga_list!
+      w.app.ga_marks.should_not contain("open here")
+    end
+  end
+
+  it "has no open here where that computer's copy is another notebook" do
+    ga_world(:other) do |w|
+      w.app.ga_paired!(synced: true, their_notebook: "another")
+      w.app.ga_list!
+      w.app.ga_marks.should eq(["trusted"])
     end
   end
 
