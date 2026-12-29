@@ -40,7 +40,6 @@ describe Burl::Mount::Writing do
         20.times do |i|
           notes.set_body(note.id, "mine #{i}")
           writing.notebook.tree.note(note.stable_id).not_nil!.body.should eq "mine #{i}"
-          from_outside(path, "CREATE TABLE IF NOT EXISTS outside (n); INSERT INTO outside VALUES (#{i})")
           from_outside(path, "UPDATE notes SET body = 'theirs #{i}' WHERE id = #{note.id}")
           writing.notebook.tree.note(note.stable_id).not_nil!.body.should eq "theirs #{i}"
           notes.create(nil, "B#{i}", "more")

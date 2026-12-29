@@ -266,17 +266,17 @@ describe Burl::Mount::Saver do
 
     it "asks at replay where a program that read nothing would have replaced a line" do
       with_scratch do |s|
-        note = s.note("green tea")
+        note = s.note("some green tea")
         s.upgrade
-        s.save(note, "black tea\n", by: ECHO).outcome.should eq Saver::Outcome::Kept
+        s.save(note, "some black tea\n", by: ECHO).outcome.should eq Saver::Outcome::Kept
         changed = ->(notes : Burl::Notes) do
           id = notes.blocks.of(note.id).first.stable_id
-          notes.set_body_lines(note.id, [{id.as(String?), "green tea, hot"}])
+          notes.set_body_lines(note.id, [{id.as(String?), "some green tea, hot"}])
           nil
         end
         s.replay(changed) do |newer, notes, _|
-          notes.find(note.id).not_nil!.body.should eq "green tea, hot"
-          Burl::WriteConflicts.pending_for_note(newer, note.id).map(&.theirs_text).should eq ["black tea"]
+          notes.find(note.id).not_nil!.body.should eq "some green tea, hot"
+          Burl::WriteConflicts.pending_for_note(newer, note.id).map(&.theirs_text).should eq ["some black tea"]
         end
       end
     end
