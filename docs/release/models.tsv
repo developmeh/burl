@@ -515,3 +515,8 @@ merged	unit	model
 2026-12-28	SPECPSS the spec watcher counts shared memory once	Claude Sonnet 5.6
 2026-12-28	MIDSYNC answers given in one notebook while another syncs	Claude Sonnet 5.6
 2026-12-28	CHECKLISTS-2 a list reads the note once, not once an item	Claude Sonnet 5.6
+2026-12-28	FILEMOVE a merge keeps the contents of a file that moved	Claude Sonnet 5.6
+2026-12-28	NAMESEND a copy with files by name alone asks before an older computer	Claude Sonnet 5.6
+2026-12-28	SAMEFILE a file held by name is the file it names	Claude Sonnet 5.6
+2026-12-28	PULLWHOLE a notebook that lists a file by name is pulled whole	Claude Sonnet 5.6
+2026-12-28	GUIDEBOX waiting guidance is shown as written	Claude Mythos 5.2
