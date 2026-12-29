@@ -301,6 +301,15 @@ describe "Burl::Mount::Server taking saves" do
     ]
   end
 
+  it "says when an option was added to an answered question" do
+    m = Mounted.new
+    m.answer = Saver::Result.new(Saver::Outcome::Saved, options_added: 1)
+    handle = m.open(WRONLY | TRUNCATE)[1]
+    m.write(handle, "tea\n")
+    m.release(handle)
+    m.said.should eq ["note s1: an option was added to an answered question"]
+  end
+
   it "keeps the bytes of a file still unsaved when the mount ends" do
     m = Mounted.new
     handle = m.open(WRONLY | TRUNCATE)[1]

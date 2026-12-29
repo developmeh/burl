@@ -84,6 +84,14 @@ describe Burl::Mount::Held do
     result.waiting.map(&.text).should eq ["do we not want? {single}"]
   end
 
+  it "leaves a new option in an answered question unticked, and counts it" do
+    saved = lines_of(answered) + [{nil.as(String?), "- [ ] later"}]
+    result = hold(saved, answered, answered)
+    texts(result).should eq answered.map(&.[1]) + ["- [ ] later"]
+    result.options.should eq 1
+    hold(lines_of(answered), answered, answered).options.should eq 0
+  end
+
   it "lets the whole of an answered question go" do
     result = hold([{nil, "gone"}] of Line, answered, answered)
     texts(result).should eq ["gone"]
