@@ -266,16 +266,29 @@ module Muta
       # The source with every control blanked, the dead branches blanked,
       # each live `{{ ... }}` replaced by a name, and the live branches'
       # text left where it was. Newlines stay, so lines keep their numbers.
+      #
+      # The name of an expression over several lines is on its first line
+      # only. Each of its newlines gets a `\` before it, so what follows the
+      # last line (`.size`, `+ b`) still goes on from the name.
       def project(source : String) : String
         bytes = source.to_slice.dup
         @outer.each { |(a, b)| (a...b).each { |i| bytes[i] = ' '.ord.to_u8 unless bytes[i] == '\n'.ord } }
         @live.each { |(a, b)| (a...b).each { |i| bytes[i] = source.to_slice[i] } }
-        @names.each do |(a, b)|
-          (a...b).each_with_index do |i, k|
-            bytes[i] = (k == 0 ? 'x' : '_').ord.to_u8 unless bytes[i] == '\n'.ord
+        @names.each { |(a, b)| name(bytes, a, b) }
+        String.new(bytes)
+      end
+
+      private def name(bytes : Bytes, from : Int32, to : Int32) : Nil
+        first = true
+        (from...to).each do |i|
+          if bytes[i] == '\n'.ord
+            first = false
+          elsif i + 1 < to && bytes[i + 1] == '\n'.ord
+            bytes[i] = '\\'.ord.to_u8
+          elsif first
+            bytes[i] = (i == from ? 'x' : '_').ord.to_u8
           end
         end
-        String.new(bytes)
       end
 
       private def walk(node : Crystal::ASTNode, live : Bool) : Nil
