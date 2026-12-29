@@ -81,6 +81,35 @@ int main(void) {
   AT("StatfsOut", fuse_kstatfs, namelen); AT("StatfsOut", fuse_kstatfs, frsize);
   AT("StatfsOut", fuse_kstatfs, padding); AT("StatfsOut", fuse_kstatfs, spare);
 
+  SIZE("WriteIn", fuse_write_in);
+  AT("WriteIn", fuse_write_in, fh); AT("WriteIn", fuse_write_in, offset);
+  AT("WriteIn", fuse_write_in, size); AT("WriteIn", fuse_write_in, write_flags);
+  AT("WriteIn", fuse_write_in, lock_owner); AT("WriteIn", fuse_write_in, flags);
+  AT("WriteIn", fuse_write_in, padding);
+  SIZE("WriteOut", fuse_write_out);
+  AT("WriteOut", fuse_write_out, size); AT("WriteOut", fuse_write_out, padding);
+  SIZE("SetattrIn", fuse_setattr_in);
+  AT("SetattrIn", fuse_setattr_in, valid); AT("SetattrIn", fuse_setattr_in, padding);
+  AT("SetattrIn", fuse_setattr_in, fh); AT("SetattrIn", fuse_setattr_in, size);
+  AT("SetattrIn", fuse_setattr_in, lock_owner); AT("SetattrIn", fuse_setattr_in, atime);
+  AT("SetattrIn", fuse_setattr_in, mtime); AT("SetattrIn", fuse_setattr_in, ctime);
+  AT("SetattrIn", fuse_setattr_in, atimensec); AT("SetattrIn", fuse_setattr_in, mtimensec);
+  AT("SetattrIn", fuse_setattr_in, ctimensec); AT("SetattrIn", fuse_setattr_in, mode);
+  AT("SetattrIn", fuse_setattr_in, unused4); AT("SetattrIn", fuse_setattr_in, uid);
+  AT("SetattrIn", fuse_setattr_in, gid); AT("SetattrIn", fuse_setattr_in, unused5);
+  SIZE("FlushIn", fuse_flush_in);
+  AT("FlushIn", fuse_flush_in, fh); AT("FlushIn", fuse_flush_in, unused);
+  AT("FlushIn", fuse_flush_in, padding); AT("FlushIn", fuse_flush_in, lock_owner);
+  SIZE("FsyncIn", fuse_fsync_in);
+  AT("FsyncIn", fuse_fsync_in, fh); AT("FsyncIn", fuse_fsync_in, fsync_flags);
+  AT("FsyncIn", fuse_fsync_in, padding);
+
+  NUMBER("SETATTR", FUSE_SETATTR); NUMBER("WRITE", FUSE_WRITE);
+  NUMBER("FSYNC", FUSE_FSYNC);
+  NUMBER("OPEN_DIRECT_IO", FOPEN_DIRECT_IO);
+  NUMBER("ATOMIC_O_TRUNC", FUSE_ATOMIC_O_TRUNC);
+  NUMBER("FATTR_SIZE", FATTR_SIZE); NUMBER("FATTR_FH", FATTR_FH);
+  NUMBER("GETATTR_FH", FUSE_GETATTR_FH);
   NUMBER("LOOKUP", FUSE_LOOKUP); NUMBER("FORGET", FUSE_FORGET);
   NUMBER("GETATTR", FUSE_GETATTR); NUMBER("OPEN", FUSE_OPEN);
   NUMBER("READ", FUSE_READ); NUMBER("STATFS", FUSE_STATFS);

@@ -1,7 +1,7 @@
 module Burl
   module Mount
     # The FUSE kernel protocol: the structs and numbers of `<linux/fuse.h>`
-    # that a read-only filesystem needs. `checks.burl-mount-wire` holds every
+    # that this filesystem needs. `checks.burl-mount-wire` holds every
     # size and offset here to the header of the flake's pin.
     #
     # Each struct is the body that follows `InHeader` in a request, or
@@ -98,6 +98,34 @@ module Burl
         namelen, type : UInt32
       end
 
+      struct WriteIn
+        fh, offset : UInt64
+        size, write_flags : UInt32
+        lock_owner : UInt64
+        flags, padding : UInt32
+      end
+
+      struct WriteOut
+        size, padding : UInt32
+      end
+
+      struct SetattrIn
+        valid, padding : UInt32
+        fh, size, lock_owner, atime, mtime, ctime : UInt64
+        atimensec, mtimensec, ctimensec, mode, unused4, uid, gid, unused5 : UInt32
+      end
+
+      struct FlushIn
+        fh : UInt64
+        unused, padding : UInt32
+        lock_owner : UInt64
+      end
+
+      struct FsyncIn
+        fh : UInt64
+        fsync_flags, padding : UInt32
+      end
+
       struct StatfsOut
         blocks, bfree, bavail, files, ffree : UInt64
         bsize, namelen, frsize, padding : UInt32
@@ -105,16 +133,19 @@ module Burl
       end
     end
 
-    # The request numbers a read-only filesystem answers. Every other one is
+    # The request numbers this filesystem answers. Every other one is
     # answered ENOSYS.
     module Op
       LOOKUP       =  1_u32
       FORGET       =  2_u32
       GETATTR      =  3_u32
+      SETATTR      =  4_u32
       OPEN         = 14_u32
       READ         = 15_u32
+      WRITE        = 16_u32
       STATFS       = 17_u32
       RELEASE      = 18_u32
+      FSYNC        = 20_u32
       FLUSH        = 25_u32
       INIT         = 26_u32
       OPENDIR      = 27_u32
@@ -133,6 +164,18 @@ module Burl
     # keep what it has read.
     OPEN_KEEP_CACHE = 2_u32
 
+    # FOPEN_DIRECT_IO: what is written to a file goes past the page cache,
+    # so a reader of the same version never sees it.
+    OPEN_DIRECT_IO = 1_u32
+
+    # FUSE_ATOMIC_O_TRUNC: an open that empties a file says so itself.
+    ATOMIC_O_TRUNC = 8_u32
+
+    # Which fields of SETATTR are set, and whether GETATTR names a handle.
+    FATTR_SIZE =  8_u32
+    FATTR_FH   = 64_u32
+    GETATTR_FH =  1_u32
+
     # The kind of a directory entry, `d_type`.
     DT_DIR = 4_u32
     DT_REG = 8_u32
@@ -140,6 +183,8 @@ module Burl
     # `st_mode`: a folder and a file, each for its owner alone.
     MODE_DIR  = 0o040500_u32
     MODE_FILE = 0o100400_u32
+    # A file of a mount that takes saves.
+    MODE_WRITABLE = 0o100600_u32
 
     # The nodeid of the mounted folder itself.
     ROOT_NODE = 1_u64

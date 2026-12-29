@@ -11,13 +11,14 @@ end
 
 {% for name in %w[InHeader OutHeader InitIn InitOut Attr EntryOut AttrOut GetattrIn
                  OpenIn OpenOut ReadIn ReleaseIn ForgetIn BatchForgetIn ForgetOne
-                 Dirent StatfsOut] %}
+                 Dirent StatfsOut WriteIn WriteOut SetattrIn FlushIn FsyncIn] %}
   layout(Burl::Mount::Wire::{{ name.id }})
 {% end %}
 
 {% for name in Burl::Mount::Op.constants %}
   puts "{{ name }} #{Burl::Mount::Op::{{ name }}}"
 {% end %}
-{% for name in %w[MAJOR ROOT_NODE OPEN_KEEP_CACHE DT_DIR DT_REG] %}
+{% for name in %w[MAJOR ROOT_NODE OPEN_KEEP_CACHE OPEN_DIRECT_IO ATOMIC_O_TRUNC
+                 FATTR_SIZE FATTR_FH GETATTR_FH DT_DIR DT_REG] %}
   puts "{{ name.id }} #{Burl::Mount::{{ name.id }}}"
 {% end %}

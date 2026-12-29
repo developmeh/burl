@@ -1,5 +1,6 @@
 require "./wire"
 require "./tree"
+require "./draft"
 
 module Burl
   module Mount
@@ -33,6 +34,9 @@ module Burl
 
       private record Listed, name : String, ino : UInt64, type : UInt32
 
+      # A file open for writing, and the node it was opened on.
+      private record Writer, draft : Draft, node : Node
+
       private class Refused < Exception
         getter errno : Errno
 
@@ -44,6 +48,7 @@ module Burl
       @nodes = {} of UInt64 => Node
       @keys = {} of Key => UInt64
       @files = {} of UInt64 => Bytes
+      @writers = {} of UInt64 => Writer
       @listings = {} of UInt64 => Array(Listed)
       @last_node : UInt64 = ROOT_NODE
       @last_handle = 0_u64
@@ -51,9 +56,11 @@ module Burl
       # `tree` answers the notes as they stand now. `opened` is told of each
       # file opened. `on_error` is told of a request that failed inside, with
       # the exception's class and nothing of the notebook's.
+      # Without `writing` every file is read-only.
       def initialize(@tree : -> Tree, @uid : UInt32, @gid : UInt32,
                      @opened : Opened -> = ->(_o : Opened) { },
-                     @on_error : String -> = ->(_s : String) { })
+                     @on_error : String -> = ->(_s : String) { },
+                     @writing : Draft::Hooks? = nil)
       end
 
       # The reply to `request`, or nil for one that takes none. Never raises.
@@ -74,7 +81,7 @@ module Burl
 
       # How many files are open.
       def open_files : Int32
-        @files.size
+        @files.size + @writers.size
       end
 
       # How many file and folder nodes the kernel holds.
@@ -82,18 +89,32 @@ module Burl
         @nodes.size
       end
 
+      # Hands over what files still open hold unsaved. For a mount that is
+      # ending, when nothing more will be written.
+      def abandon : Nil
+        return unless hooks = @writing
+        @writers.each_value do |writer|
+          draft = writer.draft
+          hooks.refused.call(draft.note, draft.content.dup, nil) if draft.unsaved?
+        end
+        @writers.clear
+      end
+
       private def dispatch(header : Wire::InHeader, body : Bytes) : Bytes?
         case header.opcode
         when Op::INIT       then init(body)
         when Op::LOOKUP     then lookup(header.nodeid, body)
-        when Op::GETATTR    then getattr(header.nodeid)
+        when Op::GETATTR    then getattr(header.nodeid, body)
+        when Op::SETATTR    then setattr(header.nodeid, body)
         when Op::OPEN       then open(header, body)
         when Op::READ       then read(body)
-        when Op::RELEASE    then release(@files, body)
+        when Op::WRITE      then write(header.pid, body)
+        when Op::FSYNC      then fsync(body)
+        when Op::RELEASE    then close(body)
         when Op::OPENDIR    then opendir(header.nodeid)
         when Op::READDIR    then readdir(body)
         when Op::RELEASEDIR then release(@listings, body)
-        when Op::FLUSH      then Bytes.empty
+        when Op::FLUSH      then flush(header.pid, body)
         when Op::STATFS     then statfs
         when Op::DESTROY    then Bytes.empty
         when Op::FORGET
@@ -118,6 +139,9 @@ module Burl
         msg.max_background = 12_u16
         msg.congestion_threshold = 9_u16
         msg.max_write = 4096_u32
+        if @writing
+          msg.flags = IO::ByteFormat::SystemEndian.decode(UInt32, body[12, 4]) & ATOMIC_O_TRUNC
+        end
         msg.time_gran = 1_u32
         bytes_of(msg)
       end
@@ -165,10 +189,12 @@ module Burl
         note.id.to_u64 * 2 + (folder ? 1 : 0)
       end
 
-      private def getattr(nodeid : UInt64) : Bytes
+      private def getattr(nodeid : UInt64, body : Bytes) : Bytes
         msg = Wire::AttrOut.new
         msg.attr = if nodeid == ROOT_NODE
                      attr(ROOT_NODE, 4096_u64, MODE_DIR, Time.utc)
+                   elsif writer = named_writer(body)
+                     attr_of(writer.node, writer.draft.size)
                    else
                      node = @nodes[nodeid]? || raise Refused.new(Errno::ENOENT)
                      attr_of(node)
@@ -176,11 +202,38 @@ module Burl
         bytes_of(msg)
       end
 
-      private def attr_of(node : Node) : Wire::Attr
+      # The file open for writing that a GETATTR names, whose size is what
+      # it holds now.
+      private def named_writer(body : Bytes) : Writer?
+        return nil if body.size < sizeof(Wire::GetattrIn)
+        ask = load(Wire::GetattrIn, body)
+        @writers[ask.fh]? unless ask.getattr_flags & GETATTR_FH == 0
+      end
+
+      # Only a size is changed, and only of a file open for writing. Times
+      # and modes are answered as they are.
+      private def setattr(nodeid : UInt64, body : Bytes) : Bytes
+        raise Refused.new(Errno::ENOSYS) unless @writing
+        ask = take(Wire::SetattrIn, body)
+        writer = @writers[ask.fh]? unless ask.valid & FATTR_FH == 0
+        unless ask.valid & FATTR_SIZE == 0
+          raise Refused.new(Errno::EPERM) unless writer
+          writer.draft.resize(ask.size).try { |errno| raise Refused.new(errno) }
+        end
+        msg = Wire::AttrOut.new
+        msg.attr = if writer
+                     attr_of(writer.node, writer.draft.size)
+                   else
+                     attr_of(@nodes[nodeid]? || raise Refused.new(Errno::ENOENT))
+                   end
+        bytes_of(msg)
+      end
+
+      private def attr_of(node : Node, size : Int32 = node.content.size) : Wire::Attr
         if node.folder
           attr(node.ino, 4096_u64, MODE_DIR, node.mtime)
         else
-          attr(node.ino, node.content.size.to_u64, MODE_FILE, node.mtime)
+          attr(node.ino, size.to_u64, @writing ? MODE_WRITABLE : MODE_FILE, node.mtime)
         end
       end
 
@@ -202,18 +255,82 @@ module Burl
       end
 
       private def open(header : Wire::InHeader, body : Bytes) : Bytes
-        flags = take(Wire::OpenIn, body).flags
-        # The mount is `ro`, so the kernel refuses a writing open itself; this
-        # holds if the folder is ever mounted without it.
-        raise Refused.new(Errno::EROFS) unless flags & 3 == 0
+        flags = take(Wire::OpenIn, body).flags.to_i32!
+        truncated = flags & LibC::O_TRUNC != 0
+        access = flags & 3
+        writes = access != 0 || truncated
+        # Without saves the mount is `ro`, so the kernel refuses a writing open
+        # itself; this holds if the folder is ever mounted without it.
+        raise Refused.new(Errno::EROFS) if writes && !@writing
         node = @nodes[header.nodeid]? || raise Refused.new(Errno::ENOENT)
         raise Refused.new(Errno::EISDIR) if node.folder
         @last_handle += 1
         # Recorded first: an open that cannot be recorded is refused and keeps
         # nothing.
         @opened.call(Opened.new(node.stable_id, node.version, @last_handle, header.pid))
+        if hooks = @writing
+          caller = hooks.who.call(header.pid)
+          if access != 1 && !truncated
+            hooks.read.call(caller, node.stable_id, node.version, node.content)
+          end
+          return open_to_write(header.nodeid, node, flags, caller) if writes
+        end
         @files[@last_handle] = node.content
         open_out(@last_handle, OPEN_KEEP_CACHE)
+      end
+
+      private def open_to_write(nodeid : UInt64, node : Node, flags : Int32,
+                                caller : ReadLog::Caller) : Bytes
+        draft = Draft.new(node.stable_id, node.content, node.version,
+          truncated: flags & LibC::O_TRUNC != 0, append: flags & LibC::O_APPEND != 0,
+          opener: Draft.owner(caller), program: caller.program)
+        @writers[@last_handle] = Writer.new(draft, node)
+        # The kernel changes this node's size as it is written, so whoever looks
+        # the name up from now on gets another.
+        @keys.delete(node.key) if @keys[node.key]? == nodeid
+        open_out(@last_handle, OPEN_DIRECT_IO)
+      end
+
+      private def write(tid : UInt32, body : Bytes) : Bytes
+        raise Refused.new(Errno::ENOSYS) unless hooks = @writing
+        ask = take(Wire::WriteIn, body)
+        data = body[sizeof(Wire::WriteIn)..]
+        raise Refused.new(Errno::EINVAL) if ask.size > data.size
+        writer = @writers[ask.fh]? || raise Refused.new(Errno::EBADF)
+        failed = writer.draft.write(ask.offset, data[0, ask.size], hooks.who.call(tid))
+        failed.try { |errno| raise Refused.new(errno) }
+        msg = Wire::WriteOut.new
+        msg.size = ask.size
+        bytes_of(msg)
+      end
+
+      private def flush(tid : UInt32, body : Bytes) : Bytes
+        hooks = @writing
+        return Bytes.empty if !hooks || @writers.empty?
+        draft = @writers[take(Wire::FlushIn, body).fh]?.try(&.draft)
+        if draft && draft.due_at_flush?(Draft.owner(hooks.who.call(tid)))
+          draft.commit(hooks).try { |errno| raise Refused.new(errno) }
+        end
+        Bytes.empty
+      end
+
+      private def fsync(body : Bytes) : Bytes
+        raise Refused.new(Errno::ENOSYS) unless hooks = @writing
+        if writer = @writers[take(Wire::FsyncIn, body).fh]?
+          writer.draft.commit(hooks).try { |errno| raise Refused.new(errno) }
+        end
+        Bytes.empty
+      end
+
+      # The last close. It names no process and the kernel reads no answer, so
+      # a save refused here is told only to `refused`.
+      private def close(body : Bytes) : Bytes
+        handle = take(Wire::ReleaseIn, body).fh
+        if (hooks = @writing) && (writer = @writers.delete(handle))
+          writer.draft.commit(hooks)
+        end
+        @files.delete(handle)
+        Bytes.empty
       end
 
       private def open_out(handle : UInt64, flags : UInt32) : Bytes
@@ -225,7 +342,8 @@ module Burl
 
       private def read(body : Bytes) : Bytes
         ask = take(Wire::ReadIn, body)
-        content = @files[ask.fh]? || raise Refused.new(Errno::EBADF)
+        content = @files[ask.fh]? || @writers[ask.fh]?.try(&.draft.content) ||
+                  raise Refused.new(Errno::EBADF)
         from = {ask.offset, content.size.to_u64}.min.to_i
         size = {ask.size.to_u64, (content.size - from).to_u64, MAX_READ.to_u64}.min.to_i
         content[from, size]
