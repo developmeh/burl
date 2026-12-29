@@ -5,7 +5,7 @@ require "./support/key_input_stub"
 # A window opened by a link to a notebook this machine does not have:
 # "Get notebook..." to the linked note. The specs have no window, so they
 # call what a press on the drawn button calls, give the destination, and
-# press Pull's own action.
+# press the action behind the first button, which reads Get.
 
 class Burl::UI::App
   def gn_press!(url : String) : Nil
@@ -402,7 +402,7 @@ class Burl::UI::App
 end
 
 private GN_LINE = "To get \"research\", press Show a code on \"studio-mac\", " \
-                  "type that code here and press Pull."
+                  "type that code here and press Get."
 private GN_ORDINARY = "Starts a server other machines on this network can fetch " \
                       "a copy of this database from."
 
@@ -474,7 +474,7 @@ describe "the names in the code step's sentence" do
     gn_picking(%(the "old" plan on studio-mac)) do |w|
       w.app.spec_actions["browse-confirm"].call
       w.app.gn_intro.should eq("To get \"the \"old\" plan\", press Show a code on \"studio-mac\", " \
-                               "type that code here and press Pull.")
+                               "type that code here and press Get.")
     end
   end
 
@@ -490,7 +490,7 @@ describe "the names in the code step's sentence" do
       w.app.spec_actions["browse-confirm"].call
       line = w.app.gn_intro
       line.should eq("To get \"#{name}\", press Show a code on \"studio-mac\", " \
-                     "type that code here and press Pull.")
+                     "type that code here and press Get.")
       lines = Burl::UI::App.serve_intro_wrap(line, 240, true) { |s| s.size * 12 }
       lines.all? { |drawn| drawn.size * 12 <= 240 }.should be_true
       lines.join.delete(' ').should eq(line.delete(' '))
