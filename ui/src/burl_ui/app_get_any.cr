@@ -222,6 +222,27 @@ module Burl
         true
       end
 
+      # The address `get-pin:` states are about.
+      GET_PIN_URL = "http://192.168.1.40:7373/research"
+
+      # `get-pin:<code|second|fetching|offer>`: "research on nixos" being
+      # got, at the step named, with no computer behind it.
+      def pin_get!(which : String) : Nil
+        return offer_pairing!("nixos", GET_PIN_URL) if which == "offer"
+        fill_pull_address!(GET_PIN_URL)
+        pull_focus_code!
+        @get_asked = {GET_PIN_URL, "research", "nixos", "research"}
+        @get_into = {GET_PIN_URL, File.join(File.dirname(@db.path), "research.burl"), nil}
+        @get_needs_code = true
+        return if which == "code"
+        @pull_code_field.set("482913")
+        @pull_checked_url = @pull_url_field.text
+        @pull_checked_code = @pull_code_field.text
+        @pull_checked_db = @db.path
+        @pull_stage = which == "second" ? "second" : "fetching"
+        @get_landing = {"nixos", GET_PIN_URL, true} if which == "fetching"
+      end
+
       private def draw_get_button(label : Array(String), x : Int32, y : Int32, w : Int32, h : Int32,
                                   size : Int32) : Nil
         theme = Palette.current

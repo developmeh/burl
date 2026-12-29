@@ -2188,6 +2188,17 @@ empty-recent-hover	make-other:a-other.burl,file-menu,open-database,browse-down,b
 
 # ...and a press opens that notebook.
 empty-recent-open	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,new-empty-database,frame:1,click:720:434	4	1280x800
+# Get notebook from any computer (note 3100). No computer is behind any of
+# these: the list is a fixture and `get-pin:` holds the states.
+empty-recent-usual	make-other:garden.burl,make-other:recipes.burl,make-other:research.burl,make-other:work.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-database,browse-down,browse-down,browse-open,file-menu,open-database,browse-down,browse-down,browse-down,browse-open,file-menu,open-database,browse-down,browse-down,browse-down,browse-down,browse-open,new-empty-database	4	800x450
+empty-get-list	new-empty-database,empty-get,disc:lan,disc-hover:none	4	1280x800
+empty-get-list-small	new-empty-database,empty-get,disc:lan,disc-hover:none	4	800x450
+get-list-panel	file-menu,get-list,disc:lan,disc-hover:none	4	1280x800
+serve-get-typed-address	file-menu,serve,disc:lan,disc-hover:none,type:192.168.1.90	4	1280x800
+get-code	file-menu,serve,disc:lan,disc-hover:none,get-pin:code	4	1280x800
+get-second	file-menu,serve,disc:lan,disc-hover:none,get-pin:second	4	1280x800
+get-fetching	file-menu,serve,disc:lan,disc-hover:none,get-pin:fetching	4	1280x800
+get-offer	file-menu,serve,disc:lan,disc-hover:none,get-pin:offer	4	1280x800
 
 # The launch with no path itself (plan 285, BUG UNTITLEDHARNESS).
 # `external/untitled-launch.untitled` tells harness.sh to start burl-ui

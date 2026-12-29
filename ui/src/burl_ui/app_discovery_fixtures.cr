@@ -167,6 +167,8 @@ module Burl
       # "pull-pin-related:<met|first|wide>" holds Pull's answer from a
       # computer that offers one (plan 2622, HK6d).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
+      # "get-pin:<code|second|fetching|offer>" holds Get notebook's states,
+      # with no computer behind them (`#pin_get!`).
       # "sync-pin:<state>" does it for the footer's Sync (`#pin_sync!`).
       # "pair-said:<state>" shows what the panel says of a pairing that is
       # done (`#run_pair_said`).
@@ -199,6 +201,8 @@ module Burl
           pin_pull_older!(step[15..])
         elsif step.starts_with?("pull-pin-related:")
           pin_pull_related!(step[17..])
+        elsif step.starts_with?("get-pin:")
+          pin_get!(step[8..])
         elsif step.starts_with?("sync-pin:")
           pin_sync!(step[9..])
         elsif step.starts_with?("pair-said:")
