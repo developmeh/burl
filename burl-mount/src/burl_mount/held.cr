@@ -44,6 +44,7 @@ module Burl
           restored += restore(lines, question.ids, note)
         end
         restored += put_back(lines, note)
+        put_out(lines, note)
 
         empty_new_ticks(lines, now, read, homes, waiting, new_id)
         Result.new(lines, waiting, restored)
@@ -69,7 +70,9 @@ module Burl
             restore(lines, ids, base)
           end
           put_back(lines, base)
+          put_out(lines, base)
         end
+        under_own(lines, base, note)
         untick_all(lines, base, note)
         was = saved.compact_map { |(id, text)| id.try { |known| {known, text} } }.to_h
         now = lines.compact_map { |(id, text)| id.try { |known| {known, text} } }.to_h
@@ -139,8 +142,7 @@ module Burl
         BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
           chosen = question.items.select(&.checked?).map { |item| note[item.line][0] }
           next if chosen.empty?
-          block = note[question.line..question.items.last.last_line]
-          ids = block.map(&.[0]).to_set
+          block = block_of(question, note)
           heading = note[question.marker_line][0]
           next unless lines.any? { |line| line[0] == heading }
 
@@ -151,10 +153,8 @@ module Burl
           end
           next if astray == 0
 
-          at = lines.index! { |line| line[0] == note[question.line][0] }
-          before = lines.first(at).count { |(id, _)| !id || !ids.includes?(id) }
-          lines.reject! { |(id, _)| !id.nil? && ids.includes?(id) }
-          block.each_with_index { |(id, text), n| lines.insert(before + n, {id, text}) }
+          next unless at = lines.index { |line| line[0] == block.first[0] }
+          gather(lines, block.map { |(id, text)| {id.as(String?), text} }, at)
           count += astray
         end
         count
@@ -169,13 +169,85 @@ module Burl
         under
       end
 
+      # Puts the lines of `block` together where line `at` stands, in their own
+      # order. Whatever stood between them follows.
+      private def self.gather(lines : Array(Given::Line), block : Array(Given::Line),
+                              at : Int32) : Nil
+        ids = block.compact_map(&.[0]).to_set
+        before = lines.first(at).count { |(id, _)| !id || !ids.includes?(id) }
+        lines.reject! { |(id, _)| !id.nil? && ids.includes?(id) }
+        block.each_with_index { |line, n| lines.insert(before + n, line) }
+      end
+
+      # For the write log, where the lines take the saver's order: an option
+      # ticked in the note now goes under the heading it has there, in the words
+      # that were read, so a tick the saver never saw stays with its question.
+      private def self.under_own(lines : Array(Given::Line), base : Array(SaveBase::Line)?,
+                                 note : Array(SaveBase::Line)) : Nil
+        given = base.try(&.to_h) || {} of String => String
+        BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
+          chosen = question.items.select(&.checked?).map { |item| note[item.line][0] }
+          next if chosen.empty?
+          heading = note[question.marker_line][0]
+          under = under_headings(lines)
+          astray = chosen.any? do |id|
+            i = lines.index { |line| line[0] == id }
+            !i.nil? && under[i]?.try(&.[0]) != heading
+          end
+          next unless astray
+
+          block = block_of(question, note).map do |(id, text)|
+            {id.as(String?), given[id]? || untick(text)}
+          end
+          ids = block.compact_map(&.[0]).to_set
+          at = lines.index { |line| line[0] == heading } ||
+               lines.index { |(id, _)| !id.nil? && ids.includes?(id) }
+          gather(lines, block, at) if at
+        end
+      end
+
+      # A line written inside an answered question goes above its heading, so the
+      # answer reads against the text it was given for. A line after the list
+      # would join the last option. A new option stays in the list.
+      private def self.put_out(lines : Array(Given::Line), note : Array(SaveBase::Line)) : Nil
+        BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
+          next unless question.items.any?(&.checked?)
+          ids = block_of(question, note).map(&.[0]).to_set
+          heading = note[question.marker_line][0]
+          saved = BurlMd.questions(lines.map(&.[1]).join('\n'))
+            .find { |found| lines[found.marker_line][0] == heading }
+          next if saved.nil? || saved.items.empty?
+
+          added = Set(Int32).new
+          saved.items.each do |item|
+            id = lines[item.line][0]
+            (item.line..item.last_line).each { |i| added << i } unless id && ids.includes?(id)
+          end
+          inside = (saved.line..saved.items.last.last_line).select do |i|
+            id, text = lines[i]
+            !(id && ids.includes?(id)) && !added.includes?(i) && !text.blank?
+          end
+          next if inside.empty?
+
+          moved = inside.map { |i| lines[i] }
+          inside.reverse_each { |i| lines.delete_at(i) }
+          # A heading underlined rather than marked with `#` would take them in.
+          moved << {nil.as(String?), ""} unless lines[saved.line][1].lstrip.starts_with?('#')
+          moved.each_with_index { |line, n| lines.insert(saved.line + n, line) }
+        end
+      end
+
+      # A question's lines as the note has them, from its heading to the end of
+      # its last option.
+      private def self.block_of(question : BurlMd::Question,
+                                note : Array(SaveBase::Line)) : Array(SaveBase::Line)
+        last = question.items.last?.try(&.last_line) || question.marker_line
+        note[question.line..{last, question.marker_line}.max]
+      end
+
       private def self.lines_of_question(question : BurlMd::Question,
                                          note : Array(SaveBase::Line)) : Array(String)
-        ids = [note[question.line][0]]
-        question.items.each do |item|
-          (item.line..item.last_line).each { |at| ids << note[at][0] }
-        end
-        ids.uniq
+        block_of(question, note).map(&.[0])
       end
 
       private def self.answers_of(note : Array(SaveBase::Line)) : Array(Answered)
