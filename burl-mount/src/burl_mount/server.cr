@@ -405,7 +405,7 @@ module Burl
         node.lookups -= {count, node.lookups}.min
         return unless node.lookups == 0
         @nodes.delete(nodeid)
-        @keys.delete(node.key)
+        @keys.delete(node.key) if @keys[node.key]? == nodeid
       end
 
       private def batch_forget(body : Bytes) : Nil
