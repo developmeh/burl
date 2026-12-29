@@ -190,8 +190,7 @@ module Burl
 
       private def draw_empty_body : Nil
         @empty_recent_rows.clear
-        @empty_get_rect = nil
-        @get_type_rect = nil unless get_panel?
+        forget_empty_get_rects!
         return draw_link_search if @link_search && @db.in_memory?
         recent = empty_recent_entries
         recent = recent.first(App.empty_recent_fit(content_h, recent.size))

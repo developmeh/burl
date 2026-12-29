@@ -237,7 +237,7 @@ module Burl
         up ||= get_page_listing?
         # And while the file is chosen, so the row pressed is still listed.
         up ||= @mode == Mode::FileBrowser && @browse_purpose.get_notebook?
-        @get_list = nil unless up
+        close_get_list! unless up
         close_discovery! unless up
       end
 
@@ -659,20 +659,7 @@ module Burl
         detail_w = right - (left + 10)
         name = (suffix = r.suffix) && !r.synced_at ? "#{r.name} (#{suffix})" : r.name
         disc_make_room!(tags, measure_text(name, MENU_FONT_SIZE), right - 4 - (left + 10))
-        drawn_tags = tags.map do |label, fg, bg_tag|
-          tw = measure_text(label, DISC_TAG_FONT_SIZE) + 12
-          if dim && label != "not answering"
-            fg, bg_tag = DISC_DIM, DISC_GREY_BG
-          end
-          x = right - tw
-          ty = y + 6
-          Raylib.draw_rectangle(x, ty, tw, DISC_TAG_H, bg_tag)
-          draw_thin_outline(x, ty, tw, DISC_TAG_H, fg)
-          draw_text(label, x + 6, ty + 2, DISC_TAG_FONT_SIZE, fg)
-          record_disc_rect("panel.serve.disc.tag", x, ty, tw, DISC_TAG_H)
-          right = x - 6
-          label
-        end
+        drawn_tags, right = draw_disc_tags(tags, right, y, dim)
 
         name_w = right - 4 - (left + 10)
         name = Footer.truncate(name, name_w) { |s| measure_text(s, MENU_FONT_SIZE) }

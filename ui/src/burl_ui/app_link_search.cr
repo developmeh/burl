@@ -126,6 +126,10 @@ module Burl
         @link_pull_hint.try { |at, hint| hint if at == url }
       end
 
+      private def hint_link_pull!(url : String, hint : String?) : Nil
+        @link_pull_hint = hint.try { |named| {url, named} }
+      end
+
       private def link_search_hit(px : Int32, py : Int32)
         return nil unless @link_search && empty_tree?
         @link_search_hits.find { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }

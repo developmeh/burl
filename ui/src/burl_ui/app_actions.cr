@@ -131,6 +131,7 @@ module Burl
         actions.merge!(key_bindings_change_actions)
         actions.merge!(mode_actions)
         actions.merge!(panel_actions)
+        actions.merge!(get_actions)
         actions.merge!(settings_actions)
         actions.merge!(layout_actions)
         actions.merge!(todo_actions)

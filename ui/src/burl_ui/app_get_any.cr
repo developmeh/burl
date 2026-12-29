@@ -77,14 +77,13 @@ module Burl
 
       private def get_second! : Nil
         return unless @pull_stage == "second"
-        @pull_stage = "related"
+        pull_stage!("related")
         pull_fetch!
       end
 
       private def get_cancel! : Nil
         return unless @pull_stage == "second"
-        @pull_stage = "ask"
-        @pull_destination = nil
+        pull_get_cancel!
         forget_get!
       end
 
@@ -187,8 +186,8 @@ module Burl
 
       private def get_escape! : Bool
         return false unless get_page_listing? || get_panel?
-        @get_list = nil
-        @mode = Mode::Tree
+        close_get_list!
+        close_to_tree!
         close_discovery!
         async_changed!
         true
@@ -235,15 +234,11 @@ module Burl
         fill_pull_address!(GET_PIN_URL)
         pull_focus_code!
         @get_asked = {GET_PIN_URL, "research", "nixos", "research"}
-        @get_into = {GET_PIN_URL, File.join(File.dirname(@db.path), "research.burl"), nil}
-        @get_needs_code = true
+        pin_get_into!(GET_PIN_URL, File.join(File.dirname(@db.path), "research.burl"))
         return if which == "code"
         @pull_code_field.set("482913")
-        @pull_checked_url = @pull_url_field.text
-        @pull_checked_code = @pull_code_field.text
-        @pull_checked_db = @db.path
-        @pull_stage = which == "second" ? "second" : "fetching"
-        @get_landing = {"nixos", GET_PIN_URL, true} if which == "fetching"
+        pin_pull_checked!(which == "second" ? "second" : "fetching")
+        pin_get_landing!("nixos", GET_PIN_URL) if which == "fetching"
       end
 
       # `get-row:<i>`: the press on the listed row's button.
@@ -306,6 +301,50 @@ module Burl
         draw_text(GET_TYPE_LABEL, lx, y, EMPTY_TEXT_SIZE, Palette.link)
         record_region("body.get_type", lx, y, lw, EMPTY_TEXT_SIZE)
         @get_type_rect = {lx, y - 4, lw, EMPTY_TEXT_SIZE + 8}
+      end
+
+      private def close_get_list! : Nil
+        @get_list = nil
+      end
+
+      private def forget_empty_get_rects! : Nil
+        @empty_get_rect = nil
+        @get_type_rect = nil unless get_panel?
+      end
+
+      private def forget_get_address! : Nil
+        @get_address_rect = nil
+      end
+
+      # "Type an address..." under the list alone, centred in the panel.
+      private def draw_get_type_link(x : Int32, row : Int32) : Nil
+        _, _, w, _ = serve_panel_bounds
+        lw = measure_text(GET_TYPE_LABEL, MENU_FONT_SIZE)
+        lx = x + (w - lw) // 2
+        draw_text(GET_TYPE_LABEL, lx, row, MENU_FONT_SIZE, Palette.link)
+        record_disc_rect("panel.serve.get_type", lx, row, lw, MENU_FONT_SIZE)
+        @get_type_rect = {lx, row - 4, lw, MENU_FONT_SIZE + 8}
+      end
+
+      # Pull's line for a copy that would not import: two notebooks with no
+      # shared history get plain words, and the cause is kept for Pair's line.
+      private def get_pull_refused(url : String, ex : Burl::Import::Refused) : String
+        cause = error_line(url, ex, "Pull")
+        @pull_unrelated_cause = cause
+        ex.message.try(&.starts_with?("no shared root")) ? GET_PULL_UNRELATED : cause
+      end
+
+      private def get_actions : Hash(String, Proc(Nil))
+        {
+          "empty-get"        => -> { empty_get! },
+          "get-list"         => -> { get_list_panel! },
+          "get-type-address" => -> { get_type_address! },
+          "get-from-address" => -> { get_from_address! },
+          "get-second"       => -> { get_second! },
+          "get-cancel"       => -> { get_cancel! },
+          "get-pair"         => -> { get_pair! },
+          "get-pair-not-now" => -> { get_pair_not_now! },
+        } of String => Proc(Nil)
       end
 
       # The height the offer to pair takes above the footer.

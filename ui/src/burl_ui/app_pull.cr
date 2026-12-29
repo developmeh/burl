@@ -443,9 +443,7 @@ module Burl
         rescue ex : Burl::Serve::Client::Refused
           @pull_error = paired_refusal(transfer_from(url), code, ex, "Pull") || refusal_line(url, ex, RefusalWords::PULL)
         rescue ex : Burl::Import::Refused
-          unrelated = ex.message.try(&.starts_with?("no shared root"))
-          @pull_unrelated_cause = error_line(url, ex, "Pull")
-          @pull_error = unrelated ? GET_PULL_UNRELATED : @pull_unrelated_cause
+          @pull_error = get_pull_refused(url, ex)
         rescue ex
           # `Import::Refused`'s "no shared root: ..." is written for a
           # terminal and is the sentence a person needs here too, so it is
@@ -453,6 +451,24 @@ module Burl
           @pull_error = error_line(url, ex, "Pull")
           @pull_error = disc_other_host_text("Nothing was fetched.") || @pull_error if ex.is_a?(Burl::Serve::Client::OtherHost)
         end
+      end
+
+      # The steps a get takes through the check's own state.
+      private def pull_stage!(stage : String) : Nil
+        @pull_stage = stage
+      end
+
+      private def pull_get_cancel! : Nil
+        @pull_stage = "ask"
+        @pull_destination = nil
+      end
+
+      # What a check would have kept of the fields, for `pin_get!`.
+      private def pin_pull_checked!(stage : String) : Nil
+        @pull_checked_url = @pull_url_field.text
+        @pull_checked_code = @pull_code_field.text
+        @pull_checked_db = @db.path
+        @pull_stage = stage
       end
 
       # What stopped a sync before this computer had their changes
@@ -525,8 +541,7 @@ module Burl
         opens = get_link_for(url)
         @get_opens = opens
         getting = !get_destination_for(url).nil?
-        computer = @get_asked.try(&.[2]) || @pull_origin || url
-        @get_landing = getting ? {computer, url, !code.is_a?(Burl::Serve::Client::Signed)} : nil
+        get_landing!(url, code, getting)
 
         Dir.mkdir_p(File.dirname(destination))
         spawn do
@@ -658,7 +673,7 @@ module Burl
         web_server_undrawn!
         @pull_url_rect = nil
         @pull_code_rect = nil
-        @get_address_rect = nil
+        forget_get_address!
         return draw_pull_link(left, row, text_w) if @pull_via_link
         # A label per field rather than one caption over both. The first
         # golden had "Address of the host, and the code it is showing:"
@@ -829,8 +844,7 @@ module Burl
           return false
         end
         return false unless destination = @pull_destination
-        if landing = @get_landing
-          @get_landing = nil
+        if landing = take_get_landing!
           link = @get_opens
           @get_opens = nil
           if @db.path == @pull_checked_db

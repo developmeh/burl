@@ -3,6 +3,27 @@ require "./app"
 module Burl
   module UI
     class App
+      # A row's tags, right to left from `right`; returns their words and
+      # where the space left of them ends.
+      private def draw_disc_tags(tags : Array(Tuple(String, Raylib::Color, Raylib::Color)),
+                                 right : Int32, y : Int32, dim : Bool) : {Array(String), Int32}
+        drawn = tags.map do |label, fg, bg_tag|
+          tw = measure_text(label, DISC_TAG_FONT_SIZE) + 12
+          if dim && label != "not answering"
+            fg, bg_tag = DISC_DIM, DISC_GREY_BG
+          end
+          x = right - tw
+          ty = y + 6
+          Raylib.draw_rectangle(x, ty, tw, DISC_TAG_H, bg_tag)
+          draw_thin_outline(x, ty, tw, DISC_TAG_H, fg)
+          draw_text(label, x + 6, ty + 2, DISC_TAG_FONT_SIZE, fg)
+          record_disc_rect("panel.serve.disc.tag", x, ty, tw, DISC_TAG_H)
+          right = x - 6
+          label
+        end
+        {drawn, right}
+      end
+
       # A rectangle recorded as the part of it inside the band, as
       # `#record_in_serve_band` does for a line of text.
       private def record_disc_rect(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil

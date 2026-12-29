@@ -815,14 +815,9 @@ module Burl
       # The band of the list alone: the rows and the way to type an address.
       private def draw_get_panel_band(x : Int32, row : Int32, text_w : Int32, off : Int32,
                                       band_top : Int32, band_h : Int32, lock : Bool) : Nil
-        @get_address_rect = nil
+        forget_get_address!
         row = draw_disc_list(x + SERVE_PANEL_PAD, row, text_w)
-        _, _, w, _ = serve_panel_bounds
-        lw = measure_text(GET_TYPE_LABEL, MENU_FONT_SIZE)
-        lx = x + (w - lw) // 2
-        draw_text(GET_TYPE_LABEL, lx, row, MENU_FONT_SIZE, Palette.link)
-        record_disc_rect("panel.serve.get_type", lx, row, lw, MENU_FONT_SIZE)
-        @get_type_rect = {lx, row - 4, lw, MENU_FONT_SIZE + 8}
+        draw_get_type_link(x, row)
         row += SERVE_LINE_H
         Raylib.end_scissor_mode
         Raygui.unlock if lock

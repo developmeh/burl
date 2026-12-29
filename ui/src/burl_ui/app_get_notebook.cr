@@ -72,7 +72,7 @@ module Burl
         # A link's window asks for the notebook its link names; any other
         # window takes what is at the address.
         search = @link_search if @db.in_memory?
-        @link_pull_hint = search.try(&.hint).try { |hint| {url, hint} }
+        hint_link_pull!(url, search.try(&.hint))
         @actions["serve"].call
         fill_pull_address!(url)
         pull_focus_code!
@@ -125,6 +125,29 @@ module Burl
 
       private def forget_get! : Nil
         @get_into = nil
+      end
+
+      # The fetch starting now: the computer named and whether a code was
+      # needed, when it is a get.
+      private def get_landing!(url : String, code : Burl::Serve::Client::Credential, getting : Bool) : Nil
+        computer = @get_asked.try(&.[2]) || @pull_origin || url
+        @get_landing = getting ? {computer, url, !code.is_a?(Burl::Serve::Client::Signed)} : nil
+      end
+
+      private def take_get_landing! : {String, String, Bool}?
+        landing = @get_landing
+        @get_landing = nil
+        landing
+      end
+
+      # For `pin_get!`: a get waiting for its code, or fetching.
+      private def pin_get_into!(url : String, destination : String) : Nil
+        @get_into = {url, destination, nil}
+        @get_needs_code = true
+      end
+
+      private def pin_get_landing!(computer : String, url : String) : Nil
+        @get_landing = {computer, url, true}
       end
 
       # A fetch that lands after another notebook was opened keeps its file

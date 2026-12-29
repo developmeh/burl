@@ -314,6 +314,10 @@ module Burl
         open_frozen_discovery!
       end
 
+      private def close_to_tree! : Nil
+        @mode = Mode::Tree
+      end
+
       private def panel_actions : Hash(String, Proc(Nil))
         verb_table({
           # Settings/fonts (this session) -- a small floating panel built
@@ -379,7 +383,7 @@ module Burl
           # comment) has to mean from this side too.
           "serve" => -> {
             forget_get! # before the press that asks for one
-            @get_list = nil
+            close_get_list!
             remember_note_view! # N3: the view the Serve panel covers
             @mode = Mode::Serve
             @serve_error = nil
@@ -393,15 +397,6 @@ module Burl
           # "Look again" under the list's header, named so a scenario and
           # the button reach the listing through one method.
           "disc-look-again" => -> { disc_look_again! },
-          # Get notebook (`app_get_any.cr`).
-          "empty-get"        => -> { empty_get! },
-          "get-list"         => -> { get_list_panel! },
-          "get-type-address" => -> { get_type_address! },
-          "get-from-address" => -> { get_from_address! },
-          "get-second"       => -> { get_second! },
-          "get-cancel"       => -> { get_cancel! },
-          "get-pair"         => -> { get_pair! },
-          "get-pair-not-now" => -> { get_pair_not_now! },
           # The three zero-argument steps a script needs to reach every
           # state of the panel without a pixel coordinate -- the same
           # reason `"font-increase"`/`"spellcheck-toggle"` exist beside
