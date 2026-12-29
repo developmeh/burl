@@ -42,7 +42,7 @@ module Burl
       end
 
       record Result, outcome : Outcome, waiting : Int32 = 0, restored : Int32 = 0,
-        ticks_dropped : Int32 = 0
+        ticks_dropped : Int32 = 0, options_added : Int32 = 0
 
       # A save as the filesystem saw it. `at_open` is the version the file
       # held when it was opened for writing, nil when the open emptied it. A
@@ -182,12 +182,13 @@ module Burl
         rescue KeptInLog
           named = saved.compact_map { |(id, line)| id.try { |known| {known, line} } }
           @logged[save.note] = Logged.new(text, named)
-          return Result.new(Outcome::Kept, ticks_dropped: dropped)
+          return Result.new(Outcome::Kept, ticks_dropped: dropped, options_added: held.options)
         end
         publish
         hash = @notes.merkle.hash_of(found.id)
         record(save, hash, saved, text, found, merged.body)
-        Result.new(Outcome::Saved, merged.conflicts + cards.size, held.restored)
+        Result.new(Outcome::Saved, merged.conflicts + cards.size, held.restored,
+          options_added: held.options)
       end
 
       # The log's entry for this save, and the saved lines as it names them.

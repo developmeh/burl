@@ -10,7 +10,8 @@ module Burl
       record Waiting, id : String, base : String?, text : String
 
       # `restored` counts lines of an answered question the file left out.
-      record Result, lines : Array(Given::Line), waiting : Array(Waiting), restored : Int32
+      record Result, lines : Array(Given::Line), waiting : Array(Waiting), restored : Int32,
+        options : Int32 = 0
 
       MARKER = /\s*\{(single|multi)[^}]*\}/
 
@@ -44,10 +45,10 @@ module Burl
           restored += restore(lines, question.ids, note)
         end
         restored += put_back(lines, note)
-        put_out(lines, note)
+        options = put_out(lines, note)
 
         empty_new_ticks(lines, now, read, homes, waiting, new_id)
-        Result.new(lines, waiting, restored)
+        Result.new(lines, waiting, restored, options)
       end
 
       # What the write log gets in place of `saved`. A replay runs in a burl
@@ -208,8 +209,10 @@ module Burl
 
       # A line written inside an answered question goes above its heading, so the
       # answer reads against the text it was given for. A line after the list
-      # would join the last option. A new option stays in the list.
-      private def self.put_out(lines : Array(Given::Line), note : Array(SaveBase::Line)) : Nil
+      # would join the last option. A new option stays in the list, since a card
+      # needs a line the note has; answers how many there are.
+      private def self.put_out(lines : Array(Given::Line), note : Array(SaveBase::Line)) : Int32
+        options = 0
         BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
           next unless question.items.any?(&.checked?)
           ids = block_of(question, note).map(&.[0]).to_set
@@ -221,7 +224,9 @@ module Burl
           added = Set(Int32).new
           saved.items.each do |item|
             id = lines[item.line][0]
-            (item.line..item.last_line).each { |i| added << i } unless id && ids.includes?(id)
+            next if id && ids.includes?(id)
+            options += 1
+            (item.line..item.last_line).each { |i| added << i }
           end
           inside = (saved.line..saved.items.last.last_line).select do |i|
             id, text = lines[i]
@@ -235,6 +240,7 @@ module Burl
           moved << {nil.as(String?), ""} unless lines[saved.line][1].lstrip.starts_with?('#')
           moved.each_with_index { |line, n| lines.insert(saved.line + n, line) }
         end
+        options
       end
 
       # A question's lines as the note has them, from its heading to the end of

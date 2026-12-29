@@ -112,6 +112,9 @@ module Burl
         if result.ticks_dropped > 0
           hooks.said.call("note #{@note}: ticks in the file were not kept")
         end
+        if result.options_added > 0
+          hooks.said.call("note #{@note}: an option was added to an answered question")
+        end
       end
 
       private def errno(reason : Saver::Reason) : Errno

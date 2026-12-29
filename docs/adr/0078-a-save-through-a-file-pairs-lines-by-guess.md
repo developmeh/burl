@@ -59,3 +59,7 @@ since it is about running processes.
 - A whole-body write gives a line that changed place a new id. A version's line
   is then taken to be the note's line with the same text, which is a guess: two
   lines alike may be taken one for the other.
+- An option a file adds to an answered question stays in its list, unticked, so
+  the answer then reads against one option more than were offered. A card cannot
+  hold it, since a card hangs on a line the note has. burl-mount says that an
+  option was added.
