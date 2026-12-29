@@ -372,8 +372,16 @@ describe "REVIEW 3101: the To accept page" do
   end
 
   it "scrolls no recipe panel left open under the page, and notes no end of it as seen" do
-    tall = "Recipe: r\n  Trigger: the notes under [[Inbox]] change\n" + Array.new(120) { "  Archive [[Inbox]]" }.join("\n")
+    # The panel lists the verb notes a recipe reaches, so a long verb note
+    # makes it taller than its room.
+    verb = "Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n" +
+           (1..120).map { |n| "  # #{n}. A line of explanation.\n" }.join + "  Archive a\n  Archive b"
+    tall = "Recipe: r\n  Trigger: the notes under [[Inbox]] change\n  Archive both [[X]] and [[Y]]"
     tpa_app(tall) do |c|
+      c.notes.create(nil, "Archive both", verb, format: "recipe")
+      c.notes.create(nil, "X")
+      c.notes.create(nil, "Y")
+      c.db.save
       c.app.navigate_to!(c.tidy.id)
       c.app.recipe_accept!
       c.recipe_accepted?(c.tidy).should be_false  # the fixture: the panel opened
