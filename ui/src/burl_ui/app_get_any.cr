@@ -1,0 +1,299 @@
+require "./app"
+
+module Burl
+  module UI
+    class App
+      # Get notebook from any computer that serves one (REVIEW 2026-12-27,
+      # note 3100): from a row of the Computers list, from a typed address,
+      # from the empty page's button and from the File menu (note 3106).
+      # `app_get_notebook.cr` holds the fetch both of these share with the
+      # window a link opened.
+
+      GET_ROW_LABEL      = "Get notebook..."
+      GET_ADDRESS_LABEL  = "Get notebook from this address..."
+      GET_EMPTY_LABEL    = "Get a notebook from another computer"
+      GET_TYPE_LABEL     = "Type an address..."
+      GET_LIST_TITLE     = "Get notebook"
+      GET_PULL_UNRELATED = "Pull cannot join this notebook and theirs: they share no history. " \
+                           "Nothing was fetched. Get notebook saves theirs as a file of its own."
+      # An empty page's pane narrower than this has no room for the list, which
+      # then comes up in a panel.
+      GET_INLINE_MIN   = 420
+      GET_ROW_BUTTON_H =  22
+      GET_OFFER_H      =  28
+      GET_OFFER_PAD    =   8
+
+      # Where the Computers list shows when it was asked for to get a
+      # notebook: on the empty page, or alone in the panel.
+      enum GetList
+        Page
+        Panel
+      end
+
+      @get_list : GetList? = nil
+
+      # The fetch under way is a get: the computer named, and whether a code
+      # was needed for it.
+      @get_landing : {String, String, Bool}? = nil
+      # The offer to pair with the computer a notebook came from: its words,
+      # that computer's address, and the notebook they are about.
+      @get_offer : {String, String, String}? = nil
+
+      @empty_get_rect : {Int32, Int32, Int32, Int32}? = nil
+      @get_type_rect : {Int32, Int32, Int32, Int32}? = nil
+      @get_address_rect : {Int32, Int32, Int32, Int32}? = nil
+      @pairing_strip_hits = [] of {Int32, Int32, Int32, Int32, String}
+      # The "Get notebook..." buttons of the rows as last drawn.
+      @get_row_hits = [] of {Int32, Int32, Int32, Int32, String, String}
+
+      # "Get notebook..." for the notebook `stated` names at `url`: the save
+      # picker, with the name filled in. A typed address states no name.
+      def get_from!(url : String, stated : String, on_computer : String? = nil) : Nil
+        name, on, host = stated.rpartition(" on ")
+        name, host = stated, on_computer || pull_host_of(url) || url if on.empty?
+        @get_asked = {url, App.bare_file_stem(name), host, name}
+        last = @settings.existing_recent_paths.first?
+        open_file_browser!(BrowsePurpose::GetNotebook, start_dir: last.try { |path| File.dirname(path) })
+      end
+
+      # The first button's word: while getting, Pull would mean something else.
+      def pull_button_label : String
+        get_destination_for(pull_address) ? "Get" : "Pull"
+      end
+
+      # Whether what the computer just asked serves is the notebook open here.
+      # Its id is compared here and nothing of this notebook is sent.
+      private def get_same_as_open?(identity : Burl::Serve::Client::Identity) : Bool
+        return false if @db.in_memory?
+        theirs = identity.notebook || return false
+        theirs == Burl::Identity::Link.notebook_of(@db.db)
+      end
+
+      def second_copy_line : String?
+        return unless @pull_stage == "second"
+        "#{File.basename(@db.path, ".burl")} is open here. This gets a second copy of it."
+      end
+
+      private def get_second! : Nil
+        return unless @pull_stage == "second"
+        @pull_stage = "related"
+        pull_fetch!
+      end
+
+      private def get_cancel! : Nil
+        return unless @pull_stage == "second"
+        @pull_stage = "ask"
+        @pull_destination = nil
+        forget_get!
+      end
+
+      # The line at the top of the panel while the notebook comes in.
+      private def get_fetching_line : String?
+        return unless @pull_stage == "fetching" && (landing = @get_landing)
+        return unless asked = @get_asked
+        "Getting #{get_quoted(asked[3])} from \"#{landing[0]}\"."
+      end
+
+      private def get_quoted(name : String) : String
+        name.empty? ? "the notebook" : "\"#{name}\""
+      end
+
+      # A got notebook is open: offer to pair, where a code was needed.
+      private def offer_pairing!(computer : String, url : String) : Nil
+        line = "Got #{File.basename(@db.path)} from #{computer}. " \
+               "Pair with #{computer}, so that no code is needed next time?"
+        @get_offer = {line, url, @db.path}
+        async_changed!
+      end
+
+      def pair_offer : String?
+        @get_offer.try { |line, _, path| line if path == @db.path }
+      end
+
+      private def get_pair! : Nil
+        return unless offer = @get_offer
+        @get_offer = nil
+        @actions["serve"].call
+        fill_pull_address!(offer[1])
+        pull_focus_code!
+      end
+
+      private def get_pair_not_now! : Nil
+        @get_offer = nil
+      end
+
+      # Whether the address field holds an address that no row of the list
+      # names.
+      def get_address_offered? : Bool
+        return false if transfer_running?
+        typed = @pull_url_field.text.strip
+        return false unless typed.includes?('.') || typed.includes?(':')
+        url = pull_address
+        @disc_source.try(&.snapshot.rows.none? { |r| r.base_url == url }) != false
+      end
+
+      private def get_from_address! : Nil
+        get_from!(pull_address, "") if get_address_offered?
+      end
+
+      # "open here" on a row: this notebook has synced with that computer at
+      # that address. Read from this computer's own record.
+      def disc_open_here?(url : String, computer : String?) : Bool
+        return false if @db.in_memory? || computer.nil?
+        own = Burl::Identity::Link.notebook_of(@db.db)
+        sync_record.computers(@db.path).any? do |entry|
+          entry.url == url && entry.computer == computer &&
+            (entry.their_notebook.nil? || entry.their_notebook == own)
+        end
+      end
+
+      # The empty page's button: the list, and only now is anything asked.
+      private def empty_get! : Nil
+        _, _, w, _ = empty_state_bounds
+        return get_list_panel! if w < GET_INLINE_MIN
+        @get_list = GetList::Page
+        open_discovery!
+        async_changed!
+      end
+
+      # The list alone in a panel, with another notebook open or where the
+      # page has no room.
+      private def get_list_panel! : Nil
+        @actions["serve"].call
+        @get_list = GetList::Panel
+      end
+
+      private def get_page_listing? : Bool
+        @get_list == GetList::Page && @mode.tree? && empty_tree? && @db.in_memory?
+      end
+
+      private def get_panel? : Bool
+        @get_list == GetList::Panel && @mode == Mode::Serve
+      end
+
+      # "Type an address...": the whole panel, with the address field focused.
+      private def get_type_address! : Nil
+        @actions["serve"].call
+        pull_focus_clicked!("url")
+      end
+
+      # The get list closes first, then Decorate's own steps.
+      private def outer_escape! : Bool
+        get_escape! || decorate_escape!
+      end
+
+      private def get_escape! : Bool
+        return false unless get_page_listing? || get_panel?
+        @get_list = nil
+        @mode = Mode::Tree
+        close_discovery!
+        async_changed!
+        true
+      end
+
+      private def get_hit?(rect : {Int32, Int32, Int32, Int32}?, px : Int32, py : Int32) : Bool
+        return false unless r = rect
+        px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]
+      end
+
+      # A press on a row's button, which the row under it does not take.
+      private def get_row_click?(px : Int32, py : Int32) : Bool
+        hit = @get_row_hits.find { |r| get_hit?({r[0], r[1], r[2], r[3]}, px, py) }
+        return false unless hit
+        get_from!(hit[4], hit[5])
+        true
+      end
+
+      # The empty page's button and its list, and the pairing strip.
+      def click_get_any?(px : Int32, py : Int32) : Bool
+        if pair_offer && (hit = @pairing_strip_hits.find { |r| get_hit?({r[0], r[1], r[2], r[3]}, px, py) })
+          @actions[hit[4]].call
+          return true
+        end
+        return false unless @mode.tree? && empty_tree? && @db.in_memory?
+        if get_page_listing?
+          return true if get_row_click?(px, py)
+          return false unless get_hit?(@get_type_rect, px, py)
+          @actions["get-type-address"].call
+        else
+          return false unless get_hit?(@empty_get_rect, px, py)
+          @actions["empty-get"].call
+        end
+        true
+      end
+
+      private def draw_get_button(label : Array(String), x : Int32, y : Int32, w : Int32, h : Int32,
+                                  size : Int32) : Nil
+        theme = Palette.current
+        fill, outline, ink = {theme.control_fill, theme.control_outline, theme.control_text}.map do |c|
+          Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
+        end
+        Raylib.draw_rectangle(x, y, w, h, fill)
+        draw_thin_outline(x, y, w, h, outline)
+        step = size + 2
+        top = y + (h - label.size * step + 2) // 2
+        label.each_with_index do |line, i|
+          draw_text(line, x + (w - measure_text(line, size)) // 2, top + i * step, size, ink)
+        end
+      end
+
+      # The button under the hints and the recent list: its lines and height
+      # in a pane `pane_w` wide.
+      private def empty_get_lines(pane_w : Int32) : Array(String)
+        room = pane_w - 2 * EMPTY_PAD - 2 * LINK_BUTTON_PADDING
+        return [] of String if room <= 0
+        link_wrap(GET_EMPTY_LABEL, room, EMPTY_TEXT_SIZE)
+      end
+
+      private def draw_empty_get(pane_x : Int32, pane_w : Int32, y : Int32) : Nil
+        lines = empty_get_lines(pane_w)
+        return if lines.empty?
+        w = lines.max_of { |l| measure_text(l, EMPTY_TEXT_SIZE) } + 2 * LINK_BUTTON_PADDING
+        h = {lines.size * (EMPTY_TEXT_SIZE + 2) + 10, LINK_BUTTON_HEIGHT}.max
+        x = pane_x + (pane_w - w) // 2
+        draw_get_button(lines, x, y, w, h, EMPTY_TEXT_SIZE)
+        record_region("body.get.button", x, y, w, h)
+        @empty_get_rect = {x, y, w, h}
+      end
+
+      # The list on the empty page, where the button was.
+      private def draw_get_page(pane_x : Int32, pane_w : Int32, y : Int32) : Nil
+        w = {LINK_ROW_WIDTH, pane_w - 2 * EMPTY_PAD}.min
+        x = pane_x + (pane_w - w) // 2
+        y = draw_disc_list(x, y, w)
+        lw = measure_text(GET_TYPE_LABEL, EMPTY_TEXT_SIZE)
+        lx = pane_x + (pane_w - lw) // 2
+        draw_text(GET_TYPE_LABEL, lx, y, EMPTY_TEXT_SIZE, Palette.link)
+        record_region("body.get.type", lx, y, lw, EMPTY_TEXT_SIZE)
+        @get_type_rect = {lx, y - 4, lw, EMPTY_TEXT_SIZE + 8}
+      end
+
+      # The height the offer to pair takes above the footer.
+      def pairing_strip_h : Int32
+        pair_offer ? GET_OFFER_H : 0
+      end
+
+      private def draw_get_offer : Nil
+        @pairing_strip_hits.clear
+        return unless line = pair_offer
+        y = content_h
+        Raylib.draw_rectangle(0, y, @window_w, GET_OFFER_H, SHADER_OFFER_BG)
+        draw_hrule(0, y, @window_w, shader_offer_line_color)
+        buttons = [{"Pair...", "get-pair"}, {"Not now", "get-pair-not-now"}]
+        widths = buttons.map { |label, _| measure_text(label, MENU_FONT_SIZE) + 24 }
+        right = @window_w - GET_OFFER_PAD - widths.sum - GET_OFFER_PAD * buttons.size
+        text = Footer.truncate(line, {right - GET_OFFER_PAD, 0}.max) { |s| measure_text(s, MENU_FONT_SIZE) }
+        draw_text(text, GET_OFFER_PAD, y + (GET_OFFER_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
+          shader_offer_text_color)
+        x = right + GET_OFFER_PAD
+        buttons.each_with_index do |(label, action), i|
+          draw_get_button([label], x, y + 3, widths[i], GET_ROW_BUTTON_H, MENU_FONT_SIZE)
+          record_region("get_offer.button", x, y + 3, widths[i], GET_ROW_BUTTON_H)
+          @pairing_strip_hits << {x, y + 3, widths[i], GET_ROW_BUTTON_H, action}
+          x += widths[i] + GET_OFFER_PAD
+        end
+        record_region("get_offer", 0, y, @window_w, GET_OFFER_H)
+      end
+    end
+  end
+end

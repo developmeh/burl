@@ -3,14 +3,14 @@ require "./app"
 module Burl
   module UI
     class App
-      # Getting the notebook a link names into a window with no file: the
-      # whole file, to a path chosen beforehand, then the linked note. There
-      # is nothing to merge into, so no preview.
+      # Getting a whole notebook from another computer: the file, to a path
+      # chosen beforehand, then opened here, at the linked note when a link
+      # asked for it. Nothing is merged, so no preview.
 
       # The address asked, the path its notebook goes to, and the link to
       # follow there. Forgotten when the Serve panel is opened afresh or a
       # notebook is opened.
-      @get_into : {String, String, String}? = nil
+      @get_into : {String, String, String?}? = nil
       # The link to follow once the fetch under way has landed.
       @get_opens : String? = nil
       # What "Get notebook..." was last pressed on: the address, the name the
@@ -39,11 +39,7 @@ module Burl
       # filled in, in the folder of the notebook last open.
       private def ask_where_to_get!(url : String) : Nil
         return unless computer = @link_search.try(&.found).try(&.computers.find { |c| c.base_url == url })
-        name, on, host = computer.name.rpartition(" on ")
-        name, host = host, computer.address if on.empty?
-        @get_asked = {url, App.bare_file_stem(name), host, name}
-        last = @settings.existing_recent_paths.first?
-        open_file_browser!(BrowsePurpose::GetNotebook, start_dir: last.try { |path| File.dirname(path) })
+        get_from!(url, computer.name, computer.address)
       end
 
       private def get_stem : String
@@ -73,8 +69,14 @@ module Burl
         if refusal = get_refusal(destination)
           return refusal
         end
-        get_linked_notebook!(url)
-        @get_into = @link_search.try { |search| {url, destination, search.url} }
+        # A link's window asks for the notebook its link names; any other
+        # window takes what is at the address.
+        search = @link_search if @db.in_memory?
+        @link_pull_hint = search.try(&.hint).try { |hint| {url, hint} }
+        @actions["serve"].call
+        fill_pull_address!(url)
+        pull_focus_code!
+        @get_into = {url, destination, search.try(&.url)}
         @get_needs_code = pair_signed_credential(url).nil?
         nil
       end
@@ -105,7 +107,7 @@ module Burl
         return unless @get_needs_code && get_destination_for(pull_address)
         return unless asked = @get_asked
         _, _, computer, notebook = asked
-        "To get \"#{notebook}\", press Show a code on \"#{computer}\", type that code here and press Pull."
+        "To get #{get_quoted(notebook)}, press Show a code on \"#{computer}\", type that code here and press Get."
       end
 
       # Whether Enter presses Pull: in the code field, while getting.
@@ -114,7 +116,6 @@ module Burl
       end
 
       private def get_destination_for(url : String) : String?
-        return unless @db.in_memory?
         @get_into.try { |at, destination, _| destination if at == url }
       end
 
@@ -133,11 +134,13 @@ module Burl
         say_status!("Got #{File.basename(path)}.")
       end
 
-      private def open_got_notebook!(path : String, link : String) : Nil
+      private def open_got_notebook!(path : String, link : String?, landing : {String, String, Bool}) : Nil
         @get_into = nil
         pull_asks_again!
         open_database!(path)
-        follow_burl_link!(link)
+        follow_burl_link!(link) if link
+        computer, url, coded = landing
+        offer_pairing!(computer, url) if coded && @db.path == path
       rescue ex
         @open_log.puts "burl: #{path}: #{ex.class}: #{ex.message}"
         pull_failed_back!(could_not_use_text(path, ex))

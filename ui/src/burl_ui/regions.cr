@@ -310,6 +310,20 @@ module Burl
         body.scrollbar
         body.empty_recent
         body.empty_recent.tip
+        body.get
+        body.get.button
+        body.get.type
+        body.get.disc
+        body.get.disc.list
+        body.get.disc.row
+        body.get.disc.tag
+        body.get.disc.get
+        body.get.disc.look_again
+        body.get.disc.status
+        body.get.disc.status_room
+        body.get.disc.bar
+        get_offer
+        get_offer.button
         context
         context.rule
         context.header_rule
@@ -437,6 +451,9 @@ module Burl
         panel.serve.disc.status
         panel.serve.disc.status_room
         panel.serve.disc.bar
+        panel.serve.disc.get
+        panel.serve.get_type
+        panel.serve.get_address
         panel.serve.pair-request
         panel.serve.pair-request.rows
         panel.serve.pair-request.passphrase

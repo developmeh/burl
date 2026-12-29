@@ -141,7 +141,7 @@ describe "Get notebook from a computer's row" do
       dest = ga_ready(w)
       w.app.spec_actions["pull-check"].call
       w.app.ga_stage.should eq("second")
-      w.app.get_second_copy_line.should eq("work is open here. This gets a second copy of it.")
+      w.app.second_copy_line.should eq("work is open here. This gets a second copy of it.")
       Dir.children(w.folder).count(&.starts_with?("research")).should eq(0)
       w.app.spec_actions["get-second"].call
       w.app.ga_finish!
@@ -154,7 +154,7 @@ describe "Get notebook from a computer's row" do
       ga_ready(w)
       w.app.spec_actions["pull-check"].call
       w.app.spec_actions["get-cancel"].call
-      w.app.get_second_copy_line.should be_nil
+      w.app.second_copy_line.should be_nil
       w.app.db.path.should eq(w.local)
       Dir.children(w.folder).count(&.starts_with?("research")).should eq(0)
     end
@@ -167,10 +167,10 @@ describe "the offer to pair after Get notebook" do
       ga_ready(w)
       w.app.spec_actions["pull-check"].call
       w.app.ga_finish!
-      w.app.get_pair_offer.should eq("Got research.burl from nixos. " \
-                                     "Pair with nixos, so that no code is needed next time?")
+      w.app.pair_offer.should eq("Got research.burl from nixos. " \
+                                 "Pair with nixos, so that no code is needed next time?")
       w.app.spec_actions["get-pair-not-now"].call
-      w.app.get_pair_offer.should be_nil
+      w.app.pair_offer.should be_nil
     end
   end
 
@@ -181,7 +181,7 @@ describe "the offer to pair after Get notebook" do
       w.app.ga_finish!
       w.app.spec_actions["get-pair"].call
       w.app.ga_url!.should eq(w.url)
-      w.app.get_pair_offer.should be_nil
+      w.app.pair_offer.should be_nil
     end
   end
 end

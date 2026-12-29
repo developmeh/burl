@@ -190,6 +190,8 @@ module Burl
 
       private def draw_empty_body : Nil
         @empty_recent_rows.clear
+        @empty_get_rect = nil
+        @get_type_rect = nil unless get_panel?
         return draw_link_search if @link_search && @db.in_memory?
         recent = empty_recent_entries
         recent = recent.first(App.empty_recent_fit(content_h, recent.size))
@@ -197,15 +199,25 @@ module Burl
         hints = EMPTY_BODY_HINTS.join(" " * 4)
         h = EMPTY_TITLE_SIZE + EMPTY_LINE_GAP + EMPTY_TEXT_SIZE +
             2 * EMPTY_LINE_GAP + EMPTY_TEXT_SIZE
-        h += App.empty_recent_extra(recent.size) unless recent.empty?
-        y = (content_h - h) // 2
+        # The list takes the place of the recent rows and the button.
+        listing = get_page_listing?
+        recent.clear if listing
+        if recent.empty?
+          h += EMPTY_RECENT_GAP + EMPTY_RECENT_BELOW
+        else
+          h += App.empty_recent_extra(recent.size)
+        end
+        y = listing ? content_h // 4 : (content_h - h) // 2
         y = draw_empty_line(EMPTY_BODY_TITLE, x, w, y, EMPTY_TITLE_SIZE, empty_title_color)
         y = draw_empty_line(EMPTY_BODY_TAGLINE, x, w, y, EMPTY_TEXT_SIZE, empty_text_color)
         # One extra gap before the hints: they are a different kind of
         # thing from the sentence above them (what this is vs. what to
         # press), and the mockup separates them the same way.
         y = draw_empty_line(hints, x, w, y + EMPTY_LINE_GAP, EMPTY_TEXT_SIZE, empty_hint_color)
-        draw_empty_recent(recent, x, w, y)
+        y = draw_empty_recent(recent, x, w, y)
+        return unless @db.in_memory?
+        return draw_get_page(x, w, y + EMPTY_RECENT_GAP) if listing
+        draw_empty_get(x, w, y + EMPTY_RECENT_GAP)
       end
 
       # One centred, width-clamped line; returns the `y` the next one

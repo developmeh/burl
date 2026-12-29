@@ -58,12 +58,12 @@ module Burl
       end
 
       private def draw_empty_recent(entries : Array({String, String}), pane_x : Int32,
-                                    pane_w : Int32, y : Int32) : Nil
-        return if entries.empty?
+                                    pane_w : Int32, y : Int32) : Int32
+        return y if entries.empty?
         y = draw_empty_line(EMPTY_RECENT_HEAD, pane_x, pane_w, y + EMPTY_RECENT_GAP,
           EMPTY_TEXT_SIZE, empty_hint_color)
         w = {EMPTY_RECENT_WIDTH, pane_w - 2 * EMPTY_PAD}.min
-        return if w <= 0
+        return y if w <= 0
         x = pane_x + (pane_w - w) // 2
         entries.each_with_index do |(label, path), i|
           Raylib.draw_rectangle(x, y, w, EMPTY_RECENT_ROW, Chrome.selection) if @empty_recent_over == i
@@ -73,6 +73,7 @@ module Burl
           @empty_recent_rows << EmptyRecentRow.new(x, y, w, i, path)
           y += EMPTY_RECENT_ROW
         end
+        y
       end
 
       private def empty_recent_hit(px : Int32, py : Int32) : EmptyRecentRow?

@@ -192,7 +192,7 @@ module Burl
       # `serve_intro`, on `#browse_hint`'s reason: a rule can only say
       # the sentence on screen is the whole sentence if both read it here.
       def serve_intro : String
-        if line = get_code_line
+        if line = get_code_line || get_fetching_line
           return line
         end
         intro = "Starts a server other machines on this network can fetch a copy of this database from."
@@ -536,7 +536,15 @@ module Burl
         # an address must be able to change the address. Only a fetch or
         # a send in flight locks the fields, and only because its values
         # are already captured.
-        unless transfer_running?
+        # The list alone has no field: only the way out of it.
+        if get_panel?
+          dispatch_keys(Keys::Chain::ServeKeys) do |row|
+            next false unless row.action == "escape"
+            fire!(row)
+            true
+          end
+        end
+        unless transfer_running? || get_panel?
           if key_input.mods.accel?
             # Ctrl+A/C/X/V, and **Ctrl+V is the point** (Paul: "I want to
             # be able to paste in the code"). An address and a six-digit
@@ -573,7 +581,7 @@ module Burl
           # pointed at, which is the same species of lie as a button
           # whose label does not match its state. Another notebook opened
           # since retires it too: the answer was about the one checked.
-          if @pull_stage == "related" &&
+          if (@pull_stage == "related" || @pull_stage == "second") &&
              (@pull_url_field.text != @pull_checked_url ||
              @pull_code_field.text != @pull_checked_code ||
              @db.path != @pull_checked_db)
@@ -608,6 +616,7 @@ module Burl
         # `#in_serve_panel?` returns early on them anyway.
         if Raylib::MouseButton::Left.released?
           return if disc_click?
+          return if get_address_click?(Raylib.get_mouse_x, Raylib.get_mouse_y)
           return if serve_field_click_at?(Raylib.get_mouse_x, Raylib.get_mouse_y)
           if serve_hot?(@serve_code_rect)
             @actions["serve-copy-code"].call
@@ -738,7 +747,7 @@ module Burl
         # The title names the panel's three verbs, in Paul's words: "it
         # either starts or pulls from an address" (#434), and Send beside
         # Pull (REVIEW note 1317, item 1 and Revision 1).
-        title = "Serve, pull or send"
+        title = get_panel? ? GET_LIST_TITLE : "Serve, pull or send"
         draw_text(title, x + SERVE_PANEL_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
         @serve_title_drawn = title
         draw_hrule(x + 1, y + SERVE_TITLE_H, w - 2, serve_border_color)
@@ -798,6 +807,7 @@ module Burl
         @serve_words_drawn = nil
         serve_code_undrawn!
         sign_key_undrawn!
+        return draw_get_panel_band(x, row, text_w, off, band_top, band_h, lock) if get_panel?
         row = if host = @serve_host
                 draw_serve_running(x, row, text_w, host)
               else
@@ -840,6 +850,24 @@ module Burl
           draw_panel_scrollbar(x + w - SERVE_SCROLLBAR_W - 2, band_top + 2,
             SERVE_SCROLLBAR_W, band_h - 4, scroll.thumb(band_h - 4))
         end
+      end
+
+      # The band of the list alone: the rows and the way to type an address.
+      private def draw_get_panel_band(x : Int32, row : Int32, text_w : Int32, off : Int32,
+                                      band_top : Int32, band_h : Int32, lock : Bool) : Nil
+        @get_address_rect = nil
+        row = draw_disc_list(x + SERVE_PANEL_PAD, row, text_w)
+        _, _, w, _ = serve_panel_bounds
+        lw = measure_text(GET_TYPE_LABEL, MENU_FONT_SIZE)
+        lx = x + (w - lw) // 2
+        draw_text(GET_TYPE_LABEL, lx, row, MENU_FONT_SIZE, Palette.link)
+        record_disc_rect("panel.serve.get_type", lx, row, lw, MENU_FONT_SIZE)
+        @get_type_rect = {lx, row - 4, lw, MENU_FONT_SIZE + 8}
+        row += SERVE_LINE_H
+        Raylib.end_scissor_mode
+        Raygui.unlock if lock
+        @serve_scroll_total = row + off - band_top + SERVE_PANEL_PAD // 2
+        @serve_scroll = @serve_scroll.clamp(0, {@serve_scroll_total - band_h, 0}.max)
       end
 
       # Tab's half of the scroll: once the draw has said where the
@@ -903,6 +931,11 @@ module Burl
       private def draw_serve_buttons(x : Int32, y : Int32, h : Int32, text_w : Int32) : Nil
         @serve_buttons_drawn = [] of String
         button_y = y + h - SERVE_PANEL_PAD - SERVE_BUTTON_H
+        if get_panel?
+          rect = Raylib::Rectangle.new(x: (x + SERVE_PANEL_PAD + text_w - 100).to_f32, y: button_y.to_f32,
+            width: 100_f32, height: SERVE_BUTTON_H.to_f32)
+          return serve_button(rect, "Cancel", "escape")
+        end
         # Four buttons in equal parts of the row between their gaps, Pair
         # the fourth (pair-client, REVIEW 1557: "The buttons are narrowed
         # to fit"). Send's row was 120, 110 and 170 of 400 before Pair.
@@ -934,8 +967,10 @@ module Burl
           serve_button_label(pull_btn, @pull_rebuilding ? "rebuilding..." : "fetching...")
         when "related"
           serve_button(pull_btn, "Fetch", "pull-fetch", !sending)
+        when "second"
+          serve_button(pull_btn, "Get", "get-second", !sending)
         else
-          serve_button(pull_btn, "Pull", "pull-check", !sending)
+          serve_button(pull_btn, pull_button_label, "pull-check", !sending)
         end
         draw_send_button(send_btn, sending)
         # Pair, and Cancel while home's word is asked for or this machine
@@ -947,6 +982,26 @@ module Burl
         else
           serve_button(pair_btn, "Pair", "pair-start", !transfer_running?)
         end
+      end
+
+      # The open notebook was asked for: say so, and wait for the press.
+      private def draw_get_second(left : Int32, row : Int32, text_w : Int32) : Int32
+        return row unless line = second_copy_line
+        Footer.wrap(line, text_w, PULL_REFUSAL_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |chunk|
+          draw_text(chunk, left, row, MENU_FONT_SIZE, Palette.remark)
+          row += PULL_LINE_H
+        end
+        {% for spec in [{"Get", "get-second", 0}, {"Cancel", "get-cancel", 110}] %}
+          serve_button(Raylib::Rectangle.new(x: (left + {{spec[2]}}).to_f32, y: row.to_f32,
+            width: 100_f32, height: SERVE_BUTTON_H.to_f32), {{spec[0]}}, {{spec[1]}})
+        {% end %}
+        row + SERVE_BUTTON_H + 6
+      end
+
+      private def get_address_click?(px : Int32, py : Int32) : Bool
+        return false unless serve_in_band?(px, py) && get_hit?(@get_address_rect, px, py)
+        @actions["get-from-address"].call
+        true
       end
 
       # The panel's lower half: the address and code to reach, whatever
@@ -969,6 +1024,7 @@ module Burl
         row = case @pull_stage
               when "fetching" then draw_pull_fetching(left, row, text_w)
               when "related"  then draw_pull_related(left, row, text_w)
+              when "second"   then draw_get_second(left, row, text_w)
               else                 row
               end
         if message = @pull_error

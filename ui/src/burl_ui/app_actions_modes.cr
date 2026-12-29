@@ -62,7 +62,7 @@ module Burl
             # back to it from a note a row opened (U11), and does nothing
             # else. Never from a panel over it: Esc there closes the panel,
             # and the bell's popup is one. The guards are in the method.
-            return if decorate_escape! || updates_escape! || recipe_run_escape! || tree_filter_escape! || identity_revoke_escape! || identity_trust_escape! || history_escape! || proposal_escape!
+            return if outer_escape! || updates_escape! || recipe_run_escape! || tree_filter_escape! || identity_revoke_escape! || identity_trust_escape! || history_escape! || proposal_escape!
             # #476: a reading caret with the keys is the innermost layer in
             # `Tree`, so Escape gives the keys back to the tree first and
             # does nothing else.
@@ -378,7 +378,8 @@ module Burl
           # the panel does not stop the server" (`Mode::Serve`'s own
           # comment) has to mean from this side too.
           "serve" => -> {
-            forget_get!         # before the press that asks for one
+            forget_get! # before the press that asks for one
+            @get_list = nil
             remember_note_view! # N3: the view the Serve panel covers
             @mode = Mode::Serve
             @serve_error = nil
@@ -392,6 +393,15 @@ module Burl
           # "Look again" under the list's header, named so a scenario and
           # the button reach the listing through one method.
           "disc-look-again" => -> { disc_look_again! },
+          # Get notebook (`app_get_any.cr`).
+          "empty-get"        => -> { empty_get! },
+          "get-list"         => -> { get_list_panel! },
+          "get-type-address" => -> { get_type_address! },
+          "get-from-address" => -> { get_from_address! },
+          "get-second"       => -> { get_second! },
+          "get-cancel"       => -> { get_cancel! },
+          "get-pair"         => -> { get_pair! },
+          "get-pair-not-now" => -> { get_pair_not_now! },
           # The three zero-argument steps a script needs to reach every
           # state of the panel without a pixel coordinate -- the same
           # reason `"font-increase"`/`"spellcheck-toggle"` exist beside

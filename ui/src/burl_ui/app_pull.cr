@@ -421,8 +421,12 @@ module Burl
           @pull_fingerprint = identity.shown_fingerprint
           @pull_verdict = pull_verdict_label(verdict, identity, url)
           if destination = get_destination_for(url)
+            @pull_checked_url = @pull_url_field.text
+            @pull_checked_code = @pull_code_field.text
             @pull_checked_db = @db.path
             @pull_destination = destination
+            # The open notebook's own, asked about before any of it comes.
+            return @pull_stage = "second" if get_same_as_open?(identity)
             @pull_stage = "related"
             return pull_fetch!
           end
@@ -437,6 +441,9 @@ module Burl
           @pull_stage = "related"
         rescue ex : Burl::Serve::Client::Refused
           @pull_error = paired_refusal(transfer_from(url), code, ex, "Pull") || refusal_line(url, ex, RefusalWords::PULL)
+        rescue ex : Burl::Import::Refused
+          unrelated = ex.message.try(&.starts_with?("no shared root"))
+          @pull_error = unrelated ? GET_PULL_UNRELATED : error_line(url, ex, "Pull")
         rescue ex
           # `Import::Refused`'s "no shared root: ..." is written for a
           # terminal and is the sentence a person needs here too, so it is
@@ -515,6 +522,9 @@ module Burl
         hint = link_pull_hint_for(url)
         opens = get_link_for(url)
         @get_opens = opens
+        getting = !get_destination_for(url).nil?
+        computer = @get_asked.try(&.[2]) || @pull_origin || url
+        @get_landing = getting ? {computer, url, !code.is_a?(Burl::Serve::Client::Signed)} : nil
 
         Dir.mkdir_p(File.dirname(destination))
         spawn do
@@ -532,7 +542,7 @@ module Burl
             end
             # Whole for a linked notebook: a diff rebuilds the copy on this
             # window's notebook, and its id would be this window's.
-            unless hint.nil? && pull_by_diff?(url, code, destination, counted)
+            if hint || getting || !pull_by_diff?(url, code, destination, counted)
               Burl::Serve::Client.fetch(url, code, destination,
                 identity: @pull_identity, progress: counted)
             end
@@ -552,7 +562,7 @@ module Burl
             @pull_failed = error_line(url, ex, "Pull")
           ensure
             # A get keeps no part of a notebook it did not finish.
-            Burl::Serve::Client.discard_partial(destination) if opens && @pull_failed
+            Burl::Serve::Client.discard_partial(destination) if getting && @pull_failed
             # Last, so a frame that sees this can trust everything above
             # it -- including a `@pull_failed` set on the way through.
             @pull_done = true
@@ -646,6 +656,7 @@ module Burl
         web_server_undrawn!
         @pull_url_rect = nil
         @pull_code_rect = nil
+        @get_address_rect = nil
         return draw_pull_link(left, row, text_w) if @pull_via_link
         # A label per field rather than one caption over both. The first
         # golden had "Address of the host, and the code it is showing:"
@@ -655,6 +666,7 @@ module Burl
         # and it is one a person would blame on the code.
         @pull_url_label_y = row
         draw_text("Address of the host", left, row, MENU_FONT_SIZE, Palette.muted)
+        draw_get_address(left, row, text_w)
         row += PULL_LINE_H
         # No field shows the keyboard while a send runs: the fields take no
         # keys then, and send-sending draws both unfocused.
@@ -669,6 +681,17 @@ module Burl
         under = serve_no_code_line.try { |line| Footer.truncate(line, text_w) { |s| measure_text(s, MENU_FONT_SIZE) } }
         draw_text(under || "Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
         row + PULL_LINE_H
+      end
+
+      # Beside the label, once the field holds an address no row names.
+      private def draw_get_address(left : Int32, row : Int32, text_w : Int32) : Nil
+        return unless get_address_offered? && get_destination_for(pull_address).nil?
+        w = measure_text(GET_ADDRESS_LABEL, MENU_FONT_SIZE)
+        return if w + measure_text("Address of the host", MENU_FONT_SIZE) + 8 > text_w
+        x = left + text_w - w
+        draw_text(GET_ADDRESS_LABEL, x, row, MENU_FONT_SIZE, Palette.link)
+        record_in_serve_band("panel.serve.get_address", x, row, w)
+        @get_address_rect = {x, row - 2, w, MENU_FONT_SIZE + 4}
       end
 
       # What stands where the fields do while a link is being pulled
@@ -872,9 +895,15 @@ module Burl
           return false
         end
         return false unless destination = @pull_destination
-        if link = @get_opens
+        if landing = @get_landing
+          @get_landing = nil
+          link = @get_opens
           @get_opens = nil
-          @db.in_memory? ? open_got_notebook!(destination, link) : got_notebook_elsewhere!(destination)
+          if @db.path == @pull_checked_db
+            open_got_notebook!(destination, link, landing)
+          else
+            got_notebook_elsewhere!(destination)
+          end
           return true
         end
         # Straight into #434a's preview panel, which knows nothing about

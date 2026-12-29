@@ -39,6 +39,7 @@ module Burl
       private def draw_tooltip_and_frame_view : Nil
         draw_host_surface(HostSurface::Id::TreeTooltip)
         draw_empty_recent_tip
+        draw_get_offer
         draw_frame_view if frame_view_drawn?
       end
 

@@ -106,6 +106,17 @@ module Burl
       @disc_drawn_looking : String? = nil
       @disc_drawn_rows = [] of DiscDrawnRow
 
+      @disc_synced = [] of Burl::Serve::SyncRecord::Entry
+
+      private def disc_row_open_here?(r : Burl::Discovery::Listing::Row) : Bool
+        return false if @disc_synced.empty?
+        own = Burl::Identity::Link.notebook_of(@db.db)
+        @disc_synced.any? do |entry|
+          entry.url == r.base_url && (entry.computer == r.fingerprint || entry.computer == r.new_fingerprint) &&
+            (entry.their_notebook.nil? || entry.their_notebook == own)
+        end
+      end
+
       def disc_source : Burl::Discovery::Listing::Source?
         @disc_source
       end
@@ -234,6 +245,8 @@ module Burl
         # Type their code (PAIR-PERSON P3) lists the same burls in the
         # Identity dialog, so its listing stays up while that box is open.
         up ||= @mode == Mode::Identity && person_stage.type?
+        up ||= get_page_listing?
+        @get_list = nil unless up
         close_discovery! unless up
       end
 
@@ -343,6 +356,13 @@ module Burl
       # a different host from the one under the pointer.
       def disc_click_at?(px : Int32, py : Int32) : Bool
         return false if transfer_running?
+        return true if get_row_click?(px, py)
+        # The list alone has no address field to fill.
+        if get_panel?
+          return false unless get_hit?(@get_type_rect, px, py)
+          @actions["get-type-address"].call
+          return true
+        end
         hit = @disc_row_rects.find { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }
         return false unless hit
         disc_choose_url!(hit[4])
@@ -358,7 +378,7 @@ module Burl
           return pin
         end
         return nil if @disc_hover_off
-        return nil unless serve_pointer_in_band?
+        return nil unless get_page_listing? || serve_pointer_in_band?
         px, py = Raylib.get_mouse_x, Raylib.get_mouse_y
         rects.index { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }
       end
@@ -477,6 +497,8 @@ module Burl
 
       private def draw_disc_section(left : Int32, row : Int32, text_w : Int32) : Int32
         @disc_row_rects.clear
+        @get_row_hits.clear
+        @disc_synced = @db.in_memory? ? [] of Burl::Serve::SyncRecord::Entry : sync_record.computers(@db.path)
         @disc_drawn_rows.clear
         @disc_drawn_reason = nil
         @disc_drawn_detail = nil
@@ -640,8 +662,15 @@ module Burl
         Raylib.draw_rectangle(left + 1, y + DISC_ROW_H - 1, text_w - 2, 1, DISC_RULE)
         record_disc_rect("panel.serve.disc.row", left + 1, y, text_w - 2, DISC_ROW_H - 1)
 
+        # Where only getting is asked for, a row says nothing about itself
+        # beyond whether it answers.
+        listing = get_panel? || get_page_listing?
         tags = disc_tags(r, moving, quiet)
-        right = left + text_w - 10
+        tags.clear if listing && moving.nil? && !quiet && !r.asking?
+        # The button stands at the right edge, the tags to its left, and the
+        # second line stops short of it.
+        right = draw_get_row_button(r, left + text_w - 10, y, moving)
+        detail_w = right - (left + 10)
         drawn_tags = tags.map do |label, fg, bg_tag|
           tw = measure_text(label, DISC_TAG_FONT_SIZE) + 12
           if dim && label != "not answering"
@@ -660,7 +689,7 @@ module Burl
         name_w = right - 4 - (left + 10)
         name = Footer.truncate(name, name_w) { |s| measure_text(s, MENU_FONT_SIZE) }
         draw_text(name, left + 10, y + 5, MENU_FONT_SIZE, dim ? DISC_DIM : Chrome.ink)
-        detail = Footer.truncate(disc_detail(r, moving, snap), text_w - 20) { |s|
+        detail = Footer.truncate(disc_detail(r, moving, snap), detail_w) { |s|
           measure_text(s, DISC_DETAIL_FONT_SIZE)
         }
         draw_text(detail, left + 10, y + 24, DISC_DETAIL_FONT_SIZE, dim ? DISC_DIM : Palette.muted)
@@ -677,6 +706,20 @@ module Burl
         @disc_drawn_rows << DiscDrawnRow.new(name, detail, drawn_tags, look)
       end
 
+      # "Get notebook..." on a row, but not while a transfer runs. Returns
+      # where the space left of it ends.
+      private def draw_get_row_button(r : Burl::Discovery::Listing::Row, right : Int32, y : Int32,
+                                      moving : String?) : Int32
+        return right if moving || transfer_running?
+        w = measure_text(GET_ROW_LABEL, DISC_DETAIL_FONT_SIZE) + 12
+        x = right - w
+        by = y + (DISC_ROW_H - GET_ROW_BUTTON_H) // 2
+        draw_get_button([GET_ROW_LABEL], x, by, w, GET_ROW_BUTTON_H, DISC_DETAIL_FONT_SIZE)
+        record_disc_rect("panel.serve.disc.get", x, by, w, GET_ROW_BUTTON_H)
+        @get_row_hits << {x, by, w, GET_ROW_BUTTON_H, r.base_url, r.name}
+        x - 6
+      end
+
       # Right to left: what matters most sits at the right edge. A quiet
       # row and the row being pulled from or sent to carry one tag that
       # replaces the rest (frames 06 and 07, send-sending); every other row
@@ -686,6 +729,7 @@ module Burl
         return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
         return [{"asking...", Palette.muted, DISC_GREY_BG}] if r.asking?
+        return [{"open here", DISC_GREEN, DISC_GREEN_BG}] if disc_row_open_here?(r)
         # Green once a signed sync with that computer has finished, in this
         # window or an earlier one, and "sync to finish" from the pairing
         # until then (REVIEW 2414, Q2 b). `#paired_row` says which row is a
@@ -696,7 +740,6 @@ module Burl
         else            {"unverified", DISC_AMBER, DISC_AMBER_BG}
         end]
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
-        tags << {"LAN", Palette.muted, DISC_GREY_BG} if r.sources.lan?
         tags
       end
 
@@ -731,6 +774,10 @@ module Burl
       # A rectangle recorded as the part of it inside the band, as
       # `#record_in_serve_band` does for a line of text.
       private def record_disc_rect(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        if get_page_listing?
+          record_region(name.sub("panel.serve.", "body.get."), x, y, w, h) if w > 0
+          return
+        end
         top, band_h = serve_scroll_band
         y0 = {y, top}.max
         y1 = {y + h, top + band_h}.min

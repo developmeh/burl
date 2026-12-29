@@ -494,6 +494,7 @@ module Burl
         entries = [
           RaylibWidgets::PopupMenu::Entry.new("New database...", "new-database"),
           RaylibWidgets::PopupMenu::Entry.new("Open database...", "open-database"),
+          RaylibWidgets::PopupMenu::Entry.new("Get notebook...", "get-list"),
         ]
         # `>` rather than `...`: every `...` in this menu opens the file
         # browser, and this one replaces the menu with a list of its
