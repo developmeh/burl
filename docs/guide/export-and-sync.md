@@ -59,17 +59,35 @@ If the LAN box is unticked, or you never serve, burl announces nothing. No setti
 
 In the same panel, type the host's address and code and click **Pull**, then **Fetch**. The copy is downloaded and the import preview opens. Instead of typing the address, you can pick the host from the list under the code field. If the other computer runs a newer burl that keeps something yours does not know, nothing is kept and burl says so: upgrade burl on this computer.
 
+Pull brings changes into the notebook you have open, so the two need a shared history. If they share none, burl says so and fetches nothing. To have their notebook anyway, get it as a file of its own.
+
+## Get a notebook from another computer
+
+Getting a notebook saves the other computer's notebook as a new file here and opens it. It does not change the notebook you have open.
+
+Start in any of these places:
+
+- **Get notebook...** in the File menu (F10).
+- **Get a notebook from another computer** on the empty page of a window with no file. burl asks the network only once you press it.
+- **Get notebook...** on a row of the "Computers" list in the Serve panel.
+- **Get notebook from this address...**, which appears in the Serve panel when you have typed an address that no row lists.
+
+The first two show the "Computers" list by itself; **Type an address...** under it opens the Serve panel with the cursor in the address field. Escape closes the list.
+
+burl then asks where to save the notebook, with its name filled in, in the folder of the notebook you last had open. A file that is already there is never written over. Next, press **Show a code** on the other computer, type the code here and press **Get**; a computer you are paired with needs no code. If the notebook the other computer serves is the one you have open, burl says so first and asks before it makes a second copy.
+
+When the notebook has opened and you needed a code, burl offers to pair with that computer, so that no code is needed next time.
+
 ### The "Computers" list
 
-![The Serve, pull or send panel with nothing typed yet. Under the address and code fields, the Computers list reads "next look in 12 s" beside a Look again button, and lists three rows: "burl on pauls-mbp (Qm9u)", "notes on nixos (ab12)" and "notes on nixos (c7E0)", each with its address and port 7373 below it and the tags LAN and unverified at the right.](img/serve-on-this-network.png)
+![The Serve, pull or send panel with nothing typed yet. Under the address and code fields, the Computers list reads "next look in 12 s" beside a Look again button, and lists three rows: "burl on pauls-mbp (Qm9u)", "notes on nixos (ab12)" and "notes on nixos (c7E0)", each with its address and port 7373 below it, the tag unverified and a Get notebook... button at the right.](img/serve-on-this-network.png)
 
 **Computers** lists the burls announcing on your network. It also lists each host you have pulled from before, if the host answers when burl tries it. A row such as "notes on nixos (ab12)" gives the notebook's file name, the computer's name, and the first four characters of its serve key's fingerprint. The line under it is the address and port. The list asks the network over and over while it is open, and each round of asking is called a look.
 
 The computers this notebook syncs with are listed as soon as Serve opens, the last synced first, each with its whole address and when it was last synced. An empty address field is filled with the first one's address, and no code is needed for it. Opening Serve asks each of those addresses at once, also one outside this network, as it does the hosts you pulled from. Such a row reads **asking...** until the computer answers, and **not answering** if it does not. It keeps its place in the list, and a computer found on the network does not add a second row.
 
-The tags at the right say where a row came from, and whether it still answers:
+Each row has a **Get notebook...** button (see [Get a notebook from another computer](#get-a-notebook-from-another-computer)). The tags at the right say where a row came from, and whether it still answers:
 
-- **LAN**: it was heard announcing on this network.
 - **recent host**: you have pulled from it before. burl contacts each of these directly at its address, so it finds them even over a VPN, which announcements do not cross. Unless it is also heard on the LAN, its name is the one it had at your last pull, and the line under it says when, such as "name from last pull, 2 days ago". If you typed its address, the address is its name. A recent host that stops serving stays listed and turns **not answering**.
 - **not answering**: it did not answer the last two looks. This tag replaces the others.
 
@@ -78,6 +96,8 @@ A row that answers has one more tag:
 - **trusted**: this notebook is paired with that computer, and a Pull, Send or Sync that this computer signed has finished with it. burl remembers it after you close the window.
 - **sync to finish**: this notebook is paired with that computer, and no signed Pull, Send or Sync has finished with it yet. Click **Pull** to finish.
 - **unverified**: any other computer.
+
+A row for a computer this notebook is paired with also reads **open here**, beside **trusted** or **sync to finish**, unless that computer has said its copy is a different notebook.
 
 The one you are pulling from or sending to shows **pulling** or **sending** instead. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
 
@@ -222,6 +242,7 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - How do I make a smaller copy without attachments?
 - How do I share one note and its children, without the rest of the notebook?
 - How do I share a notebook with my other computer?
+- How do I get a notebook that is on another computer?
 - How do I send a fork home without carrying the file?
 - How do I serve several notebooks at once, and keep serving them?
 - How do I let my phone reach the router, and how do I stop it?

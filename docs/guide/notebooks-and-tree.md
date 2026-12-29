@@ -16,10 +16,10 @@ A notebook is one `.burl` file. Inside it, notes form a tree, and every note is 
 
 ## Open, create and save
 
-Press F10 (or click the footer's menu button) and pick **New database...** or **Open database...** (the menu says "database" where this guide says notebook). **Save** and **Save as...** are under **Save and export >**. The keys are Ctrl/Cmd+N, Ctrl/Cmd+O and Ctrl/Cmd+S; see [keyboard shortcuts](keyboard.md).
+Press F10 (or click the footer's menu button) and pick **New database...** or **Open database...** (the menu says "database" where this guide says notebook). **Save** and **Save as...** are under **Save and export >**. The keys are Ctrl/Cmd+N, Ctrl/Cmd+O and Ctrl/Cmd+S; see [keyboard shortcuts](keyboard.md). **Get notebook...**, in the same menu, [gets a notebook from another computer](export-and-sync.md#get-a-notebook-from-another-computer).
 
 - `burl-ui notes.burl` opens that file, and creates it with a small demo tree if it does not exist.
-- `burl-ui` with no file starts an in-memory notebook. **Save as...** gives it a file and you keep editing there. While it holds no note, the page lists up to eight recent notebooks under its hints, the newest first; press a name to open it, or rest the pointer on it for its path.
+- `burl-ui` with no file starts an in-memory notebook. **Save as...** gives it a file and you keep editing there. While it holds no note, the page lists up to eight recent notebooks under its hints, the newest first; press a name to open it, or rest the pointer on it for its path. The page also has a button, **Get a notebook from another computer**.
 - **Open recent >** lists the last eight notebooks.
 - Edits autosave on an interval, and quitting saves. Both are settings; see [configure burl](../how-to/configure-burl.md).
 
