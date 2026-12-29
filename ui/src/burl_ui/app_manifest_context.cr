@@ -46,6 +46,7 @@ module Burl
       private def manifest_guidance_box(j : JSON::Builder) : Nil
         j.field "guidance_standing", guidance_standing.to_s.underscore
         j.field "guidance_notice", drawn_guidance_notice
+        manifest_guidance_waiting(j)
       end
 
       private def manifest_context_pane(j : JSON::Builder) : Nil

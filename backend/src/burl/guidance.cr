@@ -1105,10 +1105,14 @@ module Burl
     # `REMOVED` at the note's highest counter, so a text signed after it
     # and removed again waits again. Reached as `#accept!` is: never by an
     # agent.
-    def accept_removal!(note_id : Int64) : Bool
+    #
+    # With `shown`, the removal the caller showed (`#removal_mark`): when
+    # another one waits by now, nothing is written and the answer is false.
+    def accept_removal!(note_id : Int64, shown : String? = nil) : Bool
       return false unless of(note_id).empty? && object_for(note_id).nil?
       note = Notes.new(@db).find(note_id) || return false
       waiting = GuidanceWrites.removal(@db, note.stable_id, press(note.stable_id)) || return false
+      return false if shown && shown != "#{waiting.last_hash || "-"} at #{waiting.top}"
       record_press!(note.stable_id, GuidanceWrites::REMOVED, waiting.top)
       true
     end
@@ -1188,8 +1192,12 @@ module Burl
     # **Reached from the CLI only.** See the module header: an agent
     # that can accept the guidance it is about to follow has defeated
     # the mechanism.
-    def accept!(note_id : Int64) : String?
+    #
+    # With `shown`, the hash of the text the caller showed: when the note
+    # carries another text by now, nothing is written and the answer is nil.
+    def accept!(note_id : Int64, shown : String? = nil) : String?
       object = object_for(note_id) || return refuse_unreadable!(note_id)
+      return nil if shown && shown != object.hash
       note = Notes.new(@db).find(note_id) || return nil
       # One statement, in one `WriteTransaction` window like every other
       # write here (plan 285, lane-busywrites, 2026-10-07). A bare

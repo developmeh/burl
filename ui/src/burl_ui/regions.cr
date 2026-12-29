@@ -304,6 +304,7 @@ module Burl
         body.note_find.field.text
         body.note_find.field.caret
         body.guidance
+        body.guidance.below
         body.guidance.error
         body.guidance.scrollbar
         body.scrollbar

@@ -3388,7 +3388,9 @@ module Burl
         own_lines : Bool,
         # A removal of this note's guidance that waits for a press here (Paul,
         # REVIEW 2561), or nil. Only ever set when the note holds no lines.
-        removed : Burl::Guidance::Removed? = nil
+        removed : Burl::Guidance::Removed? = nil,
+        # The waiting removal as the press names it (`Guidance#removal_mark`).
+        removal_mark : String? = nil
 
       # Everything `#refresh_guidance_marks!`'s answer is computed from,
       # read out of live state: `ContextLinksKey`'s rule and its reasons.
@@ -3567,7 +3569,8 @@ module Burl
         GuidanceView.new(note_id: id, own_hash: text.try(&.hash),
           own_accepted: accepted, enabled: guidance.guidance_enabled?,
           shown: reading.lines, standing: reading.standing,
-          own_lines: !own.empty?, removed: removed)
+          own_lines: !own.empty?, removed: removed,
+          removal_mark: removed && sid ? guidance.removal_mark(sid) : nil)
       rescue ex : SQLite3::Exception
         # **A database being swapped underneath a layout pass.**
         # `#guidance_section_h` feeds `#body_text_top`, so this runs

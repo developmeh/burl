@@ -257,6 +257,7 @@ module Burl
       def draw_guidance_reading(left : Int32, top : Int32) : Nil
         y = top
         guidance_scrolled_reading_rows.each do |line|
+          drew_guidance_box_row!(line.spans.map(&.text).join)
           cx = left + line.indent
           line.spans.each do |span|
             # A run smaller than the text, the notice, sits in the middle of
