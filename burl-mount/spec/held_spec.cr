@@ -72,6 +72,7 @@ describe Burl::Mount::Held do
     texts(hold(saved, answered, answered)).should eq [
       "only the green one", "  - and no milk", "## Tea? {single}", "", "- [x] yes", "- [ ] no",
     ]
+    Held.kept(saved, answered, answered).lines.map(&.[1]).should eq texts(hold(saved, answered, answered))
   end
 
   it "holds every line of a heading that is wrapped over several" do
