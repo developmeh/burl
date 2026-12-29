@@ -90,8 +90,8 @@ already had a file open is told its save worked, and the save is kept in the
 notebook's write log for the newer burl to take. Files can no longer be opened;
 unmount, and mount again with the newer *burl-mount*.
 When the newer burl takes such a save, a note that was deleted for good
-meanwhile comes back as a new note, one for each save kept for it, and a line
-deleted meanwhile from what the program had not read is added back.
+meanwhile comes back as a new note, one for each save kept for it. For a
+program that had not read the note, a line deleted meanwhile is added back.
 
 # ONE NOTE AND WHAT IS UNDER IT
 
