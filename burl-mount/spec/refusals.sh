@@ -19,7 +19,7 @@ refused() {
 }
 
 "$mount" --version | grep -q '^burl-mount ' || fail version "no version line"
-"$mount" --help | grep -q '^usage: burl-mount NOTEBOOK FOLDER' || fail help "no usage"
+"$mount" --help | grep -q '^usage: burl-mount \[--write\] NOTEBOOK FOLDER' || fail help "no usage"
 refused arguments "usage: burl-mount" "$mount" only-one
 
 "$backend" create n.burl >/dev/null || fail setup "no notebook"
@@ -28,6 +28,7 @@ touch full/file
 ln -s empty link
 
 refused missing "no notebook at none.burl" "$mount" none.burl empty
+refused write-missing "no notebook at none.burl" "$mount" --write none.burl empty
 refused not-empty "is not empty" "$mount" n.burl full
 refused link "is a link" "$mount" n.burl link
 refused no-folder "does not exist" "$mount" n.burl nowhere
@@ -39,6 +40,7 @@ refused no-fusermount-elsewhere "install the fuse3 package" env PATH=/nowhere "$
 sqlite3 n.burl 'PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 45' >/dev/null
 before=$(sha256sum n.burl)
 refused older "notebook format v45" "$mount" n.burl empty
+refused write-older "format v45" "$mount" --write n.burl empty
 [ "$before" = "$(sha256sum n.burl)" ] || fail older "the notebook changed"
 [ "$(sqlite3 'file:n.burl?mode=ro' 'PRAGMA user_version')" = 45 ] || fail older "upgraded"
 echo "ok unchanged"
