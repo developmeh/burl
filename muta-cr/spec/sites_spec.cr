@@ -29,6 +29,7 @@ describe Muta::Sites::Finder do
     fixture_ids("char_in_interpolation.cr").should eq "10:== 10:|| 15:< 15:if 15:false 15:guard 16:true"
     fixture_ids("heredoc_interpolation.cr").should eq "7:< 9:>"
     fixture_ids("quoted_heredoc.cr").should eq "12:>"
+    fixture_ids("macro_over_lines.cr").should eq "15:> 26:<"
   end
 
   it "writes ids in the bash tool's format, the k-th occurrence as tok#k" do
@@ -59,6 +60,16 @@ describe Muta::Sites::Finder do
   it "reads a top-level `{% for %}` body and a `{{ }}` as code" do
     src = "{% for n in [1, 2] %}\n  def f{{n}}(a) a < {{n}} end\n{% end %}\n"
     site_ids(src).should eq ["2:<"]
+  end
+
+  # What follows the last line goes on with the expression, so a name on the
+  # first line must reach it: `x` and then `+ b` on a line of its own are two
+  # statements, which a call's arguments refuse.
+  it "reads a `{{ }}` over several lines as one name, whatever follows it" do
+    ["", ".abs", " + b", " - b", " * b", "[0]", " ? b : a"].each do |rest|
+      site_ids("def f(a, b)\n  a < 1\n  f({{ A\n    .b\n  }}#{rest}, 1)\n  a > b\nend\n").should eq ["2:<", "6:>"]
+    end
+    site_ids("X = f(1, {{ A\n  .b }} + 2, 3 < 4)\n").should eq ["2:<"]
   end
 
   it "does not read a `macro` definition's body" do
