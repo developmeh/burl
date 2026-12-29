@@ -28,7 +28,7 @@ region panel.serve.disc.list 430 393 420 136
 region panel.serve.disc.row 431 394 418 44
 region panel.serve.disc.row 431 439 418 44
 region panel.serve.disc.row 431 484 418 44
-region_count panel.serve.disc.tag 6
+region_count panel.serve.disc.tag 3
 region_count panel.serve.disc.bar 0
 # Nothing clicked: the address field is empty and has the keyboard.
 region panel.serve.caret 432 268 2 16
