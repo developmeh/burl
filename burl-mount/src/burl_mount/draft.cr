@@ -28,6 +28,11 @@ module Burl
       getter opener : Given::Owner?
       getter program : String
 
+      EMPTIED = "an empty file changes nothing; the note keeps its text"
+
+      # Emptied by its open and given nothing since.
+      @only_emptied : Bool
+
       @data = Bytes.empty
       @dirty = false
       @written = false
@@ -36,6 +41,7 @@ module Burl
       # empties it gives no version.
       def initialize(@note : String, content : Bytes, version : String, truncated : Bool,
                      @append : Bool, @opener : Given::Owner?, @program : String)
+        @only_emptied = truncated
         @at_open = truncated ? nil.as(String?) : version.as(String?)
         put(0, content) unless truncated
       end
@@ -48,6 +54,7 @@ module Burl
         @writers = from.writers.dup
         @spoiled = from.spoiled?
         @dirty = @written = true
+        @only_emptied = false
       end
 
       def self.owner(caller : ReadLog::Caller) : Given::Owner?
@@ -79,7 +86,15 @@ module Burl
         extend_to(size.to_i)
         @size = size.to_i
         @dirty = true
+        @only_emptied = false
         nil
+      end
+
+      # The last close: what is left is saved. A file only emptied is no save,
+      # which is said, since the note still has its text.
+      def close(hooks : Hooks) : Nil
+        commit(hooks)
+        hooks.said.call("note #{@note}: #{EMPTIED}") if @only_emptied
       end
 
       # Whether a close by `by` ends a save. A shell closes its copy of the
@@ -132,6 +147,7 @@ module Burl
         if result.outcome.kept?
           hooks.said.call("note #{@note}: the save is kept until a newer burl opens the notebook")
         end
+        hooks.said.call("note #{@note}: #{EMPTIED}") if result.emptied
         if result.ticks_dropped > 0
           hooks.said.call("note #{@note}: ticks in the file were not kept")
         end

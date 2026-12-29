@@ -42,7 +42,7 @@ module Burl
       end
 
       record Result, outcome : Outcome, waiting : Int32 = 0, restored : Int32 = 0,
-        ticks_dropped : Int32 = 0, options_added : Int32 = 0
+        ticks_dropped : Int32 = 0, options_added : Int32 = 0, emptied : Bool = false
 
       # A save as the filesystem saw it. `at_open` is the version the file
       # held when it was opened for writing, nil when the open emptied it. A
@@ -68,7 +68,7 @@ module Burl
       def save(save : Save) : Result
         text = text_of(save.bytes)
         # A save that would leave the note empty changes nothing.
-        return Result.new(Outcome::Unchanged) if text.blank?
+        return Result.new(Outcome::Unchanged, emptied: true) if text.blank?
         by = NoteLog.by
         begin
           NoteLog.by = "mount:#{Saver.plain(save.program)}"

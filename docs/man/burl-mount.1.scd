@@ -67,7 +67,7 @@ assistant with file tools included, without going through *burl-mcp*(1).
 
 *>* and *cp* replace a note's whole text. One wrong command rewrites a note.
 A save that would leave a note empty, or holding only blank space, changes
-nothing.
+nothing, and *burl-mount* prints a line saying so.
 
 A save is taken when a program syncs the file, when the program that opened it
 closes it after writing, and otherwise at the last close. A program that saves

@@ -475,7 +475,7 @@ module Burl
       private def close(body : Bytes) : Bytes
         handle = take(Wire::ReleaseIn, body).fh
         if (hooks = @writing) && (writer = @writers.delete(handle))
-          writer.draft.commit(hooks)
+          writer.draft.close(hooks)
         end
         @files.delete(handle)
         @temp_handles.delete(handle).try { |temp| @temps.closed(temp) }
