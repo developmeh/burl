@@ -57,6 +57,16 @@ module Burl
       end
     end
 
+    # What `.open` raises under `migrate: false` for a file that is not
+    # stamped with this build's format. Nothing in it was changed.
+    class OtherFormat < Exception
+      getter version : Int64
+
+      def initialize(path : String, @version : Int64)
+        super("#{path} is notebook format v#{@version}, not v#{Migrate::CURRENT_VERSION}")
+      end
+    end
+
     # A save that could not drain the WAL, and therefore did not write
     # (ticket #320).
     #
@@ -892,9 +902,14 @@ module Burl
     # (`SchemaTrust`), for a file another program wrote that is about to
     # be migrated: the import's copy.
     #
+    # `migrate` false raises `OtherFormat` for any file not of this build's
+    # format, read on the connection just opened and before anything is
+    # written through it, so no open of that kind migrates.
+    #
     # `repair` false leaves sibling notes under one sort key where they are,
     # for a file that is somebody else's.
-    def self.open(path : String, defensive : Bool = false, repair : Bool = true) : Database
+    def self.open(path : String, defensive : Bool = false, repair : Bool = true,
+                  migrate : Bool = true) : Database
       Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "open"}) do |span|
         # The identity goes on before anything can raise, so a refused
         # open still names which notebook was refused -- hashed, per
@@ -904,6 +919,8 @@ module Burl
         # RO-SIDEFILES: a file locked down on disk, already at this build's
         # format or a newer one, opens immutable, with no side files.
         if locked_down?(path) && (header_version(path) || 0_i64) >= Migrate::CURRENT_VERSION
+          found = header_version(path) || 0_i64
+          raise OtherFormat.new(path, found) unless migrate || found == Migrate::CURRENT_VERSION
           next open_locked_down(path, span)
         end
         # #578: `connect` is inside the busy-to-`OpenBusy` conversion too.
@@ -913,7 +930,7 @@ module Burl
         # into a crash. `connect` closes its own handle before re-raising,
         # so there is nothing to close here.
         connection = begin
-          connect(path, defensive)
+          connect(path, defensive, migrate)
         rescue exception : SQLite3::Exception
           raise OpenBusy.new(path) if exception.code == SQLITE_BUSY
           raise exception
@@ -4105,7 +4122,8 @@ module Burl
       nil
     end
 
-    private def self.connect(path : String, defensive : Bool = false) : DB::Database
+    private def self.connect(path : String, defensive : Bool = false,
+                             migrate : Bool = true) : DB::Database
       # foreign_keys=1 is set via a URI query param, which
       # crystal-sqlite3's Connection applies as a PRAGMA statement on
       # every physical connection it opens (SQLite has it off by default
@@ -4137,6 +4155,7 @@ module Burl
       db = pool_on_existing(path, "foreign_keys=1" \
                                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0",
         defensive: defensive)
+      refuse_other_format(db, path) unless migrate
       # A no-op unless armed (#322). Installed before `enter_wal_mode`
       # so the pragma's own connection is armed too, rather than being the
       # one physical connection the guard never sees.
@@ -4152,6 +4171,30 @@ module Burl
         raise ex
       end
       db
+    end
+
+    # Reads the format on the pool's connection and closes `db` if it is
+    # another one. That close must not checkpoint, which would write a
+    # waiting log into the file.
+    private def self.refuse_other_format(db : DB::Database, path : String) : Nil
+      version = db.using_connection do |conn|
+        handle = conn.as(SQLite3::Connection).to_unsafe
+        no_checkpoint = ->(on : Int32) do
+          code = LibSQLite3.db_config(handle, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, on,
+            Pointer(Int32).null)
+          raise SQLite3::Exception.new(handle) unless code.zero?
+        end
+        no_checkpoint.call(1)
+        found = conn.scalar("PRAGMA user_version").as(Int64)
+        no_checkpoint.call(0) if found == Migrate::CURRENT_VERSION
+        found
+      end
+      return if version == Migrate::CURRENT_VERSION
+      db.close
+      raise OtherFormat.new(path, version)
+    rescue ex : SQLite3::Exception
+      db.close
+      raise ex
     end
 
     # Puts the *file* into WAL mode, waiting out a peer that is holding
