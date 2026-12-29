@@ -56,6 +56,10 @@ class Burl::UI::App
     @signed_synced << {"SHA256:old", "10.0.0.5:7373"}
   end
 
+  def ga_disc_source : Burl::Discovery::FakeListing
+    @disc_source.as(Burl::Discovery::FakeListing)
+  end
+
   def ga_tend! : Nil
     tend_discovery!
   end
@@ -340,6 +344,41 @@ describe "what a row of the list says about its computer" do
       w.app.spec_actions["escape"].call
       w.app.get_notebook_into!(w.url, File.join(w.folder, "research.burl")).should be_nil
       w.app.unmet_line.should be_nil
+    end
+  end
+end
+
+# REVIEW note 3147 says so: nothing is asked once the box is closed.
+describe "closing the box of computers" do
+  # The box's Cancel button runs the action Escape does. A listing that is
+  # closed starts no further look, and a closed box makes no new one.
+  {"get-list", "empty-get"}.each do |open|
+    it "ends the listing on Cancel and Escape, opened by #{open}" do
+      ga_world(:other) do |w|
+        w.app.spec_actions[open].call
+        w.app.ga_list!
+        listing = w.app.ga_disc_source
+        w.app.spec_actions["escape"].call
+        w.app.ga_tend!
+        listing.closed?.should be_true
+        w.app.disc_source.should be_nil
+      end
+    end
+  end
+
+  it "ends the listing when a notebook is opened" do
+    ga_world(:other) do |w|
+      w.app.spec_actions["get-list"].call
+      w.app.ga_list!
+      listing = w.app.ga_disc_source
+      with_test_dir do |dir|
+        other = File.join(dir, "other.burl")
+        w.app.db.publish_snapshot_to(other)
+        w.app.open_database!(other)
+        w.app.ga_tend!
+        listing.closed?.should be_true
+        w.app.disc_source.should be_nil
+      end
     end
   end
 end
