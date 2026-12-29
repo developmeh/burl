@@ -86,12 +86,14 @@ module Burl
         given = base.try(&.to_h) || {} of String => String
         current = note.to_h
         homes = homes(base || note)
+        answered = (homes.values + homes(note).values).compact_map(&.[0]).to_set
         BurlMd.questions(lines.map(&.[1]).join('\n')).each do |question|
           question.items.select(&.checked?).each do |item|
             id, text = lines[item.line]
             home = !id.nil? && homes[id]? == lines[question.marker_line]
             next if base && home
-            if id && base && given[id]?.try { |was| ticked?(was) }
+            if id && base && given[id]?.try { |was| ticked?(was) } &&
+               !answered.includes?(lines[question.marker_line][0])
               # A ticked line that was no option when it was read: it keeps
               # its tick, and the heading does not make it an answer.
               heading, marked = lines[question.marker_line]
@@ -209,9 +211,11 @@ module Burl
 
       # A line written inside an answered question goes above its heading, so the
       # answer reads against the text it was given for. A line after the list
-      # would join the last option. A new option stays in the list, since a card
+      # would join the last option, and so would a task the note has ticked that
+      # the file moved there. A new option stays in the list, since a card
       # needs a line the note has; answers how many there are.
       private def self.put_out(lines : Array(Given::Line), note : Array(SaveBase::Line)) : Int32
+        now = note.to_h
         options = 0
         BurlMd.questions(note.map(&.[1]).join('\n')).each do |question|
           next unless question.items.any?(&.checked?)
@@ -225,6 +229,8 @@ module Burl
           saved.items.each do |item|
             id = lines[item.line][0]
             next if id && ids.includes?(id)
+            # A done task is no option; it goes above with the rest, tick and all.
+            next if id && now[id]?.try { |was| ticked?(was) }
             options += 1
             (item.line..item.last_line).each { |i| added << i }
           end
@@ -294,6 +300,7 @@ module Burl
             next if id && homes[id]? == lines[question.marker_line]
             was = id ? now[id]? : nil
             if id && was && ticked?(was)
+              next if homes.values.any? { |home| home[0] == lines[question.marker_line][0] }
               # A ticked line of the note that the file turns into an option:
               # the note's line keeps its tick, so the heading is what waits.
               unmark(lines, question.marker_line, now, read, waiting, new_id)
