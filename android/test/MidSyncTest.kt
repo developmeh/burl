@@ -37,6 +37,11 @@ fun main() {
     // Phone outcomes review item 2 (plan 1507): Stop from Notebooks, as drawn.
     check("item 2: a stopped sync, said", MidSync.canceledSync("Trips"), "Trips sync canceled")
 
+    // A notebook is drawn from its pages only when the publish that wrote
+    // them finished: the engine saves this list last.
+    check("a notebook is drawn from pages a publish finished",
+        java.io.File("app/src/co/burl/droid/MainActivity.kt").readLines().any { "File(pagesFor(id).path + \".kept\").exists()" in it }, true)
+
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("all ok")
 }

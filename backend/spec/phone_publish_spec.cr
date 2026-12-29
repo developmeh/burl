@@ -173,3 +173,94 @@ describe "Burl::PhoneEngine#publish into the folder published before" do
     end
   end
 end
+
+private def attached(pages : String) : String
+  File.join(pages, data_path(tree_of(pages)))
+end
+
+describe "what a publish leaves when it is stopped, or its list is not to be trusted" do
+  it "writes a page and an attachment whole, under another name first" do
+    with_published_copy do |engine, notes, pages, ids|
+      page = File.join(pages, tree_of(pages).keys.find!(&.includes?("First.html")))
+      data = attached(pages)
+      with_scratch_path(".held") do |held_page|
+        with_scratch_path(".held") do |held_data|
+          # A second name for the file as it is: written in place, it would
+          # change under this name too.
+          File.link(page, held_page)
+          File.link(data, held_data)
+          before_page, before_data = File.read(page), File.read(data)
+          notes.set_body(ids[:first], "one, changed")
+          notes.attachments.remove(notes.attachments.list(ids[:first]).first)
+          attach(notes, ids[:first], "data.txt", "other bytes " * 200)
+          engine.publish(pages)
+          File.read(held_page).should eq(before_page)
+          File.read(held_data).should eq(before_data)
+          File.exists?(pages + ".part").should be_false
+        end
+      end
+    end
+  end
+
+  it "removes the list before the first file and saves it after the last" do
+    with_scratch_path(".pages") do |pages|
+      Dir.mkdir_p(pages)
+      begin
+        digest = ->(_a : Burl::Attachment) { "unused" }
+        first = Burl::HtmlExport::Kept.new(pages, digest)
+        first.page("a.html", "a")
+        File.exists?(pages + ".kept").should be_false
+        first.finish_tree
+        File.exists?(pages + ".kept").should be_true
+        second = Burl::HtmlExport::Kept.new(pages, digest)
+        File.exists?(pages + ".kept").should be_false
+        second.page("a.html", "b")
+        File.exists?(pages + ".kept").should be_false
+      ensure
+        FileUtils.rm_rf(pages)
+        File.delete?(pages + ".kept")
+      end
+    end
+  end
+
+  it "removes a deleted note's page in the same publish" do
+    with_published_copy do |engine, notes, pages, ids|
+      tree_of(pages).keys.any?(&.includes?("First.html")).should be_true
+      notes.delete(ids[:first])
+      engine.publish(pages)
+      tree_of(pages).keys.any?(&.includes?("First.html")).should be_false
+    end
+  end
+
+  {
+    "is missing"               => ->(_list : String) { nil.as(String?) },
+    "is damaged"               => ->(list : String) { (list + "half a li").as(String?) },
+    "is from another version"  => ->(list : String) { list.sub("burl-kept 1 ", "burl-kept 0 ").as(String?) },
+    "is not the list it wrote" => ->(_list : String) { "nonsense\n".as(String?) },
+  }.each do |how, spoil|
+    it "writes every file again when the list #{how}" do
+      with_published_copy do |engine, _, pages, _|
+        data = attached(pages)
+        File.write(data, "x" * File.info(data).size)
+        list = pages + ".kept"
+        if text = spoil.call(File.read(list))
+          File.write(list, text)
+        else
+          File.delete(list)
+        end
+        age(pages)
+        engine.publish(pages)
+        written(pages).should eq(tree_of(pages).keys.sort!)
+        tree_of(pages).should eq(fresh(engine))
+      end
+    end
+  end
+
+  it "does not make a list by redrawing one page" do
+    with_published_copy do |engine, _, pages, ids|
+      File.delete(pages + ".kept")
+      engine.answer(ids[:second], 0, 0, true)
+      File.exists?(pages + ".kept").should be_false
+    end
+  end
+end
