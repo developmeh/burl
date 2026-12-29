@@ -1,6 +1,7 @@
 # A paired computer at 800x450: the longest tag beside open here and the button.
 mode Serve
 disc_row 0 name Studio Mac
+disc_row 0 detail 192.168.1.44:7374/n/recipes · paired today 14:32
 disc_row 0 tags sync to finish,open here
 covered_by_design body.path panel.serve 1
 covered_by_design context.rule panel.serve 1

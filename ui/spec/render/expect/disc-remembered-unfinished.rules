@@ -1,10 +1,11 @@
 # REVIEW 2414, Q2 b: disc-remembered-answered before a signed sync with
-# Studio Mac has finished. Its row says what is left to do.
+# Studio Mac has finished. Its row says what is left to do,
+# and when it was paired.
 mode Serve
 disc_address http://192.168.1.44:7374/n/recipes
 disc_rows 3
 disc_row 0 name Studio Mac
-disc_row 0 detail 192.168.1.44:7374/n/recipes · synced today 14:32
+disc_row 0 detail 192.168.1.44:7374/n/recipes · paired today 14:32
 disc_row 1 name Old laptop
 disc_row 1 detail 192.168.1.61:7373 · synced Oct 12
 disc_row 0 tags sync to finish,open here

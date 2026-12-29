@@ -62,6 +62,27 @@ describe Burl::Serve::SyncRecord do
     end
   end
 
+  it "keeps when the computer was paired, through every sync after it, and has no such time from an older burl" do
+    syr_record do |record, notebook|
+      url = "http://studio:7373"
+      record.used!(notebook, "SHA256:a", "Studio Mac", url, SYR_T)
+      record.ended!(record.computers(notebook).first, SyrEnded::Failed, cause: "it said no", at: SYR_T + 1.hour)
+      record.signed!(notebook, "SHA256:a", "Studio Mac", url, "v2:key", SYR_T + 2.hours)
+      entry = record.computers(notebook).first
+      {entry.paired_at, entry.used_at}.should eq({SYR_T, SYR_T + 2.hours})
+      record.used!(notebook, "SHA256:a", "Studio Mac", url, SYR_T + 3.hours)
+      record.computers(notebook).first.paired_at.should eq(SYR_T + 3.hours)
+
+      older = JSON.parse(File.read(record.path))
+      older["computers"][0].as_h.delete("paired_at")
+      File.write(record.path, older.to_json)
+      entry = record.computers(notebook).first
+      {entry.name, entry.paired_at}.should eq({"Studio Mac", nil})
+      record.ended!(entry, SyrEnded::Failed, at: SYR_T + 4.hours)
+      record.computers(notebook).first.paired_at.should be_nil
+    end
+  end
+
   it "is this user's file alone, and one it cannot read holds no computers" do
     syr_record do |record, notebook|
       record.used!(notebook, "SHA256:a", "Studio Mac", "http://studio:7373", SYR_T)

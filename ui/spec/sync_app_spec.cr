@@ -497,6 +497,15 @@ class Burl::UI::App
     disc_choose!(0)
   end
 
+  # The time the Computers list gives the remembered computer at `url`,
+  # read from the record now.
+  def syn_row_time(url : String, now : Time) : String?
+    forget_sync_target!
+    at = URI.parse(url)
+    disc_when(Burl::Discovery::Listing::Row.new("Studio Mac", at.host.not_nil!, at.host.not_nil!, at.port.not_nil!.to_u16,
+      Burl::Discovery::Listing::Sources::Lan, synced_at: now, url: url), now)
+  end
+
   # What Send, Pair and Sync each say for `ex` at `url`.
   def syn_said_for(url : String, ex : Exception) : Array(String)
     [send_failure_text(url, ex), pair_failure_text(url, ex), sync_get_failure(url, ex)]
@@ -1021,13 +1030,43 @@ describe "Pair from a row that shows a new key (plan 411, SERVELAST)" do
   end
 end
 
-describe "Burl::UI::App.disc_synced" do
+describe "The time on a paired computer's row" do
+  it "is when it was paired until a signed sync has finished, and then when that sync did" do
+    syn_pair do |pair|
+      url = pair.host.base_url
+      now = Time.utc(2026, 12, 23, 18, 0)
+      pair.app.sync_record.used!(pair.db.path, pair.root.fingerprint, "Studio Mac", url, Time.utc(2026, 12, 19, 12, 0))
+      pair.app.syn_row_time(url, now).should eq("paired Dec 19")
+      # A sync that did not finish is neither.
+      entry = pair.app.sync_record.computers(pair.db.path).first
+      pair.app.sync_record.ended!(entry, Burl::Serve::SyncRecord::Ended::Failed, "it said no", at: now)
+      pair.app.syn_row_time(url, now).should eq("paired Dec 19")
+      pair.app.sync_record.signed!(pair.db.path, pair.root.fingerprint, "Studio Mac", url,
+        pair.host.host_key.pair.fingerprint, Time.utc(2026, 12, 21, 12, 0))
+      pair.app.syn_row_time(url, now).should eq("synced Dec 21")
+      pair.app.sync_record.ended!(entry, Burl::Serve::SyncRecord::Ended::Failed, "it said no", at: now)
+      pair.app.syn_row_time(url, now).should eq("synced Dec 21")
+    end
+  end
+
+  it "is left out where the record has none, and for a sync made with another key" do
+    syn_pair do |pair|
+      url = pair.host.base_url
+      now = Time.utc(2026, 12, 23, 18, 0)
+      pair.app.sync_record.signed!(pair.db.path, pair.root.fingerprint, "Studio Mac", url,
+        Burl::Serve::HostKeyPair.generate.fingerprint, Time.utc(2026, 12, 21, 12, 0))
+      pair.app.syn_row_time(url, now).should be_nil
+    end
+  end
+end
+
+describe "Burl::UI::App.disc_dated" do
   now = Time.utc(2026, 12, 23, 18, 0)
   utc = Time::Location::UTC
 
   it "says today with the time, and otherwise the month and day" do
-    Burl::UI::App.disc_synced(Time.utc(2026, 12, 23, 14, 32), now, utc).should eq("synced today 14:32")
-    Burl::UI::App.disc_synced(Time.utc(2026, 12, 19, 9, 0), now, utc).should eq("synced Dec 19")
-    Burl::UI::App.disc_synced(Time.utc(2025, 12, 19, 9, 0), now, utc).should eq("synced Dec 19 2025")
+    Burl::UI::App.disc_dated("synced", Time.utc(2026, 12, 23, 14, 32), now, utc).should eq("synced today 14:32")
+    Burl::UI::App.disc_dated("paired", Time.utc(2026, 12, 19, 9, 0), now, utc).should eq("paired Dec 19")
+    Burl::UI::App.disc_dated("synced", Time.utc(2025, 12, 19, 9, 0), now, utc).should eq("synced Dec 19 2025")
   end
 end
