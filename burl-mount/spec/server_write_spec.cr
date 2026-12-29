@@ -326,6 +326,21 @@ describe "Burl::Mount::Server taking saves" do
     Mounted.new([row("a" * Saver::LIMIT)]).open(RDWR)[0].should eq 0
   end
 
+  it "says that an empty file changes nothing, written blank or only emptied" do
+    said = "note s1: an empty file changes nothing; the note keeps its text"
+    m = Mounted.new
+    m.release(m.open(WRONLY | TRUNCATE)[1])
+    m.saves.should be_empty
+    m.said.should eq [said]
+
+    blank = Mounted.new
+    blank.answer = Saver::Result.new(Saver::Outcome::Unchanged, emptied: true)
+    handle = blank.open(WRONLY | TRUNCATE)[1]
+    blank.write(handle, "\n")
+    blank.release(handle)
+    blank.said.should eq [said]
+  end
+
   it "refuses a writing open of a read-only note, and still reads it" do
     m = Mounted.new
     m.shut = true

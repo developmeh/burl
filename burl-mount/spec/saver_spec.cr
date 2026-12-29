@@ -154,8 +154,28 @@ describe Burl::Mount::Saver do
   it "changes nothing for a save that would leave the note empty" do
     with_scratch do |s|
       note = s.note("kept")
-      s.save(note, "\n\n").outcome.should eq Saver::Outcome::Unchanged
+      result = s.save(note, "\n\n")
+      result.outcome.should eq Saver::Outcome::Unchanged
+      result.emptied.should be_true
       s.body(note).should eq "kept"
+    end
+  end
+
+  # A file holds a note's text alone, so a save has no way to its guidance.
+  it "leaves a note's guidance as it was, changed since the read or not" do
+    with_scratch do |s|
+      note = s.note("one\ntwo")
+      guidance = Burl::Guidance.new(s.db.db)
+      guidance.set(note.id, ["be terse"])
+      s.read(VIM, note)
+      s.save(note, "one!\ntwo\n")
+      guidance.of(note.id).map(&.text).should eq ["be terse"]
+      s.read(VIM, note)
+      guidance.set(note.id, ["be long"])
+      s.save(note, "one!\ntwo!\n")
+      guidance.of(note.id).map(&.text).should eq ["be long"]
+      s.body(note).should eq "one!\ntwo!"
+      s.cards(note).should be_empty
     end
   end
 
