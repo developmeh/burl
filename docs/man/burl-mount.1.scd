@@ -72,6 +72,8 @@ nothing.
 A save is taken when a program syncs the file, when the program that opened it
 closes it after writing, and otherwise at the last close. A program that saves
 in steps can leave each step in the note.
+*fsync* is a save: a program that syncs between two writes saves the text as
+it stands halfway.
 
 burl merges a save with what changed since the program read the file. A file
 does not say which version it came from, so this is a guess from what that
@@ -92,9 +94,12 @@ unmount, and mount again with the newer *burl-mount*.
 
 A save is refused, and the program gets an error, when the file is not text
 (not UTF-8, or it holds a NUL byte), is over 4 MiB or 100,000 lines, its note
-is gone or read-only, or the notebook is busy for 5 seconds or cannot be
+is gone, or the notebook is busy for 5 seconds or cannot be
 written. Some programs do not report the error: a redirect in a shell can fail
 without a word.
+
+An archived note cannot be opened for writing: the program gets the system's
+read-only error.
 
 *burl-mount* keeps the refused text and prints where: in
 _~/.local/state/burl/mount-unsaved/_, one folder for each notebook, one file

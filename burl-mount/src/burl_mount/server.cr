@@ -268,6 +268,7 @@ module Burl
         if writes && !truncated && node.content.size > Saver::LIMIT
           raise Refused.new(Errno::EFBIG)
         end
+        raise Refused.new(Errno::EROFS) if writes && @writing.try(&.shut.call(node.stable_id))
         @last_handle += 1
         # Recorded first: an open that cannot be recorded is refused and keeps
         # nothing.

@@ -26,7 +26,23 @@ module Burl
             keeper.keep(note, bytes, why(reason))
             nil
           end,
-          said: said)
+          said: said,
+          shut: ->(note : String) { shut?(writing, note) })
+      end
+
+      # Whether the note is archived, by the rule the save itself is held to,
+      # so a program hears it at the open. No when that cannot be told: the
+      # save still asks.
+      private def self.shut?(writing : Writing, note : String) : Bool
+        db = writing.database.db
+        if id = db.query_one?("SELECT id FROM notes WHERE stable_id = ?", note, as: Int64)
+          ReadOnly.check!(db, id, ReadOnly::Write::Body)
+        end
+        false
+      rescue ReadOnly::Refused
+        true
+      rescue DB::Error | SQLite3::Exception
+        false
       end
 
       private def self.record(given : Given, caller : ReadLog::Caller, note : String,

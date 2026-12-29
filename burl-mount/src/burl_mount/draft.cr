@@ -10,13 +10,15 @@ module Burl
       # What a server that takes saves calls. `who` names the process behind
       # a request, `read` is told what an open could read, `refused` gets the
       # bytes of a save nothing took (with no reason when the mount ended or
-      # failed), and `said` one line for the person, naming a note by id.
+      # failed), and `said` one line for the person, naming a note by id. `shut`
+      # says whether a note takes no save at all.
       record Hooks,
         who : Proc(UInt32, ReadLog::Caller),
         save : Proc(Saver::Save, Saver::Result),
         read : Proc(ReadLog::Caller, String, String, Bytes, Nil),
         refused : Proc(String, Bytes, Saver::Reason?, Nil),
-        said : Proc(String, Nil)
+        said : Proc(String, Nil),
+        shut : Proc(String, Bool)
 
       getter note : String
       getter size : Int32 = 0
