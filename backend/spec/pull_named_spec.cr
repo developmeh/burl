@@ -89,13 +89,18 @@ describe "a pull from a home that lists a file by name" do
     end
   end
 
-  it "takes the whole file when an older home sends a tree it cannot build" do
+  # Against an older home the pull stops as it always has: the whole file
+  # would bring the entry here, and a send back to that home would then
+  # be held for its age.
+  it "is still refused against an older home, leaving no file" do
     pn_pair do |home, desk|
       pn_by_name!(home)
       pn_served(home) do |host, url, code, identity, pulled|
         host.whole_for_unfilled = false
         roots = Burl::Serve::Client.roots(url, code, identity)
-        Burl::Serve::Client.pull_by_diff(desk, url, code, identity, roots, pulled).should be_nil
+        expect_raises(Burl::Checkout::Error) do
+          Burl::Serve::Client.pull_by_diff(desk, url, code, identity, roots, pulled)
+        end
         File.exists?(pulled).should be_false
       end
     end
