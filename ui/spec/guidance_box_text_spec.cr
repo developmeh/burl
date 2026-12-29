@@ -437,4 +437,14 @@ describe "the guidance box for a stored text it cannot read (plan 2542, GUIDEONE
       db.db.scalar("SELECT count(*) FROM guidance_acceptance").should eq(0)
     end
   end
+
+  it "accepts nothing when the Accept action runs all the same, since the box draws lines the stored text does not name" do
+    with_gbx(GBX_LINE_GONE) do |app, db, _guided|
+      app.show_guidance_box!
+      2.times { app.gbx_frame! }
+      app.guidance_standing.should eq(Burl::Guidance::Standing::NotInForce)
+      app.accept_guidance!
+      db.db.scalar("SELECT count(*) FROM guidance_acceptance").should eq(0)
+    end
+  end
 end
