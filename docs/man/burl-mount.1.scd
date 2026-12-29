@@ -90,6 +90,21 @@ already had a file open is told its save worked, and the save is kept in the
 notebook's write log for the newer burl to take. Files can no longer be opened;
 unmount, and mount again with the newer *burl-mount*.
 
+# EDITORS AND THEIR OWN FILES
+
+vim, nano, VS Code, pluma and *sed -i* can save a note through *--write*.
+
+Some of them make a file of their own beside the note: a swap file, a backup,
+or a new copy that is renamed over the note, which saves it. Those are taken
+under the names these programs use and no others. They are held in memory: a
+listing does not show them, opening one is not recorded, and they are gone at
+unmount, so an editor cannot recover from a swap file after that. A file holds
+4 MiB at most, and there is room for 32 files and 16 MiB in all; past that the
+program is told there is no space.
+
+No other file or folder can be made, and nothing can be renamed or removed, so
+*sed -i.bak* fails.
+
 # SAVES THAT ARE REFUSED
 
 A save is refused, and the program gets an error, when the file is not text
