@@ -77,6 +77,7 @@ module Burl
         @writers << by unless @writers.includes?(by)
         @program = caller.program unless caller.program.empty?
         @dirty = @written = true
+        @only_emptied = false
         nil
       end
 
@@ -167,7 +168,8 @@ module Burl
         end
       end
 
-      private def spoil : Errno
+      # A write that did not fit: what is held is cut short and is never saved.
+      def spoil : Errno
         @spoiled = true
         Errno::EFBIG
       end

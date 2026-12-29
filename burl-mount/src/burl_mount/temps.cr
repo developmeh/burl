@@ -66,12 +66,12 @@ module Burl
 
       # An errno, and a file that is never saved, past a limit.
       def write(entry : Entry, offset : UInt64, bytes : Bytes, caller : ReadLog::Caller) : Errno?
-        return Errno::ENOSPC unless room?(entry, offset, bytes.size.to_u64)
+        return full(entry) unless room?(entry, offset, bytes.size.to_u64)
         entry.held.write(offset, bytes, caller) ? Errno::ENOSPC : nil
       end
 
       def resize(entry : Entry, size : UInt64) : Errno?
-        return Errno::ENOSPC unless room?(entry, size, 0_u64)
+        return full(entry) unless room?(entry, size, 0_u64)
         entry.held.resize(size) ? Errno::ENOSPC : nil
       end
 
@@ -91,6 +91,11 @@ module Burl
       def forget(entry : Entry, count : UInt64) : Nil
         entry.lookups -= {count, entry.lookups}.min
         drop_if_done(entry)
+      end
+
+      private def full(entry : Entry) : Errno
+        entry.held.spoil
+        Errno::ENOSPC
       end
 
       private def drop_if_done(entry : Entry) : Nil

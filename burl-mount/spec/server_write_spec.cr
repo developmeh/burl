@@ -487,6 +487,8 @@ describe "Burl::Mount::Server and the files an editor makes" do
     handles = (0...5).map { |i| full.create("sedAb12C#{i}")[2] }
     handles.first(4).each { |h| full.write(h, "x", offset: Saver::LIMIT - 1)[0].should eq 0 }
     full.write(handles[4], "x")[0].should eq Errno::ENOSPC.value
+    full.rename("sedAb12C4", "A.note.md").should eq Errno::EFBIG.value
+    full.saves.should be_empty
 
     many = Mounted.new
     32.times { |i| many.create("sedAb1%03d" % i)[0].should eq 0 }

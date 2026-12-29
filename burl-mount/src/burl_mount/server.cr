@@ -123,7 +123,7 @@ module Burl
           body[sizeof(Wire::RenameIn)..])
         when Op::RENAME2 then rename2(header.nodeid, body)
         when Op::MKNOD, Op::MKDIR, Op::RMDIR, Op::LINK, Op::SYMLINK
-          raise Refused.new(Errno::EPERM)
+          raise Refused.new(@writing ? Errno::EPERM : Errno::ENOSYS)
         when Op::FLUSH   then flush(header.pid, body)
         when Op::STATFS  then statfs
         when Op::DESTROY then Bytes.empty
