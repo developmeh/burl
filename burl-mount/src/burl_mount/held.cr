@@ -73,6 +73,8 @@ module Burl
           put_back(lines, base)
           put_out(lines, base)
         end
+        # A question answered since the file was read takes in nothing either.
+        put_out(lines, note)
         under_own(lines, base, note)
         untick_all(lines, base, note)
         was = saved.compact_map { |(id, text)| id.try { |known| {known, text} } }.to_h
