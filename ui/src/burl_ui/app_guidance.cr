@@ -275,7 +275,9 @@ module Burl
         end
         _, _, w, _ = guidance_header_bounds
         width = {w - 2 * GUIDANCE_PAD, 1}.max
-        guidance_under_notice(guidance_notice_rows, guidance_markdown_rows(view.shown, width))
+        # A text that waits for a press is drawn as written (REVIEW 3132).
+        text = guidance_waiting? ? guidance_waiting_rows(view.shown, width) : guidance_markdown_rows(view.shown, width)
+        guidance_under_notice(guidance_notice_rows, text)
       end
 
       # How many rows the box holds this frame: the source's wrapped rows
@@ -418,6 +420,7 @@ module Burl
       def guidance_header_text : String
         return "" unless view = guidance_view
         return GUIDANCE_REMOVED_HEADER if guidance_removed
+        return guidance_waiting_header if guidance_waiting? && @mode != Mode::EditGuidance
         view.enabled ? "GUIDANCE" : "GUIDANCE - disabled"
       end
 
@@ -451,6 +454,7 @@ module Burl
       # they were before this feature.
       def draw_guidance_section : Nil
         @drawn_guidance_carets.clear
+        forget_drawn_guidance_box!
         return unless guidance_section_shown?
         x, y, w, h = guidance_header_bounds
         # The header's own rule along the bottom, so the section reads
@@ -477,6 +481,7 @@ module Burl
         # somebody scrolls the block above them.
         unless editing
           draw_guidance_reading(x + GUIDANCE_PAD, line_y)
+          draw_guidance_below(x + GUIDANCE_PAD, line_y)
           return
         end
         rows = guidance_scrolled_rows
@@ -805,42 +810,6 @@ module Burl
       end
 
       # --- the two decisions -------------------------------------------
-
-      # Accepts **the selected note's own guidance**, and nothing else.
-      #
-      # It used to accept the cascade's BLOCKER, which could be an
-      # ancestor three levels up -- so pressing Accept here agreed to
-      # rules belonging to a note that was not on screen and whose text
-      # you had not been shown. Paul's design removes that: the UI does
-      # not show the cascade, and an ancestor's guidance is accepted by
-      # going there, which is what the CONTEXT "from above" links are
-      # for.
-      #
-      # **This is the last `cascade` call that was left in `ui/`.** With
-      # it gone the rule is structural: the UI cannot show what it does
-      # not compute.
-      #
-      # `Guidance#accept!` reads the hash itself rather than taking one
-      # from here, so a stale view cannot accept a version nobody is
-      # looking at, and it returns nil if the object has gone.
-      def accept_guidance! : Nil
-        return unless id = @tree.selected_row.try(&.item.id)
-        guidance = Burl::Guidance.new(@db.db)
-        # A removal that waits is what the strip offers on a note with no
-        # guidance ("Accept removal"); it reads the file itself, as
-        # `#accept!` does.
-        begin
-          guidance.accept!(id) unless guidance.accept_removal!(id)
-        rescue ex : Burl::AcceptSignature::NoKey
-          # This computer's key could not be read or made, so no press was
-          # recorded and the strip stays as it was.
-          return say_status!(ex.message || "Not accepted")
-        end
-        @tail_autosaver.edited
-        # Re-read rather than patch: the marks, the strip and the
-        # CONTEXT links all derive from the database.
-        refresh_guidance_marks!
-      end
 
       # Waved away for this note, this session. Not persisted: a
       # dismissal that survived a restart would mean opening a notebook
@@ -1180,12 +1149,16 @@ module Burl
       # upward, from a position nothing on screen accounts for.
       @guidance_scroll_note : Int64? = nil
 
+      # ...and which waiting text, by its hash; nil while none is drawn.
+      @guidance_scroll_text : String? = nil
+
       # How many rows of guidance the box can show at its current
       # height. At least one: a box showing zero rows is one whose
       # scroll cannot be understood from looking at it.
       def guidance_visible_rows : Int32
         rows = (guidance_section_h - GUIDANCE_HEADER_H - GUIDANCE_PAD) // ROW_HEIGHT
         rows -= guidance_error_lines.size
+        rows -= 1 if guidance_below_row?
         {rows, 1}.max
       end
 
@@ -1214,7 +1187,11 @@ module Burl
       # scrolls past the end of a block that just got shorter.
       private def sync_guidance_scroll!(total : Int32) : Nil
         id = @tree.selected_row.try(&.item.id)
-        if id != @guidance_scroll_note
+        # A text that waits is read from its top: a new one, by its hash,
+        # starts there, as a new note does.
+        text = guidance_waiting_shown
+        if id != @guidance_scroll_note || text != @guidance_scroll_text
+          @guidance_scroll_text = text
           @guidance_scroll_note = id
           @guidance_scroll.scroll_to(0)
         end

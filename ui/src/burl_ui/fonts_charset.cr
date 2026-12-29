@@ -96,6 +96,14 @@ module Burl
         {"ipaexg.ttf", [0x30C4]},          # ツ KATAKANA LETTER TU (IPAex Gothic)
         {"NotoSansKannada.ttf", [0x0CA0]}, # ಠ KANNADA LETTER TTHA
       ]
+
+      # Every codepoint the atlas holds.
+      DRAWN = (CODEPOINTS + FALLBACKS.flat_map(&.[1])).to_set
+
+      # Whether the window has a glyph for `char`; without one it draws `?`.
+      def self.draws?(char : Char) : Bool
+        DRAWN.includes?(char.ord)
+      end
     end
   end
 end

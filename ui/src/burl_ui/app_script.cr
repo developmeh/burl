@@ -977,7 +977,7 @@ module Burl
           handle_calendar_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
           return
         end
-        return if run_wheel_step?(step)
+        return if run_wheel_or_remote_step?(step)
         # "split-drag:x" -- moves the tree/body divider to x, the way a
         # real mouse moves it: press on the divider where it is drawn,
         # move to x while held, release. Three calls to
