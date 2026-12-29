@@ -560,3 +560,31 @@ describe "Burl::Mount::Server and the texts nothing took" do
     m.call(Mount::Op::UNLINK, folder, "#{file}\0".to_slice)[0].should eq Errno::EPERM.value
   end
 end
+
+describe "Burl::Mount::Server and who reads an editor's file" do
+  it "logs an open by another program, under the note beside it, and not the editor's own" do
+    m = Mounted.new
+    _, node, handle = m.create("A.note.md~")
+    m.write(handle, "one\n")
+    m.release(handle)
+    m.release(m.open(0_u32, at: node)[1])
+    m.opened.should be_empty
+    m.open(0_u32, pid: CAT, at: node)[0].should eq 0
+    m.opened.should eq [{"s1", "temp"}]
+
+    copy = m.temp("sedAb12Cd", "two\n")
+    m.open(0_u32, pid: CAT, at: copy)
+    m.opened.last.should eq({"", "temp"})
+  end
+
+  it "says that a new copy not yet renamed is gone when the mount ends" do
+    m = Mounted.new
+    m.temp("A.note.md~", "one\n")
+    m.server.abandon
+    m.said.should be_empty
+    m.temp("sedAb12Cd", "two\n")
+    m.server.abandon
+    m.said.should eq ["an editor's new copy was not renamed over its note, and is gone"]
+    m.refused.should be_empty
+  end
+end
