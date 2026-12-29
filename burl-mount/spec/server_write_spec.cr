@@ -545,6 +545,21 @@ describe "Burl::Mount::Server and the texts nothing took" do
     m.names(folder).should eq [file, "A 2026-01-02T030405Z 2.txt", "gone 2026-01-02T030405Z.txt"]
   end
 
+  it "lists a text under the number its lookup answers" do
+    m = Mounted.new
+    m.kept = [text.call("s1", "lost\n")]
+    _, folder = m.child(ROOT, "_not-saved")
+    body = m.call(Mount::Op::LOOKUP, folder, "#{file}\0".to_slice)[1]
+    looked = body.to_unsafe.as(Wire::EntryOut*).value.attr.ino
+    handle = m.call(Mount::Op::OPENDIR, folder, Bytes.new(8))[1].to_unsafe.as(Wire::OpenOut*).value.fh
+    ask = Wire::ReadIn.new
+    ask.fh = handle
+    ask.size = 4096_u32
+    ask.offset = 2_u64
+    listed = m.call(Mount::Op::READDIR, folder, m.bytes(ask))[1]
+    listed.to_unsafe.as(Wire::Dirent*).value.ino.should eq looked
+  end
+
   it "lets one be read and logs it as no version, and changes nothing there" do
     m = Mounted.new
     m.kept = [text.call("s1", "lost\n")]

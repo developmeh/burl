@@ -88,6 +88,15 @@ describe Burl::Mount::Saving do
     end
   end
 
+  it "shows no text of a note that is gone" do
+    with_saving do |hooks, row, notes, note|
+      hooks.refused.call(row.stable_id, "lost".to_slice, Mount::Saver::Reason::Busy)
+      hooks.kept.call.size.should eq 1
+      Burl::Deleted.trash!(notes, note.id)
+      hooks.kept.call.should be_empty
+    end
+  end
+
   it "keeps the text of a refused save and says why" do
     with_saving do |hooks, row, _, _, said|
       hooks.refused.call(row.stable_id, "lost?".to_slice, Mount::Saver::Reason::Busy)

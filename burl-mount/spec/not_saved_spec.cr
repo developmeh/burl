@@ -65,6 +65,14 @@ describe Burl::Mount::NotSaved do
     end
   end
 
+  it "lists no file larger than all it may keep" do
+    with_keeper do |keeper, _, folder|
+      keeper.keep(ID, "tea\n".to_slice, "busy", NOW)
+      File.open(File.join(folder, "#{ID}-big.txt"), "w") { |f| f.truncate(NotSaved::MAX_BYTES + 1) }
+      keeper.texts.map(&.size).should eq [4]
+    end
+  end
+
   it "removes what is past its age when asked, with nothing new to keep" do
     with_keeper do |keeper, _, folder|
       keeper.keep(ID, "old\n".to_slice, "busy", NOW)
