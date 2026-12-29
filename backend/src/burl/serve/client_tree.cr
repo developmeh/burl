@@ -65,8 +65,7 @@ module Burl
         missed : Array(String)
 
       # Rebuilds home at `destination` from what `db` lacks (`.sync_tree`
-      # and `SyncExchange.rebuild!`). Nil when home has no such route, when
-      # its tree cannot be built here, or
+      # and `SyncExchange.rebuild!`). Nil when home has no such route, or
       # does not say it serves the notebook `db` is: the rebuilt file starts
       # as `db`, so it carries `db`'s notebook id. The id home serves is as
       # home states it; a rebuilt copy cannot be checked against anything else.
@@ -104,11 +103,6 @@ module Burl
             missed << ex.content_hash
           rescue ex : Import::OutsideId
             raise NotCleared.new(ex.message.to_s) # rule:pullsaid
-          rescue SyncExchange::Unlisted
-            # A home before `rule:unfilledwhole` sends a tree with a file
-            # it lists by name alone and no way to build that entry. The
-            # whole file carries it, and `rebuild!` has left no file.
-            return nil # rule:unbuiltwhole
           end
         end
         DiffPull.new(nil, 0_i64, 0, 0, missed)
