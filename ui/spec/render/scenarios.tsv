@@ -7116,10 +7116,12 @@ guidance-select-all	expand-all,down,toggle-guidance-box,click:486:92,select-all
 # layout (W2). Editing: the same source in the note editor's colours
 # (W3). Kept: the editor reopened after Escape wrote it, and the buffer
 # still has its blank line -- the write used to drop every blank.
-guidance-markdown-reading	expand-all,down,toggle-guidance-box,click:486:92,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape
+# Reading presses Accept first: a text that waits is drawn as written
+# (REVIEW 3132).
+guidance-markdown-reading	expand-all,down,toggle-guidance-box,click:486:92,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape,accept-guidance
 guidance-markdown-editing	expand-all,down,toggle-guidance-box,click:486:92,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste
 guidance-markdown-kept	expand-all,down,toggle-guidance-box,click:486:92,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape,click:486:92
-guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
+guidance-accepted-by-press	expand-all,down,down,down,down,toggle-guidance-box,accept-guidance
 guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:82:3
 guidance-disabled	expand-all,down,toggle-guidance-box
 
@@ -7134,6 +7136,20 @@ guidance-differs-accepted	expand-all,down,down,down,down,toggle-guidance-box,acc
 guidance-differs-edit	expand-all,down,down,down,down,toggle-guidance-box,edit-guidance
 guidance-differs-saved	expand-all,down,down,down,down,toggle-guidance-box,edit-guidance,escape
 guidance-lines-only	expand-all,down,down,down,down,down,toggle-guidance-box
+# REVIEW 3132: the guidance box while its text waits for a press. Note 2's
+# accepted guidance is replaced in the box's editor, so it waits again:
+# a heading, a list with a zero-width space and a Russian word, a link
+# with its address and a comment on two lines. `guidance-waiting` draws
+# all of it as written; `-small` is the harness's 800x450, where the box
+# scrolls and its last row says how much is below, and `-small-end` the
+# same scrolled to the end. `-accepted` is after the press, formatted.
+# `-changed`: another program rewrites the guidance after the box drew
+# it and before the press, which then accepts nothing.
+guidance-waiting	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:## Release notes\n\n- Name what changed\, not how.\n- Keep it under​ten lines.\n- End with готово.\n\nSee [the checklist](https://example.com/checklist).\n\n<!-- a comment that is written\non two lines -->,paste,escape	4	1280x800
+guidance-waiting-small	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:## Release notes\n\n- Name what changed\, not how.\n- Keep it under​ten lines.\n- End with готово.\n\nSee [the checklist](https://example.com/checklist).\n\n<!-- a comment that is written\non two lines -->,paste,escape
+guidance-waiting-small-end	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:## Release notes\n\n- Name what changed\, not how.\n- Keep it under​ten lines.\n- End with готово.\n\nSee [the checklist](https://example.com/checklist).\n\n<!-- a comment that is written\non two lines -->,paste,escape,guidance-wheel:450:82:9
+guidance-waiting-accepted	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:## Release notes\n\n- Name what changed\, not how.\n- Keep it under​ten lines.\n- End with готово.\n\nSee [the checklist](https://example.com/checklist).\n\n<!-- a comment that is written\non two lines -->,paste,escape,accept-guidance	4	1280x800
+guidance-waiting-changed	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:## Release notes\n\n- Name what changed\, not how.\n- Keep it under​ten lines.\n- End with готово.\n\nSee [the checklist](https://example.com/checklist).\n\n<!-- a comment that is written\non two lines -->,paste,escape,remote-guidance:## Release notes\n\n- Name what changed\, not how.\n<!-- another comment -->,accept-guidance	4	1280x800
 
 # #525: the `enable` pin in the settings panel's past-preferences band.
 # `settings-guidance-on` is the demo fixture, which carries guidance on

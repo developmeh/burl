@@ -7,5 +7,5 @@ selected 1
 # The box is where the paste left it, following the caret to the last
 # row; leaving the editor keeps the offset, clamped to the 7 rendered
 # rows (BUG PASTEFOLLOW, note 798).
-guidance_scroll 3 7 4
+guidance_scroll 2 7 5
 footer_save unsaved - autosave in 5s

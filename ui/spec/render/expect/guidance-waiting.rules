@@ -1,0 +1,11 @@
+# REVIEW 3132: guidance that waits for a press is drawn as written, every
+# line of it: the heading's marks, the link's address and the comment.
+# The two lines with a character burl cannot draw say so at their end.
+guidance_waiting true
+guidance_box_row ## Release notes
+guidance_box_row - Keep it under?ten lines.   (this line has characters burl cannot draw)
+guidance_box_row - End with ??????.   (this line has characters burl cannot draw)
+guidance_box_row See [the checklist](https://example.com/checklist).
+guidance_box_row <!-- a comment that is written
+guidance_box_row on two lines -->
+guidance_below none
