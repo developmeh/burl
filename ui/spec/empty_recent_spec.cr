@@ -76,3 +76,33 @@ describe "the recent notebooks on the empty page" do
     Burl::UI::App.empty_recent_fit(80, 8).should eq(0)
   end
 end
+
+# The rows as `draw_empty_recent` leaves them, one under the other.
+class Burl::UI::App
+  def er_rows!(x : Int32, y : Int32) : Nil
+    @empty_recent_rows.clear
+    empty_recent_entries.each_with_index do |(_, path), i|
+      @empty_recent_rows << EmptyRecentRow.new(x, y + i * EMPTY_RECENT_ROW, 180, i, path)
+    end
+  end
+
+  def er_tick : Int32?
+    tick_empty_recent
+    @empty_recent_over
+  end
+end
+
+describe "the path tip over the recent notebooks" do
+  it "leaves the row it covers to be pointed at and pressed" do
+    er_window((1..8).map { |n| "n#{n}.burl" }) do |app, _, paths|
+      app.er_rows!(550, 300)
+      app.spec_step("pointer:640:#{300 + 3 * 22 + 11}")
+      app.er_tick.should eq(3)
+      # The tip of row 3 is drawn where row 4 is.
+      app.spec_step("pointer:640:#{300 + 4 * 22 + 11}")
+      app.er_tick.should eq(4)
+      app.spec_step("click:640:#{300 + 4 * 22 + 11}")
+      app.db.path.should eq(paths[4])
+    end
+  end
+end
