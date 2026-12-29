@@ -3,6 +3,6 @@ mode Serve
 rows 2
 disc_rows 3
 region_count panel.serve.disc.get 3
-region_count panel.serve.disc.tag 0
+disc_row 0 tags unverified
 region_count panel.serve.get_type 1
 region_count panel.serve.field 0

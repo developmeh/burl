@@ -1,0 +1,5 @@
+# File > Get notebook... at 800x450: each row keeps its trust tag.
+mode Serve
+disc_rows 3
+disc_row 0 tags unverified
+region_count panel.serve.disc.get 3

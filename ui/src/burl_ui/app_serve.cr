@@ -894,7 +894,7 @@ module Burl
         top = first_y + off - band_top - SERVE_PANEL_PAD // 2
         # With the warning about a web server under the fields, down to its
         # last line, and the field stays in view.
-        last_y = {field_y + PULL_FIELD_H, @web_server_bottom || 0}.max
+        last_y = {field_y + PULL_FIELD_H, @web_server_bottom || 0, @get_unmet_bottom || 0}.max
         bottom = last_y + off - band_top + SERVE_PANEL_PAD // 2
         want = if top < cur
                  top

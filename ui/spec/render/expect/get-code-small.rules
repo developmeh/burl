@@ -1,0 +1,3 @@
+# The same in burl's own 800x450 window: the line is in view with the field.
+mode Serve
+region_count panel.serve.get_unmet 2

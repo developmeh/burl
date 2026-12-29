@@ -1,4 +1,5 @@
-# The code step: only the code is left, and the button reads Get.
+# The code step for a row burl has not met: only the code is left, and a line says so.
 mode Serve
-serve_intro To get "research", press Show a code on "nixos", type that code here and press Get.
+serve_intro To get "burl", press Show a code on "pauls-mbp", type that code here and press Get.
+region_count panel.serve.get_unmet 2
 region_count panel.serve.get_address 0

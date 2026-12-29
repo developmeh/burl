@@ -2,6 +2,6 @@
 rows 0
 mode Tree
 region_count body.get_disc.get 3
-region_count body.get_disc.tag 0
+region_count body.get_disc.tag 3
 region_count body.get_type 1
 region_count body.get_button 0

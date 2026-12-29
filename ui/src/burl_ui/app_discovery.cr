@@ -106,23 +106,18 @@ module Burl
       @disc_drawn_looking : String? = nil
       @disc_drawn_rows = [] of DiscDrawnRow
 
-      @disc_synced = [] of Burl::Serve::SyncRecord::Entry
+      private def disc_row_trusted?(r : Burl::Discovery::Listing::Row) : Bool
+        paired_row(r).try(&.synced?) == true
+      end
 
-      # "open here": this notebook has synced with that computer at that
-      # address. synced.json holds the computer's root and the row its new
-      # key, so the two meet at the key kept for the address under the root.
+      # "open here": the row is a computer this notebook is paired with
+      # (`#paired_row`), and that computer has not said its copy is another
+      # notebook.
       private def disc_row_open_here?(r : Burl::Discovery::Listing::Row) : Bool
-        key = r.new_fingerprint
-        return false if @disc_synced.empty? || key.nil? || r.moved_from
-        own = Burl::Identity::Link.notebook_of(@db.db)
-        url = r.base_url.rstrip('/')
-        @disc_synced.any? do |entry|
-          next false unless entry.url.rstrip('/') == url
-          next false unless entry.their_notebook.nil? || entry.their_notebook == own
-          host = Burl::Serve::KnownHosts.host_of(entry.url) || next false
-          kept = Burl::Serve::KnownHostKeys.entry_for(host) || next false
-          kept.root == entry.computer && kept.ended.nil? && kept.fingerprint == key
-        end
+        return true if @get_open_pin == r.base_url
+        computer = paired_row(r) || return false
+        theirs = computer.entry.their_notebook
+        theirs.nil? || theirs == Burl::Identity::Link.notebook_of(@db.db)
       end
 
       def disc_source : Burl::Discovery::Listing::Source?
@@ -508,7 +503,6 @@ module Burl
       private def draw_disc_section(left : Int32, row : Int32, text_w : Int32) : Int32
         @disc_row_rects.clear
         @get_row_hits.clear
-        @disc_synced = @db.in_memory? ? [] of Burl::Serve::SyncRecord::Entry : sync_record.computers(@db.path)
         @disc_drawn_rows.clear
         @disc_drawn_reason = nil
         @disc_drawn_detail = nil
@@ -672,11 +666,7 @@ module Burl
         Raylib.draw_rectangle(left + 1, y + DISC_ROW_H - 1, text_w - 2, 1, DISC_RULE)
         record_disc_rect("panel.serve.disc.row", left + 1, y, text_w - 2, DISC_ROW_H - 1)
 
-        # Where only getting is asked for, a row says nothing about itself
-        # beyond whether it answers.
-        listing = get_panel? || get_page_listing?
         tags = disc_tags(r, moving, quiet)
-        tags.clear if listing && moving.nil? && !quiet && !r.asking?
         # The button stands at the right edge, the tags to its left, and the
         # second line stops short of it.
         right = draw_get_row_button(r, left + text_w - 10, y, moving)
@@ -748,7 +738,6 @@ module Burl
         return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
         return [{"asking...", Palette.muted, DISC_GREY_BG}] if r.asking?
-        return [{"open here", DISC_GREEN, DISC_GREEN_BG}] if disc_row_open_here?(r)
         # Green once a signed sync with that computer has finished, in this
         # window or an earlier one, and "sync to finish" from the pairing
         # until then (REVIEW 2414, Q2 b). `#paired_row` says which row is a
@@ -758,6 +747,7 @@ module Burl
         when false then {"sync to finish", DISC_AMBER, DISC_AMBER_BG}
         else            {"unverified", DISC_AMBER, DISC_AMBER_BG}
         end]
+        tags << {"open here", DISC_GREEN, DISC_GREEN_BG} if disc_row_open_here?(r)
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
         tags
       end
