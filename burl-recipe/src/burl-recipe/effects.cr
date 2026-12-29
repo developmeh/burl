@@ -54,6 +54,27 @@ module BurlRecipe
     def came : Array(String)
       runs.try(&.flat_map(&.came)) || (after || "").split('\n')
     end
+
+    # The lines the change adds and takes out. A body given whole is cut
+    # down to the run that differs; any other field is its new value and
+    # its old one.
+    def differing : {Array(String), Array(String)}
+      return {[after].compact, [before].compact} unless field == "body"
+      if changed = runs
+        return {changed.flat_map(&.came), changed.flat_map(&.went)}
+      end
+      old = before.presence.try(&.split('\n')) || [] of String
+      new = after.presence.try(&.split('\n')) || [] of String
+      head = 0
+      while head < old.size && head < new.size && old[head] == new[head]
+        head += 1
+      end
+      tail = 0
+      while tail < old.size - head && tail < new.size - head && old[-1 - tail] == new[-1 - tail]
+        tail += 1
+      end
+      {new[head, new.size - head - tail], old[head, old.size - head - tail]}
+    end
   end
 
   # What running a verb would change. `unpredicted` names, in words,

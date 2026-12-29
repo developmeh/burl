@@ -792,6 +792,16 @@ In each pattern, a braced slot such as `{id: note}` is a value you fill in, and 
 | `Delete {n: note}`, or a place in a note, or a list | Moves a note to Deleted, or takes a heading, table, code block, line or task out of its note (see [Delete things](#delete-things)). | nothing |
 | `Delete text of {n: note}`, or of a place in a note | Empties the note, heading, table or code block, and leaves it there. | nothing |
 
+## See what burl reads in a recipe
+
+`burl-backend recipes ir PATH NOTE` prints what burl reads in a recipe, as JSON for a program: each line and word, with its columns. `NOTE` is the note's id. Add `--plan` to see which step each line calls, what each name holds and what would be written, without writing anything, and `--text` to read either as plain lines.
+
+```sh
+burl-backend recipes ir notes.burl 42 --plan --text
+```
+
+The plan carries text from the notes the recipe reads, so look it over before you paste it somewhere. The shape of the JSON may still change between releases; its `ir` number says which shape it is.
+
 ## Questions this page answers
 
 - How do I automate a routine in my notebook?

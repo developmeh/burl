@@ -139,8 +139,8 @@ describe "burl-backend recipes ir" do
   it "says why there is no IR or no plan, and writes nothing to stdout" do
     office_notebook do |book|
       { {book.plain, [] of String, "is not a recipe"},
-        {book.verb, ["--plan"], "A verb note runs when a recipe calls it."},
-        {book.broken, ["--plan"], "has 1 problem, so it has no plan"},
+       {book.verb, ["--plan"], "A verb note runs when a recipe calls it."},
+       {book.broken, ["--plan"], "has 1 problem, so it has no plan"},
       }.each do |note, flags, said|
         run = ir_cli([book.path, note] + flags)
         run.status.should_not eq(0)

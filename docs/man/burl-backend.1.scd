@@ -33,6 +33,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *recipes* timer status [_PATH_]++
 *burl-backend* *recipes* timer run [--now=_YYYY-MM-DDTHH:MM_]++
 *burl-backend* *recipes* timer remove [--only-for=_PATH_]++
+*burl-backend* *recipes* ir _PATH_ _NOTE_ [--plan] [--text]++
 *burl-backend* *tasks* _PATH_ [--note=_ID_] [--project=_NAME_] [--context=_NAME_] [--done=true|false] [--due-before=_YYYY-MM-DD_] [--source=todotxt|markdown]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_] [--css=_FILE_]++
@@ -267,6 +268,29 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	With *--only-for*, it does nothing unless the timer runs the
 	burl-backend at _PATH_, so removing one install of burl leaves
 	another install's timer. A list set outside burl is left as it is.
+
+*recipes ir* _PATH_ _NOTE_ [--plan] [--text]
+	Print the IR of the recipe in _NOTE_, a note id or a stable id: what
+	burl reads it as. Without options it is the parsed form, as JSON:
+	every block, line and word, each word with its columns, counted in
+	characters, and the problems the parser found. A note with *```recipe*
+	fences has a parsed form too.
+
+	*--plan* gives the resolved form of a recipe note instead: the plan a
+	preview in burl-ui makes against the notebook as it is, with the verb
+	or step each line calls, what each name holds, and the lines that
+	would be added and removed. A step that reads what an earlier step
+	writes says which line it waits on. It carries text from the notes
+	the recipe reads. A recipe with a problem has no plan, and planning
+	stops after 5 seconds. A list is written whole, however long.
+
+	*--text* gives either form as lines a person reads.
+
+	Every JSON output holds *"ir": 1*. The shape may change until the
+	recipe language is final, and each change raises the number. Nothing
+	runs from the IR. It opens _PATH_ read-only, though SQLite may leave a
+	_PATH_-wal and a _PATH_-shm beside it, and it refuses a notebook of
+	another format without changing it.
 
 *repair-guidance* _PATH_ [--keep=_HASH_]
 	Find a note whose guidance a merge doubled: two versions of it, every

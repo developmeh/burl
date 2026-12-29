@@ -264,23 +264,7 @@ module Burl
       # The lines that come and the lines that go. A body is cut to what
       # differs between its first and last changed lines.
       private def lines(change : BurlRecipe::Change) : {Array(String), Array(String)}
-        unless change.field == "body"
-          return {[change.after].compact, [change.before].compact}
-        end
-        if runs = change.runs
-          return {runs.flat_map(&.came), runs.flat_map(&.went)}
-        end
-        went = change.before.presence.try(&.split('\n')) || [] of String
-        came = change.after.presence.try(&.split('\n')) || [] of String
-        head = 0
-        while head < went.size && head < came.size && went[head] == came[head]
-          head += 1
-        end
-        tail = 0
-        while tail < went.size - head && tail < came.size - head && went[-1 - tail] == came[-1 - tail]
-          tail += 1
-        end
-        {came[head, came.size - head - tail], went[head, went.size - head - tail]}
+        change.differing
       end
     end
   end

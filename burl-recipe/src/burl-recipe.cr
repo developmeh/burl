@@ -59,3 +59,6 @@ require "./burl-recipe/fences"
 module BurlRecipe
   VERSION = "0.1.0"
 end
+
+require "./burl-recipe/ir_write"
+require "./burl-recipe/ir_text"

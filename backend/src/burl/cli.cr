@@ -29,6 +29,7 @@ require "./cli_guidance_guard"
 require "./upgrade_drive"
 require "./cli_senders"
 require "./cli_recipe_counts"
+require "./cli_recipe_ir"
 require "./sign_key_cli"
 
 module Burl
@@ -208,6 +209,7 @@ module Burl
              burl-backend recipes timer status [PATH]
              burl-backend recipes timer run [--now=YYYY-MM-DDTHH:MM]
              burl-backend recipes timer remove [--only-for=PATH]
+             burl-backend recipes ir PATH NOTE [--plan] [--text]
              burl-backend tasks PATH [--note=ID] [--project=NAME] [--context=NAME]
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
@@ -365,7 +367,8 @@ module Burl
     # `IO`s are the split this module's comment describes.
     def self.run(argv : Array(String), stdout : IO = STDOUT, stderr : IO = TerminalText::ERROR) : Int32
       command = argv[0]?
-      stdout = TerminalText::Output.over(stdout) if stdout.tty? || !DATA_COMMANDS.includes?(command)
+      data = DATA_COMMANDS.includes?(command) || recipe_ir_json?(argv)
+      stdout = TerminalText::Output.over(stdout) if stdout.tty? || !data
       stderr = TerminalText::Output.over(stderr)
       # Guarded rather than `argv[1..]`: on an empty `ARGV` that range
       # starts one past the end, which is an `IndexError` and not the
@@ -1357,7 +1360,12 @@ module Burl
     # `recipes timer on|off|status|run` is the timer that runs them while
     # burl is closed (`Burl::RecipeTimer`, REVIEW 2188).
     private def self.recipes(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[now only-for])
+      argv = argv.map { |argument| {"--plan", "--text"}.includes?(argument) ? "#{argument}=true" : argument }
+      positional, flags = options(argv, %w[now only-for plan text])
+      plan = boolean(flags, "plan") || false
+      text = boolean(flags, "text") || false
+      return recipe_ir(positional[1..], plan, text, stdout, stderr) if positional[0]? == "ir"
+      return usage(stderr) if flags.has_key?("plan") || flags.has_key?("text")
       now = if text = flags["now"]?
               Recipe::Schedule.parse_now(text) || raise BadArgument.new("--now is written YYYY-MM-DDTHH:MM, without a zone")
             else
