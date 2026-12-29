@@ -4,7 +4,7 @@ require "../src/burl_mount/saving"
 
 private alias Mount = Burl::Mount
 
-private def with_saving(&)
+private def with_saving(part = false, &)
   root = File.tempname("saving")
   Dir.mkdir(root, 0o700)
   path = File.join(root, "notes.burl")
@@ -14,6 +14,11 @@ private def with_saving(&)
   begin
     notes = Burl::Notes.new(writing.database.db)
     note = notes.create(nil, "A", "one")
+    if part
+      writing.close
+      writing = Mount::Writing.open(path, File.join(root, "state"), part: note.stable_id)
+      notes = Burl::Notes.new(writing.database.db)
+    end
     given = Mount::Given.new(Mount::Given.path(File.join(root, "run"), path), boot: "boot",
       alive: ->(o : Mount::Given::Owner) { Mount::Saving.alive?(o) })
     keeper = Mount::NotSaved.new(File.join(root, "state"), path, ->(s : String) { said << s; nil })
@@ -60,6 +65,26 @@ describe Burl::Mount::Saving do
       hooks.shut.call(row.stable_id).should be_false
       Burl::Archive.archive!(notes, note.id)
       hooks.shut.call(row.stable_id).should be_true
+    end
+  end
+
+  it "refuses a save of a note moved out of the part, and shows no text of it" do
+    with_saving(part: true) do |hooks, row, notes, note|
+      hooks.save.call(save_of(row, "two")).outcome.should eq Mount::Saver::Outcome::Saved
+      hooks.refused.call(row.stable_id, "lost".to_slice, Mount::Saver::Reason::Busy)
+      hooks.kept.call.size.should eq 1
+      top = notes.create(nil, "Top", "")
+      child = notes.create(note.id, "Child", "")
+      under = hooks.save.call(Mount::Saver::Save.new(child.stable_id, "x".to_slice, "", nil,
+        [] of Mount::Given::Owner?, "vim"))
+      under.outcome.should eq Mount::Saver::Outcome::Saved
+      notes.move(child.id, top.id)
+      expect_raises(Mount::Saver::Refusal, "MovedOut") do
+        hooks.save.call(Mount::Saver::Save.new(child.stable_id, "y".to_slice, "", nil,
+          [] of Mount::Given::Owner?, "vim"))
+      end
+      hooks.refused.call(child.stable_id, "y".to_slice, Mount::Saver::Reason::MovedOut)
+      hooks.kept.call.map(&.note).should eq [row.stable_id]
     end
   end
 

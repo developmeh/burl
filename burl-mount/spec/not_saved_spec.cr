@@ -54,6 +54,17 @@ describe Burl::Mount::NotSaved do
     end
   end
 
+  it "says which text held in memory made room for another" do
+    with_keeper(max: 8) do |keeper, said, folder|
+      Dir.mkdir_p(File.dirname(folder))
+      File.write(folder, "in the way")
+      keeper.keep(ID, "aaaaa".to_slice, "busy", NOW)
+      keeper.keep(ID, "bbbbb".to_slice, "busy", NOW + 1.second)
+      said.should contain "a text of note #{ID} held in memory was dropped to make room"
+      keeper.texts.map { |t| String.new(t.content) }.should eq ["bbbbb"]
+    end
+  end
+
   it "removes what is past its age when asked, with nothing new to keep" do
     with_keeper do |keeper, _, folder|
       keeper.keep(ID, "old\n".to_slice, "busy", NOW)
@@ -91,15 +102,6 @@ describe Burl::Mount::NotSaved do
       kept(folder).should eq ["bbbbb"]
       keeper.keep(ID, ("c" * 20).to_slice, "busy", NOW + 2.seconds)
       kept(folder).should eq ["c" * 20]
-    end
-  end
-
-  it "says so when the text cannot be written" do
-    with_keeper do |keeper, said, folder|
-      Dir.mkdir_p(File.dirname(folder))
-      File.write(folder, "in the way")
-      keeper.keep(ID, "tea".to_slice, "busy", NOW).should be_nil
-      said.should eq ["note #{ID} was not saved: busy. The text could not be kept either"]
     end
   end
 end

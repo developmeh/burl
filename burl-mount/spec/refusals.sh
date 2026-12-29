@@ -19,7 +19,7 @@ refused() {
 }
 
 "$mount" --version | grep -q '^burl-mount ' || fail version "no version line"
-"$mount" --help | grep -q '^usage: burl-mount \[--write\] NOTEBOOK FOLDER' || fail help "no usage"
+"$mount" --help | grep -q '^usage: burl-mount \[--write\] \[--note ID\] NOTEBOOK FOLDER' || fail help "no usage"
 refused arguments "usage: burl-mount" "$mount" only-one
 
 "$backend" create n.burl >/dev/null || fail setup "no notebook"
@@ -36,6 +36,8 @@ refused not-folder "is not a folder" "$mount" n.burl full/file
 
 refused no-fusermount "programs.fuse.enable = true;" env PATH=/nowhere "$mount" n.burl empty
 refused no-fusermount-elsewhere "install the fuse3 package" env PATH=/nowhere "$mount" n.burl empty
+refused note-id "--note takes a note's id" "$mount" --note Top n.burl empty
+refused note-absent "no note with that id" "$mount" --write --note 0123456789abcdef0123456789abcdef n.burl empty
 
 sqlite3 n.burl 'PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 45' >/dev/null
 before=$(sha256sum n.burl)

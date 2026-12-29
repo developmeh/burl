@@ -60,6 +60,19 @@ describe Burl::Mount::Notebook do
     end
   end
 
+  it "shows one note and what is under it, given its id" do
+    with_notebook do |path, _db, notes|
+      top = notes.create(nil, "Top", "")
+      part = notes.create(top.id, "Part", "mine")
+      notes.create(part.id, "Under", "")
+      notes.create(nil, "Beside", "")
+      tree = Burl::Mount::Notebook.new(path, part: part.stable_id).tree
+      names(tree).should eq(["Part", "Part.note.md"])
+      names(tree, part.stable_id).should eq(["Under.note.md"])
+      tree.note(top.stable_id).should be_nil
+    end
+  end
+
   it "has no trace of a note's guidance" do
     with_notebook do |path, db, notes|
       note = notes.create(nil, "A", "the body")
