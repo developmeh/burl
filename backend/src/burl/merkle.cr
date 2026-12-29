@@ -595,8 +595,8 @@ module Burl
       # The role of the link `Strip` makes for a small file.
       STRIPPED_ROLE = "embedded"
 
-      # Takes out of `large` the entry that is `file` held the large way.
       protected def self.take_large(large : Array(LinkedEntry), file : FileEntry) : Bool
+        # Takes out of `large` the entry that is `file` held the large way.
         at = large.index do |l|
           l.role == STRIPPED_ROLE && l.name == file.filename && l.content_hash == file.content_hash
         end
