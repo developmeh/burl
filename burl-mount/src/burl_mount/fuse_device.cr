@@ -16,9 +16,9 @@ module Burl
       class Failed < Exception
       end
 
-      # Read-only and nothing run from it. Never `allow_other` or
+      # Nothing run from it, and read-only without `--write`. Never `allow_other` or
       # `allow_root`: without them the kernel lets only the mounting user in.
-      OPTIONS = "ro,nosuid,nodev,noexec,default_permissions,auto_unmount," \
+      OPTIONS = "nosuid,nodev,noexec,default_permissions,auto_unmount," \
                 "fsname=burl,subtype=burl-mount"
 
       # The requests' largest, with room: none this filesystem takes carries
@@ -48,13 +48,14 @@ module Burl
         raise Failed.new("#{point} is not empty") unless Dir.empty?(point)
       end
 
-      def self.mount(point : String) : FuseDevice
+      def self.mount(point : String, *, write : Bool = false) : FuseDevice
         check_point!(point)
         ours, theirs = UNIXSocket.pair
         # The helper waits on its end with a blocking read, and inherits it.
         Socket.set_blocking(theirs.fd, true)
         LibC.fcntl(theirs.fd, LibC::F_SETFD, 0)
-        Process.new(fusermount, ["-o", OPTIONS, "--", point],
+        options = "#{write ? "rw" : "ro"},#{OPTIONS}"
+        Process.new(fusermount, ["-o", options, "--", point],
           env: {"_FUSE_COMMFD" => theirs.fd.to_s}, error: :inherit)
         theirs.close
         Socket.set_blocking(ours.fd, true)
