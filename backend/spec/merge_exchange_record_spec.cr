@@ -2,7 +2,7 @@ require "./spec_helper"
 require "file_utils"
 
 # A computer that types a code merges home's whole notebook after another
-# computer has synced. Helpers are prefixed `mxr_`.
+# computer has synced, whether it types a code or is paired. Helpers are prefixed `mxr_`.
 
 private MXR_F = "absent words".to_slice
 private MXR_G = "other words".to_slice
@@ -193,11 +193,11 @@ end
 
 # `A` is a whole copy. `B` edits and syncs, then `A` merges home's whole
 # notebook from a file.
-private def mxr_world(&)
+private def mxr_world(paired : Bool, &)
   was = ENV["BURL_DEVICE_ID"]?
   dir = File.tempname("burl-mxr")
   Dir.mkdir_p(dir)
-  world = MxrWorld.new(dir, false, false) { |_| }
+  world = MxrWorld.new(dir, paired, false) { |_| }
   begin
     yield world, dir
   ensure
@@ -218,34 +218,36 @@ private def mxr_bodies(db : Burl::Database) : Array(String)
   Burl::Notes.new(db.db).all.map { |n| "#{n.title}: #{n.body}" }.sort!
 end
 
-describe "a whole notebook merged from a file after another computer synced" do
-  it "takes what the other computer wrote" do
-    mxr_world do |world, _|
-      world.on('B') { |db| Burl::Notes.new(db.db).set_body(mxr_id(db, "Two"), "two, by B") }
-      world.sync('B')
-      mxr_merge(world)
-      mxr_bodies(world.db('A')).should eq(mxr_bodies(world.home))
-      {"One", "Two"}.each { |title| mxr_names(world.db('A'), title).should eq(mxr_names(world.home, title)) }
-    end
-  end
-
-  it "keeps the bytes of a file home only names" do
-    mxr_world do |world, dir|
-      path = File.join(dir, "bare-b.burl")
-      mxr_be('H')
-      world.home.publish_stripped_snapshot_to(path)
-      world.swap('B', path)
-      world.on('H') do |db|
-        id = mxr_id(db, "One")
-        Burl::Deleted.trash!(Burl::Notes.new(db.db), id)
-        Burl::Deleted.purge!(Burl::Notes.new(db.db), id)
+{false, true}.each do |paired|
+  describe "a whole notebook merged from a file after another computer synced, #{paired ? "paired" : "with a code"}" do
+    it "takes what the other computer wrote" do
+      mxr_world(paired) do |world, _|
+        world.on('B') { |db| Burl::Notes.new(db.db).set_body(mxr_id(db, "Two"), "two, by B") }
+        world.sync('B')
+        mxr_merge(world)
+        mxr_bodies(world.db('A')).should eq(mxr_bodies(world.home))
+        {"One", "Two"}.each { |title| mxr_names(world.db('A'), title).should eq(mxr_names(world.home, title)) }
       end
-      world.on('B') { |db| Burl::Attachments.new(db.db).move(mxr_files(db, "One").first, mxr_id(db, "Two")) }
-      world.sync('B')
-      mxr_merge(world)
-      mxr_names(world.db('A'), "Two").should eq(["f.bin", "g.bin"])
-      mxr_names(world.db('A'), "One").should be_empty
-      mxr_files(world.db('A'), "Two").map(&.absent?).should eq([false, false])
+    end
+
+    it "keeps the bytes of a file home only names" do
+      mxr_world(paired) do |world, dir|
+        path = File.join(dir, "bare-b.burl")
+        mxr_be('H')
+        world.home.publish_stripped_snapshot_to(path)
+        world.swap('B', path)
+        world.on('H') do |db|
+          id = mxr_id(db, "One")
+          Burl::Deleted.trash!(Burl::Notes.new(db.db), id)
+          Burl::Deleted.purge!(Burl::Notes.new(db.db), id)
+        end
+        world.on('B') { |db| Burl::Attachments.new(db.db).move(mxr_files(db, "One").first, mxr_id(db, "Two")) }
+        world.sync('B')
+        mxr_merge(world)
+        mxr_names(world.db('A'), "Two").should eq(["f.bin", "g.bin"])
+        mxr_names(world.db('A'), "One").should be_empty
+        mxr_files(world.db('A'), "Two").map(&.absent?).should eq([false, false])
+      end
     end
   end
 end
