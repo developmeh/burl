@@ -16,6 +16,12 @@ private def file_of(title, format = "markdown", extension = nil) : String
 end
 
 describe Burl::Mount::Names do
+  it "keeps a note off a name the mount takes for itself" do
+    named = Names.folder([note("_not-saved", 1)], ["_not-saved"])[id(1)]
+    named.folder.should_not eq "_not-saved"
+    named.folder.should start_with "_not-saved~"
+  end
+
   it "puts .note before the ending, so no title is a file a program obeys" do
     file_of("CLAUDE").should eq("CLAUDE.note.md")
     file_of("Makefile").should eq("Makefile.note.md")

@@ -36,6 +36,24 @@ describe Burl::Mount::NotSaved do
     end
   end
 
+  it "lists what it holds, with the note, the time and the bytes" do
+    with_keeper do |keeper, _, _|
+      keeper.texts.should be_empty
+      keeper.keep(ID, "tea\n".to_slice, "busy", NOW)
+      keeper.texts.map { |t| {t.note, t.at, t.size, String.new(t.content)} }.should eq [{ID, NOW, 4, "tea\n"}]
+    end
+  end
+
+  it "holds a text it cannot write in memory, and says so" do
+    with_keeper do |keeper, said, folder|
+      Dir.mkdir_p(File.dirname(folder))
+      File.write(folder, "in the way")
+      keeper.keep(ID, "tea\n".to_slice, "busy", NOW).should be_nil
+      said.should eq ["note #{ID} was not saved: busy. The text could not be written, and is held until unmount"]
+      keeper.texts.map { |t| {t.note, String.new(t.content)} }.should eq [{ID, "tea\n"}]
+    end
+  end
+
   it "removes what is past its age when asked, with nothing new to keep" do
     with_keeper do |keeper, _, folder|
       keeper.keep(ID, "old\n".to_slice, "busy", NOW)

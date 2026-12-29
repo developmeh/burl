@@ -26,6 +26,8 @@ private class Mounted
   property refuse : Saver::Reason? = nil
   property during : Proc(Nil)? = nil
   property shut = false
+  property kept = [] of Burl::Mount::NotSaved::Text
+  getter opened = [] of {String, String}
   property answer = Saver::Result.new(Saver::Outcome::Saved)
   @unique = 0_u64
 
@@ -49,8 +51,10 @@ private class Mounted
         nil
       end,
       said: ->(s : String) { @said << s; nil },
-      shut: ->(_id : String) { @shut })
-    @server = Mount::Server.new(-> { Mount::Tree.new(@rows) }, 1000_u32, 100_u32, writing: hooks)
+      shut: ->(_id : String) { @shut },
+      kept: -> { @kept })
+    @server = Mount::Server.new(-> { Mount::Tree.new(@rows) }, 1000_u32, 100_u32,
+      ->(o : Mount::Server::Opened) { @opened << {o.stable_id, o.version}; nil }, writing: hooks)
   end
 
   def call(opcode : UInt32, node : UInt64, body : Bytes, pid = VIM) : {Int32, Bytes}
@@ -157,6 +161,28 @@ private class Mounted
     write(handle, text, pid: pid)
     release(handle)
     node
+  end
+
+  def child(parent : UInt64, name : String) : {Int32, UInt64}
+    error, body = call(Mount::Op::LOOKUP, parent, named(Bytes.empty, name))
+    return {error, 0_u64} unless error == 0
+    {0, body.to_unsafe.as(Wire::EntryOut*).value.nodeid}
+  end
+
+  def names(node : UInt64) : Array(String)
+    handle = call(Mount::Op::OPENDIR, node, Bytes.new(8))[1].to_unsafe.as(Wire::OpenOut*).value.fh
+    ask = Wire::ReadIn.new
+    ask.fh = handle
+    ask.size = 4096_u32
+    body = call(Mount::Op::READDIR, node, bytes(ask))[1]
+    names = [] of String
+    at = 0
+    while at < body.size
+      length = (body.to_unsafe + at).as(Wire::Dirent*).value.namelen.to_i
+      names << String.new(body[at + sizeof(Wire::Dirent), length])
+      at += sizeof(Wire::Dirent) + (length + 7) // 8 * 8
+    end
+    names - [".", ".."]
   end
 
   def find(name : String) : Int32
@@ -498,5 +524,39 @@ describe "Burl::Mount::Server and the files an editor makes" do
   it "shows folders that can be written in, so the calls reach it" do
     m = Mounted.new
     m.mode(ROOT).should eq 0o040700
+  end
+end
+
+describe "Burl::Mount::Server and the texts nothing took" do
+  stamp = Time.utc(2026, 1, 2, 3, 4, 5)
+  file = "A 2026-01-02T030405Z.txt"
+  text = ->(note : String, body : String) do
+    Burl::Mount::NotSaved::Text.new(note, stamp, body.bytesize, nil, body.to_slice)
+  end
+
+  it "shows their folder only while there is one, under the note's title" do
+    m = Mounted.new
+    m.names(ROOT).should eq ["A.note.md"]
+    m.child(ROOT, "_not-saved")[0].should eq Errno::ENOENT.value
+    m.kept = [text.call("s1", "lost\n"), text.call("s1", "more\n"), text.call("gone", "old\n")]
+    m.names(ROOT).should eq ["A.note.md", "_not-saved"]
+    _, folder = m.child(ROOT, "_not-saved")
+    m.mode(folder).should eq 0o040500
+    m.names(folder).should eq [file, "A 2026-01-02T030405Z 2.txt", "gone 2026-01-02T030405Z.txt"]
+  end
+
+  it "lets one be read and logs it as no version, and changes nothing there" do
+    m = Mounted.new
+    m.kept = [text.call("s1", "lost\n")]
+    _, folder = m.child(ROOT, "_not-saved")
+    _, node = m.child(folder, file)
+    m.mode(node).should eq 0o100400
+    m.open(WRONLY, at: node)[0].should eq Errno::EROFS.value
+    handle = m.open(0_u32, at: node)[1]
+    m.read(handle).should eq "lost\n"
+    m.opened.should eq [{"s1", "not-saved"}]
+    m.reads.should be_empty
+    m.create("sedAb12Cd", parent: folder)[0].should eq Errno::EPERM.value
+    m.call(Mount::Op::UNLINK, folder, "#{file}\0".to_slice)[0].should eq Errno::EPERM.value
   end
 end
