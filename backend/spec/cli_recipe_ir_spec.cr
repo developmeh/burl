@@ -93,7 +93,9 @@ describe "burl-backend recipes ir" do
       list["verb"]["title"].as_s.should eq("file")
       list["items"].as_i.should eq(2)
       list["passes"].as_a.map(&.["item"].as_s).should eq(["Call the plumber +office", "Buy stamps +office"])
-      move = list["passes"][0]["steps"][1]
+      call = list["passes"][0]["steps"][1]
+      call["node"].as_s.should eq("call")
+      move = call["steps"][0]
       move["node"].as_s.should eq("write")
       move["changes"].as_a.map { |c| {c["note"]["title"].as_s, c["added"].as_a.map(&.as_s), c["removed"].as_a.map(&.as_s)} }
         .should eq([{"Inbox", [] of String, ["Call the plumber +office"]}, {"Office", ["Call the plumber +office"], [] of String}])

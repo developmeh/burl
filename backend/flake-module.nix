@@ -82,7 +82,9 @@
         # way database.cr does with the live schema.
         src = specBinary.suiteSrc {
           dir = "backend";
-          files = [ "src" "spec" "shard.yml" "shard.lock" "db/schema.sql" ];
+          # cli_recipe_ir_spec.cr runs every recipe the guide shows.
+          files = [ "src" "spec" "shard.yml" "shard.lock" "db/schema.sql"
+            "../docs/guide/recipes.md" ];
         };
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         preBuild = vendorShards;
