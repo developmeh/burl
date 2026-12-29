@@ -1174,7 +1174,9 @@ module Burl
         # A copy that fetched bytes this notebook lacks has the same tree.
         filled = {0, 0_i64}
         unless db.db.using_connection { |conn| prepared.byte_source.fillable(conn) }.empty?
-          WriteTransaction.open(db.db) { |conn| filled = prepared.byte_source.fill_empty(conn) } # rule:fillunmoved
+          WriteTransaction.open(db.db) do |conn|
+            db.merkle.on_connection(conn) { filled = fill_and_name(conn, source.attachments, prepared.byte_source) } # rule:fillunmoved
+          end
         end
         already = Result.new(nil, nil, 0,
           nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero? && decorated.zero? &&
@@ -1643,7 +1645,7 @@ module Burl
         # Filled on this copy of home, to count what the drain would.
         filled = {0, 0_i64}
         mirror.db.using_connection do |conn|
-          conn.transaction { filled = prepared.byte_source.fill_empty(conn) } # rule:fillreport
+          conn.transaction { filled = fill_and_name(conn, source.attachments, prepared.byte_source) } # rule:fillreport
         end
         report = Report.new(source.copy_id, prepared.base, source.theirs_root,
           nothing_to_do: runs.zero? && decoration.empty? && trust.empty? && filled[0].zero?, detail: detail,
@@ -2048,6 +2050,19 @@ module Burl
       end
     end
 
+    # Theirs' changes less those that are only names a copy without
+    # attachments never showed: it left them alone, so what home did to
+    # their note stands.
+    private def self.without_hidden_names(changes : Array(Merkle::Diff::Change)) : Array(Merkle::Diff::Change)
+      changes.compact_map do |change|
+        base, other = change.base, change.other
+        next change unless base && other && change.fields.includes?("attachments")
+        next change unless base.attached.same_files?(other.attached, hidden: true) # rule:hiddenname
+        fields = change.fields - ["attachments"]
+        fields.empty? ? nil : change.copy_with(fields: fields)
+      end
+    end
+
     # The classification itself: both sides diffed from the base, and
     # every theirs-side change planned against what mine did to the same
     # note. Returns the `Pass` unapplied — planning writes nothing, which
@@ -2057,6 +2072,7 @@ module Burl
                           import_id : String) : Pass
       mine_changes = Merkle::Diff.between_roots(store, base, store, home_live)
       theirs_changes = Merkle::Diff.between_roots(store, base, store, source.theirs_root)
+      theirs_changes = without_hidden_names(theirs_changes)
       pins = theirs_pins(store, source.theirs_root)
       from_home = pins["guidance_from_home"]?
       shape = fork_shape(store, conn, source, base, pins)
@@ -4763,6 +4779,7 @@ module Burl
         @updates.each { |sid, fields| update(sid, fields) }
         survivors = reparent_survivors
         keeping_contents do
+          @empty_before = Import.empty_held(@conn, Attachments.empty_files(@conn)) # rule:emptybefore
           @delete_set.each do |sid|
             if id = @ids[sid]?
               Notes.delete_row!(@conn, id)

@@ -574,7 +574,7 @@ module Burl
       # compared across the two ways, since the large way holds one type
       # per contents. Nor is a second name of one contents missing from
       # such a side a change: the large way holds one name per note.
-      def same_files?(other : Attached) : Bool
+      def same_files?(other : Attached, hidden : Bool = false) : Bool
         return true if self == other
         return false unless shortcuts.map(&.filename).sort! == other.shortcuts.map(&.filename).sort!
         mine, theirs = files.dup, other.files.dup
@@ -586,7 +586,8 @@ module Burl
         mine.reject! do |f|
           other.linked.any? do |l|
             l.role == STRIPPED_ROLE && l.content_hash == f.content_hash && l.name != f.filename &&
-              files.any? { |b| b.filename == l.name && b.content_hash == f.content_hash }
+              (files.any? { |b| b.filename == l.name && b.content_hash == f.content_hash } ||
+                (hidden && linked.any? { |b| b.name == l.name && b.content_hash == f.content_hash }))
           end
         end
         mine.empty? && theirs.empty? && large.empty? && other_large.empty?

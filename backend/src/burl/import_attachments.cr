@@ -1,3 +1,5 @@
+require "./import_fill"
+
 module Burl
   # The attachment step of a drain (ADR-0055, plan 280, #588).
   #
@@ -447,6 +449,8 @@ module Burl
         @attachment_notes[sid] = {base_obj, theirs_obj}
       end
 
+      @empty_before = [] of EmptyHeld
+
       # Run inside the apply's window, with theirs' scratch attached as
       # `theirs`, which is where every byte that arrives is copied from.
       private def write_attachments : Nil
@@ -477,7 +481,7 @@ module Burl
       # notes whose attachments did not change too. Without this the copy,
       # once deleted, may have held the only ones.
       private def fill_empty_records : Nil
-        count, total = byte_source.fill_empty(@conn)
+        count, total = Import.fill_and_name(@conn, @source.attachments, byte_source, @empty_before)
         @attachment_count += count
         @attachment_bytes += total
       end
@@ -592,23 +596,26 @@ module Burl
         true
       end
 
-      # Whether `row`, a file the base lists, is a second name of one
-      # contents on its note and theirs holds small files the large way. The
-      # large way holds one name per contents, the first in byte order
-      # (`Strip`), so theirs never showed this one.
+      # Whether to keep a small name the base has and theirs lacks, since
+      # theirs may never have shown it. A copy without attachments holds one
+      # name per contents on a note: the large way's where the note has one,
+      # whatever the names' order, else the first in byte order (`Strip`).
+      # Filled other than by a merge, it keeps that shape. So a name comes
+      # back where the two cannot be told apart. Each clause keeps; none
+      # removes.
       private def never_held?(sid : String, row : AttachmentRow, base_obj : Merkle::NoteObject?) : Bool
-        earlier = base_obj.try(&.attached.files.any? do |f|
-          f.content_hash == row.digest && f.filename < row.filename
-        end)
-        !!earlier && names_only_theirs?
-      end
-
-      # Whether theirs holds any small file by name, as a copy without
-      # attachments does.
-      private def names_only_theirs? : Bool
-        @source.attachments.each_value.any? do |rows|
-          rows.any? { |r| r.kind.chunked? && 0 < r.size <= Attachments::SQLAR_MAX_BYTES }
-        end
+        base = base_obj.try(&.attached) || return false
+        return false unless base.files.any? { |f| f.filename == row.filename && f.content_hash == row.digest }
+        same = (@source.attachments[sid]? || [] of AttachmentRow).select { |r| r.digest == row.digest }
+        earlier = base.files.any? { |f| f.content_hash == row.digest && f.filename < row.filename }
+        hidden = earlier || base.linked.any? { |l| l.content_hash == row.digest }
+        # Theirs shows these contents the large way here.
+        return true if hidden && same.any?(&.kind.chunked?) # rule:neverheldlarge
+        # Theirs shows one of the base's small names the small way, so it has
+        # its own view of them: what it lacks it removed.
+        return false if same.any? { |r| r.kind.sqlar? && base.files.any? { |f| f.filename == r.filename && f.content_hash == r.digest } } # rule:showssmall
+        (earlier && Import.holds_small_large?(@source.attachments)) ||                                                                    # rule:neverheldearlier
+          (hidden && Import.names_only?(@source.attachments))                                                                             # rule:neverheldempty
       end
 
       private def merge_attachment(sid : String, note_id : Int64, filename : String,
