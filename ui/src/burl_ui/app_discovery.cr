@@ -108,12 +108,20 @@ module Burl
 
       @disc_synced = [] of Burl::Serve::SyncRecord::Entry
 
+      # "open here": this notebook has synced with that computer at that
+      # address. synced.json holds the computer's root and the row its new
+      # key, so the two meet at the key kept for the address under the root.
       private def disc_row_open_here?(r : Burl::Discovery::Listing::Row) : Bool
-        return false if @disc_synced.empty?
+        key = r.new_fingerprint
+        return false if @disc_synced.empty? || key.nil? || r.moved_from
         own = Burl::Identity::Link.notebook_of(@db.db)
+        url = r.base_url.rstrip('/')
         @disc_synced.any? do |entry|
-          entry.url == r.base_url && (entry.computer == r.fingerprint || entry.computer == r.new_fingerprint) &&
-            (entry.their_notebook.nil? || entry.their_notebook == own)
+          next false unless entry.url.rstrip('/') == url
+          next false unless entry.their_notebook.nil? || entry.their_notebook == own
+          host = Burl::Serve::KnownHosts.host_of(entry.url) || next false
+          kept = Burl::Serve::KnownHostKeys.entry_for(host) || next false
+          kept.root == entry.computer && kept.ended.nil? && kept.fingerprint == key
         end
       end
 
@@ -246,6 +254,8 @@ module Burl
         # Identity dialog, so its listing stays up while that box is open.
         up ||= @mode == Mode::Identity && person_stage.type?
         up ||= get_page_listing?
+        # And while the file is chosen, so the row pressed is still listed.
+        up ||= @mode == Mode::FileBrowser && @browse_purpose.get_notebook?
         @get_list = nil unless up
         close_discovery! unless up
       end

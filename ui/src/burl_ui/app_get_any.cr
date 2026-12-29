@@ -35,8 +35,8 @@ module Burl
       # The fetch under way is a get: the computer named, and whether a code
       # was needed for it.
       @get_landing : {String, String, Bool}? = nil
-      # The offer to pair with the computer a notebook came from: its words,
-      # that computer's address, and the notebook they are about.
+      # The offer to pair with the computer a notebook came from: that
+      # computer's name and address, and the notebook it is about.
       @get_offer : {String, String, String}? = nil
 
       @empty_get_rect : {Int32, Int32, Int32, Int32}? = nil
@@ -100,14 +100,27 @@ module Burl
 
       # A got notebook is open: offer to pair, where a code was needed.
       private def offer_pairing!(computer : String, url : String) : Nil
-        line = "Got #{File.basename(@db.path)} from #{computer}. " \
-               "Pair with #{computer}, so that no code is needed next time?"
-        @get_offer = {line, url, @db.path}
+        @get_offer = {computer, url, @db.path}
         async_changed!
       end
 
       def pair_offer : String?
-        @get_offer.try { |line, _, path| line if path == @db.path }
+        @get_offer.try { |computer, _, path| pair_offer_line(File.basename(path), computer) if path == @db.path }
+      end
+
+      private def pair_offer_line(file : String, computer : String) : String
+        "Got #{file} from #{computer}. Pair with #{computer}, so that no code is needed next time?"
+      end
+
+      # The offer in `room` pixels: the names are cut, never the question.
+      private def pair_offer_fitted(room : Int32) : String?
+        return unless (line = pair_offer) && (offer = @get_offer)
+        return line if measure_text(line, MENU_FONT_SIZE) <= room
+        each = {(room - measure_text(pair_offer_line("", ""), MENU_FONT_SIZE)) // 3, 0}.max
+        file, computer = {File.basename(offer[2]), offer[0]}.map do |name|
+          Footer.truncate(name, each) { |s| measure_text(s, MENU_FONT_SIZE) }
+        end
+        pair_offer_line(file, computer)
       end
 
       private def get_pair! : Nil
@@ -134,17 +147,6 @@ module Burl
 
       private def get_from_address! : Nil
         get_from!(pull_address, "") if get_address_offered?
-      end
-
-      # "open here" on a row: this notebook has synced with that computer at
-      # that address. Read from this computer's own record.
-      def disc_open_here?(url : String, computer : String?) : Bool
-        return false if @db.in_memory? || computer.nil?
-        own = Burl::Identity::Link.notebook_of(@db.db)
-        sync_record.computers(@db.path).any? do |entry|
-          entry.url == url && entry.computer == computer &&
-            (entry.their_notebook.nil? || entry.their_notebook == own)
-        end
       end
 
       # The empty page's button: the list, and only now is anything asked.
@@ -298,14 +300,14 @@ module Burl
 
       private def draw_get_offer : Nil
         @pairing_strip_hits.clear
-        return unless line = pair_offer
+        return unless pair_offer
         y = content_h
         Raylib.draw_rectangle(0, y, @window_w, GET_OFFER_H, SHADER_OFFER_BG)
         draw_hrule(0, y, @window_w, shader_offer_line_color)
         buttons = [{"Pair...", "get-pair"}, {"Not now", "get-pair-not-now"}]
         widths = buttons.map { |label, _| measure_text(label, MENU_FONT_SIZE) + 24 }
         right = @window_w - GET_OFFER_PAD - widths.sum - GET_OFFER_PAD * buttons.size
-        text = Footer.truncate(line, {right - GET_OFFER_PAD, 0}.max) { |s| measure_text(s, MENU_FONT_SIZE) }
+        text = pair_offer_fitted({right - GET_OFFER_PAD, 0}.max) || return
         draw_text(text, GET_OFFER_PAD, y + (GET_OFFER_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
           shader_offer_text_color)
         x = right + GET_OFFER_PAD
