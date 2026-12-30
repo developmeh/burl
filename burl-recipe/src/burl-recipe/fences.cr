@@ -14,7 +14,7 @@ module BurlRecipe
     # So a ```recipe line inside another fence (a recipe quoted as an
     # example in a ```` or ~~~ fence) is that fence's text, not a recipe
     # (plan 430 backlog (n)), and a ```python line inside a recipe fence
-    # no longer closes it. A recipe fence opens only on ```recipe, as before.
+    # no longer closes it. A recipe fence opens only on ```recipe, with or without a review mark.
     #
     # A body that does not contain RECIPE_OPENER has no recipe fence, since
     # a line that strips to exactly that contains it, so it is not scanned.
@@ -26,7 +26,7 @@ module BurlRecipe
       scan(body)
     end
 
-    # The one line a recipe fence opens on, after stripping.
+    # What a recipe fence opens on, after stripping.
     RECIPE_OPENER = "```recipe"
 
     # `.of` without its shortcut: every line read. Public so that a
@@ -43,13 +43,20 @@ module BurlRecipe
           docs << Fence.new(start + 2, lines[(start + 1)...i]) if recipe
           open = nil
         elsif m = stripped.match(/\A(`{3,}|~{3,})/)
-          open = {m[1], i, stripped == RECIPE_OPENER}
+          open = {m[1], i, recipe_opener?(stripped)}
         end
       end
       if (fence = open) && fence[2]
         docs << Fence.new(fence[1] + 2, lines[(fence[1] + 1)..])
       end
       docs
+    end
+
+    # Whether `stripped` opens a recipe fence: RECIPE_OPENER, alone or
+    # before a `{review}` mark, which asks for a sign-off on the block.
+    private def self.recipe_opener?(stripped : String) : Bool
+      return false unless stripped.starts_with?(RECIPE_OPENER)
+      BurlMd::Reviews.unmarked(stripped) == RECIPE_OPENER
     end
 
     # Whether `stripped` closes a fence opened by `marks`: only that
