@@ -37,7 +37,7 @@ module Burl
       # undo can take those back too.
       def run(notes : Notes, args : Args) : Done
         id = args.note(notes, "id")
-        title = WikiLinks.as_read(args.text("title"))
+        title = title_for(notes, id, args)
         before = notes.find(id).not_nil!.title
         done = nil.as(Done?)
         begin
@@ -78,7 +78,7 @@ module Burl
       def preview(notes : Notes, args : Args) : Preview
         id = args.note(notes, "id")
         before = notes.find(id).try(&.title)
-        title, bodies = notes.rename_preview(id, WikiLinks.as_read(args.text("title")))
+        title, bodies = notes.rename_preview(id, title_for(notes, id, args))
         changes = [] of Change
         changes << Change.new(id, "title", before, title) unless before == title
         bodies.keys.sort!.each do |note_id|
@@ -86,6 +86,14 @@ module Burl
         end
         Preview.new(changes, ["the links table and each changed note's hash, which follow " \
                               "the bodies", "rich-text span offsets, shifted to match"])
+      end
+
+      # The new title as it is read. An empty one stops here: `Notes#rename`
+      # takes it, since a title already empty may be written back.
+      private def title_for(notes : Notes, id : Int64, args : Args) : String
+        title = WikiLinks.as_read(args.text("title"))
+        return title unless title.empty?
+        raise Refused.new("there is no title to give #{notes.find(id).try(&.title)}")
       end
     end
   end

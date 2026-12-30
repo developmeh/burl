@@ -784,7 +784,7 @@ In each pattern, a braced slot such as `{id: note}` is a value you fill in, and 
 
 | Step | What it does | `as` holds |
 |---|---|---|
-| `Rename {id: note} to {title: text}` | Gives a note a new title. | the note |
+| `Rename {id: note} to {title: text}` | Gives a note a new title. An empty one stops the step: `there is no title to give Log`. | the note |
 | `Archive {id: note}` | Archives a note and every note under it. | the note |
 | `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project, each with the lines indented under it, from one todo.txt note to the end of another. It runs `Tasks of ... with status "open" and project ...` and then `Move`, and **step into** shows those two steps. | nothing |
 | `Move tasks from {from: note} to {to: note}` and `Move tasks from {from: note} matching {q: text} to {to: note}` | Moves every task, open and done, each with the lines indented under it, from one todo.txt note to the end of another; with `matching`, only the tasks a search query matches. It runs `Tasks of` and then `Move`. | nothing |
