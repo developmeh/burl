@@ -244,8 +244,11 @@ done
   a mutant on disk also left `in-flight.tsv` in `--out`; the resumed run
   restores the one file the marker names and runs that mutant again.
   Any other change in the tree refuses
-  with 3. The baseline is run again unless `--baseline-key` finds one, and the
-  whole-suite budget goes on from what the recorded rows spent.
+  with 3. The whole-suite budget goes on from what the recorded rows spent.
+  A root's baseline is run again when the first of its remaining mutants
+  comes, unless `--baseline-key` finds one, and a spec file is compiled
+  alone when its first one comes. So a start costs what the mutants it
+  reaches need, however long the sites file is.
 - **`--chunk N`** stops after N mutants. The status is 18 while sites
   remain and 0 when the last one is recorded, so a supervisor that
   restarts on 18 and stops on anything else runs the file to its end.
@@ -255,8 +258,8 @@ done
   mutated source.
 - **`--baseline-key KEY`** uses the baseline an earlier start in the same
   `--out` took under the same `KEY`, instead of running the unmutated
-  suite again. The key is how long a baseline may be trusted: give every
-  start of one night the same one, and the next night another. A baseline
+  suite again. The key is how long a baseline may be trusted: a new key
+  takes a new one, and starts that share a key share it. A baseline
   is kept only when it is all green. It is used again only when the
   commit, the compiler, the environment, the link flags, the deadline and
   the memory cap are unchanged. The log names whatever differs.

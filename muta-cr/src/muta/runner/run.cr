@@ -106,8 +106,6 @@ module Muta
             prepare(root, File.join(dest, "prepare-#{root.name}.log"))
             Entry.write(root)
           end
-          precheck(located, dest)
-          roots.each { |root| baseline(root, dest) }
           more = loop_over(located, dest, done)
         ensure
           # On every way out, a refusal included: a guard that refuses
@@ -157,28 +155,31 @@ module Muta
         raise Refusal.new("#{root.name}'s prepare command could not run: #{ex.message}", 15)
       end
 
-      # Whether each affine file compiles alone. Some do not: a spec that
+      # What a mutant needs before it is applied, got when its first one
+      # comes: its root's baseline, and whether its affine file compiles
+      # alone. A run that is stopped and started again pays for what the
+      # mutants it reaches need, not for what the whole sites file does.
+      private def ready(site : Sites::Site, root : Root, dest : String) : Nil
+        baseline(root, dest) unless @baselines.has_key?(root.name)
+        spec = Affine.for(root, rel_to(root, site.path)) || return
+        precheck(root, spec, dest) unless @usable.has_key?(key(root, spec))
+      end
+
+      # Whether an affine file compiles alone. Some do not: a spec that
       # uses a helper another spec file defines compiles only with the
-      # whole directory. Counted and named up front, so those mutants
-      # read AFFINE-UNUSABLE and not as a floor that moved.
-      private def precheck(located : Array({Sites::Site, Root}), dest : String) : Nil
-        targets = located.compact_map do |site, root|
-          Affine.for(root, rel_to(root, site.path)).try { |spec| {root, spec} }
-        end.uniq! { |root, spec| {root.name, spec} }
-        targets.each do |root, spec|
-          log = File.join(dest, "precheck-#{root.name}-#{spec.gsub('/', '_')}.log")
-          built = begin
-            @toolchains[root.name].build(spec, log).built?
-          rescue Refusal
-            false
-          end
-          @usable[key(root, spec)] = built
-          next if built
-          why = File.read_lines(log).find(&.starts_with?("Error:")) rescue nil
-          @o.stdout.puts "affine UNUSABLE: #{File.join(root.dir, spec)} -- #{why}"
+      # whole directory. Asked of the unmutated tree and named, so its
+      # mutants read AFFINE-UNUSABLE and not STILLBORN or killed.
+      private def precheck(root : Root, spec : String, dest : String) : Nil
+        log = File.join(dest, "precheck-#{root.name}-#{spec.gsub('/', '_')}.log")
+        built = begin
+          @toolchains[root.name].build(spec, log).built?
+        rescue Refusal
+          false
         end
-        good = @usable.count { |_, v| v }
-        @o.stdout.puts "affine targets: #{good} usable, #{@usable.size - good} unusable"
+        @usable[key(root, spec)] = built
+        return if built
+        why = File.read_lines(log).find(&.starts_with?("Error:")) rescue nil
+        @o.stdout.puts "affine UNUSABLE: #{File.join(root.dir, spec)} -- #{why}"
       end
 
       # The unmutated suite of one root: the failing identities every
@@ -261,7 +262,6 @@ module Muta
       private def loop_over(located : Array({Sites::Site, Root}), dest : String,
                             done : Array(Gate::Results::Row)) : Bool
         results = File.join(dest, "results.tsv")
-        File.open(results, "w") { |f| Gate::Results.write_header(f) } if done.empty?
         crashes = CrashStreak.new
         stillborn = StillbornStreak.new
         @full_left = budget_left(dest, done)
@@ -273,6 +273,8 @@ module Muta
           return true if ran == @o.chunk
           ran += 1
           Disk.require_free([@dir, dest, @cache], @o.min_free_mb, @o.free_kb, "before mutant #{n}")
+          ready(site, root, dest)
+          File.open(results, "w") { |f| Gate::Results.write_header(f) } if done.empty? && ran == 1
           Progress.mark(dest, n, site.path)
           budget = @full_left
           row, crash = mutant(site, root, n, dest, flags)
