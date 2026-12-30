@@ -538,7 +538,7 @@ end
 
 private module Templates
   # The seeds every check runs, about half a minute of them on a busy desk. The last two
-  # raise (3196).
+  # raised until 3196 was mended.
   FIXED = (1..250).to_a + [1190, 1477]
 
   PREVIEW = {"stopped where the preview showed nothing", "the preview said otherwise"}
@@ -546,9 +546,6 @@ private module Templates
   # Why `draw` breaks its promise, when that is known: nil is a new break,
   # whichever seed found it.
   def self.known(draw : Draw, wrong : {String, String}) : String?
-    if wrong[0] == "raised" && wrong[1].includes?("read-only: rename rejected")
-      return "rename after delete or archive raises (3196)"
-    end
     return unless wrong[0].in?(PREVIEW)
     # Each step by itself, on a list of one, keeps every promise: what
     # broke it is that a preview does not carry what came before (3189).
@@ -560,8 +557,7 @@ private module Templates
     "the preview does not carry what came before (3189)" if alone
   end
 
-  CAUSES = {"rename after delete or archive raises (3196)",
-            "the preview does not carry what came before (3189)"}
+  CAUSES = {"the preview does not carry what came before (3189)"}
 end
 
 describe "random recipes made from the templates' parts" do
