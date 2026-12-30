@@ -1,0 +1,25 @@
+# A quoted value of a step, given other ways. kind ; the step, {} where the
+# value goes ; the value written plain ; what an empty one must do. A bare
+# name from an earlier step, and a quote holding that name in braces, must do
+# as the plain one does. An empty text is there to read, so it is either
+# taken or marked, never a stop at run time.
+tasks;Add a row to table named {} in [[Sheet]] from it;T;marked
+tasks;Add rows to table named {} in [[Sheet]] from it;T;marked
+tasks;Move it to heading named {} in [[Board]];H;marked
+tasks;Move it before task like {} in [[Out]];anchor;marked
+# A name from an earlier step holds text, which no date slot takes.
+tasks;Set due of it to {};{today};marked;text
+tasks;Set priority of it to {};A;marked
+tasks;Set status of it to {};done;marked
+rows;Add a row to table named {} in [[Sheet]] from it;T;marked
+rows;Add rows to table named {} in [[Sheet]] from it;T;marked
+rows;Set {} of it to "z";A;marked
+rows;Set "A" of it to {};z;works
+rows;Clear {} of it;A;marked
+rows;Replace rows of table named {} in [[Sheet]] with it;T;marked
+rows;Make note {} under [[Folder]] from template [[Tpl]] with it;made;marked
+notes;Add rows to table named {} in [[Sheet]] from it;T;marked
+notes;Rename it to {};renamed;marked
+notes;Add text {} to it;more;works
+notes;Replace text of it with {};new;works
+attachments;Rename attachment it of [[BOX]] to {};new.txt;marked

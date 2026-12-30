@@ -8,11 +8,38 @@ require "../src/burl/mcp"
 private module Templates
   DAY = Time.utc(2026, 12, 29)
 
-  record Cell, kind : String, step : String, direct : Bool, each : Bool
+  # `pre` is the lines before the step; `way` how its value is given.
+  record Cell, kind : String, step : String, direct : Bool, each : Bool,
+    pre : Array(String) = [] of String, way : String = ""
 
   CELLS = File.read_lines(File.join(__DIR__, "rules", "templates", "fits.tsv"))
     .reject { |l| l.blank? || l.starts_with?('#') }
     .map { |l| k, s, d, e = l.split(';'); Cell.new(k, s, d == "fits", e == "fits") }
+
+  WAYS = {"empty", "a name", "braces"}
+
+  # Each cell of `values.tsv` with its value given each way, as the cell of
+  # `fits.tsv` for the plain one says it fits.
+  def self.valued : Array(Cell)
+    File.read_lines(File.join(__DIR__, "rules", "templates", "values.tsv"))
+      .reject { |l| l.blank? || l.starts_with?('#') }.flat_map do |line|
+      fields = line.split(';')
+      kind, step, plain, empty = fields[0, 4]
+      names_marked = fields[4]? == "text"
+      # The title of `Make note` takes a column in `fits.tsv`.
+      like = CELLS.find! { |c| c.kind == kind && c.step.sub(" {A}", "") == step.sub("{}", plain.inspect) }
+      declare = ["Declare #{plain.inspect} and \"x\" as given", "Destructure given as val and other"]
+      WAYS.to_a.map do |way|
+        written, pre = case way
+                       when "empty"  then { %(""), [] of String }
+                       when "a name" then {"val", declare}
+                       else               { %("{val}"), declare }
+                       end
+        held = !(way == "empty" && empty == "marked") && !(way != "empty" && names_marked)
+        Cell.new(kind, step.sub("{}", written), like.direct && held, like.each && held, pre, way)
+      end
+    end
+  end
 
   ITEM = {"tasks" => "task", "rows" => "row", "notes" => "note", "attachments" => "attachment",
           "lines" => "line", "headings" => "heading", "codes" => "code"}
@@ -96,7 +123,7 @@ private module Templates
 
   record Made, template : String, cell : Cell, count : String do
     def name : String
-      "#{template} | #{cell.kind} | #{count} | #{cell.step}"
+      "#{template} | #{cell.kind} | #{count} | #{cell.step}#{cell.way.empty? ? "" : " (#{cell.way})"}"
     end
 
     def fits? : Bool
@@ -106,6 +133,12 @@ private module Templates
 
   def self.all : Array(Made)
     made = [] of Made
+    valued.each do |cell|
+      {"one", "many"}.each do |count|
+        made << Made.new("direct", cell, count) if cell.direct || (cell.way == "empty" && !cell.each)
+        made << Made.new("through", cell, count) if cell.each || (cell.way == "empty" && !cell.direct)
+      end
+    end
     CELLS.each do |cell|
       COUNTS.each_key do |count|
         made << Made.new("direct", cell, count)
@@ -126,11 +159,11 @@ private module Templates
     part_way = made.template == "part way"
     notebook(notes, db, kind, count, part_way, made.cell.step)
     step = made.cell.step.gsub("[[BOX]]", "[[Box #{count}]]")
-    in_verb = step.gsub(/\bit\b/, "x")
+    in_verb = (made.cell.pre + [step.gsub(/\bit\b/, "x")]).join("\n  ")
     in_verb += "\n  Find line like \"*{x.#{FIELD[kind]}}*\" in [[Guard]] as seen and _" if part_way
     head = "Recipe: r\n  #{source(kind, count)}\n"
     body = case made.template
-           when "direct"   then head + "  #{step}"
+           when "direct"   then head + "  " + (made.cell.pre + [step]).join("\n  ")
            when "filtered" then head + "  First 2 of it as some\n  Apply some\n\n" + clauses(kind, in_verb)
            when "verb calls verb"
              notes.create(nil, "Apply note", clauses(kind, in_verb), format: "recipe")
@@ -161,6 +194,19 @@ private module Templates
 
   alias Notes = Burl::Notes
 
+  # What a run of a recipe nothing marks does: where it stops, or what it
+  # writes.
+  def self.what_runs(notes : Notes, note : Burl::Note, vocabulary) : String
+    plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
+    return "does not plan: #{plan}" if plan.is_a?(String)
+    before = state(notes)
+    run = Burl::Recipe::Run.new(notes, plan, vocabulary, DAY)
+    run.run!
+    failed = run.records.find(&.outcome.failed?)
+    return "stops: #{failed.reason}" if failed
+    "writes #{(state(notes) - before).map(&.gsub("\n", "/"))}"
+  end
+
   # What is wrong with one made recipe; empty when nothing is.
   def self.check(made : Made) : Array(String)
     wrong = [] of String
@@ -174,7 +220,7 @@ private module Templates
         wrong << "verb note #{id} has problems" if vocabulary.verb_problems(id) > 0 && made.fits?
       end
       if marks.empty? != made.fits?
-        wrong << (made.fits? ? "marked: #{marks.first.line}: #{marks.first.message}" : "not marked")
+        wrong << (made.fits? ? "marked: #{marks.first.line}: #{marks.first.message}" : "not marked, and a run #{what_runs(notes, note, vocabulary)}")
         next
       end
       next unless made.fits?
@@ -246,9 +292,9 @@ describe "recipes made from templates" do
     found.each { |name, w| puts "TPL found #{name} :: #{w[0, 240]}" }
     known = File.read_lines(File.join(__DIR__, "rules", "templates", "differs.tsv"))
       .reject { |l| l.blank? || l.starts_with?('#') }.map(&.split(';').first)
-    gone = known.reject { |k| found.any?(&.first.starts_with?(k)) }
+    gone = known.reject { |k| found.any?(&.first.includes?(k)) }
     gone.should be_empty
-    found.reject! { |name, _| known.any? { |k| name.starts_with?(k) } }
+    found.reject! { |name, _| known.any? { |k| name.includes?(k) } }
     found.should be_empty
   end
 end

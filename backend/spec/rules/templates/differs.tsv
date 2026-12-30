@@ -1,10 +1,19 @@
-# Recipes made from the templates that burl does otherwise today: the start
+# Recipes made from the templates that burl does otherwise today: a part
 # of the recipe's name ; what is wrong. Each must still be found, so mending
 # one turns the check red until its line is taken out.
-through | notes | one | Rows from;the SPEC says `Rows from` takes a list, and one note is not marked
-through | notes | many | Rows from;the same
-through | notes | none | Rows from;the same
 through | attachments | many | Rename attachment;the preview does not say two items would get one name
 verb calls verb | attachments | many | Rename attachment;the same
 filtered | attachments | many | Rename attachment;the same
 private over public | attachments | many | Rename attachment;the same
+Add a row to table named "{val}";a name in braces is read as the table's name (bug BRACETABLE, note 430)
+Add rows to table named "{val}";the same
+Replace rows of table named "{val}";the same
+Rename it to "" (empty);renames to nothing (bug EMPTY-TITLE, note 3177)
+Make note "" under;stops at run, as 3177 has it; the lint could say so
+Rename attachment it of [[BOX]] to "" (empty);the same
+Move it to heading named "" in;the same
+Move it before task like "" in;the same
+Set priority of it to "" (empty);the same
+Set status of it to "" (empty);the same
+Set "" of it;the same
+Clear "" of it;the same
