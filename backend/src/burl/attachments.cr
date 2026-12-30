@@ -225,18 +225,6 @@ module Burl
       end
     end
 
-    # Attaches the file at `path`: its bytes, or for one over
-    # `link_threshold_mb` only its path. Raises `Refused` for anything but a
-    # regular file, asked of the opened file and not of the path, so what is
-    # checked is what is read. A device or a pipe has no end to read to.
-    def add_file(note_id : Int64, path : String, link_threshold_mb : Int32,
-                 mime : String? = nil, filename : String = File.basename(path)) : Attachment
-      raise OpenNotebookError.new(path) if Database.held_by_this_process?(path)
-      limit = link_threshold_mb.to_i64 * 1024 * 1024
-      bytes = Attachments.regular_file_bytes(path, limit)
-      bytes ? add(note_id, filename, bytes, mime) : add_shortcut(note_id, path, filename)
-    end
-
     # Embeds `bytes` under `note_id`, in whichever tier the schema allows
     # for that size (see `SQLAR_MAX_BYTES`). The caller that already has
     # the bytes in hand -- a paste, a generated export -- uses this
@@ -288,7 +276,9 @@ module Burl
     end
 
     def add(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
-      if bytes.size <= SQLAR_MAX_BYTES
+      if filled = fill_missing(note_id, filename, bytes)
+        filled
+      elsif bytes.size <= SQLAR_MAX_BYTES
         add_sqlar(note_id, filename, bytes, mime)
       else
         add_chunked(note_id, filename, bytes, mime)
@@ -341,7 +331,7 @@ module Burl
       content_hash = Attachments.content_digest(bytes)
       conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
         INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
-        VALUES (:name, :note_id, :filename, :mime_type, :sz, :data, :content_hash)
+        VALUES (:name, :note_id, :filename, :mime_type, :sz, COALESCE(:data, X''), :content_hash)
         #{RETURNING_SQLAR}
         SQL
     end
@@ -1279,5 +1269,6 @@ end
 
 require "./attachment_names"
 require "./attachment_source"
+require "./attachment_missing"
 require "./attachments_budget"
 require "./attachments_keep"

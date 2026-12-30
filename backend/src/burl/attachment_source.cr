@@ -26,5 +26,20 @@ module Burl
         file.close
       end
     end
+
+    # Attaches the file at `path`: its bytes, or for one over
+    # `link_threshold_mb` only its path. Raises `Refused` for anything but a
+    # regular file, asked of the opened file and not of the path, so what is
+    # checked is what is read. A device or a pipe has no end to read to.
+    def add_file(note_id : Int64, path : String, link_threshold_mb : Int32,
+                 mime : String? = nil, filename : String = File.basename(path)) : Attachment
+      raise OpenNotebookError.new(path) if Database.held_by_this_process?(path)
+      limit = link_threshold_mb.to_i64 * 1024 * 1024
+      # An entry without its bytes is filled whatever the threshold says.
+      bytes = Attachments.regular_file_bytes(path, Math.max(limit, missing_size(note_id, filename)))
+      return add_shortcut(note_id, path, filename) unless bytes
+      return add(note_id, filename, bytes, mime) if bytes.size <= limit
+      fill_missing(note_id, filename, bytes) || add_shortcut(note_id, path, filename)
+    end
   end
 end
