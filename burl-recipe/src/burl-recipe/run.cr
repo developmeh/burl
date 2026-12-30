@@ -71,6 +71,13 @@ module BurlRecipe
       # The child of `parent` (top level when nil) titled `title`, matched
       # as wiki links match, ignoring case; nil when there is none.
       abstract def child(parent : Int64?, title : String) : Int64?
+
+      # The note `note` is directly under; nil at the top level, and for a
+      # host that cannot say.
+      def parent(note : Int64) : Int64?
+        nil
+      end
+
       # For a built-in that takes an attachment: the slot naming the note
       # the file is on before it runs, and the slot naming the note it is
       # on after; nil for one that takes none.

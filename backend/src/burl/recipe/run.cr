@@ -317,6 +317,10 @@ module Burl
           @notes.find(note).try(&.title)
         end
 
+        def parent(note : Int64) : Int64?
+          @notes.find(note).try(&.parent_id)
+        end
+
         def child(parent : Int64?, title : String) : Int64?
           @notes.children(parent).find { |n| n.title.compare(title, case_insensitive: true) == 0 }.try(&.id)
         end

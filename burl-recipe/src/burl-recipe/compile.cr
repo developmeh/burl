@@ -131,7 +131,7 @@ module BurlRecipe
     # Puts `node`, which `step` compiled to, next in the pass's plan. The
     # notes it writes are marked unless `marked` says that is done.
     private def place(pass : Opened, step : Step, node : Plan::Node, marked : Bool = false) : Nil
-      Plan.writes(node).each { |note| wrote(note, step.line) } unless marked
+      mark(node, step.line) unless marked
       if name = step.bind
         bind_compiled(name, step, node, pass.waiting)
       end
@@ -173,6 +173,9 @@ module BurlRecipe
           adds: waiting[name] > 0 ? adds(step, name, waiting) : nil)
       end
       return compile_call(step) if step.verb_note
+      if line = renamed_line(step)
+        return Plan::Deferred.new(step, line, nil, reader?(step) ? [] of Int64 : slot_notes(step))
+      end
       return compile_read(step) if reader?(step)
       verb = verb_of(step) || return Plan::Refused.new(step, "no verb runs this step")
       args = arguments(step) || return Plan::Refused.new(step, "a value cannot be read")
