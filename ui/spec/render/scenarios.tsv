@@ -9906,12 +9906,12 @@ rl8-count-held	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,rec
 # Note 2897 unit 4: a list call holds the window until it ends, so the panel,
 # the bar and the footer say that the recipe is running before it starts, and
 # no stop is offered. The script holds the run at that frame.
-rl8-run-shown	recipe-run-shown	4	1280x800
+rl8-run-shown	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-run-shown	4	1280x800
 # Note 2897 unit 4, frames rq-01 and rq-03: a list off the window, stopped 212
 # tasks in. The panel and the bar say it runs, the bar offers stop and the
 # footer counts. In the second, a line typed meanwhile waits for it.
-rl8-run-part	recipe-run-part:212	4	1280x800
-rl8-run-edit-waits	recipe-run-part:212:Thursday	4	1280x800
+rl8-run-part	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-run-part:212	4	1280x800
+rl8-run-edit-waits	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-run-part:212:Thursday	4	1280x800
 # Unit 10: a due run that has written, asked to quit 212 tasks into its list.
 rl8-due-finish	recipe-accept,frame:1,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,frame:2,recipe-accept-confirm,recipe-due-part:212,quit	4	1280x800
 # Plan 430 RL8 unit 3b2 (SLICE 2467, REVIEW 2468 items 4, 6 and 10): stepping through
@@ -10071,7 +10071,7 @@ barhitsib-edit-barexamples	click:700:62,click:731:763	4	1280x800
 # leaves src and, since ACCEPTOFF, runs (rl6-src-03), and a preview shows a
 # matching query with its date words made the run's days (rl6-match-01).
 # The press in src that acts is BARHIT's -edit- scenarios, now in nav after it.
-rl6-src-03	click:700:106,click:654:763	4	1280x800
+rl6-src-03	click:700:106,click:654:763,click:613:345	4	1280x800
 rl6-match-01	recipe-preview	4	1280x800
 
 # RL8 unit 7 (plan 2765; REVIEW 2793): Ctrl+Space reopens the step list on a
@@ -10158,7 +10158,7 @@ wlog-kept-move-not-moved	down,delete,delete-confirm	10	1280x800
 queue-export-after-edits	down,rename,type:Groceries,rename-commit,export-markdown,browse-confirm	40	1280x800
 queue-actions-not-run-one	down	4	1280x800
 queue-actions-not-run-three	down	4	1280x800
-queue-recipe-run-after-edits	down,down,down,rename,type:Groceries,rename-commit,up,up,up,recipe-run	40	1280x800
+queue-recipe-run-after-edits	down,down,down,rename,type:Groceries,rename-commit,up,up,up,recipe-run,recipe-accept-confirm	40	1280x800
 # Note 2910, slice BADDATE (frame date-2-mark): a date that is not a date in
 # a todo.txt note has the misspelled word's wave under it, and one sentence
 # when the pointer rests on it.
@@ -10205,8 +10205,8 @@ names-unused	-	4	1280x800
 # A Find that finds nothing now: its gray note comes from the pass.
 find-nothing	wait:1,wait:1,frame:2	4	1280x800
 # A paused run is asked about before it is left (REVIEW 2952).
-leave-paused-quit	recipe-step,quit	4	1280x800
-leave-paused-open	recipe-step,new-empty-database	4	1280x800
+leave-paused-quit	recipe-step,recipe-accept-confirm,quit	4	1280x800
+leave-paused-open	recipe-step,recipe-accept-confirm,new-empty-database	4	1280x800
 # A link that names this notebook, to a note it does not have yet: the
 # footer says so, and the Sync that may bring it is in it (marks the three
 # frames of note 2962, part 1). The last pins a sync that ran: the link's

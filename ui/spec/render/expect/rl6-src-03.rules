@@ -1,6 +1,6 @@
-# Plan 430, ACCEPTOFF (Paul, 2026-12-21: "Lets disable it for now"): run,
-# pressed at its drawn center in the editor on a recipe never accepted,
-# leaves src and runs. Until then it opened read and accept (REVIEW 2786 Q2).
+# Plan 430 and REVIEW 3101: run, pressed at its drawn center in the editor
+# on a recipe never accepted, leaves src and asks once; accept and run,
+# pressed in the bar, runs it.
 # Predicted: line 2 renames Inbox, line 3's verb renames it and Old to Done.
 mode Tree
 row 0 title Tidy the inbox

@@ -1,14 +1,13 @@
-# Plan 430, ACCEPTOFF (Paul, 2026-12-21: "Lets disable it for now"): step
-# through on a recipe never accepted starts, as it does on an accepted one.
-# Predicted: the same frame as recipe-run-step-1, whose seed this is.
+# REVIEW 3101, frame au-06: step through on a recipe never accepted on this
+# computer asks once before it starts. The bar names what the accept goes on
+# to, the panel says why burl asks, and nothing has run: no line carries a
+# mark and Inbox keeps its name.
 mode Tree
-recipe_run_panel steps
-recipe_run_status paused
-recipe_run_bar step through | step, continue, stop | step 1 of 3  .  real run, paused
-recipe_run_step 0 ok  line 3  Rename  written
-recipe_run_step 1 >  line 4  Rename
-recipe_run_step 2     line 5  Rename  not run
-recipe_run_line BINDINGS after line 3
-row 1 title Inbox 2026-08-23
-recipe_run_marks 3:ok,4:next
-recipe_run_line + rename Inbox to Inbox 2026-08-23
+recipe_run_panel accept
+recipe_run_bar first run here | accept and step through, close | this recipe
+recipe_run_line burl asks this once for each recipe on this computer.
+recipe_run_line What you type or paste here later does not ask again.
+recipe_run_line A change by somebody else, or by an assistant, does.
+recipe_run_line Tidy the inbox   5 lines, shown above
+recipe_run_marks none
+row 1 title Inbox
