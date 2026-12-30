@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Declare "h1" as q
+  Find "{q}" in [[Page]] as h
+  Count h as n
+--- markdown Page
+--- gray 4
+n is never used
+--- mark 3
+A value cannot stand where a type stands. Write the type, and put the value in its brackets, as h2[{title}].

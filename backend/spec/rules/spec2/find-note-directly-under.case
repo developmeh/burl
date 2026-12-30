@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Find note in [[Box]] as n
+  Add text "{n}" to [[Log]]
+--- markdown Box
+--- markdown Kid under Box
+--- markdown Deep under Kid
+--- todo.txt Log
+--- after Log
+Kid

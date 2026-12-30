@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Add text "above" before heading named "A" in [[Page]]
+  Add text "below" after heading named "A" in [[Page]]
+--- markdown Page
+## A
+
+one
+--- after Page
+above
+## A
+below
+
+one

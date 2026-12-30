@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Declare "h1" as q
+  Find q in [[Page]] as h
+  Count h as n
+--- markdown Page
+--- mark 3
+No verb reads this step. Did you mean "Find table named {tb: text} in {n: note}"?
+--- mark 4
+h is not bound. q is bound on line 2.

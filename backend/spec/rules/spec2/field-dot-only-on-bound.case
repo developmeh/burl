@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Make todo.txt note "New" under [[Box]]
+--- markdown Box
+--- after New
+

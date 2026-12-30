@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Find heading matching "x" in [[Page]] as h
+  Count h as n
+--- markdown Page
+--- gray 3
+n is never used
+--- mark 2
+heading takes named or like, not matching.

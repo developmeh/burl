@@ -1,0 +1,6 @@
+--- recipe R
+Archive "x"
+--- mark 1
+A recipe note starts with "Recipe: <name>" or "Verb: <pattern>".
+--- mark 1
+No note is titled "x".

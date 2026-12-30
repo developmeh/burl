@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Add text to [[Log]]:
+    """
+    fine
+    {nope}
+    """
+--- todo.txt Log
+--- mark 5
+{nope} is not a date word (today, yesterday, tomorrow) or a bound name.

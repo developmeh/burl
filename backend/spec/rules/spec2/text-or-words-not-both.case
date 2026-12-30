@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Add text to [[Log]]
+--- todo.txt Log
+--- mark 2
+No verb reads this step. Did you mean "Add rows to {n: note} from {t: tasks}"?

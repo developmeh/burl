@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+
+  Declare "1" as a
+
+  Add text "{a}" to [[Log]]
+--- todo.txt Log
+--- after Log
+1

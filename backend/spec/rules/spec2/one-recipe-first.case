@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Declare "1" as a
+
+Recipe: s
+  Declare "2" as b
+--- gray 2
+a is never used
+--- gray 5
+b is never used
+--- mark 4
+A note holds one recipe, its first block. Make this block a Verb:, or move it to a note of its own

@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Given Declare "1" as a
+  When Declare "2" as b
+  Then Add text "{a}{b}" to [[Log]]
+  And Add text "3" to [[Log]]
+--- todo.txt Log
+--- after Log
+12
+3

@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as pages
+  Find table in pages as rows
+  Count rows as n
+  Add text "{n}" to [[Log]]
+--- markdown Box
+--- markdown M under Box
+| a |
+|---|
+| 1 |
+--- todo.txt T under Box
+x
+--- todo.txt Log
+--- after Log
+1

@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Add rows to [[Team]] from:
+    | a | b |
+    | 1 |
+--- markdown Team
+| a | b |
+|---|---|
+--- mark 4
+Give this row 2 cells, one for each field the first row names; it has 1

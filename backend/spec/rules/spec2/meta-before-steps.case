@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Declare "1" as a
+  Schedule: a day starts
+--- gray 2
+a is never used
+--- mark 3
+Move this Schedule line up, under Recipe: and above the first step

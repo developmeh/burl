@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Make note "Copy" under [[root]] from template [[child]] as copy
+  Add text "more" to copy
+--- markdown root
+--- todo.txt child
+--- after Copy
+more

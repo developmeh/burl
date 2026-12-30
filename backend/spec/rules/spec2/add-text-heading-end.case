@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Add text "new" to heading named "A" in [[Page]]
+--- markdown Page
+## A
+
+one
+
+## B
+--- after Page
+## A
+
+one
+new
+
+## B

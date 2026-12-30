@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Find heading in [[Page]] as h
+  Add text "{h}" to [[Log]]
+--- markdown Page
+# A
+
+## B
+--- todo.txt Log
+--- after Log
+A, B

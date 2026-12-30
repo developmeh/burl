@@ -1,0 +1,6 @@
+--- recipe R
+Verb: When {x: note}
+  Doc: d
+  x: x
+--- mark 1
+Remove When from the start of this pattern: a step reads past a leading When, so no step could call this verb

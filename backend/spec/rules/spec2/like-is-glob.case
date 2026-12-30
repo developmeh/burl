@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Find heading like "pl?n*" in [[Page]] as h
+  Count h as n
+  Add text "{n}" to [[Log]]
+--- markdown Page
+# Plan
+
+# Plans
+
+# The Plan
+--- todo.txt Log
+--- after Log
+2

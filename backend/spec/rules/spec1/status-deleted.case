@@ -1,6 +1,12 @@
 --- recipe R
 Recipe: r
-  Add text "x" to [[Log]]
+  Rename [[Gone]] to "Gone" as g
+  Delete g
+  Add text "{g.status}" to [[Log]]
+--- markdown Gone
 --- todo.txt Log
 --- after Log
-x
+deleted
+--- after Gone
+
+--- after Deleted

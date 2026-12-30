@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Rows of [[Page]] as rows
+  Count rows as n
+  Add text "{n}" to [[Log]]
+--- markdown Page
+| a |
+|---|
+| 1 |
+--- todo.txt Log
+--- after Log
+1

@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Find "h2[gone]" in [[Page]] as h
+  Count h as n
+  Add text "{n}" to [[Log]]
+--- markdown Page
+--- todo.txt Log
+--- gray 2
+x
+--- after Log
+0

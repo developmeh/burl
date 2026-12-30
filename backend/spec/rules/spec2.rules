@@ -1,0 +1,71 @@
+# The rules of SPEC 2 (note 2472): notes, blocks, lines, tokens. Made from
+# the note; change the two together. slug | state | rule
+header-at-line-start | built | A header starts its line; a space before it is marked.
+unknown-header-marked | built | A line that looks like a header and is not one is marked.
+no-header-marked | built | A recipe note whose first line is no header is marked.
+one-recipe-first | built | Only a note's first block may be a Recipe.
+fence-is-steps | built | A recipe fence in a markdown note is read as steps.
+indentation-marked | built | A line indented unlike its neighbors is marked.
+meta-before-steps | built | A meta line after the first step is marked.
+blank-lines-ignored | built | Blank lines are ignored.
+comment-lines | built | A line starting with # is a comment.
+comment-gray | ruled | A comment is shown in gray.
+keywords-mean-nothing | built | A leading Given, When, Then or And carries no meaning.
+pattern-not-keyword | built | A Verb pattern does not start with Given, When, Then or And.
+as-binds-new-note | built | After a step that makes a note, the name holds the new note.
+filters-joined-by-and | built | Filters follow a reading step, joined by and, and all hold.
+filter-once | built | Each filter is written once.
+colon-takes-what-is-under | built | A step ending in : takes what is under it as its last value.
+colon-with-nothing-marked | built | A step ending in : with nothing under it is marked.
+or-skip-skips | built | or skip writes nothing when the thing is not there, and the run goes on.
+or-skip-on-other-step-marked | built | or skip on a step that names no place is marked.
+named-is-exact | built | named is exact, ignoring case.
+like-is-glob | built | like is a glob over the whole, ignoring case.
+matching-only-tasks | built | matching is task search and only task takes it.
+type-alone-all | built | A type alone finds all of them.
+find-note-directly-under | built | Find note and Find attachment look directly under the note.
+query-space-anywhere | built | In a query a space means anywhere under, and > directly under.
+query-brackets-nest | built | Brackets in a query nest, and a board mark is not part of a heading's words.
+code-block-hides-headings | built | Headings and types inside a code block are not found.
+query-wrong-format-marked | built | A query in another format than the note's is marked.
+find-gives-list | built | Find always gives a list, empty when it finds none.
+find-table-all-rows | built | Find table gives the rows of all tables, in the order of the note.
+find-first-marked | built | Find first is marked.
+find-in-list | built | Find reads each note of a list, and a note that cannot hold it gives nothing.
+find-nothing-gray | differs | A query that matches nothing when written gets a gray note.
+rows-of-first-table | built | Rows of a note reads its first table.
+place-one-thing | built | A place that finds two, or none, is marked or stops.
+place-none-marked | built | A place that names nothing in a linked note gets a gray note.
+place-bound-name | built | A name holding one thing is a place.
+place-name-of-type-word | built | A bound name that is also a type word is the name.
+field-dot-only-on-bound | built | A word with a dot is a field only when the part before is bound.
+link-field-after-taking | built | .link with no name stands after taking.
+rows-from-one-per-match | built | Rows from gives one row for each match, and none for an item without one.
+or-blank-keeps-item | built | or blank keeps an item with no match, its cell empty.
+count-gives-zero | built | count "query" gives how many, 0 too.
+count-or-blank-marked | built | or blank after a count is marked.
+two-queries-pairs | built | Two queries in one step give a row for each pair.
+table-code-after-taking-marked | built | table and code after taking are marked unless count stands before.
+add-text-heading-end | built | Add text to a heading goes at the end of its section.
+add-before-after-heading | built | before and after a heading mean its own line.
+with-literal-writes-typed | built | with literal writes the text as typed.
+set-field-or-column | built | Set takes a field's word or a column in quotes.
+value-only-text | ruled | A value never changes what a step means.
+brace-where-type-marked | built | Braces cannot stand where a type stands.
+find-takes-quote | built | Find takes its query as a quote.
+transclusion-is-words | built | A transclusion is no link here.
+unclosed-quote-marked | built | A quote the line ends inside is marked.
+bad-json-marked | built | JSON that does not parse is marked.
+data-table-cells-match | built | A data table row with another number of cells is marked.
+text-block-lines-kept | built | A text block's lines lose the indent of the opening quotes, and # lines are text.
+text-block-is-text | built | A text block is text whatever it holds.
+text-block-braces-filled | built | A name and a date word in a text block are filled.
+text-block-unknown-brace-marked | built | Another word in braces in a text block is marked on its line.
+text-block-backticks-kept | built | What is in backticks in a text block stays as written.
+text-or-words-not-both | built | Add text and Replace take words or what is under them, not both or neither.
+code-fence-in-code-note | built | Add text writes a fence with its lines, and into a code note without them.
+replace-text-of-code | built | Replace text of code writes the inside.
+verb-not-a-grammar-step | built | A verb of your own does not read as a built-in step.
+step-output-line | ruled | A Verb line may end in as {name: kind}.
+join-step | ruled | Join is a step.
+preview-line | ruled | An example may hold a Preview line.

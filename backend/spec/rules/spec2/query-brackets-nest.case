@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Find "h2[What a run records [ruled]]" in [[Page]] as h
+  Count h as n
+  Add text "{n}" to [[Log]]
+--- markdown Page
+## What a run records [ruled] {board}
+--- todo.txt Log
+--- after Log
+1

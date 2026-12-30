@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Declare "v" as a
+  Add text to [[Log]]:
+    """
+    {a} {today}
+    """
+--- todo.txt Log
+--- after Log
+v 2026-12-29

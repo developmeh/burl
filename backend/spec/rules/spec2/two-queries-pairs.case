@@ -1,0 +1,20 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as pages
+  Rows from pages taking "h2[a*]" and "h2[b*]" as hits
+  Count hits as n
+  Add text "{n}" to [[Log]]
+--- markdown Box
+--- markdown K under Box
+## a1
+
+## a2
+
+## b1
+
+## b2
+
+## b3
+--- todo.txt Log
+--- after Log
+6

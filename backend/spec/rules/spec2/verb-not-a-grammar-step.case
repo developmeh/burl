@@ -1,0 +1,6 @@
+--- recipe R
+Verb: Declare {x: text}
+  Doc: d
+  x: x
+--- mark 1
+A verb may not take a built-in's name: Declare {v: text} is burl's own (row.declare). Rename this verb.

@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Find line like "Draft: *" in [[Plan]] as d
+  Delete d
+--- markdown Plan
+keep
+Draft: x
+--- after Plan
+keep

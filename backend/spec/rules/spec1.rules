@@ -18,13 +18,13 @@ list-into-one-marked | built | A list passed to a slot for one item is marked.
 one-into-list-marked | built | One item passed to a slot for a list is marked.
 name-shape | built | A name is letters, digits and _, not starting with a digit.
 name-not-date-word | built | A name is not a date word.
-name-not-underscore | differs | A name does not start with _.
+name-may-start-with-underscore | built | A name may start with _, and _ alone keeps nothing.
 name-bound-once | built | A name is bound once in a block.
 task-sameness | built | Two tasks are the same without the done mark, priority, dates and extra spaces.
 task-edit-makes-new | built | A task whose text changed is a new task.
 task-parts | built | Destructure names a task's parts by name.
 task-part-missing-empty | built | A part the task does not have is empty.
-task-part-missing-fails-step | differs | A step that needs an empty part fails with its own reason.
+task-part-missing-fails-step | differs | A step that needs an empty part fails with its own reason (bug EMPTY-TITLE, under note 430).
 unknown-task-part-marked | built | Another name after as on a task is marked with the parts there are.
 checkbox-is-a-task | built | A markdown checkbox is a task.
 notes-of-tree-order-archived-too | built | Notes of gives the notes directly under a note, in tree order, archived ones too.

@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Find heading named "A" in [[Page]] as heading
+  Delete heading
+--- markdown Page
+# A
+
+# B
+--- after Page
+# B

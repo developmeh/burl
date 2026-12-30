@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Add a row to [[Log]] from {"a": }
+--- markdown Log
+| a |
+|---|
+--- mark 2
+Fix this JSON value: check its brackets, quotes and commas

@@ -5,5 +5,5 @@ Recipe: r
   Add text "{n}" to [[Log]]
 --- todo.txt Inbox
 --- todo.txt Log
---- mark 2
-x
+--- after Log
+0

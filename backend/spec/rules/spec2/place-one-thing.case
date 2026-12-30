@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Delete heading named "A" in [[Page]]
+--- markdown Page
+# A
+
+# A
+--- gray 2
+There are 2 of heading named "A" in Page. Say which one, or this step stops.

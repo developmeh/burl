@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Delete line like "Draft: *" in [[Plan]] or skip
+  Add text "on" to [[Log]]
+--- markdown Plan
+body
+--- todo.txt Log
+--- gray 2
+There is no line like "Draft: *" in Plan now, so this step is skipped.

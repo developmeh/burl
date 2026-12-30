@@ -1,0 +1,7 @@
+--- recipe R
+ Recipe: r
+  Archive "x"
+--- mark 1
+Remove the space before Recipe:, since a header starts at the start of its line
+--- mark 2
+No note is titled "x".

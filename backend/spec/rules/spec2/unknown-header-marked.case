@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Declare "1" as a
+Scenario: two
+--- gray 2
+a is never used
+--- mark 3
+Indent this line under its header, like the other lines of its block
+--- mark 3
+No verb reads this step.
+--- mark 3
+Scenario: is not a header. Use Recipe:, Verb:, Background: or Example:, or indent this line as a step

@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Find "line[Draft: *]" in [[Inbox]] as l
+  Count l as n
+--- todo.txt Inbox
+--- gray 3
+n is never used
+--- mark 2
+Inbox is a todo.txt note, and this query is for a markdown note. Write what matching takes, as +home due:today.

@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  # Frobnicate
+  Add text "1" to [[Log]]
+# more
+--- todo.txt Log
+--- after Log
+1

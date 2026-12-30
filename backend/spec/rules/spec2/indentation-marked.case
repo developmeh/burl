@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Declare "1" as a
+    Declare "2" as b
+--- gray 2
+a is never used
+--- mark 3
+Indent this line to match the lines above it. Only a table or a """ text block goes deeper, under a step ending in :

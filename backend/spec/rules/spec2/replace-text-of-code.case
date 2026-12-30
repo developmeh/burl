@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Replace text of code in [[Page]] with:
+    ```sh
+    pwd
+    ```
+--- markdown Page
+```sh
+ls
+```
+--- after Page
+```sh
+pwd
+```

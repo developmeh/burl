@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Find heading named "no" in [[Page]] as h
+  Count h as n
+  Add text "{n}" to [[Log]]
+--- markdown Page
+# A
+--- todo.txt Log
+--- after Log
+0

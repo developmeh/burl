@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as pages
+  Rows from pages taking "table" as hits
+  Count hits as n
+--- markdown Box
+--- gray 4
+n is never used
+--- mark 3
+A table does not fit in a cell. Write count before the query for how many there are.

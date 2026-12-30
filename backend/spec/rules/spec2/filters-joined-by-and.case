@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] with status "open" and project "home" and not in [[Filed]] as fresh
+  Add text "{fresh}" to [[Log]]
+--- todo.txt Inbox
+a +home
+b +work
+c +home
+x d +home
+--- markdown Filed
+| task |
+|---|
+| c +home |
+--- todo.txt Log
+--- after Log
+a +home

@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as pages
+  Rows from pages taking count "h2" as counts
+  Add text "{counts}" to [[Log]]
+--- markdown Box
+--- markdown K under Box
+--- todo.txt Log
+--- after Log
+0

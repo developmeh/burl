@@ -1,0 +1,5 @@
+--- recipe R
+Recipe: r
+  Declare "1" as a or skip
+--- mark 2
+This step takes no "or skip". It goes on a step that names a place in a note.

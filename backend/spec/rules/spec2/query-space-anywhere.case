@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Find "h1 h3" in [[Page]] as any
+  Find "h1 > h3" in [[Page]] as direct
+  Count any as a
+  Count direct as d
+  Add text "{a} {d}" to [[Log]]
+--- markdown Page
+# A
+
+## B
+
+### C
+--- todo.txt Log
+--- after Log
+1 0

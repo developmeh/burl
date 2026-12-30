@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] with status "open" and status "done" as t
+  Count t as n
+--- todo.txt Inbox
+--- mark 2
+status is written twice; write each filter once.
+--- mark 3
+t is not bound.

@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as pages
+  Rows from pages taking .link as hits
+  Count hits as n
+  Add text "{n}" to [[Log]]
+--- markdown Box
+--- markdown K under Box
+--- todo.txt Log
+--- after Log
+1
