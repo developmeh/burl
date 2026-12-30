@@ -2926,7 +2926,9 @@ module Burl
     # append -- not the narrower truncate-to-append reading the ADR
     # corrects; at the second there is no tail on disk; `copy.before_image`
     # and `copy.after_image` in `#write_polyglot_copy`, no image yet, and
-    # the image written and no tail yet; and `publish.before_rename`, the temp complete and the destination still
+    # the image written and no tail yet; `copy.before_base`, a linked copy
+    # marked and its base not yet matched at home; and
+    # `publish.before_rename`, the temp complete and the destination still
     # the old copy. nil, a no-op, everywhere but there.
     class_property window_hook : Proc(String, Nil)? = nil
 
@@ -3315,6 +3317,7 @@ module Burl
           ZipWriter.build(tail_entries(copy), at: tail_timestamp(copy))
         end
         # Before the copy is put in place, so a refusal here discards it.
+        Database.at_window("copy.before_base") if root
         root.try { |taken| based.try &.call(taken) }
         Database.enter_wal_mode_on_new_file(path)
         File.open(path, "a") do |f|
