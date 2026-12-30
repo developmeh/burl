@@ -120,7 +120,8 @@ private def br_frame!(app : Burl::UI::App) : Nil
 end
 
 describe "a read refused because another program holds the notebook" do
-  {5 => "busy", 6 => "locked"}.each do |code, word|
+  # 15 is what SQLite's own retry inside a read ends in (SQLITE_PROTOCOL).
+  {5 => "busy", 6 => "locked", 15 => "refused by the locking protocol"}.each do |code, word|
     it "cuts the pane short and keeps the window when the read is #{word}" do
       with_busy_app do |app, db, _notes, _second|
         refused = BrSurface.new(code: code)
