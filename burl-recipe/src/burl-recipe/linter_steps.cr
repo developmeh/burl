@@ -340,6 +340,7 @@ module BurlRecipe
         end
         quoted(slot, token, line)
         status(sig, slot, token, line)
+        verb_query(sig, slot, token, line)
       in TokenKind::Word  then name(sig, slot, token, line)
       in TokenKind::Json  then json(sig, slot, token, line)
       in TokenKind::Block then block(sig, slot, token, line)
@@ -402,6 +403,13 @@ module BurlRecipe
         return add(line, token.start, token.stop, "A date is \"{today}\", \"{yesterday}\", \"{tomorrow}\" or \"2026-11-18\".")
       end
       names(token.text, token, line, @fields)
+    end
+
+    # A query given to a verb that matches with it is read as one written
+    # after `matching`.
+    private def verb_query(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
+      return unless token.closed && @vocabulary.query_slot?(sig, slot.name)
+      TaskSets.no_day_written(token.text).try { |problem| add(line, token.start, token.stop, problem) }
     end
 
     # `Tasks of ... with status` takes "open" or "done", and `Notes of ...
