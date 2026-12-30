@@ -2,7 +2,7 @@
 # change the two together. slug | state | rule
 rename | built | Rename gives a note a new title, and as holds the note.
 archive-tree | built | Archive archives a note and every note under it.
-archive-says-undo | differs | Archive says in gray that it cannot be fully undone.
+archive-undone-whole | built | Taking a run back restores an archived note: its place, the notes under it, its earlier versions and its open questions.
 move-open-project | built | Move open tasks of a project moves its open tagged tasks to the end of another note.
 rename-attachment | built | Rename attachment renames a file of a note.
 move-attachment | built | Move attachment moves a file to another note.
