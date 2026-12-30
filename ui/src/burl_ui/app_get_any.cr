@@ -94,6 +94,12 @@ module Burl
         "Getting #{get_quoted(asked[3])} from \"#{landing[0]}\"."
       end
 
+      # The word a row of the list wears while the fetch from `url` is under
+      # way.
+      private def disc_fetch_word(url : String) : String
+        @get_landing.try(&.[1]) == url ? "getting" : "pulling"
+      end
+
       private def get_quoted(name : String) : String
         name.empty? ? "the notebook" : "\"#{name}\""
       end
@@ -228,9 +234,11 @@ module Burl
       GET_PIN_URL = "http://192.168.1.40:7373/research"
 
       # `get-pin:<code|second|fetching|offer>`: "research on nixos" being
-      # got, at the step named, with no computer behind it.
+      # got, at the step named, with no computer behind it. `get-pin:row`
+      # says the fetch already pinned is a get.
       def pin_get!(which : String) : Nil
         return offer_pairing!("nixos", GET_PIN_URL) if which == "offer"
+        return pin_get_landing!("nixos", pull_address) if which == "row"
         fill_pull_address!(GET_PIN_URL)
         pull_focus_code!
         @get_asked = {GET_PIN_URL, "research", "nixos", "research"}
@@ -335,7 +343,7 @@ module Burl
       end
 
       private def get_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           "empty-get"        => -> { empty_get! },
           "get-list"         => -> { get_list_panel! },
           "get-type-address" => -> { get_type_address! },
@@ -344,7 +352,7 @@ module Burl
           "get-cancel"       => -> { get_cancel! },
           "get-pair"         => -> { get_pair! },
           "get-pair-not-now" => -> { get_pair_not_now! },
-        } of String => Proc(Nil)
+        } of String => Proc(Nil))
       end
 
       # The height the offer to pair takes above the footer.

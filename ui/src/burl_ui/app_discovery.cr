@@ -623,10 +623,10 @@ module Burl
                                 hovered : Bool) : Nil
         fetching = transfer_running?
         target = pull_address == r.base_url
-        # The row being pulled from or sent to: "pulling" or "sending", the
+        # The row being fetched from or sent to: "pulling", "getting" or "sending", the
         # word that is both its look and its one tag (frame 07,
         # send-sending).
-        moving = (fetching && target) ? (@send_stage == "sending" ? "sending" : "pulling") : nil
+        moving = (fetching && target) ? (@send_stage == "sending" ? "sending" : disc_fetch_word(r.base_url)) : nil
         pulling = !moving.nil?
         quiet = r.silent?
         # Every row but that one is greyed during a transfer, as it takes
@@ -644,9 +644,9 @@ module Burl
                  "plain"
                end
         bg = case look
-             when "pulling", "sending", "selected" then DISC_SELECTED
-             when "hover"                          then DISC_HOVER
-             else                                       RENAME_FIELD_BG
+             when "pulling", "getting", "sending", "selected" then DISC_SELECTED
+             when "hover"                                     then DISC_HOVER
+             else                                                  RENAME_FIELD_BG
              end
         Raylib.draw_rectangle(left + 1, y, text_w - 2, DISC_ROW_H - 1, bg)
         Raylib.draw_rectangle(left + 1, y + DISC_ROW_H - 1, text_w - 2, 1, DISC_RULE)
@@ -714,11 +714,11 @@ module Burl
         if moving == "sending"
           "#{base} · #{send_row_detail}"
         elsif moving && @pull_rebuilding
-          "#{base} · pulling: rebuilding the copy"
+          "#{base} · #{moving}: rebuilding the copy"
         elsif moving
           have = Footer.human_size(@pull_bytes)
           got = (total = @pull_total) ? "#{have} of #{Footer.human_size(total)}" : have
-          "#{base} · pulling: #{got}"
+          "#{base} · #{moving}: #{got}"
         elsif !r.synced_at && !r.answering? && (at = r.last_answered)
           "#{base} · last answered #{App.disc_ago(at, snap.taken_at)}"
         elsif from = r.moved_from

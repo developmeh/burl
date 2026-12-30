@@ -99,7 +99,7 @@ A row that answers has one more tag:
 
 A row for a computer this notebook is paired with also reads **open here**, beside **trusted** or **sync to finish**, unless that computer has said its copy is a different notebook.
 
-The one you are pulling from or sending to shows **pulling** or **sending** instead. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
+The one you are pulling from, getting from or sending to shows **pulling**, **getting** or **sending** instead. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
 
 Click a row and burl fills in its address and moves the cursor to the code field. Type the code, then click **Pull** and **Fetch** as usual. While a fetch runs, rows ignore clicks. burl hides any row that carries this computer's own serve key, so your own server is not listed.
 

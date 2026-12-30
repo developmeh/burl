@@ -1,8 +1,0 @@
-# The list on the empty page while its first row is being fetched from: that
-# row carries its count and a bar along its foot, the rows keep their tags,
-# and no row offers a Get.
-rows 0
-mode Tree
-region_count body.get_disc.bar 1
-region_count body.get_disc.get 0
-region_count body.get_disc.tag 3
