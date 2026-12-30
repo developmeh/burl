@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Only if [[Box]] exists
+  Only if [[Box]] has a child "Kid"
+  Add text "on" to [[Log]]
+--- markdown Box
+--- markdown Kid under Box
+--- todo.txt Log
+--- after Log
+on

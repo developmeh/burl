@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  When every day at 07:30
+  Add text "on" to [[Log]]
+--- todo.txt Log
+--- mark 2
+Write this schedule as "Schedule: every day at 07:30".

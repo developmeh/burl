@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Only if [[Inbox]] has 2 open tasks
+  Add text "on" to [[Log]]
+
+--- todo.txt Inbox
+2026-01-01 a
+2026-01-01 b
+x 2026-01-02 2026-01-01 c
+--- todo.txt Log
+--- after Log
+on

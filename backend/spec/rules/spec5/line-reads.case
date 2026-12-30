@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Only if line 2 of [[P]] reads "two"
+  Add text "on" to [[Log]]
+
+--- markdown P
+one
+two
+--- todo.txt Log
+--- after Log
+on

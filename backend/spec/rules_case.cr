@@ -14,6 +14,11 @@
 #     --- archived Old                   a note the run archives
 #     --- under Box                      the titles of a note's children after the run
 #     --- changes nothing
+#     --- undone                         taking the run back restores it all; the
+#                                        lines name notes that are left over
+# and before the run:
+#     --- edited Box                     a later text of a note, so it has history
+#     --- example                        what the failing Expect lines say
 #
 # Every mark and gray note must be listed, and every note the run writes or
 # makes must have an `after` or an `archived` section. A case with none of
@@ -23,7 +28,7 @@ module RulesCase
 
   record Section, head : String, name : String, text : String
 
-  EXPECTING = %w[mark gray fails after archived under changes]
+  EXPECTING = %w[mark gray fails after archived under changes example undone]
 
   def self.sections(source : String) : Array(Section)
     made = [] of {String, Array(String)}
@@ -50,6 +55,7 @@ module RulesCase
       given, expected = all.partition { |s| !EXPECTING.includes?(s.head) }
       made = {} of String => Burl::Note
       given.each do |s|
+        next notes.set_body(made[s.name].id, s.text) if s.head == "edited"
         if s.head == "attachment"
           file, _, owner = s.name.partition(" on ")
           Burl::Attachments.new(db.db).add(made[owner].id, file, s.text.to_slice, ("image/png" if file.ends_with?(".png")))
@@ -63,14 +69,19 @@ module RulesCase
       under_test = made.first_value
       if expected.empty?
         wrong = examples(notes, under_test)
+      elsif expected.all?(&.head.== "example")
+        said = expected.flat_map(&.text.lines)
+        got = examples(notes, under_test)
+        fits = got.size == said.size && got.zip(said).all? { |g, s| g.includes?(s.inspect) }
+        wrong << "examples said #{got}, not #{said}" unless fits
       else
-        wrong = expectations(notes, under_test, expected)
+        wrong = expectations(db, notes, under_test, expected)
       end
     end
     wrong
   end
 
-  private def self.expectations(notes, note, expected) : Array(String)
+  private def self.expectations(db, notes, note, expected) : Array(String)
     wrong = [] of String
     vocabulary = Burl::Recipe::Vocabulary.of(notes)
     marks = Burl::Recipe.marks(note.body, note.format, vocabulary, note.id)
@@ -83,7 +94,9 @@ module RulesCase
     plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
     return wrong << "did not plan: #{plan}" if plan.is_a?(String)
     before = notes.all.to_h { |n| {n.id, n} }
+    versions = notes.all.to_h { |n| {n.id, readable(db, n)} }
     run = Burl::Recipe::Run.new(notes, plan, vocabulary, DAY)
+    run.conditions = Burl::Recipe::Run.conditions(BurlRecipe::Parser.note(note.body)) if note.format == "recipe"
     run.run!
 
     failed = run.records.find(&.outcome.failed?)
@@ -94,6 +107,36 @@ module RulesCase
       wrong << "the run failed at line #{failed.step.line}: #{failed.reason}"
     end
     wrong.concat(written(notes, before, runs))
+    runs.find(&.head.== "undone").try { |s| wrong.concat(undone(db, notes, run, before, versions, s.text.lines)) }
+    wrong
+  end
+
+  # Takes the run back: every note there before it reads and stands as it
+  # did, its earlier versions still read, and no note is left over but the
+  # ones `left` names.
+  private def self.undone(db, notes, run, before, versions, left : Array(String)) : Array(String)
+    run.undo!
+    wrong = [] of String
+    now = notes.all
+    before.each do |id, was|
+      is = now.find { |n| n.id == id }
+      next wrong << "#{was.title} is gone" unless is
+      {% for field in %w[title body parent_id sort_key archived?] %}
+        wrong << "#{was.title} {{field.id}}: #{was.{{field.id}}.inspect}, now #{is.{{field.id}}.inspect}" unless is.{{field.id}} == was.{{field.id}}
+      {% end %}
+      lost = versions[id] - readable(db, is)
+      wrong << "#{was.title} lost #{lost.size} earlier texts" unless lost.empty?
+    end
+    new = now.reject { |n| before.has_key?(n.id) }.map(&.title)
+    wrong << "left over: #{new}, not #{left}" unless new == left
+    wrong
+  end
+
+  # The text of every version in `note`'s history that can still be read.
+  private def self.readable(db, note : Burl::Note) : Array(String)
+    Burl::NoteHistory.list(db.db, db.merkle, note.stable_id).compact_map do |item|
+      item.entry.version.try { |v| db.merkle.note_object?(v).try { |o| db.merkle.body_of(o) } }
+    end.uniq!
   end
 
   # A body as the case writes it: without the line ids a run puts in links.

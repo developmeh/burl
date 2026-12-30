@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Schedule: every weekday at 07:00
+  Add text "on" to [[Log]]
+--- todo.txt Log
+--- todo.txt Log
+--- after Log
+on

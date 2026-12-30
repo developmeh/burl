@@ -1,0 +1,9 @@
+--- recipe V
+Verb: Say {t: text}
+  Doc: d
+  t: the text
+  Schedule: every day at 07:00
+  Add text "{t}" to [[Log]]
+--- todo.txt Log
+--- mark 4
+A verb runs when it is called; a schedule belongs in a recipe note.

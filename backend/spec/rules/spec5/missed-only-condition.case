@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Add text "on" to [[Log]]
+
+Example: e
+  Sample [[Log]]:
+    """todo.txt
+    """
+  Run
+  Expect missed
+--- todo.txt Log
+--- mark 9
+"missed" is for Skip if and Only if: an example has no schedule to miss.

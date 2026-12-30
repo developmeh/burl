@@ -1,0 +1,38 @@
+# The rules of SPEC 5 (note 2475): conditions, schedules and examples. Made
+# from the note; change the two together. slug | state | rule
+count-exact | built | has N means exactly that many.
+count-no | built | has no means none.
+count-at-least | built | at least N holds with N or more.
+count-at-most | built | at most N does not hold with more.
+count-rows-children | built | rows and children are counted.
+exists | built | exists and has a child hold for a note and its child.
+line-reads | built | line N of a note reads a text.
+cell-reads | built | cell of a column of row N reads a text.
+unread-clause-marked | built | A clause burl cannot read is marked, listing every form.
+unknown-note-marked | built | A note the notebook has not is marked in a clause.
+archived-note-gray | built | An archived note gets a gray note and the recipe still runs.
+only-if-false-skips | built | Only if a false clause skips the run, which writes nothing.
+skip-if | built | Skip if skips when the clause is true.
+several-conditions | built | Several conditions are all checked and the first that stops skips all.
+schedule-forms | built | Schedule takes a day starting, every day forms and cron.
+schedule-old-spelling-marked | built | The old When every spelling is marked with the line to write.
+skip-if-missed-needs-schedule | built | Skip if missed is marked with no Schedule line.
+schedule-in-verb-marked | built | A schedule in a verb is marked.
+missed-only-condition | built | missed is a condition only.
+run-clause-only-expect | built | the run changed nothing is for an Expect line only.
+scheduled-run-records | window | Each scheduled run is a record in the notebook, and a skipped one is not tried again that day.
+schedule-needs-acceptance | window | A recipe runs by itself only once accepted on this computer.
+archived-never-scheduled | window | A todo.txt line that links an archived recipe is marked.
+todo-line-schedule | window | A todo.txt line with due: that links an accepted recipe runs it that day and ticks the line.
+example-run-expect | built | An example makes its samples, runs the recipe and checks each Expect.
+example-failure-says | built | A failed Expect says what it found.
+example-changed-nothing | built | the run changed nothing and the run fails at line N are Expect clauses.
+background | built | Background holds samples every example starts with, and an example's own replaces one of the same title.
+background-alone-marked | built | A Background with no Example is marked.
+preview-predicted | ruled | Preview writes nothing, and a note clause after it reads the predicted note.
+expect-name-count | ruled | An Expect counts a list the run bound to a name.
+expect-name-unbound-marked | ruled | A name the run does not bind is marked.
+expect-name-in-condition-marked | built | A name in Only if is marked.
+expect-calls | ruled | An Expect counts the calls of a verb, at least once, never, and N times.
+expect-unread-call-marked | ruled | A call no verb reads is marked as a step is.
+any-not-bound | differs | any is not bound as a name.

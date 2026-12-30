@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Only if t has 1 task
+  Tasks of [[Log]] as t
+  Move t to [[Log]]
+--- todo.txt Log
+--- mark 2
+burl cannot read this condition. Write one of these:
+[[note]] has N open tasks / done tasks / tasks / rows / children
+[[note]] exists        [[note]] has a child "title"
+line N of [[note]] reads "text"
+cell <column> of row N of [[note]] reads "text"
+missed      (N may be a number, "no", "at least N" or "at most N")

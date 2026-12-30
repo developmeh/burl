@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Only if [[Inbox]] has at least 1 open task
+  Add text "on" to [[Log]]
+
+--- todo.txt Inbox
+--- todo.txt Log
+--- changes nothing

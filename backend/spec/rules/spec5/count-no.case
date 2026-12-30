@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Only if [[Inbox]] has no done tasks
+  Add text "on" to [[Log]]
+
+--- todo.txt Inbox
+2026-01-01 a
+--- todo.txt Log
+--- after Log
+on

@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Only if cell Who of row 2 of [[T]] reads "Bo"
+  Add text "on" to [[Log]]
+
+--- markdown T
+| Who |
+|---|
+| Ana |
+| Bo |
+--- todo.txt Log
+--- after Log
+on

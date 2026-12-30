@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Add text "z" to [[Log]]
+
+Background:
+  Sample [[Log]]:
+    """todo.txt
+    """
+--- todo.txt Log
+--- mark 4
+This note has no Example: for this background to run before.

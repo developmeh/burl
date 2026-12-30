@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Skip if missed
+  Add text "on" to [[Log]]
+--- todo.txt Log
+--- mark 2
+Skip if missed needs a Schedule: line: there is no schedule to miss.

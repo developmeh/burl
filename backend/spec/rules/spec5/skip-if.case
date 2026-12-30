@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Skip if [[Inbox]] has no tasks
+  Add text "on" to [[Log]]
+--- todo.txt Inbox
+--- todo.txt Log
+--- changes nothing

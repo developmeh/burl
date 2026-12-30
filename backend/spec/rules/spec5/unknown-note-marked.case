@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Only if [[Nope]] exists
+  Add text "on" to [[Log]]
+
+--- todo.txt Log
+--- mark 2
+No note is titled "Nope".

@@ -1,0 +1,20 @@
+--- recipe R
+Recipe: r
+  Add text "z" to [[Log]]
+
+Background:
+  Sample [[Log]]:
+    """todo.txt
+    a
+    """
+
+Example: one
+  Run
+  Expect [[Log]] has 2 tasks
+
+Example: two
+  Sample [[Log]]:
+    """todo.txt
+    """
+  Run
+  Expect [[Log]] has 1 task

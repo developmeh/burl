@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Only if [[Inbox]] has at most 1 task
+  Add text "on" to [[Log]]
+
+--- todo.txt Inbox
+2026-01-01 a
+2026-01-01 b
+--- todo.txt Log
+--- changes nothing

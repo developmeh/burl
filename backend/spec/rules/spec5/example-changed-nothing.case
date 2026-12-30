@@ -1,0 +1,18 @@
+--- recipe R
+Recipe: File
+  Tasks of [[Inbox]] not in [[Filed]] as t
+  Add rows to [[Filed]] from t
+
+Example: e
+  Sample [[Inbox]]:
+    """todo.txt
+    b
+    """
+  Sample [[Filed]]:
+    """markdown
+    | task |
+    |---|
+    | b |
+    """
+  Run
+  Expect the run changed nothing

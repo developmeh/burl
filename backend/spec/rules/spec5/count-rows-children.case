@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Only if [[T]] has 2 rows
+  Only if [[T]] has 1 child
+  Add text "on" to [[Log]]
+--- markdown T
+| a |
+|---|
+| 1 |
+| 2 |
+--- markdown Kid under T
+--- todo.txt Log
+--- after Log
+on

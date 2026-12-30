@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Only if [[Log]] exists
+  Skip if [[Log]] has no tasks
+  Add text "on" to [[Log]]
+--- todo.txt Log
+--- changes nothing
