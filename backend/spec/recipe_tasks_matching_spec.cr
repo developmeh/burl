@@ -72,13 +72,14 @@ describe "Tasks of ... matching, in a notebook (plan 430, RL8 unit 6)" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       notes.create(nil, "Inbox", format: "todotxt", body: TM_INBOX)
-      body = %(Recipe: R\n  Tasks of [[Inbox]] matching "due_before:someday" as got)
+      # Written in the recipe it would be marked; here a name holds it.
+      body = %(Recipe: R\n  Declare "someday" as word\n  Tasks of [[Inbox]] matching "due_before:{word}" as got)
       text = "due_before:someday is no filter: a due bound is a day, as due_before:2026-12-21."
-      tm_run(notes, body).preview[0].reason.should eq("would fail: #{text}")
+      tm_run(notes, body).preview[1].reason.should eq("would fail: #{text}")
       run = tm_run(notes, body)
       run.run!
       run.status.failed?.should be_true
-      run.records[0].reason.should eq(text)
+      run.records[1].reason.should eq(text)
     end
   end
 end

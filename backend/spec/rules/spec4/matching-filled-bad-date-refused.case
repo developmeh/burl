@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] matching "+home due:{today}x" as t
+--- todo.txt Inbox
+--- gray 2
+t is never used
+--- fails 2
+due:2026-12-29x is no filter: a due bound is a day, as due:2026-12-29.

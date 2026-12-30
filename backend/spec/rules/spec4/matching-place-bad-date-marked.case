@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Find task matching "-due:2026-02-30" in [[Inbox]] as c
+--- todo.txt Inbox
+--- mark 2
+-due:2026-02-30 is no filter: a due bound is a day, as due:today.
