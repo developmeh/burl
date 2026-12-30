@@ -1,0 +1,5 @@
+--- recipe R
+Recipe: r
+  Add text "x" to [[Log]]
+--- todo.txt Log
+--- preview

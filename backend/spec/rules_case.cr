@@ -18,6 +18,13 @@
 #                                        lines name notes that are left over
 # and before the run:
 #     --- edited Box                     a later text of a note, so it has history
+#     --- accept R                       the person accepts that recipe here
+#     --- typed Log                      a note's text is then changed
+# and after it:
+#     --- preview                        `line: why` for each step a preview cannot show
+#     --- accepted R                     it is still accepted; `unaccepted R`: it is not
+#     --- later Log                      typed after the run, before `undone`
+#     --- undo refused                   taking the run back says this
 #     --- example                        what the failing Expect lines say
 #
 # Every mark and gray note must be listed, and every note the run writes or
@@ -28,7 +35,7 @@ module RulesCase
 
   record Section, head : String, name : String, text : String
 
-  EXPECTING = %w[mark gray fails after archived under changes example undone]
+  EXPECTING = %w[mark gray fails after archived under changes example undone preview accepted unaccepted later undo]
 
   def self.sections(source : String) : Array(Section)
     made = [] of {String, Array(String)}
@@ -55,7 +62,9 @@ module RulesCase
       given, expected = all.partition { |s| !EXPECTING.includes?(s.head) }
       made = {} of String => Burl::Note
       given.each do |s|
-        next notes.set_body(made[s.name].id, s.text) if s.head == "edited"
+        next notes.set_body(made[s.name].id, s.text) if s.head.in?("edited", "typed")
+        next notes.rename(made[s.name].id, s.text) if s.head == "renamed"
+        next Burl::Recipe::Acceptance.new(db.db, notes, "device-a").accept!(made[s.name].id) if s.head == "accept"
         if s.head == "attachment"
           file, _, owner = s.name.partition(" on ")
           Burl::Attachments.new(db.db).add(made[owner].id, file, s.text.to_slice, ("image/png" if file.ends_with?(".png")))
@@ -66,7 +75,7 @@ module RulesCase
         above = parent.empty? ? nil : made[parent].id
         made[title] = notes.create(above, title, s.text, format: format)
       end
-      under_test = made.first_value
+      under_test = notes.find(made.first_value.id).not_nil!
       if expected.empty?
         wrong = examples(notes, under_test)
       elsif expected.all?(&.head.== "example")
@@ -85,11 +94,17 @@ module RulesCase
     wrong = [] of String
     vocabulary = Burl::Recipe::Vocabulary.of(notes)
     marks = Burl::Recipe.marks(note.body, note.format, vocabulary, note.id)
-    found = marks.map { |i| "#{i.info ? "gray" : "mark"} #{i.line}: #{i.message}" }.sort!
+    found = marks.map { |i| unmarked("#{i.info ? "gray" : "mark"} #{i.line}: #{i.message}") }.sort!
     said = expected.select { |s| s.head.in?("mark", "gray") }.map { |s| "#{s.head} #{s.name}: #{s.text}" }.sort!
     wrong << "marks: said #{said}, found #{found}" unless found == said
 
-    runs = expected.reject { |s| s.head.in?("mark", "gray") }
+    expected.select(&.head.in?("accepted", "unaccepted")).each do |s|
+      found_note = notes.all.find { |n| n.title == s.name }
+      held = found_note ? Burl::Recipe::Acceptance.new(db.db, notes, "device-a").accepted?(found_note.id) : false
+      wrong << "#{s.name} is #{held ? "accepted" : "not accepted"}" unless held == (s.head == "accepted")
+    end
+    expected.find(&.head.== "preview").try { |s| wrong.concat(previewed(notes, note, vocabulary, s.text.lines)) }
+    runs = expected.reject { |s| s.head.in?("mark", "gray", "accepted", "unaccepted", "preview") }
     return wrong if runs.empty?
     plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
     return wrong << "did not plan: #{plan}" if plan.is_a?(String)
@@ -106,7 +121,18 @@ module RulesCase
     elsif failed
       wrong << "the run failed at line #{failed.step.line}: #{failed.reason}"
     end
-    wrong.concat(written(notes, before, runs))
+    wrong.concat(written(notes, before, runs.reject(&.head.in?("later", "undo"))))
+    runs.select(&.head.== "later").each do |s|
+      notes.set_body(notes.all.find! { |n| n.title == s.name }.id, s.text)
+    end
+    if s = runs.find(&.head.== "undo")
+      begin
+        run.undo!
+        wrong << "the run was taken back"
+      rescue ex
+        wrong << "undo said #{ex.message.inspect}" unless ex.message == s.text
+      end
+    end
     runs.find(&.head.== "undone").try { |s| wrong.concat(undone(db, notes, run, before, versions, s.text.lines)) }
     wrong
   end
@@ -137,6 +163,20 @@ module RulesCase
     Burl::NoteHistory.list(db.db, db.merkle, note.stable_id).compact_map do |item|
       item.entry.version.try { |v| db.merkle.note_object?(v).try { |o| db.merkle.body_of(o) } }
     end.uniq!
+  end
+
+  # What a preview says it cannot show yet, line by line; it writes nothing.
+  private def self.previewed(notes, note, vocabulary, lines : Array(String)) : Array(String)
+    plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
+    return ["did not plan: #{plan}"] if plan.is_a?(String)
+    before = notes.all.map { |n| {n.id, n.title, n.body} }
+    said = Burl::Recipe::Run.new(notes, plan, vocabulary, DAY).preview.compact_map do |sight|
+      sight.reason.try { |reason| "#{sight.step.line}: #{reason}" }
+    end
+    wrong = [] of String
+    wrong << "the preview wrote" unless before == notes.all.map { |n| {n.id, n.title, n.body} }
+    wrong << "preview said #{said}, not #{lines}" unless said == lines
+    wrong
   end
 
   # A body as the case writes it: without the line ids a run puts in links.

@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Archive [[Box]]
+--- markdown Box
+--- markdown Kid under Box
+--- archived Box
+--- archived Kid
+--- after Archive
+
+--- undone
+Archive

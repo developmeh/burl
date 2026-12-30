@@ -1,0 +1,30 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t
+  File t
+--- markdown Verbs
+--- recipe File under Verbs
+Verb: File {t: task}
+  Doc: d
+  t: one
+  Move t to [[Today]]
+  Add text "x" to heading named "{t}" in [[Page]]
+
+Verb: File {t: tasks}
+  Doc: d
+  t: many
+  Decompose t as a and rest
+  File a
+  File rest
+
+Verb: File {t: no tasks}
+  Doc: d
+  t: none
+--- todo.txt Inbox
+2026-01-01 A
+2026-01-01 B
+--- todo.txt Today
+--- markdown Page
+## A
+--- fails 3
+line 11 of File: line 5 of File: there is no heading named "B" in Page

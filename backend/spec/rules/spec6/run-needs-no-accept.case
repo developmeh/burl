@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Add text "x" to [[Log]]
+--- todo.txt Log
+--- unaccepted R
+--- after Log
+x

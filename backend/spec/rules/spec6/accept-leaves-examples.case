@@ -1,0 +1,17 @@
+--- recipe R
+Recipe: r
+  Schedule: every day at 07:00
+  Add text "a" to [[Log]]
+--- todo.txt Log
+--- accept R
+--- typed R
+Recipe: r
+  Schedule: every day at 07:00
+  Add text "a" to [[Log]]
+
+Example: e
+  Sample [[Log]]:
+    """todo.txt
+    """
+  Run
+--- accepted R

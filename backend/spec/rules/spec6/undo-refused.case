@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Add text "one" to [[Log]]
+--- todo.txt Log
+--- after Log
+one
+--- later Log
+one
+mine
+--- undo refused
+"Log" changed since the run wrote it, so undoing it would overwrite that change; nothing was undone

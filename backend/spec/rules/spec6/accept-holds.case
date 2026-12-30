@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Schedule: every day at 07:00
+  Say "a"
+--- markdown Verbs
+--- recipe Say under Verbs
+Verb: Say {t: text}
+  Doc: d
+  t: the text
+  Add text "{t}" to [[Log]]
+--- todo.txt Log
+--- accept R
+--- accepted R

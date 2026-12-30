@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Add text "one" to [[Log]]
+  Add text "two" to heading named "no" in [[Page]]
+  Add text "three" to [[Log]]
+--- todo.txt Log
+--- markdown Page
+--- fails 3
+there is no heading named "no" in Page
+--- after Log
+one

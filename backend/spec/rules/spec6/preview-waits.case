@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Make note "N" under [[Box]] from template [[T]] as made
+  Notes of made as kids
+--- markdown Box
+--- markdown T
+--- gray 3
+kids is never used
+--- preview
+3: known once line 2 has run

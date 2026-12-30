@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Schedule: every day at 07:00
+  Add text "a" to [[Log]]
+--- todo.txt Log
+--- accept R
+--- renamed Log
+Diary
+--- accepted R

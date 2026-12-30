@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t
+  Move t to [[Today]]
+  Tasks of [[Today]] as u
+  Count u as n
+--- todo.txt Inbox
+2026-01-01 a
+--- todo.txt Today
+--- gray 5
+n is never used
+--- preview
+4: known once line 3 has run
+5: known once line 3 has run

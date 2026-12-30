@@ -1,0 +1,40 @@
+# The rules of SPEC 6 (note 2476): running. Made from the note; change the
+# two together. slug | state | rule
+schedule-needs-accept | window | A recipe is accepted on this computer before a schedule or a trigger runs it.
+run-needs-no-accept | built | preview, step through and run need no accept.
+accept-offered | window | The bar offers read and accept only for a recipe with a Schedule: line or a todo.txt line that schedules it.
+archived-never-runs | window | A recipe in Archive or Deleted never runs by itself, and the line that schedules it says why.
+stopped-schedule-says | ruled | A schedule that has stopped says so, in the footer once and in its panel.
+accept-covers-verbs | built | Editing a verb note un-accepts every recipe that reaches it.
+accept-holds | built | An accepted recipe stays accepted while what it runs is unchanged.
+accept-leaves-examples | built | Acceptance does not cover Background: or Example: blocks.
+accept-reads-links | built | Renaming a note a recipe links keeps the recipe accepted.
+run-bar-from-src | window | A press on a run bar control while the recipe is in src leaves src first.
+fence-accept | ruled | A recipe fence is accepted on its own.
+fix-unaccepts | window | A fix that changes the text un-accepts, as typing does.
+model-runs | ruled | A model may run a recipe on demand before it is accepted.
+preview-writes-nothing | built | Preview writes nothing and needs no accept.
+preview-waits | built | A step that reads what an earlier step binds says which line it waits on.
+preview-read-after-write | built | A read after a step that writes the same note previews as known once that line has run.
+preview-predicted | ruled | A preview hands on what a writing step would leave.
+preview-gives-words | window | A reading step previews what it gives.
+preview-list-group | window | A list call previews as one group, compiled per item off the window's thread.
+find-nothing-note | window | A Find that finds nothing now gets a gray note on the words after Find.
+name-card-why | ruled | A name's card with no value says why.
+verb-gives-back | ruled | A preview shows a value a verb gives back.
+big-o | ruled | The RUN bar says how a recipe's work grows.
+run-stops-keeps | built | A run stops at the first step that fails and keeps what the earlier steps wrote.
+step-through | window | Step through pauses after each step, and step into and step out go in and out of a verb.
+stop-and-leave | window | Esc and close stop a run, and selecting another note leaves it paused.
+list-all-or-none | built | A list call writes all of its items or none.
+run-goes-on | window | A run goes on when another note is opened, and the footer links back.
+runs-together | ruled | Recipes run at the same time.
+typed-during-run | ruled | What somebody wrote during a run stays and the recipe gives way.
+undo-whole-run | built | Undo takes the whole run back in one step.
+undo-refused | built | Undo refuses, naming the note, when a note the run wrote has changed since.
+undo-failing-step | unchecked | When one step's undo fails, every step already undone is put back.
+archive-undone | built | Undo takes back an Archive whole.
+run-lost-on-quit | window | A run lives in memory and cannot be undone after a restart.
+run-record | ruled | A run keeps one entry for each call: where from, verb and clause, values, binding, outcome and changes.
+writes-attributed | ruled | A run nobody pressed is not signed as the person's.
+copies-apart | window | Two copies that file the same task before they meet end with it twice.
