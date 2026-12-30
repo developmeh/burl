@@ -125,12 +125,17 @@ module Burl
         text = given.last.text.not_nil!
         home_text = home_texts[block]? || next
         next if home_text == text
-        rows = conn.query_all(<<-SQL, block, as: {String?, String, String?})
-          SELECT base_text, theirs_text, resolved_at FROM write_conflicts
+        rows = conn.query_all(<<-SQL, block, as: {String?, String, String?, String?})
+          SELECT base_text, theirs_text, resolved_at, resolution FROM write_conflicts
           WHERE block_stable_id = ? AND (resolution IS NULL OR resolution <> 'stranded')
           ORDER BY id
           SQL
-        named = rows.select { |row| given.any? { |answer| answer.theirs_text == row[1] } }
+        # A pull's file is built from this one, so it holds this file's own
+        # answers: one that is stamped here already says nothing.
+        news = given.reject do |answer|
+          rows.any? { |row| {row[1], row[2], row[3]} == {answer.theirs_text, answer.resolved_at, answer.resolution} }
+        end
+        named = rows.select { |row| news.any? { |answer| answer.theirs_text == row[1] } }
         next if named.empty? || named.any? { |row| row[2].nil? }
         next if rows.any? { |row| row[2].nil? && row[1] == text }
         note = conn.query_one(<<-SQL, block, as: String)
