@@ -3778,7 +3778,10 @@ module Burl
         return unless id = @body_note_id
         # The empty stand-in for a text that could not be read is not the
         # note's text (`app_damaged.cr`).
-        return if @body_unread
+        if @body_unread
+          return if @body_editor.text.empty?
+          raise UnreadBodyTyped.new
+        end
         unpinned = pin_places!(id)
         # Per block, not per body (ticket #46). The editor has carried an
         # id per line since the first half of that ticket landed, so this
@@ -4649,7 +4652,7 @@ module Burl
         # this buffer was built from -- captured here and advanced by
         # `#flush_body!` after each save, it can never describe a buffer
         # other than the one beside it.
-        @body_editor, @body_base = readable_body_blocks(row)
+        @body_editor, @body_base = readable_body_blocks(row, same_note: @body_note_id == prior_note)
         # #338's marks belong to the note this buffer now holds, and
         # they decide the pane's own geometry (`#body_gutter_w`), so
         # they are re-asked here rather than left to the draw pass. This
@@ -4916,7 +4919,6 @@ module Burl
           # steps, so refusing here closes that; it says the same as the
           # end of `#update` does (an archived note speaks, held is silent).
           @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused? && gesture_refused?("edit")
-          @mode = Mode::Tree if @mode == Mode::EditBody && @body_unread
           return
         end
 
@@ -5999,7 +6001,6 @@ module Burl
         # `could not edit - "<title>" is read-only`); `#gesture_refused?`
         # is the one question for both, speaking for one and not the other.
         @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused? && gesture_refused?("edit")
-        @mode = Mode::Tree if @mode == Mode::EditBody && @body_unread
         # ...and #538's armed archive is retired the moment the
         # selection leaves the row it is about. `#refresh_attachments`'s
         # rule -- *"an arm is about one row ... any change to either fact
@@ -6068,7 +6069,7 @@ module Burl
       # one lets the editor open and refuses each write with a flash, which
       # is its own design.
       private def editor_refused? : Bool
-        archived_selection? || held_read_only? || replaced_on_disk? || (unknown_schema? && !kept_mode?) || damaged? || unwritable_on_disk?
+        archived_selection? || held_read_only? || replaced_on_disk? || (unknown_schema? && !kept_mode?) || damaged? || unwritable_on_disk? || @body_unread
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now

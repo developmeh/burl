@@ -294,7 +294,7 @@ module Burl
           note_read_only_refusal!
           true
         else
-          held_read_only? || replaced_on_disk? || damaged? || unwritable_on_disk?
+          held_read_only? || replaced_on_disk? || damaged? || unwritable_on_disk? || @body_unread
         end
       end
 

@@ -205,13 +205,26 @@ module Burl
       # is not (yet) damaged, so the next frame reads it again.
       @body_unread = false
 
+      # Text put into the empty stand-in for a text that could not be read.
+      # Writing it would replace the note's text, and skipping it in silence
+      # would report it saved, so the save fails and the text is kept as any
+      # failed save keeps it. No gesture reaches this (`#editor_refused?`).
+      class UnreadBodyTyped < Exception
+        def initialize
+          super("the note's text has not been read, so typed text is not written over it")
+        end
+      end
+
       # A note's text, or an empty body when the read fails (the frame's
-      # caption: "a note that cannot be read shows an empty body").
-      private def readable_body_blocks(row) : {RaylibWidgets::TextEditor, Array(Burl::Blocks::Block)}
+      # caption: "a note that cannot be read shows an empty body"). A buffer
+      # with unsaved text on the same note is kept instead, so the stand-in
+      # never takes its place.
+      private def readable_body_blocks(row, same_note : Bool) : {RaylibWidgets::TextEditor, Array(Burl::Blocks::Block)}
         @body_unread = false
         BodyBlocks.load(@notes, @body_note_id, row.try(&.item.body) || "")
       rescue ex : SQLite3::Exception
         raise ex unless survive_damage?(ex)
+        return {@body_editor, @body_base} if same_note && @body_autosaver.dirty?
         @body_unread = !damaged?
         BodyBlocks.load(@notes, nil, "")
       end
@@ -226,6 +239,7 @@ module Burl
       # today; this keeps the retry from depending on that.
       private def retry_unread_body! : Nil
         return unless @body_unread
+        return if @body_autosaver.dirty? && !@body_editor.text.empty?
         if damaged?
           @body_unread = false
         else

@@ -563,3 +563,4 @@ merged	unit	model
 2026-12-31	ACCEPTMENU the File menu has a row for what waits for an accept	Claude Mythos 5.2
 2026-12-31	FIRSTRUN a recipe never accepted asks before its first run by hand	Claude Mythos 5.2
 2026-12-31	ACCEPTNAMES names on the To accept page stand in quotes, and the page and the bell say when their list could not be read	Claude Mythos 5.2
+2026-12-30	BUSYREAD a read refused as busy keeps the window open	Claude Sonnet 5.6
