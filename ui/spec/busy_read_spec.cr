@@ -38,6 +38,22 @@ class Burl::UI::App
   def br_edit! : Nil
     @mode = Mode::EditBody
   end
+
+  def br_reload! : Nil
+    reload_body_from_tree!
+  end
+
+  def br_unread? : Bool
+    @body_unread
+  end
+
+  def br_dirty? : Bool
+    @body_autosaver.dirty?
+  end
+
+  def br_editor_refused? : Bool
+    editor_refused?
+  end
 end
 
 private class BrRefused < SQLite3::Exception
@@ -77,9 +93,12 @@ end
 private BR_FRAME = 1.0 / 60
 
 private def with_busy_app(&)
-  previous = ENV["BURL_UI_SETTINGS"]?
+  keys = {"BURL_UI_SETTINGS", Burl::UI::CrashReport::DIR_ENV, Burl::UI::Recovered::DIR_ENV}
+  previous = keys.map { |key| ENV[key]? }
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    ENV[Burl::UI::CrashReport::DIR_ENV] = File.join(dir, "crashes")
+    ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
     begin
       with_test_db do |db|
         notes = BrNotes.new(db.db)
@@ -93,7 +112,7 @@ private def with_busy_app(&)
       end
     ensure
       Burl::UI::App.draw_for_spec = nil
-      previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+      keys.zip(previous) { |key, value| value ? (ENV[key] = value) : ENV.delete(key) }
     end
   end
 end
@@ -159,16 +178,55 @@ describe "a read refused because another program holds the notebook" do
       notes.refusing = true
       app.run_script_guarded("down")
       app.br_body_text.should eq("")
+      app.br_unread?.should be_true
+      app.br_editor_refused?.should be_true
       app.br_edit!
-      app.br_type!("typed into nothing")
-      app.flush_body!
       br_frame!(app)
       app.br_mode.should_not eq(Burl::UI::App::Mode::EditBody)
-      notes.refusing = false
       app.flush_body!
+      notes.refusing = false
       notes.find(second.id).not_nil!.body.should eq("a line that must stay")
       br_frame!(app)
       app.br_body_text.should eq("a line that must stay")
+      app.br_editor_refused?.should be_false
+    end
+  end
+
+  it "keeps the unsaved text when a reload of the same note cannot read it" do
+    with_busy_app do |app, _db, notes, second|
+      app.run_script_guarded("down")
+      app.br_edit!
+      app.br_type!("typed ")
+      typed = app.br_body_text
+      notes.refusing = true
+      app.br_reload!
+      app.br_unread?.should be_false
+      app.br_body_text.should eq(typed)
+      app.br_dirty?.should be_true
+      notes.refusing = false
+      app.flush_body!
+      notes.find(second.id).not_nil!.body.should eq(typed)
+    end
+  end
+
+  # No gesture reaches this: the editor and every gesture that asks
+  # `#editor_refused?` are shut while the text is unread. It is the backstop.
+  it "does not report text put into the stand-in as saved, on quit as well" do
+    with_busy_app do |app, _db, notes, second|
+      notes.refusing = true
+      app.run_script_guarded("down")
+      app.br_type!("typed into nothing")
+      expect_raises(Burl::UI::App::UnreadBodyTyped) { app.flush_body! }
+      app.br_dirty?.should be_true
+      app.ready_to_quit?.should be_false
+      app.br_dirty?.should be_true
+      kept = Dir.children(Burl::UI::Recovered.dir).map { |name| File.read(File.join(Burl::UI::Recovered.dir, name)) }
+      kept.any?(&.includes?("typed into nothing")).should be_true
+      notes.refusing = false
+      5.times { br_frame!(app) }
+      app.br_body_text.should eq("typed into nothing")
+      notes.find(second.id).not_nil!.body.should eq("a line that must stay")
+      app.ready_to_quit?.should be_true
     end
   end
 end
