@@ -125,7 +125,9 @@ describe "run" do
   end
 
   it "a resumed run with every site recorded answers 0 and builds nothing" do
-    RunnerSupport.world do |w|
+    # The prepare command is a build too: for the ui it is a nix build.
+    prepare = "    prepare: [sh, -c, \"echo prepared >> $STUB_LOG\"]\n"
+    RunnerSupport.world(config: prepare) do |w|
       w.run([w.site("affine-failure")])
       calls = w.stub_calls.size
       w.status([w.site("affine-failure")], resume: true).should eq(0)
