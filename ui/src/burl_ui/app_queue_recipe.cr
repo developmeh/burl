@@ -16,15 +16,26 @@ module Burl
       # "done" over steps that did not run, continue goes on from there, and
       # what was written can be undone.
       private def recipe_steps!(state : RecipeRunState, run : Burl::Recipe::Run, &) : Nil
+        state.stopped_by = @recipe_stopped = nil
         begin
           yield
         rescue ex
           run.interrupted!
           recipe_after_steps!(state)
+          # The next line the footer says is about this.
+          @recipe_stopped = state
           # A wait behind earlier changes is the same lock's refusal.
           raise ex.is_a?(Burl::QueueAhead) ? Burl::WriteRefused.new(ex) : ex
         end
         recipe_after_steps!(state)
+      end
+
+      # The run a step's error just paused, until the footer has said why.
+      @recipe_stopped : RecipeRunState? = nil
+
+      private def recipe_say_stopped(message : String) : Nil
+        @recipe_stopped.try(&.stopped_by = message)
+        @recipe_stopped = nil
       end
 
       # **The run itself waits** (ADR-0074 section 4; Paul, Q3: everything is

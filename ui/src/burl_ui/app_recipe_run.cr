@@ -70,6 +70,9 @@ module Burl
         # A queued run's, made while another note was open: kept until its
         # recipe is opened, where the panel says how it went (slice 5b).
         property unseen : Bool = false
+        # What the footer said of the error that paused the run, kept under the
+        # step it paused before until the run goes on.
+        property stopped_by : String? = nil
         # The acceptance hash of the text this run was planned from (F5),
         # and of every verb note it reaches (slice 4a): links resolved to
         # note identity, so a link the run itself bound (a rename binds the
