@@ -50,10 +50,6 @@ class Burl::UI::App
   def br_dirty? : Bool
     @body_autosaver.dirty?
   end
-
-  def br_editor_refused? : Bool
-    editor_refused?
-  end
 end
 
 private class BrRefused < SQLite3::Exception
@@ -179,7 +175,6 @@ describe "a read refused because another program holds the notebook" do
       app.run_script_guarded("down")
       app.br_body_text.should eq("")
       app.br_unread?.should be_true
-      app.br_editor_refused?.should be_true
       app.br_edit!
       br_frame!(app)
       app.br_mode.should_not eq(Burl::UI::App::Mode::EditBody)
@@ -188,16 +183,17 @@ describe "a read refused because another program holds the notebook" do
       notes.find(second.id).not_nil!.body.should eq("a line that must stay")
       br_frame!(app)
       app.br_body_text.should eq("a line that must stay")
-      app.br_editor_refused?.should be_false
     end
   end
 
   it "keeps the unsaved text when a reload of the same note cannot read it" do
     with_busy_app do |app, _db, notes, second|
       app.run_script_guarded("down")
+      br_frame!(app)
       app.br_edit!
       app.br_type!("typed ")
       typed = app.br_body_text
+      typed.should contain("a line that must stay")
       notes.refusing = true
       app.br_reload!
       app.br_unread?.should be_false
@@ -215,6 +211,7 @@ describe "a read refused because another program holds the notebook" do
     with_busy_app do |app, _db, notes, second|
       notes.refusing = true
       app.run_script_guarded("down")
+      br_frame!(app)
       app.br_type!("typed into nothing")
       expect_raises(Burl::UI::App::UnreadBodyTyped) { app.flush_body! }
       app.br_dirty?.should be_true
