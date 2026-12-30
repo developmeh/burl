@@ -1,4 +1,4 @@
-# muta-cr's description of burl: its two source roots, how each one's
+# muta-cr's description of burl: its three source roots, how each one's
 # compiler is reached, and the settings a mutation run reads. muta-cr
 # itself names nothing of burl; this file is the whole of the coupling
 # (plan 310 slice 5-1). The keys are in muta-cr/README.md.
@@ -7,6 +7,7 @@
 #
 # answers which spec files reach that line, from the map that
 # `coverage.map_command` builds (muta-cr/flake-module.nix).
+# burl-recipe has no map, so `coverage` answers for backend and ui only.
 version: 1
 
 roots:
@@ -43,6 +44,24 @@ roots:
       # Out of scope until plan 310's slice 7 (Paul, 2026-10-04;
       # mutation/population.sh).
       exclude: ["src/burl_ui/app*.cr"]
+
+  - name: burl-recipe
+    dir: burl-recipe
+    toolchain: [nix, develop, "{project}#burl-recipe", -c]
+    # Its shards, which `shards install` cannot build (cr-cmark-gfm clones
+    # and compiles a C library): the `lib/` the shard's own check uses.
+    prepare:
+      - sh
+      - -c
+      - >-
+        p="$(nix build "$0#burl-recipe-lib" --no-link --print-out-paths | tail -1)" &&
+        [ -d "$p/cmark" ] && mkdir -p lib && cp -r --no-preserve=mode "$p/." lib/
+      - "{project}"
+    # The whole suite compiles and runs in about a minute, and most of the
+    # sources have no spec file of their own name.
+    affine: false
+    population:
+      from: linked
 
 # Linux builds compile the `flag?(:linux)` branch and never the
 # `flag?(:darwin)` one, so a mutant in the darwin branch can only survive

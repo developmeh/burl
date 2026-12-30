@@ -9,7 +9,7 @@
 # implements.
 { ... }:
 {
-  perSystem = { pkgs, lib, ... }:
+  perSystem = { config, pkgs, lib, ... }:
     let
       cmark = import ../nix/cmark-gfm.nix { inherit pkgs; };
       # src/, spec/ and shard.yml, as burl-md's module narrows its own:
@@ -45,6 +45,17 @@
         packages = with pkgs; [ crystal shards cmark-gfm ];
       };
 
+      # What `lib/` holds, for the check below and for `muta-cr run`, which
+      # builds this shard in a checkout (`prepare` in muta-cr.yml).
+      packages.burl-recipe-lib = pkgs.runCommand "burl-recipe-lib" { } (''
+        mkdir -p lib/cmark lib/burl-md lib/todotxt
+        cp -r ${cmark.src}/. lib/cmark/
+        cp -r ${burlMdSrc}/. lib/burl-md/
+        cp -r ${todotxtSrc}/. lib/todotxt/
+      '' + cmark.archives + ''
+        cp -r lib $out
+      '');
+
       checks.burl-recipe-spec = pkgs.stdenv.mkDerivation ({
         name = "burl-recipe-spec";
         inherit src;
@@ -52,11 +63,7 @@
         buildPhase = ''
           export HOME=$TMPDIR
           cd burl-recipe
-          mkdir -p lib/cmark lib/burl-md lib/todotxt
-          cp -r ${cmark.src}/. lib/cmark/
-          cp -r ${burlMdSrc}/. lib/burl-md/
-          cp -r ${todotxtSrc}/. lib/todotxt/
-        '' + cmark.archives + ''
+          cp -r --no-preserve=mode ${config.packages.burl-recipe-lib} lib
           ${(import ../nix/spec-cap.nix).install}
           crystal spec --no-color
         '';
