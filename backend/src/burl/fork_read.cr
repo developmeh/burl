@@ -8,7 +8,7 @@ require "./fork"
 module Burl
   module Fork
     # One embedded file's row.
-    record ReadFile, filename : String, mime : String?, hash : String
+    record ReadFile, filename : String, mime : String?, hash : String, size : Int64
 
     # One carried note's rows beside the note itself.
     record ReadNote,
@@ -85,7 +85,7 @@ module Burl
         # machine, and an absent one, whose bytes this notebook does not
         # have either.
         files = from.list(note.id).reject { |a| a.kind.shortcut? || a.absent? }.map do |a|
-          ReadFile.new(a.filename, a.mime, SyncExchange.stored_hash(home.db, a))
+          ReadFile.new(a.filename, a.mime, SyncExchange.stored_hash(home.db, a), a.size.not_nil!)
         end
         notes[note.id] = ReadNote.new(lines, guidance,
           Annotations.rows_of_note(home.db, note.stable_id, live_only: true),
