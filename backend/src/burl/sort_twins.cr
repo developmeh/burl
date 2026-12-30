@@ -48,6 +48,21 @@ module Burl
       key
     end
 
+    # `.repair!`'s moves for one parent's children held in memory, each as
+    # {stable id, sort key}: the new key of each child that moves.
+    def self.apart(children : Array({String, String})) : Hash(String, String)
+      held = children.map(&.[1]).to_set
+      moved = {} of String => String
+      children.group_by(&.[1]).to_a.sort_by!(&.[0]).each do |(key, shared)|
+        shared.map(&.[0]).sort!.skip(1).each do |stable_id|
+          taken = suffixed(key, stable_id) { |asked| held.includes?(asked) }
+          held << taken
+          moved[stable_id] = taken
+        end
+      end
+      moved
+    end
+
     # Whether `key` is what a repair of `stable_id` under `base` writes.
     def self.repair_of?(base : String?, key : String?, stable_id : String) : Bool
       return false unless base && key

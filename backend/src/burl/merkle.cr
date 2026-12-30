@@ -2740,7 +2740,7 @@ module Burl
         settings = root.settings.try { |s| restated(s) }
         kids = root.children.map { |child| restated(child) }
         Blob.of("root", Merkle.serialize_root(kids.size, !settings.nil?),
-          root_edges(settings, kids)).hash
+          Burl::Merkle.root_edges(settings, kids)).hash
       when "settings"
         Blob.of("settings", Merkle.serialize_settings(settings_object(hash).pairs),
           [] of String).hash
@@ -3220,7 +3220,7 @@ module Burl
       settings = settings_blob
       store(settings) if settings
       text = Burl::Merkle.serialize_root(children.size, !settings.nil?)
-      hash = store(Blob.of("root", text, root_edges(settings.try(&.hash), children)))
+      hash = store(Blob.of("root", text, Burl::Merkle.root_edges(settings.try(&.hash), children)))
       @db.exec(PUBLISH_LIVE_SQL, LIVE_ROOT, Burl::Merkle.bin(hash))
       # ADR-0026's proposed fourth kind (ticket #195): every save that
       # moves the live root also names a `'checkpoint'` for it, so a
@@ -4216,12 +4216,6 @@ module Burl
       # Equal sort keys in the order `ties` gives, for a checkout of a tree
       # that holds them; in rowid order otherwise.
       ties.try { |at| rows.sort_by! { |row| {row.sort_key, at[row.stable_id]? || 0} } }
-      by_parent = Hash(Int64?, Array(Row)).new { |h, k| h[k] = [] of Row }
-      stable_ids = {} of Int64 => String
-      rows.each do |row|
-        by_parent[row.parent_id] << row
-        stable_ids[row.id] = row.stable_id
-      end
       # One query for every block in the file rather than one per note.
       # This method's whole job is to be the *independent* answer
       # `#consistent?` compares against, and it is asked on every
@@ -4231,53 +4225,75 @@ module Burl
       # #525, and one query for the reason directly above.
       guidance = all_guidance_blocks
       annotations = all_annotation_rows
+      Burl::Merkle.tree(rows, blocks, guidance, annotations, attached_by_note, setting_pairs)
+    end
 
+    # The tree of `rows`, which are in sibling order, with what hangs on each
+    # note: nothing is read or written here.
+    def self.tree(rows : Array(Row), blocks : Hash(Int64, Array(Blocks::Block)),
+                  guidance : Hash(Int64, Array(Blocks::Block)),
+                  annotations : Hash(String, Array(Annotations::Annotation)),
+                  attached : Hash(Int64, Attached), pairs : Array({String, String})) : Computed
+      by_parent = Hash(Int64?, Array(Row)).new { |h, k| h[k] = [] of Row }
+      stable_ids = {} of Int64 => String
+      rows.each do |row|
+        by_parent[row.parent_id] << row
+        stable_ids[row.id] = row.stable_id
+      end
       hashes = {} of Int64 => String
       blobs = [] of Blob
-      children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs, attached_by_note,
+      children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs, attached,
         guidance, annotations)
-      settings = settings_blob
+      settings = settings_of(pairs)
       blobs << settings if settings
-      root_text = Merkle.serialize_root(children.size, !settings.nil?)
+      root_text = serialize_root(children.size, !settings.nil?)
       root = Blob.of("root", root_text, root_edges(settings.try(&.hash), children))
       blobs << root
       Computed.new(hashes, root.hash, blobs)
     end
 
-    # The file's pins as one blob, or nil when there are none -- read
-    # straight off `file_settings` so that, like `#compute` for notes,
-    # this is the independent answer `#consistent?` holds the recorded
-    # root against. Only `key` and `value`: `updated_at` and `device`
-    # are outside the hash (ADR-0040 §3).
+    # The file's pins as one blob, or nil when there are none.
     private def settings_blob : Blob?
+      Burl::Merkle.settings_of(setting_pairs)
+    end
+
+    protected def self.settings_of(pairs : Array({String, String})) : Blob?
+      return nil if pairs.empty?
+      Blob.of("settings", serialize_settings(pairs), [] of String)
+    end
+
+    # The file's pins in key order -- read straight off `file_settings` so
+    # that, like `#compute` for notes, this is the independent answer
+    # `#consistent?` holds the recorded root against. Only `key` and `value`:
+    # `updated_at` and `device` are outside the hash (ADR-0040 §3).
+    private def setting_pairs : Array({String, String})
       pairs = [] of {String, String}
       @db.query("SELECT key, value FROM file_settings ORDER BY key") do |rs|
         rs.each { pairs << {rs.read(String), rs.read(String)} }
       end
-      return nil if pairs.empty?
-      Blob.of("settings", Merkle.serialize_settings(pairs), [] of String)
+      pairs
     end
 
     # What the root blob's `object_edges` carry: the settings hash
     # first, then the note children -- so GC reaches the pins through
     # the root exactly as it reaches a note, while `#root_children`,
     # which reads the *bytes*, keeps answering notes only.
-    private def root_edges(settings : String?, children : Array(String)) : Array(String)
+    protected def self.root_edges(settings : String?, children : Array(String)) : Array(String)
       settings ? [settings] + children : children
     end
 
     # Post-order, so `blobs` comes out child-before-parent and can be
     # inserted straight down the array. Block blobs go in before the note
     # that names them, for the same reason.
-    private def hash_children(parent_id : Int64?,
-                              by_parent : Hash(Int64?, Array(Row)),
-                              blocks : Hash(Int64, Array(Blocks::Block)),
-                              stable_ids : Hash(Int64, String),
-                              hashes : Hash(Int64, String),
-                              blobs : Array(Blob),
-                              attached : Hash(Int64, Attached) = Hash(Int64, Attached).new,
-                              guidance : Hash(Int64, Array(Blocks::Block)) = Hash(Int64, Array(Blocks::Block)).new,
-                              annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new) : Array(String)
+    private def self.hash_children(parent_id : Int64?,
+                                   by_parent : Hash(Int64?, Array(Row)),
+                                   blocks : Hash(Int64, Array(Blocks::Block)),
+                                   stable_ids : Hash(Int64, String),
+                                   hashes : Hash(Int64, String),
+                                   blobs : Array(Blob),
+                                   attached : Hash(Int64, Attached) = Hash(Int64, Attached).new,
+                                   guidance : Hash(Int64, Array(Blocks::Block)) = Hash(Int64, Array(Blocks::Block)).new,
+                                   annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new) : Array(String)
       (by_parent[parent_id]? || [] of Row).map do |row|
         kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs, attached, guidance, annotations)
         block_hashes = (blocks[row.id]? || [] of Blocks::Block).map do |block|

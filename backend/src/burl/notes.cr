@@ -719,14 +719,19 @@ module Burl
       return asked if asked.size <= SortKey::NOTE_MADE # rule:shortkey
       keys = @db.query_all("SELECT sort_key FROM notes WHERE parent_id IS ?", parent_id, as: String)
       keys.concat(waiting_children(parent_id).map(&.sort_key)) # rule:shortwaiting
-      keys = keys.uniq!.sort!
+      Notes.nearest_short_key(keys.uniq!.sort!, before, @device_id) || asked
+    end
+
+    # The key of at most `SortKey::NOTE_MADE` characters in the gap of
+    # `keys`, sorted, nearest the one above `before`; nil when no gap has one.
+    def self.nearest_short_key(keys : Array(String), before : String?, device_id : String) : String?
       # Gap `g` is below `keys[g]`; the one asked for is above `before`.
       wanted = before ? keys.count { |key| key <= before } : 0
       (0..keys.size).to_a.sort_by! { |g| {(g - wanted).abs, g} }.each do |g| # rule:nearest
-        key = SortKey.key_between(g > 0 ? keys[g - 1] : nil, keys[g]?, @device_id)
+        key = SortKey.key_between(g > 0 ? keys[g - 1] : nil, keys[g]?, device_id)
         return key if key.size <= SortKey::NOTE_MADE
       end
-      asked
+      nil
     end
 
     # A fresh `notes.stable_id`: 32 lowercase hex characters, no dashes.
