@@ -604,6 +604,7 @@ describe "random recipes made from the templates' parts" do
     puts "RND tried #{tried} in #{(Time.instant - started).total_seconds.round(1)} s, pool #{Templates::POOL.size} cells, known #{found}, new #{new.size}"
     puts "RND next #{after}" if after
     new.should be_empty
-    (Templates::CAUSES.to_a - found.keys).should be_empty
+    # A mended one turns the check red, not a night that hunts new ones.
+    (Templates::CAUSES.to_a - found.keys).should be_empty unless asked
   end
 end
