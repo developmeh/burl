@@ -1,0 +1,99 @@
+# Which step takes which kind of list, written by hand from the SPEC, never
+# from what the lint says. kind ; step, `it` where the list goes ; the step
+# given the whole list ; the step given one item, in a verb going through it
+tasks;Add a row to [[Sheet]] from it;marked;fits
+tasks;Add a row to table named "T" in [[Sheet]] from it;marked;fits
+tasks;Add rows to [[Sheet]] from it;fits;marked
+tasks;Add rows to table named "T" in [[Sheet]] from it;fits;marked
+tasks;Move it to [[Out]];fits;fits
+tasks;Move it to heading named "H" in [[Board]];fits;fits
+tasks;Move it before task like "anchor" in [[Out]];fits;fits
+tasks;Set due of it to "{today}";fits;fits
+tasks;Set priority of it to "A";fits;fits
+tasks;Set status of it to "done";fits;fits
+tasks;Clear due of it;fits;fits
+tasks;Clear priority of it;fits;fits
+tasks;Delete it;fits;fits
+tasks;Destructure it as words;marked;fits
+tasks;Count it as got;fits;marked
+tasks;Decompose it as got and left;fits;marked
+tasks;First of it as got;fits;marked
+tasks;First 2 of it as got;fits;marked
+tasks;Last of it as got;fits;marked
+tasks;Last 2 of it as got;fits;marked
+tasks;Rows from it taking .text as got;fits;marked
+tasks;Tasks of it as got;fits;marked
+tasks;Notes of it as got;fits;marked
+rows;Add a row to [[Sheet]] from it;marked;fits
+rows;Add a row to table named "T" in [[Sheet]] from it;marked;fits
+rows;Add rows to [[Sheet]] from it;fits;marked
+rows;Add rows to table named "T" in [[Sheet]] from it;fits;marked
+rows;Set "A" of it to "z";fits;fits
+rows;Clear "A" of it;fits;fits
+rows;Replace rows of table named "T" in [[Sheet]] with it;fits;marked
+rows;Make note "made {A}" under [[Folder]] from template [[Tpl]] with it;fits;fits
+rows;Destructure it as got and left;marked;fits
+rows;Count it as got;fits;marked
+rows;Decompose it as got and left;fits;marked
+rows;First of it as got;fits;marked
+rows;First 2 of it as got;fits;marked
+rows;Last of it as got;fits;marked
+rows;Last 2 of it as got;fits;marked
+rows;Rows from it taking .A as got;fits;marked
+notes;Add a row to [[Sheet]] from it;marked;fits
+notes;Add rows to [[Sheet]] from it;fits;marked
+notes;Add rows to table named "T" in [[Sheet]] from it;fits;marked
+notes;Delete it;fits;fits
+notes;Move it under [[Folder]];fits;fits
+notes;Archive it;marked;fits
+notes;Rename it to "renamed";marked;fits
+notes;Add text "more" to it;marked;fits
+notes;Delete text of it;marked;fits
+notes;Replace text of it with "new";marked;fits
+notes;Tasks of it as got;fits;fits
+notes;Notes of it as got;fits;fits
+notes;Rows of it as got;marked;fits
+notes;Attachments of it as got;marked;fits
+notes;Find note linking to it as got;marked;fits
+notes;Find note linking to [[Target]] in it as got;fits;fits
+notes;Move tasks from it to [[Out]];marked;fits
+notes;Count it as got;fits;marked
+notes;Decompose it as got and left;fits;marked
+notes;First of it as got;fits;marked
+notes;First 2 of it as got;fits;marked
+notes;Last of it as got;fits;marked
+notes;Last 2 of it as got;fits;marked
+notes;Rows from it taking .title as got;fits;marked
+attachments;Move attachment it of [[BOX]] to [[Folder]];marked;fits
+attachments;Rename attachment it of [[BOX]] to "new.txt";marked;fits
+attachments;Count it as got;fits;marked
+attachments;Decompose it as got and left;fits;marked
+attachments;First of it as got;fits;marked
+attachments;First 2 of it as got;fits;marked
+attachments;Last of it as got;fits;marked
+attachments;Last 2 of it as got;fits;marked
+attachments;Rows from it taking .name as got;fits;marked
+lines;Delete it;fits;fits
+lines;Count it as got;fits;marked
+lines;Decompose it as got and left;fits;marked
+lines;First of it as got;fits;marked
+lines;First 2 of it as got;fits;marked
+lines;Last of it as got;fits;marked
+lines;Last 2 of it as got;fits;marked
+lines;Rows from it taking .text as got;fits;marked
+headings;Delete it;fits;fits
+headings;Count it as got;fits;marked
+headings;Decompose it as got and left;fits;marked
+headings;First of it as got;fits;marked
+headings;First 2 of it as got;fits;marked
+headings;Last of it as got;fits;marked
+headings;Last 2 of it as got;fits;marked
+headings;Rows from it taking .words as got;fits;marked
+codes;Delete it;fits;fits
+codes;Count it as got;fits;marked
+codes;Decompose it as got and left;fits;marked
+codes;First of it as got;fits;marked
+codes;First 2 of it as got;fits;marked
+codes;Last of it as got;fits;marked
+codes;Last 2 of it as got;fits;marked
+codes;Rows from it taking .text as got;fits;marked

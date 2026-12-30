@@ -1,0 +1,10 @@
+# Recipes made from the templates that burl does otherwise today: the start
+# of the recipe's name ; what is wrong. Each must still be found, so mending
+# one turns the check red until its line is taken out.
+through | notes | one | Rows from;the SPEC says `Rows from` takes a list, and one note is not marked
+through | notes | many | Rows from;the same
+through | notes | none | Rows from;the same
+through | attachments | many | Rename attachment;the preview does not say two items would get one name
+verb calls verb | attachments | many | Rename attachment;the same
+filtered | attachments | many | Rename attachment;the same
+private over public | attachments | many | Rename attachment;the same
