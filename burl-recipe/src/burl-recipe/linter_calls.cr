@@ -18,15 +18,66 @@ module BurlRecipe
         ring = @graph.cycle(callee).try { |c| " (#{c.map { |h| title(h.verb) }.push(title(callee)).join(" -> ")})" }
         return add(line, start, stop, "#{title(callee)} reaches a cycle#{ring}, so this step cannot run.")
       end
-      chain = @graph.chain(callee)
-      chain = [own] + chain if (own = @note_id) && @parsed.export.try(&.kind.verb?)
-      if chain.size > MAX_DEPTH
-        return add(line, start, stop,
-          "Verbs nest #{chain.size} deep from here (#{chain.map { |id| title(id) }.join(" > ")}); the limit is #{MAX_DEPTH}.")
-      end
+      chain = own_name + @vocabulary.chain(callee)
+      return add(line, start, stop, too_deep(chain)) if chain.size > MAX_DEPTH
       count = @vocabulary.verb_problems(callee)
       return if count.zero?
       add(line, start, stop, "#{title(callee)} has #{count == 1 ? "1 problem" : "#{count} problems"}, so this step cannot run.")
+    end
+
+    # The depth mark over the calls that stay in this note, to a private
+    # verb or to another clause of its own. Run once every block is read,
+    # since such a verb may be written below the step that calls it.
+    private def local_depth : Nil
+      @reads.each do |read|
+        next unless in_note?(read) && read.signature.line != read.block
+        chain = own_name + [read.signature.label] + under(read.signature.line)
+        next unless chain.size > MAX_DEPTH
+        stop = ([read.words.last[1]] + read.slots.map(&.[1].stop)).max
+        add(read.line, read.words.first[0], stop, too_deep(chain))
+      end
+    end
+
+    # The names on the longest chain of calls under the block on line
+    # `block`: each private verb or clause of this note by its words, each
+    # verb note called by its title. A block's call to itself goes on with
+    # the rest of a list, which is no level deeper.
+    def under(block : Int32, open = Set(Int32).new) : Array(String)
+      if known = @under[block]?
+        return known
+      end
+      open << block
+      longest = [] of String
+      @reads.each do |read|
+        next unless read.block == block
+        sig = read.signature
+        chain = if in_note?(read)
+                  next if open.includes?(sig.line)
+                  [sig.label] + under(sig.line, open)
+                else
+                  callee = sig.note_id || next
+                  @vocabulary.chain(callee)
+                end
+        longest = chain if chain.size > longest.size
+      end
+      open.delete(block)
+      @under[block] = longest
+    end
+
+    # Whether `read` calls a block of this note.
+    private def in_note?(read : StepRead) : Bool
+      sig = read.signature
+      sig.origin.local? || (!@note_id.nil? && sig.note_id == @note_id)
+    end
+
+    # A verb note is a level of its own above the calls its steps make.
+    private def own_name : Array(String)
+      own = @note_id
+      own && @parsed.export.try(&.kind.verb?) ? [title(own)] : [] of String
+    end
+
+    private def too_deep(chain : Array(String)) : String
+      "Verbs nest #{chain.size} deep from here (#{chain.join(" > ")}); the limit is #{MAX_DEPTH}."
     end
 
     # Whether the step on `line`, just read, hands another verb the rest of
@@ -57,6 +108,7 @@ module BurlRecipe
 
   class Vocabulary
     @verb_problems = {} of Int64 => Int32
+    @chains = {} of Int64 => Array(String)
 
     # How many problems a verb note has, so a step calling it can say the
     # call cannot run. An information mark is no problem (a
@@ -64,12 +116,29 @@ module BurlRecipe
     # while its own count is open counts one, which the cycle check
     # reports properly.
     def verb_problems(id : Int64) : Int32
-      if count = @verb_problems[id]?
-        return count
-      end
-      verb = @verb_notes[id]? || return 0
+      linted(id)
+      @verb_problems[id]? || 0
+    end
+
+    # The names on the longest chain of calls from verb note `id` down, its
+    # own first: from each of its public clauses, through its private verbs
+    # and the verb notes they call.
+    def chain(id : Int64) : Array(String)
+      linted(id)
+      @chains[id]? || ["note #{id}"]
+    end
+
+    # Lints verb note `id` once, for both answers. While it is open, one
+    # seen again counts one problem and itself alone.
+    private def linted(id : Int64) : Nil
+      return if @verb_problems.has_key?(id)
+      verb = @verb_notes[id]? || return
       @verb_problems[id] = 1
-      @verb_problems[id] = Linter.new(@bodies[id], self, Graph.new(self), id, title: verb.title).run.count { |p| !p.info }
+      @chains[id] = [verb.title]
+      linter = Linter.new(@bodies[id], self, Graph.new(self), id, title: verb.title)
+      @verb_problems[id] = linter.run.count { |p| !p.info }
+      longest = verb.clauses.map { |clause| linter.under(clause.line) }.max_by?(&.size)
+      @chains[id] = [verb.title] + (longest || [] of String)
     end
   end
 end

@@ -7,11 +7,9 @@ module BurlRecipe
   record Hop, verb : Int64, line : Int32
 
   # The verb notes' calls, as a graph: what a cycle passes through, whether
-  # a verb reaches one, and the longest chain under a verb. Answers are
-  # cached, so ask one graph per lint.
+  # a verb reaches one. Answers are cached, so ask one graph per lint.
   class Graph
     def initialize(@vocabulary : Vocabulary)
-      @depth = {} of Int64 => Array(Int64)
       @reaches = {} of Int64 => Bool
     end
 
@@ -57,14 +55,6 @@ module BurlRecipe
       @reaches[verb] = true # a verb seen again while open is on a cycle
       answer = !cycle(verb).nil? || calls(verb).any? { |call| reaches_cycle?(call.callee) }
       @reaches[verb] = answer
-    end
-
-    # The longest chain of calls from `verb` down, `verb` first.
-    def chain(verb : Int64) : Array(Int64)
-      @depth[verb] ||= begin
-        longest = calls(verb).map { |call| chain(call.callee) }.max_by?(&.size) || [] of Int64
-        [verb] + longest
-      end
     end
 
     private def calls(verb : Int64) : Array(Call)

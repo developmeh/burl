@@ -23,6 +23,7 @@ module BurlRecipe
     @problems = [] of Problem
     @reads = [] of StepRead
     @bindings = {} of String => Binding
+    @under = {} of Int32 => Array(String)
     @background = {} of String => Binding
     # The fields of the rows the step being read is given (RL4).
     @fields : Array(String)? = [] of String
@@ -51,6 +52,7 @@ module BurlRecipe
       headless if !@fence && !@parsed.blocks.first?.try { |b| !b.kind.headless? }
       @parsed.blocks.each { |block| block(block) }
       local_cycles
+      local_depth
       self_calls
       unused_names
       @problems.sort_by! { |p| {p.line, p.start} }
