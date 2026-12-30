@@ -288,6 +288,7 @@ module Burl
           return held_failure_text(reason)
         end
         return Footer.waiting(held_waiting_seconds) if held_read_only?
+        return Footer.waiting(busy_read_seconds) if read_busy?
         # Plan SAVEKEEPS: the save failed, and the text is still here. Ahead of
         # the queue's counts, which would say the changes are only waiting.
         if @save_failure

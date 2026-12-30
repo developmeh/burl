@@ -3776,6 +3776,9 @@ module Burl
       # work, it is where #563 learns the work happened at all.
       private def write_body! : Nil
         return unless id = @body_note_id
+        # The empty stand-in for a text that could not be read is not the
+        # note's text (`app_damaged.cr`).
+        return if @body_unread
         unpinned = pin_places!(id)
         # Per block, not per body (ticket #46). The editor has carried an
         # id per line since the first half of that ticket landed, so this
@@ -4913,6 +4916,7 @@ module Burl
           # steps, so refusing here closes that; it says the same as the
           # end of `#update` does (an archived note speaks, held is silent).
           @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused? && gesture_refused?("edit")
+          @mode = Mode::Tree if @mode == Mode::EditBody && @body_unread
           return
         end
 
@@ -5995,6 +5999,7 @@ module Burl
         # `could not edit - "<title>" is read-only`); `#gesture_refused?`
         # is the one question for both, speaking for one and not the other.
         @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused? && gesture_refused?("edit")
+        @mode = Mode::Tree if @mode == Mode::EditBody && @body_unread
         # ...and #538's armed archive is retired the moment the
         # selection leaves the row it is about. `#refresh_attachments`'s
         # rule -- *"an arm is about one row ... any change to either fact

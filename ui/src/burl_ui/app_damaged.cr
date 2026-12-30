@@ -59,10 +59,14 @@ module Burl
     # ## What is not damage
     #
     # burl's own refusals (`#loop_refusal?`) are answered where they always
-    # were. SQLite's BUSY (5), LOCKED (6) and INTERRUPT (9) mean another
-    # process holds a lock, not that the file is damaged, so "damaged"
-    # would be untrue: they keep today's behavior and reach the crash
-    # report (burl-coordinator, 2026-12-01; left on plan 1967's backlog).
+    # were. SQLite's BUSY (5) and LOCKED (6) mean another process holds a
+    # lock, not that the file is damaged, so "damaged" would be untrue
+    # (burl-coordinator, 2026-12-01). The pane that could not read is cut
+    # short as for damage and reads again next frame, and the save zone
+    # counts `waiting N s` as it does for a held lock (plan 1967, L2
+    # residual (a)). INTERRUPT (9) reaches the crash report. A read waits
+    # out the connection's busy timeout before it is refused, so the window
+    # is slow while this lasts.
     # `#detect_external_change!` keeps its own rescue, which retries the
     # reload every frame, and counts each failure that found the file
     # damaged (`DAMAGED_READ_CODES`) here too, so a reload that goes on
@@ -71,6 +75,9 @@ module Burl
     # "A: Any clean frame, as today").
     class App
       NOT_DAMAGE_CODES = {5, 6, 9}
+
+      # The codes that say another program holds the notebook: BUSY and LOCKED.
+      BUSY_CODES = {5, 6}
 
       # The codes that say a read found the file damaged: CORRUPT and NOTADB.
       # `#detect_external_change!`'s rescue counts only these, because it
@@ -96,12 +103,37 @@ module Burl
         !damaged? && !@damage_suspect_since.nil? && @damage_failed_frame >= @frame - 1
       end
 
+      # When the current run of busy reads began, on `#elapsed`, and the
+      # frame of the last one, as the damage run's pair above.
+      @busy_read_since : Float64? = nil
+      @busy_read_frame = -1_000_000
+
+      # Was a read refused as busy this frame or the one before?
+      def read_busy? : Bool
+        !@busy_read_since.nil? && @busy_read_frame >= @frame - 1
+      end
+
+      def busy_read_seconds : Int32
+        @busy_read_since.try { |since| (@elapsed - since).to_i } || 0
+      end
+
+      private def note_busy_read! : Nil
+        @busy_read_since = @elapsed unless read_busy?
+        @busy_read_frame = @frame
+      end
+
       # Counts `ex` as a failed read and returns true, so the caller goes on
-      # without it, or returns false for an error that is not damage, which
-      # the caller re-raises. A run that has lasted
-      # `TORN_READ_SECONDS_BEFORE_NOTICE` latches.
+      # without it, or returns false for an error the caller re-raises. A
+      # run of damaged reads that has lasted
+      # `TORN_READ_SECONDS_BEFORE_NOTICE` latches; a busy one never does.
       def survive_damage?(ex : SQLite3::Exception) : Bool
-        return false if loop_refusal?(ex) || NOT_DAMAGE_CODES.includes?(ex.code & 0xff)
+        return false if loop_refusal?(ex)
+        code = ex.code & 0xff
+        if BUSY_CODES.includes?(code)
+          note_busy_read!
+          return true
+        end
+        return false if NOT_DAMAGE_CODES.includes?(code)
         return true if damaged?
         since = @damage_suspect_since
         since = @damage_suspect_since = @elapsed if since.nil? || @damage_failed_frame < @frame - 1
@@ -134,8 +166,10 @@ module Burl
       # every frame while suspect, so an idle window still reads again.
       @damaged_frame = -1_000_000
 
+      # Two frames past a busy read, so the frame that reads again draws and
+      # so does the one whose footer no longer says it is waiting.
       private def damaged_repaint_hint? : Bool
-        @frame - @damaged_frame < 2 || damage_suspect?
+        @frame - @damaged_frame < 2 || @frame - @busy_read_frame < 3 || damage_suspect?
       end
 
       # `#update`, for the frame loop: a read that fails is survived, and
