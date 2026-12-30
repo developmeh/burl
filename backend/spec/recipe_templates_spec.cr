@@ -365,12 +365,10 @@ describe "recipes made from templates" do
 end
 
 # Random recipes from the same parts (stage b): several lists and several
-# steps on them, which no template holds. Too long for the check, so they run
-# only where `rules/templates/random.run` says for how many minutes; that
-# file is not committed. A seed makes the same recipe again, and the ones
-# that broke a promise are kept in `rules/templates/random.seeds`.
-#
-#     echo 4 > backend/spec/rules/templates/random.run && git add -f that file
+# steps on them, which no template holds. A seed makes the same recipe again.
+# The check runs the fixed seeds; a night run takes new ones (see the
+# `describe` below). Seeds that broke a promise are kept in
+# `rules/templates/random.seeds`.
 private module Templates
   record Step, source : Int32, cell : Cell, direct : Bool
   record Draw, sources : Array({String, String}), steps : Array(Step)
