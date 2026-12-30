@@ -126,11 +126,13 @@ module Burl
     # With `fork`, a fresh fork of the scope note home has just built and
     # pinned as `copy_id`, the payload also carries the peer's new live
     # tree: the fork's objects the peer lacks, after the history ones, and
-    # the fork's rows outside the tree (see `Live`).
+    # the fork's rows outside the tree (see `Live`). `answer` is the same fork
+    # computed and not written (`Fork.answer`).
     def self.down(db : Database, peer : String, scope : String,
                   held_roots : Array(String) = [] of String,
                   fork : Database? = nil, copy_id : String? = nil,
-                  peer_format : Int32 = Migrate::CURRENT_VERSION) : Payload
+                  peer_format : Int32 = Migrate::CURRENT_VERSION,
+                  answer : Fork::Answer? = nil) : Payload
       merkle = db.merkle
       recorded = recorded_roots(db, peer, scope)
       all = versions(db, scope)
@@ -149,6 +151,11 @@ module Burl
         walk(fork.merkle, root, held, bases) { |object| live_objects << object }
         live = Live.new(copy_id, root, live_objects, note_rows(fork), retired_rows(fork), identity_rows(fork, peer_format),
           conflict_rows(fork))
+      elsif answer
+        live_objects = [] of WireObject
+        walk(answer.tree, answer.root, held, bases) { |object| live_objects << object }
+        live = Live.new(answer.copy_id, answer.root, live_objects, answer.notes, answer.retired, answer.identity,
+          answer.write_conflicts)
       end
       Payload.new(fresh, objects, live)
     end
@@ -321,7 +328,7 @@ module Burl
       end
     end
 
-    private def self.to_json_any(value) : JSON::Any
+    def self.to_json_any(value) : JSON::Any
       case value
       when Nil     then JSON::Any.new(nil)
       when Bytes   then JSON::Any.new({"b64" => JSON::Any.new(Base64.strict_encode(value))})
@@ -506,7 +513,7 @@ module Burl
     # Walks the closure of `hash` children first, skipping what `held`
     # already has, yielding each new object as it travels, and adding it to
     # `held` and, for a note, to `bases`.
-    private def self.walk(merkle : Merkle, hash : String, held : Set(String),
+    private def self.walk(merkle : Merkle | Fork::Tree, hash : String, held : Set(String),
                           bases : Bases, &block : WireObject ->) : Nil
       return if held.includes?(hash)
       children = merkle.edges_of(hash)
@@ -616,3 +623,5 @@ module Burl
     end
   end
 end
+
+require "./fork_answer"
