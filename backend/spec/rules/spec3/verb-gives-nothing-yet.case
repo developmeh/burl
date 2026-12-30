@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Gather [[Log]] as found
+
+Verb: Gather {n: note}
+  Doc: d
+  n: which
+  Archive n
+--- todo.txt Log
+--- mark 2
+"Gather {n: note}" gives nothing to bind, so "as found" binds nothing.

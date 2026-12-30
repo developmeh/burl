@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Mix [[Box]] with [[Box]]
+
+Verb: Mix {a: note} with {b: notes}
+  Doc: d
+  a: one
+  b: more
+
+Verb: Mix {a: notes} with {b: note}
+  Doc: d
+  a: more
+  b: one
+--- todo.txt Box
+--- mark 2
+This step reads as "Mix {a: note} with {b: notes}" and "Mix {a: notes} with {b: note}". Say it so only one fits.

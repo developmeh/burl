@@ -1,0 +1,6 @@
+--- recipe R
+Verb: Shout {w: text}
+  w: the word
+  Doc: d
+--- mark 2
+The Doc: line comes first under Verb:.

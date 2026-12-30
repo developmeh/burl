@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Tidy [[Log]]
+--- recipe Tidy
+Verb: Tidy {to: note}
+  Doc: d
+  to: where
+  Sweep to
+--- recipe Sweep
+Verb: Sweep {to: note}
+  Doc: d
+  to: where
+  Tidy to
+--- todo.txt Log
+--- mark 2
+Tidy reaches a cycle (Tidy -> Sweep -> Tidy), so this step cannot run.

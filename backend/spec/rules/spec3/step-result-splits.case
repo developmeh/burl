@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] with status "open" as next and later
+  Count later as n
+  Add text "{next.text} then {n}" to [[Log]]
+--- todo.txt Inbox
+a
+b
+c
+--- todo.txt Log
+--- after Log
+a then 2

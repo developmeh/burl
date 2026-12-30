@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Add text "x" to [[Log]]
+
+Verb: Sign {to: note}
+  Doc: d
+  to: where
+  Add text "1" to to
+
+Verb: Sign {to: note}
+  Doc: d
+  to: where
+  Add text "2" to to
+--- todo.txt Log
+--- mark 9
+This verb reads the same as line 4's, with the same kinds. Give one of them other words or other kinds.

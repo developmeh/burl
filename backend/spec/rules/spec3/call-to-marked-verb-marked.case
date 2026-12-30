@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Tidy [[Log]]
+--- recipe Tidy
+Verb: Tidy {to: note}
+  Doc: d
+  to: where
+  Frobnicate to
+--- todo.txt Log
+--- mark 2
+Tidy has 1 problem, so this step cannot run.

@@ -1,0 +1,91 @@
+--- recipe R
+Recipe: r
+  V1 [[Log]]
+
+Verb: V1 {to: note}
+  Doc: d
+  to: where
+  V2 to
+
+Verb: V2 {to: note}
+  Doc: d
+  to: where
+  V3 to
+
+Verb: V3 {to: note}
+  Doc: d
+  to: where
+  V4 to
+
+Verb: V4 {to: note}
+  Doc: d
+  to: where
+  V5 to
+
+Verb: V5 {to: note}
+  Doc: d
+  to: where
+  V6 to
+
+Verb: V6 {to: note}
+  Doc: d
+  to: where
+  V7 to
+
+Verb: V7 {to: note}
+  Doc: d
+  to: where
+  V8 to
+
+Verb: V8 {to: note}
+  Doc: d
+  to: where
+  V9 to
+
+Verb: V9 {to: note}
+  Doc: d
+  to: where
+  V10 to
+
+Verb: V10 {to: note}
+  Doc: d
+  to: where
+  V11 to
+
+Verb: V11 {to: note}
+  Doc: d
+  to: where
+  V12 to
+
+Verb: V12 {to: note}
+  Doc: d
+  to: where
+  V13 to
+
+Verb: V13 {to: note}
+  Doc: d
+  to: where
+  V14 to
+
+Verb: V14 {to: note}
+  Doc: d
+  to: where
+  V15 to
+
+Verb: V15 {to: note}
+  Doc: d
+  to: where
+  V16 to
+
+Verb: V16 {to: note}
+  Doc: d
+  to: where
+  V17 to
+
+Verb: V17 {to: note}
+  Doc: d
+  to: where
+  Add text "deep" to to
+--- todo.txt Log
+--- mark 2
+Verbs nest 17 deep from here (V1 > V2 > V3 > V4 > V5 > V6 > V7 > V8 > V9 > V10 > V11 > V12 > V13 > V14 > V15 > V16 > V17); the limit is 16.

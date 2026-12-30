@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Again [[Log]]
+
+Verb: Again {to: note}
+  Doc: d
+  to: where
+  Again to
+--- todo.txt Log
+--- mark 7
+Cycle: this step calls this note's Again (line 4), which leads back here. Remove one of the calls in the loop.

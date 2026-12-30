@@ -1,0 +1,22 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Say all into [[Log]]
+
+Verb: Say {t: task} into {to: note}
+  Doc: d
+  t: one
+  to: where
+  Add text "{t.text}" to to
+
+Verb: Say {items: tasks} into {to: note}
+  Doc: d
+  items: many
+  to: where
+  Decompose items as first and others
+  Say first into to
+  Say others into to
+--- todo.txt Inbox
+--- todo.txt Log
+--- mark 11
+Say goes on with the rest of a list, but has no clause for an empty one.

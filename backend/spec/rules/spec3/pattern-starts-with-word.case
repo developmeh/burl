@@ -1,0 +1,6 @@
+--- recipe R
+Verb: {w: text} shout
+  Doc: d
+  w: the word
+--- mark 1
+A verb starts with a word.

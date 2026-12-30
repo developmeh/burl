@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Decompose all as first and second and rest
+  Count rest as left
+  Add text "{first.text}, {second.text}, {left}" to [[Log]]
+--- todo.txt Inbox
+a
+b
+c
+d
+--- todo.txt Log
+--- after Log
+a, b, 2

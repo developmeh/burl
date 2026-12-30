@@ -1,0 +1,29 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Say all into [[Log]]
+
+Verb: Say {t: task} into {to: note}
+  Doc: d
+  t: one
+  to: where
+  Add text "{t.text}" to to
+  Archive "No such > {t.text}"
+
+Verb: Say {items: tasks} into {to: note}
+  Doc: d
+  items: many
+  to: where
+  Decompose items as first and others
+  Say first into to
+  Say others into to
+
+Verb: Say {items: no tasks} into {to: note}
+  Doc: Nothing is left.
+  items: none
+  to: where
+--- todo.txt Inbox
+a
+--- todo.txt Log
+--- fails 3
+line 17 of Say: line 10 of Say: there is no note No such > a

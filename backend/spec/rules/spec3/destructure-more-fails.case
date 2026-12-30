@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Declare "Ana" and "Mon" as person
+  Destructure person as name and day and due
+--- gray 3
+name is never used
+--- gray 3
+day is never used
+--- gray 3
+due is never used
+--- fails 3
+person has 2 columns; this names 3

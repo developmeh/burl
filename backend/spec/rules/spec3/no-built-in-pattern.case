@@ -1,0 +1,6 @@
+--- recipe R
+Verb: Archive {id: note}
+  Doc: d
+  id: which
+--- mark 1
+A verb may not take a built-in's name: Archive {id: note} is burl's own (note.archive). Rename this verb.

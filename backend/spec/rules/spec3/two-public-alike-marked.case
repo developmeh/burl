@@ -1,0 +1,12 @@
+--- recipe First
+Verb: Sign {to: note}
+  Doc: d
+  to: where
+  Add text "1" to to
+--- recipe Second
+Verb: Sign {to: note}
+  Doc: d
+  to: where
+  Add text "2" to to
+--- mark 1
+The verb note "Second" reads the same (Sign {to: note}), so a step could not tell them apart.

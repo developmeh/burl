@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as _ and second and _
+  Add text "{second.text}" to [[Log]]
+--- todo.txt Inbox
+a
+b
+c
+--- todo.txt Log
+--- after Log
+b

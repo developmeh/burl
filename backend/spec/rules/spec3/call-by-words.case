@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Shout "hi" into [[Log]]
+--- recipe Shout
+Verb: Shout {w: text} into {to: note}
+  Doc: Writes a word.
+  w: the word
+  to: where
+  Add text "{w}!" to to
+--- todo.txt Log
+--- after Log
+hi!

@@ -1,0 +1,9 @@
+--- recipe R
+Verb: File {x: note}
+  Doc: d
+  x: a note
+
+Verb: File {x: text}
+  x: words
+--- mark 5
+A verb note needs a "Doc:" line under its Verb: line, saying what it does.

@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Declare "a" as secret
+  Peek into [[Log]]
+
+Verb: Peek into {to: note}
+  Doc: d
+  to: where
+  Add text "{secret} {today}" to to
+--- todo.txt Log
+--- gray 2
+secret is never used
+--- mark 8
+{secret} is not a date word (today, yesterday, tomorrow) or a bound name.

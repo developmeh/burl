@@ -1,0 +1,60 @@
+# The rules of SPEC 3 (note 2473): verbs, clauses, modules, going through a
+# list. Made from the note; change the two together. slug | state | rule
+# differs: built, but burl does not do what the note says; its case is kept
+# as the note says it and must not hold, so mending burl turns it red.
+call-by-words | built | A verb is called by its words, with its slots filled.
+pattern-starts-with-word | differs | A verb's pattern starts with a word.
+slot-has-a-kind | built | A slot is {name: kind}.
+doc-first | differs | The Doc line comes first under Verb.
+line-per-slot | built | One line per slot follows the Doc line.
+verb-sees-only-its-slots | built | A verb sees its slots and the date words, nothing of its caller's.
+recipe-note-verbs-private | built | In a note that starts with Recipe, every Verb is private.
+verb-note-is-public | built | A note that starts with Verb is a public verb any recipe can call.
+other-words-are-private | built | A later Verb with other words in a verb note is private.
+private-wins | built | A private verb wins in its note over a public one, with a gray note.
+private-uncalled-gray | ruled | A private verb nothing calls gets a gray note, and the recipe runs.
+no-built-in-pattern | built | A verb may not take a built-in step's words.
+two-public-alike-marked | built | Two public verb notes that read the same are marked.
+two-private-alike-marked | built | Two private verbs in a note with the same words and kinds are marked.
+clauses-by-kind | built | Clauses with other slot kinds are one verb; the values pick the clause.
+ambiguous-clauses-marked | built | A step two clauses fit equally well is marked.
+clause-has-own-doc | built | Every clause carries its own Doc and slot lines.
+preview-picks-clause | window | A verb note previewed alone asks which clause.
+decompose-in-order | built | Several names after as take the items in order, and the last takes the rest.
+decompose-writes-nothing | built | Decompose reads and writes nothing.
+step-result-splits | built | Any step that gives a list may split it in its own as.
+underscore-keeps-nothing | built | _ takes its item or the rest and keeps nothing.
+underscore-read-marked | built | Reading _ is marked.
+underscore-alone-marked | built | as _ alone is marked.
+destructure-columns | built | Destructure names a row's cells in column order.
+lists-of-headings | built | A slot may take headings, Decompose splits them, no headings is the empty clause.
+empty-clause-required | built | A list clause that goes on with the rest needs a clause for an empty list.
+recurse-only-with-rest | built | A verb calls itself only with a shorter rest of its own list.
+rest-twice-allowed | built | A clause may call itself with the rest more than once.
+call-anywhere | built | Steps after the call on the rest run from the last item back to the first.
+whole-list-marked | built | Calling itself with the whole list is marked.
+self-call-from-one-marked | built | Calling itself from the one-item or empty clause is marked.
+cycle-through-another-marked | built | Calling itself through another verb of the note is marked.
+two-verbs-cycle-marked | built | Two verb notes calling each other are marked.
+non-list-self-call-marked | built | A verb with no list clause calling itself is marked.
+nest-16 | built | Verbs nest 16 deep and no deeper.
+nest-16-private-marked | differs | Private verbs nested 17 deep are marked too.
+rest-is-not-nesting | built | Going on with the rest is one level, however many items.
+short-list-fails | built | A list shorter than the names before the rest fails the step.
+destructure-fewer | built | Fewer names than columns takes the first columns.
+destructure-more-fails | built | More names than columns stops the step.
+list-call-all-or-none | built | A list call writes all of its items or none.
+list-call-failure-names-item | window | A failed list call names the item.
+verb-gives-nothing-yet | built | as after a call of a verb is marked while a verb gives nothing.
+output-in-verb-line | ruled | as {name: kind} at the end of a Verb line is what it gives back.
+one-output | ruled | A verb gives back one value.
+output-set-once | ruled | The verb's steps set the output once.
+several-names-after-verb-marked | ruled | as a and b after a person's verb is marked.
+empty-clause-gives-empty | ruled | The empty-list clause needs no as and gives an empty list.
+output-kinds-by-clause | ruled | Clauses with other inputs may give other kinds.
+failed-call-binds-nothing | ruled | A call that fails binds nothing.
+several-values-are-a-tuple | ruled | Several values go back as one tuple.
+join-gives-list | ruled | Join takes one part or more and gives a list.
+call-to-cycle-marked | built | A call to a verb that reaches a loop is marked.
+call-to-marked-verb-marked | built | A call to a verb with marks is marked.
+no-verb-reads | built | A step no verb reads is marked, with the nearest verb of its first word.

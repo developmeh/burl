@@ -1,0 +1,17 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Decompose all as a and b and c and rest
+--- todo.txt Inbox
+x
+y
+--- gray 3
+a is never used
+--- gray 3
+b is never used
+--- gray 3
+c is never used
+--- gray 3
+rest is never used
+--- fails 3
+all has 2 tasks; this needs at least 3

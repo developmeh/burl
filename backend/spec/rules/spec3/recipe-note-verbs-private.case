@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Shout "hi"
+--- recipe Other
+Recipe: o
+  Archive [[Log]]
+
+Verb: Shout {w: text}
+  Doc: d
+  w: the word
+  Archive [[Log]]
+--- todo.txt Log
+--- mark 2
+No verb reads this step.

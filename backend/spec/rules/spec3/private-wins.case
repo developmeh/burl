@@ -1,0 +1,19 @@
+--- recipe R
+Recipe: r
+  Sign [[Log]]
+
+Verb: Sign {to: note}
+  Doc: d
+  to: where
+  Add text "private" to to
+--- markdown Verbs
+--- recipe Sign under Verbs
+Verb: Sign {to: note}
+  Doc: d
+  to: where
+  Add text "public" to to
+--- todo.txt Log
+--- gray 4
+This note's own Sign is used here, in place of Sign under Verbs
+--- after Log
+private

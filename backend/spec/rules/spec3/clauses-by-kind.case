@@ -1,0 +1,21 @@
+--- recipe R
+Recipe: r
+  File [[Inbox]] into [[Box]]
+  File "Hello" into [[Box]]
+
+Verb: File {x: note} into {to: note}
+  Doc: d
+  x: a note
+  to: where
+  Add text "note {x.title}" to to
+
+Verb: File {x: text} into {to: note}
+  Doc: d
+  x: words
+  to: where
+  Add text "text {x}" to to
+--- todo.txt Inbox
+--- todo.txt Box
+--- after Box
+note Inbox
+text Hello

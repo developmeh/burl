@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as next and _
+  Count _ as n
+--- todo.txt Inbox
+--- gray 2
+next is never used
+--- mark 3
+_ keeps nothing. Give it a name to use it.

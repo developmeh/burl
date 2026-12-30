@@ -1,0 +1,6 @@
+--- recipe R
+Verb: Shout {w}
+  Doc: d
+  w: the word
+--- mark 1
+This pattern does not read: "Shout {w}": {w} is not {name: kind}.

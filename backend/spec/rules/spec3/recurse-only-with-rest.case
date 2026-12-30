@@ -1,0 +1,23 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Say all into [[Log]]
+
+Verb: Say {items: tasks} into {to: note}
+  Doc: d
+  items: many
+  to: where
+  Tasks of [[Inbox]] as again
+  Decompose again as first and others
+  Say others into to
+
+Verb: Say {items: no tasks} into {to: note}
+  Doc: Nothing is left.
+  items: none
+  to: where
+--- todo.txt Inbox
+--- todo.txt Log
+--- gray 10
+first is never used
+--- mark 11
+Cycle: Say (tasks) calls itself here. A verb may call itself only to go on with the rest of a list.

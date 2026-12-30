@@ -1,0 +1,24 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  File all into [[Log]]
+
+Verb: File {items: tasks} into {dest: note}
+  Doc: d
+  items: many
+  dest: where
+  Decompose items as first and others
+  File items into dest
+
+Verb: File {items: no tasks} into {dest: note}
+  Doc: Nothing is left.
+  items: none
+  dest: where
+--- todo.txt Inbox
+--- todo.txt Log
+--- gray 9
+first is never used
+--- gray 9
+others is never used
+--- mark 10
+File calls itself with items, the same list, so it would never end. Go on with the rest: File others into dest.

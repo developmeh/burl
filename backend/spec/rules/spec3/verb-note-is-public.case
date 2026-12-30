@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Note it in [[Log]]
+--- recipe Noting
+Verb: Note it in {to: note}
+  Doc: d
+  to: where
+  Add text "it" to to
+--- todo.txt Log
+--- after Log
+it

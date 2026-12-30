@@ -1,0 +1,28 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  File all into [[Log]]
+
+Verb: File {task: task} into {dest: note}
+  Doc: d
+  task: one
+  dest: where
+  Tasks of dest as more
+  File more into dest
+
+Verb: File {items: tasks} into {dest: note}
+  Doc: d
+  items: many
+  dest: where
+  Decompose items as first and others
+  File first into dest
+  File others into dest
+
+Verb: File {items: no tasks} into {dest: note}
+  Doc: Nothing is left.
+  items: none
+  dest: where
+--- todo.txt Inbox
+--- todo.txt Log
+--- mark 10
+Cycle: File (one task) calls File (tasks) here, and File (tasks) calls File (one task) (line 17). A verb may call itself only to go on with the rest of a list.

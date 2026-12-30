@@ -1,0 +1,5 @@
+--- recipe R
+Verb: Shout {w: text}
+  Doc: d
+--- mark 1
+{w} needs a line under the Doc: line saying what it means: "w: ...".

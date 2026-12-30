@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as _
+--- todo.txt Inbox
+--- mark 2
+as _ keeps nothing. Leave it out.

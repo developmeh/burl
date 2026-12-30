@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Declare "Ana" and "Mon" and "9" as person
+  Destructure person as name and day
+  Add text "{name} {day}" to [[Log]]
+--- todo.txt Log
+--- after Log
+Ana Mon

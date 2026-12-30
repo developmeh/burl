@@ -1,0 +1,25 @@
+--- recipe R
+Recipe: r
+  Find heading in [[Page]] as all
+  Say all into [[Log]]
+
+Verb: Say {h: headings} into {to: note}
+  Doc: d
+  h: headings
+  to: where
+  Decompose h as first and others
+  Add text "{first}" to to
+  Say others into to
+
+Verb: Say {h: no headings} into {to: note}
+  Doc: Nothing is left.
+  h: headings
+  to: where
+--- markdown Page
+# One
+
+# Two
+--- todo.txt Log
+--- after Log
+One
+Two

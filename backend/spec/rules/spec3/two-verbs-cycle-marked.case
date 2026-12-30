@@ -1,0 +1,12 @@
+--- recipe Tidy
+Verb: Tidy {to: note}
+  Doc: d
+  to: where
+  Sweep to
+--- recipe Sweep
+Verb: Sweep {to: note}
+  Doc: d
+  to: where
+  Tidy to
+--- mark 4
+Cycle: Tidy calls Sweep (here), and Sweep calls Tidy (Sweep, line 4). A verb may not reach itself.

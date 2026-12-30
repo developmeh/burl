@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Decompose all as first and rest
+--- todo.txt Inbox
+a
+b
+--- gray 3
+first is never used
+--- gray 3
+rest is never used
+--- changes nothing

@@ -1,0 +1,21 @@
+--- recipe File
+Verb: File {items: tasks} into {dest: note}
+  Doc: d
+  items: many
+  dest: where
+  Decompose items as first and others
+  Add text "{first.text}" to dest
+  Relay others into dest
+
+Verb: File {items: no tasks} into {dest: note}
+  Doc: Nothing is left.
+  items: none
+  dest: where
+--- recipe Relay
+Verb: Relay {items: tasks} into {dest: note}
+  Doc: Hands the rest back.
+  items: the tasks
+  dest: where
+  File items into dest
+--- mark 7
+Cycle: File calls Relay (here), and Relay calls File (Relay, line 5). A verb may call itself only to go on with the rest of a list, and only directly.

@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Inner into [[Log]]
+--- recipe Outer
+Verb: Outer into {to: note}
+  Doc: d
+  to: where
+  Inner into to
+
+Verb: Inner into {to: note}
+  Doc: d
+  to: where
+  Add text "in" to to
+--- todo.txt Log
+--- mark 2
+No verb reads this step.
