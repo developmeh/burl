@@ -111,18 +111,12 @@ describe "Tasks of and Notes of read their filters (RL8 unit 6b)" do
       .should eq [{2, %(No note is titled "Nowhere".)}]
   end
 
-  # Predicted (burl-coordinator, 2026-12-21: 6b changes no behavior): a
-  # person's verb with the same words as the reader and one filter ties
-  # with it, word for word, and the step is marked as reading two ways, as
-  # it was when every order was its own signature. Whether the person's
-  # verb should win is plan 2763's backlog.
-  it "marks a person's verb that ties with a reader and its filter" do
+  # A person's verb with the reader's words and a filter takes a built-in's
+  # name (BUG FILTERVERB), so it is no reading of the step: burl's step is
+  # the only one. Before, the two tied and the step was marked.
+  it "leaves the step to burl when a person's verb spells a reader and its filter" do
     verb = {41_i64, "Status", "Verb: Tasks of {x: note} with status {s: text}\n  Doc: Mine.\n  x: a note\n  s: a word\n  Archive x"}
-    marks = ft_lint(%(Recipe: R\n  Tasks of [[Inbox]] with status "open" as got), [verb])
-    marks.size.should eq 1
-    marks[0][0].should eq 2
-    marks[0][1].should start_with "This step reads as"
-    marks[0][1].should contain %("Tasks of {x: note} with status {s: text}")
+    ft_lint(%(Recipe: R\n  Tasks of [[Inbox]] with status "open" as got), [verb]).should eq [] of {Int32, String}
   end
 
   # Predicted: a person's verb with more words of its own still reads as
