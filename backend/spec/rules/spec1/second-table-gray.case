@@ -1,0 +1,15 @@
+--- recipe R
+Recipe: r
+  Add a row to [[Team]] from {"Who": "Bo"}
+--- markdown Team
+## A
+
+| Who |
+|---|
+
+## B
+
+| Who |
+|---|
+--- gray 2
+Team has 2 tables, and this step takes the first. To keep to that one, write table named "A" in [[Team]].

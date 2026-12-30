@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as next and _
+  Count next as n
+--- todo.txt Inbox
+--- mark 3
+Count takes several tasks, but next is one (line 2)

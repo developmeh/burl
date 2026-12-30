@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as n and _
+  Add text "{n.title}|{n.path}|{n.format}|{n.status}|{n.parent}|{n.icon}|{n.extension}" to [[Log]]
+--- markdown Box
+--- markdown Kid under Box
+--- todo.txt Log
+--- after Log
+Kid|Box > Kid|markdown|live|Box||

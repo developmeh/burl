@@ -1,0 +1,24 @@
+--- recipe R
+Recipe: r
+  Add a row to table named "B" in [[Team]] from {"Who": "Bo"}
+--- markdown Team
+## A
+
+| Who |
+|---|
+
+## B
+
+| Who |
+|---|
+--- after Team
+## A
+
+| Who |
+|---|
+
+## B
+
+| Who |
+|---|
+| Bo |

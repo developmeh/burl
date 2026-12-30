@@ -6,6 +6,7 @@
 #     --- recipe Tidy                    the note under test (the first note)
 #     --- todo.txt Inbox                 another note; formats: recipe, todo.txt,
 #     --- markdown Jan under Journal     markdown; `under` names a note above it
+#     --- attachment a.png on Inbox      a file on a note above
 #     --- mark 3                         a mark on line 3 of the note under test
 #     --- gray 3                         a gray note there
 #     --- fails 4                        the run stops at line 4, saying this
@@ -48,6 +49,11 @@ module RulesCase
       given, expected = all.partition { |s| !EXPECTING.includes?(s.head) }
       made = {} of String => Burl::Note
       given.each do |s|
+        if s.head == "attachment"
+          file, _, owner = s.name.partition(" on ")
+          Burl::Attachments.new(db.db).add(made[owner].id, file, s.text.to_slice, ("image/png" if file.ends_with?(".png")))
+          next
+        end
         title, _, parent = s.name.partition(" under ")
         format = s.head == "todo.txt" ? "todotxt" : s.head
         above = parent.empty? ? nil : made[parent].id

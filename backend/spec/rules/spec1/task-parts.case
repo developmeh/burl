@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Destructure t as text and words and project and projects and context and contexts and due and priority and status and created and completed
+  Add text "{text}|{words}|{project}|{projects}|{context}|{contexts}|{due}|{priority}|{status}|{created}|{completed}" to [[Log]]
+--- todo.txt Inbox
+(A) 2026-12-01 Call plumber +home +repair @phone due:2026-12-24
+--- todo.txt Log
+--- after Log
+Call plumber +home +repair @phone due:2026-12-24|Call plumber|home|home, repair|phone|phone|2026-12-24|A|open|2026-12-01|

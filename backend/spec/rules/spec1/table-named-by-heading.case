@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Find table named "filed calls" in [[Calls]] as filed
+  Count filed as n
+  Add text "{n}" to [[Log]]
+--- markdown Calls
+## Filed calls {board}
+
+| Who |
+|---|
+| Al |
+--- todo.txt Log
+--- after Log
+1

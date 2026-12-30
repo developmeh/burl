@@ -1,0 +1,19 @@
+--- recipe R
+Recipe: r
+  Rows of [[Team]] as rows
+  Count rows as n
+  Add text "{n}" to [[Log]]
+--- markdown Team
+| Who |
+|---|
+| Al |
+
+| Who |
+|---|
+| Bo |
+| Cy |
+--- todo.txt Log
+--- gray 2
+Team has 2 tables, and this step takes the first. To keep to that one, give it a heading of its own and write table named with the heading's words.
+--- after Log
+1

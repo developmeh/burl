@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Rename all to "x"
+--- todo.txt Inbox
+--- mark 3
+Rename's {id} is a note; all is tasks (line 2).

@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Page]] as all
+  Count all as n
+  Add text "{n}" to [[Log]]
+--- markdown Page
+- [ ] one
+- [x] two
+
+text
+--- todo.txt Log
+--- after Log
+2

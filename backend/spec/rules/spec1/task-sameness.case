@@ -1,0 +1,17 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Tasks of all not in [[Filed]] as fresh
+  Count fresh as n
+  Add text "{n}" to [[Log]]
+--- todo.txt Inbox
+x 2026-12-04 2026-12-01 Buy  stamps +home
+(B) 2026-12-02 Call plumber
+--- markdown Filed
+| task |
+|---|
+| (A) Buy stamps +home |
+| Call plumber |
+--- todo.txt Log
+--- after Log
+0

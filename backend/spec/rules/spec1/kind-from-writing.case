@@ -1,0 +1,31 @@
+--- recipe R
+Recipe: r
+  Take [[Log]]
+  Take "2026-11-18"
+  Take "{today}"
+  Take "Box > Page"
+  Take "words"
+
+Verb: Take {v: note}
+  Doc: d
+  v: which
+  Add text "note" to [[Log]]
+
+Verb: Take {v: date}
+  Doc: d
+  v: which
+  Add text "date {v}" to [[Log]]
+
+Verb: Take {v: text}
+  Doc: d
+  v: which
+  Add text "text {v}" to [[Log]]
+--- markdown Box
+--- markdown Page under Box
+--- todo.txt Log
+--- after Log
+note
+date 2026-11-18
+date 2026-12-29
+note
+text words

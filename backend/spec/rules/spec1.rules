@@ -1,0 +1,72 @@
+# The rules of SPEC 1 (note 2471): kinds, values, sameness. Made from the
+# note; change the two together. slug | state | rule
+wrong-kind-marked | built | A value of the wrong kind is marked before anything runs.
+note-by-link-path-or-name | built | A note is written as a link, a quoted path or a bound name.
+attachment-by-filename | built | An attachment is named by its filename, and is the same file of the same note.
+date-words | built | {today}, {yesterday} and {tomorrow} become the run's day and its neighbors.
+kind-from-writing | built | A link is a note, a date quote a date, a quote with " > " a path, any other quote text.
+path-parts-match-titles | built | Each part of a path matches a child note's title, ignoring case.
+path-missing-fails | built | A part that matches no note fails the step, naming the path.
+path-missing-marked | built | A path with no braces that names no note is marked while you write.
+path-split-before-fill | built | A path splits at " > " before its braces are filled.
+path-needs-spaces | built | A > without a space on each side belongs to a title.
+quote-fills-attachment-only-without-text | built | A plain quote fills an attachment slot only when no clause takes text.
+bound-name-keeps-kind | built | A bound name has the kind it was bound with.
+json-object-row-list-rows | built | A JSON object is a row and a list of objects is rows.
+text-block-is-text | built | A text block is text where the step takes text.
+list-into-one-marked | built | A list passed to a slot for one item is marked.
+one-into-list-marked | built | One item passed to a slot for a list is marked.
+name-shape | built | A name is letters, digits and _, not starting with a digit.
+name-not-date-word | built | A name is not a date word.
+name-not-underscore | differs | A name does not start with _.
+name-bound-once | built | A name is bound once in a block.
+task-sameness | built | Two tasks are the same without the done mark, priority, dates and extra spaces.
+task-edit-makes-new | built | A task whose text changed is a new task.
+task-parts | built | Destructure names a task's parts by name.
+task-part-missing-empty | built | A part the task does not have is empty.
+task-part-missing-fails-step | differs | A step that needs an empty part fails with its own reason.
+unknown-task-part-marked | built | Another name after as on a task is marked with the parts there are.
+checkbox-is-a-task | built | A markdown checkbox is a task.
+notes-of-tree-order-archived-too | built | Notes of gives the notes directly under a note, in tree order, archived ones too.
+attachments-of | built | Attachments of gives a note's files in order.
+row-columns-from-header | built | A table row's columns are named by its first row, and its cells are text.
+data-table-under-step | built | A Data Table under a step gives rows named by its first row.
+json-rows-same-fields | built | Every object of JSON rows has the same fields.
+rows-of-first-table | built | Rows of reads a note's first table.
+declare-destructure | built | Declare makes a row of values and Destructure takes it apart.
+find-gives-places | built | Find gives headings, lines and code blocks.
+count-as-text | built | Count gives a count as text.
+row-sameness-every-column | built | A row already in a table, by every column it gives, is not added again.
+texts-list | ruled | texts is a list of text.
+join | ruled | Join puts a list together.
+number-kind | built | There is no number kind.
+note-fields | built | A note has title, link, path, format, status, parent, icon and extension.
+note-dates-fields | unchecked | A note has created and updated, days on this computer.
+status-deleted | built | A note in Deleted has status deleted and is neither live nor archived.
+task-note-field | built | A task has its parts and note.
+heading-fields | built | A heading has words, text, level and note.
+line-code-fields | built | A line has text and note; a code block language, text and note.
+row-fields | built | A row's fields are its columns, as x.Who or x[Due date].
+attachment-fields | built | An attachment has name, note, type and added.
+unknown-field-marked | built | A field a type does not have is marked with the ones it has.
+empty-field | built | A field that has nothing is empty.
+x-without-field | built | {x} writes a note's title, a task's text, a heading's words, a row's first cell.
+list-in-quote-joined | built | A list in a quote is its items joined by ", ".
+rows-step-reads-fields | built | In a step given rows, {field} reads that field of each row.
+column-name-clash-marked | built | A word that is both a column and a bound name is marked.
+unknown-brace-marked | built | An unknown {word} is marked.
+fence-copied-exactly | built | A code fence under a step is copied exactly.
+with-literal | built | with literal leaves braces as they are.
+value-is-only-text | ruled | A value filled in never adds a pattern, type or path part.
+text-slot-reads-text | ruled | A slot that takes only text reads its quote as text.
+table-named-by-heading | built | A table is named by the heading above it, ignoring case and marks.
+table-gone-marked | built | A table that is not there is marked.
+table-two-headings-marked | built | Two headings of the name that each have a table are marked.
+table-none-under-heading-marked | built | A heading with no table under it is marked.
+table-rename-follows | window | Renaming or moving the heading rewrites the step on save.
+table-made-by-recipe-not-bound | window | A name the recipe makes itself is not bound on save.
+rewrite-keeps-accept | ruled | burl's own rewrite keeps the recipe accepted.
+add-rows-to-named-table | built | Add a row and Add rows take table named.
+second-table-gray | built | Rows of a note with more than one table gets a gray note.
+date-format | ruled | A date word takes a format.
+run-day-is-start-day | unchecked | The run's day is the day it started.

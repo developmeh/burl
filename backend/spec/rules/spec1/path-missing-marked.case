@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Rename "Journal > Nowhere" to "Done"
+--- markdown Journal
+--- mark 2
+Journal has no note titled "Nowhere" under it.

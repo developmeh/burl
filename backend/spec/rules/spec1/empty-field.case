@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Add text "[{t.due}]" to [[Log]]
+--- todo.txt Inbox
+plain
+--- todo.txt Log
+--- after Log
+[]

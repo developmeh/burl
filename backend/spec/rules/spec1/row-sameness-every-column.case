@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Add a row to [[Team]] from {"Who": "Al", "Age": "3"}
+  Add a row to [[Team]] from {"Who": "Al", "Age": "4"}
+--- markdown Team
+| Who | Age |
+|---|---|
+| Al | 3 |
+--- after Team
+| Who | Age |
+|---|---|
+| Al | 3 |
+| Al | 4 |

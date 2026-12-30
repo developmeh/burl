@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Find line like "body*" in [[Page]] as l and _
+  Find code in [[Page]] as c and _
+  Add text "{l.text}|{l.note}|{c.language}|{c.text}|{c.note}" to [[Log]]
+--- markdown Page
+body here
+
+```sh
+ls
+```
+--- todo.txt Log
+--- after Log
+body here|Page|sh|ls|Page

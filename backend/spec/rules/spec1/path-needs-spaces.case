@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Add text "x" to "A->B"
+--- todo.txt A->B
+--- after A->B
+x

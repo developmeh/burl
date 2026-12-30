@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Add text to [[Log]]:
+    ```
+    {word} {today}
+    ```
+--- markdown Log
+--- after Log
+```
+{word} {today}
+```

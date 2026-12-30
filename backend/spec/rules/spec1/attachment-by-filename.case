@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Rename attachment "a.png" of [[Box]] to "b.png" as shot
+  Add text "{shot}" to [[Log]]
+--- markdown Box
+--- attachment a.png on Box
+x
+--- todo.txt Log
+--- after Log
+b.png

@@ -1,0 +1,6 @@
+--- recipe R
+Verb: Take {v: number}
+  Doc: d
+  v: which
+--- mark 1
+This pattern does not read: "Take {v: number}": "number" is not a kind.

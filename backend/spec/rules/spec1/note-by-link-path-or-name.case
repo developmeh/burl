@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Add text "1" to [[Log]]
+  Add text "2" to "Box > Log"
+  Rename "Box > Log" to "Log2" as renamed
+  Add text "3" to renamed
+--- markdown Box
+--- todo.txt Log under Box
+--- after Log2
+1
+2
+3

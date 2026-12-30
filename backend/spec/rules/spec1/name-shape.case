@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as 1st
+--- todo.txt Inbox
+--- mark 2
+"1st" is not a name: letters, digits and _, not starting with a digit.

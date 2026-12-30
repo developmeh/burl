@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Rename "Journal > {yesterday}" to "Done"
+--- markdown Journal
+--- fails 2
+there is no note Journal > 2026-12-28

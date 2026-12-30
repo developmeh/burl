@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Rows of [[Team]] as r and _
+  Add text "{r.Who}/{r[Due date]}" to [[Log]]
+--- markdown Team
+| Who | Due date |
+|---|---|
+| Al | Mon |
+--- todo.txt Log
+--- after Log
+Al/Mon

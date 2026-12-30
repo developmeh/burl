@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Destructure t as colour
+--- todo.txt Inbox
+--- mark 3
+colour is no part of a task; its parts are text, words, project, projects, context, contexts, due, priority, status, created, completed.

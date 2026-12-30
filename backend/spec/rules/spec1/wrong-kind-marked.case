@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Rename [[Log]] to [[Other]]
+--- todo.txt Log
+--- todo.txt Other
+--- mark 2
+Rename's {title} is text; [[Other]] is a note.

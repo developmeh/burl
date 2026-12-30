@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Add rows to [[Team]] from:
+    | Who | Age |
+    | Bo  | 3   |
+--- markdown Team
+| Who | Age |
+|---|---|
+--- after Team
+| Who | Age |
+|---|---|
+| Bo | 3 |

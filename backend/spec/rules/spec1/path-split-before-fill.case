@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Declare "a > b" as name
+  Add text "in" to "Box > {name}"
+--- markdown Box
+--- todo.txt a > b under Box
+--- after a > b
+in

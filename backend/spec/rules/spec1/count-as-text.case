@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Count all as n
+  Add text "{n}" to [[Log]]
+--- todo.txt Inbox
+--- todo.txt Log
+--- after Log
+0

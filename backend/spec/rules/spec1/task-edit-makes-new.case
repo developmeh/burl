@@ -1,0 +1,15 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Tasks of all not in [[Filed]] as fresh
+  Count fresh as n
+  Add text "{n}" to [[Log]]
+--- todo.txt Inbox
+Buy more stamps
+--- markdown Filed
+| task |
+|---|
+| Buy stamps |
+--- todo.txt Log
+--- after Log
+1

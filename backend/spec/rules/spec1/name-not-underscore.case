@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as _mine
+  Count _mine as n
+  Add text "{n}" to [[Log]]
+--- todo.txt Inbox
+--- todo.txt Log
+--- mark 2
+x

@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Destructure t as project
+  Rename [[Log]] to "{project}"
+--- todo.txt Inbox
+plain
+--- todo.txt Log
+--- fails 4
+x

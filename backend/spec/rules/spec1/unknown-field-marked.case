@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Add text "{t.colour}" to [[Log]]
+--- todo.txt Inbox
+--- todo.txt Log
+--- gray 2
+t is never used
+--- mark 3
+colour is no field of a task; its fields are text, words, project, projects, context, contexts, due, priority, status, created, completed, note.

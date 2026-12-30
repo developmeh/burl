@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Destructure t as due and project
+  Add text "[{due}][{project}]" to [[Log]]
+--- todo.txt Inbox
+plain
+--- todo.txt Log
+--- after Log
+[][]

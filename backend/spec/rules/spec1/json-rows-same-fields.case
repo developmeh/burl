@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Add rows to [[Team]] from [{"Who": "Cy"}, {"Age": "3"}]
+--- markdown Team
+| Who |
+|---|
+--- mark 2
+Give every row the same fields: row 1 has Who, row 2 has Age

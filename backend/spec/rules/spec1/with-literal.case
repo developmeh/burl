@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Add text to [[Log]] with literal:
+    """
+    {n} {today}
+    """
+--- todo.txt Log
+--- after Log
+{n} {today}

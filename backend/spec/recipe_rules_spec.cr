@@ -12,12 +12,14 @@ require "./rules_case"
 # at the top of rules_case.cr). `ruled` rules are not built and have none:
 # building one turns its line to `built`, which then asks for the case.
 # `differs` rules are built and burl does otherwise: the case says what the
-# note says. Today each is a mark burl does not give, so the case must find
-# no mark at all, and mending burl turns it red.
+# note says. Today each is a mark or a stop burl does not give, so the case
+# must find none, and mending burl turns it red.
 # `window` rules show only in burl's window, and no case here can see them.
+# `unchecked` rules are built and nothing here can set up what they need,
+# such as the real clock.
 
 private RULES  = File.join(__DIR__, "rules")
-private STATES = %w[built differs ruled window]
+private STATES = %w[built differs ruled window unchecked]
 
 private record Rule, slug : String, state : String, says : String
 
@@ -51,8 +53,8 @@ describe "the recipe language's rules" do
       it "#{spec} #{rule.slug}: #{rule.says}" do
         wrong = RulesCase.check(File.read(path))
         next wrong.should be_empty unless rule.state == "differs"
-        # Each of these is a mark burl does not give: once it gives one, red.
-        wrong.join.should contain("found []")
+        # Each of these is a mark or a stop burl does not give: once it does, red.
+        wrong.join.should match(/found \[\]|got no failure/)
       end
     end
   end

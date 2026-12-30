@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Find heading in [[Page]] as h and _
+  Declare "first" and "second" as row
+  Notes of [[Box]] as n and _
+  Add text "{t}|{h}|{row}|{n}" to [[Log]]
+--- todo.txt Inbox
+(A) do it
+--- markdown Page
+# Head
+--- markdown Box
+--- markdown Kid under Box
+--- todo.txt Log
+--- after Log
+do it|Head|first|Kid

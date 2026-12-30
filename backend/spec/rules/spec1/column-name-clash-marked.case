@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Declare "z" as Who
+  Make note "{Who}" under [[People]] from template [[Person]] with {"Who": "Ana"}
+--- markdown People
+--- markdown Person
+hello
+--- gray 2
+Who is never used
+--- mark 3
+{Who} is a column of this row and also a name bound on line 2. Rename the one on line 2.

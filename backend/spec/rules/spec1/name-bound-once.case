@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as x
+  Tasks of [[Inbox]] as x
+--- todo.txt Inbox
+--- gray 2
+x is never used
+--- mark 3
+x is already bound on line 2. A name is bound once.

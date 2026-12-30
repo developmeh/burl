@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Attachments of [[Box]] as a and _
+  Add text "{a.name}|{a.note}|{a.type}" to [[Log]]
+--- markdown Box
+--- attachment a.png on Box
+x
+--- todo.txt Log
+--- after Log
+a.png|Box|image/png

@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Take "a.png"
+
+Verb: Take {v: attachment}
+  Doc: d
+  v: which
+  Add text "file" to [[Log]]
+
+Verb: Take {v: text}
+  Doc: d
+  v: which
+  Add text "text" to [[Log]]
+--- todo.txt Log
+--- after Log
+text

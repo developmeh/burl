@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Find heading in [[Page]] as h and _
+  Add text "{h.words}|{h.text}|{h.level}|{h.note}" to [[Log]]
+--- markdown Page
+## Plan {board}
+
+body
+--- todo.txt Log
+--- after Log
+Plan|
+body|2|Page

@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Rows of [[Team]] as people
+  Make note "{Who}" under [[People]] from template [[Person]] with people
+--- markdown Team
+| Who |
+|---|
+| Ana |
+--- markdown People
+--- markdown Person
+hello
+--- after Ana
+hello

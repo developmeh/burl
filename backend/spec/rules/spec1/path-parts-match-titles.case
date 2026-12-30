@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Rename "journal > {today}" to "Done"
+--- markdown Journal
+--- markdown 2026-12-29 under Journal
+--- after Done
+

@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Add text "{t.note}|{t.due}|{t.project}" to [[Log]]
+--- todo.txt Inbox
+a +p due:2026-12-24
+--- todo.txt Log
+--- after Log
+Inbox|2026-12-24|p

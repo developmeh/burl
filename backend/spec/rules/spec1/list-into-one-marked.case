@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Add a row to [[Team]] from all
+--- todo.txt Inbox
+--- markdown Team
+| task |
+|---|
+--- mark 3
+Add a row to takes one task, but all is several (line 2)
