@@ -248,7 +248,7 @@ The remark goes on the line the place names, and the note's text stays as it is.
         ```
 
 - **Where it goes.** `to` a note adds at its end, and `to` a heading at the end of that heading's section, subheadings included. `to` a code block adds inside it. `before` and `after` a heading, a line, a task or a code block add beside it; `after` a heading is directly under it, and `after` a task is below the lines indented under it. When the place is not there, or two things fit it, the step stops and says so.
-- **What is filled in.** Names, fields and date words in braces are filled in a quote and in a `"""` block. A code fence is copied exactly, fence lines included, and nothing in it is filled in. In a code note, or inside a code block, only the lines between the fences are added. To keep the braces in a quote or a block, end the step with `with literal`: `Add text "{today}" to [[Log]] with literal`, or `Add text to [[Log]] with literal:` over a block.
+- **What is filled in.** Names, fields and date words in braces are filled in a quote and in a `"""` block. Braces that hold no name, such as `{"a": 1}`, `{}` or `{a b}`, stay as written. Where a step fills from rows, `{a b}` is the column `a b`. A code fence is copied exactly, fence lines included, and nothing in it is filled in. In a code note, or inside a code block, only the lines between the fences are added. To keep the braces in a quote or a block, end the step with `with literal`: `Add text "{today}" to [[Log]] with literal`, or `Add text to [[Log]] with literal:` over a block.
 - **Every time.** The step adds its text each time the recipe runs, so a second run adds it again.
 - **Which notes.** Text goes into markdown, todo.txt, plain and code notes. In a todo.txt note each line is a task. The step stops at a note of another format, and at one that is archived or in Deleted.
 
@@ -745,7 +745,7 @@ A note's title can be matched by a pattern, where `?` is any one character and `
     Recipe: Notes to file
       Notes of [[tutabridge]] without title "Finish Day" and without title like "????-??-??"
 
-A quoted value fills `{today}` and other `{word}`s before the step reads it, so write a regular expression without braces: `"Week [0-9]+"`, not `"Week [0-9]{2}"`.
+A quoted value fills `{today}` and other `{word}`s before the step reads it. A count in a regular expression is no word, so `"Week [0-9]{2}"` is read as written.
 
 ### Lists and tuples
 

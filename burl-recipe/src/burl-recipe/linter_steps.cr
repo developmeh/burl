@@ -433,14 +433,14 @@ module BurlRecipe
     # Why the word in braces `word` fills nothing: a field its value has not
     # got, no name at all, or both a column of the step's row and a bound
     # name. Nil when it is a date word, a bound name, one of `fields` or a
-    # field, and when `fields` cannot be known.
+    # field, when `fields` cannot be known, and when the braces are text.
     private def word_problem(word : String, fields : Array(String)?) : String?
       return nil unless fields
       return nil if DATE_WORDS.includes?(word)
       if fields.includes?(word)
         return @bindings[word]?.try { |name| Linter.two_meanings(word, name.line) }
       end
-      return nil if bound(word)
+      return nil if bound(word) || !Braces.fill?(word, !fields.empty?)
       field_problem(word) || "{#{word}} is not a date word (today, yesterday, tomorrow) or a bound name."
     end
 

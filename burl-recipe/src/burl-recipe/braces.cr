@@ -10,6 +10,18 @@ module BurlRecipe
     WORD    = /\{([^{}]*)\}/
     HEADING = /\A\#{1,6}\s/
 
+    # What can be a name, and what can be a row's column, which may hold
+    # spaces and start with a digit.
+    NAME   = /\A[\p{L}_][\p{L}\p{N}_]*\z/
+    COLUMN = /\A[\p{L}\p{N}_]+(?: [\p{L}\p{N}_]+)*\z/
+
+    # Whether braces holding `word` were meant to be filled: a name, a
+    # field, or with `row` a column. Any other braces are text, as a JSON
+    # object's or a regular expression's are.
+    def self.fill?(word : String, row : Bool) : Bool
+      word.matches?(row ? COLUMN : NAME) || !Fields.ref(word).nil?
+    end
+
     # A quote's, with their columns in `text`.
     def self.of(text : String) : Array(Brace)
       found = [] of Brace
