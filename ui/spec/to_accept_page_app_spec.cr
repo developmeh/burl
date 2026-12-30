@@ -425,4 +425,14 @@ describe "REVIEW 3101: the To accept page" do
       c.app.tpa_text.last.should eq("  Archive [[Inbox]] ??   #{mark}")
     end
   end
+
+  it "draws ? in a row's title for each character the window cannot draw" do
+    tpa_app do |c|
+      c.db.db.exec "UPDATE notes SET title = ? WHERE id = ?", "Tidy \u{0434}\u{0430}\u{202E}up", c.tidy.id
+      c.db.save
+      c.app.tpa_moved!
+      c.app.tpa_open!
+      c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy ???up | schedule · 3 lines · not signed"])
+    end
+  end
 end

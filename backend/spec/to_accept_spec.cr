@@ -128,7 +128,7 @@ describe Burl::ToAccept do
     end
   end
 
-  it "shows control, format and separator characters of a title as spaces, cuts a long one and names an empty one" do
+  it "draws ? for each control, format and separator character of a row's title, cuts a long one and names an empty one" do
     ta_notebook do |db, notes, acceptance|
       a = notes.create(nil, "a", body: TA_SCHEDULED, format: "recipe")
       b = notes.create(nil, "b", body: TA_SCHEDULED, format: "recipe")
@@ -139,9 +139,24 @@ describe Burl::ToAccept do
       db.db.exec "UPDATE notes SET title = ? WHERE id = ?", " \t ", c.id
       db.db.exec "UPDATE notes SET title = ? WHERE id = ?", "and 40 more", d.id
       ta_rows(ta_read(Burl::Notes.new(db.db), acceptance).recipes).should eq([
-        {"Ti [2Jdy up x", "schedule"}, {"#{"T" * 57}...", "schedule"}, {"(untitled)", "schedule"}, {"and 40 more", "schedule"},
+        {"Ti?[2Jdy?up?x", "schedule"}, {"#{"T" * 57}...", "schedule"}, {"(untitled)", "schedule"}, {"and 40 more", "schedule"},
       ])
     end
+  end
+
+  it "draws ? in a row's title for a character its caller cannot draw, and the title that names a scheduled run keeps its spaces" do
+    ta_notebook do |db, notes, acceptance|
+      a = notes.create(nil, "a", body: TA_SCHEDULED, format: "recipe")
+      db.db.exec "UPDATE notes SET title = ? WHERE id = ?", "Push \u{0434}\u{0430}\u{200D} now", a.id
+      ascii = ->(char : Char) { char.ascii? && !char.ascii_control? }
+      fresh = Burl::Notes.new(db.db)
+      list = Burl::ToAccept.read(fresh, Set(Int64).new, acceptance, TA_TODAY, ascii)
+      list.recipes.map(&.title).should eq(["Push ??? now"])
+      ta_read(fresh, acceptance).recipes.map(&.title).should eq(["Push \u{0434}\u{0430}? now"])
+    end
+    Burl::ToAccept.row_title(" \t ").should eq("(untitled)")
+    Burl::ToAccept.row_title("\u{202E}").should eq("?")
+    Burl::ToAccept.title("Ti\e[2Jdy\u202Eup").should eq("Ti [2Jdy up")
   end
 
   it "writes nothing" do
