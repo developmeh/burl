@@ -117,6 +117,29 @@ private POINTS = {
   "between the files" => {"sqlar", 1},
 }
 
+# Runs the block, and ends the whole run with words for what it waited on
+# if it has not come back within `limit`. A sync waits on the host with no
+# limit of its own while the host says it is at work, and a blocked thread
+# fires no timeout, so the watch is on a thread of its own.
+private def om_within(what : String, limit : Time::Span = 3.minutes, &)
+  finished = Atomic(Bool).new(false)
+  Fiber::ExecutionContext::Isolated.new("om-limit") do
+    deadline = Time.instant + limit
+    until finished.get
+      if Time.instant > deadline
+        STDERR.puts "\nfork_one_moment_spec: no answer within #{limit} while waiting for #{what}; ending the run"
+        LibC._exit(1)
+      end
+      sleep 100.milliseconds
+    end
+  end
+  begin
+    yield
+  ensure
+    finished.set(true)
+  end
+end
+
 private def om_phone(from : String, carried : String = LINE, &)
   saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
            Burl::Attribution::HOST_ENV_VAR}.map { |v| {v, ENV[v]?} }
@@ -135,13 +158,13 @@ private def om_phone(from : String, carried : String = LINE, &)
         begin
           Burl::PhoneEngine.home!(app)
           path = File.join(app, "phone.burl")
-          Burl::PhoneEngine.pull_first(host.base_url, gate.code, top.stable_id, path)
+          om_within("the phone's first pull") { Burl::PhoneEngine.pull_first(host.base_url, gate.code, top.stable_id, path) }
           engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
           begin
             # Something for home to have changed, so the next sync pulls.
             om_set(home, "Top", "top\n\nchanged at home")
             home.save
-            sync = -> { engine.sync(host.base_url, gate.code, top.stable_id) }
+            sync = -> { om_within("the phone's sync") { engine.sync(host.base_url, gate.code, top.stable_id) } }
             yield home, engine, sync, app
           ensure
             engine.close
