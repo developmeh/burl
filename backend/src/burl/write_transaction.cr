@@ -3,6 +3,7 @@ require "sqlite3"
 require "./write_audit"
 require "./schema_knowledge"
 require "./replacement"
+require "./question_ticks"
 
 # `sqlite3_next_stmt` walks the prepared statements a connection holds,
 # oldest first, and is the only way to reach one crystal-sqlite3 has
@@ -675,6 +676,8 @@ module Burl
         # Read under the same lock, so the next write's tag check starts
         # past this write's own objects rather than reading them back; kept
         # only once the COMMIT lands, since rolled-back rowids are reused.
+        # Before the COMMIT, so a raise rolls the whole window back.
+        QuestionTicks.check!(conn)
         written_to = SchemaKnowledge.objects_high_water(conn)
         begin
           conn.exec "COMMIT"
@@ -706,6 +709,7 @@ module Burl
         # afterwards to one snapshot, silently.
         reset_statements(conn)
         WriteAudit.leave(conn)
+        QuestionTicks.closed
         unless committed
           begin
             conn.exec "ROLLBACK"

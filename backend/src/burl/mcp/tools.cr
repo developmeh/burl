@@ -741,10 +741,13 @@ module Burl
         # changed something, and the message promises it did not.
         refuse_if_archived(name, arguments)
 
-        text = dispatch_recipe(name, arguments) ||
-               dispatch_verb(name, arguments) || dispatch_read(name, arguments) ||
-               dispatch_write(name, arguments) ||
-               dispatch_annotations(name, arguments)
+        # No tool ticks or unticks a question's option (note 2899).
+        text = QuestionTicks.kept do
+          dispatch_recipe(name, arguments) ||
+            dispatch_verb(name, arguments) || dispatch_read(name, arguments) ||
+            dispatch_write(name, arguments) ||
+            dispatch_annotations(name, arguments)
+        end
         raise UnknownTool.new("Unknown tool: #{name}") if text.nil?
 
         if MUTATING.includes?(name) || @recipe_committed
@@ -811,6 +814,8 @@ module Burl
         sentence = no_newer_sentence
         raise ex if sentence.empty?
         raise ToolFailure.new("#{ex.message}#{sentence}")
+      rescue ex : QuestionTicks::Refused
+        raise ToolFailure.new(ex.message)
       rescue WriteRefused
         raise ToolFailure.new(@db.compacting_elsewhere? ? COMPACTING_ADVICE : RETRY_ADVICE)
       rescue ReplacedRefused

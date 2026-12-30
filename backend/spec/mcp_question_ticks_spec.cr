@@ -283,14 +283,15 @@ describe "a question's ticks and burl-mcp's tools (note 2899)" do
         other = notes.create(nil, "Plan", "p")
         note = notes.create(nil, "Asks", "## Ship it? {single}\n\n- [x] Yes, per [[Plan]]")
         tick_call(tools, "burl_note_rename", {id: other.id, title: "Road"})
-        body_of(notes, note.id).should contain("- [x] Yes, per [[Road")
+        body_of(notes, note.id).should contain("- [x] Yes, per [[Plan::")
       end
     end
 
     it "the person's own write, after a tool call that was not allowed" do
       with_ticks do |tools, notes|
         note = notes.create(nil, "Asks", OPEN_ASK)
-        not_allowed(notes) { tick_call(tools, "burl_task_complete", {note_id: note.id, line: 2}) }
+        args = {id: note.id, stable_id: ids_of(notes, note.id)[2], text: "- [x] Yes", base: hash_of(tools, note.id)}
+        not_allowed(notes) { tick_call(tools, "burl_note_set_line", args) }
         notes.set_body(note.id, TICKED_ASK)
         body_of(notes, note.id).should eq(TICKED_ASK)
       end

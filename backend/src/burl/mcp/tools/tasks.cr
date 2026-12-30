@@ -1660,9 +1660,9 @@ module Burl
         what = line == q.line ? "is the question" : "is an option of the question on line #{q.line}"
         raise ToolFailure.new(
           "Line #{line} of note #{note.id} #{what} #{q.title.inspect} " \
-          "(#{q.kind.to_s.downcase}), and the task tools do not answer questions. Answer it " \
-          "in burl by choosing an option, or edit an option line with burl_note_set_line; " \
-          "the options are read as its answer, not as tasks.")
+          "(#{q.kind.to_s.downcase}), and the task tools do not answer questions: only the " \
+          "person ticks an option, in burl. burl_question_stale closes a question that no " \
+          "longer needs an answer.")
       end
 
       # The `kv` argument, parsed and refused before anything is read or

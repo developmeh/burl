@@ -496,6 +496,7 @@ module Burl
     # Only the six body writers call it, inside their window, so the rows
     # commit with the lines. A handle with no writer records nothing.
     private def attributing(id : Int64, &)
+      QuestionTicks.writing(@db, id)
       writer = @writer
       return yield unless writer
       before = Attribution.lines(@blocks.of(id))
@@ -969,6 +970,7 @@ module Burl
           # design when a binding changes a line count. With the window
           # closed before it, that raise would skip the `touch!` below and
           # leave a restored note whose rows are back and whose hash is not.
+          QuestionTicks.writing(conn, restored.id)
           @blocks.deferring_hash(restored.id) do
             if blocks
               @blocks.restore_all(restored.id, blocks)
@@ -2121,6 +2123,7 @@ module Burl
     def set_format(id : Int64, format : String) : Nil
       in_write_window do |conn|
         guard!(conn, id, ReadOnly::Write::Format)
+        QuestionTicks.writing(conn, id)
         conn.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
         @merkle.touch!(id)
       end
