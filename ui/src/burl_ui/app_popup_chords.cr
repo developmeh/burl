@@ -44,6 +44,17 @@ module Burl
           end
         end
       end
+
+      # Each File menu row that has a line under its label, as
+      # `label=line`, in drawn order, while the menu is open (REVIEW 3101).
+      private def manifest_menu_notes(j : JSON::Builder) : Nil
+        j.field "menu_notes" do
+          j.array do
+            next unless @mode == Mode::FileMenu
+            @file_menu.entries.each { |e| e.note.try { |n| j.string "#{e.label}=#{n}" } }
+          end
+        end
+      end
     end
   end
 end

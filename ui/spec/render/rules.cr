@@ -611,6 +611,8 @@ class Manifest
   getter tree_filter : String
   # `label=chord` for each File menu row that shows a chord (#189).
   getter menu_chords : Array(String)
+  # `label=line` for each File menu row with a line under its label.
+  getter menu_notes : Array(String)
   # `time text` for each notice in the session history, newest first.
   getter notices : Array(String)
   # The label of the File menu row the keyboard has highlighted, or ""
@@ -1241,6 +1243,7 @@ class Manifest
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @tree_filter = j["tree_filter"]?.try(&.as_s) || ""
     @menu_chords = j["menu_chords"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @menu_notes = j["menu_notes"]?.try(&.as_a.map(&.as_s)) || [] of String
     @notices = j["notices"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_highlight = j["menu_highlight"]?.try(&.as_s) || ""
     @popup_highlight = j["popup_highlight"]?.try(&.as_s) || ""
@@ -6471,6 +6474,17 @@ class Rules
         want_chords = (line.split(' ', 2)[1]? || "").split(", ").map(&.strip).reject(&.empty?)
         check "menu_chords: expected #{want_chords.inspect}, got #{@manifest.menu_chords.inspect}" do
           @manifest.menu_chords == want_chords
+        end
+      when "menu_notes"
+        # `menu_notes Read and accept (1)...=Assistants and recipes wait until
+        # you accept`: the File menu rows with a line under the label, in
+        # drawn order, as `label=line` (REVIEW 3101). Split on " | ", as a
+        # line may hold a comma; `menu_notes none` for a menu without one.
+        want_notes = (line.split(' ', 2)[1]? || "")
+        want_notes = "" if want_notes == "none"
+        expected_notes = want_notes.split(" | ").map(&.strip).reject(&.empty?)
+        check "menu_notes: expected #{expected_notes.inspect}, got #{@manifest.menu_notes.inspect}" do
+          @manifest.menu_notes == expected_notes
         end
       when "notices"
         # The session's notice history, newest first, as `time text`
