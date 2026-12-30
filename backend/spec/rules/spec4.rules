@@ -24,6 +24,7 @@ tasks-matching | built | matching keeps the tasks a task query matches, with tod
 matching-bad-date-marked | built | A value after due: that is no date and no date word is refused.
 matching-filled-bad-date-refused | built | Such a value that only the run can read stops the step.
 matching-place-bad-date-marked | built | Such a value in the line a step looks for is marked too.
+matching-verb-bad-date-marked | built | Such a value given to a verb that matches with it is marked too.
 notes-of-filters | built | Notes of is filtered by title, status and without.
 notes-of-title-matching | built | with title matching is a regular expression over the whole title.
 destructure-task | built | Destructure names a task's parts in any order.

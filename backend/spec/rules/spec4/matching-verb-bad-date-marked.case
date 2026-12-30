@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Move tasks from [[Inbox]] matching "due:soon" to [[Today]]
+--- todo.txt Inbox
+--- todo.txt Today
+--- mark 2
+due:soon is no filter: a due bound is a day, as due:today.
