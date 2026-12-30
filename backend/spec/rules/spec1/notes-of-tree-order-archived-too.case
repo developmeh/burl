@@ -1,6 +1,6 @@
 --- recipe R
 Recipe: r
-  Archive "Box > Zed"
+  Archive [[Box]]
   Notes of [[Box]] as kids
   Add text "{kids}" to [[Log]]
 --- markdown Box
@@ -8,7 +8,10 @@ Recipe: r
 --- markdown Amy under Box
 --- markdown Deep under Amy
 --- todo.txt Log
+--- archived Box
 --- archived Zed
+--- archived Amy
+--- archived Deep
 --- after Log
 Zed, Amy
 --- after Archive

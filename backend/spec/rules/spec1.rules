@@ -28,6 +28,7 @@ task-part-missing-fails-step | differs | A step that needs an empty part fails w
 unknown-task-part-marked | built | Another name after as on a task is marked with the parts there are.
 checkbox-is-a-task | built | A markdown checkbox is a task.
 notes-of-tree-order-archived-too | built | Notes of gives the notes directly under a note, in tree order, archived ones too.
+notes-of-leaves-out-what-a-step-archived | built | A note an earlier step archived has left its parent, so Notes of no longer gives it.
 attachments-of | built | Attachments of gives a note's files in order.
 row-columns-from-header | built | A table row's columns are named by its first row, and its cells are text.
 data-table-under-step | built | A Data Table under a step gives rows named by its first row.
