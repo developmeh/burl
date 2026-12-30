@@ -47,6 +47,10 @@ class Burl::UI::App
       Burl::Discovery::Listing::State::Listed, [row], taken_at: Time.utc)))
   end
 
+  def ga_moving(url : String) : String
+    disc_fetch_word(url)
+  end
+
   def ga_marks : Array(String)
     disc_tags(@disc_source.not_nil!.snapshot.rows.first, nil, false).map(&.[0])
   end
@@ -164,6 +168,20 @@ describe "Get notebook from a computer's row" do
         mine.db.query_one("SELECT count(*) FROM notes", as: Int64).should eq(1)
         mine.close
       end
+    end
+  end
+
+  it "says getting on the row while it comes in, also after the panel is opened afresh" do
+    ga_world(:other) do |w|
+      w.app.ga_moving(w.url).should eq("pulling")
+      ga_ready(w)
+      w.app.spec_actions["pull-check"].call
+      w.app.ga_stage.should eq("fetching")
+      w.app.ga_moving(w.url).should eq("getting")
+      w.app.spec_actions["serve"].call
+      w.app.ga_moving(w.url).should eq("getting")
+      w.app.ga_moving("http://10.0.0.5:7373").should eq("pulling")
+      w.app.ga_finish!
     end
   end
 
