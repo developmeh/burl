@@ -38,7 +38,7 @@ cycle-through-another-marked | built | Calling itself through another verb of th
 two-verbs-cycle-marked | built | Two verb notes calling each other are marked.
 non-list-self-call-marked | built | A verb with no list clause calling itself is marked.
 nest-16 | built | Verbs nest 16 deep and no deeper.
-nest-16-private-marked | differs | Private verbs nested 17 deep are marked too (bug NESTPRIVATE, under note 430).
+nest-16-private-marked | built | Private verbs nested 17 deep are marked too.
 rest-is-not-nesting | built | Going on with the rest is one level, however many items.
 short-list-fails | built | A list shorter than the names before the rest fails the step.
 destructure-fewer | built | Fewer names than columns takes the first columns.
