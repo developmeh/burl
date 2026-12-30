@@ -245,7 +245,7 @@ end
         world.sync('B')
         mxr_merge(world)
         mxr_names(world.db('A'), "Two").should eq(["f.bin", "g.bin"])
-        mxr_names(world.db('A'), "One").should be_empty
+        Burl::Notes.new(world.db('A').db).all.map(&.title).should_not contain("One")
         mxr_files(world.db('A'), "Two").map(&.absent?).should eq([false, false])
       end
     end
