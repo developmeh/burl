@@ -536,3 +536,5 @@ merged	unit	model
 2026-12-30	NO-OBJECT a whole copy merges after another computer synced	Claude Sonnet 5.6
 2026-12-30	RULECASES a case for each rule of the recipe language, two sections	Claude Sonnet 5.6
 2026-12-30	GET-ANY-3 a row says getting while a copy is fetched	Claude Sonnet 5.6
+2026-12-30	SECOND-NAME a merge keeps both names of a file	Claude Sonnet 5.6
+2026-12-30	PAIRED-WHEN a paired computer says when it was paired until a sync has finished	Claude Opus 5.6
