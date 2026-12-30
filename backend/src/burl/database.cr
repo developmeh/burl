@@ -41,6 +41,10 @@ module Burl
   # derived ZIP "lean tail"; ADR-0012: this is a library `ui/` links
   # in-process, not a service).
   class Database
+    # A copy's tree is no longer in home's store, so home cannot record it.
+    class CopyBaseGone < Exception
+    end
+
     class AlreadyExistsError < Exception
       def initialize(path : String)
         super("#{path} already exists")
@@ -2583,7 +2587,7 @@ module Burl
           note_snapshot_bytes(span, path)
           return nil
         end
-        copy_id = stamp_fork!(path) { |id| write_polyglot_copy(path, mark_copy: id) }
+        copy_id = stamp_fork!(path) { |id, based| write_polyglot_copy(path, mark_copy: id, based: based) }
         note_snapshot_bytes(span, path)
         copy_id
       end
@@ -2655,7 +2659,7 @@ module Burl
         @merkle.on_connection(conn) { @merkle.pin!("fork:#{copy_id}", fork_root) }
       end
       begin
-        yield copy_id
+        yield copy_id, ->(taken : String) { rebase_fork!(copy_id, taken) unless taken == fork_root }
       rescue ex
         # The undo is a window too, so the pin and the row go together or
         # not at all -- the same guarantee the pair above needs, in the
@@ -2682,6 +2686,18 @@ module Burl
         raise ex
       end
       copy_id
+    end
+
+    # The copy's image holds a later tree than the one recorded before it
+    # was taken (a commit landed in between): home's row and pin follow.
+    private def rebase_fork!(copy_id : String, root : String) : Nil
+      unless @merkle.object_kind(root)
+        raise CopyBaseGone.new("the notebook was compacted while the copy was written; save the copy again")
+      end
+      WriteTransaction.open(@db) do |conn|
+        Copies.rebase!(conn, copy_id, root)
+        @merkle.on_connection(conn) { @merkle.pin!("fork:#{copy_id}", root) }
+      end
     end
 
     # The same complete copy, published *over* whatever is at `path`, and
@@ -2740,10 +2756,9 @@ module Burl
     #   in a `.burl` says.
     #
     # Row and pin are written before the `VACUUM INTO` so the copy
-    # carries both inside itself. The other writer (ADR-0015) can commit
-    # between the pin and the copy; that leaves the copy slightly ahead
-    # of its own fork pin, which the drain reads back as ordinary
-    # theirs-side changes — consistent, just not simultaneous.
+    # carries both inside itself. A commit can land between the pin and
+    # the copy, so the base both sides record is the root the copy holds
+    # (`Copies.mark_copy_sql`, `#rebase_fork!`).
     def publish_copy_to(path : String) : String
       refuse_publishing_onto_self!(path)
       # The rollback that used to live here — unpin, delete the row — is
@@ -2751,7 +2766,7 @@ module Burl
       # *Save a copy...* leave home wrong in exactly the same way: it
       # claims a copy that never existed, holding a pin nothing can ever
       # retire.
-      stamp_fork!(path) { |copy_id| publish_atomically(path, mark_copy: copy_id) }
+      stamp_fork!(path) { |copy_id, based| publish_atomically(path, mark_copy: copy_id, based: based) }
     end
 
     # The same complete `.burl`, published the same atomic way, and
@@ -2878,13 +2893,14 @@ module Burl
     # leftover is not only this machine's problem, and neither is any
     # sweep of it. `#sweep_stale_publish_temps` argues that at length.
     private def publish_atomically(path : String, mark_copy : String?,
-                                   strip_attachments : Bool = false) : Strip::Report?
+                                   strip_attachments : Bool = false,
+                                   based : Proc(String, Nil)? = nil) : Strip::Report?
       directory = File.dirname(path)
       sweep_stale_publish_temps(directory)
       temp = Database.publish_temp_path(path)
       begin
         report = write_polyglot_copy(temp, mark_copy: mark_copy,
-          strip_attachments: strip_attachments)
+          strip_attachments: strip_attachments, based: based)
         Database.at_window("publish.before_rename")
         File.rename(temp, path)
         report
@@ -3267,7 +3283,8 @@ module Burl
     # file above the append is the rule that stays true if a fourth one
     # ever arrives.
     private def write_polyglot_copy(path : String, mark_copy : String? = nil,
-                                    strip_attachments : Bool = false) : Strip::Report?
+                                    strip_attachments : Bool = false,
+                                    based : Proc(String, Nil)? = nil) : Strip::Report?
       strangers = COPY_ARTIFACTS.map { |suffix| path + suffix }.select { |p| File.exists?(p) }
 
       # The copy takes this file's permission bits, not the umask's.
@@ -3292,7 +3309,13 @@ module Burl
         # one moment `VACUUM INTO` took, so the two halves are that moment
         # by construction. Before the WAL switch, so this read opens no
         # `-wal`/`-shm` beside a file that is still in rollback mode.
-        tail = Database.tail_of_copy(path) { |copy| ZipWriter.build(tail_entries(copy), at: tail_timestamp(copy)) }
+        root = nil.as(String?)
+        tail = Database.tail_of_copy(path) do |copy|
+          root = mark_copy.try { |id| Copies.fork_root_of(copy, id) }
+          ZipWriter.build(tail_entries(copy), at: tail_timestamp(copy))
+        end
+        # Before the copy is put in place, so a refusal here discards it.
+        root.try { |taken| based.try &.call(taken) }
         Database.enter_wal_mode_on_new_file(path)
         File.open(path, "a") do |f|
           f.write(tail)

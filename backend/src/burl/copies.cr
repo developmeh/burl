@@ -45,8 +45,20 @@ module Burl
     # for `Database.mark_as_copy`, which runs it on a raw handle before the
     # file is opened as a notebook. `copy_id` is one this process minted
     # as hex, never input.
+    #
+    # The base it records is the copy's own live root, so it is the tree
+    # the copy holds, and the copy's pin names that root too.
     def self.mark_copy_sql(copy_id : String) : String
-      "UPDATE published_copies SET is_copy = 1 WHERE copy_id = '#{copy_id}';"
+      live = "(SELECT hash FROM merkle_roots WHERE name = '#{Merkle::LIVE_ROOT}')"
+      "UPDATE published_copies SET is_copy = 1, fork_root = #{live} WHERE copy_id = '#{copy_id}';" \
+      "UPDATE merkle_roots SET hash = #{live} WHERE name = 'fork:#{copy_id}';"
+    end
+
+    # Home's base for copy `copy_id` becomes `root`, the tree the copy was
+    # found to hold.
+    def self.rebase!(conn : DB::Connection, copy_id : String, root : String) : Nil
+      conn.exec("UPDATE published_copies SET fork_root = ? WHERE copy_id = ? AND is_copy = 0",
+        Merkle.bin(root), copy_id)
     end
 
     # Every copy home published and has not forgotten, newest first: copy
