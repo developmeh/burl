@@ -551,3 +551,10 @@ merged	unit	model
 2026-12-30	SAVEAS-BASE a copy saved while something is written records the tree it holds	Claude Sonnet 5.6
 2026-12-30	RENAMEFILL a file renamed in a copy without attachments keeps the new name alone	Claude Sonnet 5.6
 2026-12-30	HOOKSPEC a save made inside a copy's build runs on a thread of its own in the specs	Claude Sonnet 5.6
+2026-12-30	EMPTY-TITLE Rename given an empty title stops and says so	Claude Sonnet 5.6
+2026-12-30	JSONBRACE braces that hold no name stay as written	Claude Sonnet 5.6
+2026-12-30	NESTPRIVATE private verbs nested too deep are marked	Claude Sonnet 5.6
+2026-12-30	DAYWORD a value after due that is no day is refused and marked	Claude Sonnet 5.6
+2026-12-30	EMPTYLIT an empty text where a step needs something is marked, and a table may be named with braces	Claude Sonnet 5.6
+2026-12-30	RENAMEGONE a step on a note that was put away fails with its reason	Claude Sonnet 5.6
+2026-12-30	PAUSEDWHY a run paused by an error says why under its step	Claude Sonnet 5.6
