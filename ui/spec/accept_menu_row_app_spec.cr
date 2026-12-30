@@ -73,9 +73,10 @@ class Burl::UI::App
     to_accept_page_shown? && !accept_page_looking? && accept_page_entries.empty?
   end
 
-  def amr_page(entries : Array(RaylibWidgets::PopupMenu::Entry)) : {Array(String), Array(String)}
+  # A page of the menu and what it left for More, as entries.
+  def amr_paged(entries : Array(RaylibWidgets::PopupMenu::Entry)) : {Array(RaylibWidgets::PopupMenu::Entry), Array(RaylibWidgets::PopupMenu::Entry)}
     shown = file_menu_page(entries)
-    {shown.map(&.label), @file_menu_overflow.map(&.label)}
+    {shown, @file_menu_overflow}
   end
 
   def amr_room : Int32
@@ -242,25 +243,30 @@ describe "REVIEW 3101: the File menu's row to the To accept page" do
     end
   end
 
-  it "counts the taller row in pixels when the menu is paged" do
+  it "gives up the line under a label before any row goes behind More" do
     amr_app do |app, _notes, _db, _tidy|
       plain = RaylibWidgets::PopupMenu::Entry.new("Row", "escape")
       tall = RaylibWidgets::PopupMenu::Entry.new("Tall", "escape", note: "Under it")
       fits = app.amr_room // Burl::UI::App::FILE_MENU_ROW_H
-      # As many plain rows as the window holds: one page.
-      app.amr_page(Array.new(fits, plain))[1].should be_empty
-      # Two of them taller: they no longer all fit, so the page ends in
-      # More and holds what fits above it.
-      shown, rest = app.amr_page([tall, tall] + Array.new(fits - 2, plain))
-      shown.last.should eq("More >")
-      (shown.size - 1 + rest.size).should eq(fits)
-      used = (shown.size - 1) * Burl::UI::App::FILE_MENU_ROW_H + 2 * app.amr_menu.note_height + Burl::UI::App::FILE_MENU_ROW_H
-      used.should be <= app.amr_room
-      (used + Burl::UI::App::FILE_MENU_ROW_H).should be > app.amr_room
-      # Without a taller row the page is as it was: all but the last slot, then More.
-      shown, rest = app.amr_page(Array.new(fits + 3, plain))
+      # Room for every row and the line: the line stays, and there is no More.
+      shown, rest = app.amr_paged([tall] + Array.new(fits - 2, plain))
+      shown.map(&.label).should_not contain("More >")
+      shown.first.note.should eq("Under it")
+      rest.should be_empty
+      # Room for every row but not for the lines: one page, no line, no More.
+      shown, rest = app.amr_paged([tall, tall] + Array.new(fits - 2, plain))
       shown.size.should eq(fits)
+      shown.map(&.label).should_not contain("More >")
+      shown.compact_map(&.note).should be_empty
+      rest.should be_empty
+      # More rows than the window holds: paged as rows without a line are,
+      # all but the last slot and then More, and no row has a line on
+      # either page.
+      shown, rest = app.amr_paged([tall] + Array.new(fits + 2, plain))
+      shown.size.should eq(fits)
+      shown.last.label.should eq("More >")
       rest.size.should eq(4)
+      (shown + rest).compact_map(&.note).should be_empty
     end
   end
 end
