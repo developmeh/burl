@@ -190,7 +190,7 @@ To move tasks into a note the recipe makes, make it empty in the format it needs
 
 The new Errands note takes Inbox's open `+home` tasks, and Inbox keeps the rest. A note made from a template already holds the template's tasks, so moving the same tasks into it leaves them where they are.
 
-`matching` reads a query the way search does: `Tasks of [[Inbox]] with status "open" and matching "+home due:today" as today` keeps the open `+home` tasks due on the run's day. After `due:`, `due_before:` and `due_after:`, the words `today`, `tomorrow` and `yesterday` are the run's day and the days either side of it, and the preview shows the query with the dates in place. `{today}` in the query works too: it is filled in before the query is read, as in any quoted value.
+`matching` reads a query the way search does: `Tasks of [[Inbox]] with status "open" and matching "+home due:today" as today` keeps the open `+home` tasks due on the run's day. After `due:`, `due_before:` and `due_after:`, the words `today`, `tomorrow` and `yesterday` are the run's day and the days either side of it, and the preview shows the query with the dates in place. Any other value there that is not a date, as in `due:soon`, is marked, or stops the step when the run fills it in. `{today}` in the query works too: it is filled in before the query is read, as in any quoted value.
 
 To move tasks without reading them first, one line does both:
 

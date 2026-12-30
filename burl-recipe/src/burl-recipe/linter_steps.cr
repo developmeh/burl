@@ -413,6 +413,9 @@ module BurlRecipe
         TaskSets.regex_problem(token.text).try { |problem| add(line, token.start, token.stop, problem) }
         return
       end
+      if sig.name == TaskSets::TASKS && slot.name == "m"
+        TaskSets.no_day_written(token.text).try { |problem| add(line, token.start, token.stop, problem) }
+      end
       return unless {"s", "xs"}.includes?(slot.name)
       case sig.name
       when TaskSets::TASKS

@@ -304,6 +304,38 @@ module BurlRecipe
       query.gsub(DATED) { "#{$1}:#{days[$2]}" }
     end
 
+    DUE_KEY = /\A-?(due|due_before|due_after):(.*)\z/
+
+    # Why `token` of a matching query is no filter: a due key with a value
+    # that is no day, naming `day` as one to write. Nil for every other
+    # token, `due:` alone among them, which keeps any task with a due date.
+    def self.no_day(token : String, day : String) : String?
+      found = DUE_KEY.match(token) || return nil
+      key, value = found[1], found[2]
+      return nil if (key == "due" && value.empty?) || day?(value)
+      "#{token} is no filter: a due bound is a day, as #{key}:#{day}."
+    end
+
+    # The first token of a query as written that `no_day` refuses. A date
+    # word after a due key is the run's day, and a token with a brace in it
+    # is read only once the run has filled it.
+    def self.no_day_written(query : String) : String?
+      words = %w[today tomorrow yesterday].to_h { |word| {word, "2000-01-01"} }
+      query.split.each do |token|
+        next if token.includes?('{')
+        no_day(dated(token, words), "today").try { |said| return said }
+      end
+      nil
+    end
+
+    private def self.day?(value : String) : Bool
+      return false unless found = value.match(/\A(\d{4})-(\d{2})-(\d{2})\z/)
+      Time.utc(found[1].to_i, found[2].to_i, found[3].to_i)
+      true
+    rescue ArgumentError
+      false
+    end
+
     # Whether `task`'s text holds each of `words`, ignoring case: a value in
     # a query is only ever words to look for.
     def self.says?(task : Task, words : Array(String)) : Bool

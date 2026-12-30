@@ -38,6 +38,10 @@ module BurlRecipe
         next unless shape.place? || shape.places?
         written = Places.of(slots, name)
         source = written.source.try(&.[1]) || next
+        # `task matching "..."` is words, not a quoted query.
+        if written.how == "matching" && (words = written.words.try(&.[1])) && words.closed
+          TaskSets.no_day_written(words.text).try { |problem| add(line, words.start, words.stop, problem) }
+        end
         format = format_of(source)
         if query = written.query.try(&.[1])
           query_problem(query, source, format).try { |problem| add(line, query.start, query.stop, problem) }
@@ -49,6 +53,9 @@ module BurlRecipe
 
     private def query_problem(query : Token, source : Token, format : String?) : String?
       return nil unless query.closed
+      if format == "todotxt" && (problem = TaskSets.no_day_written(query.text))
+        return problem
+      end
       parts = Query.read(query_text(query))
       case format
       when "markdown" then parts.as?(String)
