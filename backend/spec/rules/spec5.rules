@@ -35,4 +35,4 @@ expect-name-unbound-marked | ruled | A name the run does not bind is marked.
 expect-name-in-condition-marked | built | A name in Only if is marked.
 expect-calls | ruled | An Expect counts the calls of a verb, at least once, never, and N times.
 expect-unread-call-marked | ruled | A call no verb reads is marked as a step is.
-any-not-bound | differs | any is not bound as a name.
+any-not-bound | ruled | any is not bound as a name.
