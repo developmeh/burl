@@ -1,0 +1,10 @@
+--- recipe R
+Verb: {w: text} shout
+  Doc: d
+  w: the word
+
+Verb: {x: note}
+  Doc: d
+  x: which
+--- mark 5
+A verb's pattern starts with a word, as in "Tidy {folder: note}".

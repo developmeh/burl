@@ -582,8 +582,8 @@ A step that tidies a folder note, written once and used by any recipe in the not
 
 A recipe then uses it like a built-in step: `Tidy [[Old projects]] for "home"`.
 
-- **The pattern.** The `Verb:` line starts with a word, and each slot is written `{name: kind}`. The kind is `note`, `attachment`, `date`, `text`, `task` or `tasks`, or `row` or `rows` for a table's rows. A slot name may not start with `_`.
-- **The Doc line.** The line under `Verb:` starts with `Doc:` and says what the step does. Under it, each slot gets one line, `<slot>: what it means`. The list of steps that opens while you type shows the Doc line.
+- **The pattern.** The `Verb:` line has at least one word, and each slot is written `{name: kind}`. The kind is `note`, `attachment`, `date`, `text`, `task` or `tasks`, or `row` or `rows` for a table's rows. A slot name may not start with `_`.
+- **The Doc line.** A line under `Verb:` that starts with `Doc:` says what the step does. It and one line for each slot, `<slot>: what it means`, come before the first step, in any order. The list of steps that opens while you type shows the Doc line.
 - **Slots are names.** Inside the verb note, each slot is a name the steps can use bare, as `folder` and `project` are used above.
 - **Calling another verb.** A step in a verb note can be a built-in or another verb note, so verbs build on each other, up to 16 deep. A call to a verb note gives nothing to name with `as`.
 - **Preview.** A verb note never runs on its own. It runs when a recipe calls it. Its bar reads VERB, says which recipes call it, and has only **preview**: VALUES asks for a value for each slot, and below them burl lists what the steps would do with those values, writing nothing. A verb with [several clauses](#one-verb-several-clauses) lists them first under CLAUSES, each labeled by the kind it takes, such as `one note` or `text`. Click one, and VALUES asks for that clause's slots and burl previews only its steps.

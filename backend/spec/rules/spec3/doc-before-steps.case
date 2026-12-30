@@ -1,0 +1,7 @@
+--- recipe R
+Verb: Shout {w: text}
+  w: the word
+  Archive "Log"
+  Doc: d
+--- mark 4
+Move this Doc line up, under Verb: and above the first step
