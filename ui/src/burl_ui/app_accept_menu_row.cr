@@ -20,7 +20,7 @@ module Burl
     #   then says that nothing waits.
     class App
       ACCEPT_MENU_ACTION = "open-to-accept"
-      ACCEPT_MENU_NOTE   = "Assistants and recipes wait until you accept"
+      ACCEPT_MENU_NOTE   = "Assistants and recipes wait"
       # The size of the line under a menu row's label.
       MENU_NOTE_PX = 13
 
