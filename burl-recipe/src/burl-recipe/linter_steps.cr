@@ -13,12 +13,13 @@ module BurlRecipe
           message, first, last = problem
           return add(line, tokens[first].start, tokens[last].stop, message)
         end
-        return add(line, tokens[0].start, tokens[-1].stop, find_first(tokens, names) || unknown(tokens))
+        return add(line, tokens[0].start, tokens[-1].stop, find_first(tokens, names) || wrong_shape(tokens) || unknown(tokens))
       end
       reading = choose(readings)
       unless reading
         patterns = readings.map { |r| "\"#{r[0].pattern}\"" }.join(" and ")
-        return add(line, tokens[0].start, tokens[-1].stop, "This step reads as #{patterns}. Say it so only one fits.")
+        message = takes_none(readings) || "This step reads as #{patterns}. Say it so only one fits."
+        return add(line, tokens[0].start, tokens[-1].stop, message)
       end
       sig, slots = reading
       slots = slots.map { |slot, token| {pattern_slot(sig, slot, token), token} }
@@ -251,6 +252,76 @@ module BurlRecipe
       "No verb reads this step.#{hint}"
     end
 
+    # No clause takes one of the values: what the step takes there, and what
+    # it was given. Nil when each value has some clause that takes it, so
+    # two clauses really do fit.
+    private def takes_none(readings : Array(Reading)) : String?
+      return nil unless readings.map { |r| {r[0].skeleton, r[1].size} }.uniq!.size == 1
+      readings[0][1].each_with_index do |(_, token), i|
+        next if readings.any? { |r| fits?(*r[1][i]) }
+        what = given(token) || next
+        return "#{readings[0][0].label} takes #{Linter.any_of(readings.map { |r| r[1][i][0] })} here; #{what}."
+      end
+      nil
+    end
+
+    # A quote where rows, a task or another thing no quote can be belongs.
+    private def list_quoted(sig : Signature, slot : Slot, token : Token) : String?
+      kind = slot.kind
+      return nil if slot.part || slot.literal || !token.closed
+      return nil if kind.text? || kind.attachment? || kind.note? || kind.date?
+      what = given(token) || return nil
+      "#{sig.label} takes #{Linter.any_of([slot])} here; #{what}."
+    end
+
+    # The words are a step's, but the value in a slot with its own reading
+    # rule could not be read: what that slot takes.
+    private def wrong_shape(tokens : Array(Token)) : String?
+      (@locals + @vocabulary.signatures).each do |sig|
+        next if sig.shapes.empty? || sig.elements.size != tokens.size
+        pairs = sig.elements.zip(tokens)
+        next unless pairs.all? { |element, token| !element.is_a?(String) || (token.kind.word? && token.text.compare(element, case_insensitive: true) == 0) }
+        pairs.each do |element, token|
+          next unless element.is_a?(Slot)
+          takes = case sig.shapes[element.name]?
+                  when Shape::Number then "a whole number from 1"
+                  when Shape::Taking then "a field such as .link, a query or count"
+                  when Shape::Places then %(what to find and where)
+                  end
+          next unless takes
+          what = given(token) || next
+          example = sig.shapes[element.name].places? ? %(, as heading named "Log" in [[Plan]]) : ""
+          return "#{sig.label} takes #{takes} here#{example}; #{what}."
+        end
+      end
+      nil
+    end
+
+    # A value and what it is, as a mark says it; nil for a name that holds
+    # nothing.
+    private def given(token : Token) : String?
+      kind = form_kind(token) || return nil
+      case token.kind
+      in TokenKind::Link   then "#{token.text} is a note"
+      in TokenKind::Quoted then "\"#{token.text}\" is #{Linter.a(kind)}"
+      in TokenKind::Word
+        line = bound(token.text).try { |b| " (line #{b.line})" unless b.slot }
+        "#{token.text} is #{Linter.a(kind)}#{line}"
+      in TokenKind::Json  then "a JSON value is #{Linter.a(kind)}"
+      in TokenKind::Block then "a text block is text"
+      end
+    end
+
+    # What the clauses of a step take in one slot, the one-item kinds first:
+    # "a task or tasks", and "a list" for every kind of list.
+    def self.any_of(slots : Array(Slot)) : String
+      kinds = slots.map(&.kind).uniq!
+      return "a list" if kinds.all?(&.set?) && kinds.size == Kind.values.count(&.set?)
+      words = slots.sort_by { |s| s.kind.set? ? 1 : 0 }
+        .map { |s| s.part.try(&.role.held?) ? "a place in a note" : a(s.kind) }.uniq!
+      words.size == 1 ? words[0] : "#{words[0...-1].join(", ")} or #{words[-1]}"
+    end
+
     private def value(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
       # What `taking` takes of each item is a field of the list's kind, which
       # the step that takes it checks.
@@ -261,6 +332,9 @@ module BurlRecipe
       case token.kind
       in TokenKind::Link then link(sig, slot, token, line)
       in TokenKind::Quoted
+        if problem = list_quoted(sig, slot, token)
+          return add(line, token.start, token.stop, problem)
+        end
         quoted(slot, token, line)
         status(sig, slot, token, line)
       in TokenKind::Word  then name(sig, slot, token, line)

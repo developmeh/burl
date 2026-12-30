@@ -69,6 +69,8 @@ module Burl
       # split and matched as `Run#resolve_path` does.
       private def self.missing_part(notes : Notes, path : String) : {String, String?}?
         parent = nil.as(Note?)
+        # An empty quote names no note either.
+        return {"", nil} if path.strip.empty?
         path.split(" > ").each do |part|
           title = part.strip
           return nil if title.empty? || !BurlRecipe::Braces.of(title).empty?

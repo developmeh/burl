@@ -40,11 +40,14 @@ module BurlRecipe
       # burl's own verbs go on with the host's step for one item, whose
       # words they share on purpose (`Stdlib`, RL8 unit 4b1).
       return if Stdlib.own?(@note_id)
+      # burl's step has a signature for each kind it takes; one mark says it.
+      taken = false
       @vocabulary.signatures.each do |other|
         next unless other.words_taken_by?(sig)
         next if other.note_id && other.note_id == @note_id
         if other.origin.built_in? || other.burl_own?
-          add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.")
+          add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.") unless taken
+          taken = true
         else
           add(block.line, block.head_at, stop, "The verb note \"#{other.name}\" reads the same (#{other.pattern}), so a step could not tell them apart.")
         end
@@ -55,10 +58,12 @@ module BurlRecipe
     # note (ADR-0064, section 1), but never a built-in; and two private
     # verbs with the same words and the same kinds cannot be told apart.
     private def private_twin(sig : Signature, block : Block, stop : Int32) : Nil
+      taken = false
       @vocabulary.signatures.each do |other|
         next unless other.words_taken_by?(sig)
         if other.origin.built_in? || other.burl_own?
-          add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.")
+          add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.") unless taken
+          taken = true
         elsif other.origin.notebook?
           shadows(sig, other, block, stop)
         end
