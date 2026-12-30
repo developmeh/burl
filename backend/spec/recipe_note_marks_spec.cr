@@ -157,3 +157,13 @@ describe "a step that writes to a place that is not one thing" do
     end
   end
 end
+
+describe "an empty quote where a note belongs" do
+  # Predicted: it names no note, so it is marked as one that names none,
+  # not left to a run that stops at a blank name.
+  it "is marked" do
+    nm_notes do |notes|
+      nm_marks(notes, %(  Rename "" to "Done")).should eq [{2, %(""), %(No note is titled "".), false}]
+    end
+  end
+end

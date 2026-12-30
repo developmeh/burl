@@ -64,6 +64,12 @@ describe "a verb worded like a filtered reading step" do
     end
   end
 
+  it "says it once, however many kinds burl's step takes" do
+    {private_case("Tasks of {x: note}"), public_case("Notes of {x: note} with status {s: text}")}.each do |marks|
+      marks.count { |_, message| message.includes?("built-in's name") }.should eq 1
+    end
+  end
+
   it "marks it whatever the kinds of its slots" do
     taken?(public_case("Tasks of {x: text} with status {s: note}"), 1, "Tasks of").should be_true
   end
