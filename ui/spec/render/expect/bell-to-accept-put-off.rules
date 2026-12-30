@@ -3,3 +3,6 @@ mode Bell
 bell_popup true
 bell_tab to_accept
 region_count panel.bell.tab 4
+# The row is put off: the line that brings it back is drawn.
+region_count panel.bell.show_put_off 1
+region_count panel.bell.not_now 0

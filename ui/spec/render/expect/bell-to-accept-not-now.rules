@@ -3,3 +3,5 @@ mode Bell
 bell_popup true
 bell_tab to_accept
 region_count panel.bell.tab 4
+# The pointer is on the row: Not now is drawn at its right end.
+region_ink panel.bell.not_now
