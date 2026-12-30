@@ -68,7 +68,8 @@ module Burl
 
     # Every row the copy takes. The caller holds the read transaction, and
     # the first query here is what fixes the moment it reads.
-    private def self.read_rows(home : Database, note_id : Int64, choices : Choices) : Rows
+    private def self.read_rows(home : Database, note_id : Int64, choices : Choices,
+                               deadline : Time::Instant? = nil) : Rows
       selection = choose(home, note_id, choices)
       given = given_guidance(home, note_id, choices)
       from = Attachments.new(home.db)
@@ -91,6 +92,9 @@ module Burl
           Annotations.rows_of_note(home.db, note.stable_id, live_only: true),
           WriteConflicts.carried_rows(home.db, note.id), files)
         on_read.try(&.call(note.id))
+        # The read transaction gives way before it has used up the wait a
+        # save has for readers.
+        raise Error.new("reading the notes took too long") if deadline && Time.instant > deadline
       end
       Rows.new(selection, given, notes,
         identity_of(home, line_ids, selection.notes.map(&.stable_id)),

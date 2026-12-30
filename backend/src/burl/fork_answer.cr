@@ -49,18 +49,20 @@ module Burl
 
     # The linked folder's row, which home does not have.
     private FOLDER = -1_i64
+    # How long the one read may take; a save waits 5 s for readers.
+    READ_LIMIT = 3.seconds
     # `note_files.role`, as an attach leaves it (schema.sql).
     private EMBEDDED_ROLE = "embedded"
 
     # The answer for `note_id`, for a peer whose notebook is at `peer_format`.
     def self.answer(home : Database, note_id : Int64, choices : Choices = SERVED_CHOICES,
                     peer_format : Int32 = Migrate::CURRENT_VERSION, copy_id : String = UUID.random.hexstring,
-                    minted : Minted = Minted.new) : Answer
+                    minted : Minted = Minted.new, read_limit : Time::Span = READ_LIMIT) : Answer
       minted = minted.copy_with(folder_id: minted.folder_id || Notes.new_stable_id)
       reader = Database.open_reader(home.path, query_only: true, checkpoint_on_close: false, read_only: true)
       begin
         rows, identity = reader.snapshot do
-          read = read_rows(reader, note_id, choices)
+          read = read_rows(reader, note_id, choices, Time.instant + read_limit)
           {read, answer_identity(reader, read, peer_format)}
         end
         compute(rows, identity, choices, copy_id, minted)
@@ -134,6 +136,9 @@ module Burl
           end
           SyncExchange::AttachmentRow.new(file.filename, mime, file.hash)
         end
+        # A fork file holds one file of a name among these, so `.build`
+        # fails on two, and so does this.
+        raise Error.new("note #{note.stable_id} holds two files of one name") if small.map(&.filename).uniq!.size < small.size
         attached[note.id] = Merkle::Attached.new(small, large, [] of Merkle::ShortcutEntry)
       end
       if text = rows.given.text

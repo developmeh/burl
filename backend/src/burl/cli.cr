@@ -223,7 +223,7 @@ module Burl
                                      [--children=true|false] [--depth=N|--depth=all]
                                      [--links-out=true|false] [--backlinks=true|false]
                                      [--guidance=true|false] [--last-accepted=true|false]
-                                     [--stamp=true|false]
+                                     [--stamp=true|false] [--answer=FORMAT]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend sign-key PATH
              burl-backend router [--bind=ADDRESS] [--port=N]
@@ -2500,7 +2500,7 @@ module Burl
     # `.with_database`, not `.with_source`: a fork writes home's record
     # of it into PATH, so PATH has to be opened for writing.
     private def self.fork(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, opts = options(argv, %w[children depth links-out backlinks guidance last-accepted stamp])
+      positional, opts = options(argv, %w[children depth links-out backlinks guidance last-accepted stamp answer])
       return usage(stderr) unless positional.size == 3
       path, note_arg, destination = positional
       # `!= false` is "ticked unless the flag says false": absent and
@@ -2516,6 +2516,10 @@ module Burl
         guidance: boolean(opts, "guidance") != false,
         depth: opts.has_key?("depth") ? depth_of(opts) : Int32::MAX,
         last_accepted: boolean(opts, "last-accepted") == true)
+
+      if said = opts["answer"]?
+        return fork_answer(path, note_arg, destination, choices, said, boolean(opts, "stamp"), stdout)
+      end
 
       report = ->(note : Note, result : Fork::Result) do
         stdout.puts(JSON.build do |json|
@@ -2556,6 +2560,27 @@ module Burl
         report.call(note, result)
         OK
       end
+    end
+
+    # `fork --answer=FORMAT`, with `--stamp=false` and `-` for DESTINATION:
+    # no fork file. The sync answer is worked out (`Fork.answer`) for a
+    # peer at that format and written to standard output.
+    private def self.fork_answer(path : String, note_arg : String, destination : String,
+                                 choices : Fork::Choices, said : String, stamp : Bool?, stdout : IO) : Int32
+      format = said.to_i?
+      raise BadArgument.new("--answer takes a notebook format, a number") unless format
+      unless stamp == false && destination == "-"
+        raise BadArgument.new("--answer goes with --stamp=false and - for DESTINATION")
+      end
+      require_notebook_file!(path)
+      reader = open_source(path)
+      begin
+        asked = resolve_note(Notes.new(reader.db), note_arg)
+        Fork.write_answer(Fork.answer(reader, asked.id, choices, format), stdout)
+      ensure
+        reader.close
+      end
+      OK
     end
 
     private def self.snapshot(argv : Array(String), stdout : IO, stderr : IO) : Int32

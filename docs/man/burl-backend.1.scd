@@ -38,7 +38,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_] [--css=_FILE_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
-*burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--last-accepted=true|false] [--stamp=true|false]++
+*burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--last-accepted=true|false] [--stamp=true|false] [--answer=_FORMAT_]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false] [--print-code[=true|false]]++
 *burl-backend* *sign-key* _PATH_++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_] [--print-code[=true|false]]++
@@ -406,7 +406,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	each -- name, size and content hash -- and compacts what that
 	frees (ADR-0037). Use *absent* and *rehydrate* on the result.
 
-*fork* _PATH_ _NOTE_ _DESTINATION_ [*--children=*(*true*|*false*)] [*--depth=*_N_|*--depth=all*] [*--links-out=*(*true*|*false*)] [*--backlinks=*(*true*|*false*)] [*--guidance=*(*true*|*false*)] [*--last-accepted=*(*true*|*false*)] [*--stamp=*(*true*|*false*)]
+*fork* _PATH_ _NOTE_ _DESTINATION_ [*--children=*(*true*|*false*)] [*--depth=*_N_|*--depth=all*] [*--links-out=*(*true*|*false*)] [*--backlinks=*(*true*|*false*)] [*--guidance=*(*true*|*false*)] [*--last-accepted=*(*true*|*false*)] [*--stamp=*(*true*|*false*)] [*--answer=*_FORMAT_]
 	Write a new *.burl* to _DESTINATION_, which must not already
 	exist, holding _NOTE_ and only the notes chosen with it. It is the
 	same as *Fork...* on a note's right-click menu, and each flag is one
@@ -437,6 +437,11 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	will adopt it records it. burl-ui's Serve uses this in a child process so that
 	building a fork does not hold up the window that is serving. The
 	printed line carries the fork's *root*.
+
+	*--answer=*_FORMAT_, with *--stamp=false* and *-* for _DESTINATION_,
+	writes no file. It works out what a phone at notebook format _FORMAT_
+	is sent by a sync and writes that to standard output, not for people
+	to read. Serve uses this in a child process.
 
 *serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)] [*--no-migrate=*(*true*|*false*)] [*--print-code*[*=*(*true*|*false*)]]
 	Listen until interrupted, and show the six-digit code a client

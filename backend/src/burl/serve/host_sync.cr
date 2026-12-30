@@ -1,5 +1,7 @@
 require "../json_whole"
 require "../sync_tree"
+require "../fork_accept"
+require "../fork_child"
 
 module Burl
   module Serve
@@ -113,30 +115,19 @@ module Burl
           private_dir = Burl::PrivateTemp.dir(@spool) # REVIEW 1990 D6, widened
           begin
             stem = File.join(private_dir, "burl-sync-#{Process.pid}-#{Random::Secure.hex(6)}")
-            made = begin
-              fork_file(note_id, stable_id, "#{stem}.burl", holder)
+            # `have=`: the fork root the phone holds now. Trusted only as
+            # far as home holds it too; anything else sends more, never less.
+            have = params["have"]?
+            held = have && have.matches?(/\A[0-9a-f]{64}\z/) && @database.merkle.object_kind(have) ? [have] : [] of String
+            # `format=`, as /sync/tree's body says it (`Migrate.peer_format`).
+            peer_format = Migrate.peer_format(params["format"]?.try(&.to_i?))
+            made, payload = computed_sync(note_id, stable_id, holder, held, peer_format) || begin
+              built_sync(note_id, stable_id, holder, held, peer_format, "#{stem}.burl")
             rescue ex : Fork::Error
               return refuse(context, 409, ex.message || "the fork could not be written")
             end
-            begin
-              fork = Database.open("#{stem}.burl")
-              begin
-                # `have=`: the fork root the phone holds now. Trusted only as
-                # far as home holds it too; anything else sends more, never less.
-                have = params["have"]?
-                held = have && have.matches?(/\A[0-9a-f]{64}\z/) && @database.merkle.object_kind(have) ? [have] : [] of String
-                # `format=`, as /sync/tree's body says it (`Migrate.peer_format`).
-                said = params["format"]?.try(&.to_i?)
-                payload = SyncExchange.down(@database, holder, stable_id, held, fork: fork, copy_id: made.copy_id,
-                  peer_format: Migrate.peer_format(said))
-                SyncExchange.pending!(@database, holder, stable_id, made.copy_id, payload.versions.map(&.name))
-                File.write("#{stem}.json", payload.to_json)
-              ensure
-                fork.close
-              end
-            ensure
-              {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{stem}.burl#{suffix}") }
-            end
+            SyncExchange.pending!(@database, holder, stable_id, made.copy_id, payload.versions.map(&.name))
+            File.write("#{stem}.json", payload.to_json)
             opened, sum = spooled("#{stem}.json")
             {made, opened, sum}
           ensure
@@ -144,6 +135,43 @@ module Burl
           end
         end
         deliver_spooled(context, SYNC_ROUTE, stable_id, result, file, digest, params["retire"]?, root, holder)
+      end
+
+      # The answer with no fork file written: computed (`Fork.answer`), by
+      # the child when there is one, then checked and pinned here
+      # (`Fork.accept!`). Nil when any of that fails, with the reason in the
+      # log; `#built_sync` then answers, or refuses, as it always did.
+      private def computed_sync(note_id : Int64, stable_id : String, holder : String, held : Array(String),
+                                peer_format : Int32) : {Fork::Result, SyncExchange::Payload}?
+        return nil if @database.in_memory?
+        answer = begin
+          computed = if exe = @fork_exe
+                       Fork::Child.answer(exe, @database.path, stable_id, peer_format)
+                     else
+                       Fork.answer(@database, note_id, Fork::SERVED_CHOICES, peer_format)
+                     end
+          Fork.accept!(@database, computed, note_id, reason: Fork::SERVED_REASON, holder: holder)
+          computed
+        rescue ex
+          log("sync answer not computed, building a fork file: #{ex.message}")
+          return nil
+        end
+        payload = SyncExchange.down(@database, holder, stable_id, held, answer: answer, peer_format: peer_format)
+        {Fork::Result.new("", answer.copy_id, answer.root, answer.note_count, 0_i64, answer.guidance), payload}
+      end
+
+      # The answer read from a fork file built for it at `path`.
+      private def built_sync(note_id : Int64, stable_id : String, holder : String, held : Array(String),
+                             peer_format : Int32, path : String) : {Fork::Result, SyncExchange::Payload}
+        made = fork_file(note_id, stable_id, path, holder)
+        fork = Database.open(path)
+        begin
+          {made, SyncExchange.down(@database, holder, stable_id, held, fork: fork, copy_id: made.copy_id,
+            peer_format: peer_format)}
+        ensure
+          fork.close
+          {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{path}#{suffix}") }
+        end
       end
 
       # A `/sync/tree` request's body, once the request is admitted, or nil

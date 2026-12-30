@@ -1,6 +1,7 @@
 require "json"
 require "./json_whole"
 require "./fork"
+require "./fork_wire"
 require "./trace"
 
 module Burl
@@ -56,6 +57,26 @@ module Burl
         rescue ex : JSON::ParseException | KeyError | TypeCastError
           raise Unavailable.new("#{exe} fork answered something else: #{output.to_s[0, 200].inspect}")
         end
+      end
+
+      # The computed answer of `stable_id` (`Fork.answer`), worked out by the
+      # child and read off its output as it comes. Raises when there is
+      # none to be had; the caller then builds a fork file.
+      def self.answer(exe : String, home_path : String, stable_id : String, peer_format : Int32) : Answer
+        error = IO::Memory.new
+        process = Process.new(exe, ["fork", home_path, stable_id, "-", "--stamp=false", "--last-accepted=true",
+                                    "--answer=#{peer_format}"], output: Process::Redirect::Pipe, error: error)
+        begin
+          answer = Fork.read_answer(process.output)
+        rescue ex
+          process.terminate unless process.terminated?
+          process.output.close
+          process.wait
+          raise Unavailable.new(sentence(error.to_s) || ex.message)
+        end
+        status = process.wait
+        raise Unavailable.new(sentence(error.to_s) || "#{exe} fork failed") unless status.success?
+        answer
       end
 
       # The refusal's sentence off the child's stderr: its last line that is
