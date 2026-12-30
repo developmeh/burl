@@ -1,7 +1,26 @@
 --- recipe R
 Recipe: r
   Move tasks from [[Inbox]] matching "due:soon" to [[Today]]
+  Close the ones in [[Inbox]] matching "due:later"
+  Sweep [[Inbox]] by "due:never"
+
+Verb: Close the ones in {src: note} matching {q: text}
+  Doc: Closes them, written in the recipe.
+  src: where
+  q: which
+  Tasks of src matching q as found
+  Set status of found to "done"
+
+Verb: Sweep {src: note} by {r: text}
+  Doc: Closes them through another.
+  src: where
+  r: which
+  Close the ones in src matching r
 --- todo.txt Inbox
 --- todo.txt Today
 --- mark 2
 due:soon is no filter: a due bound is a day, as due:today.
+--- mark 3
+due:later is no filter: a due bound is a day, as due:today.
+--- mark 4
+due:never is no filter: a due bound is a day, as due:today.

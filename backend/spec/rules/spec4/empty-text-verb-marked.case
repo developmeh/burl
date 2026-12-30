@@ -2,6 +2,20 @@
 Recipe: r
   Find task like "*x*" in [[Inbox]] as t
   Give t priority ""
+  Hand t priority ""
+  Pass t priority ""
+
+Verb: Hand {x: tasks} priority {v: text}
+  Doc: Sets it, written in the recipe.
+  x: the tasks
+  v: the letter
+  Set priority of x to v
+
+Verb: Pass {x: tasks} priority {w: text}
+  Doc: Sets it through another.
+  x: the tasks
+  w: the letter
+  Hand x priority w
 --- recipe Give priority
 Verb: Give {x: tasks} priority {v: text}
   Doc: Sets it.
@@ -12,3 +26,7 @@ Verb: Give {x: tasks} priority {v: text}
 2026-12-01 a x
 --- mark 3
 Give takes a letter from A to Z here; "" is empty.
+--- mark 4
+Hand takes a letter from A to Z here; "" is empty.
+--- mark 5
+Pass takes a letter from A to Z here; "" is empty.
