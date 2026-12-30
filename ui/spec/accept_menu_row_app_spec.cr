@@ -264,3 +264,27 @@ describe "REVIEW 3101: the File menu's row to the To accept page" do
     end
   end
 end
+
+# Where the first ask is made. An example that drives a frame of an App
+# opens no window, and a read it never asked for could outlive its
+# notebook, so the ask belongs to the window's own loop. Read off the
+# source, since no spec runs that loop.
+describe "REVIEW 3101: the first ask for the File menu's row" do
+  amr_src = File.join(__DIR__, "..", "src")
+
+  it "is made by the window's frame loop, before the frame's update" do
+    source = File.read(File.join(amr_src, "ui.cr"))
+    from = source.index("until app.leave_frame_loop?").should_not be_nil
+    upto = source.index("app.update_guarded", from).should_not be_nil
+    source[from...upto].should match(/^\s*app\.accept_menu_first_ask!$/m)
+  end
+
+  it "is made by no method of the app itself" do
+    callers = [] of String
+    Dir.glob(File.join(amr_src, "burl_ui", "**", "*.cr")).sort.each do |path|
+      next if File.basename(path) == "app_accept_menu_row.cr"
+      callers << File.basename(path) if File.read(path).includes?("accept_menu_first_ask!")
+    end
+    callers.should be_empty
+  end
+end
