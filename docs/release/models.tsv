@@ -558,3 +558,4 @@ merged	unit	model
 2026-12-30	EMPTYLIT an empty text where a step needs something is marked, and a table may be named with braces	Claude Sonnet 5.6
 2026-12-30	RENAMEGONE a step on a note that was put away fails with its reason	Claude Sonnet 5.6
 2026-12-30	PAUSEDWHY a run paused by an error says why under its step	Claude Sonnet 5.6
+2026-12-30	ASKEDONE the phone scans one note to list its questions	Claude Sonnet 5.6

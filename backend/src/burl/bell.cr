@@ -133,6 +133,12 @@ module Burl
       WHERE n.archived = 0 AND n.id NOT IN (SELECT id FROM notes WHERE deleted = 1) ORDER BY n.id
       SQL
 
+    # `OPEN_QUESTIONS_SQL`'s rule for one note.
+    OPEN_QUESTION_NOTE_SQL = <<-SQL
+      SELECT n.id FROM notes n JOIN note_hashes h ON h.note_id = n.id
+      WHERE n.id = ? AND n.archived = 0 AND n.deleted IS NOT 1
+      SQL
+
     # Every live note holding an open question, by note id, with the lines
     # of its open questions' headings: `?open`, scanned by the search's
     # own engine (`Search.scan_note`) over the notes `Search.run` would
@@ -163,6 +169,13 @@ module Burl
       end
       @open = kept
       @last = found
+    end
+
+    # One note's open-question heading lines, as `#open_questions` finds
+    # them, with no other note scanned: none for an archived note, a
+    # deleted one or an id not in the file.
+    def open_questions_of(note_id : Int64) : Array(Int32)
+      @db.query_one?(OPEN_QUESTION_NOTE_SQL, note_id, as: Int64) ? scan(note_id) : [] of Int32
     end
 
     # The hash a note was last scanned at, for a reader that keeps its own

@@ -266,7 +266,8 @@ module Burl
     def questions(note_id : Int64) : Array(Open)
       notes = Notes.new(@db.db)
       note = notes.find(note_id) || return [] of Open
-      heads = Bell.new(@db.db, notes).open_questions.find { |(id, _)| id == note_id }.try(&.[1]) || return [] of Open
+      heads = Bell.new(@db.db, notes).open_questions_of(note_id)
+      return [] of Open if heads.empty?
       blocks = notes.blocks.of(note_id)
       found = BurlMd.questions(note.body)
       heads.compact_map do |line|
