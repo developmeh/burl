@@ -84,6 +84,27 @@ describe "run" do
     end
   end
 
+  it "a root with `affine: false` is judged by the whole suite alone, its sources with no spec file included" do
+    RunnerSupport.world("    affine: false\n") do |w|
+      rows = w.run([w.site("suite-failure"), w.site("affine-failure"), "app/src/lonely.cr:2:CMP_BOUNDARY:<", "app/src/broken.cr:2:CMP_BOUNDARY:<"])
+      rows.map(&.verdict).should eq(["KILLED-BY-SUITE", "SURVIVED", "SURVIVED", "SURVIVED"])
+      rows.map(&.affine).uniq!.should eq(["none"])
+      w.stub_calls.select(&.starts_with?("spec ")).none?(&.includes?("_spec.cr")).should be_true
+    end
+  end
+
+  it "a root with `affine: false` neither stops at the full-suite budget nor spends it, across a resume too" do
+    solo = {"solo/src/one.cr" => "def one(a, b)\n  a < b # mutant: none\nend\n", "solo/spec/one_spec.cr" => "# one\n"}
+    RunnerSupport.world("  - name: solo\n    dir: solo\n    affine: false\n", solo) do |w|
+      rows = ["solo/src/one.cr:2:CMP_BOUNDARY:<", w.site("none"), w.site("suite-failure")]
+      w.status(rows, full_budget: 1, chunk: 1).should eq(Muta::Runner::Run::CHUNK_DONE)
+      w.verdicts(rows, full_budget: 1, resume: true).should eq(["SURVIVED", "SURVIVED", "AFFINE-SURVIVOR"])
+    end
+    RunnerSupport.world("    affine: false\n") do |w|
+      w.verdicts([w.site("none")], full_budget: 0).should eq(["SURVIVED"])
+    end
+  end
+
   it "an affine file that does not compile alone is AFFINE-UNUSABLE, and is named up front" do
     RunnerSupport.world do |w|
       w.verdicts(["app/src/broken.cr:2:CMP_BOUNDARY:<"]).should eq(["AFFINE-UNUSABLE"])

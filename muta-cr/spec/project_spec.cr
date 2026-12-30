@@ -69,6 +69,15 @@ describe Muta::Project do
       end
     end
 
+    it "reads `affine: false`, and refuses anything but true or false" do
+      p = parse("version: 1\nroots:\n  - {name: a, dir: a}\n  - {name: b, dir: b, affine: false}\n")
+      p.root("a").affine?.should be_true
+      p.root("b").affine?.should be_false
+      expect_raises(Muta::ConfigError, /roots\[0\]\.affine: must be true or false/) do
+        parse("version: 1\nroots:\n  - {name: a, dir: a, affine: named}\n")
+      end
+    end
+
     it "refuses a config with no version, no roots, or two roots alike" do
       expect_raises(Muta::ConfigError, /`version: 1` is required/) { parse("roots:\n  - {name: a, dir: a}\n") }
       expect_raises(Muta::ConfigError, /`roots` must be a list/) { parse("version: 1\nroots: []\n") }
