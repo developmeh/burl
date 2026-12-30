@@ -400,8 +400,9 @@ describe Burl::MCP::Announcer do
     end
   end
 
-  # burl-ff, 2026-10-05: an answer written through this same server is a
-  # commit on its own connection, which data_version never shows it.
+  # burl-ff, 2026-10-05: a commit on this server's own connection never
+  # moves data_version, so a write through it must wake the reread itself.
+  # No tool can tick, so the answer goes in unseen and a tool writes after.
   it "rereads after a write through this server, without waiting for the backstop" do
     with_rig do |rig|
       note = rig.notes.create(nil, "Plan")
@@ -409,11 +410,9 @@ describe Burl::MCP::Announcer do
       rig.announcer.tick # the first look; the backstop is now a full period away
 
       body = rig.notes.find(note.id).not_nil!.body
-      item = BurlMd.questions(body)[0].items[0]
-      line_id = rig.notes.blocks.of(note.id)[item.line].stable_id
-      base = JSON.parse(rig.tools.call("burl_note_read", JSON.parse({id: note.id}.to_json)))["hash"].as_s
-      rig.tools.call("burl_note_set_line",
-        JSON.parse({id: note.id, stable_id: line_id, text: "- [x] Yes", base: base}.to_json))
+      q = BurlMd.questions(body)[0]
+      rig.notes.set_body(note.id, BurlMd.apply(body, BurlMd.answer(body, q, 0)))
+      rig.tools.call("burl_note_create", JSON.parse({title: "Log"}.to_json))
 
       rig.announcer.tick
       rig.sent.size.should eq(1)
