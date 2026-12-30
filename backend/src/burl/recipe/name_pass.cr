@@ -15,8 +15,9 @@ module Burl
 
       # The date words, then every name `body`'s own steps bind, by the
       # line that binds it. Each fence of a markdown note is a recipe of
-      # its own. A verb note gives none: the step that calls it gives its
-      # slots. `before_step` is `BurlRecipe::Run#before_step`.
+      # its own. A verb note gives the date words alone: its own names have no
+      # value until a step calls it. `before_step` is
+      # `BurlRecipe::Run#before_step`.
       def self.known(notes : Notes, body : String, format : String, note_id : Int64, today : Time,
                      before_step : Proc(Nil)? = nil) : Array(BurlRecipe::Run::Known)
         read(notes, body, format, note_id, today, before_step).names
@@ -67,9 +68,10 @@ module Burl
         case format
         when FORMAT
           export = BurlRecipe::Parser.note(body).export
-          return found if export.nil? || export.kind.verb?
+          return found if export.nil?
           all = Recipe.step_reads(body, format, vocabulary, note_id)
-          found << Source.new(all.select(&.block.== export.line), all, body, 1..body.count('\n') + 1)
+          own = export.kind.verb? ? all.first(0) : all.select(&.block.== export.line)
+          found << Source.new(own, export.kind.verb? ? own : all, body, 1..body.count('\n') + 1)
         when "markdown"
           Recipe.fences(body).each do |fence|
             reads = BurlRecipe::Calls.step_reads(fence.lines.join('\n'), vocabulary.library, note_id, fence: true, first: fence.first)

@@ -246,13 +246,15 @@ module Burl
       def recipe_name_card_for(place : BurlRecipe::Names::Place) : NameCard
         key = names_key || return NameCard.of(place, nil, NameCard::From.before_change, step: "", marked: nil)
         run = recipe_names_run
-        memo_key = {place, key, @recipe_kept.names_read_at, run ? run.records.count { |record| !record.outcome.pending? } : -1}
+        paused = recipe_run_state.try(&.run).try(&.status.paused?) || false
+        memo_key = {place, key, @recipe_kept.names_read_at, run ? run.records.count { |record| !record.outcome.pending? } : -1, paused}
         if (memo = @recipe_kept.name_card_memo) && memo[0] == memo_key
           return memo[1]
         end
         known, from = recipe_name_value(place, key, run)
         card = NameCard.of(place, known, from, step: recipe_name_step(place.bound), marked: recipe_marked_above(place),
-          failed: @recipe_kept.names_failed? && @recipe_kept.name_clock.fresh?(key))
+          failed: @recipe_kept.names_failed? && @recipe_kept.name_clock.fresh?(key),
+          paused: paused, read: @recipe_kept.name_clock.fresh?(key))
         @recipe_kept.name_card_memo = {memo_key, card}
         card
       end
@@ -290,12 +292,13 @@ module Burl
         recipe_step_text(line).sub(/\s+as\s+[\w\s]+\z/, "").gsub(/\[\[(.*?)(?:::[^\]]*)?\]\]/, "\\1")
       end
 
-      # The first marked line of the name's block at or above the step that
-      # sets it: the pass stops there.
+      # The first marked line at or above the step that sets a name, where the
+      # pass stops: anywhere in a recipe note, in its own block in a fence.
       private def recipe_marked_above(place : BurlRecipe::Names::Place) : Int32?
+        from = @body_format == Burl::Recipe::FORMAT ? 1 : place.block
         recipe_issues_by_row.compact_map do |row, issues|
           line = row + 1
-          line if line >= place.block && line <= place.bound && issues.any? { |issue| !issue.info }
+          line if line >= from && line <= place.bound && issues.any? { |issue| !issue.info }
         end.min?
       end
 

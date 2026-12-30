@@ -40,9 +40,12 @@ module Burl
       # The card for the name at `place`. `known` is what the last pass read
       # for it, nil when it read nothing. `step` is the text of the step
       # that sets it, and `marked` the marked line the pass stopped at, if
-      # that is above the step. `failed` is whether that pass could not run.
+      # that is above the step. `failed` is whether that pass could not run,
+      # `paused` whether a run is paused, when no pass starts, and `read`
+      # whether a pass has read the note as it is.
       def self.of(place : BurlRecipe::Names::Place, known : BurlRecipe::Run::Known?, from : From,
-                  *, step : String, marked : Int32?, failed : Bool = false) : NameCard
+                  *, step : String, marked : Int32?, failed : Bool = false,
+                  paused : Bool = false, read : Bool = false) : NameCard
         value = known.try(&.value)
         if place.slot
           return new(place.name, "#{BurlRecipe::Linter.a(place.kind)}, a slot of this verb", [["given by the step that calls it"]], [] of String)
@@ -50,20 +53,28 @@ module Burl
         if place.column
           return new(place.name, "a column, named on line #{place.bound}", [["filled in from each row"]], [] of String)
         end
+        if place.verb && !place.bound.zero?
+          return new(place.name, "#{BurlRecipe::Linter.a(place.kind)}, set on line #{place.bound}", [["known when a step calls this verb"]], [] of String)
+        end
         if place.bound.zero?
-          return new(place.name, "a date word", [[value.is_a?(String) ? value : no_value(known, nil, failed)]], [] of String)
+          return new(place.name, "a date word", [[value.is_a?(String) ? value : no_value(known, nil, failed, paused, read)]], [] of String)
         end
         detail = "#{value ? value_words(value, place.kind) : BurlRecipe::Linter.a(place.kind)}, set on line #{place.bound}"
         return new(place.name, detail, value_rows(value, known.try(&.fields) || [] of {String, String}, place.bound, step), [from.text]) if value
-        new(place.name, detail, [[no_value(known, marked, failed)]], [] of String)
+        new(place.name, detail, [[no_value(known, marked, failed, paused, read)]], [] of String)
       end
 
-      private def self.no_value(known : BurlRecipe::Run::Known?, marked : Int32?, failed : Bool) : String
+      # `counting...` only while a pass is due or running: nothing else would
+      # ever take those words away.
+      private def self.no_value(known : BurlRecipe::Run::Known?, marked : Int32?, failed : Bool,
+                                paused : Bool, read : Bool) : String
         if known
           return known.reason || "known once line #{known.waits_on || known.line} has run"
         end
         return "the preview could not run" if failed
-        marked ? "not read: line #{marked} has a problem" : "counting..."
+        return "not read: line #{marked} has a problem" if marked
+        return "the preview did not read it" if read
+        paused ? "not read while a run is paused" : "counting..."
       end
 
       # "3 tasks", "no tasks", or the kind's own words for one thing.

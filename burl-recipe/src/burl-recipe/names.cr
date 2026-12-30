@@ -9,10 +9,12 @@ module BurlRecipe
     # whether this is that place. `block` is the line of the block it is in,
     # since a verb does not see its caller's names. `slot` is true for a
     # verb's own slot, and `column` for a column of the rows a step is given,
-    # which its quotes name and no step binds.
+    # which its quotes name and no step binds. `verb` is true in a verb's block,
+    # in the recipe's note or a verb note: its names have no value until a
+    # step calls it.
     record Place, name : String, line : Int32, start : Int32, stop : Int32, kind : Kind,
       bound : Int32, block : Int32, binds : Bool = false, slot : Bool = false, field : String? = nil,
-      column : Bool = false
+      column : Bool = false, verb : Bool = false
 
     # Every place in a recipe note's text, or in a fence's, in order.
     # Arguments as `Calls.step_reads`. The steps of an `Example:` and a
@@ -131,7 +133,7 @@ module BurlRecipe
       found.each do |brace|
         start, stop = offset + brace.start, offset + brace.stop
         if Linter::DATE_WORDS.includes?(brace.word)
-          @places << Names::Place.new(brace.word, line, start, stop, Kind::Date, 0, @block.line)
+          @places << Names::Place.new(brace.word, line, start, stop, Kind::Date, 0, @block.line, verb: @block.kind.verb?)
         elsif fields.includes?(brace.word)
           @places << Names::Place.new(brace.word, line, start, stop, Kind::Text, fields_at, @block.line, column: true)
         elsif in_scope(brace.word)
@@ -171,7 +173,7 @@ module BurlRecipe
 
     private def add(name : String, line : Int32, start : Int32, stop : Int32, binds = false, field : String? = nil) : Nil
       binding = @scope[name]? || return
-      @places << Names::Place.new(name, line, start, stop, binding.kind, binding.line, @block.line, binds, binding.slot, field)
+      @places << Names::Place.new(name, line, start, stop, binding.kind, binding.line, @block.line, binds, binding.slot, field, verb: @block.kind.verb?)
     end
   end
 end
