@@ -130,7 +130,7 @@ describe "REVIEW 3101: the File menu's row to the To accept page" do
       at = rows.index!(AMR_ROW)
       rows[at - 1].should eq("Serve")
       rows[at + 1].should eq("Settings")
-      app.amr_notes[at].should eq("Assistants and recipes wait until you accept")
+      app.amr_notes[at].should eq("Assistants and recipes wait")
       app.amr_notes.compact.size.should eq(1)
       db.db.scalar("SELECT COUNT(*) FROM recipe_acceptance").should eq(1)
     end
