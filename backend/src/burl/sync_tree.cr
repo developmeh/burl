@@ -154,9 +154,22 @@ module Burl
       rows.each { |r| walk(merkle, r.hash, reached, bases) { |object| objects << object } }
       live = merkle.root_hash
       walk(merkle, live, reached, bases) { |object| objects << object }
-      Tree.new(live, rows.map { |r| RootRow.new(r.name, r.hash, r.kind, r.created_at) }, objects,
-        note_rows(db), retired_rows(db), tree_identity(db, objects, peer_format), shortcut_rows(db), copy_rows(db))
+      history = rows.map { |r| RootRow.new(r.name, r.hash, r.kind, r.created_at) }
+      on_tree_read.try(&.call("notes"))
+      notes = note_rows(db)
+      on_tree_read.try(&.call("retired"))
+      retired = retired_rows(db)
+      on_tree_read.try(&.call("identity"))
+      identity = tree_identity(db, objects, peer_format)
+      on_tree_read.try(&.call("shortcuts"))
+      shortcuts = shortcut_rows(db)
+      on_tree_read.try(&.call("copies"))
+      Tree.new(live, history, objects, notes, retired, identity, shortcuts, copy_rows(db))
     end
+
+    # For specs only: called before each of `.tree_down`'s reads that
+    # follow its tree, with the read's name. Nil outside specs.
+    class_property on_tree_read : Proc(String, Nil)? = nil
 
     private def self.shortcut_rows(db : Database) : Array(ShortcutRow)
       Attachments.shortcut_rows(db.db).map { |(sid, filename, path, origin)| ShortcutRow.new(sid, filename, path, origin) }
