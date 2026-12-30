@@ -194,6 +194,66 @@ private module Templates
 
   alias Notes = Burl::Notes
 
+  # Lines and columns move with a change that means nothing; nothing else may.
+  # A "pattern" is the step's own words, so it follows their case.
+  private def self.placeless(json : JSON::Any) : JSON::Any
+    if object = json.as_h?
+      JSON::Any.new(object.reject("line", "start", "stop").to_h do |key, value|
+        said = value.as_s? if key == "pattern"
+        {key, said ? JSON::Any.new(said.downcase) : placeless(value)}
+      end)
+    elsif array = json.as_a?
+      JSON::Any.new(array.map { |v| placeless(v) })
+    else
+      json
+    end
+  end
+
+  # Both IRs of `body` in both forms; the resolved one without its places,
+  # which is what a change that means nothing has to leave alone.
+  private def self.resolved(notes : Notes, note : Burl::Note, body : String, vocabulary) : String
+    mod = BurlRecipe::Parser.note(body)
+    String.build { |io| BurlRecipe::IrWrite.parsed(io, mod, note.id, note.title) }
+    String.build { |io| BurlRecipe::IrText.parsed(io, mod) }
+    plan = Burl::Recipe::Run.plan(body, note.format, vocabulary, note.id)
+    return "no plan: #{plan}" if plan.is_a?(String)
+    nodes = Burl::Recipe::Run.new(notes, plan, vocabulary, DAY).compile
+    refs = BurlRecipe::IrWrite::Refs.new(
+      ->(id : Int64) { notes.find(id).try(&.title) },
+      ->(ref : BurlMd::WikiLinks::Ref) { vocabulary.resolve.call(ref) })
+    String.build { |io| BurlRecipe::IrText.resolved(io, nodes, [] of BurlRecipe::Run::Checked, refs) }
+    json = String.build do |io|
+      BurlRecipe::IrWrite.resolved(io, nodes, note.id, note.title, "2026-12-29", [] of BurlRecipe::Run::Checked, refs)
+    end
+    placeless(JSON.parse(json)).to_json
+  end
+
+  # Plan note 3173: every lint-clean recipe writes its IR, and a change that
+  # means nothing gives the same while another name gives another.
+  def self.ir_wrong(notes : Notes, note : Burl::Note, vocabulary) : Array(String)
+    wrong = [] of String
+    own, gap, verbs = note.body.partition("\n\n")
+    head, *steps = own.split('\n')
+    joined = ->(lines : Array(String)) { ([head] + lines).join('\n') + gap + verbs }
+    was = resolved(notes, note, note.body, vocabulary)
+    same = {
+      "a blank line"    => joined.call([""] + steps),
+      "a comment"       => joined.call(["  # said for a reader"] + steps),
+      "a leading Then"  => joined.call(steps.map(&.sub(/\A  (?=[A-Z])/, "  Then "))),
+      "a step's casing" => joined.call(steps.map(&.sub(/\A  ([A-Z])/) { |_, m| "  #{m[1].downcase}" })),
+    }
+    same.each do |change, body|
+      is = resolved(notes, note, body, vocabulary)
+      next if is == was
+      at = (0...{is.size, was.size}.min).find { |i| is[i] != was[i] } || 0
+      from = {at - 45, 0}.max
+      wrong << "#{change} changed the IR: #{was[from, 75]} >>> #{is[from, 75]}"
+    end
+    other = note.body.gsub(/\bit\b/, "other")
+    wrong << "another name left the IR as it was" if other != note.body && resolved(notes, note, other, vocabulary) == was
+    wrong
+  end
+
   # What a run of a recipe nothing marks does: where it stops, or what it
   # writes.
   def self.what_runs(notes : Notes, note : Burl::Note, vocabulary) : String
@@ -223,9 +283,14 @@ private module Templates
         wrong << (made.fits? ? "marked: #{marks.first.line}: #{marks.first.message}" : "not marked, and a run #{what_runs(notes, note, vocabulary)}")
         next
       end
-      next unless made.fits?
+      unless made.fits?
+        ran = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
+        wrong << "a marked recipe planned" unless ran.is_a?(String)
+        next
+      end
       plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
       next wrong << "did not plan: #{plan}" if plan.is_a?(String)
+      wrong.concat(ir_wrong(notes, note, vocabulary)) unless made.template == "part way"
       runner = -> { Burl::Recipe::Run.new(notes, plan, vocabulary, DAY) }
       before = state(notes)
       sights = runner.call.preview
