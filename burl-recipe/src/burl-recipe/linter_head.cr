@@ -41,7 +41,7 @@ module BurlRecipe
       # words they share on purpose (`Stdlib`, RL8 unit 4b1).
       return if Stdlib.own?(@note_id)
       @vocabulary.signatures.each do |other|
-        next unless other.skeleton == sig.skeleton
+        next unless other.words_taken_by?(sig)
         next if other.note_id && other.note_id == @note_id
         if other.origin.built_in? || other.burl_own?
           add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.")
@@ -56,7 +56,7 @@ module BurlRecipe
     # verbs with the same words and the same kinds cannot be told apart.
     private def private_twin(sig : Signature, block : Block, stop : Int32) : Nil
       @vocabulary.signatures.each do |other|
-        next unless other.skeleton == sig.skeleton
+        next unless other.words_taken_by?(sig)
         if other.origin.built_in? || other.burl_own?
           add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.")
         elsif other.origin.notebook?

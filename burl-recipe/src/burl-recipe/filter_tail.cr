@@ -67,6 +67,19 @@ module BurlRecipe
       Read.new(slots, words)
     end
 
+    # Whether `verb` reads as `sig`'s pattern followed by one or more of its
+    # filters, a slot wherever they have one: the words of a step burl reads
+    # itself, whatever the kinds of the verb's slots.
+    def self.spelled?(sig : Signature, verb : Signature) : Bool
+      return false if sig.filters.empty? || verb.elements.size <= sig.elements.size
+      # The verb's own words as a step's words, and each slot as a value.
+      tokens = verb.elements.map do |element|
+        element.is_a?(String) ? Token.new(TokenKind::Word, element, 0, 0) : Token.new(TokenKind::Quoted, "", 0, 0)
+      end
+      filled = read(sig, tokens).try(&.slots) || return false
+      filled.size == verb.slots.size && filled.all?(&.[1].kind.quoted?)
+    end
+
     # The filter whose form reads at `at`, its form's elements, and whether
     # the step ends before the form's values: the longest form that fits,
     # so `not in [[Filed]] by "Task"` reads with its column.

@@ -76,6 +76,12 @@ module BurlRecipe
       @elements.compact_map(&.as?(Slot))
     end
 
+    # Whether `verb`, written as a verb, takes this step's words: the same
+    # words, or this reading step's followed by some of its filters.
+    def words_taken_by?(verb : Signature) : Bool
+      skeleton == verb.skeleton || FilterTail.spelled?(self, verb)
+    end
+
     # Each slot with the token that fills it, when `tokens` read as this
     # pattern: as many tokens as elements, and every word matching its
     # token's text, case aside. Nil when they do not. A step with filters

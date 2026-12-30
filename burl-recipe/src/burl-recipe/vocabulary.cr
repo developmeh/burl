@@ -58,7 +58,9 @@ module BurlRecipe
       taken.concat(@verb_notes.values.select { |verb| Stdlib.own?(verb.note_id) }.flat_map(&.clauses).map(&.skeleton))
       # burl's own clauses share a built-in's words on purpose: `Move {t:
       # tasks}` goes on with `Move {t: task}`, the host's step for one task.
-      notebook = @verb_notes.values.flat_map(&.clauses).reject { |s| !s.burl_own? && taken.includes?(s.skeleton) }
+      notebook = @verb_notes.values.flat_map(&.clauses).reject do |s|
+        !s.burl_own? && (taken.includes?(s.skeleton) || built_ins.any?(&.words_taken_by?(s)))
+      end
       @signatures = notebook + built_ins
       @calls = {} of Int64 => Array(Call)
       @verb_notes.each_value { |verb| @calls[verb.note_id] = calls_in(verb.parsed, verb.note_id) }
