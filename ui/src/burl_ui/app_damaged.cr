@@ -76,8 +76,9 @@ module Burl
     class App
       NOT_DAMAGE_CODES = {5, 6, 9}
 
-      # The codes that say another program holds the notebook: BUSY and LOCKED.
-      BUSY_CODES = {5, 6}
+      # The codes that say another program holds the notebook: BUSY, LOCKED and
+      # PROTOCOL, which SQLite's own retry inside a read ends in.
+      BUSY_CODES = {5, 6, 15}
 
       # The codes that say a read found the file damaged: CORRUPT and NOTADB.
       # `#detect_external_change!`'s rescue counts only these, because it
