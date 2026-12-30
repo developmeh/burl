@@ -44,16 +44,17 @@ module Burl
     # `.unaccepted_guidance` gives them. A note in Archive or Deleted is on no list, and
     # nor is a recipe that only runs by hand: it asks when it is run.
     # Every note is read once, and the recipes are asked of that read.
-    def self.read(notes : Notes, guided : Set(Int64), acceptance : Recipe::Acceptance, today : String) : List
+    def self.read(notes : Notes, guided : Set(Int64), acceptance : Recipe::Acceptance, today : String,
+                  draws : Char -> Bool = PageRead::ALL_DRAWN) : List
       once = Recipe::AcceptedRead.new(acceptance, notes)
       all = once.all
       place = Place.new(all)
       guidance = all.select { |note| guided.includes?(note.id) && !note.read_only? }
       recipes = Recipe::Schedule.unaccepted(notes, acceptance, once)
       List.new(
-        place.sorted(guidance).map { |note| row(note, "", note.id, Kind::Guidance) },
-        place.sorted(recipes).map { |note| row(note, scheduled?(note) ? "schedule" : "trigger", note.id) },
-        waiting_lines(notes, acceptance, today, place, once))
+        place.sorted(guidance).map { |note| row(note, "", note.id, draws, Kind::Guidance) },
+        place.sorted(recipes).map { |note| row(note, scheduled?(note) ? "schedule" : "trigger", note.id, draws) },
+        waiting_lines(notes, acceptance, today, place, once, draws))
     end
 
     # The notes of `guided` whose own guidance is not accepted here, each
@@ -84,9 +85,20 @@ module Burl
       text.empty? ? UNTITLED : text
     end
 
-    private def self.row(note : Note, word : String, open : Int64, kind : Kind = Kind::Recipe, lines : String = "",
-                         count : Int32 = 0) : Row
-      Row.new(note.id, note.stable_id, title(note.title), word, open, kind, lines, count)
+    # A note's title as a row of the lists shows it: cut like `.title`,
+    # and drawn by the rule for every text that waits for a press
+    # (`PageRead.drawn`), so a character that is not drawn as it is shows
+    # as `?`.
+    def self.row_title(text : String, draws : Char -> Bool = PageRead::ALL_DRAWN) : String
+      text = text.scrub
+      text = text[0, TITLE_MAX - 3] + "..." if text.size > TITLE_MAX
+      text = PageRead.drawn(text, draws).tr("\t", " ").strip
+      text.empty? ? UNTITLED : text
+    end
+
+    private def self.row(note : Note, word : String, open : Int64, draws : Char -> Bool, kind : Kind = Kind::Recipe,
+                         lines : String = "", count : Int32 = 0) : Row
+      Row.new(note.id, note.stable_id, row_title(note.title, draws), word, open, kind, lines, count)
     end
 
     private def self.scheduled?(note : Note) : Bool
@@ -96,7 +108,7 @@ module Burl
     # The due lines no person here wrote, counted under the recipe each
     # links; only an accepted recipe has any (`TodoSchedule.due_lines`).
     private def self.waiting_lines(notes : Notes, acceptance : Recipe::Acceptance, today : String, place : Place,
-                                   once : Recipe::AcceptedRead) : Array(Row)
+                                   once : Recipe::AcceptedRead, draws : Char -> Bool) : Array(Row)
       held = {} of Int64 => {Note, Int32, Note}
       texts = Hash(Int64, Array(String)).new { |hash, id| hash[id] = [] of String }
       Recipe::TodoSchedule.due_lines(notes, acceptance, today, once).each do |entry|
@@ -108,7 +120,7 @@ module Burl
       place.sorted(held.values.map(&.[0])).map do |recipe|
         _, count, first = held[recipe.id]
         digest = Digest::SHA256.hexdigest(texts[recipe.id].sort!.join("\n\n"))
-        row(recipe, count == 1 ? "1 line waits" : "#{count} lines wait", first.id, Kind::Lines, digest, count)
+        row(recipe, count == 1 ? "1 line waits" : "#{count} lines wait", first.id, draws, Kind::Lines, digest, count)
       end
     end
 

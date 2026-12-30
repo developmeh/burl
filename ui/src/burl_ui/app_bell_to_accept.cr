@@ -1,5 +1,6 @@
 require "./app"
 require "./to_accept_face"
+require "./shown_line"
 
 module Burl
   module UI
@@ -153,7 +154,7 @@ module Burl
         acceptance = Burl::Recipe::Acceptance.new(db, notes)
         guidance = Burl::Guidance.new(db)
         waiting = Burl::ToAccept.unaccepted_guidance(notes, guidance, guided)
-        full = Burl::ToAccept.read(notes, waiting, acceptance, today)
+        full = Burl::ToAccept.read(notes, waiting, acceptance, today, ShownLine::DRAWS)
         seen = Burl::ToAccept.visible(full, store, book) do |row|
           Burl::ToAccept.key(row, notes, guidance, acceptance)
         end

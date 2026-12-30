@@ -74,7 +74,7 @@ module Burl
       private def verb(stable_id : String) : Verb?
         note = @notes.resolve_stable_id(stable_id).try { |id| @notes.find(id) } || return nil
         lines = PageRead.lines_of(note.body, @draws)
-        Verb.new(ToAccept.title(note.title), About.new(lines.size, Writers::NOT_SIGNED, false), lines)
+        Verb.new(ToAccept.row_title(note.title, @draws), About.new(lines.size, Writers::NOT_SIGNED, false), lines)
       end
 
       def self.lines_of(body : String, draws : Char -> Bool = ALL_DRAWN) : Array(String)
