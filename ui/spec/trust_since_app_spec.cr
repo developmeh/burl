@@ -8,13 +8,18 @@ require "../src/burl_ui/*"
 # people sign with raw keys. Helpers are prefixed `tsa`, since every ui spec
 # shares one binary.
 
+# The windows an example used. Each one's reads end before its notebook is
+# closed (`#tsa_notebook`): opening Identity can start one too.
+private TSA_WINDOWS = [] of Burl::UI::App
+
 class Burl::UI::App
   def tsa_refresh! : Nil
-    refresh_seen!
+    tsa_refresh_only!
     @jobs.drain
   end
 
   def tsa_refresh_only! : Nil
+    TSA_WINDOWS << self
     refresh_seen!
   end
 
@@ -49,6 +54,7 @@ class Burl::UI::App
   end
 
   def tsa_open_identity! : Nil
+    TSA_WINDOWS << self
     run_script("identity-machines")
   end
 
@@ -287,9 +293,14 @@ private def tsa_notebook(keyed : Bool = true, &)
       Burl::Identity::Link.sign_half!(db.db, studio, root.fingerprint)
       store.update! { |config| config.global = nil } unless keyed
       db.save
-      yield db, notes, root, studio
+      begin
+        yield db, notes, root, studio
+      ensure
+        TSA_WINDOWS.each(&.jobs.drain)
+      end
     end
   ensure
+    TSA_WINDOWS.clear
     Burl::Attribution.identity, Burl::Attribution.process = saved_identity, saved_process
     Burl::UI::TrustSinceReads.on = false
     saved.each { |k, v| v ? (ENV[k] = v) : ENV.delete(k) }
