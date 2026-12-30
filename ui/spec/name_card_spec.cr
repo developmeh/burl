@@ -7,8 +7,8 @@ require "../src/burl_ui/name_card"
 private alias Card = Burl::UI::NameCard
 private alias Known = BurlRecipe::Run::Known
 
-private def place(name : String, kind : BurlRecipe::Kind, bound : Int32, slot = false) : BurlRecipe::Names::Place
-  BurlRecipe::Names::Place.new(name: name, line: 9, start: 2, stop: 6, kind: kind, bound: bound, block: 1, binds: false, slot: slot)
+private def place(name : String, kind : BurlRecipe::Kind, bound : Int32, slot = false, verb = false) : BurlRecipe::Names::Place
+  BurlRecipe::Names::Place.new(name: name, line: 9, start: 2, stop: 6, kind: kind, bound: bound, block: 1, binds: false, slot: slot, verb: verb)
 end
 
 private def tasks(*lines : String) : BurlRecipe::Tasks
@@ -17,8 +17,9 @@ end
 
 private STEP = %(Tasks of [[Inbox]] with status "open")
 
-private def card(place : BurlRecipe::Names::Place, known : Known?, from = Card::From.preview("14:32"), marked : Int32? = nil, failed = false) : Card
-  Card.of(place, known, from, step: STEP, marked: marked, failed: failed)
+private def card(place : BurlRecipe::Names::Place, known : Known?, from = Card::From.preview("14:32"), marked : Int32? = nil, failed = false,
+                 paused = false, read = false) : Card
+  Card.of(place, known, from, step: STEP, marked: marked, failed: failed, paused: paused, read: read)
 end
 
 # What the pass knows of a name that holds one item. The pass reads the
@@ -146,6 +147,25 @@ describe Burl::UI::NameCard do
     {c.detail, c.rows, c.footer}.should eq({"tasks, set on line 3", [["the preview could not run"]], [] of String})
     card(place("today", BurlRecipe::Kind::Date, 0), nil, failed: true).rows.should eq [["the preview could not run"]]
     card(place("x", BurlRecipe::Kind::Note, 1, slot: true), nil, failed: true).rows.should eq [["given by the step that calls it"]]
+  end
+
+  # BUG NAMECARD-VERB (note 3171). No pass goes into a verb, so a name set
+  # in one has no value whatever the pass has done.
+  it "says a verb's own name is known when a step calls the verb" do
+    c = card(place("kids", BurlRecipe::Kind::Notes, 9, verb: true), nil, read: true)
+    {c.detail, c.rows, c.footer}.should eq({"notes, set on line 9", [["known when a step calls this verb"]], [] of String})
+    card(place("x", BurlRecipe::Kind::Note, 1, slot: true, verb: true), nil).rows.should eq [["given by the step that calls it"]]
+    card(place("today", BurlRecipe::Kind::Date, 0, verb: true), Known.new("today", 0, "2026-08-23")).rows.should eq [["2026-08-23"]]
+  end
+
+  # `counting...` is for a pass that is due or running, and no other way to
+  # have no value.
+  it "says why when no pass is coming" do
+    card(LATE, nil, paused: true).rows.should eq [["not read while a run is paused"]]
+    card(LATE, nil, read: true).rows.should eq [["the preview did not read it"]]
+    card(LATE, nil, paused: true, read: true).rows.should eq [["the preview did not read it"]]
+    card(LATE, nil, marked: 2, paused: true).rows.should eq [["not read: line 2 has a problem"]]
+    card(place("today", BurlRecipe::Kind::Date, 0), nil, paused: true).rows.should eq [["not read while a run is paused"]]
   end
 
   # Frame names-08, and after a run.

@@ -71,11 +71,16 @@ describe Burl::Recipe::NamePass do
     end
   end
 
-  # A verb's slots are given by the step that calls it.
-  it "gives nothing for a verb note" do
+  # A verb's own names are known only once a step calls it. A date word is
+  # no name of the verb's, and has its day without a call.
+  it "gives a verb note its date words and nothing else" do
     with_test_db do |db|
       body = "Verb: Count up {x: note}\n  Doc: d\n  x: it\n  Tasks of x with status \"open\" as late"
-      np_known(np_notes(db), body).should be_empty
+      notes = np_notes(db)
+      id = notes.create(nil, "Count up", body, format: "recipe").id
+      known = Burl::Recipe::NamePass.known(notes, body, "recipe", id, NP_DAY)
+      known.map(&.line).uniq!.should eq [0]
+      known.map(&.name).should contain "today"
     end
   end
 
