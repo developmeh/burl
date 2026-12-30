@@ -133,6 +133,11 @@ the source file, or failing that after a directory above it. A mutant the
 affine spec does not kill gets the root's whole suite, for as many
 mutants as `--full-budget` allows (all of them when it is not given).
 
+A root with `affine: false` skips the affine spec: every mutant that
+compiles gets the whole suite, whatever `--full-budget` says, and its row
+names the affine spec `none`. For a root whose suite is quick, or whose
+spec files are named after what they test and not after a source file.
+
 | Verdict | Meaning |
 |---|---|
 | `NOT-APPLIED` | The site was not on its line. Nothing was built. |
@@ -332,6 +337,7 @@ default.
 | `roots[].toolchain` | A command prefix every `crystal` and `kcov` call goes through: a dev shell, a container, or nothing. |
 | `roots[].link_flags` | Extra flags for the linker when muta-cr compiles the root. |
 | `roots[].prepare` | A command `muta-cr run` runs once in the root, inside the toolchain, before the first build. For files a build generates and the checkout lacks; they must be ignored by git. |
+| `roots[].affine` | `false` skips the spec file named after a source and judges every mutant by the whole suite. Default `true`. |
 | `roots[].population` | Which files a mutation run mutates: `from: linked` (the files the spec binary links) or `from: globs` with `globs`, minus `exclude`. Not read yet: `muta-cr sites` takes its files on the command line. |
 | `macro_flags.set`, `unset` | Compile-time flags a build has set and unset, so that a branch the build never compiles is not mutated. |
 | `runner_paths` | Paths a runner writes into the tree, which a clean-tree check ignores. |

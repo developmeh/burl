@@ -14,7 +14,10 @@ module Muta
       # `mcp/` keep one spec file for a directory of sources, and without
       # the directory rule 870 of its 4,523 mutants had no affine file
       # (2026-09-14).
+      #
+      # Always nil for a root whose config says `affine: false`.
       def self.for(root : Root, rel : String) : String?
+        return nil unless root.affine?
         names = [File.basename(rel, ".cr")]
         dir = File.dirname(rel)
         while dir != "." && dir != "/" && !dir.empty?

@@ -61,6 +61,11 @@ module Muta
     # A command `muta-cr run` runs once in the root, inside the toolchain,
     # before the first build. Empty means none.
     getter prepare : Array(String)
+    # Whether a mutant first runs the spec file named after its source. A
+    # root whose whole suite is quick turns this off: every mutant then
+    # goes straight to the suite, and a source no spec file is named after
+    # is judged like any other.
+    getter? affine : Bool
     getter population : Population
     # A fixed spec list, for callers that name their specs rather than
     # have muta-cr find them. Empty means "every spec file under spec_dir".
@@ -78,6 +83,7 @@ module Muta
                    @toolchain : Array(String) = [] of String,
                    @link_flags : Array(String) = [] of String,
                    @prepare : Array(String) = [] of String,
+                   @affine : Bool = true,
                    @population : Population = Population.new)
       @name = name || File.basename(@root)
       @dir = dir || "."
@@ -231,7 +237,7 @@ module Muta
 
     PROJECT_KEYS    = %w(version roots macro_flags runner_paths refuse_cache_dirs survivors_header notify coverage gate)
     GATE_KEYS       = %w(release_files unmeasured_marker)
-    ROOT_KEYS       = %w(name dir src spec spec_pattern toolchain link_flags prepare population)
+    ROOT_KEYS       = %w(name dir src spec spec_pattern toolchain link_flags prepare affine population)
     POPULATION_KEYS = %w(from globs exclude)
     MACRO_KEYS      = %w(set unset)
     COVERAGE_KEYS   = %w(map_command)
@@ -329,6 +335,7 @@ module Muta
         toolchain: command(r["toolchain"]?, "#{where}.toolchain", project_dir, allow_empty: true) || [] of String,
         link_flags: strings(r["link_flags"]?, "#{where}.link_flags"),
         prepare: command(r["prepare"]?, "#{where}.prepare", project_dir, allow_empty: true) || [] of String,
+        affine: optional_bool(r["affine"]?, "#{where}.affine", true),
         population: population,
       )
     end
@@ -355,6 +362,13 @@ module Muta
     private def self.optional_string(any : YAML::Any?, where : String) : String?
       return nil if any.nil? || any.raw.nil?
       any.as_s? || raise ConfigError.new("#{where}: must be a string")
+    end
+
+    private def self.optional_bool(any : YAML::Any?, where : String, default : Bool) : Bool
+      return default if any.nil?
+      value = any.as_bool?
+      raise ConfigError.new("#{where}: must be true or false") if value.nil?
+      value
     end
 
     private def self.required_string(any : YAML::Any?, where : String) : String

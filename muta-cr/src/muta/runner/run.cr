@@ -247,10 +247,12 @@ module Muta
         false
       end
 
-      # The whole-suite runs still allowed; nil is no limit.
+      # The whole-suite runs still allowed; nil is no limit. A row with no
+      # affine file is of a root with `affine: false`, whose suite runs the
+      # budget does not count.
       private def budget_left(dest : String, done : Array(Gate::Results::Row)) : Int32?
         budget = @o.full_budget || return nil
-        spent = done.count { |row| Dir.exists?(File.join(dest, "full-#{row.n}")) }
+        spent = done.count { |row| row.affine != "none" && Dir.exists?(File.join(dest, "full-#{row.n}")) }
         {budget - spent, 0}.max
       end
 
@@ -275,6 +277,8 @@ module Muta
           build = built.built? ? "0" : "1"
           if built.stillborn?
             verdict = "STILLBORN"
+          elsif !root.affine?
+            verdict, killers, crash = suite_run(tc, root, n, dest)
           elsif affine.nil?
             verdict = "NO-AFFINE"
           elsif @usable[key(root, affine)]? != true
@@ -286,10 +290,7 @@ module Muta
               "KILLED-BY-AFFINE", "AFFINE-SURVIVOR")
             if verdict == "AFFINE-SURVIVOR" && (full_left.nil? || full_left > 0)
               @full_left = full_left - 1 if full_left
-              dir = File.join(dest, "full-#{n}")
-              rc = tc.spec(nil, dir, @supervised)
-              verdict, killers, crash = score(root, dir, rc, @base_cases[root.name],
-                "mutant #{n}'s full-suite run", "KILLED-BY-SUITE", "SURVIVED")
+              verdict, killers, crash = suite_run(tc, root, n, dest)
             end
           end
         end
@@ -298,6 +299,13 @@ module Muta
         row = Gate::Results::Row.new(n.to_s, site.path, site.line, site.op, site.token, landed,
           affine ? File.join(root.dir, affine) : "none", build, verdict, killers, secs.to_s)
         {row, crash}
+      end
+
+      # Runs the root's whole suite against the mutant on disk.
+      private def suite_run(tc : Toolchain, root : Root, n : Int32, dest : String)
+        dir = File.join(dest, "full-#{n}")
+        rc = tc.spec(nil, dir, @supervised)
+        score(root, dir, rc, @base_cases[root.name], "mutant #{n}'s full-suite run", "KILLED-BY-SUITE", "SURVIVED")
       end
 
       # The outcome before any failure is compared: a killed run and a
