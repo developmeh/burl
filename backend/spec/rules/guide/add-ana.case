@@ -1,0 +1,6 @@
+--- guide R = Recipe: Add Ana
+--- markdown People
+--- markdown Person
+Due: {due}
+--- after Ana
+Due: 2026-12-01

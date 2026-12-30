@@ -1,0 +1,16 @@
+--- guide R = Recipe: Move home tasks to Today
+--- todo.txt Inbox
+2026-12-01 Buy stamps +home
+2026-12-01 Report +work
+--- todo.txt Today
+--- markdown Moved
+| Task | Date |
+|---|---|
+--- after Inbox
+2026-12-01 Report +work
+--- after Today
+2026-12-01 Buy stamps +home
+--- after Moved
+| Task | Date |
+|---|---|
+| Buy stamps +home | 2026-12-29 |

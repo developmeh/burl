@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Tidy [[Old projects]] for "home"
+--- markdown Verbs
+--- guide V under Verbs = Verb: Tidy {folder: note} for {project: text}
+--- todo.txt Old projects
+2026-12-01 a +home
+2026-12-01 b +work
+--- todo.txt Inbox
+--- after Old projects
+2026-12-01 b +work
+--- after Inbox
+2026-12-01 a +home
+--- archived Old projects
+--- after Archive
+

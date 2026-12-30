@@ -1,0 +1,15 @@
+--- guide R = Recipe: Look under the costs
+--- markdown Plan
+## Costs
+
+| a |
+|---|
+| 1 |
+
+### Travel
+
+x
+--- gray 2
+costs is never used
+--- gray 3
+parts is never used

@@ -1,0 +1,9 @@
+--- guide R = Recipe: Move home tasks to a new list
+--- markdown Lists
+--- todo.txt Inbox
+2026-12-01 Buy stamps +home
+2026-12-01 Report +work
+--- after Inbox
+2026-12-01 Report +work
+--- after Errands
+2026-12-01 Buy stamps +home

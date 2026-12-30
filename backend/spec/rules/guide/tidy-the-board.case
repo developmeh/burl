@@ -1,0 +1,13 @@
+--- guide R = Recipe: Tidy the board
+--- markdown Board
+- [x] 2026-12-02 2026-12-01 Fix gate
+- [ ] Call the bank
+- [ ] Pay rent
+
+## Done
+--- after Board
+- [ ] Pay rent
+- [ ] Call the bank
+
+## Done
+- [x] 2026-12-02 2026-12-01 Fix gate

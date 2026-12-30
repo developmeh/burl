@@ -1,0 +1,9 @@
+--- guide R = Recipe: Refresh the status
+--- markdown Plan
+## Other
+
+Draft: x
+--- gray 2
+There is no heading named "Status" in Plan now, so this step is skipped.
+--- after Plan
+## Other

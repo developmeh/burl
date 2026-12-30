@@ -1,0 +1,14 @@
+--- guide R = Recipe: Plan the calls
+--- markdown Team
+| Name | Day |
+|---|---|
+| Ana | Mon |
+| Bo | Tue |
+--- markdown Calls
+| Day | Name |
+|---|---|
+--- after Calls
+| Day | Name |
+|---|---|
+| Mon | Ana |
+| Tue | Bo |

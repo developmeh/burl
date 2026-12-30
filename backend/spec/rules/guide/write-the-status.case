@@ -1,0 +1,18 @@
+--- guide R = Recipe: Write the status
+--- markdown Status page
+stale
+--- markdown Plan
+## Status
+
+old
+--- markdown Summary
+before
+--- after Status page
+
+--- after Plan
+## Hits
+
+| Note | Heading |
+| --- | --- |
+--- after Summary
+Updated 2026-12-29.

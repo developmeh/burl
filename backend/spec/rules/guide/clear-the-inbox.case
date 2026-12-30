@@ -1,0 +1,14 @@
+--- guide R = Recipe: Clear the inbox
+--- todo.txt Inbox
+2026-12-01 a
+--- todo.txt Today
+--- todo.txt Someday
+2026-12-01 old due:2026-12-20
+2026-12-01 later due:2027-02-01
+--- after Inbox
+
+--- after Today
+2026-12-01 a
+2026-12-01 old due:2026-12-20
+--- after Someday
+2026-12-01 later due:2027-02-01

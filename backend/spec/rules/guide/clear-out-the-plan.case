@@ -1,0 +1,17 @@
+--- guide R = Recipe: Clear out the plan
+--- markdown Plan
+Draft: one
+keep
+
+## Log
+
+entry
+--- markdown Old plan
+--- after Plan
+keep
+
+## Log
+--- after Old plan
+
+--- after Deleted
+

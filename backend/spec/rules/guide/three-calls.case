@@ -1,0 +1,15 @@
+--- guide R = Recipe: Move three calls
+--- todo.txt Inbox
+2026-12-01 a
+x 2026-12-02 2026-12-01 done
+2026-12-01 b
+2026-12-01 c
+2026-12-01 d
+--- todo.txt Today
+--- after Inbox
+x 2026-12-02 2026-12-01 done
+2026-12-01 d
+--- after Today
+2026-12-01 a
+2026-12-01 b
+2026-12-01 c

@@ -1,0 +1,11 @@
+--- guide R = Recipe: Clear the inbox files
+--- markdown Inbox
+--- attachment a.png on Inbox
+x
+--- attachment b.png on Inbox
+y
+--- markdown Screenshots
+--- files Inbox
+--- files Screenshots
+a.png
+b.png

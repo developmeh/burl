@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  File [[Inbox]] into [[Box]]
+  File "Hello" into [[Crate]]
+--- markdown Verbs
+--- guide V under Verbs = Verb: File {x: note} into {to: note}
+--- markdown Inbox
+--- markdown Box
+--- markdown Crate
+--- after Filed
+
+--- after Hello
+

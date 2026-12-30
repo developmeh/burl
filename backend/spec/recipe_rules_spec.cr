@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/mcp"
+require "./rules_guide"
 require "./rules_case"
 
 # Every rule of the recipe language's spec has a case (plan note 3173,
@@ -56,6 +57,24 @@ describe "the recipe language's rules" do
         # Each of these is a mark, a stop or a text burl does not give: once it does, red.
         wrong.join.should match(/found \[\]|got no failure| reads "/)
       end
+    end
+  end
+end
+
+# Every recipe the guide shows is run by a case, so one it gains has to be
+# given its notes and what it leaves.
+describe "the recipes guide's recipes" do
+  cases = Dir.glob(File.join(RULES, "guide", "*.case")).sort!
+
+  it "has a case for each, and no case for one the guide does not show" do
+    named = cases.flat_map { |path| File.read(path).scan(/^--- guide [^\n]+? = ([^\n]+)$/m).map(&.[1].strip) }.uniq!
+    (RulesGuide.blocks.keys - named).should be_empty
+    (named - RulesGuide.blocks.keys).should be_empty
+  end
+
+  cases.each do |path|
+    it "runs #{File.basename(path, ".case")}" do
+      RulesCase.check(File.read(path)).should be_empty
     end
   end
 end

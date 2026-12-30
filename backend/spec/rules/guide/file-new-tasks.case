@@ -1,0 +1,20 @@
+--- guide R = Recipe: File the new tasks
+--- markdown Verbs
+--- guide V under Verbs = Verb: File {task: task} into {dest: note}
+--- todo.txt Inbox
+2026-12-01 Buy stamps
+2026-12-01 Call Ana
+--- todo.txt Today
+--- markdown Filed
+| Task | Date |
+|---|---|
+--- after Inbox
+
+--- after Today
+2026-12-01 Buy stamps
+2026-12-01 Call Ana
+--- after Filed
+| Task | Date |
+|---|---|
+| Buy stamps | 2026-12-29 |
+| Call Ana | 2026-12-29 |

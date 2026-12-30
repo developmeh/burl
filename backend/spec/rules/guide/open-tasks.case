@@ -1,0 +1,18 @@
+--- guide R = Recipe: Open tasks
+--- markdown Inbox table
+| Task | Due |
+|---|---|
+| Call Ana | fri |
+--- markdown Plan
+## Open
+
+| Task | Due | Notes |
+|---|---|---|
+| Call Ana | mon | keep |
+| Gone | | x |
+--- after Plan
+## Open
+
+| Task | Due | Notes |
+|---|---|---|
+| Call Ana | fri | keep |

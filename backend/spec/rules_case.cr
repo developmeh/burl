@@ -25,6 +25,12 @@
 #     --- accepted R                     it is still accepted; `unaccepted R`: it is not
 #     --- later Log                      typed after the run, before `undone`
 #     --- undo refused                   taking the run back says this
+#     --- remarks Plan                   the remarks on a note, one to a line
+#     --- files Box                      the files on a note, one to a line
+# `NOW` in an expected text is the day the check runs, which a note's own
+# `updated` date is.
+# A recipe of the guide is taken from it by its first line, never copied:
+#     --- guide R = Recipe: Start the day
 #     --- example                        what the failing Expect lines say
 #
 # Every mark and gray note must be listed, and every note the run writes or
@@ -35,7 +41,7 @@ module RulesCase
 
   record Section, head : String, name : String, text : String
 
-  EXPECTING = %w[mark gray fails after archived under changes example undone preview accepted unaccepted later undo]
+  EXPECTING = %w[mark gray fails after archived under changes example undone preview accepted unaccepted later undo remarks files]
 
   def self.sections(source : String) : Array(Section)
     made = [] of {String, Array(String)}
@@ -70,27 +76,29 @@ module RulesCase
           Burl::Attachments.new(db.db).add(made[owner].id, file, s.text.to_slice, ("image/png" if file.ends_with?(".png")))
           next
         end
-        title, _, parent = s.name.partition(" under ")
+        name, _, first = s.name.partition(" = ")
+        title, _, parent = name.partition(" under ")
         format = s.head == "todo.txt" ? "todotxt" : s.head
         above = parent.empty? ? nil : made[parent].id
+        next made[title] = notes.create(above, title, RulesGuide.blocks[first], format: "recipe") if s.head == "guide"
         made[title] = notes.create(above, title, s.text, format: format)
       end
       under_test = notes.find(made.first_value.id).not_nil!
-      if expected.empty?
+      if expected.empty? && given.none?(&.head.== "guide")
         wrong = examples(notes, under_test)
-      elsif expected.all?(&.head.== "example")
+      elsif !expected.empty? && expected.all?(&.head.== "example")
         said = expected.flat_map(&.text.lines)
         got = examples(notes, under_test)
         fits = got.size == said.size && got.zip(said).all? { |g, s| g.includes?(s.inspect) }
         wrong << "examples said #{got}, not #{said}" unless fits
       else
-        wrong = expectations(db, notes, under_test, expected)
+        wrong = expectations(db, notes, under_test, expected, given.any?(&.head.== "guide"))
       end
     end
     wrong
   end
 
-  private def self.expectations(db, notes, note, expected) : Array(String)
+  private def self.expectations(db, notes, note, expected, guide : Bool) : Array(String)
     wrong = [] of String
     vocabulary = Burl::Recipe::Vocabulary.of(notes)
     marks = Burl::Recipe.marks(note.body, note.format, vocabulary, note.id)
@@ -105,7 +113,7 @@ module RulesCase
     end
     expected.find(&.head.== "preview").try { |s| wrong.concat(previewed(notes, note, vocabulary, s.text.lines)) }
     runs = expected.reject { |s| s.head.in?("mark", "gray", "accepted", "unaccepted", "preview") }
-    return wrong if runs.empty?
+    return wrong if runs.empty? && !guide
     plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
     return wrong << "did not plan: #{plan}" if plan.is_a?(String)
     before = notes.all.to_h { |n| {n.id, n} }
@@ -121,7 +129,17 @@ module RulesCase
     elsif failed
       wrong << "the run failed at line #{failed.step.line}: #{failed.reason}"
     end
-    wrong.concat(written(notes, before, runs.reject(&.head.in?("later", "undo"))))
+    wrong.concat(written(notes, before, runs.reject(&.head.in?("later", "undo", "remarks", "files"))))
+    runs.select(&.head.== "files").each do |s|
+      id = notes.all.find! { |n| n.title == s.name }.id
+      has = notes.attachments.list(id).map(&.filename)
+      wrong << "files of #{s.name} are #{has}, not #{s.text.lines}" unless has == s.text.lines
+    end
+    runs.select(&.head.== "remarks").each do |s|
+      id = notes.all.find! { |n| n.title == s.name }.id
+      said = Burl::Annotations.new(db.db).of(id).map(&.text)
+      wrong << "remarks of #{s.name} are #{said}, not #{s.text.lines}" unless said == s.text.lines
+    end
     runs.select(&.head.== "later").each do |s|
       notes.set_body(notes.all.find! { |n| n.title == s.name }.id, s.text)
     end
@@ -205,7 +223,7 @@ module RulesCase
       next wrong << "there is no note #{s.name}" unless note
       if s.head == "archived"
         wrong << "#{s.name} was not archived" unless note.archived?
-      elsif unmarked(note.body) != s.text
+      elsif unmarked(note.body) != s.text.gsub("NOW", Time.local.to_s("%F"))
         wrong << "#{s.name} reads #{unmarked(note.body).inspect}, not #{s.text.inspect}"
       end
     end
