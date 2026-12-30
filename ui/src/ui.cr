@@ -1288,6 +1288,11 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # segment and a write named for one frame run in that order.
   script_schedule.try(&.take_due(app.frame)).try { |segment| run_scripted.call(segment) }
 
+  # What waits for an accept is asked for on a notebook's first frame
+  # (REVIEW 3101), here and not in `App#update`: a frame that something
+  # other than this loop drives asks for no read.
+  app.accept_menu_first_ask!
+
   # The third gate #324 built -- an `idle` verdict taken here and passed
   # into `app.update`, so that a frame `Composite` had decided not to
   # redraw skipped its layout and its input dispatch too -- is
