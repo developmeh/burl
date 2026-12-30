@@ -281,7 +281,10 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	or step each line calls, what each name holds, and the lines that
 	would be added and removed. A step that reads what an earlier step
 	writes says which line it waits on. It carries text from the notes
-	the recipe reads. A recipe with a problem has no plan, and planning
+	the recipe reads. To compare two resolved forms, name a step by *step*,
+	or by *verb* and *clause* for a call to a verb note: *pattern* holds the
+	step's words as the recipe writes them, so it follows their case. A
+	recipe with a problem has no plan, and planning
 	stops after 5 seconds. A list is written whole, however long.
 
 	*--text* gives either form as lines a person reads.
