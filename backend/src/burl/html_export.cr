@@ -818,21 +818,22 @@ module Burl
     private def self.markdown_with_links(body : String, site : Site, anchors : Array(String),
                                          links : CodeLinkMarks,
                                          citations : Hash(String, WikiLinks::Ref) = {} of String => WikiLinks::Ref) : String
-      numbers = citations.keys.each_with_index.to_h { |id, i| {id, i + 1} }
+      names = Citations.labels(body, citations.size)
+      label_of = citations.keys.zip(names).to_h
       code = MarkdownCode.ranges(body)
       text = substitute(body, site) do |ref, page|
         if MarkdownCode.inside?(code, ref.start)
           anchors << code_link(ref, page, site, body)
           "#{links.open}#{anchors.size - 1}#{links.close}"
-        elsif Citations.citation?(body, ref) && (number = numbers[ref.id]?)
-          "[^#{Citations.label(number)}]"
+        elsif Citations.citation?(body, ref) && (label = label_of[ref.id]?)
+          "[^#{label}]"
         elsif line = site.line(ref)
           embedded_markdown(line, site)
         else
           markdown_link(ref, page, body)
         end
       end
-      citations.empty? ? text : text + footnotes(site, citations)
+      citations.empty? ? text : text + footnotes(site, citations, names)
     end
 
     # Which references are citations, and their numbers, are `Burl::Citations`'
@@ -845,11 +846,11 @@ module Burl
     # in this export. A missing line is its label, saying so, as the greyed
     # card does. On one line each: a definition's body ends at the blank
     # line, and a line of a note is one line.
-    private def self.footnotes(site : Site, citations : Hash(String, WikiLinks::Ref)) : String
+    private def self.footnotes(site : Site, citations : Hash(String, WikiLinks::Ref), names : Array(String)) : String
       String.build do |io|
         io << "\n"
         citations.each_with_index do |(id, ref), i|
-          io << "\n[^" << Citations.label(i + 1) << "]: "
+          io << "\n[^" << names[i] << "]: "
           if line = site.line(ref)
             source = line.note_id.try { |note_id| site.page(note_id) }
             io << embedded_markdown(line, site) << " -- "

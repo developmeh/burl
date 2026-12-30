@@ -60,14 +60,27 @@ module Burl
       found
     end
 
-    # The footnote label citation `number` is written under, in both
-    # exports: `cite-1`, never a bare `1` (Paul, 2026-10-05, plan note 188).
-    # A note may carry its own `[^1]`, and a second definition of a label
-    # shadows the first. GFM readers number footnotes by first reference,
-    # not by label, so a reader still sees 1, 2, 3. A `[^cite-1]` a person
-    # typed themselves still collides: the accepted cost of the ruling.
-    def self.label(number : Int32) : String
-      "cite-#{number}"
+    # The footnote labels `body`'s `count` citations are written under, in
+    # order, in both exports: `cite-n`, never a bare `1` (Paul, 2026-10-05,
+    # plan note 188). A note may carry its own `[^1]`, and a second
+    # definition of a label shadows the first. A number the note already
+    # uses, as a reference or a definition, in any case, is skipped. One
+    # only quoted in code is not a footnote and takes nothing. GFM readers
+    # number footnotes by first reference, not by label, so a reader still
+    # sees 1, 2, 3.
+    def self.labels(body : String, count : Int32) : Array(String)
+      taken = Set(String).new
+      code = MarkdownCode.ranges(body)
+      body.scan(/\[\^cite-([0-9]+)\]/i) do |match|
+        taken << match[1] unless MarkdownCode.inside?(code, match.begin)
+      end
+      labels = [] of String
+      number = 0
+      while labels.size < count
+        number += 1
+        labels << "cite-#{number}" unless taken.includes?(number.to_s)
+      end
+      labels
     end
 
     # A cited line as the Markdown export writes it: its text, and the
@@ -115,14 +128,15 @@ module Burl
     def self.to_markdown_footnotes(body : String, & : String -> Line?) : String
       citations = of(body)
       return body if citations.empty?
-      numbers = citations.keys.each_with_index.to_h { |id, i| {id, i + 1} }
+      names = labels(body, citations.size)
+      label_of = citations.keys.zip(names).to_h
       String.build do |io|
         at = 0
         code = MarkdownCode.ranges(body)
         WikiLinks.extract(body).each do |ref|
           next if MarkdownCode.inside?(code, ref.start)
-          next unless citation?(body, ref) && (number = numbers[ref.id]?)
-          io << body[at...ref.start] << "[^" << label(number) << ']'
+          next unless citation?(body, ref) && (label = label_of[ref.id]?)
+          io << body[at...ref.start] << "[^" << label << ']'
           at = ref.end_index
         end
         io << body[at..]
@@ -135,7 +149,7 @@ module Burl
         end
         io << "\n"
         citations.each_with_index do |(id, ref), i|
-          io << "\n[^" << label(i + 1) << "]: "
+          io << "\n[^" << names[i] << "]: "
           if line = yield id
             io << line.text << " -- " << line.title
           else
