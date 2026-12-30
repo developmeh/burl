@@ -882,6 +882,14 @@ module Burl
           @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
           return entries
         end
+        # A line under a label gives way before any row goes behind
+        # `More >`: a menu that does not fit with its lines is laid out
+        # without them, on every page.
+        entries = entries.map { |entry| entry.note ? entry.copy_with(note: nil) : entry }
+        if @file_menu.height_for(entries) <= room
+          @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
+          return entries
+        end
         used = FILE_MENU_ROW_H # the `More >` row
         fit = entries.take_while { |entry| (used += @file_menu.height_of(entry)) <= room }.size
         fit = {fit, 1}.max
