@@ -167,3 +167,15 @@ describe "an empty quote where a note belongs" do
     end
   end
 end
+
+describe "a found heading as the place a list goes to" do
+  # Predicted: the tasks are a list and so is what Find gives. The second is
+  # no list any step takes there, so it is the place.
+  it "has no mark" do
+    nm_notes do |notes|
+      notes.create(nil, "Board", "## Done", format: "markdown")
+      steps = %(  Tasks of [[Inbox]] as calls\n  Find heading named "Done" in [[Board]] as done\n  Move calls to done)
+      nm_marks(notes, steps).reject(&.[3]).should eq([] of {Int32, String, String, Bool})
+    end
+  end
+end
