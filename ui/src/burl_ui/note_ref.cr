@@ -148,7 +148,7 @@ module Burl
       def self.embed(title : String, line_id : String, rendered : String) : String
         label = embed_label(rendered)
         tail = label.empty? ? "" : "|#{label}"
-        "!#{WikiLinks::OPEN}#{LinkPicker.link_text(title.gsub(EMBED_LABEL_DROPPED, ""))}" \
+        "!#{WikiLinks::OPEN}#{LinkPicker.link_text(title.gsub(EMBED_LABEL_DROPPED, "").split.join(' '))}" \
         "#{WikiLinks::ID_SEPARATOR}#{line_id}#{tail}#{WikiLinks::CLOSE}"
       end
 

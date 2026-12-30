@@ -195,17 +195,21 @@ module Burl
       private def embed_alone(children : Array(Markdown::Node), i : Int32,
                               source : String) : Burl::WikiLinks::Ref?
         child = children[i]
-        return nil unless child.type.text?
-        text = child.literal.strip
-        return nil unless text.starts_with?("![[")
+        return nil unless child.type.text? && child.literal.lstrip.starts_with?("![[")
+        last = line_end(children, i)
+        a, b = child.source_start, children[last].source_end
+        ranged = a >= 0 && b > a && b <= source.size
+        # Markup in the label splits the line into several nodes, and then
+        # only the source spells the embed (note 2441, "Markup in an embed
+        # label").
+        return nil unless last == i || ranged
+        text = (last == i ? child.literal : source[a...b]).strip
         refs = Burl::WikiLinks.extract(text)
         return nil unless refs.size == 1
         ref = refs[0]
         return nil unless ref.transclude && ref.start == 0 && ref.size == text.size
         return nil unless line_edge?(i > 0 ? children[i - 1] : nil)
-        return nil unless line_edge?(children[i + 1]?)
-        a, b = child.source_start, child.source_end
-        if a >= 0 && b > a && b <= source.size
+        if ranged
           line_start = a > 0 ? (source.rindex('\n', a - 1).try(&.+(1)) || 0) : 0
           raw = source[line_start...b]
           return nil unless Burl::WikiLinks.extract(raw).any? { |r| r.transclude && r.id == ref.id }
@@ -240,6 +244,14 @@ module Burl
         node.nil? || node.type.softbreak? || node.type.linebreak?
       end
 
+      # The index of the last node on the line `children[i]` is on.
+      private def line_end(children : Array(Markdown::Node), i : Int32) : Int32
+        while !line_edge?(children[i + 1]?)
+          i += 1
+        end
+        i
+      end
+
       # A paragraph holding at least one embed alone on its line, laid out
       # as its prose runs with a card between them; false, having appended
       # nothing, when it holds none -- the caller then draws the paragraph
@@ -267,7 +279,7 @@ module Burl
           # The card adds its own top margin under any prose drawn here.
           append_prose_run(lines, children[at...i], indent)
           append_embed_card(lines, ref, indent)
-          at = i + 1
+          at = line_end(children, i) + 1
         end
         tail = children[at..]
         # The card's bottom margin, always. A card that ends its paragraph

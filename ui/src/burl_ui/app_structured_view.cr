@@ -1037,6 +1037,15 @@ module Burl
         wrap_rows_widest(spans, max_width)[0]
       end
 
+      # What `span`'s text breaks into: words and the spaces between them.
+      # A wikilink that fits on a row is one word, spaces and all, so it
+      # moves down whole (note 2441, "Wikilink wraps at its space").
+      private def wrap_tokens(span : StyledSpan, max_width : Int32) : Regex
+        whole = span.link.is_a?(Burl::WikiLinks::Ref) &&
+                measure_text(span.text.strip, span.size, span.face) <= max_width
+        whole ? /\s+|\S(?:.*\S)?/ : /\s+|\S+/
+      end
+
       # `#wrap_rows`, and the widest row it made as `RowExtent` measures it
       # -- where that row's last glyph is drawn, unrounded. `#append_table`
       # sizes a column by it, so a column and the wrapper that fills it
@@ -1103,7 +1112,7 @@ module Burl
             current << span
             next
           end
-          span.text.scan(/\s+|\S+/) do |match|
+          span.text.scan(wrap_tokens(span, max_width)) do |match|
             token = match[0]
             if token[0].whitespace?
               unless current.empty?
