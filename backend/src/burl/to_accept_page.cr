@@ -51,16 +51,6 @@ module Burl
         Page.new(entries, removed, list.lines.sum(&.count))
       end
 
-      # One row's entry as the notebook reads now, or nil when a press has
-      # nothing to accept for it.
-      def entry(row : Row) : Entry?
-        case row.kind
-        in .guidance? then guidance(row)
-        in .recipe?   then recipe(row)
-        in .lines?    then nil
-        end
-      end
-
       private def guidance(row : Row) : Entry?
         shown = @press.shown(row) || return nil
         about = @writers.about(row) || return nil
