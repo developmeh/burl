@@ -6,12 +6,6 @@ module BurlRecipe
 
     @handed = {} of {Int64, Int32} => Hash(String, Array(Handed))
 
-    # Whether the clause `sig` of a verb note gives its slot `name` to a
-    # `Tasks of ... matching`, itself or through a verb it calls.
-    def query_slot?(sig : Signature, name : String) : Bool
-      handed(sig, name).any? { |to| to.signature.name == TaskSets::TASKS && to.slot.name == "m" }
-    end
-
     # The slots that are given the slot `name` of the clause `sig` as it
     # stands, in its own steps and in those of each verb it calls.
     def handed(sig : Signature, name : String) : Array(Handed)

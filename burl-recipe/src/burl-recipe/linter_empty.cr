@@ -7,7 +7,7 @@ module BurlRecipe
       slots.each do |slot, token|
         next unless token.kind.quoted? && token.closed && token.text.blank?
         takes = needs(sig, slot, token.text) ||
-                @vocabulary.handed(sig, slot.name).each.compact_map { |to| needs(to.signature, to.slot, token.text) }.first?
+                handed(sig, slot.name).each.compact_map { |to| needs(to.signature, to.slot, token.text) }.first?
         next unless takes.is_a?(String)
         add(line, token.start, token.stop, "#{sig.label} takes #{takes} here; \"#{token.text}\" is empty.")
       end

@@ -54,6 +54,7 @@ module BurlRecipe
       local_cycles
       local_depth
       self_calls
+      own_verb_marks
       unused_names
       @problems.sort_by! { |p| {p.line, p.start} }
     end
@@ -291,6 +292,7 @@ require "./linter_self"
 require "./linter_steps"
 require "./linter_find"
 require "./linter_empty"
+require "./linter_local"
 require "./linter_replace"
 require "./linter_rows"
 require "./query_slots"

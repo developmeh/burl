@@ -409,7 +409,7 @@ module BurlRecipe
     # A query given to a verb that matches with it is read as one written
     # after `matching`.
     private def verb_query(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
-      return unless token.closed && @vocabulary.query_slot?(sig, slot.name)
+      return unless token.closed && handed(sig, slot.name).any? { |to| to.signature.name == TaskSets::TASKS && to.slot.name == "m" }
       TaskSets.no_day_written(token.text).try { |problem| add(line, token.start, token.stop, problem) }
     end
 
