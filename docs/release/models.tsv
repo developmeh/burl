@@ -531,3 +531,4 @@ merged	unit	model
 2026-12-29	MUTAMACRO muta-cr reads an expression written over several lines	Claude Opus 5.6
 2026-12-29	FILTERVERB a verb worded as a filtered reading step takes a built-in name	Claude Sonnet 5.6
 2026-12-29	TUPLEGUIDE the guide on lists and tuples	Claude Sonnet 5.6
+2026-12-29	GET-ANY-2 each computer in the list says what it is, and pairing is offered after a get by code	Claude Sonnet 5.6
