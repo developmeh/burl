@@ -496,4 +496,9 @@ describe "Burl::UI::NoteRef.embed, pasted" do
   it "falls back to `note` for a title made only of dropped characters" do
     Burl::UI::NoteRef.embed("**", line_id, "x").should eq("![[note::#{line_id}|x]]")
   end
+
+  it "leaves one space where it drops characters from a title" do
+    line_id = "0de00000000000000000000000000002"
+    Burl::UI::NoteRef.embed("<x> & @y", line_id, "z").should eq("![[x y::#{line_id}|z]]")
+  end
 end
