@@ -298,3 +298,214 @@ describe "recipes made from templates" do
     found.should be_empty
   end
 end
+
+# Random recipes from the same parts (stage b): several lists and several
+# steps on them, which no template holds. Too long for the check, so they run
+# only where `rules/templates/random.run` says for how many minutes; that
+# file is not committed. A seed makes the same recipe again, and the ones
+# that broke a promise are kept in `rules/templates/random.seeds`.
+#
+#     echo 4 > backend/spec/rules/templates/random.run && git add -f that file
+private module Templates
+  record Step, source : Int32, cell : Cell, direct : Bool
+  record Draw, sources : Array({String, String}), steps : Array(Step)
+
+  # The cells a recipe may draw from: those that fit, but not the ones
+  # `differs.tsv` already knows about.
+  POOL = begin
+    known = File.read_lines(File.join(__DIR__, "rules", "templates", "differs.tsv"))
+      .reject { |l| l.blank? || l.starts_with?('#') }.map(&.split(';').first)
+    (CELLS + valued).select { |c| c.direct || c.each }.reject do |c|
+      said = c.way.empty? ? c.step : "#{c.step} (#{c.way})"
+      c.step.starts_with?("Rename attachment") || known.any? { |k| said.includes?(k) }
+    end
+  end
+
+  def self.draw(random : Random) : Draw
+    kinds = ITEM.keys.shuffle(random).first(1 + random.rand(3))
+    sources = kinds.map { |kind| {kind, {"many", "many", "one", "none"}.sample(random)} }
+    steps = Array.new(1 + random.rand(4)) do
+      at = random.rand(sources.size)
+      cell = POOL.select { |c| c.kind == sources[at][0] }.sample(random)
+      direct = cell.direct && (!cell.each || random.next_bool)
+      Step.new(at, cell, direct)
+    end
+    Draw.new(sources, steps)
+  end
+
+  private def self.tag(kind : String, count : String) : Array(String)
+    words(count).map { |w| "#{kind[0, 3]}#{w}" }
+  end
+
+  private def self.holder(kind : String, count : String) : String
+    kind == "notes" ? "Box #{count}" : "Files #{count}"
+  end
+
+  def self.drawn(notes : Burl::Notes, db, draw : Draw) : Burl::Note
+    page = [] of String
+    inbox = [] of String
+    draw.sources.sort_by { |(kind, _)| kind == "lines" ? 0 : 1 }.each do |(kind, count)|
+      words = tag(kind, count)
+      case kind
+      when "lines"    then page.concat(words.map { |w| "a line #{w}" })
+      when "headings" then page.concat(words.map { |w| "## #{w}\n\nunder #{w}" })
+      when "codes"    then page.concat(words.map { |w| "## #{w}\n\n```\n#{w}\n```" })
+      when "rows"     then page << "## #{kind[0, 3]}#{count} rows\n\n| A | B |\n|---|---|\n" + words.map { |w| "| #{w} | b |" }.join("\n")
+      when "tasks"    then inbox = words.map { |w| "(B) 2026-12-01 #{w} due:2026-12-10" }
+      else
+        box = notes.create(nil, holder(kind, count), "", format: "markdown")
+        words.each do |w|
+          next notes.create(box.id, w, "2026-12-01 task of #{w}", format: "todotxt") if kind == "notes"
+          Burl::Attachments.new(db).add(box.id, "#{w}.txt", w.to_slice, nil)
+        end
+      end
+    end
+    notes.create(nil, "Page", page.join("\n\n"), format: "markdown")
+    notes.create(nil, "Inbox", inbox.join("\n"), format: "todotxt")
+    notes.create(nil, "Out", "2026-12-01 anchor", format: "todotxt")
+    notes.create(nil, "Board", "## H", format: "markdown")
+    notes.create(nil, "Sheet", "## T\n\n| A | B |\n|---|---|", format: "markdown")
+    notes.create(nil, "Folder", "", format: "markdown")
+    notes.create(nil, "Tpl", "made", format: "markdown")
+    notes.create(nil, "Target", "", format: "markdown")
+    notes.create(nil, "R", text(draw), format: "recipe")
+  end
+
+  def self.text(draw : Draw) : String
+    lines = ["Recipe: r"]
+    draw.sources.each_with_index do |(kind, count), i|
+      found = case kind
+              when "tasks"    then "Find task like \"*tas#{count}item*\" in [[Inbox]]"
+              when "lines"    then "Find line like \"*lin#{count}item*\" in [[Page]]"
+              when "headings" then "Find heading like \"hea#{count}item*\" in [[Page]]"
+              when "codes"    then "Find code like \"cod#{count}item*\" in [[Page]]"
+              when "rows"     then "Find table named \"row#{count} rows\" in [[Page]]"
+              when "notes"    then "Notes of [[#{holder(kind, count)}]]"
+              else                 "Attachments of [[#{holder(kind, count)}]]"
+              end
+      lines << "  #{found} as it#{i}"
+    end
+    verbs = [] of String
+    draw.steps.each_with_index do |step, n|
+      kind, count = draw.sources[step.source]
+      said = step.cell.step.gsub("[[BOX]]", "[[#{holder(kind, count)}]]")
+      if step.direct
+        (step.cell.pre + [said]).each do |line|
+          line = line.gsub(/\bit\b/, "it#{step.source}")
+          {"got", "left", "val", "given", "other"}.each { |name| line = line.gsub(/\b#{name}\b/, "#{name}#{n}") }
+          lines << "  #{line}"
+        end
+      else
+        verb = "Apply#{('a' + n)}"
+        lines << "  #{verb} it#{step.source}"
+        in_verb = (step.cell.pre + [said.gsub(/\bit\b/, "x")]).join("\n  ")
+        verbs << clauses(kind, in_verb).gsub(/\bApply\b/, verb)
+      end
+    end
+    ([lines.join("\n")] + verbs).join("\n\n")
+  end
+
+  # The first promise a drawn recipe breaks, as `{promise, what was seen}`.
+  def self.broken(draw : Draw) : {String, String}?
+    found = nil
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = drawn(notes, db.db, draw)
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      if mark = Burl::Recipe.marks(note.body, note.format, vocabulary, note.id).reject(&.info).first?
+        next found = {"marked", "#{mark.line}: #{mark.message}"}
+      end
+      plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
+      next found = {"did not plan", plan} if plan.is_a?(String)
+      before = state(notes)
+      sights = Burl::Recipe::Run.new(notes, plan, vocabulary, DAY).preview
+      next found = {"the preview wrote", ""} unless state(notes) == before
+      run = Burl::Recipe::Run.new(notes, plan, vocabulary, DAY)
+      run.run!
+      failed = run.records.flat_map { |r| [r] + r.leaves }.find(&.outcome.failed?)
+      clean = sights.all? { |s| s.reason.nil? && s.unpredicted.empty? && s.failed_item.nil? }
+      if failed && clean
+        next found = {"stopped where the preview showed nothing", failed.reason.to_s}
+      elsif clean
+        foreseen = said(sights.flat_map(&.changes))
+        done = said(run.records.flat_map(&.leaves).flat_map(&.changes))
+        next found = {"the preview said otherwise", "preview #{foreseen} but run #{done}"} unless foreseen == done
+      end
+      begin
+        run.undo!
+      rescue ex
+        next found = {"undo refused", ex.message.to_s}
+      end
+      left = state(notes) - before
+      unless state(notes) == before || left.all? { |s| s.starts_with?("Archive|") || s.starts_with?("Deleted|") }
+        found = {"undo left a change", left.first(2).to_s}
+      end
+    rescue ex
+      found = {"raised", "#{ex.class}: #{ex.message}"}
+    end
+    found
+  end
+
+  private def self.without(all : Array(T), at : Int32) : Array(T) forall T
+    all.dup.tap(&.delete_at(at))
+  end
+
+  # The same draw with less in it, while it still breaks the same promise.
+  def self.shortest(draw : Draw, promise : String) : Draw
+    loop do
+      fewer = [] of Draw
+      draw.steps.each_index do |i|
+        fewer << Draw.new(draw.sources, without(draw.steps, i)) if draw.steps.size > 1
+      end
+      draw.sources.each_index do |i|
+        next if draw.steps.any? { |s| s.source == i }
+        steps = draw.steps.map { |s| Step.new(s.source > i ? s.source - 1 : s.source, s.cell, s.direct) }
+        fewer << Draw.new(without(draw.sources, i), steps)
+      end
+      draw.sources.each_with_index do |(kind, count), i|
+        next unless count == "many"
+        fewer << Draw.new(draw.sources.map_with_index { |s, j| i == j ? {kind, "one"} : s }, draw.steps)
+      end
+      smaller = fewer.find { |d| broken(d).try(&.first) == promise }
+      return draw unless smaller
+      draw = smaller
+    end
+  end
+end
+
+describe "random recipes made from the templates' parts" do
+  asked = File.join(__DIR__, "rules", "templates", "random.run")
+
+  it "breaks no promise" do
+    pending!("backend/spec/rules/templates/random.run is not there") unless File.exists?(asked)
+    budget = File.read(asked).to_i.minutes
+    started = Time.monotonic
+    seed = 0
+    failing = [] of {Int32, String}
+    # One of each cause: the promise and the steps left after cutting down.
+    causes = {} of String => {Int32, Int32, String, String}
+    while Time.monotonic - started < budget
+      seed += 1
+      draw = Templates.draw(Random.new(seed))
+      next unless wrong = Templates.broken(draw)
+      failing << {seed, wrong[0]}
+      next if causes.size >= 60
+      small = Templates.shortest(draw, wrong[0])
+      cause = "#{wrong[0]} | #{small.steps.map { |s| "#{s.cell.kind} #{s.direct ? "" : "each "}#{s.cell.step}" }.sort!.join(" + ")}"
+      next if causes.has_key?(cause)
+      text = Templates.text(small)
+      seen = Templates.broken(small).try(&.last) || ""
+      causes[cause] = {seed, text.lines.size, text, seen}
+    end
+    puts "RND tried #{seed}, broke #{failing.size}, causes #{causes.size}, pool #{Templates::POOL.size} cells"
+    puts "RND shortest #{causes.values.map(&.[1]).min? || 0} lines"
+    failing.group_by(&.[1]).each { |promise, all| puts "RND promise #{promise}: #{all.size}" }
+    puts "RND seeds #{failing.map(&.[0]).join(',')}"
+    causes.each do |cause, (at, size, text, seen)|
+      puts "RND cause seed #{at}, #{size} lines | #{cause}"
+      puts "RND   saw #{seen[0, 260].gsub('\n', '/')}"
+      puts "RND   recipe #{text.gsub('\n', " / ")[0, 600]}"
+    end
+    failing.should be_empty
+  end
+end
