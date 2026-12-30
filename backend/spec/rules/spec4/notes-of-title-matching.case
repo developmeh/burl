@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] with title matching "a.c" as kids
+  Add text "{kids}" to [[Log]]
+--- markdown Box
+--- markdown abc under Box
+--- markdown abcd under Box
+--- todo.txt Log
+--- after Log
+abc

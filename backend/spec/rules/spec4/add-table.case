@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Add table "T" to [[Page]] with columns "a" and "b"
+  Add table "T" to [[Page]] with columns "c"
+--- markdown Page
+text
+--- after Page
+text
+
+## T
+
+| a | b |
+| --- | --- |

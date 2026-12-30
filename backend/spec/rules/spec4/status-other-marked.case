@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] with status "later" as t
+--- todo.txt Inbox
+--- mark 2
+status is "open" or "done".

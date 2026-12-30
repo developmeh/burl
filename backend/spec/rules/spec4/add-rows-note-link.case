@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as k and _
+  Add a row to [[Team]] from k
+--- markdown Box
+--- markdown Kid under Box
+--- markdown Team
+| x |
+|---|
+--- after Team
+| x |
+|---|
+| [[Kid]] |

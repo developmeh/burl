@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Declare "1" and "2" as row
+  Add a row to [[Team]] from row
+--- markdown Team
+| a |
+|---|
+--- fails 3
+this row has 2 cells, and the table in Team has 1 column

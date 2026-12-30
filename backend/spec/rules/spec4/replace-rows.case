@@ -1,0 +1,21 @@
+--- recipe R
+Recipe: r
+  Rows of [[New]] as rows
+  Replace rows of table named "T" in [[Page]] with rows
+--- markdown New
+| a |
+|---|
+| 9 |
+--- markdown Page
+## T
+
+| a |
+|---|
+| 1 |
+| 2 |
+--- after Page
+## T
+
+| a |
+|---|
+| 9 |

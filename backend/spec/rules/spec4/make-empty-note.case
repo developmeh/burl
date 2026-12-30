@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Make todo.txt note "T" under [[Box]] as t
+  Add text "one" to t
+  Make code note "C" under [[Box]]
+  Add text "{t.format}" to [[Log]]
+--- markdown Box
+--- todo.txt Log
+--- after T
+one
+--- after C
+
+--- after Log
+todotxt

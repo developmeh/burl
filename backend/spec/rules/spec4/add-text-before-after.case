@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Add text "up" before line like "mid" in [[Page]]
+  Add text "down" after line like "mid" in [[Page]]
+--- markdown Page
+mid
+--- after Page
+up
+mid
+down

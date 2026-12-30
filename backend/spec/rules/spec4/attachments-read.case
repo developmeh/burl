@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Attachments of [[Box]] as f
+  Count f as n
+  Add text "{n}" to [[Log]]
+--- markdown Box
+--- attachment a.png on Box
+x
+--- attachment b.png on Box
+y
+--- todo.txt Log
+--- after Log
+2

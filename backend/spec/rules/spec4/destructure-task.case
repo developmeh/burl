@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Destructure t as priority and words
+  Add text "{words} {priority}" to [[Log]]
+--- todo.txt Inbox
+(B) 2026-01-01 call +p
+--- todo.txt Log
+--- after Log
+call B

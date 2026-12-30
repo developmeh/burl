@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Notes of [[Project]] as items
+  Notes of items without title "Finish Day" and without title like "????-??-??" as open
+  Move open under "Project > {today}"
+--- markdown Project
+--- markdown Item under Project
+--- markdown Finish Day under Project
+--- markdown 2026-12-29 under Project
+--- under Project
+Finish Day
+2026-12-29
+--- under 2026-12-29
+Item

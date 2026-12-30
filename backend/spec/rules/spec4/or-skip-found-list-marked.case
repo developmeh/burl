@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Find line like "x" in [[Page]] as l
+  Delete l or skip
+--- markdown Page
+--- mark 3
+Delete of a list takes no "or skip": an empty list already deletes nothing.

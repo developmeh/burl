@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Declare "x" as unused
+  Make note "{who}" under [[People]] from template [[Person]] with {"who": "Cy"}
+--- markdown People
+--- markdown Person
+hi {who}
+--- gray 2
+unused is never used
+--- after Cy
+hi Cy

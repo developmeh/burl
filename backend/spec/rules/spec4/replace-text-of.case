@@ -1,0 +1,20 @@
+--- recipe R
+Recipe: r
+  Replace text of heading named "A" in [[Page]] with "new"
+  Replace text of [[Other]] with "all"
+--- markdown Page
+## A
+
+body
+
+## B
+--- markdown Other
+old
+--- after Page
+## A
+
+new
+
+## B
+--- after Other
+all

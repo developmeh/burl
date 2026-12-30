@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Move tasks from [[Inbox]] matching "+p" to [[Today]]
+--- todo.txt Inbox
+2026-01-01 a +p
+2026-01-01 b
+--- todo.txt Today
+--- after Inbox
+2026-01-01 b
+--- after Today
+2026-01-01 a +p

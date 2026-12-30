@@ -1,0 +1,17 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] with status "open" and project "home" and not in [[Filed]] as t
+  Add text "{t}" to [[Log]]
+--- todo.txt Inbox
+2026-01-01 a +home
+  2026-01-01 sub +home
+x 2026-01-02 2026-01-01 b +home
+2026-01-01 c +home
+2026-01-01 d
+--- markdown Filed
+| task |
+|---|
+| c +home |
+--- todo.txt Log
+--- after Log
+a +home

@@ -1,0 +1,7 @@
+--- recipe R
+Recipe: r
+  Make todo.txt note "T" under [[Box]]
+--- markdown Box
+--- markdown T under Box
+--- fails 2
+T is already under Box as a markdown note, not todo.txt; nothing was made

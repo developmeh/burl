@@ -1,0 +1,16 @@
+--- recipe R
+Recipe: r
+  Make note "Day" under [[Journal]] from template [[Temp]] as made
+  Notes of made as kids
+  Add text "{kids}" to [[Log]]
+--- markdown Journal
+--- markdown Temp
+{title} {today} {yesterday} `{today}`
+--- markdown Part under Temp
+--- todo.txt Log
+--- after Day
+Day 2026-12-29 2026-12-28 `{today}`
+--- after Part
+
+--- after Log
+Part

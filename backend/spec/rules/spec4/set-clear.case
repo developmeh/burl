@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t
+  Set priority of t to "A"
+  Set due of t to "2026-12-30"
+  Clear priority of t
+--- todo.txt Inbox
+2026-01-01 a
+--- after Inbox
+2026-01-01 a due:2026-12-30

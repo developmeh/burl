@@ -53,8 +53,8 @@ describe "the recipe language's rules" do
       it "#{spec} #{rule.slug}: #{rule.says}" do
         wrong = RulesCase.check(File.read(path))
         next wrong.should be_empty unless rule.state == "differs"
-        # Each of these is a mark or a stop burl does not give: once it does, red.
-        wrong.join.should match(/found \[\]|got no failure/)
+        # Each of these is a mark, a stop or a text burl does not give: once it does, red.
+        wrong.join.should match(/found \[\]|got no failure| reads "/)
       end
     end
   end

@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t and _
+  Add a row to [[Filed]] from t
+--- todo.txt Inbox
+2026-01-01 a
+--- markdown Filed
+| Task | Date |
+|---|---|
+--- after Filed
+| Task | Date |
+|---|---|
+| a | 2026-12-29 |

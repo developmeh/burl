@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Replace heading named "A" in [[Page]] with "gone"
+--- markdown Page
+## A
+
+body
+
+## B
+--- after Page
+gone
+
+## B

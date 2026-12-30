@@ -1,0 +1,19 @@
+--- recipe R
+Recipe: r
+  Find table named "B" in [[Page]] as rows
+  Add text "{rows}" to [[Log]]
+--- markdown Page
+## A
+
+| x |
+|---|
+| 1 |
+
+## B
+
+| x |
+|---|
+| 2 |
+--- todo.txt Log
+--- after Log
+2

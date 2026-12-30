@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Move attachment "a.png" of [[Box]] to [[Bin]]
+  Attachments of [[Bin]] as files
+  Add text "{files}" to [[Log]]
+--- markdown Box
+--- attachment a.png on Box
+x
+--- markdown Bin
+--- todo.txt Log
+--- after Log
+a.png

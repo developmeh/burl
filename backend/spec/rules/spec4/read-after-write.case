@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Rename [[Old]] to "New"
+  Notes of [[Box]] as k
+  Add text "{k}" to [[Log]]
+--- markdown Box
+--- markdown Old under Box
+--- todo.txt Log
+--- after New
+
+--- after Log
+New

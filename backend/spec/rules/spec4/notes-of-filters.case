@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] with status "live" and without title "Index" and without title like "????-??-??" as kids
+  Add text "{kids}" to [[Log]]
+--- markdown Box
+--- markdown Index under Box
+--- markdown 2026-01-01 under Box
+--- markdown Keep under Box
+--- todo.txt Log
+--- after Log
+Keep

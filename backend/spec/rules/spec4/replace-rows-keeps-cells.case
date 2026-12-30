@@ -1,0 +1,15 @@
+--- recipe R
+Recipe: r
+  Replace rows of table named "T" in [[Page]] with {"a": "1"}
+--- markdown Page
+## T
+
+| a | note |
+|---|---|
+| 1 | keep |
+--- after Page
+## T
+
+| a | note |
+|---|---|
+| 1 | keep |

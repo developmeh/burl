@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Set title of [[Log]] to "x"
+--- todo.txt Log
+--- mark 2
+Set's {t} is rows; [[Log]] is a note.
+--- mark 2
+title is not bound. Text is written in quotes.

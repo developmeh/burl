@@ -1,0 +1,9 @@
+--- recipe R
+Recipe: r
+  Delete line like "no" in [[Page]]
+--- markdown Page
+yes
+--- gray 2
+There is no line like "no" in Page now, and with none this step stops.
+--- fails 2
+there is no line like "no" in Page

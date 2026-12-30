@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Make note "{who}" under [[People]] from template [[Person]] with:
+    | who |
+    | Ana |
+    | Bo  |
+--- markdown People
+--- todo.txt Person
+hi
+--- markdown Bo under People
+--- fails 2
+Bo is already under People as a markdown note; the template is todo.txt; nothing was made

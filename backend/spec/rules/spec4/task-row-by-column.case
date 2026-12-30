@@ -1,0 +1,15 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] not in [[Filed]] by "Who" as t
+  Count t as n
+  Add text "{n}" to [[Log]]
+--- todo.txt Inbox
+2026-01-01 a
+2026-01-01 b
+--- markdown Filed
+| x | Who |
+|---|---|
+| q | a |
+--- todo.txt Log
+--- after Log
+1

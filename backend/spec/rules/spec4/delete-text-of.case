@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Delete text of heading named "S" in [[Page]]
+--- markdown Page
+## S
+
+x
+
+## T
+--- after Page
+## S
+
+## T

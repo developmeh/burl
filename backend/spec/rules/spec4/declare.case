@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Declare "a" and "b" as row
+  Add a row to [[Team]] from row
+--- markdown Team
+| x | y |
+|---|---|
+--- after Team
+| x | y |
+|---|---|
+| a | b |

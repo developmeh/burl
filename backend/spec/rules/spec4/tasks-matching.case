@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] matching "+home due:today" as t
+  Add text "{t}" to [[Log]]
+--- todo.txt Inbox
+2026-01-01 a +home due:2026-12-29
+2026-01-01 b +home due:2026-12-30
+2026-01-01 c due:2026-12-29
+--- todo.txt Log
+--- after Log
+a +home due:2026-12-29

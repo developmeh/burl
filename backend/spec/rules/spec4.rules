@@ -1,0 +1,68 @@
+# The rules of SPEC 4 (note 2474): the built-in steps. Made from the note;
+# change the two together. slug | state | rule
+rename | built | Rename gives a note a new title, and as holds the note.
+archive-tree | built | Archive archives a note and every note under it.
+archive-says-undo | differs | Archive says in gray that it cannot be fully undone.
+move-open-project | built | Move open tasks of a project moves its open tagged tasks to the end of another note.
+rename-attachment | built | Rename attachment renames a file of a note.
+move-attachment | built | Move attachment moves a file to another note.
+make-from-template | built | Make note from a template copies it and its children, filling the date and title words outside code.
+make-rows | built | Make note with rows makes one note per row, filling the template's fields.
+clear-all | built | Clear all marks changes and remarks seen and writes no text.
+rows-of | built | Rows of reads a note's first table.
+move-tasks | built | Move moves each task with its indented lines to the end of a todo.txt note, and leaves one already there.
+add-rows-tasks | built | Add rows from tasks adds a row per task with the run's day under Date, and skips one already there.
+list-step-all-or-none | built | A list step writes all of its items or none.
+move-one | built | Move moves one task.
+add-row-one | built | Add a row adds one row for one task.
+make-row | built | Make note with a row makes one note from it.
+attachments-read | built | Attachments of reads a note's files as a list.
+tasks-of-filters | built | Tasks of gives top-level tasks, filtered by status, project and not in a table.
+tasks-of-tasks | built | Tasks of a list of tasks filters it.
+status-other-marked | built | A status other than open or done is marked.
+tasks-matching | built | matching keeps the tasks a task query matches, with today in due: read as the run's day.
+matching-bad-date-marked | differs | A value after due: that is no date and no date word is refused.
+notes-of-filters | built | Notes of is filtered by title, status and without.
+notes-of-title-matching | built | with title matching is a regular expression over the whole title.
+destructure-task | built | Destructure names a task's parts in any order.
+make-empty-note | built | Make with a format before note makes an empty note of that format.
+make-title-there-fails | built | A note of that title already there in another format fails the step, and nothing is made.
+move-tasks-from | built | Move tasks from one note to another moves every top-level task, open and done.
+move-tasks-from-matching | built | Move tasks from with matching moves the ones that match.
+find-table-named | built | Find table named gives the rows of the table under that heading.
+first-last | built | First of and Last of cut a list from one end and give a list, of what there is.
+first-zero-marked | built | The number of First and Last is a whole number from 1.
+rows-from | built | Rows from gives one row per match with a cell for each thing taken.
+count | built | Count gives how many as text, 0 too.
+declare | built | Declare gives one row with a cell for each value, from the left, without names.
+tasks-of-notes | built | Tasks of a list of notes gives their tasks in the list's order, skipping a note that cannot hold them.
+notes-of-tasks | built | Notes of a list of tasks gives the note each is in, each once.
+checkbox-set-delete | built | Set and Delete work on a markdown checkbox.
+notes-of-linking | ruled | Notes of takes linking to a note.
+join | ruled | Join puts lists and items into one list.
+text-step | ruled | Text names a text.
+add-text-end | built | Add text puts the text at the end of a note every time it runs.
+add-text-before-after | built | Add text before and after a place stands beside it.
+add-table | built | Add table adds a heading and an empty table, and nothing when a table of that name is there.
+add-rows-note-link | built | Add a row from a note gives a link to it.
+replace-thing | built | Replace replaces the thing itself; a heading goes with its section.
+replace-note-marked | built | Replace of a whole note is marked.
+replace-text-of | built | Replace text of replaces what is inside: under a heading, or a whole note.
+replace-rows | built | Replace rows keeps the heading and columns and holds the new rows.
+set-clear | built | Set writes one field of a task and Clear empties it.
+set-title-not | built | Set takes neither text nor a note's title.
+delete-things | built | Delete takes away a line, a heading with its section, or a task, and moves a note to Deleted.
+delete-text-of | built | Delete text of leaves the thing and empties it.
+place-missing-stops | built | A place that is not there stops the step and nothing of it is written.
+or-skip | built | With or skip a place that is not there is skipped and the run goes on.
+or-skip-found-list-marked | built | or skip on a Delete of a found list is marked.
+row-by-column-name | built | A row from a table or JSON goes in by column name.
+row-by-position | built | A row a recipe makes goes in by position.
+row-column-missing-stops | built | A column the table has not, or more cells than it has columns, stops the step.
+date-column-filled | built | A Date column is filled with the run's day when the row gives none.
+task-row-by-column | built | A task goes by the first column, or the one named by "Column".
+replace-rows-keeps-cells | built | Replace rows keeps a cell in a column the new rows do not give.
+written-not-read-again | built | Text is written as filled and not read again.
+finish-day | built | Notes of a list, filtered without title and title like, moves under a path with the day.
+move-under | built | Move under puts one note with everything under it at the end of another's children.
+read-after-write | differs | A later step reads a list as the earlier steps left it: after Rename, Delete, Archive or Move under, Notes of still gives the old one.

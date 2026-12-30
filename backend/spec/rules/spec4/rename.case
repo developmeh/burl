@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Rename [[Old]] to "New" as n
+  Add text "{n}" to [[Log]]
+--- markdown Old
+--- todo.txt Log
+--- after New
+
+--- after Log
+New

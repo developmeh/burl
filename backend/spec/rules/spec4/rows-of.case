@@ -1,0 +1,12 @@
+--- recipe R
+Recipe: r
+  Rows of [[Team]] as rows
+  Add text "{rows}" to [[Log]]
+--- markdown Team
+| a |
+|---|
+| 1 |
+| 2 |
+--- todo.txt Log
+--- after Log
+1, 2

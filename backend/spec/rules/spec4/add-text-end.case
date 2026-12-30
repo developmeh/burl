@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Add text "x" to [[Log]]
+  Add text "x" to [[Log]]
+--- todo.txt Log
+--- after Log
+x
+x

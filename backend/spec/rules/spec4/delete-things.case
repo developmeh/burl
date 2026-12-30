@@ -1,0 +1,19 @@
+--- recipe R
+Recipe: r
+  Delete line like "gone" in [[Page]]
+  Delete heading named "S" in [[Page]]
+  Delete [[Old]]
+--- markdown Page
+keep
+gone
+
+## S
+
+x
+--- markdown Old
+--- after Page
+keep
+--- after Old
+
+--- after Deleted
+

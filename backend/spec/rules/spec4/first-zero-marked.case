@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t
+  First 0 of t as a
+  Count a as n
+--- todo.txt Inbox
+--- mark 3
+No verb reads this step. Did you mean "First of {x: tasks}"?
+--- mark 4
+a is not bound. t is bound on line 2.

@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Page]] as a and b
+  Set status of a to "done"
+  Delete b
+--- markdown Page
+- [ ] 2026-01-01 one
+- [ ] 2026-01-01 two
+--- after Page
+- [x] 2026-12-29 2026-01-01 one

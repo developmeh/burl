@@ -1,0 +1,11 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as all
+  Tasks of all with status "done" as d
+  Add text "{d}" to [[Log]]
+--- todo.txt Inbox
+2026-01-01 a
+x 2026-01-02 2026-01-01 b
+--- todo.txt Log
+--- after Log
+b

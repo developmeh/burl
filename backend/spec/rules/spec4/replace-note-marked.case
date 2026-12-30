@@ -1,0 +1,6 @@
+--- recipe R
+Recipe: r
+  Replace [[Plan]] with "x"
+--- markdown Plan
+--- mark 2
+Plan is a note, not a thing in one. To replace its text, write Replace text of [[Plan]] with.

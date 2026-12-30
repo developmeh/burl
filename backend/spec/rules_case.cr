@@ -12,6 +12,7 @@
 #     --- fails 4                        the run stops at line 4, saying this
 #     --- after Inbox                    a note's whole text after the run
 #     --- archived Old                   a note the run archives
+#     --- under Box                      the titles of a note's children after the run
 #     --- changes nothing
 #
 # Every mark and gray note must be listed, and every note the run writes or
@@ -22,7 +23,7 @@ module RulesCase
 
   record Section, head : String, name : String, text : String
 
-  EXPECTING = %w[mark gray fails after archived changes]
+  EXPECTING = %w[mark gray fails after archived under changes]
 
   def self.sections(source : String) : Array(Section)
     made = [] of {String, Array(String)}
@@ -95,23 +96,34 @@ module RulesCase
     wrong.concat(written(notes, before, runs))
   end
 
+  # A body as the case writes it: without the line ids a run puts in links.
+  private def self.unmarked(body : String) : String
+    body.rstrip.gsub(/::[0-9a-f-]{32,36}\]\]/, "]]")
+  end
+
   private def self.written(notes, before, runs) : Array(String)
     wrong = [] of String
     now = notes.all
     named = runs.select { |s| s.head.in?("after", "archived") }
+    listed = runs.select { |s| s.head == "under" }.flat_map { |s| s.text.lines }
     now.each do |n|
       was = before[n.id]?
       same = was && was.body == n.body && was.title == n.title && was.archived? == n.archived? && was.parent_id == n.parent_id
-      next if same || named.any? { |s| s.name == n.title }
+      next if same || named.any? { |s| s.name == n.title } || n.title.in?(listed)
       wrong << "#{n.title} was written and the case does not say so: #{n.body.inspect}"
+    end
+    runs.select { |s| s.head == "under" }.each do |s|
+      parent = now.find { |n| n.title == s.name }
+      has = parent ? notes.children(parent.id).map(&.title) : [] of String
+      wrong << "under #{s.name} are #{has}, not #{s.text.lines}" unless has == s.text.lines
     end
     named.each do |s|
       note = now.find { |n| n.title == s.name }
       next wrong << "there is no note #{s.name}" unless note
       if s.head == "archived"
         wrong << "#{s.name} was not archived" unless note.archived?
-      elsif note.body.rstrip != s.text
-        wrong << "#{s.name} reads #{note.body.rstrip.inspect}, not #{s.text.inspect}"
+      elsif unmarked(note.body) != s.text
+        wrong << "#{s.name} reads #{unmarked(note.body).inspect}, not #{s.text.inspect}"
       end
     end
     wrong

@@ -1,0 +1,17 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] as t
+  First of t as a
+  First 2 of t as b
+  Last of t as c
+  Last 9 of t as d
+  Count a as na
+  Count d as nd
+  Add text "{b}|{c}|{na}|{nd}" to [[Log]]
+--- todo.txt Inbox
+2026-01-01 p
+2026-01-01 q
+2026-01-01 r
+--- todo.txt Log
+--- after Log
+p, q|r|1|3

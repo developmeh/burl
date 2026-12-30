@@ -1,0 +1,8 @@
+--- recipe R
+Recipe: r
+  Tasks of [[Inbox]] matching "due:soon" as t
+--- todo.txt Inbox
+--- gray 2
+t is never used
+--- fails 2
+x

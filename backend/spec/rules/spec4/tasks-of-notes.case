@@ -1,0 +1,15 @@
+--- recipe R
+Recipe: r
+  Notes of [[Box]] as pages
+  Tasks of pages as t
+  Add text "{t}" to [[Log]]
+--- markdown Box
+--- todo.txt One under Box
+2026-01-01 a
+--- code Two under Box
+- [ ] no
+--- markdown Three under Box
+- [ ] c
+--- todo.txt Log
+--- after Log
+a, c

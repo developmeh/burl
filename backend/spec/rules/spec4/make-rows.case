@@ -1,0 +1,13 @@
+--- recipe R
+Recipe: r
+  Make note "{who}" under [[People]] from template [[Person]] with:
+    | who | age |
+    | Ana | 3 |
+    | Bo  | 4 |
+--- markdown People
+--- markdown Person
+{who} is {age}
+--- after Ana
+Ana is 3
+--- after Bo
+Bo is 4
