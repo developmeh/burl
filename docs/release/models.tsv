@@ -564,3 +564,4 @@ merged	unit	model
 2026-12-31	FIRSTRUN a recipe never accepted asks before its first run by hand	Claude Mythos 5.2
 2026-12-31	ACCEPTNAMES names on the To accept page stand in quotes, and the page and the bell say when their list could not be read	Claude Mythos 5.2
 2026-12-30	BUSYREAD a read refused as busy keeps the window open	Claude Sonnet 5.6
+2026-12-30	E3 a two-word link stays on one row; an embed with markup in its label is a card	Claude Sonnet 5.6
