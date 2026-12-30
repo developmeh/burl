@@ -148,6 +148,19 @@ describe "burl-backend recipes timer on, off and status" do
     end
   end
 
+  it "shows only the notebook it is asked about" do
+    with_timer_home do |_, _|
+      timer_notebook do |first|
+        timer_notebook do |second|
+          timer_cli(["recipes", "timer", "on", first]).status.should eq(0)
+          timer_cli(["recipes", "timer", "on", second]).status.should eq(0)
+          timer_cli(["recipes", "timer", "status", first]).stdout.lines.should eq(
+            ["#{Burl::RecipeTimer.display(File.expand_path(first))}    on    not checked yet", "timer: fake timer"])
+        end
+      end
+    end
+  end
+
   # Predicted: two notebooks on; turning one off keeps the timer.
   it "keeps the timer while another notebook is on" do
     with_timer_home do |service, _|

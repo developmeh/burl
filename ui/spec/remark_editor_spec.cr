@@ -205,6 +205,16 @@ describe "the remark editor (plan 185 S2d)" do
         .should eq Burl::UI::PressRoute::RemarkPress::Outside
     end
 
+    it "ends the box at its right and bottom edges" do
+      x, y, w, h = RECT
+      Burl::UI::PressRoute.remark_press(x + w - 1, y + h - 1, RECT, nil, nil)
+        .should eq Burl::UI::PressRoute::RemarkPress::InEditor
+      Burl::UI::PressRoute.remark_press(x + w, y + h - 1, RECT, nil, nil)
+        .should eq Burl::UI::PressRoute::RemarkPress::Outside
+      Burl::UI::PressRoute.remark_press(x + w - 1, y + h, RECT, nil, nil)
+        .should eq Burl::UI::PressRoute::RemarkPress::Outside
+    end
+
     it "calls every press outside when the card has no box on screen" do
       Burl::UI::PressRoute.remark_press(500, 210, nil, nil, nil)
         .should eq Burl::UI::PressRoute::RemarkPress::Outside

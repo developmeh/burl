@@ -332,6 +332,11 @@ describe "Burl::UI::SearchDrawer, the filters row (#507)" do
       SD.wrapped_rows(placed).should eq(2)
     end
 
+    it "keeps a chip that ends exactly at the right edge on its row" do
+      SD.wrap([100, 100, 112], 10, 330, 4).should eq([{0, 10}, {0, 114}, {0, 218}])
+      SD.wrap([100, 100, 113], 10, 330, 4).should eq([{0, 10}, {0, 114}, {1, 10}])
+    end
+
     it "gives a chip wider than the row a row of its own rather than dropping it" do
       placed = SD.wrap([50, 500, 50], 10, 330, 4)
       placed.should eq([{0, 10}, {1, 10}, {2, 10}])

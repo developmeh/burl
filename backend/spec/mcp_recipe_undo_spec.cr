@@ -112,6 +112,16 @@ describe "burl_recipe_undo" do
     end
   end
 
+  it "keeps a run whose record is exactly as big as allowed, and not one byte more" do
+    steps = [] of Burl::MCP::RecipeRuns::Step
+    left = [] of Burl::MCP::RecipeRuns::Left
+    roomy = Burl::MCP::RecipeRuns.new(20, 1_000)
+    roomy.keep(steps, left).should_not be_nil
+    size = roomy.all.first.to_json.bytesize
+    Burl::MCP::RecipeRuns.new(20, size).keep(steps, left).should_not be_nil
+    Burl::MCP::RecipeRuns.new(20, size - 1).keep(steps, left).should be_nil
+  end
+
   it "still takes a run back after a newer build has taken the session over" do
     with_wire do |db, notes, tools|
       notes.create(nil, "Log")
