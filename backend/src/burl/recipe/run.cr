@@ -191,7 +191,7 @@ module Burl
         end
 
         def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
-          (listed? ? settled(verb) : forward(verb)).preview(@notes, given(args))
+          refusing { (listed? ? settled(verb) : forward(verb)).preview(@notes, given(args)) }
         end
 
         # Each note's lines are read once for the whole plan (`Verbs::Pages`):
@@ -268,6 +268,26 @@ module Burl
         property landing : Proc(DB::Connection, Nil)? = nil
 
         def run(verb : String, args : JSON::Any) : BurlRecipe::Done
+          refusing { write(verb, args) }
+        end
+
+        # What a verb will not do to this notebook's notes is its step's
+        # refusal, in the words it was said in. A note that is put away is
+        # refused below the verbs, as an SQLite error. A lock, or a file
+        # held or damaged, is no step's and goes on up.
+        private def refusing(&)
+          yield
+        rescue ex
+          case ex
+          when ReadOnly::Refused, Notes::CycleError, Notes::TooManyNotesError, Notes::TitleFoldsEmptyError,
+               Archive::Error, Deleted::Error, Attachments::Refused, BurlMd::Error
+            raise Verbs::Refused.new(ex.message || "refused")
+          else
+            raise ex
+          end
+        end
+
+        private def write(verb : String, args : JSON::Any) : BurlRecipe::Done
           # Off the window only a list call has pages to write to.
           on_window!(verb) if @working && !listed?
           return settled(verb).run(@notes, given(args)).tap { @list_wrote = true } if listed?
