@@ -194,3 +194,36 @@ describe "a writing verb by hand while another program holds the lock" do
     end
   end
 end
+
+# A verb may not write a note that is archived or in Deleted. Whatever says
+# so, a run by hand and its preview take it as the step's own refusal and
+# say why; nothing raises out of the run (note 3196).
+private def rsv_put_away(notes : Burl::Notes, how : String) : Nil
+  notes.all.reject(&.title.== "Sweep").each do |note|
+    next if notes.find(note.id).not_nil!.read_only?
+    how == "archived" ? notes.set_archived(note.id, true) : Burl::Deleted.trash!(notes, note.id)
+  end
+end
+
+describe "a writing verb on a note that is put away" do
+  Burl::Verbs::REGISTRY.map(&.verb_spec).select(&.writes).each do |spec|
+    {"archived", "deleted"}.each do |how|
+      it "writes or fails its step, and never raises: #{spec.name}, #{how}" do
+        body = rsv_recipe(spec)
+        rsv_notebook(body) do |db, notes, recipe, _acceptance|
+          run = rsv_run(notes, body, recipe, spec)
+          rsv_put_away(notes, how)
+          before = rsv_state(db, notes)
+          run.preview
+          rsv_state(db, notes).should eq(before)
+          run = rsv_run(notes, body, recipe, spec)
+          run.run!
+          failed = run.records.select(&.outcome.failed?)
+          next if failed.empty?
+          failed.compact_map(&.reason).should_not be_empty
+          rsv_state(db, notes).should eq(before)
+        end
+      end
+    end
+  end
+end
