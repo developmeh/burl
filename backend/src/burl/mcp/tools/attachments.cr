@@ -100,7 +100,8 @@ module Burl
         # file name too: its check is by file and lets a link share a name,
         # and two `report.pdf` rows on one note, however they came, are
         # `#attachment_delete`'s one unresolvable state.
-        if existing = @attachments.list(note_id).find { |a| a.filename == filename }
+        fills = @attachments.fills_missing?(note_id, filename, path)
+        if existing = @attachments.list(note_id).find { |a| a.filename == filename && !(fills && a.absent?) }
           raise ToolFailure.new("Note #{note_id} already has an attachment named " \
                                 "#{filename.inspect} (#{kind_name(existing)}). Pass a different filename.")
         end
