@@ -226,6 +226,142 @@ describe "the sync answer computed from home's rows" do
     end
   end
 
+  it "answers for two files of one name on one note no more than a fork file does" do
+    with_test_db do |home|
+      top = fa_seed(home)
+      plan = fa_id(home, "Plan")
+      files = fa_files(home)
+      files.add(plan, "x.txt", "the first".to_slice, "text/plain")
+      home.db.using_connection do |conn|
+        files.insert_unhashed(conn, plan, "x.txt", "the second".to_slice, "text/plain", large: true)
+      end
+      home.merkle.rebuild!
+      home.save
+      files.list(plan).map(&.filename).should eq(["x.txt", "x.txt"])
+      with_scratch_path do |path|
+        expect_raises(Exception, "UNIQUE") { Burl::Fork.build_only!(home, top.id, path, Burl::Fork::SERVED_CHOICES) }
+      end
+      expect_raises(Burl::Fork::Error, "two files of one name") { Burl::Fork.answer(home, top.id) }
+    end
+  end
+
+  it "carries a file listed by name only as neither does" do
+    fa_case do |home, _|
+      plan = fa_id(home, "Plan")
+      files = fa_files(home)
+      files.add_chunked(plan, "gone.txt", "bytes that are dropped".to_slice, "text/plain")
+      home.db.exec("DELETE FROM file_chunks")
+      home.merkle.rebuild!
+      files.list(plan).map(&.absent?).should eq([true])
+    end
+  end
+
+  it "takes linked notes from the chosen note's own links only" do
+    with_test_db do |home|
+      top = fa_seed(home)
+      fa_compare(home, top.id)
+      answer = Burl::Fork.answer(home, top.id)
+      # Plan, below Top, links to Linked; Top does not.
+      answer.objects.any?(&.text.includes?("linked line")).should be_false
+      answer.objects.any?(&.text.includes?("plan line")).should be_true
+    end
+  end
+
+  it "carries the guidance writes of carried notes, with guidance off too" do
+    with_test_db do |home|
+      top = fa_seed(home)
+      plan = fa_id(home, "Plan")
+      Burl::Guidance.new(home.db).set(plan, ["a rule"])
+      Burl::FileSettings.new(home.db, home.merkle).set!("guidance_enable", "false")
+      sids = {"Plan", "Left out"}.map { |title| fa_notes(home).find(fa_id(home, title)).not_nil!.stable_id }
+      sids.each do |sid|
+        home.db.exec("INSERT OR IGNORE INTO guidance_writes (note_stable_id, guidance_hash, author, client, host) " \
+                     "VALUES (?, zeroblob(32), 'dana', 'ui', 'dana-mbp')", sid)
+      end
+      fa_compare(home, top.id)
+      table = Burl::Fork.answer(home, top.id).identity.find! { |t| t.to_json.includes?("guidance_writes") }.to_json
+      table.should contain(sids[0])
+      table.should_not contain(sids[1])
+    end
+  end
+
+  it "holds no setting of home's but the decoration reach" do
+    with_test_db do |home|
+      top = fa_seed(home)
+      home.db.exec("INSERT INTO file_settings (key, value, device) VALUES ('made_up_key', 'fa-home-only', '')")
+      fa_compare(home, top.id)
+      Burl::Fork.answer(home, top.id).objects.any?(&.text.includes?("fa-home-only")).should be_false
+    end
+  end
+
+  it "matches after a file moved between notes, the target then in Deleted" do
+    fa_case do |home, _|
+      plan, twin = fa_id(home, "Plan"), fa_id(home, "Twin")
+      files = fa_files(home)
+      files.add(plan, "moved.txt", "moved bytes".to_slice, "text/plain")
+      files.move(files.list(plan).first, twin)
+      Burl::Deleted.trash!(fa_notes(home), twin)
+      files.list(twin).map(&.filename).should eq(["moved.txt"])
+    end
+  end
+
+  it "matches when a merge brought back a note deleted for good" do
+    fa_case do |home, _|
+      home.save
+      with_scratch_path do |path|
+        home.publish_snapshot_to(path)
+        copy = Burl::Database.open(path)
+        begin
+          # Only an edited note outlives the other side's delete.
+          fa_notes(copy).set_body(fa_id(copy, "Deep"), "edited on the copy")
+          copy.save
+        ensure
+          copy.close
+        end
+        Burl::Deleted.trash!(fa_notes(home), fa_id(home, "Deep"))
+        Burl::Deleted.purge!(fa_notes(home), fa_id(home, "Deep"))
+        home.save
+        home.import_from!(path)
+      end
+      fa_notes(home).all.count { |n| n.title == "Deep" }.should eq(1)
+    end
+  end
+
+  it "matches with a waiting file question on a carried note" do
+    fa_case do |home, _|
+      plan = fa_id(home, "Plan")
+      files = fa_files(home)
+      files.add(plan, "asked.txt", "first".to_slice, "text/plain")
+      home.save
+      with_scratch_path do |path|
+        home.publish_snapshot_to(path)
+        copy = Burl::Database.open(path)
+        begin
+          theirs = fa_files(copy)
+          theirs.remove(theirs.list(fa_id(copy, "Plan")).first)
+          theirs.add(fa_id(copy, "Plan"), "asked.txt", "theirs".to_slice, "text/plain")
+          copy.save
+        ensure
+          copy.close
+        end
+        files.remove(files.list(plan).first)
+        files.add(plan, "asked.txt", "mine".to_slice, "text/plain")
+        home.save
+        home.import_from!(path)
+      end
+      home.db.scalar("SELECT count(*) FROM merge_conflicts").as(Int64).should be > 0
+    end
+  end
+
+  it "reads rows, not home's stored objects" do
+    fa_case do |home, _|
+      # The stored tree is now behind the rows.
+      home.db.exec("UPDATE blocks SET text = 'written past the tree' WHERE text = 'plan line'")
+      plan = fa_id(home, "Plan")
+      Burl::Fork.answer(home, plan).objects.any?(&.text.includes?("written past the tree")).should be_true
+    end
+  end
+
   {1, 2, 3, 4, 5, 6, 7, 8}.each do |seed|
     it "matches over a random notebook, seed #{seed}" do
       with_test_db do |home|
