@@ -1134,8 +1134,11 @@ run_scripted = ->(script : String) do
 end
 # What waits for an accept is read as a notebook opens (REVIEW 3101). A
 # script runs before the first frame, so the read is asked for and landed
-# here, as the first frames of a window somebody opened would have.
+# here, as the first frames of a window somebody opened would have. A
+# script that opens with `hold:` has that hold first, so its frame can
+# show the window before the read lands.
 script_schedule.try do |schedule|
+  app.script_opening_holds!(schedule.head)
   app.accept_menu_first_ask!
   app.jobs.drain
   run_scripted.call(schedule.head)

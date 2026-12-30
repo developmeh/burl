@@ -1337,3 +1337,4 @@ module Burl
 end
 
 require "./app_script_routes"
+require "./app_script_opening"
