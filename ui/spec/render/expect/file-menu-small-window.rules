@@ -33,7 +33,11 @@
 # of them at a size where the answer can be no.
 mode FileMenu
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu New database..., Open database..., Get notebook..., Open recent >, Save and export >, Import from a copy..., Find, Search, Serve, Settings, Decorate, More >
+# REVIEW 3101: a text waits in this fixture, so "Read and accept (1)..." and
+# the line under it are on page one. That row is taller, so page one ends at it
+# and page two starts at "Settings".
+menu New database..., Open database..., Get notebook..., Open recent >, Save and export >, Import from a copy..., Find, Search, Serve, Read and accept (1)..., More >
+menu_notes Read and accept (1)...=Assistants and recipes wait until you accept
 
 # The tree is still underneath and still a dropdown over it, not a
 # screen of its own -- the same claim `file-menu-open` makes at 800x450,

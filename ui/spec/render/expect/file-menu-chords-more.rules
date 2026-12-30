@@ -2,7 +2,10 @@
 # "More >", Notices, Help and Quit. Quit shows its chord, read from the
 # keymap, and Help, which the keymap does not bind in the tree, shows none.
 mode FileMenu
-menu_chords Collapse all=Ctrl+Shift+M, Quit=Ctrl+Q
+menu_chords Settings=Ctrl+,, Collapse all=Ctrl+Shift+M, Quit=Ctrl+Q
 
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-region menu 0 192 182 88
+# REVIEW 3101: a text waits in this fixture, so "Read and accept (1)..." and
+# the line under it are on page one. That row is taller, so page one ends at it
+# and page two starts at "Settings".
+region menu 0 148 240 132

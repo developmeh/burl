@@ -21,7 +21,11 @@
 # structurally blind to input paths.
 mode FileMenu
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu Collapse all, Notices, Help, Quit
+# REVIEW 3101: a text waits in this fixture, so "Read and accept (1)..." and
+# the line under it are on page one. That row is taller, so page one ends at it
+# and page two starts at "Settings".
+menu Settings, Decorate, Collapse all, Notices, Help, Quit
+menu_notes none
 
 # Unchanged underneath, as on page one.
 rows 2

@@ -11,10 +11,12 @@ rows 2
 selected 0
 mode FileMenu
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
+# REVIEW 3101: "Read and accept (1)..." has no chord; the line under it sets
+# the menu's width.
 menu_chords New database...=Ctrl+N, Open database...=Ctrl+O, Find=Ctrl+G, Search=Ctrl+Shift+F, Settings=Ctrl+,, Collapse all=Ctrl+Shift+M, Quit=Ctrl+Q
 #
 # The menu fits one page at this window, so "Quit" shows its chord here;
 # `file-menu-chords-more.rules` is the second page at 500x300.
 # page two: `file-menu-chords-more.rules`.
 
-region menu 0 100 182 330
+region menu 0 60 240 370

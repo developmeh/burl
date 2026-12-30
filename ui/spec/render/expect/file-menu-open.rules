@@ -37,12 +37,15 @@ mode FileMenu
 # slice 12, REVIEW 1814) follows "Settings". Since MENUSHORT (REVIEW 3106)
 # Save and the exports are behind "Save and export >" and the Show switches
 # and Held forks are in Settings, so every row is on one page.
-menu New database..., Open database..., Get notebook..., Open recent >, Save and export >, Import from a copy..., Find, Search, Serve, Settings, Decorate, Collapse all, Notices, Help, Quit
+menu New database..., Open database..., Get notebook..., Open recent >, Save and export >, Import from a copy..., Find, Search, Serve, Read and accept (1)..., Settings, Decorate, Collapse all, Notices, Help, Quit
+menu_notes Read and accept (1)...=Assistants and recipes wait until you accept
 row 0 title Welcome
 row 1 title Second root note
 
 # No Alt held: no chord column, so the menu is the width it was before
 # the chords (plan 285, Paul 2026-11-25). Empty on purpose.
+# REVIEW 3101: a text waits in this fixture, so "Read and accept (1)..." is
+# above "Settings" with a line under it, and the menu is as wide as that line.
 menu_chords
 
-region menu 0 100 160 330
+region menu 0 60 240 370
