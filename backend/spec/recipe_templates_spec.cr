@@ -567,36 +567,45 @@ private module Templates
 end
 
 describe "random recipes made from the templates' parts" do
-  asked = File.join(__DIR__, "rules", "templates", "random.run")
-
+  # `BURL_RANDOM_RECIPES="20:5014"` runs new seeds from 5014 for 20 minutes,
+  # outside the checks (note 3173). Without it the fixed seeds run.
   it "breaks no promise but the known ones, and each of those still" do
-    budget = File.exists?(asked) ? File.read(asked).to_i.minutes : nil
+    asked = ENV["BURL_RANDOM_RECIPES"]?.try(&.split(':').map(&.to_i))
+    budget = asked.try(&.[0].minutes)
     started = Time.instant
-    seeds = budget ? (1..).each : Templates::FIXED.each
+    seeds = asked ? (asked[1]..).each : Templates::FIXED.each
     tried = 0
+    after = asked.try(&.[1])
     found = Hash(String, Int32).new(0)
-    # The new breaks: seed, promise, what was seen.
-    new = [] of {Int32, String, String}
+    # The new breaks, by seed and promise.
+    new = [] of String
     seeds.each do |seed|
       break if budget && Time.instant - started > budget
       tried += 1
+      # Said before the recipe runs, so a crash or a hang leaves its seed.
+      if budget
+        STDOUT.puts "RND at #{seed}"
+        STDOUT.flush
+        after = seed + 1
+      end
       draw = Templates.draw(Random.new(seed))
       next unless wrong = Templates.broken(draw)
       if cause = Templates.known(draw, wrong)
         found[cause] += 1
-      else
-        new << {seed, wrong[0], wrong[1]}
+        next
       end
+      new << "seed #{seed}: #{wrong[0]}"
+      STDOUT.puts "RND new seed #{seed} | #{wrong[0]} | #{wrong[1][0, 260].gsub('\n', '/')}"
+      STDOUT.flush
+      # Cut the first few down, so a red says what to type.
+      next if new.size > 8
+      small = Templates.shortest(draw, wrong[0])
+      STDOUT.puts "RND   recipe #{Templates.text(small).gsub('\n', " / ")[0, 600]}"
+      STDOUT.flush
     end
     puts "RND tried #{tried} in #{(Time.instant - started).total_seconds.round(1)} s, pool #{Templates::POOL.size} cells, known #{found}, new #{new.size}"
-    puts "RND new seeds #{new.map(&.[0]).join(',')}" unless new.empty?
-    # Cut the first few down, so a red says what to type.
-    new.first(8).each do |seed, promise, seen|
-      small = Templates.shortest(Templates.draw(Random.new(seed)), promise)
-      puts "RND new seed #{seed} | #{promise} | #{seen[0, 260].gsub('\n', '/')}"
-      puts "RND   recipe #{Templates.text(small).gsub('\n', " / ")[0, 600]}"
-    end
-    new.map { |seed, promise, _| "seed #{seed}: #{promise}" }.should be_empty
+    puts "RND next #{after}" if after
+    new.should be_empty
     (Templates::CAUSES.to_a - found.keys).should be_empty
   end
 end
