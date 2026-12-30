@@ -24,7 +24,7 @@ task-sameness | built | Two tasks are the same without the done mark, priority, 
 task-edit-makes-new | built | A task whose text changed is a new task.
 task-parts | built | Destructure names a task's parts by name.
 task-part-missing-empty | built | A part the task does not have is empty.
-task-part-missing-fails-step | differs | A step that needs an empty part fails with its own reason (bug EMPTY-TITLE, under note 430).
+task-part-missing-fails-step | built | A step that needs an empty part fails with its own reason.
 unknown-task-part-marked | built | Another name after as on a task is marked with the parts there are.
 checkbox-is-a-task | built | A markdown checkbox is a task.
 notes-of-tree-order-archived-too | built | Notes of gives the notes directly under a note, in tree order, archived ones too.

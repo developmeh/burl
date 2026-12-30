@@ -8,7 +8,6 @@ private over public | attachments | many | Rename attachment;the same
 Add a row to table named "{val}";a name in braces is read as the table's name (bug BRACETABLE, note 430)
 Add rows to table named "{val}";the same
 Replace rows of table named "{val}";the same
-Rename it to "" (empty);renames to nothing (bug EMPTY-TITLE, note 3177)
 Make note "" under;stops at run, as 3177 has it; the lint could say so
 Rename attachment it of [[BOX]] to "" (empty);the same
 Move it to heading named "" in;the same
@@ -17,3 +16,4 @@ Set priority of it to "" (empty);the same
 Set status of it to "" (empty);the same
 Set "" of it;the same
 Clear "" of it;the same
+Rename it to "" (empty);stops at the run and is not marked yet (EMPTYLIT, note 3194)
