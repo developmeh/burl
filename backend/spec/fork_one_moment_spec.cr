@@ -10,16 +10,21 @@ require "../src/burl/phone_engine"
 private LINE = "carried line"
 
 # Runs a block once, when the build has inserted its `nth` row into
-# `table` of the new copy.
+# `table` of the new copy. The block runs inside SQLite's own call, so
+# what it raises is kept and raised by `.raise_kept` after that call has
+# returned, and it has a limit of its own.
 private class OneMoment
   @@table = ""
   @@nth = 0
   @@seen = 0
   @@action : Proc(Nil)? = nil
+  @@home = ""
+  @@kept : Exception? = nil
   class_getter? fired : Bool = false
 
-  def self.arm(table : String, nth : Int32, &action : -> Nil) : Nil
+  def self.arm(table : String, nth : Int32, home : Burl::Database, &action : -> Nil) : Nil
     @@table, @@nth, @@seen, @@action, @@fired = table, nth, 0, action, false
+    @@home, @@kept = home.path, nil
     Burl::Fork.on_create = ->(conn : DB::Connection) do
       hook = ->(_arg : Void*, operation : Int32, _db : UInt8*, name : UInt8*, _row : Int64) do
         OneMoment.row(String.new(name)) if operation == 18 # SQLITE_INSERT
@@ -34,7 +39,14 @@ private class OneMoment
     @@seen += 1
     return if @@seen < @@nth
     @@fired = true
-    @@action.try(&.call)
+    om_apart("the save inside the build", 60.seconds, @@home) { @@action.try(&.call) }
+  rescue ex
+    @@kept = ex
+  end
+
+  # Raises what the block raised, if it raised.
+  def self.raise_kept : Nil
+    @@kept.try { |ex| raise ex }
   end
 
   def self.disarm : Nil
@@ -117,6 +129,52 @@ private POINTS = {
   "between the files" => {"sqlar", 1},
 }
 
+# Which of a notebook's three file locks somebody holds, in the order a
+# save takes them.
+private def om_locks(path : String) : String
+  realpath = File.join(Burl::Database.lock_dir, "#{Digest::SHA256.hexdigest(File.realpath(path))[0, 32]}.lock")
+  locks = [{"realpath", realpath}, {"inode", Burl::Database.lock_path_for(path)}]
+  Burl::Database.account_lock_path_for(path).try { |account| locks << {"account", account} }
+  locks.map do |(name, file)|
+    File.open(file, "a") do |lock|
+      lock.flock_exclusive(blocking: false)
+      lock.flock_unlock
+      "#{name} lock free"
+    rescue IO::Error
+      "#{name} lock HELD (#{file})"
+    end
+  end.join(", ")
+end
+
+# Runs the block on a thread of its own while this one stands still, and
+# raises here what it raised. For a block that runs inside SQLite's own call
+# and opens files: Crystal may move a fiber to another thread while it opens
+# one, and SQLite's mutex for the connection stays with the thread it left,
+# so the connection's next call waits for ever. This thread does not yield
+# while it waits, and ends the whole run after `limit` with words for what it
+# waited on.
+private def om_apart(what : String, limit : Time::Span, notebook : String, &block : ->)
+  finished = Atomic(Bool).new(false)
+  raised : Exception? = nil
+  Fiber::ExecutionContext::Isolated.new("om-apart") do
+    block.call
+  rescue ex
+    raised = ex
+  ensure
+    finished.set(true)
+  end
+  deadline = Time.instant + limit
+  until finished.get
+    if Time.instant > deadline
+      STDERR.puts "\nfork_one_moment_spec: no answer within #{limit} while waiting for #{what}; ending the run"
+      STDERR.puts "fork_one_moment_spec: #{om_locks(notebook)}"
+      LibC._exit(1)
+    end
+    Thread.sleep(1.millisecond)
+  end
+  raised.try { |ex| raise ex }
+end
+
 # Runs the block, and ends the whole run with words for what it waited on
 # if it has not come back within `limit`. A sync waits on the host with no
 # limit of its own while the host says it is at work, and a blocked thread
@@ -184,12 +242,13 @@ private def om_fork(from : String, point : {String, Int32}, &)
   with_test_db do |home|
     top = om_seed(home, from)
     with_scratch_path do |path|
-      OneMoment.arm(*point) { om_move(home, from) }
+      OneMoment.arm(*point, home) { om_move(home, from) }
       begin
-        Burl::Fork.write!(home, top.id, path)
+        om_within("the copy written with a save inside") { Burl::Fork.write!(home, top.id, path) }
       ensure
         OneMoment.disarm
       end
+      OneMoment.raise_kept
       OneMoment.fired?.should be_true
       fork = Burl::Database.open(path)
       begin
@@ -217,7 +276,7 @@ describe "a save made while a copy is being built" do
       it "phone, #{label}: the copy is the notebook at one moment" do
         om_phone(from) do |home, engine, sync, _app|
           before = om_where(home)
-          OneMoment.arm(*point) { om_move(home, from) }
+          OneMoment.arm(*point, home) { om_move(home, from) }
           refused = nil
           begin
             sync.call
@@ -225,6 +284,7 @@ describe "a save made while a copy is being built" do
             refused = "#{ex.class}: #{ex.message}"
           end
           OneMoment.disarm
+          OneMoment.raise_kept
           OneMoment.fired?.should be_true
           got = om_where(engine.db)
           om_say "phone #{label}: refused=#{refused || "no"} before=[#{before}] home=[#{om_where(home)}] phone=[#{got}]"
@@ -234,9 +294,10 @@ describe "a save made while a copy is being built" do
 
       it "phone, #{label}: the next sync leaves both sides as home is" do
         om_phone(from) do |home, engine, sync, _app|
-          OneMoment.arm(*point) { om_move(home, from) }
+          OneMoment.arm(*point, home) { om_move(home, from) }
           sync.call
           OneMoment.disarm
+          OneMoment.raise_kept
           after = om_where(home)
           again = sync.call
           om_say "phone #{label}: next sync pulled=#{!again.forked.nil?} home=[#{om_where(home)}] phone=[#{om_where(engine.db)}]"
@@ -288,13 +349,14 @@ describe "a save made while a copy is being built" do
 
   it "phone: the sync after one the host could not answer leaves both sides as home is" do
     om_phone("First") do |home, engine, sync, _app|
-      OneMoment.arm("sqlar", 1) { om_move(home, "First") }
+      OneMoment.arm("sqlar", 1, home) { om_move(home, "First") }
       begin
         sync.call
       rescue ex : Burl::Serve::Client::Refused
         om_say "after a 500: first sync #{ex.message}"
       end
       OneMoment.disarm
+      OneMoment.raise_kept
       after = om_where(home)
       sync.call
       om_say "after a 500: home=[#{om_where(home)}] phone=[#{om_where(engine.db)}]"
@@ -376,16 +438,17 @@ describe "a save made while a copy is being built" do
       with_scratch_path do |path|
         # Read in the hook: `write!` records the copy in home afterwards.
         landed = false
-        OneMoment.arm("notes", 2) do
+        OneMoment.arm("notes", 2, home) do
           om_move(home, "First", save: false)
           Burl::WriteTransaction.with_busy_timeout(0) { home.save }
           landed = !home.unflushed?
         end
         begin
-          Burl::Fork.write!(home, top.id, path)
+          om_within("the copy written with a save inside") { Burl::Fork.write!(home, top.id, path) }
         ensure
           OneMoment.disarm
         end
+        OneMoment.raise_kept
         OneMoment.fired?.should be_true
         landed.should be_true
       end
