@@ -543,3 +543,4 @@ merged	unit	model
 2026-12-30	STALE-LIST a step reads what an earlier step changed	Claude Sonnet 5.6
 2026-12-30	GUIDECASES every recipe of the guide is run	Claude Sonnet 5.6
 2026-12-30	TEMPLATES recipes made from templates are run, undone and run twice	Claude Sonnet 5.6
+2026-12-30	MOVED-OFF a note deleted for good stays deleted after its file was moved off it	Claude Sonnet 5.6
