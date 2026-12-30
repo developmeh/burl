@@ -27,6 +27,8 @@
 #     --- undo refused                   taking the run back says this
 #     --- remarks Plan                   the remarks on a note, one to a line
 #     --- files Box                      the files on a note, one to a line
+#     --- nothing                        `line: words` for each Find the window says
+#                                        finds nothing now
 # `NOW` in an expected text is the day the check runs, which a note's own
 # `updated` date is.
 # A recipe of the guide is taken from it by its first line, never copied:
@@ -41,7 +43,7 @@ module RulesCase
 
   record Section, head : String, name : String, text : String
 
-  EXPECTING = %w[mark gray fails after archived under changes example undone preview accepted unaccepted later undo remarks files]
+  EXPECTING = %w[mark gray fails after archived under changes example undone preview accepted unaccepted later undo remarks files nothing]
 
   def self.sections(source : String) : Array(Section)
     made = [] of {String, Array(String)}
@@ -112,7 +114,11 @@ module RulesCase
       wrong << "#{s.name} is #{held ? "accepted" : "not accepted"}" unless held == (s.head == "accepted")
     end
     expected.find(&.head.== "preview").try { |s| wrong.concat(previewed(notes, note, vocabulary, s.text.lines)) }
-    runs = expected.reject { |s| s.head.in?("mark", "gray", "accepted", "unaccepted", "preview") }
+    expected.find(&.head.== "nothing").try do |s|
+      said = Burl::Recipe::NamePass.read(notes, note.body, note.format, note.id, DAY).nothing.map { |n| "#{n.line}: #{n.message}" }
+      wrong << "finds nothing: said #{said}, not #{s.text.lines}" unless said == s.text.lines
+    end
+    runs = expected.reject { |s| s.head.in?("mark", "gray", "accepted", "unaccepted", "preview", "nothing") }
     return wrong if runs.empty? && !guide
     plan = Burl::Recipe::Run.plan(note.body, note.format, vocabulary, note.id)
     return wrong << "did not plan: #{plan}" if plan.is_a?(String)

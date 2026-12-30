@@ -5,7 +5,7 @@ Recipe: r
   Add text "{n}" to [[Log]]
 --- markdown Page
 --- todo.txt Log
---- gray 2
-x
+--- nothing
+2: This finds nothing now.
 --- after Log
 0

@@ -32,7 +32,7 @@ find-gives-list | built | Find always gives a list, empty when it finds none.
 find-table-all-rows | built | Find table gives the rows of all tables, in the order of the note.
 find-first-marked | built | Find first is marked.
 find-in-list | built | Find reads each note of a list, and a note that cannot hold it gives nothing.
-find-nothing-gray | differs | A query that matches nothing when written gets a gray note.
+find-nothing-gray | built | A query that matches nothing when written gets a gray note, in the window.
 rows-of-first-table | built | Rows of a note reads its first table.
 place-one-thing | built | A place that finds two, or none, is marked or stops.
 place-none-marked | built | A place that names nothing in a linked note gets a gray note.
