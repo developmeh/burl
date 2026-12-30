@@ -44,8 +44,6 @@ module Burl
       # Rows that read differently now, each with the text it has now, or
       # nil while that is not read yet.
       @accept_page_changed = {} of Int64 => Burl::ToAccept::Entry?
-      # The first line of the list drawn, by the wheel.
-      @accept_page_scroll = 0
       # What the last press or Not now said, and whether in the error ink.
       @accept_page_said : {String, Bool}? = nil
       # Counts each change of what the list draws, for `#accept_page_layout`.
@@ -75,14 +73,18 @@ module Burl
         @accept_page_adds = true
         @accept_page_opened.clear
         @accept_page_changed.clear
-        @accept_page_scroll = 0
-        @accept_page_band_of = nil
-        @accept_page_band_seen.clear
+        accept_page_top_unseen!
         @accept_page_said = nil
         @accept_page_version += 1
-        @to_accept_all = false
+        to_accept_hide_put_off!
         @accept_page_open = true
         accept_page_ask!
+      end
+
+      # Another notebook is open: the page was the other one's.
+      private def accept_page_other_notebook! : Nil
+        @accept_page_open = false
+        @accept_page = nil
       end
 
       def close_to_accept_page! : Nil
@@ -263,7 +265,7 @@ module Burl
           accept_page_say!(ToAcceptFace::FAILED)
           return
         end
-        @to_accept.try { |state| @to_accept = to_accept_less(state, row) }
+        to_accept_take_off!(row)
         accept_page_drop!([key])
         forget_to_accept!
         accept_page_ask!
@@ -275,12 +277,12 @@ module Burl
       # and brings that line into view.
       private def accept_page_say!(words : String) : Nil
         @accept_page_said = {words, true}
-        @accept_page_scroll = 0
+        accept_page_to_top!
       end
 
       # Show: the rows put off join the list, for this opening of the page.
       def accept_page_show_put_off! : Nil
-        @to_accept_all = true
+        to_accept_show_put_off!
         @accept_page_adds = true
         forget_to_accept!
         accept_page_ask!
@@ -340,7 +342,7 @@ module Burl
         @accept_page_said = {ToAcceptPageFace.done(accepted.size, entries.size - accepted.size), false}
         accept_page_drop!(accepted.map { |entry| to_accept_press_of(entry.row) })
         (entries - accepted).each { |entry| @accept_page_changed[to_accept_press_of(entry.row)] ||= nil }
-        @accept_page_scroll = 0
+        accept_page_to_top!
         forget_to_accept!
         accept_page_ask!
       end
@@ -402,7 +404,7 @@ module Burl
       def handle_accept_page_wheel(mx : Int32, my : Int32, wheel : Float32) : Bool
         return false unless @accept_page_open && wheel != 0 && in_body_pane?(mx, my)
         lines = {wheel.abs.round.to_i, 1}.max * 3 * wheel.sign.to_i
-        @accept_page_scroll = (@accept_page_scroll - lines).clamp(0, accept_page_last_first)
+        accept_page_scroll_by!(-lines)
         true
       end
 

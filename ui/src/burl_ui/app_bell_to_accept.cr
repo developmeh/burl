@@ -76,8 +76,7 @@ module Burl
       # Another notebook is open: its list is not this one's.
       private def drop_to_accept! : Nil
         # The To accept page is the other notebook's too (REVIEW 3101).
-        @accept_page_open = false
-        @accept_page = nil
+        accept_page_other_notebook!
         @to_accept = nil
         @to_accept_read_at = nil
         @to_accept_turn += 1
@@ -230,6 +229,15 @@ module Burl
         shown = Burl::ToAccept::List.new(list.guidance.reject(&.==(row)), list.recipes.reject(&.==(row)), list.lines.reject(&.==(row)))
         hidden = seen.hidden.includes?(row) ? seen.hidden : seen.hidden + [row]
         {full, Burl::ToAccept::Visible.new(shown, hidden, seen.stale)}
+      end
+
+      private def to_accept_hide_put_off! : Nil
+        @to_accept_all = false
+      end
+
+      # The list held, without `row`, until the next read lands.
+      private def to_accept_take_off!(row : Burl::ToAccept::Row) : Nil
+        @to_accept.try { |state| @to_accept = to_accept_less(state, row) }
       end
 
       def to_accept_show_put_off! : Nil

@@ -21,6 +21,8 @@ module Burl
       # page opened, and the band they are pieces of.
       @accept_page_band_seen = Set(String).new
       @accept_page_band_of : String? = nil
+      # The first line of the list drawn, by the wheel.
+      @accept_page_scroll = 0
       # Whether the layout last asked for has a live button.
       @accept_page_live = true
 
@@ -141,6 +143,24 @@ module Burl
           first = i
         end
         {first, {lines.size - 1, 0}.max}.min
+      end
+
+      # The list from its top.
+      private def accept_page_to_top! : Nil
+        @accept_page_scroll = 0
+      end
+
+      # A page just opened: the list from its top, and no piece of a band
+      # seen.
+      private def accept_page_top_unseen! : Nil
+        @accept_page_scroll = 0
+        @accept_page_band_of = nil
+        @accept_page_band_seen.clear
+      end
+
+      # The list `lines` further down, or up when negative, within its ends.
+      private def accept_page_scroll_by!(lines : Int32) : Nil
+        @accept_page_scroll = (@accept_page_scroll + lines).clamp(0, accept_page_last_first)
       end
 
       private def accept_page_clamp! : Nil
