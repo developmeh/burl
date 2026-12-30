@@ -10,6 +10,11 @@ require "./support/draw_stub"
 # marked damaged.
 
 class Burl::UI::App
+  # Waits for the reads a drawn frame starts off the frame.
+  def br_settle! : Nil
+    @jobs.drain
+  end
+
   def br_advance!(seconds : Float64) : Nil
     @elapsed += seconds
   end
@@ -104,7 +109,13 @@ private def with_busy_app(&)
         app = Burl::UI::App.new(notes, db)
         still = Time.instant
         app.frame_clock = Burl::UI::FrameClock.new(-> { still })
-        yield app, db, notes, second
+        begin
+          yield app, db, notes, second
+        ensure
+          # A read still open when the notebook is deleted leaves its -wal
+          # and -shm, which the leak guard fails on (LEAKGUARD-LATE-READER).
+          app.br_settle!
+        end
       end
     ensure
       Burl::UI::App.draw_for_spec = nil
