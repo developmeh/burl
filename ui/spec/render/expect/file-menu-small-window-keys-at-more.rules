@@ -1,8 +1,8 @@
-# Eleven Downs on page one at 500x300 land on `More >`, its last row.
+# Twelve Downs on page one at 500x300 land on `More >`, its last row.
 # The control for file-menu-small-window-keys-more: it shows the Return
 # there runs from `More >` and not from some other row.
-# REVIEW 3101: a text waits in this fixture, so "Read and accept (1)..." and
-# the line under it are on page one, which then ends at that row.
+# REVIEW 3101: a text waits in this fixture, so "Read and accept (1)..." is
+# on page one without its line, since the menu does not fit this window.
 mode FileMenu
 menu_highlight More >
 rows 2

@@ -5247,8 +5247,8 @@ file-menu-small-window-more	file-menu,file-menu-more	4	500x300
 # with nothing highlighted. The first scenario is the control that the
 # Downs land on `More >`; without it an empty highlight on page two
 # would also be what a Return that never ran leaves behind.
-file-menu-small-window-keys-at-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down	4	500x300
-file-menu-small-window-keys-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	500x300
+file-menu-small-window-keys-at-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down	4	500x300
+file-menu-small-window-keys-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	500x300
 
 # The settings panel at the same size (#256, and #330 on top of it).
 #
