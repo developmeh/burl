@@ -1,0 +1,31 @@
+--- recipe R
+Recipe: r
+  Declare "T" and "x" as given
+  Destructure given as val and other
+  Declare "p" and "q" as row
+  Add a row to table named "{val}" in [[Sheet]] from row
+  Add a row to table named "Day {today}" in [[Sheet]] from row
+--- markdown Sheet
+## T
+
+| A | B |
+|---|---|
+
+## Day 2026-12-29
+
+| A | B |
+|---|---|
+--- gray 3
+other is never used
+--- after Sheet
+## T
+
+| A | B |
+|---|---|
+| p | q |
+
+## Day 2026-12-29
+
+| A | B |
+|---|---|
+| p | q |

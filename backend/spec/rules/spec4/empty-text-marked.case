@@ -1,0 +1,56 @@
+--- recipe R
+Recipe: r
+  Find task like "*x*" in [[Inbox]] as t
+  Move t to heading named "" in [[Board]]
+  Move t before task like "" in [[Out]]
+  Set priority of t to ""
+  Set status of t to ""
+  First of t as one
+  Set priority of one to ""
+  Rows of [[Sheet]] as rows
+  Set "" of rows to "z"
+  Clear "" of rows
+  Rename [[Log]] to ""
+  Make note "" under [[Folder]] from template [[Tpl]]
+  Rename attachment "a.png" of [[Log]] to " "
+  Move t to heading named "" in [[Board]] or skip
+  Add table "" to [[Sheet]] with columns "A"
+  Add table "U" to [[Sheet]] with columns ""
+--- todo.txt Inbox
+2026-12-01 a x
+--- todo.txt Out
+2026-12-01 anchor
+--- markdown Board
+## H
+--- markdown Sheet
+## T
+
+| A | B |
+|---|---|
+| p | q |
+--- markdown Log
+text
+--- attachment a.png on Log
+--- markdown Folder
+--- markdown Tpl
+made
+--- mark 3
+Move takes a heading's words here; "" is empty.
+--- mark 4
+Move takes a task's words here; "" is empty.
+--- mark 5
+Set priority of takes a letter from A to Z here; "" is empty.
+--- mark 6
+Set status of takes "done" or "open" here; "" is empty.
+--- mark 8
+Set priority of takes a letter from A to Z here; "" is empty.
+--- mark 12
+Rename takes a title here; "" is empty.
+--- mark 13
+Make note takes a title here; "" is empty.
+--- mark 14
+Rename attachment takes a name here; " " is empty.
+--- mark 16
+Add table takes a table's name here; "" is empty.
+--- mark 17
+Add table takes a column's name here; "" is empty.

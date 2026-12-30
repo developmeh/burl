@@ -69,3 +69,6 @@ written-not-read-again | built | Text is written as filled and not read again.
 finish-day | built | Notes of a list, filtered without title and title like, moves under a path with the day.
 move-under | built | Move under puts one note with everything under it at the end of another's children.
 read-after-write | built | A later step reads a list as the earlier steps left it, after Rename, Delete, Archive or Move under too.
+empty-text-marked | built | An empty text written where a step needs something is marked.
+empty-text-verb-marked | built | So is one given to a verb that gives it to such a step.
+table-named-braces | built | A table may be named with a name or a date word in braces.

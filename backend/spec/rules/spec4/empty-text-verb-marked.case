@@ -1,0 +1,14 @@
+--- recipe R
+Recipe: r
+  Find task like "*x*" in [[Inbox]] as t
+  Give t priority ""
+--- recipe Give priority
+Verb: Give {x: tasks} priority {v: text}
+  Doc: Sets it.
+  x: the tasks
+  v: the letter
+  Set priority of x to v
+--- todo.txt Inbox
+2026-12-01 a x
+--- mark 3
+Give takes a letter from A to Z here; "" is empty.
