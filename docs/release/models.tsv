@@ -567,3 +567,4 @@ merged	unit	model
 2026-12-30	E3 a two-word link stays on one row; an embed with markup in its label is a card	Claude Sonnet 5.6
 2026-12-30	FOOTLABEL a citation takes a footnote label the note does not use	Claude Sonnet 5.6
 2026-12-30	E2 an empty file attaches; a missing file attached again fills its entry	Claude Sonnet 5.6
+2026-12-30	INLINEMARKS a verb written in the recipe gets the marks a saved one gets	Claude Sonnet 5.6
