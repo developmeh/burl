@@ -1,7 +1,7 @@
-# Seeds of the random recipes that broke a promise, from the four minute run
-# of 2026-12-30 (seeds 1 to 5013, 228 broke one). A seed makes the same
-# recipe only while `POOL` and `Templates.draw` are as they were then.
-# Notes 3189 (a preview does not see the earlier steps) and RENAMEGONE.
+# The four minute run of 2026-12-30 tried seeds 1 to 5013 and 228 broke a
+# promise, of the two known causes (notes 3189 and 3196). The check runs
+# `Templates::FIXED`. A seed makes the same recipe only while the cells and
+# `Templates.draw` are as they were.
 19 28 36 45 51 57 102 108 120 125 126 128 140 143 145 157 215 220 233 307
 345 360 391 395 444 450 454 458 503 516 532 567 579 584 643 658 703 706 727
 733 747 773 789 805 817 851 855 858 868 870 891 905 934 943 950 954 1011

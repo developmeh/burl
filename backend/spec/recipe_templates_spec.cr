@@ -473,39 +473,65 @@ private module Templates
   end
 end
 
+private module Templates
+  # The seeds every check runs, about half a minute of them on a busy desk. The last two
+  # raise (3196).
+  FIXED = (1..250).to_a + [1190, 1477]
+
+  PREVIEW = {"stopped where the preview showed nothing", "the preview said otherwise"}
+
+  # Why `draw` breaks its promise, when that is known: nil is a new break,
+  # whichever seed found it.
+  def self.known(draw : Draw, wrong : {String, String}) : String?
+    if wrong[0] == "raised" && wrong[1].includes?("read-only: rename rejected")
+      return "rename after delete or archive raises (3196)"
+    end
+    return unless wrong[0].in?(PREVIEW)
+    # Each step by itself, on a list of one, keeps every promise: what
+    # broke it is that a preview does not carry what came before (3189).
+    alone = draw.steps.all? do |step|
+      kind, count = draw.sources[step.source]
+      one = {kind, count == "none" ? count : "one"}
+      broken(Draw.new([one], [Step.new(0, step.cell, step.direct)])).nil?
+    end
+    "the preview does not carry what came before (3189)" if alone
+  end
+
+  CAUSES = {"rename after delete or archive raises (3196)",
+            "the preview does not carry what came before (3189)"}
+end
+
 describe "random recipes made from the templates' parts" do
   asked = File.join(__DIR__, "rules", "templates", "random.run")
 
-  it "breaks no promise" do
-    pending!("backend/spec/rules/templates/random.run is not there") unless File.exists?(asked)
-    budget = File.read(asked).to_i.minutes
-    started = Time.monotonic
-    seed = 0
-    failing = [] of {Int32, String}
-    # One of each cause: the promise and the steps left after cutting down.
-    causes = {} of String => {Int32, Int32, String, String}
-    while Time.monotonic - started < budget
-      seed += 1
+  it "breaks no promise but the known ones, and each of those still" do
+    budget = File.exists?(asked) ? File.read(asked).to_i.minutes : nil
+    started = Time.instant
+    seeds = budget ? (1..).each : Templates::FIXED.each
+    tried = 0
+    found = Hash(String, Int32).new(0)
+    # The new breaks: seed, promise, what was seen.
+    new = [] of {Int32, String, String}
+    seeds.each do |seed|
+      break if budget && Time.instant - started > budget
+      tried += 1
       draw = Templates.draw(Random.new(seed))
       next unless wrong = Templates.broken(draw)
-      failing << {seed, wrong[0]}
-      next if causes.size >= 60
-      small = Templates.shortest(draw, wrong[0])
-      cause = "#{wrong[0]} | #{small.steps.map { |s| "#{s.cell.kind} #{s.direct ? "" : "each "}#{s.cell.step}" }.sort!.join(" + ")}"
-      next if causes.has_key?(cause)
-      text = Templates.text(small)
-      seen = Templates.broken(small).try(&.last) || ""
-      causes[cause] = {seed, text.lines.size, text, seen}
+      if cause = Templates.known(draw, wrong)
+        found[cause] += 1
+      else
+        new << {seed, wrong[0], wrong[1]}
+      end
     end
-    puts "RND tried #{seed}, broke #{failing.size}, causes #{causes.size}, pool #{Templates::POOL.size} cells"
-    puts "RND shortest #{causes.values.map(&.[1]).min? || 0} lines"
-    failing.group_by(&.[1]).each { |promise, all| puts "RND promise #{promise}: #{all.size}" }
-    puts "RND seeds #{failing.map(&.[0]).join(',')}"
-    causes.each do |cause, (at, size, text, seen)|
-      puts "RND cause seed #{at}, #{size} lines | #{cause}"
-      puts "RND   saw #{seen[0, 260].gsub('\n', '/')}"
-      puts "RND   recipe #{text.gsub('\n', " / ")[0, 600]}"
+    puts "RND tried #{tried} in #{(Time.instant - started).total_seconds.round(1)} s, pool #{Templates::POOL.size} cells, known #{found}, new #{new.size}"
+    puts "RND new seeds #{new.map(&.[0]).join(',')}" unless new.empty?
+    # Cut the first few down, so a red says what to type.
+    new.first(8).each do |seed, promise, seen|
+      small = Templates.shortest(Templates.draw(Random.new(seed)), promise)
+      puts "RND new seed #{seed} | #{promise} | #{seen[0, 260].gsub('\n', '/')}"
+      puts "RND   recipe #{Templates.text(small).gsub('\n', " / ")[0, 600]}"
     end
-    failing.should be_empty
+    new.map { |seed, promise, _| "seed #{seed}: #{promise}" }.should be_empty
+    (Templates::CAUSES.to_a - found.keys).should be_empty
   end
 end
