@@ -356,15 +356,14 @@ describe "a notebook whose reads raise a SQLite error, in the window" do
   end
 
   # A lock held by another process is not damage, and "damaged" would be
-  # untrue: BUSY, LOCKED and INTERRUPT keep today's behavior and reach
-  # the crash report (burl-coordinator, 2026-12-01).
+  # untrue: BUSY and LOCKED are survived without it (`busy_read_spec.cr`).
   it "does not call a lock damage" do
     with_damaged_app do |app, db, _notes, _note, _crashes, _root|
       Burl::UI::App.draw_for_spec = -> do
         app.dn_draw_surface(DnBusySurface.new)
         nil
       end
-      expect_raises(DnBusy) { app.draw_guarded }
+      app.draw_guarded
       db.damaged.should be_nil
       app.damage_suspect?.should be_false
       app.footer_save_state.should_not contain("damaged")
