@@ -22,7 +22,9 @@ module Burl
 
       private def self.refs(reads : Array(BurlRecipe::StepRead), vocabulary : Vocabulary) : Array(Ref)
         reads.compact_map do |read|
-          tb = read.slots.find { |slot, _| slot.name == "tb" }.try(&.[1]) || next
+          tb_slot, tb = read.slots.find { |each, _| each.name == "tb" } || next
+          # A name in braces is known only once the recipe runs.
+          next if !tb_slot.literal && BurlRecipe::Braces.of(tb.text).any? { |brace| BurlRecipe::Braces.fill?(brace.word, true) }
           n = read.slots.find { |slot, _| slot.name == "n" }.try(&.[1]) || next
           next unless tb.kind.quoted? && (link = n.ref)
           note = vocabulary.resolve.call(link) || next

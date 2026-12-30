@@ -19,6 +19,7 @@ module Burl
             place = BurlRecipe::Places.of(read.slots, name)
             token = (place.query || place.words).try(&.[1]) || next
             next unless token.kind.quoted? && token.closed && token.ids.nil? && BurlRecipe::Braces.of(token.text).empty?
+            next if token.text.empty? && marked_empty?(read)
             note = place.source.try(&.[1].ref).try { |ref| vocabulary.resolve.call(ref) } || next
             typed = BurlRecipe::Filled.typed(token.text)
             ask = place.query ? BurlRecipe::Run::Ask.new(note, query: typed) : BurlRecipe::Run::Ask.new(note, place.type, place.how, typed)
@@ -30,6 +31,11 @@ module Burl
             Issue.new(read.line, token.start, token.stop, said, info: true)
           end
         end
+      end
+
+      # A move given no words is marked already, unless the step may be skipped.
+      private def self.marked_empty?(read : BurlRecipe::StepRead) : Bool
+        read.signature.name.starts_with?("tasks.move_") && !read.skip
       end
 
       private def self.reader?(read : BurlRecipe::StepRead) : Bool

@@ -27,6 +27,7 @@ module BurlRecipe
       place_problems(slots, line)
       find_problems(sig, slots, line)
       table_text(sig, slots, line)
+      empty_problems(sig, slots, line) unless skip && sig.skippable?
       taking_problems(sig, slots, line)
       skip.try { |word| no_skip(line, sig, word) } unless sig.skippable?
       @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names,
