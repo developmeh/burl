@@ -235,3 +235,102 @@ describe "a linked copy that home cannot record" do
     end
   end
 end
+
+describe "a linked copy and a compaction made while it is written" do
+  it "is refused when the tree it holds has gone from home" do
+    sc_home do |home, path|
+      Burl::Database.window_hook = ->(point : String) do
+        case point
+        when "copy.before_image"
+          sc_set(home, ["one", "two"])
+        when "copy.after_image"
+          sc_set(home, ["one", "two", "three"])
+          home.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0,
+            checkpoint_daily_keep_days: 0, checkpoint_monthly_keep_days: 0,
+            checkpoint_now: "2099-01-01T00:00:00Z")
+        end
+        nil
+      end
+      begin
+        expect_raises(Burl::Database::CopyBaseGone,
+          "the notebook was compacted while the copy was written; save the copy again") do
+          home.save_copy_to(path)
+        end
+      ensure
+        Burl::Database.window_hook = nil
+      end
+      File.exists?(path).should be_false
+      home.db.query_one("SELECT COUNT(*) FROM published_copies", as: Int64).should eq(0)
+      home.db.query_one("SELECT COUNT(*) FROM merkle_roots WHERE name LIKE 'fork:%'", as: Int64).should eq(0)
+      home.save_copy_to(path)
+      File.exists?(path).should be_true
+    end
+  end
+end
+
+# The file a Save As leaves when the program ends at `cut`, with home's record
+# as it then stands, merged back: the file is taken aside and home's lock held, so the
+# later write and its undo are both refused.
+private def sc_cut_off(one : ScCase, cut : String) : Nil
+  with_test_db do |home|
+    log = sc_notes(home).create(nil, "Log", body: "one\n\ntwo\n\nthree")
+    sc_attach(home).add(log.id, "a.txt", "a bytes".to_slice)
+    home.save
+    with_scratch_path do |path|
+      aside = "#{path}.aside"
+      DB.open("sqlite3://#{home.path}") do |other|
+        other.using_connection do |conn|
+          held = false
+          Burl::Database.window_hook = ->(point : String) do
+            one.saved.call(home) if point == "copy.before_image"
+            File.copy(path, aside) if point == cut
+            if point == "copy.before_base"
+              conn.exec "BEGIN IMMEDIATE"
+              held = true
+            end
+            nil
+          end
+          begin
+            expect_raises(Burl::WriteRefused) do
+              Burl::WriteTransaction.with_busy_timeout(0) { home.save_copy_to(path) }
+            end
+          ensure
+            Burl::Database.window_hook = nil
+            conn.exec "ROLLBACK" if held
+          end
+        end
+      end
+      File.rename(aside, path)
+      got = begin
+        copy = Burl::Database.open(path)
+        begin
+          one.then_on_copy.try &.call(copy)
+          one.then_at_home.try &.call(home)
+          copy.save
+        ensure
+          copy.close
+        end
+        home.import_from!(path)
+        home.save
+        sc_state(home)
+      rescue ex
+        ["#{ex.class}: #{ex.message}"]
+      end
+      if cut == "copy.after_image"
+        got.should eq(one.want)
+      else
+        got.first.should start_with("Burl::Import::NoCommonRoot: fork pins disagree")
+      end
+    end
+  end
+end
+
+describe "the file a cut-off Save As leaves" do
+  sc_cases.each do |one|
+    {"copy.after_image", "copy.before_base"}.each do |cut|
+      it "#{one.name}, cut at #{cut}" do
+        sc_cut_off(one, cut)
+      end
+    end
+  end
+end
