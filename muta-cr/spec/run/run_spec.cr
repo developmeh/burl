@@ -105,11 +105,32 @@ describe "run" do
     end
   end
 
-  it "an affine file that does not compile alone is AFFINE-UNUSABLE, and is named up front" do
+  it "an affine file that does not compile alone is AFFINE-UNUSABLE, and is named" do
     RunnerSupport.world do |w|
       w.verdicts(["app/src/broken.cr:2:CMP_BOUNDARY:<"]).should eq(["AFFINE-UNUSABLE"])
       w.stdout.to_s.should contain("affine UNUSABLE: app/spec/broken_spec.cr -- Error: undefined method 'helper'")
-      w.stdout.to_s.should contain("affine targets: 0 usable, 1 unusable")
+    end
+  end
+
+  it "a spec file is compiled alone when its first mutant comes, once a start, and not for a mutant the start does not reach" do
+    RunnerSupport.world do |w|
+      sites = [w.site("none"), w.site("stillborn"), "app/src/widgets/thing.cr:2:CMP_BOUNDARY:<"]
+      alone = -> { w.stub_calls.select(&.matches?(/\Abuild spec\/[a-z]+_spec\.cr clean\z/)) }
+      w.run(sites, chunk: 2)
+      alone.call.should eq(["build spec/calc_spec.cr clean"])
+      w.run(sites, chunk: 2, resume: true)
+      alone.call.should eq(["build spec/calc_spec.cr clean", "build spec/widgets_spec.cr clean"])
+    end
+  end
+
+  it "a root's baseline is taken when its first mutant comes, and none for a root with nothing left to run" do
+    other = {"lib/src/calc.cr" => "def calc(a, b)\n  a < b # mutant: none\nend\n", "lib/spec/calc_spec.cr" => "# calc\n"}
+    RunnerSupport.world(config: "  - name: lib\n    dir: lib\n", extra: other) do |w|
+      sites = [w.site("none"), w.site("stillborn"), "lib/src/calc.cr:2:CMP_BOUNDARY:<"]
+      w.run(sites, chunk: 2)
+      {w.baselines, Dir.exists?(File.join(w.dest, "baseline-lib"))}.should eq({1, false})
+      w.run(sites, chunk: 2, resume: true)
+      {w.baselines, Dir.exists?(File.join(w.dest, "baseline-lib"))}.should eq({2, true})
     end
   end
 
