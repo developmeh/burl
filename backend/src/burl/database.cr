@@ -2908,9 +2908,9 @@ module Burl
     # of ADR-0017's window, which opens AT the checkpoint (checkpointed
     # pages past the old size land on the old tail) and closes at the
     # append -- not the narrower truncate-to-append reading the ADR
-    # corrects; at the second there is no tail on disk; `copy.after_image` in
-    # `#write_polyglot_copy`, the image written and no tail yet; and
-    # `publish.before_rename`, the temp complete and the destination still
+    # corrects; at the second there is no tail on disk; `copy.before_image`
+    # and `copy.after_image` in `#write_polyglot_copy`, no image yet, and
+    # the image written and no tail yet; and `publish.before_rename`, the temp complete and the destination still
     # the old copy. nil, a no-op, everywhere but there.
     class_property window_hook : Proc(String, Nil)? = nil
 
@@ -3272,6 +3272,7 @@ module Burl
 
       # The copy takes this file's permission bits, not the umask's.
       PrivateTemp.empty_like!(path, @path) unless in_memory? || File.exists?(path)
+      Database.at_window("copy.before_image")
       @db.exec "VACUUM INTO :path", path
       Database.at_window("copy.after_image")
 
