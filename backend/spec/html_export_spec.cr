@@ -372,6 +372,18 @@ describe Burl::HtmlExport do
       end
     end
 
+    it "keeps a footnote the person labelled cite-1, and takes the next label" do
+      body = "Mine.[^cite-1] See,![[Source::#{line_id}|x]] here.\n\n[^cite-1]: my own footnote"
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("the claim", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.should contain("my own footnote")
+        page.should contain("the claim")
+        page.should contain(%(<li id="fn-cite-2"))
+      end
+    end
+
     it "writes a missing line's definition as its label, saying so" do
       body = "See,![[Source::#{line_id}|the claim]] here."
       export([note(1_i64, "Host", body)]) do |dir|
