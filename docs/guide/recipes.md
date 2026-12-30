@@ -751,11 +751,11 @@ A quoted value fills `{today}` and other `{word}`s before the step reads it, so 
 
 A recipe can hold several values in two ways, and each is taken apart by its own step.
 
-A **list** is any number of things of one kind, none too: tasks, notes, files, or the rows of a table. `Decompose` takes the first ones off it and leaves the rest.
+A **list** is any number of things of one kind, such as tasks, notes, files or the rows of a table. It can be empty. `Decompose` takes the first ones off it and leaves the rest.
 
-A **tuple** is a few values that belong together, in a fixed order, each with its own meaning: a name and a day, say. In burl a tuple is a row. `Declare` makes one, and `Destructure` names its values, as text, in the order of the columns.
+A **tuple** is a few values that belong together, in a fixed order, each with its own meaning, such as a name and a day. In burl a tuple is a row. `Declare` makes one, and `Destructure` names its values, as text, in the order of the columns.
 
-So the rows of a table are a list of tuples. This recipe takes one row off the list, names its two cells, and makes a new row with them the other way round. [[Team]] has a table of names and days, and [[Calls]] a table of days and names:
+So the rows of a table are a list of tuples. This recipe takes one row off the list, names its two cells, and makes a new row with them in the other order. [[Team]] has a table of names and days, and [[Calls]] a table of days and names:
 
     Recipe: Plan the calls
       Rows of [[Team]] as team
@@ -776,7 +776,7 @@ So the rows of a table are a list of tuples. This recipe takes one row off the l
       people: the empty list
       dest: unused
 
-A list can be empty, so a verb that goes through one needs a clause for that. A tuple made by `Declare` or read from a table always has its values, though one of them may be blank.
+A list can be empty, so a verb that goes through one needs a clause for that. A tuple is never empty, though one of its values may be blank.
 
 ## Every step burl has
 
