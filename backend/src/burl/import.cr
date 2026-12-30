@@ -1175,7 +1175,7 @@ module Burl
         filled = {0, 0_i64}
         unless db.db.using_connection { |conn| prepared.byte_source.fillable(conn) }.empty?
           WriteTransaction.open(db.db) do |conn|
-            db.merkle.on_connection(conn) { filled = fill_and_name(conn, source.attachments, prepared.byte_source) } # rule:fillunmoved
+            db.merkle.on_connection(conn) { filled = fill_and_name(conn, source.attachments, prepared.byte_source, db.merkle, base) } # rule:fillunmoved
           end
         end
         already = Result.new(nil, nil, 0,
@@ -1645,7 +1645,7 @@ module Burl
         # Filled on this copy of home, to count what the drain would.
         filled = {0, 0_i64}
         mirror.db.using_connection do |conn|
-          conn.transaction { filled = fill_and_name(conn, source.attachments, prepared.byte_source) } # rule:fillreport
+          conn.transaction { filled = fill_and_name(conn, source.attachments, prepared.byte_source, mirror.merkle, prepared.base) } # rule:fillreport
         end
         report = Report.new(source.copy_id, prepared.base, source.theirs_root,
           nothing_to_do: runs.zero? && decoration.empty? && trust.empty? && filled[0].zero?, detail: detail,
@@ -2079,6 +2079,7 @@ module Burl
       mine_by_sid = mine_changes.compact_map { |change| unplace(change, shape, from_home, theirs: false) }
         .index_by(&.stable_id)
       pass = Pass.new(conn, store, source, device, import_id, mine_by_sid, from_home, shape)
+      pass.fill_base = base
       pass.settings_base = store.root_settings(base).try(&.pairs.to_h) || {} of String => String
       pass.from_fork = from_fork?(store, conn, source, base, pins)
       theirs_changes.each { |change| unplace(change, shape, nil, theirs: true).try { |kept| pass.plan(kept) } }

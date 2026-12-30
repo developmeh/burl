@@ -451,6 +451,9 @@ module Burl
 
       @empty_before = [] of EmptyHeld
 
+      # The tree both sides had, which says what names a filled file showed.
+      property! fill_base : String
+
       # Run inside the apply's window, with theirs' scratch attached as
       # `theirs`, which is where every byte that arrives is copied from.
       private def write_attachments : Nil
@@ -481,7 +484,7 @@ module Burl
       # notes whose attachments did not change too. Without this the copy,
       # once deleted, may have held the only ones.
       private def fill_empty_records : Nil
-        count, total = Import.fill_and_name(@conn, @source.attachments, byte_source, @empty_before)
+        count, total = Import.fill_and_name(@conn, @source.attachments, byte_source, @store, fill_base, @empty_before)
         @attachment_count += count
         @attachment_bytes += total
       end
