@@ -110,6 +110,7 @@ describe "a name's card with no value to show" do
   it "says a name is not read while a run is paused, and reads it after" do
     with_test_db do |db|
       app = nk_app(db, NK_LATE)
+      app.spec_accept_recipe!.should be_true # accepted, so a step by hand starts the run
       app.run_script("recipe-step")
       app.nk_pass!
       app.nk_card("as past", "past")[1].should eq "not read while a run is paused"

@@ -53,6 +53,7 @@ describe "a run stopped by a step that raised" do
       db.save
       app = Burl::UI::App.new(notes, db)
       app.rst_open!(recipe.id)
+      app.spec_accept_recipe!.should be_true # accepted, so a step by hand starts the run
       app.rst_act("recipe-step")
       app.rst_fail!(true)
       app.rst_act("recipe-run")
