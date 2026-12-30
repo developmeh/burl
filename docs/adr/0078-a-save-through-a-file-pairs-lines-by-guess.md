@@ -63,3 +63,8 @@ since it is about running processes.
   the answer then reads against one option more than were offered. A card cannot
   hold it, since a card hangs on a line the note has. burl-mount says that an
   option was added.
+- Whether a note has moved out of `--note` is checked just before the save, not
+  in the save's transaction. A note moved between the two is still saved.
+- When a save cannot be recorded, this mount treats what that process holds as
+  not known, and cuts the record file so a later mount does too. If the cut also
+  fails, a later mount can read the older record for a process still running.
