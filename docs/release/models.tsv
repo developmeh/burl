@@ -550,3 +550,4 @@ merged	unit	model
 2026-12-30	NAMECARD-VERB the card of a name says why it has no value	Claude Sonnet 5.6
 2026-12-30	SAVEAS-BASE a copy saved while something is written records the tree it holds	Claude Sonnet 5.6
 2026-12-30	RENAMEFILL a file renamed in a copy without attachments keeps the new name alone	Claude Sonnet 5.6
+2026-12-30	HOOKSPEC a save made inside a copy's build runs on a thread of its own in the specs	Claude Sonnet 5.6
