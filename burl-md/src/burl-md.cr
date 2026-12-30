@@ -13,6 +13,8 @@ require "./burl-md/named_table"
 require "./burl-md/outline"
 require "./burl-md/board_lanes"
 require "./burl-md/wiki_links"
+require "./burl-md/review"
+require "./burl-md/reviews"
 
 # burl's markdown extensions as grammar and model (plan 308). The first
 # is the question:
