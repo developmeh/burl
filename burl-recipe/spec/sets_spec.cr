@@ -196,6 +196,19 @@ describe "the linter on a step given rows (RL4)" do
       .should eq [{2, "{nom} is not a date word (today, yesterday, tomorrow) or a bound name."}]
   end
 
+  # A column's name may hold a space, so where rows are filled from, such
+  # braces are a field of theirs or are marked.
+  it "reads braces with a space as a column of the rows" do
+    set_lint(%(Recipe: R\n  Make "{a b}" under [[People]] with {"a b": "Ana"})).should be_empty
+    set_lint(%(Recipe: R\n  Make "{a b}" under [[People]] with {"name": "Ana"}))
+      .should eq [{2, "{a b} is not a date word (today, yesterday, tomorrow) or a bound name."}]
+  end
+
+  # A quantifier is no word.
+  it "leaves a regular expression's braces alone" do
+    set_lint(%(Recipe: R\n  Notes of [[People]] with title matching "Week [0-9]{2}")).should be_empty
+  end
+
   # Predicted: a cell holding a word in braces is filled as a quote is, so
   # one that names nothing is marked.
   it "marks a cell naming nothing" do

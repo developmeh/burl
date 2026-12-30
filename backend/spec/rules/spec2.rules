@@ -61,6 +61,11 @@ text-block-lines-kept | built | A text block's lines lose the indent of the open
 text-block-is-text | built | A text block is text whatever it holds.
 text-block-braces-filled | built | A name and a date word in a text block are filled.
 text-block-unknown-brace-marked | built | Another word in braces in a text block is marked on its line.
+text-block-json-kept | built | Braces that hold no name, as a JSON object does, stay as written in a text block.
+text-block-spaced-braces-kept | built | Words with a space in braces stay as written where no row is filled from.
+text-block-empty-braces-kept | built | Empty braces stay as written.
+text-block-braces-in-braces-filled | built | A name in braces inside other braces is filled.
+quote-braces-no-name-kept | built | Braces that hold no name stay as written in a quote.
 text-block-backticks-kept | built | What is in backticks in a text block stays as written.
 text-or-words-not-both | built | Add text and Replace take words or what is under them, not both or neither.
 code-fence-in-code-note | built | Add text writes a fence with its lines, and into a code note without them.

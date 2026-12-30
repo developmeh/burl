@@ -1,0 +1,10 @@
+--- recipe R
+Recipe: r
+  Declare "v" as x
+  Add text to [[Log]]:
+    """
+    {"a": {x}}
+    """
+--- todo.txt Log
+--- after Log
+{"a": v}
