@@ -66,10 +66,24 @@ module Burl
         NoteLog.by = "mount:"
       end
 
+      # One span a save, so how often a held lock turns one away can be read
+      # against how many saves there were. It names no note and holds no text.
       def save(save : Save) : Result
+        Trace.tracer.span("burl.mount.save", parent: Trace.parent) do |span|
+          result = write(save, span)
+          span.attributes["burl.mount.outcome"] = result.outcome.to_s.downcase
+          result
+        rescue ex : Refusal
+          span.attributes["burl.mount.outcome"] = ex.reason.to_s.underscore
+          raise ex
+        end
+      end
+
+      private def write(save : Save, span : Burl::OTel::Span) : Result
         text = text_of(save.bytes)
         # A save that would leave the note empty changes nothing.
         return Result.new(Outcome::Unchanged, emptied: true) if text.blank?
+        began = Time.instant
         by = NoteLog.by
         begin
           NoteLog.by = "mount:#{Saver.plain(save.program)}"
@@ -78,6 +92,9 @@ module Burl
           rescue Notes::FileSaveStale
           end
           raise Refusal.new(Reason::Busy)
+        rescue ex : WriteRefused | HeldElsewhereRefused
+          note_wait(span, ex, Time.instant - began)
+          raise ex
         ensure
           NoteLog.by = by
         end
@@ -87,6 +104,13 @@ module Burl
         raise Refusal.new(Reason::ReadOnlyNote)
       rescue DB::Error | SQLite3::Exception | NewerFileRefused | UnknownSchemaRefused | ReplacedRefused
         raise Refusal.new(Reason::NotWritable)
+      end
+
+      # How long a save waited on another writer's lock before it was turned
+      # away. A busy save without it ran out of tries instead.
+      private def note_wait(span : Burl::OTel::Span, ex : SQLite3::Exception, waited : Time::Span) : Nil
+        return unless ex.is_a?(HeldElsewhereRefused) || (ex.code & 0xff) == Database::SQLITE_BUSY
+        span.attributes["burl.mount.waited_ms"] = waited.total_milliseconds.to_i64.to_s
       end
 
       # A program's name as History may hold it: what it calls itself, made

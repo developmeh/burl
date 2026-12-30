@@ -490,6 +490,9 @@ end
 describe "Burl::Mount::Saver and a busy notebook" do
   it "waits, then refuses the save as busy and writes nothing" do
     with_scratch do |s|
+      spans = [] of Burl::OTel::Span
+      before = Burl::Trace.tracer
+      Burl::Trace.tracer = Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { spans << span; nil })
       note = s.note("one")
       s.read(VIM, note)
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(s.path))}") do |other|
@@ -502,6 +505,13 @@ describe "Burl::Mount::Saver and a busy notebook" do
         end
       end
       s.body(note).should eq "one"
+      s.save(note, "three")
+      Burl::Trace.tracer = before
+      saves = spans.select { |span| span.name == "burl.mount.save" }
+      saves.map(&.attributes["burl.mount.outcome"]).should eq ["busy", "saved"]
+      saves[0].attributes["burl.mount.waited_ms"].as(String).to_i.should be >= 4000
+      saves[1].attributes.has_key?("burl.mount.waited_ms").should be_false
+      saves.flat_map(&.attributes.keys).to_set.should eq Set{"burl.mount.outcome", "burl.mount.waited_ms"}
     end
   end
 end
