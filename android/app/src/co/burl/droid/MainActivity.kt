@@ -2807,17 +2807,22 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // item 2a: "After that it signs each sync"). Before pairing, no key:
     // the answer is written unsigned, as it always was. The key is read,
     // never made, here: pairing made it.
-    private fun answerSigner(): Pair<PhoneKey?, String?> {
-        if (pairedHome == null) return null to null
+    private fun answerSigner(home: String? = pairedHome): Pair<PhoneKey?, String?> {
+        if (home == null) return null to null
         val key = (PhoneKey.load(create = false) as? PhoneKey.Loaded.Ok)?.key ?: return null to null
         return key to deviceName()
+    }
+
+    // On the engine thread: the pairing kept for notebook `id`, or null.
+    private fun keptPairing(id: String): org.json.JSONObject? {
+        val answer = Engine.paired(store, pairDir(id))
+        return if (answer.startsWith("ok:") && answer.length > 3) org.json.JSONObject(answer.removePrefix("ok:")) else null
     }
 
     // On the engine thread: the open notebook's pairing, or null; kept for
     // k1, for o6's banner (a v1 pairing), and for o7's names.
     private fun readPaired(id: String = nb ?: "none"): org.json.JSONObject? {
-        val answer = Engine.paired(store, pairDir(id))
-        val json = if (answer.startsWith("ok:") && answer.length > 3) org.json.JSONObject(answer.removePrefix("ok:")) else null
+        val json = keptPairing(id)
         pairedHome = json?.getString("home")
         pairedV1 = json?.optBoolean("v1", false) ?: false
         json?.let { rememberLabel(it, prefs.getString("label", null)) }
@@ -3540,8 +3545,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val store = given(id)
         if (store.waiting().isNotEmpty()) {
             val index = Engine.publishIfChanged(pagesFor(id).also { it.parentFile?.mkdirs() }.path)
+            // Its own notebook's: `pairedHome` may still be another's here.
             if (index.startsWith("ok:")) Given.replay(store, apply = { e ->
-                val (k, n) = answerSigner()
+                val (k, n) = answerSigner(keptPairing(id)?.getString("home"))
                 val said = when (e.kind) {
                     Given.Kind.TAP -> Engine.answer(e.note, e.question, e.option, e.want, k, k?.publicKey, n)
                     Given.Kind.FILL -> Engine.answerText(e.note, e.question, e.option, e.text, k, k?.publicKey, n)
