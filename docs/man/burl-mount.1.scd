@@ -86,8 +86,9 @@ program was given; where it cannot tell, lines wait on a card for you to
 decide and the note keeps its own. Two changes to different words of one line
 are joined; two changes to the same word wait on a card. A tick put on a
 question's option in a file is not an answer: the note keeps its line and yours
-waits on the card. An option added to an answered question stays unticked.
-*burl-mount* prints a line when either happens.
+waits on the card. An option added to an answered question stays unticked, and
+*burl-mount* prints a line when that happens. It also prints one when a save it
+keeps for a newer burl, below, has ticks left out.
 
 *--write* opens only a notebook in this build's format and never upgrades one:
 run *burl-backend upgrade* first. One *--write* mount of a notebook runs at a
