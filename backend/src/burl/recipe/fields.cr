@@ -23,8 +23,13 @@ module Burl
         # A note at the top level has no parent to give, which stops the
         # step that asks.
         private def note_field(id : Int64, name : String) : BurlRecipe::Run::Value
-          # The day a note was changed is known once it is written.
-          @notes.pages.try(&.land) if name == "updated"
+          if name == "updated" && (pages = @notes.pages)
+            # A preview writes nothing: a note an earlier step changed would
+            # be changed today.
+            return day_of(Time.utc.to_rfc3339(fraction_digits: 3)) if pages.is_a?(Verbs::PreviewPages) && pages.changed?(id)
+            # The day a note was changed is known once it is written.
+            pages.land unless pages.is_a?(Verbs::PreviewPages)
+          end
           note = @notes.find(id) || raise BurlRecipe::Refused.new("No note with id #{id}")
           case name
           when "title"     then note.title

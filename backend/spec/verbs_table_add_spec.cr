@@ -110,9 +110,9 @@ describe "Add table" do
 end
 
 describe "a step that names a table an earlier step adds" do
-  # Predicted: no mark while writing, and the preview waits on the line
-  # that adds it rather than say it would fail; then the run adds the row.
-  it "is not marked, waits in the preview, and runs" do
+  # Predicted: no mark while writing, and the preview adds the row to the
+  # table the line above would add (note 3209); then the run adds it.
+  it "is not marked, previews with the table, and runs" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       log = notes.create(nil, "Log", format: "markdown", body: "").id
@@ -120,7 +120,9 @@ describe "a step that names a table an earlier step adds" do
       steps = "  Tasks of [[Inbox]] as calls\n  Decompose calls as call and others"
       add = %(  Add a row to table named "Filed calls" in [[Log]] from call)
       run = tt_run(notes, "#{TT_ADD}\n#{steps}\n#{add}")
-      run.preview[3].reason.should eq "known once line 2 has run"
+      sight = run.preview[3]
+      sight.reason.should be_nil
+      sight.changes.flat_map { |c| c.differing[0] }.should eq ["| Call the bank | 2026-12-21 |"]
       run.run!
       run.status.done?.should be_true
       tt_body(notes, log).should eq "#{TT_TABLE}\n| Call the bank | 2026-12-21 |"

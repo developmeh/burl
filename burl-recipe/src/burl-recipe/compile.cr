@@ -67,16 +67,19 @@ module BurlRecipe
     end
 
     # The plan of the recipe's steps against the notebook as it is now,
-    # writing nothing.
-    def compile : Array(Plan::Node)
-      compile_plan(@records.map(&.step))
+    # writing nothing. `carry`, for a preview, shows each step after the
+    # ones before it; a run's own plan is made as the notebook is.
+    def compile(carry : Bool = false) : Array(Plan::Node)
+      compile_plan(@records.map(&.step), carry: carry)
     end
 
     # A fresh compile of `steps`: no note counts as written yet.
-    private def compile_plan(steps : Array(Step), unset : Array(String) = [] of String) : Array(Plan::Node)
+    private def compile_plan(steps : Array(Step), unset : Array(String) = [] of String,
+                             carry : Bool = false) : Array(Plan::Node)
       forget_writes!
       plan = [] of Plan::Node
-      @host.planning { plan = compile_steps(steps, unset) }
+      work = -> { plan = compile_steps(steps, unset) }
+      carry ? @host.previewing { work.call } : @host.planning { work.call }
       plan
     end
 

@@ -112,7 +112,7 @@ module Burl
       run.before_step = check
       run.each_item = check
       conditions = run.foresee_conditions
-      nodes = conditions.last?.try(&.stops?) ? [] of BurlRecipe::Run::Plan::Node : run.compile
+      nodes = conditions.last?.try(&.stops?) ? [] of BurlRecipe::Run::Plan::Node : run.compile(carry: true)
       {conditions, nodes, now.to_s("%Y-%m-%d")}
     rescue BurlRecipe::Run::GaveWay
       nil

@@ -64,6 +64,13 @@ module BurlRecipe
         yield
       end
 
+      # Runs a planning that shows a person each step after the ones before
+      # it: a preview. A host may keep what a step would change, for the
+      # steps after it, and writes none of it.
+      def previewing(& : ->) : Nil
+        planning { yield }
+      end
+
       # The slot a built-in names as what `as x` binds, or nil.
       abstract def result_slot(verb : String) : String?
       abstract def resolve(ref : BurlMd::WikiLinks::Ref) : Int64?
@@ -410,7 +417,7 @@ module BurlRecipe
     # note's own steps, in its own scope, and says all they would do. The
     # records keep the plan, though a run compiles its own when it starts.
     def preview : Array(Foresight)
-      plan = compile
+      plan = compile(carry: true)
       attach(@records, plan)
       plan.map { |node| sight(node) }
     end
@@ -430,7 +437,7 @@ module BurlRecipe
           unset << slot.name
         end
       end
-      compile_plan(@records.map(&.step), unset).map { |node| sight(node) }
+      compile_plan(@records.map(&.step), unset, carry: true).map { |node| sight(node) }
     end
 
     # A name `step` reads that an earlier step binds and this preview

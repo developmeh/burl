@@ -292,6 +292,20 @@ private module Templates
       next wrong << "did not plan: #{plan}" if plan.is_a?(String)
       wrong.concat(ir_wrong(notes, note, vocabulary)) unless made.template == "part way"
       runner = -> { Burl::Recipe::Run.new(notes, plan, vocabulary, DAY) }
+      # A preview carries each step's lines to the steps after it, and writes
+      # none: with a step that changes a line put first, another connection
+      # sees no commit (note 3209).
+      watch = Burl::Database.open_reader(db.path, read_only: true)
+      begin
+        seen = watch.db.scalar("PRAGMA data_version")
+        led = note.body.sub("Recipe: r\n", "Recipe: r\n  Add text \"carried\" to [[Trace]]\n")
+        leading = Burl::Recipe::Run.plan(led, note.format, vocabulary, note.id)
+        next wrong << "did not plan with a step before it: #{leading}" if leading.is_a?(String)
+        Burl::Recipe::Run.new(notes, leading, vocabulary, DAY).preview
+        wrong << "the preview wrote" unless watch.db.scalar("PRAGMA data_version") == seen
+      ensure
+        watch.close
+      end
       before = state(notes)
       sights = runner.call.preview
       wrong << "the preview wrote" unless state(notes) == before
@@ -341,6 +355,86 @@ private module Templates
   end
 end
 
+# Every verb the previews below ask for, to hold them to the registry.
+class Burl::Recipe::Run::VerbsHost
+  class_getter previewed = Set(String).new
+
+  def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
+    @@previewed << verb
+    previous_def
+  end
+end
+
+# The wordings no template draws, a step each, so that every verb a recipe
+# can name is previewed. `rows.add`, `tasks.move` and `task.move` have no
+# recipe wording (`recipe: false`).
+private module Wordings
+  NO_RECIPE = ["task.move", "tasks.move", "rows.add"]
+
+  private PLACE = %(line like "Pay*" in [[Plan]])
+  private HEAD  = %(heading named "Log" in [[Plan]])
+  private FENCE = ":\n    ```\n    ls\n    ```"
+
+  STEPS = [
+    %(Add text "a" to [[Plan]] with literal),
+    "Add text to [[Plan]]#{FENCE}",
+    "Add text to [[Plan]] with literal#{FENCE}",
+    %(Add text "a" to #{HEAD}),
+    %(Add text "a" to #{HEAD} with literal),
+    "Add text to #{HEAD}#{FENCE}",
+    "Add text to #{HEAD} with literal#{FENCE}",
+    %(Add text "a" before #{PLACE}),
+    %(Add text "a" before #{PLACE} with literal),
+    "Add text before #{PLACE}#{FENCE}",
+    "Add text before #{PLACE} with literal#{FENCE}",
+    %(Add text "a" after #{PLACE}),
+    %(Add text "a" after #{PLACE} with literal),
+    "Add text after #{PLACE}#{FENCE}",
+    "Add text after #{PLACE} with literal#{FENCE}",
+    "Delete text of #{HEAD}",
+    %(Replace #{PLACE} with "new"),
+    %(Replace #{PLACE} with literal "new"),
+    %(Replace text of #{PLACE} with "new"),
+    %(Replace text of #{PLACE} with literal "new"),
+    %(Replace text of [[Plan]] with literal "new"),
+    %(Add remark "x" to #{PLACE}),
+    %(Add table "T" to [[Plan]] with columns "A"),
+    %(Make markdown note "N1" under [[Box]]),
+    %(Make todo.txt note "N2" under [[Box]]),
+    %(Make plain note "N3" under [[Box]]),
+    %(Make rich text note "N4" under [[Box]]),
+    %(Make code note "N5" under [[Box]]),
+    %(Make note "N6" under [[Box]] from template [[Tpl]]),
+    %(Clear all "changes"),
+  ]
+
+  # Previews `step` after a step that changes a line. Gives what is wrong.
+  def self.check(step : String) : String?
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Plan", "## Log\n\nPay the bill\n\nCall home", format: "markdown")
+      notes.create(nil, "Trace", "", format: "todotxt")
+      notes.create(nil, "Box", "", format: "markdown")
+      notes.create(nil, "Tpl", "made", format: "markdown")
+      body = "Recipe: r\n  Add text \"carried\" to [[Trace]]\n  #{step}"
+      recipe = notes.create(nil, "r", body, format: "recipe")
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      plan = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id)
+      return "did not plan: #{plan}" if plan.is_a?(String)
+      watch = Burl::Database.open_reader(db.path, read_only: true)
+      begin
+        seen = watch.db.scalar("PRAGMA data_version")
+        reason = Burl::Recipe::Run.new(notes, plan, vocabulary, Templates::DAY).preview.last.reason
+        return "the preview wrote" unless watch.db.scalar("PRAGMA data_version") == seen
+        return reason
+      ensure
+        watch.close
+      end
+    end
+    nil
+  end
+end
+
 describe "recipes made from templates" do
   it "lints, previews, runs and takes back each as the table says" do
     all = Templates.all
@@ -361,6 +455,10 @@ describe "recipes made from templates" do
     gone.should be_empty
     found.reject! { |name, _| known.any? { |k| name.includes?(k) } }
     found.should be_empty
+    # And every verb of the registry was previewed here, so none writes in a
+    # preview.
+    Wordings::STEPS.compact_map { |step| Wordings.check(step).try { |wrong| "#{step.lines.first} :: #{wrong}" } }.should be_empty
+    (Burl::Verbs::REGISTRY.map(&.verb_spec.name) - Burl::Recipe::Run::VerbsHost.previewed.to_a).sort.should eq Wordings::NO_RECIPE.sort
   end
 end
 

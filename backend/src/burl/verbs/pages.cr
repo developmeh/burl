@@ -387,6 +387,30 @@ module Burl
     end
   end
 
+  module Verbs
+    # The pages of a preview (note 3209): each step's lines are put in them,
+    # so the step after it is previewed on what a run would have left.
+    # Nothing here can reach the file.
+    class PreviewPages < Pages
+      def initialize(notes : Notes)
+        super(notes, still: true)
+      end
+
+      # Whether an earlier step left note `id`'s lines other than the file's.
+      def changed?(id : Int64) : Bool
+        @open[id]?.try { |page| page.read != page.lines } || false
+      end
+
+      def land : Nil
+        raise "a preview's pages cannot land"
+      end
+
+      def held : Held
+        raise "a preview's pages cannot land"
+      end
+    end
+  end
+
   class Notes
     # The pages of the list call that is running, or nil.
     getter pages : Verbs::Pages? = nil
@@ -422,6 +446,33 @@ module Burl
           conn.exec "COMMIT"
         end
       end
+    end
+
+    # Runs a preview over `Verbs::PreviewPages`, in one snapshot of the file
+    # that is rolled back whatever happened, so a step's run cannot leave
+    # anything behind. Inside a caller's window the window stays theirs.
+    def previewing(&) : Nil
+      session = @db
+      return preview_pages { yield } unless session.is_a?(DB::Database)
+      session.using_connection do |conn|
+        conn.exec "BEGIN"
+        begin
+          on_connection(conn) do
+            @blocks.on_connection(conn) do
+              @merkle.on_connection(conn) { preview_pages { yield } }
+            end
+          end
+        ensure
+          conn.exec "ROLLBACK"
+        end
+      end
+    end
+
+    private def preview_pages(&) : Nil
+      @pages = Verbs::PreviewPages.new(self)
+      yield
+    ensure
+      @pages = nil
     end
 
     def paging(still : Bool = false, &) : Nil

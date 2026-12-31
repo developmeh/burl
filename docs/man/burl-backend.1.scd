@@ -277,7 +277,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	fences has a parsed form too.
 
 	*--plan* gives the resolved form of a recipe note instead: the plan a
-	preview in burl-ui makes against the notebook as it is, with the verb
+	preview in burl-ui makes: each step against the notebook as the lines
+	changed by the steps before it would leave it, with the verb
 	or step each line calls, what each name holds, and the lines that
 	would be added and removed. A step that reads what an earlier step
 	writes says which line it waits on. It carries text from the notes

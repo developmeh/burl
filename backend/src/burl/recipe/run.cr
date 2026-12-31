@@ -200,7 +200,22 @@ module Burl
         end
 
         def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
-          refusing { (listed? ? settled(verb) : forward(verb)).preview(@notes, given(args)) }
+          refusing do
+            found = listed? ? settled(verb) : forward(verb)
+            given = given(args)
+            found.preview(@notes, given).tap { carry(found, given) }
+          end
+        end
+
+        # In a preview, a step that only changes lines is run into the pages,
+        # for the steps after it to be previewed on (note 3209).
+        private def carry(verb : Verbs::VerbForward, args : Verbs::Args) : Nil
+          verb.run(@notes, args) if @notes.pages.is_a?(Verbs::PreviewPages) && verb.lines_only?
+        end
+
+        # A list call's pages are open already, and a preview's too.
+        def previewing(& : ->) : Nil
+          @notes.pages ? yield : @notes.previewing { yield }
         end
 
         # Each note's lines are read once for the whole plan (`Verbs::Pages`):
