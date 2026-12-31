@@ -1,3 +1,4 @@
+require "./tty"
 require "./upgrade"
 
 module Burl
@@ -6,17 +7,7 @@ module Burl
     # terminal. Nil when there is none, as over `ssh host cmd`: then
     # nothing is written and the command says to use `--yes`. Settable so
     # a spec can answer it.
-    class_property ask : Proc(String, String?) = ->(prompt : String) { Upgrade.read_tty(prompt) }
-
-    def self.read_tty(prompt : String) : String?
-      File.open("/dev/tty", "r+") do |tty|
-        tty.print prompt
-        tty.flush
-        tty.gets
-      end
-    rescue File::Error | IO::Error
-      nil
-    end
+    class_property ask : Proc(String, String?) = ->(prompt : String) { Tty.ask(prompt) }
 
     NO_TERMINAL = "no terminal to ask on, so nothing was changed; run it again with --yes to upgrade without asking"
 

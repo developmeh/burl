@@ -3,6 +3,7 @@ require "./identity"
 require "./identity_trust"
 require "./identity_words"
 require "./ssh_agent"
+require "./tty"
 
 module Burl
   module CLI
@@ -20,7 +21,7 @@ module Burl
 
     # Reads one answer from the terminal after printing `prompt` to it, or
     # nil when there is no terminal. Specs replace it; nothing else does.
-    class_property trust_tty : Proc(String, String?) = ->(prompt : String) { read_tty(prompt) }
+    class_property trust_tty : Proc(String, String?) = ->(prompt : String) { Tty.ask(prompt) }
 
     # The work of `.trust` (cli.cr), once its options are read.
     private def self.trust_verb(positional : Array(String), name : String?, verified : Bool, stdout : IO) : Int32
@@ -96,16 +97,6 @@ module Burl
     # `SHA256:Rk2v...p0Q`, as the frames draw a key.
     private def self.short_key(fingerprint : String) : String
       fingerprint.size <= 18 ? fingerprint : "#{fingerprint[0, 11]}...#{fingerprint[-3..]}"
-    end
-
-    private def self.read_tty(prompt : String) : String?
-      File.open("/dev/tty", "r+") do |tty|
-        tty.print prompt
-        tty.flush
-        tty.gets
-      end
-    rescue File::Error | IO::Error
-      nil
     end
   end
 end
