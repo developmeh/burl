@@ -75,7 +75,11 @@ describe "the window's parser, on a table directly under text" do
   it "gives the header the line above the delimiter row" do
     ttu_header_lines("lead\n#{table}").should eq [2]
     ttu_header_lines("one\ntwo\nthree\n#{table}").should eq [4]
-    ttu_header_lines("x | y | z\n|---|---|\n#{table}").should eq [3]
+  end
+
+  # cmark reads no table below a line that looks like a delimiter and is not one.
+  it "finds no table under a delimiter-like line of another width" do
+    ttu_header_lines("x | y | z\n|---|---|\n#{table}").should be_empty
   end
 
   it "does so in a list item" do

@@ -8,12 +8,11 @@ require "./spec_helper"
 private UNDER_TABLE = "| Version | Status |\n| --- | --- |\n| v1 | open |\n| v2 | done |"
 
 private UNDER_LEADS = {
-  "one line of text"                 => "lead",
-  "several lines of text"            => "one\ntwo\nthree",
-  "text with pipes of its own"       => "a | b | c",
-  "text that looks like a delimiter" => "x | y | z\n|---|---|",
-  "a carriage return in the text"    => "one\rtwo",
-  "lines that end CRLF"              => "one\r\ntwo\r",
+  "one line of text"              => "lead",
+  "several lines of text"         => "one\ntwo\nthree",
+  "text with pipes of its own"    => "a | b | c",
+  "a carriage return in the text" => "one\rtwo",
+  "lines that end CRLF"           => "one\r\ntwo\r",
 }
 
 private def under_read(body : String) : BurlMd::Table
@@ -88,6 +87,12 @@ describe "a table directly under text" do
     table = under_read("lead\na\n|---|\n| 1 |")
     table.line.should eq 1
     table.header.should eq ["a"]
+  end
+
+  # cmark tries a paragraph for a table at its first delimiter-like line
+  # only; when the cell counts differ there, it reads no table below.
+  it "reads no table under a line that looks like a delimiter and is not one" do
+    BurlMd.tables("x | y | z\n|---|---|\n#{UNDER_TABLE}").should be_empty
   end
 
   it "reads a table under a blank line as before" do
