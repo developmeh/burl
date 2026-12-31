@@ -254,9 +254,12 @@ module Burl
       end
 
       # The step's left edge and the bottom of row `row`'s last drawn line,
-      # on screen; nil when that line is scrolled out of view.
+      # on screen; nil when that line is scrolled out of view. Both are
+      # measured on the drawn buffer (`#body_layout`), where a bound
+      # link's id is hidden.
       private def recipe_hover_anchor(row : Int32) : {Int32, Int32}?
-        wrapped = @body_editor.wrapped_lines(@body_wrap)
+        layout = body_layout
+        wrapped = layout.wrapped_lines(@body_wrap)
         last = wrapped.rindex(&.logical_row.== row) || return nil
         rows = body_rows(wrapped)
         visual = rows.visual_of(last)
@@ -269,7 +272,7 @@ module Burl
         @recipe_hover_rows = {line_visual, visual}
         screen_row = visual - @body_scroll.offset
         return nil if screen_row < 0 || screen_row >= body_visible_rows
-        line = @body_editor.line(row)
+        line = layout.line(row)
         start = reopened_step_start(line)
         x = body_text_x + measure_text(line[0, start], @settings.font_size)
         {x, rows.y_of(visual, @body_scroll.offset, body_text_top) + ROW_HEIGHT}
