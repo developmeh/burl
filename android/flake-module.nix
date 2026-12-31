@@ -370,6 +370,10 @@
             || { echo 'the kept-answers notice is said before the pages are written'; exit 1; }
           grep -q 'if (offerNote && answers == 1)' app/src/co/burl/droid/MainActivity.kt \
             || { echo 'the kept-answers notice offers a page on a quiet open'; exit 1; }
+          # The bar a sync ended with closes when that sync's details are opened.
+          entry=$(sed -n '/private fun openEntry(/,/^    }/p' app/src/co/burl/droid/MainActivity.kt)
+          grep -q 'clearFoot()' <<< "$entry" \
+            || { echo 'the bar of a sync stays over the details it opens'; exit 1; }
           # Item 6: Remark stays in the page's text menu through the WebView's rebuilds (run (d)).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/RemarkMenu.kt test/RemarkMenuTest.kt -d remarkmenu-test.jar
           java -cp remarkmenu-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar RemarkMenuTestKt
