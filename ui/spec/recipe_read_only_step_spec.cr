@@ -47,9 +47,9 @@ private RO_EACH = "Verb: Check each {t: task}\n  Doc: Reads one task.\n  t: the 
                   "  Decompose ts as t and others\n  Check each t\n  Check each others\n\n" \
                   "Verb: Check each {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks"
 
-# Reads, then clears due dates that no task has.
-private RO_KEEP = "Verb: Keep {n: note}\n  Doc: Clears the due dates.\n  n: the note\n" \
-                  "  Tasks of n as all\n  Clear due of all"
+# Reads, then renames the note to the title it already has.
+private RO_KEEP = "Verb: Keep {n: note}\n  Doc: Names a note Inbox.\n  n: the note\n" \
+                  "  Tasks of n as all\n  Rename n to \"Inbox\""
 
 # Reads, then moves the tasks it found, which may be none.
 private RO_SWEEP = "Verb: Sweep garden {n: note}\n  Doc: Moves garden tasks to Today.\n  n: the note\n" \
@@ -59,8 +59,11 @@ private RO_ROWS = "Verb: Look at {rs: rows}\n  Doc: Reads some rows.\n  rs: the 
                   "  Decompose rs as r and others"
 
 # The app on a recipe of `steps`, from its line 2, accepted, with an Inbox
-# of three open tasks, two of them +home.
-private def ro_app(db : Burl::Database, notes : Burl::Notes, steps : Array(String)) : Burl::UI::App
+# of three open tasks, two of them +home. `bound` gives the links to it their
+# ids, as a saved note has them: unbound, a rename to its own title still
+# writes them in.
+private def ro_app(db : Burl::Database, notes : Burl::Notes, steps : Array(String),
+                   bound : Bool = false) : Burl::UI::App
   {"Look over" => RO_LOOK, "Check" => RO_CHECK, "Check each" => RO_EACH, "Keep" => RO_KEEP,
    "Sweep garden" => RO_SWEEP, "Look at" => RO_ROWS}.each do |title, body|
     notes.create(nil, title, body, format: "recipe")
@@ -69,6 +72,7 @@ private def ro_app(db : Burl::Database, notes : Burl::Notes, steps : Array(Strin
   notes.create(nil, "Today", "Walk +health", format: "todotxt")
   notes.create(nil, "Calls", "## Calls {table}\n| Task | Date |\n|---|---|\n| Call the bank | 2026-12-08 |\n| Call the vet | 2026-12-09 |", format: "markdown")
   recipe = notes.create(nil, "Plan", "Recipe: Plan\n#{steps.join('\n') { |step| "  #{step}" }}", format: "recipe")
+  notes.bind_referrers!("Inbox") if bound
   db.save
   app = Burl::UI::App.new(notes, db)
   app.ro_open!(recipe.id)
@@ -198,7 +202,7 @@ describe "Plan 430 READSTEP, a step that only reads" do
   # work done, keeps its words. Green before the change and after it.
   it "keeps nothing to do for a verb whose write found its work done" do
     with_test_db do |db|
-      app = ro_app(db, Burl::Notes.new(db.db), ["Keep [[Inbox]]", "Tasks of [[Inbox]] as inbox"])
+      app = ro_app(db, Burl::Notes.new(db.db), ["Keep [[Inbox]]", "Tasks of [[Inbox]] as inbox"], bound: true)
       lines = app.ro_preview
       lines[lines.index!("line 2   Keep") + 1].should eq("nothing to do: it is already done")
       app.recipe_step!
