@@ -129,14 +129,13 @@ module Burl
       # Removes the notebook's counts. Whether there were any. It waits for
       # a count being written, which would otherwise write the old rows back,
       # and leaves the lock file: with it gone, two could each hold one.
+      # Raises when they cannot be removed.
       def delete(id : String) : Bool
         return false unless OutsideIds.valid?(id) && folder?
         return false unless File.info?(data(id), follow_symlinks: false)
         # A lock that is not a plain file stops every writer too.
         return remove(id) unless plain?(lock(id))
         locked(id, wait: true) { remove(id) }
-      rescue
-        false
       end
 
       private def remove(id : String) : Bool

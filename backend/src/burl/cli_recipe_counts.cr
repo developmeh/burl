@@ -16,8 +16,7 @@ module Burl
       end
       counts = Recipe::Counts.new
       if delete
-        stdout.puts counts.delete(id) ? "Deleted the counts for this notebook." : "No counts for this notebook."
-        return OK
+        return recipe_counts_delete(counts, id, stdout, stderr)
       end
       table = counts.read(id)
       case table.state
@@ -31,6 +30,16 @@ module Burl
         stdout.puts "No counts for this notebook."
         OK
       end
+    end
+
+    private def self.recipe_counts_delete(counts : Recipe::Counts, id : String,
+                                          stdout : IO, stderr : IO) : Int32
+      stdout.puts counts.delete(id) ? "Deleted the counts for this notebook." : "No counts for this notebook."
+      OK
+    rescue ex : File::Error | IO::Error
+      reason = ex.is_a?(File::Error) ? ex.os_error.try(&.message) : ex.message
+      stderr.puts "Could not delete the counts for this notebook: #{reason}"
+      REFUSED
     end
 
     private def self.recipe_counts_id(path : String) : String?

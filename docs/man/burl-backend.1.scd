@@ -345,9 +345,10 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	recipes marked by the lint, the previews, and the first and last day,
 	most runs first. Recipes you run yourself in burl are not counted, only
 	those an assistant sends. *--json* writes one JSON object per line,
-	the notebook first. *--delete* removes the counts. A copy, a snapshot or
-	a fork of a notebook has its id and shares its counts, so *--delete*
-	through one removes them for all. Of the notebook it reads the id only.
+	the notebook first. *--delete* removes the counts, and exits 1, with the
+	reason, when they cannot be deleted. A copy, a snapshot or a fork of a
+	notebook has its id and shares its counts, so *--delete* through one
+	removes them for all. Of the notebook it reads the id only.
 
 *upgrade* _PATH_ [*--yes*] [*--no-backup*]
 	Bring a notebook in an older format up to this build's format, on
