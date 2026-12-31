@@ -1,3 +1,4 @@
+require "./identity_sign_or_say"
 require "./terminal_text"
 
 module Burl
@@ -77,13 +78,13 @@ module Burl
       hash = hash_of(source)
       if root = Attribution.signing_root(conn, writer)
         signer = Attribution.device_signer || Attribution.identity.not_nil!.signer(root)
-        signature = sign(signer, statement(hash, root.name, writer.client, writer.host, root.fingerprint))
+        signature = Identity.sign_or_say(signer, statement(hash, root.name, writer.client, writer.host, root.fingerprint))
         Identity.record_root!(conn, root)
         insert!(conn, hash, root.name, writer, root.fingerprint, signature)
       elsif writer.aliased && (store = Attribution.identity) &&
             (signer = Attribution.alias_signer(conn, store, writer))
         fingerprint = signer.root.fingerprint
-        signature = sign(signer, statement(hash, writer.author, writer.client, writer.host, fingerprint))
+        signature = Identity.sign_or_say(signer, statement(hash, writer.author, writer.client, writer.host, fingerprint))
         insert!(conn, hash, writer.author, writer, fingerprint, signature)
       else
         conn.exec(<<-SQL, hash, writer.author, writer.client, writer.host)
@@ -91,13 +92,6 @@ module Burl
           VALUES (?, ?, ?, ?)
           SQL
       end
-    end
-
-    private def self.sign(signer : Identity::Signs, bytes : Bytes) : Bytes
-      signer.sign(bytes)
-    rescue ex : Identity::SignRefused
-      TerminalText::ERROR.puts "burl: not saved: #{ex.message}"
-      raise ex
     end
 
     private def self.insert!(conn : DB::Connection, hash : Bytes, author : String, writer : Attribution::Writer,

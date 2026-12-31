@@ -1,3 +1,4 @@
+require "./identity_sign_or_say"
 require "./terminal_text"
 
 module Burl
@@ -109,7 +110,7 @@ module Burl
       notebook = Identity::Link.notebook_of(conn)
       if notebook && (root = Attribution.signing_root(conn, writer))
         counter = next_counter(conn, note_stable_id)
-        signature = sign(Attribution.device_signer || Attribution.identity.not_nil!.signer(root),
+        signature = Identity.sign_or_say(Attribution.device_signer || Attribution.identity.not_nil!.signer(root),
           statement(notebook, note_stable_id, hash, counter, root.name, writer.client, writer.host, root.fingerprint))
         Identity.record_root!(conn, root)
         insert!(conn, note_stable_id, hash, root.name, writer, root.fingerprint, signature, counter)
@@ -117,7 +118,7 @@ module Burl
             (signer = Attribution.alias_signer(conn, store, writer))
         fingerprint = signer.root.fingerprint
         counter = next_counter(conn, note_stable_id)
-        signature = sign(signer, statement(notebook, note_stable_id, hash, counter, writer.author, writer.client,
+        signature = Identity.sign_or_say(signer, statement(notebook, note_stable_id, hash, counter, writer.author, writer.client,
           writer.host, fingerprint))
         insert!(conn, note_stable_id, hash, writer.author, writer, fingerprint, signature, counter)
       else
@@ -128,13 +129,6 @@ module Burl
           VALUES (?, ?, ?, ?, ?)
           SQL
       end
-    end
-
-    private def self.sign(signer : Identity::Signs, bytes : Bytes) : Bytes
-      signer.sign(bytes)
-    rescue ex : Identity::SignRefused
-      TerminalText::ERROR.puts "burl: not saved: #{ex.message}"
-      raise ex
     end
 
     private def self.insert!(conn : DB::Connection, note_stable_id : String, hash : Bytes, author : String,
