@@ -63,15 +63,22 @@ module Burl
         end
       end
 
+      # A name is its holder's own choice, so it stands in quotes and "you"
+      # never does: a name cannot read as this computer's own line. A
+      # quote inside a name is drawn as '.
+      private def quoted(name : String) : String
+        %("#{Identity::Link.display_name(name).tr("\"", "'")}")
+      end
+
       private def guidance_words(stable_id : String, hash : String) : {String, Bool}
         if signer = GuidanceWrites.signer(@db, stable_id, hash)
-          name = Identity::Link.display_name(signer.name)
           yours = signer.how == "yours" || signer.how == "linked"
+          name = quoted(signer.name)
           return {yours ? "written by you, on #{name}" : "written by #{name}", true}
         end
         writer = GuidanceWrites.writer(@db, stable_id, hash)
         if writer && writer.signed
-          {"signed as #{writer.name}, not somebody you trust", false}
+          {"signed as #{quoted(writer.name)}, not somebody you trust", false}
         else
           {NOT_SIGNED, false}
         end
