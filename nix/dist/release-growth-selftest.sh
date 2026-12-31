@@ -27,6 +27,40 @@ twin() {
   echo "    end"
 }
 
+# Two functions that differ only in what a heredoc interpolates on a line of
+# its own.
+heredocs() {
+  for n in likes:like_where titles:titles_where; do
+    echo "  def self.find_${n%:*}(q)"
+    echo '    sql(<<-SQL, q)'
+    echo '      SELECT id'
+    echo '      FROM notes'
+    echo "      #{${n#*:}}"
+    echo '      SQL'
+    echo "  end"
+  done
+}
+# Two that differ only in a word of a string that is also the parameter's name,
+# and two that are one function, the parameter interpolated.
+strings() {
+  for n in box note; do
+    echo "  def self.refuse_$n($n)"
+    echo "    v = $n.color"
+    echo "    ln = $n.line"
+    echo "    raise \"a $n's gradient #{v}\", ln if v"
+    echo "    parse(v, ln)"
+    echo "  end"
+  done
+  for n in left right; do
+    echo "  def self.say_$n($n)"
+    echo "    a = 1"
+    echo "    b = 2"
+    echo "    c = 3"
+    echo "    \"#{$n.join(\",\")} #{a + b + c}\""
+    echo "  end"
+  done
+}
+
 base() {
   cat > "$repo/ui/src/app.cr" <<'CR'
 module UI
@@ -80,6 +114,8 @@ grown() {
     echo "    3"
     echo "  end"
     twin two
+    heredocs
+    strings
     echo "end"
   } > "$repo/backend/src/core.cr"
 }
@@ -105,7 +141,7 @@ both() { # both LABEL LOW HIGH
 }
 
 both "lines of code, window (no comments or blank lines)" 7 74
-both "lines of code, core" 5 15
+both "lines of code, core" 5 51
 both "rescue lines, window" 0 2
 both "rescue lines, core" 0 2
 both "places that catch any error, window" 0 1
@@ -115,7 +151,7 @@ both "places that catch any database error, core" 0 1
 both "App's methods" 1 4
 both "App's pieces of state" 1 51
 both "methods that reach 50 or more pieces (upper limit)" 0 2
-both "functions with an exact twin (4 lines or more)" 0 2
+both "functions with an exact twin (4 lines or more)" 0 4
 
 printf '%s\n' "$up" | grep -qE "pieces of state .* faster than the code" \
   && ok "a count growing past the code is marked" || fail "a count growing past the code is marked"
@@ -125,6 +161,16 @@ printf '%s\n' "$up" | grep -qE "^  ready\? +- +50$" \
   && ok "reach follows a call" || fail "reach follows a call"
 printf '%s\n' "$up" | grep -qF "one in ui/src/app.cr, two in backend/src/core.cr" \
   && ok "a new copy is listed" || fail "a new copy is listed"
+
+printf '%s\n' "$up" | grep -q 'find_likes' \
+  && fail "a heredoc's interpolation line tells two functions apart" \
+  || ok "a heredoc's interpolation line tells two functions apart"
+printf '%s\n' "$up" | grep -q 'refuse_box' \
+  && fail "a parameter's name is a word inside a string" \
+  || ok "a parameter's name is a word inside a string"
+printf '%s\n' "$up" | grep -qF "say_left in backend/src/core.cr, say_right in backend/src/core.cr" \
+  && ok "a parameter interpolated into a string is still a parameter" \
+  || fail "a parameter interpolated into a string is still a parameter"
 
 # At a release the new side is the tag just written, and the old one the tag before.
 auto=$(perl "$script" "$repo" "" v3)

@@ -1391,8 +1391,10 @@
           mutant calls    '/\$all |= \$set{\$_}/d'              "reach follows a call"
           mutant twins    's/next unless @at > 1;/next;/'       "functions with an exact twin (4 lines or more) goes up"
           mutant tagged   's/(map {(.--exclude., \$_)} @at), //' "the tag before is found"
+          mutant heredoc  's/if (@def && $line =~ \/^\\s\*#/if (0 \&\& $line =~ \/^\\s*#/' "a heredoc's interpolation line tells two functions apart"
+          mutant inside   's/defined $literal$/0/'                 "a parameter's name is a word inside a string"
 
-          echo "release-growth: every example passed, and 5 of 5 mutants were killed" > $out
+          echo "release-growth: every example passed, and 7 of 7 mutants were killed" > $out
         '';
 
         # `just release`'s darwin push (cache-darwin.sh), tested with no Mac, no network and no cachix: the

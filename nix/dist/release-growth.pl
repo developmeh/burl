@@ -70,6 +70,23 @@ sub code_of {
 
 my $DEF = qr/^(\s*)(?:(?:private|protected)\s+)?def\s+(?:self\.)?([A-Za-z_]\w*[?!=]?|\[\]=?|<=>|==|[-+*\/<>]{1,2}=?)/;
 
+# A string literal, its interpolations and the strings inside them included.
+my $STRING = qr/"(?:\\.|\#(\{(?:[^{}"]|"(?:\\.|[^"\\])*"|(?-1))*\})|[^"\\\#]|\#(?!\{))*"/;
+
+# A function's body with parameter *name* written as *to*. In a string only
+# what is interpolated is code: "a box's color" keeps its word.
+sub renamed {
+    my ($body, $name, $to) = @_;
+    my $word = qr/(?<![\w.\@])\Q$name\E(?![\w:])/;
+    $body =~ s{($STRING|'(?:\\.|[^'\\])')|$word}{
+        my $literal = $1;
+        defined $literal
+            ? $literal =~ s/(\#(\{(?:[^{}]|(?-1))*\}))/$1 =~ s{$word}{$to}gr/ger
+            : $to
+    }ge;
+    return $body;
+}
+
 sub measure {
     my ($rev) = @_;
     my %n = map { $_ => 0 } qw(window_lines core_lines window_rescue core_rescue window_any core_any
@@ -84,6 +101,11 @@ sub measure {
         my @def;           # [indent, name, params, body lines, in App]
 
         for my $line (split /\n/, $text) {
+            # A heredoc's `#{...}` line is part of its function, not a comment.
+            if (@def && $line =~ /^\s*#\{/) {
+                push @{$def[3]}, $line =~ s/^\s+|\s+$//gr;
+                next;
+            }
             next if $line =~ /^\s*(#|$)/;
             my $code = code_of($line);
             next unless $code =~ /\S/;
@@ -117,7 +139,7 @@ sub measure {
                 my (undef, undef, $params, $body) = @def;
                 my $same = join "\n", @$body;
                 my $i = 0;
-                for my $p (@$params) { $i++; $same =~ s/(?<![\w.\@])\Q$p\E(?![\w:])/\$$i/g; }
+                for my $p (@$params) { $i++; $same = renamed($same, $p, "\$$i"); }
                 # Under four lines two functions are alike by chance.
                 push @{$bodies{$same}}, "$def[1] in $path" if @$body >= 4;
                 @def = ();
