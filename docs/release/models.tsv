@@ -559,3 +559,7 @@ merged	unit	model
 2026-12-30	RENAMEGONE a step on a note that was put away fails with its reason	Claude Sonnet 5.6
 2026-12-30	PAUSEDWHY a run paused by an error says why under its step	Claude Sonnet 5.6
 2026-12-30	ASKEDONE the phone scans one note to list its questions	Claude Sonnet 5.6
+2026-12-31	ACCEPTALL the To accept page lists what waits for an accept and takes it in one press	Claude Mythos 5.2
+2026-12-31	ACCEPTMENU the File menu has a row for what waits for an accept	Claude Mythos 5.2
+2026-12-31	FIRSTRUN a recipe never accepted asks before its first run by hand	Claude Mythos 5.2
+2026-12-31	ACCEPTNAMES names on the To accept page stand in quotes, and the page and the bell say when their list could not be read	Claude Mythos 5.2
