@@ -126,7 +126,7 @@ fun main() {
         body("saveRemark").indexOf("if (of != nb)") in 0 until body("saveRemark").indexOf("engine.execute"), true)
     val saving = body("saveRemark")
     check("a remark that is not stored says so",
-        saving.split("\"Remark not saved.\"").size - 1 == 2 && "cannot take a remark" !in saving, true)
+        saving.split("\"Remark not saved.\"").size - 1 == 3 && "cannot take a remark" !in saving, true)
     val strip = body("paintAnswerStrip")
     check("the strip reads the saved questions of the screen's notebook",
         "val of = screenNb" in strip && "askedFor(it.id, of!!)" in strip && "askedFor(it.id)" !in strip, true)
@@ -139,6 +139,25 @@ fun main() {
     val linked = body("openLinkIn")
     check("a link sets the notebook before the engine's turn",
         linked.indexOf("nb = id\n") in 0 until linked.indexOf("engine.execute"), true)
+    // A redraw of the notebook on screen leaves an open sheet standing, and
+    // what a sheet writes is compared with the note in the same engine turn.
+    val shown = body("showNotebook")
+    check("a redraw of the same notebook moves an open sheet to the new frame",
+        "screenNb == nb" in shown.substringBefore("screenNb = nb") && "moveTo(frame)" in shown, true)
+    check("a sheet that is up is not dropped or read again for its note",
+        body("paintAnswerStrip").indexOf("sheetUp(") in 0 until body("paintAnswerStrip").indexOf("dropAnswerStrip()"), true)
+    fun turn(name: String) = body(name).substringAfter("engine.execute {")
+    fun before(name: String, check: String, write: String) =
+        turn(name).indexOf(check).let { it >= 0 && it < turn(name).indexOf(write) }
+    check("an answer is compared before it is written",
+        before("saveAnswers", "AnswerModel.asSeen(", "Engine.answer(") && "Engine.everyQuestion(note)" in turn("saveAnswers"), true)
+    check("a conflict is compared before it is written",
+        before("saveConflict", "ConflictModel.asSeen(", "Engine.answerConflict("), true)
+    check("a remark's line is compared before it is written",
+        before("saveRemark", "RemarkModel.asSeen(", "Engine.remark("), true)
+    check("a kept answer is compared before it is written",
+        body("writeGiven").indexOf("keptAsSeen(e)") in 0 until body("writeGiven").indexOf("Engine.answer(") &&
+            "ConflictModel.asKept(" in body("keptAsSeen") && "AnswerModel.asSeen(" in body("keptAsSeen"), true)
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("all ok")
 }
