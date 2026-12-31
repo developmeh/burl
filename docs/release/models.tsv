@@ -569,5 +569,7 @@ merged	unit	model
 2026-12-30	E2 an empty file attaches; a missing file attached again fills its entry	Claude Sonnet 5.6
 2026-12-30	INLINEMARKS a verb written in the recipe gets the marks a saved one gets	Claude Sonnet 5.6
 2026-12-30	TRUSTBAR a sync's bar closes when its details are opened	Claude Sonnet 5.6
-2026-12-30	GROWTH-COUNT	Claude Sonnet 5.6
+2026-12-30	GROWTH-COUNT a release prints how the code grew since the last one	Claude Sonnet 5.6
 2026-12-30	ASKTICK no burl-mcp tool ticks or unticks a question option	Claude Sonnet 5.6
+2026-12-31	RULECASES random recipes and the templates are held to the rules	Claude Sonnet 5.6
+2026-12-31	MUTARECIPE the mutation run takes the recipe language too	Claude Opus 5.6
