@@ -103,6 +103,36 @@ fun main() {
     check("an open that another notebook has passed leaves nothing opening",
         behind.substringAfter("writeGiven(id)").substringBefore("publishChanged(id)").contains("doneOpening(id)"), true)
 
+    // A sheet belongs to the notebook on screen when it opens, and keeps it
+    // to Save: two copies of one notebook have the same note numbers and line ids.
+    check("the screen's notebook is kept when it is drawn", "screenNb = nb" in body("showNotebook"), true)
+    for (load in listOf("loadAnswerStrip", "loadConflictStrip", "paintRemarks")) {
+        check("$load takes the screen's notebook", "val of = screenNb" in body(load), true)
+        check("$load reads only that notebook's copy",
+            body(load).indexOf("!holds(of)") in 0 until body(load).indexOf("Engine."), true)
+    }
+    for (load in listOf("loadAnswerStrip", "loadConflictStrip"))
+        check("$load saves answers into the sheet's notebook", "saveAnswers(of, " in body(load), true)
+    check("a conflict sheet saves into its own notebook", "saveConflict(of, " in body("loadConflictStrip"), true)
+    check("a remark sheet saves into its own notebook", "saveRemark(of, " in body("openRemarkWrite"), true)
+    for (write in listOf("saveAnswers", "saveConflict", "saveRemark")) {
+        check("$write is told its notebook", "private fun $write(of: String, " in main, true)
+        check("$write does not read the notebook at Save", "val of = nb" !in body(write), true)
+    }
+    for (write in listOf("saveAnswers", "saveConflict"))
+        check("$write keeps it for the sheet's notebook when another shows",
+            "of != nb || readOnlyFor != null || behind()" in body(write), true)
+    check("a remark is not stored when another notebook shows",
+        body("saveRemark").indexOf("if (of != nb)") in 0 until body("saveRemark").indexOf("engine.execute"), true)
+    check("a kept tap lets the page be tapped again",
+        bridge.split("keepTap(at,").drop(1).let { after -> after.size == 2 && after.all { "taps.release(generation)" in it.substringBefore("}") } }, true)
+    for (reopen in listOf("reopenShowing", "switchTo"))
+        check("$reopen reads the pairing of the notebook it opened", "readPaired()" !in body(reopen), true)
+    check("a tap's notebook is read once, for the page guard too",
+        "val at = nb ?: return" in bridge && Regex("""\bnb\b""").findAll(bridge).count() == 1 && "pagesDir" !in bridge, true)
+    val linked = body("openLinkIn")
+    check("a link sets the notebook before the engine's turn",
+        linked.indexOf("nb = id\n") in 0 until linked.indexOf("engine.execute"), true)
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("all ok")
 }
