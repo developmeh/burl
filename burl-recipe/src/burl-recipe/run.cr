@@ -280,6 +280,7 @@ module BurlRecipe
       # What a step that reads read, for the run panel to say after it runs:
       # a split, or a read with no name, binds no one value that says it.
       property read : Value? = nil
+      property passed : Passed? = nil
       property done : Done? = nil
       # A set step's items, in order, each with its own changes and Done
       # (`changes` and `unpredicted` are theirs, together). A step that

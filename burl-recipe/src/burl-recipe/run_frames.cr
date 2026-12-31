@@ -478,7 +478,13 @@ module BurlRecipe
     private def read_leaf(record : Record) : Nil
       step = record.step
       node = record.node
-      value = node.is_a?(Plan::Read) ? node.value : read_set(step)
+      if node.is_a?(Plan::Read)
+        value, record.passed = node.value, node.passed
+      else
+        @passed = nil
+        value = read_set(step)
+        record.passed = @passed
+      end
       parts = step.split.empty? ? [] of Part : split(step, value)
       record.read = value
       record.outcome = Outcome::Read

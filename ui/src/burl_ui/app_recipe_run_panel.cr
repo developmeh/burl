@@ -534,7 +534,7 @@ module Burl
             out << {"line #{focus.step.line} called #{focus.step.verb_title}, which ran #{recipe_steps_word(ran)}:", :hint}
           end
           recipe_change_texts(focus.changes, step).each { |text| out << {"+ #{text.sub("would ", "")}", :ok} }
-          if gives = recipe_gives_text(focus.step, focus.read)
+          if gives = recipe_gives_text(focus.step, focus.read, focus.passed)
             out << {gives, :hint}
           elsif focus.changes.empty?
             out << {"nothing to do: it was already done", :ok}
