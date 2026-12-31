@@ -47,9 +47,9 @@ private RO_EACH = "Verb: Check each {t: task}\n  Doc: Reads one task.\n  t: the 
                   "  Decompose ts as t and others\n  Check each t\n  Check each others\n\n" \
                   "Verb: Check each {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks"
 
-# Reads, then renames the note to the title it already has.
-private RO_KEEP = "Verb: Keep {n: note}\n  Doc: Names a note Inbox.\n  n: the note\n" \
-                  "  Tasks of n as all\n  Rename n to \"Inbox\""
+# Reads, then clears due dates that no task has.
+private RO_KEEP = "Verb: Keep {n: note}\n  Doc: Clears the due dates.\n  n: the note\n" \
+                  "  Tasks of n as all\n  Clear due of all"
 
 # Reads, then moves the tasks it found, which may be none.
 private RO_SWEEP = "Verb: Sweep garden {n: note}\n  Doc: Moves garden tasks to Today.\n  n: the note\n" \
@@ -167,7 +167,7 @@ describe "Plan 430 READSTEP, a step that only reads" do
   # only reads them says what a preview says, under THIS STEP'S CHANGE.
   it "says what a split of rows read, and the same of a verb that only reads rows" do
     with_test_db do |db|
-      app = ro_app(db, Burl::Notes.new(db.db), [%(Rows of [[Calls]] with table "Calls" as found), "Decompose found as r and others",
+      app = ro_app(db, Burl::Notes.new(db.db), ["Rows of [[Calls]] as found", "Decompose found as r and others",
                                                 "Look at found", "Tasks of [[Inbox]] as inbox"])
       lines = app.ro_preview
       gives = lines[lines.index!("line 3   Decompose") + 1]
@@ -185,7 +185,7 @@ describe "Plan 430 READSTEP, a step that only reads" do
 
   it "says what a split of rows gives after it runs, as its preview does" do
     with_test_db do |db|
-      app = ro_app(db, Burl::Notes.new(db.db), [%(Rows of [[Calls]] with table "Calls" as found), "Decompose found as r and others",
+      app = ro_app(db, Burl::Notes.new(db.db), ["Rows of [[Calls]] as found", "Decompose found as r and others",
                                                 "Tasks of [[Inbox]] as inbox"])
       lines = app.ro_preview
       gives = lines[lines.index!("line 3   Decompose") + 1]
