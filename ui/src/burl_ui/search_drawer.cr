@@ -92,6 +92,9 @@ module Burl
       TOGGLE_KINDS = Search::Query::ALL_KINDS - [Search::Kind::Conflicts]
 
       # The kind toggles, in `Query::ALL_KINDS`' order, and their words.
+      # `SmartView.kind_word` is a second copy, the word a saved view stores: a
+      # new word on screen must not change what a saved view reads as.
+      # `search_drawer_spec.cr` holds the two equal.
       def self.kind_label(kind : Search::Kind) : String
         case kind
         in .titles?    then "titles"
@@ -362,6 +365,9 @@ module Burl
 
       # What a group's join reads as. `any` and `all` are Paul's own
       # words (note 99 §13) and are what `Join`'s members were named for.
+      #
+      # `SmartView.join_word` is a second copy, the word a saved view stores, as
+      # `kind_word` is for `.kind_label`.
       #
       # Spelt with the member paths rather than the `.any?` / `.all?`
       # predicates, and `#toggle_join` below asks `.all?` rather than

@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "burl-backend/burl/smart_view"
 require "../src/burl_ui/search_drawer"
 require "../src/burl_ui/virtual_note"
 
@@ -13,6 +14,16 @@ private alias Q = Burl::Search::Query
 private alias Kind = Burl::Search::Kind
 
 describe Burl::UI::SearchDrawer do
+  describe "the words on screen and in a saved view" do
+    it "are the same for every kind" do
+      Burl::Search::Kind.each { |kind| SD.kind_label(kind).should eq(Burl::SmartView.kind_word(kind)) }
+    end
+
+    it "are the same for every join" do
+      Burl::Search::Join.each { |join| SD.join_label(join).should eq(Burl::SmartView.join_word(join)) }
+    end
+  end
+
   describe ".toggle_kind" do
     it "flips a kind on and off, and refuses to empty the set" do
       q = Q.new(kinds: [Kind::Body])

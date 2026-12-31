@@ -315,9 +315,10 @@ module Burl
       end
     end
 
-    # The word a kind is written as, and the kind a word names. The same
-    # five words `Burl::UI::SearchDrawer.kind_label` draws, so the drawer
-    # and the file agree by construction rather than by two tables.
+    # The word a kind is written as, and the kind a word names.
+    # `Burl::UI::SearchDrawer.kind_label` is a second copy, the word on screen,
+    # kept apart so that it can change without changing what a file reads as
+    # (`ui/spec/search_drawer_spec.cr` holds them equal).
     def self.kind_word(kind : Search::Kind) : String
       case kind
       in .titles?    then "titles"
@@ -334,9 +335,9 @@ module Burl
       nil
     end
 
-    # The word a join is written as, and the join a word names. `any`
-    # and `all` are what `Search::Join`'s own comment says a person
-    # sees, so the file and the drawer agree by construction.
+    # The word a join is written as, and the join a word names. `any` and
+    # `all` are what `Search::Join`'s own comment says a person sees;
+    # `SearchDrawer.join_label` is the second copy, on `.kind_word`'s terms.
     #
     # Spelled with the members rather than with `in .any?` like
     # `#kind_word` above, because `Performance/AnyInsteadOfEmpty` reads
