@@ -159,11 +159,20 @@ module Burl
       # VERB bar's clause picker).
       def self.preview_verb(notes : Notes, vocabulary : Vocabulary, verb_id : Int64,
                             values : Hash(String, Value), today : Time, clause : Int32 = 0) : Array(Foresight) | String
+        made = verb_preview(notes, vocabulary, verb_id, today, clause)
+        return made if made.is_a?(String)
+        made[0].preview_given(made[1], values)
+      end
+
+      # What `.preview_verb` previews, not previewed yet: a run of the
+      # clause's steps and the clause's slots, or the refusal. A caller that
+      # previews off the frame looks at the steps first.
+      def self.verb_preview(notes : Notes, vocabulary : Vocabulary, verb_id : Int64, today : Time, clause : Int32 = 0)
         verb = vocabulary.verb_notes[verb_id]? || return "This note is not a verb note."
         count = vocabulary.verb_problems(verb_id)
         return problems(count) if count > 0
         picked = verb.clauses[clause]? || return "This verb has no clause #{clause + 1}."
-        new(notes, verb_steps(vocabulary, verb_id, picked.line), vocabulary, today, pressed: true).preview_given(picked.slots, values)
+        {new(notes, verb_steps(vocabulary, verb_id, picked.line), vocabulary, today, pressed: true), picked.slots}
       end
 
       # The host a run asks: this notebook's built-in verbs, its notes and

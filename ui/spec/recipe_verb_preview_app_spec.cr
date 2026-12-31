@@ -262,3 +262,53 @@ describe "Plan 430 slice 4b, a verb note's preview: bindings and date words" do
     end
   end
 end
+
+# A verb whose clause reads a list and goes through it.
+private VV_FILE_ALL = "Verb: File all {to: note}\n  Doc: Files every task.\n  to: Where.\n" \
+                      "  Tasks of [[Inbox]] as t\n  Move t to to"
+
+private def vv_list_app(items : Int32, &)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    notes.create(nil, "Inbox", Array.new(items) { |i| "Task #{i}" }.join("\n"), format: "todotxt")
+    notes.create(nil, "Today", "", format: "todotxt")
+    verb = notes.create(nil, "File all", VV_FILE_ALL, format: "recipe")
+    db.save
+    app = Burl::UI::App.new(notes, db)
+    app.vv_window!
+    app.vv_load!(verb.id)
+    yield app
+  end
+end
+
+describe "CARRY1, a verb clause with a list previews off the frame" do
+  # Predicted: nothing is previewed when the call returns; the list's
+  # changes are there once the job has landed.
+  it "counts, then shows what it previewed" do
+    vv_list_app(5) do |app|
+      app.recipe_verb_preview!
+      app.focus_recipe_verb_value!("to")
+      app.vv_type("[[Today]]")
+      state = app.recipe_run_state.not_nil!
+      state.counting.should_not be_nil
+      state.foresight.should be_empty
+      app.jobs.drain(10.seconds)
+      state.counting.should be_nil
+      state.foresight.flat_map(&.passes).size.should eq 5
+    end
+  end
+
+  # Predicted: each letter stops the count before it.
+  it "stops the count a typed value makes stale" do
+    vv_list_app(5) do |app|
+      app.recipe_verb_preview!
+      app.focus_recipe_verb_value!("to")
+      app.vv_type("[[Today]]")
+      first = app.recipe_run_state.not_nil!.counting.not_nil!
+      app.vv_type(" ")
+      first.stopped?.should be_true
+      app.jobs.drain(10.seconds)
+      app.recipe_run_state.not_nil!.counting.should be_nil
+    end
+  end
+end

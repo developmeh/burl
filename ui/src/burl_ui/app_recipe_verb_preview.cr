@@ -151,23 +151,34 @@ module Burl
       end
 
       # What the picked clause's steps would do with the values given now;
-      # nothing while a verb with several clauses has none picked.
+      # nothing while a verb with several clauses has none picked. A clause
+      # that goes through a list previews off the frame, as a recipe that
+      # does (CARRY1, note 3209): a value typed stops the count and starts
+      # it again, so typing never waits for a list.
       private def recipe_verb_refresh!(state : RecipeRunState) : Nil
         id = @body_note_id || return
         unless clause = recipe_verb_clause
+          state.counting = nil
           state.foresight = [] of Burl::Recipe::Run::Foresight
           state.verb_refusal = nil
           return
         end
         vocabulary = recipe_vocabulary(id, @body_editor.text)
-        sights = Burl::Recipe::Run.preview_verb(@notes, vocabulary, id, recipe_verb_given(state, vocabulary),
-          recipe_run_day, clause)
-        if sights.is_a?(String)
+        given = recipe_verb_given(state, vocabulary)
+        made = Burl::Recipe::Run.verb_preview(@notes, vocabulary, id, recipe_run_day, clause)
+        if made.is_a?(String)
+          state.counting = nil
           state.foresight = [] of Burl::Recipe::Run::Foresight
-          state.verb_refusal = sights
+          state.verb_refusal = made
+          return
+        end
+        run, slots = made
+        state.verb_refusal = nil
+        if recipe_list_plan?(run.records.map(&.step)) && !@db.in_memory?
+          recipe_verb_preview_off_frame!(state, id, clause, given)
         else
-          state.foresight = sights
-          state.verb_refusal = nil
+          state.counting = nil
+          state.foresight = run.preview_given(slots, given)
         end
       end
 
@@ -416,6 +427,11 @@ module Burl
           return [{0, refusal, :fail}] of {Int32, String, Symbol}
         end
         lines = [] of {Int32, String, Symbol}
+        # Still counting: what a recipe's list preview shows meanwhile.
+        if counting = state.counting
+          recipe_counting_lines(counting, lines)
+          lines = lines.map { |indent, text, ink| {indent, Burl::WikiLinks.as_read(text), ink} }
+        end
         state.foresight.each do |sight|
           recipe_sight_lines(sight, lines)
           # What the step binds (REVIEW 1651 items 2, 4: "shot = ..." under the

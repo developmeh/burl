@@ -115,14 +115,31 @@ module Burl
       # its own (ADR-0050 B), and shows the counting state until it lands.
       private def recipe_preview_off_frame!(state : RecipeRunState, plan : Array(Burl::Recipe::Run::Step), id : Int64) : Nil
         path, text, day = @db.path, @body_editor.text, recipe_run_day
-        counting = RecipeCounting.new(@recipe_count_pause, text)
-        @recipe_count_pause = nil
-        state.counting = counting
-        state.foresight = [] of Burl::Recipe::Run::Foresight
+        counting = recipe_count_start!(state, text)
         @jobs.submit(RECIPE_PREVIEW_JOB) do
           sights = App.recipe_preview_job(path, plan, id, text, day, counting)
           -> { recipe_preview_landed!(id, counting, sights) if sights }
         end
+      end
+
+      # The same for a clause of verb note `id`, given `values`.
+      private def recipe_verb_preview_off_frame!(state : RecipeRunState, id : Int64, clause : Int32,
+                                                 values : Hash(String, Burl::Recipe::Run::Value)) : Nil
+        path, text, day = @db.path, @body_editor.text, recipe_run_day
+        counting = recipe_count_start!(state, text)
+        @jobs.submit(RECIPE_PREVIEW_JOB) do
+          sights = App.recipe_verb_preview_job(path, id, text, clause, values, day, counting)
+          -> { recipe_preview_landed!(id, counting, sights) if sights }
+        end
+      end
+
+      # A new count of `text` in `state`, which stops the one before.
+      private def recipe_count_start!(state : RecipeRunState, text : String) : RecipeCounting
+        counting = RecipeCounting.new(@recipe_count_pause, text)
+        @recipe_count_pause = nil
+        state.counting = counting
+        state.foresight = [] of Burl::Recipe::Run::Foresight
+        counting
       end
 
       # Every frame, for each preview still counting: takes its reports, so
@@ -160,23 +177,48 @@ module Burl
       # handle.
       def self.recipe_preview_job(path : String, plan : Array(Burl::Recipe::Run::Step), id : Int64, text : String,
                                   day : Time, counting : RecipeCounting) : Array(Burl::Recipe::Run::Foresight)?
+        recipe_counted(path, counting) do |notes|
+          run = Burl::Recipe::Run.new(notes, plan, Burl::Recipe::Vocabulary.of(notes, {id, text}), day, pressed: true)
+          recipe_count!(run, counting)
+          run.preview
+        end
+      end
+
+      def self.recipe_verb_preview_job(path : String, id : Int64, text : String, clause : Int32,
+                                       values : Hash(String, Burl::Recipe::Run::Value), day : Time,
+                                       counting : RecipeCounting) : Array(Burl::Recipe::Run::Foresight)?
+        recipe_counted(path, counting) do |notes|
+          vocabulary = Burl::Recipe::Vocabulary.of(notes, {id, text})
+          made = Burl::Recipe::Run.verb_preview(notes, vocabulary, id, day, clause)
+          # The frame already had the steps; a note changed since has none.
+          next [] of Burl::Recipe::Run::Foresight if made.is_a?(String)
+          run, slots = made
+          recipe_count!(run, counting)
+          run.preview_given(slots, values)
+        end
+      end
+
+      # Runs the block on a read-only handle of its own, or not at all once
+      # stopped; nil when stopped.
+      private def self.recipe_counted(path : String, counting : RecipeCounting, &)
         # Stopped while it waited for the jobs before it.
         return nil if counting.stopped?
         reader = Burl::Database.open_reader(path)
         begin
-          notes = Burl::Notes.new(reader.db)
-          run = Burl::Recipe::Run.new(notes, plan, Burl::Recipe::Vocabulary.of(notes, {id, text}), day, pressed: true)
-          run.progress = ->(line : Int32, count : Int32, label : String, word : String, said : Array(BurlRecipe::Run::Said)) do
-            counting.report(RecipeCounting::Report.new(line, count, label, word, said))
-            nil
-          end
-          run.each_item = -> { counting.check! }
-          run.preview
+          yield Burl::Notes.new(reader.db)
         rescue RecipeCounting::Stopped
           nil
         ensure
           reader.close
         end
+      end
+
+      private def self.recipe_count!(run : Burl::Recipe::Run, counting : RecipeCounting) : Nil
+        run.progress = ->(line : Int32, count : Int32, label : String, word : String, said : Array(BurlRecipe::Run::Said)) do
+          counting.report(RecipeCounting::Report.new(line, count, label, word, said))
+          nil
+        end
+        run.each_item = -> { counting.check! }
       end
 
       # The compile landed: the preview it made replaces the counting state,
