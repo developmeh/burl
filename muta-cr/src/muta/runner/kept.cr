@@ -34,11 +34,12 @@ module Muta
       end
 
       # Variables that differ between two starts with nothing changed: the
-      # first three are systemd's, the last is the temporary directory
+      # first four are systemd's (MANAGERPID changes at a reboot, the others at
+      # every start), the last is the temporary directory
       # `nix develop` makes (compared on 2026-12-28, nix 2.34.6). Any other
       # difference counts, so an unknown one costs a baseline and never
       # hides a change.
-      VOLATILE = %w(INVOCATION_ID JOURNAL_STREAM SYSTEMD_EXEC_PID NIX_BUILD_TOP)
+      VOLATILE = %w(INVOCATION_ID JOURNAL_STREAM SYSTEMD_EXEC_PID MANAGERPID NIX_BUILD_TOP)
 
       def self.fresh(root : String, taken : Time) : Baseline
         Baseline.new("#{root}-#{taken.to_utc.to_s("%Y%m%dT%H%M%SZ")}", taken, false)
