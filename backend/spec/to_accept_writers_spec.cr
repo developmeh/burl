@@ -113,7 +113,7 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
       taw_person_write(db, dana, note, ["From dana."])
       taw_as(lenovo) do
         taw_about(db, note).should eq(
-          Burl::ToAccept::About.new(1, "signed as dana-mbp, not somebody you trust", false))
+          Burl::ToAccept::About.new(1, "signed as \"dana-mbp\", not somebody you trust", false))
       end
     end
   end
@@ -124,8 +124,8 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
       taw_person_write(db, lenovo, mine, ["From lenovo."])
       taw_person_write(db, mac, theirs, ["From the Mac."])
       taw_as(lenovo) do
-        taw_about(db, mine).should eq(Burl::ToAccept::About.new(1, "written by you, on lenovo", true))
-        taw_about(db, theirs).should eq(Burl::ToAccept::About.new(1, "written by you, on pauls-mbp", true))
+        taw_about(db, mine).should eq(Burl::ToAccept::About.new(1, "written by you, on \"lenovo\"", true))
+        taw_about(db, theirs).should eq(Burl::ToAccept::About.new(1, "written by you, on \"pauls-mbp\"", true))
       end
     end
   end
@@ -138,7 +138,30 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
         Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "verified")
         taw_about(db, note).known.should be_false
         Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "trusted")
-        taw_about(db, note).should eq(Burl::ToAccept::About.new(1, "written by dana-mbp", true))
+        taw_about(db, note).should eq(Burl::ToAccept::About.new(1, "written by \"dana-mbp\"", true))
+      end
+    end
+  end
+
+  # A name stands in quotes and "you" never does, so a name cannot read as
+  # this computer's own line; a quote inside a name is drawn as '.
+  it "puts a trusted person's name in quotes, so one named like your own line does not read as yours" do
+    with_taw_home do |db, lenovo, _mac, _dana|
+      twin, odd = TawKey.new("you, on lenovo"), TawKey.new("dana\", on \"lenovo")
+      Burl::WriteTransaction.open(db.db) do |conn|
+        {twin, odd}.each { |machine| Burl::Identity.record_root!(conn, machine.root) }
+      end
+      mine, theirs, quoted = taw_note(db), taw_note(db, "Plans"), taw_note(db, "Roadmap")
+      taw_person_write(db, lenovo, mine, ["From lenovo."])
+      taw_person_write(db, twin, theirs, ["From the twin."])
+      taw_person_write(db, odd, quoted, ["From the odd one."])
+      taw_as(lenovo) do
+        taw_about(db, quoted).words.should eq("signed as \"dana', on 'lenovo\", not somebody you trust")
+        Burl::Identity::Trust.record!(db.db, lenovo, twin.fingerprint, "trusted")
+        Burl::Identity::Trust.record!(db.db, lenovo, odd.fingerprint, "trusted")
+        taw_about(db, mine).words.should eq("written by you, on \"lenovo\"")
+        taw_about(db, theirs).words.should eq("written by \"you, on lenovo\"")
+        taw_about(db, quoted).words.should eq("written by \"dana', on 'lenovo\"")
       end
     end
   end
@@ -158,7 +181,7 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
         writers.unknown(list.guidance + list.recipes).should eq(3)
         list.guidance.each do |row|
           about = writers.about(row) || fail "no answer for the row"
-          about.words.should eq("signed as lenovo, not somebody you trust")
+          about.words.should eq("signed as \"lenovo\", not somebody you trust")
         end
       end
     end
@@ -172,7 +195,7 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
         taw_about(db, note).known.should be_true
         Burl::Identity::Link.revoke_key!(db.db, lenovo, mac.fingerprint)
         taw_about(db, note).should eq(
-          Burl::ToAccept::About.new(1, "signed as pauls-mbp, not somebody you trust", false))
+          Burl::ToAccept::About.new(1, "signed as \"pauls-mbp\", not somebody you trust", false))
       end
     end
   end
@@ -182,7 +205,7 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
       note = taw_note(db)
       taw_person_write(db, lenovo, note, ["From lenovo."])
       taw_about(db, note).should eq(
-        Burl::ToAccept::About.new(1, "signed as lenovo, not somebody you trust", false))
+        Burl::ToAccept::About.new(1, "signed as \"lenovo\", not somebody you trust", false))
     end
   end
 
