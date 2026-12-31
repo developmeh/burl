@@ -350,6 +350,12 @@ module Burl
       # Whether the notebook now holds this computer's accept of the text
       # the note has now.
       private def accept_page_accepted_now?(entry : Burl::ToAccept::Entry) : Bool
+        accept_page_holds_accept?(entry)
+      rescue
+        false
+      end
+
+      private def accept_page_holds_accept?(entry : Burl::ToAccept::Entry) : Bool
         row = entry.row
         if row.kind.recipe?
           Burl::Recipe::Acceptance.new(@db.db, @notes).accepted?(row.note)
@@ -358,8 +364,6 @@ module Burl
           hash = guidance.hash_for(row.note) || return false
           guidance.accepted?(row.stable_id, hash)
         end
-      rescue
-        false
       end
 
       # --- input -------------------------------------------------------------
