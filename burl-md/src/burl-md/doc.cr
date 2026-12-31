@@ -1,4 +1,5 @@
 require "cmark"
+require "./table_source"
 
 module BurlMd
   # Parsing a body to cmark-gfm's raw tree, with every GFM extension
@@ -114,6 +115,44 @@ module BurlMd
       line = raw.scrub
       cell = Reader::CHECKBOX.match(line) || return false
       line[cell[1].size] != ' '
+    end
+
+    # A line's block quote markers and indent, and a list marker after them.
+    CONTAINER   = /\A(?:[ \t]*>)*[ \t]*/
+    LIST_MARKER = /\A(?:[-+*]|\d{1,9}[.)])[ \t]+/
+
+    # A GFM table's delimiter row, its container's markers taken off.
+    DELIMITER_ROW = /\A\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?\s*\z/
+
+    # The line a table's header is on, counted from 0 as cmark counts
+    # lines; the block answers a line's text, or nil past the last.
+    # *start* is the line cmark gives the table, *columns* its width.
+    #
+    # cmark-gfm gives a header that interrupts a paragraph the paragraph's
+    # first line (upstream issue 400), and an edit of the header then
+    # rewrites that line. So the header is found: it is the line above the
+    # first delimiter row from *start* on that both lines' cell counts fit,
+    # which is where the parser itself made the table.
+    def self.table_header_line(start : Int32, columns : Int32, & : Int32 -> String?) : Int32
+      above = yield start
+      at = start + 1
+      while line = yield at
+        below = line.scrub.sub(CONTAINER, "")
+        if above && DELIMITER_ROW.matches?(below) && cells_on(below) == columns
+          head = above.scrub.sub(CONTAINER, "")
+          head = head.sub(LIST_MARKER, "") if at - 1 == start
+          return at - 1 if cells_on(head) == columns
+        end
+        above = line
+        at += 1
+      end
+      start
+    end
+
+    # The cells GFM counts on a row: one for text with no pipe in it.
+    private def self.cells_on(row : String) : Int32
+      count = TableSource.cell_count(row)
+      count.zero? && !row.blank? ? 1 : count
     end
 
     # cmark's line numbers as indexes into `body.split('\n')`. They

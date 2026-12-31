@@ -444,6 +444,10 @@ module Burl
           # appears in this tree, and a table need not start at the top
           # of the note either.
           table_row_line = Cmark::LibCmark.cmark_node_get_start_line(p).to_i
+          # cmark gives a header under a line of text that text's line.
+          if table_header_row
+            table_row_line = BurlMd::Doc.table_header_line(table_row_line - 1, children.size) { |i| index.line?(i) } + 1
+          end
         end
 
         if type.text? || type.code? || type.code_block? || markup?(type)
@@ -481,6 +485,11 @@ module Burl
       # non-ASCII note quadratic to open (#574).
       private struct SourceIndex
         include Burl::SourceOffsets
+
+        # `#line`, or nil past the last.
+        def line?(n : Int32) : String?
+          n < @line_bytes.size ? line(n) : nil
+        end
 
         # The 0-based line *n* of the source, without its newline.
         def line(n : Int32) : String

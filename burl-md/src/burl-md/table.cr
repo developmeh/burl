@@ -308,15 +308,19 @@ module BurlMd
     # would rewrite text that is not the row. Left out for the reason a
     # table in a block quote is.
     private def self.table(node : Doc::NodeP, lines : Array(String), line_of : Array(Int32)) : Table?
-      first = Doc.line(node)
-      line = line_of[first]? || return nil
       columns = Doc::Lib.cmark_gfm_extensions_get_table_columns(node).to_i
+      # cmark's own line for the table and its header row, and the line the
+      # header is on (`Doc.table_header_line`).
+      start = Doc.line(node)
+      first = Doc.table_header_line(start, columns) { |i| line_of[i]?.try { |n| lines[n]? } }
+      line = line_of[first]? || return nil
       alignments = alignments(node, columns)
       header = [] of String
       rows = [] of Row
       last_cmark = first + 1
       Doc.children(node) do |row|
         cmark_line = Doc.line(row)
+        cmark_line = first if cmark_line == start
         last_cmark = cmark_line if cmark_line > last_cmark
         row_line = line_of[cmark_line]? || return nil
         raw = lines[row_line]? || return nil
