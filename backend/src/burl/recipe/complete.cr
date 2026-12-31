@@ -320,14 +320,13 @@ module Burl
       end
 
       # The step a line no verb reads is nearest: the one its lint mark
-      # suggests, `Did you mean "..."?`, by its first word as the linter
-      # finds it (`Linter#unknown`); nil when no step starts with that word.
+      # suggests, `Did you mean "..."?`, as the linter finds it
+      # (`BurlRecipe::Vocabulary#near`); nil when no step starts with the
+      # line's first word.
       def self.near(step : String, vocabulary : Vocabulary, body : String? = nil, note_id : Int64? = nil) : Offer?
         tokens = step_tokens(step) || return nil
         locals, parsed = own_locals(body, note_id)
-        first = tokens[0].text.downcase
-        sig = (locals + vocabulary.library.signatures).find { |s| s.elements.first?.as?(String).try(&.downcase) == first }
-        sig.try { |s| offer_of(s, vocabulary, parsed) }
+        vocabulary.library.near(tokens, locals).try { |sig| offer_of(sig, vocabulary, parsed) }
       end
 
       private def self.step_tokens(step : String) : Array(BurlRecipe::Token)?

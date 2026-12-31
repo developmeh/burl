@@ -250,21 +250,22 @@ module BurlRecipe
     end
 
     private def unknown(tokens : Array(Token)) : String
-      first = tokens[0].text.downcase
-      near = (@locals + @vocabulary.signatures).find { |s| s.elements.first?.as?(String).try(&.downcase) == first }
-      hint = near ? " Did you mean \"#{near.pattern}\"?" : ""
+      hint = @vocabulary.near(tokens, @locals).try { |near| " Did you mean \"#{near.pattern}\"?" }
       "No verb reads this step.#{hint}"
     end
 
-    # No clause takes one of the values: what the step takes there, and what
-    # it was given. Nil when each value has some clause that takes it, so
-    # two clauses really do fit.
+    # No clause takes one of the values: what the step takes there, what it
+    # was given, and `Rows from` for a list where rows are taken. Nil when
+    # each value has some clause that takes it, so two clauses really do fit.
     private def takes_none(readings : Array(Reading)) : String?
       return nil unless readings.map { |r| {r[0].skeleton, r[1].size} }.uniq!.size == 1
       readings[0][1].each_with_index do |(_, token), i|
         next if readings.any? { |r| fits?(*r[1][i]) }
         what = given(token) || next
-        return "#{readings[0][0].label} takes #{Linter.any_of(readings.map { |r| r[1][i][0] })} here; #{what}."
+        slots = readings.map { |r| r[1][i][0] }
+        text = "#{readings[0][0].label} takes #{Linter.any_of(slots)} here; #{what}."
+        rows = slots.any?(&.kind.rows?) && form_kind(token).try(&.set?)
+        return rows ? "#{text} Rows from makes rows of a list." : text
       end
       nil
     end
@@ -593,3 +594,4 @@ module BurlRecipe
 end
 
 require "./linter_calls"
+require "./linter_near"
