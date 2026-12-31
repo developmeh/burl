@@ -12,7 +12,7 @@ fun main() {
     }
 
     check("no sync: open as always", MidSync.switch(null, "nb1", hasPages = false), Switch.OPEN)
-    check("no sync, pages or not: open as always", MidSync.switch(null, "nb1", hasPages = true), Switch.OPEN)
+    check("no sync, pages kept: show them now, open behind them", MidSync.switch(null, "nb1", hasPages = true), Switch.BEHIND)
     check("to the notebook syncing: open as always", MidSync.switch("nb3", "nb3", hasPages = true), Switch.OPEN)
     check("another syncs, pages kept: show them now", MidSync.switch("nb3", "nb1", hasPages = true), Switch.FROM_PAGES)
     check("another syncs, no pages here: wait for the sync", MidSync.switch("nb3", "nb2", hasPages = false), Switch.WAIT)
@@ -41,6 +41,28 @@ fun main() {
     // them finished: the engine saves this list last.
     check("a notebook is drawn from pages a publish finished",
         java.io.File("app/src/co/burl/droid/MainActivity.kt").readLines().any { "File(pagesFor(id).path + \".kept\").exists()" in it }, true)
+
+    // While a notebook opens behind its pages, only the one showing is held
+    // back; an older press holds nothing.
+    check("the one showing is opening: held", MidSync.behind("nb3", "nb3"), true)
+    check("an older press, another showing: not held", MidSync.behind("nb3", "nb1"), false)
+    check("nothing opening: not held", MidSync.behind(null, "nb1"), false)
+    // The page published again is drawn when nothing is being typed.
+    check("nothing open: draw again", MidSync.reloadWaits(sheet = false, raised = false, field = false), false)
+    check("a sheet open: wait", MidSync.reloadWaits(sheet = true, raised = false, field = false), true)
+    check("the answers raised: wait", MidSync.reloadWaits(sheet = false, raised = true, field = false), true)
+    check("typing in a field: wait", MidSync.reloadWaits(sheet = false, raised = false, field = true), true)
+    // What was given while it opened is written into its own copy before the
+    // task gives the notebook up to a newer press, and a start after a kill
+    // writes it too.
+    val main = java.io.File("app/src/co/burl/droid/MainActivity.kt").readText()
+    fun body(name: String) = main.substringAfter("private fun $name(").substringBefore("\n    }\n")
+    val behind = body("openBehind")
+    check("behind: what was given is written before the notebook is given up",
+        behind.indexOf("writeGiven(id)") in 1 until behind.indexOf("if (nb != id) return@execute"), true)
+    check("behind: the older open stops before its publish",
+        behind.indexOf("if (nb != id) return@execute") in 1 until behind.indexOf("publishBehind(id)"), true)
+    check("a start writes what was kept", "writeGiven(" in body("openNotebook"), true)
 
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("all ok")
