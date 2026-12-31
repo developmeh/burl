@@ -2,6 +2,7 @@ require "http/client"
 require "./listing"
 require "./browser"
 require "./lister_remembered"
+require "./logs"
 
 lib LibC
   # POSIX: glibc and macOS's libc both have it. `Lister::Recent.ip_key`
@@ -27,6 +28,8 @@ module Burl
     # LAN and by its recent address is one row with both tags (frame 05,
     # `#row_key`).
     class Lister < Listing::Source
+      include Logs
+
       # One line of `recent_hosts`, plus the fingerprint pinned for its
       # host in `known_hosts`, if any, and the new key kept for it in
       # `known_host_keys`, if any.
@@ -682,13 +685,6 @@ module Burl
         Listing::Row.new(name, row.host, row.address, row.port, sources,
           row.fingerprint, last_answered, misses, row.name_recorded_at, row.path, row.pairing?,
           row.moved_from, new_fingerprint, synced_at, asking, url)
-      end
-
-      private def log(line : String) : Nil
-        io = @log
-        return unless io
-        io.puts("burl-discovery: #{line}")
-        io.flush
       end
     end
   end

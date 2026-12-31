@@ -2,6 +2,7 @@ require "socket"
 require "./advert"
 require "./message"
 require "./interfaces"
+require "./logs"
 
 module Burl
   module Discovery
@@ -44,6 +45,8 @@ module Burl
     # an empty list means "cannot hear", not "nothing serving" (gap B).
     # Both defaults are what the check depends on; neither is changed.
     class Browser
+      include Logs
+
       record Heard, advert : Advert, from : Socket::IPAddress
 
       getter refusals : Int32 = 0
@@ -229,13 +232,6 @@ module Burl
           log("refused a packet from #{from}: #{ex.message}")
           nil
         end
-      end
-
-      private def log(line : String) : Nil
-        io = @log
-        return unless io
-        io.puts("burl-discovery: #{line}")
-        io.flush
       end
     end
   end

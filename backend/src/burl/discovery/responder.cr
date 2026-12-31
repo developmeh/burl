@@ -3,6 +3,7 @@ require "./advert"
 require "./message"
 require "./on_link"
 require "./interfaces"
+require "./logs"
 
 module Burl
   module Discovery
@@ -56,6 +57,8 @@ module Burl
     # table picks, as before plan 411 slice D3; a spec and a serve bound
     # to one address use that.
     class Responder
+      include Logs
+
       # RFC 6762 §10 recommends 75 minutes for records that name a host.
       TTL = 4500_u32
 
@@ -292,13 +295,6 @@ module Burl
       # The one place a datagram leaves; a spec overrides it to fail.
       protected def transmit(socket : UDPSocket, bytes : Bytes) : Nil
         socket.send(bytes, to: Socket::IPAddress.new(GROUP_V4, PORT))
-      end
-
-      private def log(line : String) : Nil
-        io = @log
-        return unless io
-        io.puts("burl-discovery: #{line}")
-        io.flush
       end
     end
   end
