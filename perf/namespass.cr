@@ -6,6 +6,9 @@ require "../backend/src/burl"
 # two of those moments, which is how long a preview, an export or a sync
 # somebody asked for can be made to wait.
 #
+# The last rows are the read of the first calls (REVIEW 3201) of a list call
+# whose verb reads the big note and finds across the notebook; its longest
+# step is to be no longer than the longest above.#
 #   namespass [tasks in the big note] [other notes] [passes]
 tasks = (ARGV[0]? || "20000").to_i
 others = (ARGV[1]? || "5000").to_i
@@ -25,11 +28,23 @@ begin
     "three reads"   => "Recipe: R\n#{read}#{read.sub("late", "b")}#{read.sub("late", "c")}",
     "a list's call" => "Recipe: R\n#{read}  Move late to [[Today]]\n",
   }
+  pages = notes.create(nil, "Pages").id
+  200.times { |i| notes.create(pages, "Page #{i}", "A page.") }
+  list = ->(step : String) do
+    "Recipe: R\n  Notes of [[Pages]] as entries\n  List entries\n\n" \
+    "Verb: List {t: notes}\n  Doc: d\n  t: the list\n  Decompose t as page and others\n  #{step}\n  List others\n\n" \
+    "Verb: List {t: no notes}\n  Doc: d\n  t: the empty list\n"
+  end
+  calls = {
+    "verb reads" => list.call(read.strip),
+    "verb finds" => list.call("Find note linking to [[Inbox]] as linking"),
+  }
   recipe = notes.create(nil, "R", "", format: "recipe").id
   db.save
 
   puts "#{tasks} tasks in Inbox, #{others} other notes, #{passes} passes each, milliseconds"
-  bodies.each do |name, body|
+  timed = bodies.map { |name, body| {name, body, false} } + calls.map { |name, body| {name, body, true} }
+  timed.each do |name, body, first_calls|
     totals = [] of Float64
     longest = [] of Float64
     steps = 0
@@ -45,7 +60,12 @@ begin
       end
       reader = Burl::Database.open_reader(path)
       begin
-        Burl::Recipe::NamePass.known(Burl::Notes.new(reader.db), body, "recipe", recipe, Time.utc(2026, 8, 23), before)
+        if first_calls
+          got = Burl::Recipe::NamePass.calls(Burl::Notes.new(reader.db), body, "recipe", recipe, Time.utc(2026, 8, 23), before)
+          raise "#{name}: nothing was read" if got.calls.empty?
+        else
+          Burl::Recipe::NamePass.known(Burl::Notes.new(reader.db), body, "recipe", recipe, Time.utc(2026, 8, 23), before)
+        end
       ensure
         reader.close
       end

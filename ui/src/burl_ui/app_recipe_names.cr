@@ -16,9 +16,12 @@ module Burl
     #
     # The places are `BurlRecipe::Names.places`. The values come from a pass
     # off the frame that compiles the open recipe as a preview does, and
-    # writes nothing (`Recipe::NamePass`). `NamePassClock` says when.
+    # writes nothing (`Recipe::NamePass`). `NamePassClock` says when. Names
+    # set inside a verb are read by a second job once that pass has landed
+    # (REVIEW 3201), so the recipe's own names never wait on it.
     class App
       NAMES_JOB = "recipe-names"
+      CALLS_JOB = "recipe-calls"
 
       # How strongly a lit place's background takes the name ink, of 255.
       NAME_LIT = 56_u8
@@ -139,8 +142,9 @@ module Burl
       # One frame of `seconds`: starts a pass when one is due, and tells one
       # that has started to give way when something else is waiting.
       def recipe_names_tick!(seconds : Float64) : Nil
-        return @recipe_kept.name_clock.leave if recipe_name_places.empty?
-        key = names_key || return @recipe_kept.name_clock.leave
+        return recipe_names_leave! if recipe_name_places.empty?
+        key = names_key || return recipe_names_leave!
+        recipe_calls_tick!(key, seconds)
         return unless @recipe_kept.name_clock.tick(key, seconds, quiet: !@jobs.others?(NAMES_JOB), running: recipe_run_going?)
         path, text, format, day, clock = @db.path, @body_editor.text, @body_format || "", recipe_run_day, @recipe_kept.name_clock
         kept = @recipe_kept
@@ -152,16 +156,57 @@ module Burl
         end
       end
 
+      private def recipe_names_leave! : Nil
+        @recipe_kept.name_clock.leave
+        @recipe_kept.calls_clock.leave
+      end
+
+      # One frame of the read of the first calls: due once the names pass of
+      # this text has landed, for a recipe with a name inside a verb.
+      private def recipe_calls_tick!(key : NamesKey, seconds : Float64) : Nil
+        kept = @recipe_kept
+        clock = kept.calls_clock
+        return clock.leave unless @body_format == Burl::Recipe::FORMAT && recipe_name_places.any? { |place| place.verb && !place.bound.zero? }
+        quiet = kept.name_clock.fresh?(key) && !@jobs.others?(CALLS_JOB)
+        return unless clock.tick(key, seconds, quiet: quiet, running: recipe_run_going?)
+        path, text, format, day = @db.path, @body_editor.text, @body_format || "", recipe_run_day
+        @jobs.submit(CALLS_JOB) do
+          read = App.recipe_calls_job(path, text, format, key[0], day, clock)
+          -> { recipe_calls_landed!(key, read) if kept.same?(@recipe_kept) }
+        end
+      end
+
+      # As `.recipe_names_job`, for the first calls.
+      def self.recipe_calls_job(path : String, text : String, format : String, id : Int64, day : Time,
+                                clock : NamePassClock(NamesKey)) : Burl::Recipe::NamePass::Calls | NamesEnd
+        off_frame_read(path, id, clock) do |notes, give_way|
+          Burl::Recipe::NamePass.calls(notes, text, format, id, day, give_way)
+        end
+      end
+
+      private def recipe_calls_landed!(key : NamesKey, read : Burl::Recipe::NamePass::Calls | NamesEnd) : Nil
+        return @recipe_kept.calls_clock.gave_way if read.is_a?(NamesEnd) && read.gave_way?
+        @recipe_kept.calls_clock.landed(key)
+        @recipe_kept.calls_read = read.is_a?(NamesEnd) ? nil : CallsRead.new(key, read, recipe_run_clock)
+        @recipe_kept.name_card_memo = nil
+      end
+
       # The work, off the frame, on a read-only handle of its own (ADR-0050
       # B). A pass nobody asked for must not close the window, so one that
       # fails says why on stderr, and the card says that it could not run.
       def self.recipe_names_job(path : String, text : String, format : String, id : Int64, day : Time,
                                 clock : NamePassClock(NamesKey)) : Burl::Recipe::NamePass::Read | NamesEnd
+        off_frame_read(path, id, clock) do |notes, give_way|
+          Burl::Recipe::NamePass.read(notes, text, format, id, day, give_way)
+        end
+      end
+
+      private def self.off_frame_read(path : String, id : Int64, clock : NamePassClock(NamesKey), &)
         give_way = -> : Nil { raise BurlRecipe::Run::GaveWay.new if clock.give_way? }
         give_way.call
         reader = Burl::Database.open_reader(path)
         begin
-          Burl::Recipe::NamePass.read(Burl::Notes.new(reader.db), text, format, id, day, give_way)
+          yield Burl::Notes.new(reader.db), give_way
         ensure
           reader.close
         end

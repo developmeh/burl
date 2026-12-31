@@ -12,13 +12,64 @@ module BurlRecipe
     # is whether their lines are this note's.
     private class Walking
       property at = 0
+      # The line of a call on the rest that was not read and comes before
+      # the steps still to walk.
+      property behind : Int32? = nil
 
-      def initialize(@nodes : Array(Plan::Node), @mine : Bool, @given : {String, String}?)
+      def initialize(@nodes : Array(Plan::Node), @mine : Bool, @given : {String, String}?,
+                     @verb : {Int64, Int32}?)
       end
+
+      getter verb : {Int64, Int32}?
 
       getter nodes : Array(Plan::Node)
       getter? mine : Bool
       getter given : {String, String}?
+    end
+
+    # `#first_calls` without a preview (REVIEW 3201, read in the
+    # background): the steps compiled with each verb gone into once and no
+    # call on the rest of a list, so it takes no longer for a long list. It
+    # writes nothing. A value that needs a call it did not read waits on
+    # that call's line. `calls` is 0 where it cannot be counted: for a verb
+    # called inside a verb, or by more than one list.
+    def background_first_calls : Array(FirstCall)
+      @entered = Set({Int64, Int32}).new
+      @skipped_call = nil
+      begin
+        plan = compile
+        sites = sites_of(plan)
+        verbs = {} of {String, Int32} => {Int64, Int32}
+        first_calls(plan, verbs, sites).map do |first|
+          count = verbs[{first.known.name, first.known.line}]?.try { |verb| sites[verb]? }
+          first.copy_with(calls: {count || 0, 0}.max)
+        end
+      ensure
+        @entered = nil
+        @skipped_call = nil
+      end
+    end
+
+    # How often each verb the recipe's own steps call is called, -1 where
+    # that is not known.
+    private def sites_of(plan : Array(Plan::Node)) : Hash({Int64, Int32}, Int32)
+      sites = {} of {Int64, Int32} => Int32
+      plan.each do |node|
+        node = node.call if node.is_a?(Plan::Unrolled)
+        next unless node.is_a?(Plan::Call) || node.is_a?(Plan::Deferred)
+        step = node.step
+        note = step.verb_note || next
+        verb = {note, step.signature.line}
+        more = step.list ? node.as?(Plan::Call).try(&.items) : 1
+        had = sites.fetch(verb, 0)
+        sites[verb] = more && had >= 0 ? had + more : -1
+      end
+      sites
+    end
+
+    private def items_of(call : Step, bindings : Hash(String, Value)) : Int32?
+      return if call.rest
+      call.list.try { |list| list_size(bindings[list.slot]?) }
     end
 
     # `#first_calls` of the plan the last preview made.
@@ -29,12 +80,17 @@ module BurlRecipe
     # One entry for each name a step of the note's own verbs sets, from
     # `plan`. Not by recursion: a list call's plan is as deep as its list is
     # long.
-    def first_calls(plan : Array(Plan::Node)) : Array(FirstCall)
+    #
+    # A background read passes `verbs`, filled with the verb each name is
+    # in, and `sites`, where a verb found called inside a verb is marked as
+    # not counted.
+    def first_calls(plan : Array(Plan::Node), verbs : Hash({String, Int32}, {Int64, Int32})? = nil,
+                    sites : Hash({Int64, Int32}, Int32)? = nil) : Array(FirstCall)
       found = {} of {String, Int32} => FirstCall
       counts = Hash({String, Int32}, Int32).new(0)
       # The line of a step that would fail, past which nothing runs.
       stopped = nil.as(Int32?)
-      walking = [Walking.new(plan, false, nil)]
+      walking = [Walking.new(plan, false, nil, nil)]
       while at = walking.last?
         node = at.nodes[at.at]?
         unless node
@@ -47,13 +103,22 @@ module BurlRecipe
           names_of(node).each do |name|
             key = {name.name, name.line}
             counts[key] += 1
-            found[key] ||= first_call(name, at.given, stopped)
+            next if found.has_key?(key)
+            at.verb.try { |verb| verbs.try(&.[key] = verb) }
+            name = Known.new(name.name, name.line, waits_on: at.behind) if at.behind
+            found[key] = first_call(name, at.given, stopped)
+          end
+          inner = node.as?(Plan::Call) || node.as?(Plan::Deferred)
+          if inner && !inner.step.rest && (note = inner.step.verb_note)
+            sites.try(&.[{note, inner.step.signature.line}] = -1)
           end
         end
         case node
         when Plan::Call
-          walking << Walking.new(node.plan, !node.step.local_line.nil?, node.given)
+          verb = node.step.verb_note.try { |id| {id, node.step.signature.line} }
+          walking << Walking.new(node.plan, !node.step.local_line.nil?, node.given, verb)
         when Plan::Deferred
+          at.behind ||= node.step.line if verbs && node.step.rest
           not_compiled(node.step, found, stopped) { |name, line| Known.new(name, line, waits_on: node.waits_on) }
         when Plan::Refused
           not_compiled(node.step, found, stopped) { |name, line| Known.new(name, line, reason: node.reason) }

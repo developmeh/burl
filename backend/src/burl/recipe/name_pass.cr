@@ -13,6 +13,36 @@ module Burl
       # 2026-12-22).
       record Read, names : Array(BurlRecipe::Run::Known), nothing : Array(BurlRecipe::Find::Nothing)
 
+      # What a background read of the first calls gave (REVIEW 3201), or the
+      # condition that would stop the run, when nothing is read.
+      record Calls, calls : Array(BurlRecipe::Run::FirstCall), stopped : BurlRecipe::Run::Checked? = nil
+
+      # The value each name set inside one of a recipe note's verbs holds in
+      # the first call that sets it (`BurlRecipe::Run#background_first_calls`),
+      # read above the first marked line as `#read` reads. It writes
+      # nothing. A markdown note's fences hold no verbs.
+      def self.calls(notes : Notes, body : String, format : String, note_id : Int64, today : Time,
+                     before_step : Proc(Nil)? = nil) : Calls
+        none = [] of BurlRecipe::Run::FirstCall
+        return Calls.new(none) unless format == FORMAT
+        vocabulary = Vocabulary.of(notes, {note_id, body})
+        marked = Recipe.lint(body, format, vocabulary, note_id).min_of?(&.line)
+        recipe = recipes(body, format, vocabulary, note_id).first? || return Calls.new(none)
+        reads, all = recipe.reads, recipe.all
+        if marked
+          reads = reads.select { |read| read.line < marked }
+          all = all.select { |read| read.line < marked }
+        end
+        steps = BurlRecipe::Run.planned(reads, all, vocabulary.library, note_id, 0, recipe.text)
+        run = Run.new(notes, steps, vocabulary, today, pressed: true)
+        run.conditions = Run.conditions(BurlRecipe::Parser.note(body))
+        if stopped = run.foresee_conditions.last?.try { |checked| checked if checked.stops? }
+          return Calls.new(none, stopped)
+        end
+        run.before_step = before_step
+        Calls.new(run.background_first_calls)
+      end
+
       # The date words, then every name `body`'s own steps bind, by the
       # line that binds it. Each fence of a markdown note is a recipe of
       # its own. A verb note gives the date words alone: its own names have no

@@ -57,6 +57,10 @@ module Burl
         property names_note : Int64? = nil
         property names_read_at = ""
         property? names_failed = false
+        # The same for the read of the first calls (`App#recipe_calls_tick!`),
+        # and what it last gave.
+        getter calls_clock = NamePassClock(NamesKey).new
+        property calls_read : CallsRead? = nil
         property name_card_memo : { {BurlRecipe::Names::Place, NamesKey, String, Int32, Bool, UInt64?}, NameCard }? = nil
 
         # A list call that starts once its frame has been shown.
@@ -94,6 +98,7 @@ module Burl
       private def forget_recipes!(db : Database) : Nil
         recipe_abandon_work!
         @recipe_kept.name_clock.leave # a pass still reading stops
+        @recipe_kept.calls_clock.leave
         forget_leave_question! unless db.same?(@db)
         @recipe_kept = db.same?(@db) ? RecipeKept.new(@recipe_kept.runs) : RecipeKept.new
       end

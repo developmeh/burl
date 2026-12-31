@@ -28,6 +28,10 @@ module Burl
         def self.run : From
           new("from this run")
         end
+
+        def self.read(time : String) : From
+          new("read just now, #{time}")
+        end
       end
 
       # The most items of a list, or cells of a row in it, a card shows.
@@ -66,11 +70,12 @@ module Burl
       end
 
       # Which call of a verb the value is from, when more than one sets the
-      # name, above where it was read.
+      # name or how many do is not counted (0), above where it was read.
       private def self.footer(from : From, call : BurlRecipe::Run::FirstCall?) : Array(String)
-        return [from.text] unless call && call.calls > 1
+        return [from.text] unless call && call.calls != 1
+        which = call.calls.zero? ? "the first call" : "call #{call.call} of #{call.calls}"
         given = call.given.try { |name, label| ", where #{name} is #{label}" }
-        ["call #{call.call} of #{call.calls}#{given}", from.text]
+        ["#{which}#{given}", from.text]
       end
 
       # `counting...` only while a pass is due or running: nothing else would

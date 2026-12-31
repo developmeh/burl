@@ -10312,3 +10312,5 @@ empty-get-list-getting	new-empty-database,empty-get,disc:lan,disc-click:0,pull-p
 names-call-preview	recipe-preview,wait:1,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,recipe-name-card,frame:2	6	1280x800
 names-call-condition	recipe-preview,wait:1,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,recipe-name-card,frame:2	6	1280x800
 names-call-paused	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,recipe-name-card,frame:2	6	1280x800
+names-call-background	wait:1,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,wait:1,recipe-name-card,frame:2	6	1280x800
+names-call-nested	wait:1,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,wait:1,recipe-name-card,frame:2	6	1280x800

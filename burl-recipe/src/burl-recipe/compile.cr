@@ -25,7 +25,7 @@ module BurlRecipe
       # so the clause for an empty list runs; `label` names the first item
       # of a list it goes through (a task's text, a row's key).
       record Call, step : Step, plan : Array(Node), empty : Bool = false, label : String? = nil,
-        word : String = "item", given : {String, String}? = nil
+        word : String = "item", given : {String, String}? = nil, items : Int32? = nil
 
       # A call going through a list (RL8): the call itself, each pass of
       # its clause for a list, one per item, and the call that reached the
@@ -175,7 +175,11 @@ module BurlRecipe
         return Plan::Deferred.new(step, waiting[name], name, reader?(step) ? [] of Int64 : slot_notes(step),
           adds: waiting[name] > 0 ? adds(step, name, waiting) : nil)
       end
-      return compile_call(step) if step.verb_note
+      if note = step.verb_note
+        # A read that goes into each verb once (`#background_first_calls`).
+        return skip_call(step) unless @entered.try(&.add?({note, step.signature.line})) != false
+        return compile_call(step)
+      end
       if line = renamed_line(step)
         return Plan::Deferred.new(step, line, nil, reader?(step) ? [] of Int64 : slot_notes(step))
       end
@@ -267,6 +271,11 @@ module BurlRecipe
         if following = pass.steps[pass.at]?
           @before_step.try(&.call)
           passing(pass.plan) if following.rest
+          # Nor does that read go on with the rest of a list.
+          if following.rest && @entered
+            place(pass, following, skip_call(following))
+            next
+          end
           unless following.rest && waited_name(following, pass.waiting).nil?
             place(pass, following, compile_step(following, pass.waiting))
             next
@@ -282,7 +291,7 @@ module BurlRecipe
           @labels.pop
           call = pass.call || step
           node = Plan::Call.new(call, pass.plan, pass.empty, pass.label, pass.word,
-            given_of(call, pass.bindings, pass.label, pass.plan))
+            given_of(call, pass.bindings, pass.label, pass.plan), items_of(call, pass.bindings))
           above = open.last? || return node
           enter_scope(above)
           rest = above.steps[above.at]

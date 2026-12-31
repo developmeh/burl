@@ -52,6 +52,10 @@ module BurlRecipe
     @skips_calls = false
     @skipped_call : Int32? = nil
 
+    # The verbs a `#background_first_calls` compile has gone into, each by
+    # its note and the line of the clause it was called by; nil otherwise.
+    @entered : Set({Int64, Int32})? = nil
+
     # The line of each Find that `#known_names` read an empty list for, and
     # whether the step gives several names. One that waits on a line is not
     # here, since what it finds is not known yet.
