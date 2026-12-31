@@ -298,3 +298,182 @@ describe "a question's ticks and burl-mcp's tools (note 2899)" do
     end
   end
 end
+
+# A call through the protocol, as a client sees a kept answer.
+private def protocol_call(tools : Burl::MCP::Tools, name : String, args) : JSON::Any
+  line = {jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: name, arguments: args}}.to_json
+  JSON.parse(Burl::MCP::Protocol.new(tools).handle_line(line).not_nil!)["result"]
+end
+
+# A newer burl upgrades the file under the server: it adds a table.
+private def upgrade_under(db : Burl::Database) : Nil
+  DB.open("sqlite3://#{URI.encode_path(db.path)}") { |other| other.exec "CREATE TABLE from_a_newer_burl (x INTEGER)" }
+end
+
+private def log_entries(db : Burl::Database) : Int64
+  DB.open("sqlite3://#{URI.encode_path(db.path)}") { |raw| raw.scalar("SELECT COUNT(*) FROM write_log").as(Int64) }
+end
+
+private def with_newer(&)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    yield Burl::MCP::Tools.new(notes, db), notes, db
+  end
+end
+
+private def not_kept(db : Burl::Database, result : JSON::Any) : Nil
+  result["isError"].as_bool.should be_true
+  result["content"][0]["text"].as_s.should contain("only the person ticks")
+  log_entries(db).should eq(0)
+end
+
+private def kept(db : Burl::Database, result : JSON::Any) : Nil
+  result["isError"].as_bool.should be_false
+  log_entries(db).should eq(1)
+end
+
+describe "a question's ticks and a write burl-mcp keeps for a newer burl" do
+  it "does not keep a set_line that ticks" do
+    with_newer do |tools, notes, db|
+      note = notes.create(nil, "Asks", OPEN_ASK)
+      args = {id: note.id, stable_id: ids_of(notes, note.id)[2], text: "- [x] Yes", base: hash_of(tools, note.id)}
+      upgrade_under(db)
+      not_kept(db, protocol_call(tools, "burl_note_set_line", args))
+    end
+  end
+
+  it "does not keep a forced set_body that ticks" do
+    with_newer do |tools, notes, db|
+      note = notes.create(nil, "Asks", OPEN_ASK)
+      upgrade_under(db)
+      not_kept(db, protocol_call(tools, "burl_note_set_body", {id: note.id, body: TICKED_ASK, force: true}))
+    end
+  end
+
+  it "does not keep an append that asks and answers" do
+    with_newer do |tools, notes, db|
+      note = notes.create(nil, "Asks", "Top")
+      upgrade_under(db)
+      not_kept(db, protocol_call(tools, "burl_note_append", {id: note.id, text: TICKED_ASK}))
+    end
+  end
+
+  it "does not keep a new note that holds a ticked question" do
+    with_newer do |tools, _notes, db|
+      upgrade_under(db)
+      not_kept(db, protocol_call(tools, "burl_note_create", {title: "Asks", body: TICKED_ASK}))
+    end
+  end
+
+  it "keeps a new note that asks" do
+    with_newer do |tools, _notes, db|
+      upgrade_under(db)
+      kept(db, protocol_call(tools, "burl_note_create", {title: "Asks", body: OPEN_ASK}))
+    end
+  end
+
+  it "keeps an append below an answered question" do
+    with_newer do |tools, notes, db|
+      note = notes.create(nil, "Asks", TICKED_ASK)
+      upgrade_under(db)
+      kept(db, protocol_call(tools, "burl_note_append", {id: note.id, text: "After"}))
+    end
+  end
+
+  it "keeps a base write where the person ticked after the read" do
+    with_newer do |tools, notes, db|
+      note = notes.create(nil, "Asks", "Top\n\n#{OPEN_ASK}")
+      base = hash_of(tools, note.id)
+      ids = ids_of(notes, note.id)
+      notes.set_body(note.id, "Top\n\n#{TICKED_ASK}")
+      upgrade_under(db)
+      kept(db, protocol_call(tools, "burl_note_set_line",
+        {id: note.id, stable_id: ids[0], text: "Changed", base: base}))
+    end
+  end
+end
+
+private def linked_ask(id : String, heading_id : String = id) : String
+  "## Ship [[Plan::#{heading_id}]]? {single}\n\n- [x] Yes, per [[Plan::#{id}]]\n- [ ] No"
+end
+
+private def with_linked(&)
+  with_ticks do |tools, notes|
+    plan = notes.create(nil, "Plan", "p")
+    other = notes.create(nil, "Other plan", "p")
+    note = notes.create(nil, "Asks", linked_ask(plan.stable_id))
+    yield tools, notes, note, plan, other
+  end
+end
+
+describe "a link's id under a tick" do
+  it "is not changed in a ticked option" do
+    with_linked do |tools, notes, note, _plan, other|
+      args = {id: note.id, stable_id: ids_of(notes, note.id)[2],
+              text: "- [x] Yes, per [[Plan::#{other.stable_id}]]", base: hash_of(tools, note.id)}
+      not_allowed(notes, "Ship") { tick_call(tools, "burl_note_set_line", args) }
+    end
+  end
+
+  it "is not removed from a ticked option" do
+    with_linked do |tools, notes, note, _plan, _other|
+      args = {id: note.id, stable_id: ids_of(notes, note.id)[2],
+              text: "- [x] Yes, per [[Plan]]", base: hash_of(tools, note.id)}
+      not_allowed(notes, "Ship") { tick_call(tools, "burl_note_set_line", args) }
+    end
+  end
+
+  it "is not changed in an answered question's heading" do
+    with_linked do |tools, notes, note, _plan, other|
+      args = {id: note.id, stable_id: ids_of(notes, note.id)[0],
+              text: "## Ship [[Plan::#{other.stable_id}]]? {single}", base: hash_of(tools, note.id)}
+      not_allowed(notes, "Ship") { tick_call(tools, "burl_note_set_line", args) }
+    end
+  end
+
+  it "is added by a rename, in an answered question's heading" do
+    with_ticks do |tools, notes|
+      plan = notes.create(nil, "Plan", "p")
+      note = notes.create(nil, "Asks", "## Ship [[Plan]]? {single}\n\n- [x] Yes\n- [ ] No")
+      tick_call(tools, "burl_note_rename", {id: plan.id, title: "Road"})
+      body_of(notes, note.id).should start_with("## Ship [[Plan::#{plan.stable_id}]]? {single}")
+    end
+  end
+
+  it "is added where the link had none, a labeled one included" do
+    with_ticks do |tools, notes|
+      plan = notes.create(nil, "Plan", "p")
+      note = notes.create(nil, "Asks", "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No")
+      notes.set_body(note.id, "## Ship it? {single}\n\n- [x] Yes, per [[Plan|the plan]]\n- [ ] No")
+      line = "- [x] Yes, per [[Plan::#{plan.stable_id}|the plan]]"
+      tick_call(tools, "burl_note_set_line",
+        {id: note.id, stable_id: ids_of(notes, note.id)[2], text: line, base: hash_of(tools, note.id)})
+      body_of(notes, note.id).should contain(line)
+    end
+  end
+end
+
+describe "an option that starts Other: and words" do
+  it "is not allowed from a plain write, with how to ask it" do
+    with_ticks do |tools, notes|
+      note = notes.create(nil, "Asks", "Top")
+      text = "## Which? {single}\n\n- [ ] Yes\n- [ ] Other: Juniper"
+      error = expect_raises(Burl::MCP::Tools::ToolFailure) do
+        tick_call(tools, "burl_note_append", {id: note.id, text: text})
+      end
+      error.message.not_nil!.should contain("burl_question_ask with other: true")
+      body_of(notes, note.id).should eq("Top")
+    end
+  end
+
+  it "is not allowed from burl_question_ask, with how to ask it" do
+    with_ticks do |tools, notes|
+      note = notes.create(nil, "Asks", "Top")
+      error = expect_raises(Burl::MCP::Tools::ToolFailure) do
+        tick_call(tools, "burl_question_ask",
+          {note_id: note.id, title: "Which?", kind: "single", options: ["Yes", "Other: Juniper"]})
+      end
+      error.message.not_nil!.should contain("ask for other instead")
+    end
+  end
+end
