@@ -99,6 +99,17 @@ class Burl::UI::App
     to_accept_landed!(db, @to_accept_turn + ahead, read)
   end
 
+  # What the tab says in place of rows, as the manifest names it.
+  def bta_words : Array(String)
+    to_accept_row_words
+  end
+
+  # A second has gone by since a read failed.
+  def bta_retry_due! : Nil
+    @to_accept_retry_at = 0.0
+    bta_settle!
+  end
+
   def bta_put_off : Int32
     to_accept_put_off
   end
@@ -413,6 +424,40 @@ describe "the To accept tab's list, read off the frame" do
       app.bta_release!
       app.to_accept_count.should eq(2)
       app.to_accept_looking?.should be_false
+    end
+  end
+
+  it "keeps the last list and the File menu's row when a read fails, and reads again by itself" do
+    bta_app do |app, notes, db, _tidy|
+      app.bta_open_tab!
+      app.to_accept_count.should eq(1)
+      app.accept_menu_count.should eq(1)
+      notes.create(nil, "Sweep", body: BTA_SCHEDULED, format: "recipe")
+      app.bta_refresh_only!
+      app.bta_land!(db, 0, nil)
+      app.to_accept_count.should eq(1)
+      app.accept_menu_count.should eq(1)
+      app.bta_rows.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy|schedule"])
+      app.to_accept_looking?.should be_true
+      app.bta_retry_due!
+      app.to_accept_count.should eq(2)
+      app.accept_menu_count.should eq(2)
+      app.to_accept_looking?.should be_false
+    end
+  end
+
+  it "says the list could not be read when the first read fails, never that nothing waits, and reads again by itself" do
+    bta_app do |app, _notes, db, _tidy|
+      app.bta_hold!
+      app.bta_open_tab!
+      app.bta_land!(db, 0, nil)
+      app.to_accept_count.should be_nil
+      app.accept_menu_count.should eq(0)
+      app.bta_words.should eq(["burl could not read what waits for your accept.", "It is trying again."])
+      app.bta_release!
+      app.bta_retry_due!
+      app.to_accept_count.should eq(1)
+      app.bta_words.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy schedule"])
     end
   end
 
