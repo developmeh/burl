@@ -13,22 +13,26 @@ module Burl
   # person made since the caller read is on both sides. The questions are
   # taken together over the window's notes, so one moved whole keeps its tick.
   #
+  # A write kept in the write log opens no such window, and a newer burl's
+  # replay is not held to this, so it is compared before it is kept
+  # (`.keeping!`): what the caller changes, against the lines it read, or
+  # the file's where it read none.
+  #
   # Outside `.kept` nothing is looked at: burl itself is where a person ticks.
   module QuestionTicks
-    # Raised in place of the COMMIT.
+    # Raised in place of the COMMIT, or of the kept entry.
     class Refused < Exception
     end
 
     # `burl-md` reads an option whose text starts so as a filled field.
-    private OTHER    = "Other: "
-    private STALE    = /(\{(?:single|multi)) stale\}/
-    private BOUND_ID = /::[0-9a-f]{32}\]\]/
+    private OTHER = "Other: "
+    private STALE = /(\{(?:single|multi)) stale\}/
 
     private record Question, title : String, lines : Array(String), ticked : Bool,
-      lone_field : Bool, lone_text : Bool
+      lone_field : Bool, lone_text : Bool, unboxed_other : Bool
 
-    # A note, a question in it and the question's lines.
-    private alias Ticked = {String, String, Array(String)}
+    # A ticked question, and the note that holds it.
+    private record Ticked, note : String, question : Question
 
     private class Watch
       # Each note the open window wrote, as it was before the first write.
@@ -69,36 +73,86 @@ module Burl
       watch.before.each do |id, (title, format, lines)|
         now_title, now_format, now = read(conn, id)
         next if format == now_format && lines == now
-        was = questions(format, lines)
-        fields = was.compact_map { |q| q.title if q.lone_field }
-        was.each { |q| were << {title, q.title, q.lines} if q.ticked }
-        questions(now_format, now).each do |q|
-          # A lone field has no label, so a filled one reads as any lone
-          # option: it is known by having been a field.
-          are << {now_title, q.title, q.lines} if q.ticked || (q.lone_text && fields.includes?(q.title))
-        end
+        ticked({title, format, lines}, {now_title, now_format, now}, were, are)
       end
-      note, question = difference(are, were) || difference(were, are) || return
-      raise Refused.new("#{note} has the question \"#{question}\", and only the person ticks or " \
-                        "unticks an option of a question. Nothing was written. " \
-                        "burl_question_stale closes a question that no longer needs an answer.")
+      compare!(were, are)
     end
 
-    # The note and title of the first of `these` whose question and lines
-    # `those` does not hold as often.
-    private def self.difference(these : Array(Ticked), those : Array(Ticked)) : {String, String}?
-      left = those.map { |(_, title, lines)| {title, lines} }
-      these.each do |(note, title, lines)|
-        at = left.index({title, lines})
-        return {note, title} unless at
-        left.delete_at(at)
+    # Raises `Refused` when a write about to be kept for note `id` changes
+    # what is ticked in `from`, the lines its caller read, or the file's.
+    def self.keeping!(session : DB::Database | DB::Connection, id : Int64,
+                      change : Array(String), from : Array(String)? = nil) : Nil
+      watch?(Fiber.current) || return
+      title, format, lines = read(session, id)
+      were, are = [] of Ticked, [] of Ticked
+      ticked({title, format, from || lines}, {title, format, change}, were, are)
+      compare!(were, are)
+    end
+
+    # `.keeping!` for a note that is not made yet.
+    def self.keeping_new!(title : String, format : String, lines : Array(String)) : Nil
+      watch?(Fiber.current) || return
+      were, are = [] of Ticked, [] of Ticked
+      ticked({title, format, [] of String}, {title, format, lines}, were, are)
+      compare!(were, are)
+    end
+
+    # Adds one note's ticked questions, before and after a write.
+    private def self.ticked(before : {String, String, Array(String)}, after : {String, String, Array(String)},
+                            were : Array(Ticked), are : Array(Ticked)) : Nil
+      was = questions(before[1], before[2])
+      fields = was.compact_map { |q| BurlMd::WikiLinks.as_read(q.title) if q.lone_field }
+      was.each { |q| were << Ticked.new(before[0], q) if q.ticked }
+      questions(after[1], after[2]).each do |q|
+        # A lone field has no label, so a filled one reads as any lone
+        # option: it is known by having been a field.
+        are << Ticked.new(after[0], q) if q.ticked || (q.lone_text && fields.includes?(BurlMd::WikiLinks.as_read(q.title)))
       end
-      nil
+    end
+
+    # Raises `Refused` unless each ticked question of `are` is one of `were`,
+    # and none of `were` is left over. The unchanged ones are paired first.
+    private def self.compare!(were : Array(Ticked), are : Array(Ticked)) : Nil
+      left = were.dup
+      changed = are.reject do |now|
+        take(left) { |was| was.question.title == now.question.title && was.question.lines == now.question.lines }
+      end
+      added = changed.reject do |now|
+        take(left) { |was| ids_added?(was.question.lines, now.question.lines) }
+      end
+      found = added.first? || left.first? || return
+      hint = if found.question.unboxed_other
+               " An option that starts \"Other: \" and words reads as filled in: " \
+               "ask with burl_question_ask with other: true, or word the option otherwise."
+             end
+      raise Refused.new("#{found.note} has the question \"#{found.question.title}\", and only the person " \
+                        "ticks or unticks an option of a question. Nothing was written. " \
+                        "burl_question_stale closes a question that no longer needs an answer.#{hint}")
+    end
+
+    private def self.take(from : Array(Ticked), & : Ticked -> Bool) : Bool
+      at = from.index { |one| yield one } || return false
+      from.delete_at(at)
+      true
+    end
+
+    # Whether `now` is `were` with at most a link's id added where the link
+    # had none: a rename binds one. An id that changes or goes points the
+    # same words at another note.
+    private def self.ids_added?(were : Array(String), now : Array(String)) : Bool
+      return false unless were.size == now.size
+      were.zip(now).all? do |old, new|
+        next true if old == new
+        next false unless BurlMd::WikiLinks.as_read(old) == BurlMd::WikiLinks.as_read(new)
+        had = BurlMd::WikiLinks.extract(old).map(&.id)
+        has = BurlMd::WikiLinks.extract(new).map(&.id)
+        had.size == has.size && had.zip(has).all? { |was, is| was.nil? || was == is }
+      end
     end
 
     # The questions of a note's `lines`, each from its heading to the end of
-    # its last option, without what a write may change under a tick: the
-    # stale word, and the id burl binds into a link.
+    # its last option, without the stale word, which a write may change under
+    # a tick.
     private def self.questions(format : String, lines : Array(String)) : Array(Question)
       found = [] of Question
       return found unless format == "markdown"
@@ -107,14 +161,12 @@ module Burl
       boxes = MarkdownTasks.scan(body).select(&.checked).map(&.line)
       BurlMd.questions(body).each do |q|
         last = {q.marker_line, q.items.last?.try(&.last_line) || 0}.max
-        ticked = q.items.any? { |i| i.checked? || i.filled_label == OTHER } ||
-                 boxes.any? { |line| q.line <= line <= last }
-        text = (q.line..last).map do |at|
-          line = lines[at].gsub(BOUND_ID, "]]")
-          at == q.marker_line ? line.sub(STALE, "\\1}") : line
-        end
+        boxed = q.items.any?(&.checked?) || boxes.any? { |line| q.line <= line <= last }
+        other = q.items.any? { |i| i.filled_label == OTHER }
+        text = (q.line..last).map { |at| at == q.marker_line ? lines[at].sub(STALE, "\\1}") : lines[at] }
         lone = q.items.size == 1 ? q.items.first : nil
-        found << Question.new(q.title, text, ticked, !!lone.try(&.field?), !!lone.try { |i| !i.field? })
+        found << Question.new(q.title, text, boxed || other, !!lone.try(&.field?),
+          !!lone.try { |i| !i.field? }, other && !boxed)
       end
       found
     end

@@ -847,6 +847,7 @@ module Burl
       sort_key ||= next_sort_key(parent_id) if waiting_queue
       created = WriteLog::Created.new(Notes.fold_title(title, refuse_empty: true), format, parent,
         sort_key, icon, extension, Blocks.split(body))
+      QuestionTicks.keeping_new!(created.title, format, Blocks.split(body))
       WriteLog.keep!(@db, "create", stable_id, nil, created.to_json, ex)
     end
 
@@ -1391,8 +1392,9 @@ module Burl
     # (`WriteLog.keep_save!`). A `KeptInLog` from a writer this one
     # called is passed on as it is, so one save is never kept twice.
     private def keep_save!(id : Int64, refused : Exception, base : String,
-                           change : Array({String?, String})) : NoReturn
+                           change : Array({String?, String}), read : Array(String)? = nil) : NoReturn
       raise refused if refused.is_a?(KeptInLog)
+      QuestionTicks.keeping!(@db, id, change.map(&.[1]), read)
       WriteLog.keep_save!(@db, id, base, change, refused)
     end
 
@@ -1850,7 +1852,8 @@ module Burl
     rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log with the caller's read as its
       # base, or unknown for a forced write, which read nothing (WLOG-2).
-      keep_save!(id, ex, force ? WriteLog::UNKNOWN_BASE : WriteLog.base_of(base), lines)
+      keep_save!(id, ex, force ? WriteLog::UNKNOWN_BASE : WriteLog.base_of(base), lines,
+        force ? nil : base.map(&.text))
     end
 
     # A forced write: `lines` with no base, which may not overwrite a
@@ -2004,7 +2007,7 @@ module Burl
       # base (WLOG-2). `lines` is set before the window opens, so a
       # refusal always finds it.
       raise ex unless lines
-      keep_save!(id, ex, WriteLog.base_of(base), lines)
+      keep_save!(id, ex, WriteLog.base_of(base), lines, base.map(&.text))
     end
 
     # Raised by `#blocks_at` when a base hash names something that is not
