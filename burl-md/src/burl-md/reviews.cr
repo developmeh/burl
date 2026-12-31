@@ -1,11 +1,14 @@
 require "digest/sha256"
+require "random/secure"
 
 module BurlMd
   # Reads the `{review}` marks (plan 3233). A mark counts only where cmark
   # reads words: each candidate is swapped for a plain word and the body
   # parsed, so code, comments and link definitions need no rules here.
   module Reviews
-    MARK = /(?<=[ \t])\{(?:review( stale)?(?: ([0-9a-f]{32}))?|approved on ([^{}\p{Cc}]+?) (\d{4}-\d{2}-\d{2}) ([0-9a-f]{32}))\}/
+    # A computer's name is at most 64 characters, as a sender's name is, so
+    # a mark inside a signed section has room for no more than that.
+    MARK = /(?<=[ \t])\{(?:review( stale)?(?: ([0-9a-f]{32}))?|approved on ([^{}\p{Cc}]{1,64}?) (\d{4}-\d{2}-\d{2}) ([0-9a-f]{32}))\}/
 
     # A mark ending its line, and one before a heading's closing `##`.
     AT_END        = /#{MARK}\z/
@@ -27,18 +30,16 @@ module BurlMd
 
     # What one parse says about the body.
     private class Tree
-      # A word the body does not hold, which stands for a mark in the parse.
-      getter word : String
+      # Stands for a mark in the parse. Random, so no note can hold it,
+      # written out or as HTML entities.
+      getter word = "zzburlreview#{Random::Secure.hex(8)}n"
       getter words = Set(Int32).new # candidate lines read as words
       getter headings = [] of Heading
       getter blocks = {} of Int32 => Int32 # a marked code block's first line to its last
       getter rows = Set(Int32).new         # table lines
-      getter images = [] of {Int32, String}
+      getter images = {} of Int32 => Array(String)
 
-      def initialize(@word)
-      end
-
-      # The candidate line *text* names, if it holds the word.
+      # The candidate line *text* names, if it starts with the word.
       def line_in(text : String) : Int32?
         at = text.index(word) || return nil
         text[(at + word.size)..].to_i?(strict: false)
@@ -46,6 +47,22 @@ module BurlMd
 
       def lines_in(text : String, & : Int32 ->) : Nil
         text.split(word).skip(1).each { |rest| rest.to_i?(strict: false).try { |i| yield i } }
+      end
+    end
+
+    # The headings by line, so that no mark searches them all.
+    private class Index
+      getter covering = {} of Int32 => Heading # each heading line to its heading
+      getter top = [] of Heading
+      getter at = {} of Int32 => Int32 # a top heading's marker line to its place in `top`
+
+      def initialize(headings : Array(Heading))
+        headings.each do |heading|
+          (heading.first..heading.last).each { |i| covering[i] = heading }
+          next unless heading.top
+          at[heading.marker] = top.size
+          top << heading
+        end
       end
     end
 
@@ -62,14 +79,22 @@ module BurlMd
       candidates = candidates(lines)
       return found if candidates.empty?
       tree = parse(lines, candidates)
-      real = candidates.select { |i, c| real?(lines, tree, i, c) }
-      real.each do |i, candidate|
-        scope, first, last = covered(lines, tree, i)
-        pictures = tree.images.compact_map { |(at, url)| url if first <= at <= last }
+      index = Index.new(tree.headings)
+      real = candidates.select { |i, c| real?(lines, tree, index, i, c) }
+      # From the end, because a section's code depends on whether the marks
+      # inside it hold, and those are on later lines.
+      holds = Set(Int32).new
+      real.keys.reverse_each do |i|
+        scope, first, last = covered(lines, tree, index, i)
+        pictures = [] of String
+        (first..last).each { |j| tree.images[j]?.try { |urls| pictures.concat(urls) } }
         digests = pictures.map { |url| (yield url).as(String | PictureGap) }
-        found << review(lines, real, i, candidate, scope, first, last, pictures, digests)
+        texts = -> { (first..last).map { |j| covered_text(lines[j], real[j]?, j == i, holds.includes?(j)) } }
+        review = review(lines[i], texts, i, real[i], scope, first, last, pictures, digests)
+        holds << i unless review.state.dead?
+        found << review
       end
-      found
+      found.reverse!
     end
 
     private def self.candidates(lines : Array(String)) : Hash(Int32, Candidate)
@@ -87,15 +112,11 @@ module BurlMd
     end
 
     private def self.parse(lines : Array(String), candidates : Hash(Int32, Candidate)) : Tree
-      word = "zzburlreview"
-      while lines.any?(&.includes?(word))
-        word += "q"
-      end
+      tree = Tree.new
       swapped = lines.map_with_index do |line, i|
         next line unless c = candidates[i]?
-        "#{line.byte_slice(0, c.from)}#{word}#{i}zz#{line.byte_slice(c.to)}"
+        "#{line.byte_slice(0, c.from)}#{tree.word}#{i}zz#{line.byte_slice(c.to)}"
       end
-      tree = Tree.new(word)
       Doc.with_tree(Doc.spaced_returns(swapped.join('\n'))) { |root| walk(root, tree) }
       tree
     end
@@ -115,7 +136,7 @@ module BurlMd
         end
       when .image?
         url = String.new(Doc::Lib.cmark_node_get_url(p))
-        tree.images << {Doc.line(p), url}
+        (tree.images[Doc.line(p)] ||= [] of String) << url
       else
         if String.new(Doc::Lib.cmark_node_get_type_string(p)) == "table"
           (Doc.line(p)..Doc::Lib.cmark_node_get_end_line(p).to_i - 1).each { |i| tree.rows << i }
@@ -133,23 +154,23 @@ module BurlMd
         Doc.type(Doc::Lib.cmark_node_parent(p)).document?)
     end
 
-    private def self.real?(lines : Array(String), tree : Tree, i : Int32, c : Candidate) : Bool
+    private def self.real?(lines : Array(String), tree : Tree, index : Index, i : Int32, c : Candidate) : Bool
       return false unless tree.words.includes?(i)
       return false if tree.rows.includes?(i) || TASK.matches?(lines[i])
-      heading = tree.headings.find { |h| h.first <= i <= h.last }
+      heading = index.covering[i]?
       return !c.closer unless heading
       return false unless i == heading.marker
       !Boards::HEADING_MARK.matches?(lines[i].byte_slice(0, c.from).rstrip)
     end
 
-    private def self.covered(lines : Array(String), tree : Tree, i : Int32) : {ReviewScope, Int32, Int32}
+    private def self.covered(lines : Array(String), tree : Tree, index : Index, i : Int32) : {ReviewScope, Int32, Int32}
       if last = tree.blocks[i]?
         return {ReviewScope::Block, i, trimmed(lines, i, last)}
       end
-      heading = tree.headings.find { |h| h.marker == i && h.top }
-      return {ReviewScope::Line, i, i} unless heading
-      after = tree.headings.find { |h| h.top && h.first > i && h.level <= heading.level }
-      {ReviewScope::Section, heading.first, trimmed(lines, i, after ? after.first - 1 : lines.size - 1)}
+      place = index.at[i]? || return {ReviewScope::Line, i, i}
+      heading = index.top[place]
+      after = (place + 1...index.top.size).find { |n| index.top[n].level <= heading.level }
+      {ReviewScope::Section, heading.first, trimmed(lines, i, after ? index.top[after].first - 1 : lines.size - 1)}
     end
 
     # *last*, less the blank lines at the end, never before *first*.
@@ -161,8 +182,8 @@ module BurlMd
       last
     end
 
-    private def self.review(lines : Array(String), real : Hash(Int32, Candidate), i : Int32, c : Candidate,
-                            scope : ReviewScope, first : Int32, last : Int32, pictures : Array(String),
+    private def self.review(line : String, texts : -> Array(String), i : Int32, c : Candidate, scope : ReviewScope,
+                            first : Int32, last : Int32, pictures : Array(String),
                             digests : Array(String | PictureGap)) : Review
       m = c.match
       word = m[5]? ? ReviewWord::Approved : m[1]? ? ReviewWord::Stale : ReviewWord::Requested
@@ -173,11 +194,10 @@ module BurlMd
               elsif digests.includes?(PictureGap::NotHere)
                 ReviewState::Unchecked
               else
-                fingerprint = fingerprint((first..last).map { |j| covered_text(lines[j], real[j]?) },
-                  digests.map(&.as(String)))
+                fingerprint = fingerprint(scope, texts.call, digests.map(&.as(String)))
                 code && code != fingerprint ? ReviewState::Dead : holding(word)
               end
-      from = lines[i].byte_slice(0, c.from).size
+      from = line.byte_slice(0, c.from).size
       Review.new(i, first, last, scope, word, state, code, m[3]?, m[4]?, from, from + m[0].size,
         fingerprint, pictures)
     end
@@ -190,12 +210,19 @@ module BurlMd
       end
     end
 
-    # A covered line as the fingerprint takes it: without its mark, the
-    # hidden id of a link between notes, or trailing spaces. An embed's id
-    # stays, as it names the line that is shown.
-    private def self.covered_text(line : String, mark : Candidate?) : String
-      if mark
-        line = line.byte_slice(0, mark.from).rstrip + line.byte_slice(mark.to)
+    # What a live mark inside what is covered reads as, to the fingerprint.
+    INNER = "{review}"
+
+    # A covered line as the fingerprint takes it: without the hidden id of a
+    # link between notes, or trailing spaces. An embed's id stays, as it names
+    # the line that is shown. The review's *own* mark is left out. An inner one
+    # that holds is what burl rewrites, so it reads as INNER whatever it says:
+    # adding one is a change, signing one is not. A dead one is text.
+    private def self.covered_text(line : String, mark : Candidate?, own : Bool, holds : Bool) : String
+      if mark && (own || holds)
+        before = line.byte_slice(0, mark.from).rstrip
+        before += " #{INNER}" unless own
+        line = before + line.byte_slice(mark.to)
       end
       if line.includes?(WikiLinks::ID_SEPARATOR) && line.valid_encoding?
         chars = line.chars
@@ -209,12 +236,12 @@ module BurlMd
     end
 
     # The stored format: the first 32 hex characters of SHA-256 over a
-    # header counting both parts, the lines, and each picture's SHA-256.
-    # The counts keep a line from reading as a digest. Changing any of it
-    # kills every sign-off already written.
-    def self.fingerprint(lines : Array(String), digests : Array(String)) : String
+    # header naming the scope and counting both parts, the lines, and each
+    # picture's SHA-256. The counts keep a line from reading as a digest.
+    # Changing any of it kills every sign-off already written.
+    def self.fingerprint(scope : ReviewScope, lines : Array(String), digests : Array(String)) : String
       text = String.build do |io|
-        io << "burl-review-1\n" << lines.size << ' ' << digests.size << '\n'
+        io << "burl-review-1\n" << scope.to_s.downcase << ' ' << lines.size << ' ' << digests.size << '\n'
         lines.join(io, '\n')
         digests.each { |d| io << '\n' << d }
       end
