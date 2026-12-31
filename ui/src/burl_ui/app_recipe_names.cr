@@ -1,5 +1,6 @@
 require "./app"
 require "./find_notes"
+require "./app_recipe_name_calls"
 require "./name_card"
 require "./name_pass_clock"
 require "./tree_tooltip"
@@ -247,14 +248,14 @@ module Burl
         key = names_key || return NameCard.of(place, nil, NameCard::From.before_change, step: "", marked: nil)
         run = recipe_names_run
         paused = recipe_run_state.try(&.run).try(&.status.paused?) || false
-        memo_key = {place, key, @recipe_kept.names_read_at, run ? run.records.count { |record| !record.outcome.pending? } : -1, paused}
+        memo_key = {place, key, @recipe_kept.names_read_at, run ? run.records.count { |record| !record.outcome.pending? } : -1, paused, recipe_call_key(place)}
         if (memo = @recipe_kept.name_card_memo) && memo[0] == memo_key
           return memo[1]
         end
-        known, from = recipe_name_value(place, key, run)
+        call, known, from = recipe_name_read(place, key, run)
         card = NameCard.of(place, known, from, step: recipe_name_step(place.bound), marked: recipe_marked_above(place),
           failed: @recipe_kept.names_failed? && @recipe_kept.name_clock.fresh?(key),
-          paused: paused, read: @recipe_kept.name_clock.fresh?(key))
+          paused: paused, read: @recipe_kept.name_clock.fresh?(key), call: call)
         @recipe_kept.name_card_memo = {memo_key, card}
         card
       end
@@ -266,6 +267,18 @@ module Burl
         run = state.run
         return nil if run.nil? || state.undone
         run if run.frames.size <= 1 && run.records.any? { |record| !record.outcome.pending? }
+      end
+
+      # A name set inside a verb is read from that verb's first call alone: a
+      # name of the recipe's own spelled the same is another name.
+      private def recipe_name_read(place : BurlRecipe::Names::Place, key : NamesKey,
+                                   run : Burl::Recipe::Run?) : {Burl::Recipe::Run::FirstCall?, BurlRecipe::Run::Known?, NameCard::From}
+        if place.verb && !place.bound.zero?
+          call, from = recipe_call_value(place) || {nil, NameCard::From.before_change}
+          return {call, call.try(&.known), from}
+        end
+        known, from = recipe_name_value(place, key, run)
+        {nil, known, from}
       end
 
       private def recipe_name_value(place : BurlRecipe::Names::Place, key : NamesKey, run : Burl::Recipe::Run?) : {BurlRecipe::Run::Known?, NameCard::From}

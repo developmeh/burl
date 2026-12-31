@@ -45,7 +45,8 @@ module Burl
       # whether a pass has read the note as it is.
       def self.of(place : BurlRecipe::Names::Place, known : BurlRecipe::Run::Known?, from : From,
                   *, step : String, marked : Int32?, failed : Bool = false,
-                  paused : Bool = false, read : Bool = false) : NameCard
+                  paused : Bool = false, read : Bool = false,
+                  call : BurlRecipe::Run::FirstCall? = nil) : NameCard
         value = known.try(&.value)
         if place.slot
           return new(place.name, "#{BurlRecipe::Linter.a(place.kind)}, a slot of this verb", [["given by the step that calls it"]], [] of String)
@@ -53,15 +54,23 @@ module Burl
         if place.column
           return new(place.name, "a column, named on line #{place.bound}", [["filled in from each row"]], [] of String)
         end
-        if place.verb && !place.bound.zero?
+        if place.verb && !place.bound.zero? && known.nil?
           return new(place.name, "#{BurlRecipe::Linter.a(place.kind)}, set on line #{place.bound}", [["known when a step calls this verb"]], [] of String)
         end
         if place.bound.zero?
           return new(place.name, "a date word", [[value.is_a?(String) ? value : no_value(known, nil, failed, paused, read)]], [] of String)
         end
         detail = "#{value ? value_words(value, place.kind) : BurlRecipe::Linter.a(place.kind)}, set on line #{place.bound}"
-        return new(place.name, detail, value_rows(value, known.try(&.fields) || [] of {String, String}, place.bound, step), [from.text]) if value
+        return new(place.name, detail, value_rows(value, known.try(&.fields) || [] of {String, String}, place.bound, step), footer(from, call)) if value
         new(place.name, detail, [[no_value(known, marked, failed, paused, read)]], [] of String)
+      end
+
+      # Which call of a verb the value is from, when more than one sets the
+      # name, above where it was read.
+      private def self.footer(from : From, call : BurlRecipe::Run::FirstCall?) : Array(String)
+        return [from.text] unless call && call.calls > 1
+        given = call.given.try { |name, label| ", where #{name} is #{label}" }
+        ["call #{call.call} of #{call.calls}#{given}", from.text]
       end
 
       # `counting...` only while a pass is due or running: nothing else would

@@ -117,8 +117,9 @@ module Burl
         path, text, day = @db.path, @body_editor.text, recipe_run_day
         counting = recipe_count_start!(state, text)
         @jobs.submit(RECIPE_PREVIEW_JOB) do
-          sights = App.recipe_preview_job(path, plan, id, text, day, counting)
-          -> { recipe_preview_landed!(id, counting, sights) if sights }
+          calls = [] of Burl::Recipe::Run::FirstCall
+          sights = App.recipe_preview_job(path, plan, id, text, day, counting, calls)
+          -> { recipe_preview_landed!(id, counting, sights, calls) if sights }
         end
       end
 
@@ -176,11 +177,14 @@ module Burl
       # `App` ivar by accident: it reads only what it was given and its own
       # handle.
       def self.recipe_preview_job(path : String, plan : Array(Burl::Recipe::Run::Step), id : Int64, text : String,
-                                  day : Time, counting : RecipeCounting) : Array(Burl::Recipe::Run::Foresight)?
+                                  day : Time, counting : RecipeCounting,
+                                  calls : Array(Burl::Recipe::Run::FirstCall)? = nil) : Array(Burl::Recipe::Run::Foresight)?
         recipe_counted(path, counting) do |notes|
           run = Burl::Recipe::Run.new(notes, plan, Burl::Recipe::Vocabulary.of(notes, {id, text}), day, pressed: true)
           recipe_count!(run, counting)
-          run.preview
+          sights = run.preview
+          calls.try(&.concat(run.first_calls))
+          sights
         end
       end
 
@@ -223,12 +227,14 @@ module Burl
 
       # The compile landed: the preview it made replaces the counting state,
       # unless a newer preview has started since.
-      private def recipe_preview_landed!(id : Int64, counting : RecipeCounting, sights : Array(Burl::Recipe::Run::Foresight)) : Nil
+      private def recipe_preview_landed!(id : Int64, counting : RecipeCounting, sights : Array(Burl::Recipe::Run::Foresight),
+                                         calls : Array(Burl::Recipe::Run::FirstCall) = [] of Burl::Recipe::Run::FirstCall) : Nil
         state = @recipe_kept.runs[id]? || return
         return unless state.counting.same?(counting)
         state.counting = nil
         state.landed_away = id != @body_note_id
         recipe_previewed!(state, sights)
+        state.first_calls = calls
       end
 
       # A preview's steps, and what it counted for each list call.

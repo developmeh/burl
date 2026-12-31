@@ -25,7 +25,7 @@ module BurlRecipe
       # so the clause for an empty list runs; `label` names the first item
       # of a list it goes through (a task's text, a row's key).
       record Call, step : Step, plan : Array(Node), empty : Bool = false, label : String? = nil,
-        word : String = "item"
+        word : String = "item", given : {String, String}? = nil
 
       # A call going through a list (RL8): the call itself, each pass of
       # its clause for a list, one per item, and the call that reached the
@@ -280,7 +280,9 @@ module BurlRecipe
         else
           open.pop
           @labels.pop
-          node = Plan::Call.new(pass.call || step, pass.plan, pass.empty, pass.label, pass.word)
+          call = pass.call || step
+          node = Plan::Call.new(call, pass.plan, pass.empty, pass.label, pass.word,
+            given_of(call, pass.bindings, pass.label, pass.plan))
           above = open.last? || return node
           enter_scope(above)
           rest = above.steps[above.at]

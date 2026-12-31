@@ -53,6 +53,9 @@ module Burl
       # One recipe's run as the app holds it: the run (nil for a preview
       # alone), which panel is open, the preview's rows, when it started,
       # and the undo entry's tag once the run has pushed one.
+      # The text a preview read, the notebook's state then, and the time.
+      record CallsFrom, text : String, data_version : Int64, commits : Int64, time : String
+
       class RecipeRunState
         property run : Burl::Recipe::Run? = nil
         property panel : RecipePanel = RecipePanel::None
@@ -138,6 +141,10 @@ module Burl
         # What the preview counted for each list call, by line, so a run
         # that goes through a different number can say so (frame rl8-14).
         property previewed = {} of Int32 => Int32
+        # The first call of each name set inside a verb, as the preview read
+        # it, and what it was read from; nil with no preview (REVIEW 3201).
+        property first_calls = [] of Burl::Recipe::Run::FirstCall
+        property first_calls_from : CallsFrom? = nil
         # The verb notes' lines a list call's rows read, as a draw first read
         # them (RL8 unit 3b2): the render manifest asks for the same rows after
         # the database has closed, so it reads these, never the notes.
@@ -307,6 +314,8 @@ module Burl
         state.run = nil
         state.undone = false
         state.counting = nil
+        state.first_calls = [] of Burl::Recipe::Run::FirstCall
+        state.first_calls_from = CallsFrom.new(@body_editor.text, @db_data_version, @db.commits, recipe_run_clock)
         state.conditions = run.foresee_conditions
         # A preview whose conditions would skip the run lists no steps:
         # running it now would change nothing (rl6-05). One that goes
@@ -319,6 +328,7 @@ module Burl
           recipe_preview_off_frame!(state, plan, id)
         else
           recipe_previewed!(state, run.preview)
+          state.first_calls = run.first_calls
         end
         state.started = "#{run.today.to_s("%A %Y-%m-%d")} #{recipe_run_clock}"
         state.panel = RecipePanel::Preview

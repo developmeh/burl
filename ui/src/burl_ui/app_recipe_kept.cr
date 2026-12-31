@@ -57,7 +57,7 @@ module Burl
         property names_note : Int64? = nil
         property names_read_at = ""
         property? names_failed = false
-        property name_card_memo : { {BurlRecipe::Names::Place, NamesKey, String, Int32, Bool}, NameCard }? = nil
+        property name_card_memo : { {BurlRecipe::Names::Place, NamesKey, String, Int32, Bool, UInt64?}, NameCard }? = nil
 
         # A list call that starts once its frame has been shown.
         property starting : RecipeListStart? = nil
