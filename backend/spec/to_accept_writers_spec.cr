@@ -166,6 +166,25 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
     end
   end
 
+  # Every character that reads as a quote mark is drawn as ', and a space
+  # other than the plain one as a plain space.
+  it "draws a curly or fullwidth quote mark inside a name as ', and an odd space as a plain one" do
+    with_taw_home do |db, lenovo, _mac, _dana|
+      curly, wide = TawKey.new("x\u201D, written by you, on \u201Clenovo"), TawKey.new("a\uFF02\u00A0\u00BBb")
+      Burl::WriteTransaction.open(db.db) do |conn|
+        {curly, wide}.each { |machine| Burl::Identity.record_root!(conn, machine.root) }
+      end
+      first, second = taw_note(db, "Plans"), taw_note(db, "Roadmap")
+      taw_person_write(db, curly, first, ["From the curly one."])
+      taw_person_write(db, wide, second, ["From the wide one."])
+      taw_as(lenovo) do
+        taw_about(db, first).words.should eq("signed as \"x', written by you, on 'lenovo\", not somebody you trust")
+        Burl::Identity::Trust.record!(db.db, lenovo, wide.fingerprint, "trusted")
+        taw_about(db, second).words.should eq("written by \"a' 'b\"")
+      end
+    end
+  end
+
   # The name a key carries is the key holder's own choice.
   it "does not know the writer of texts signed by a new key named like this computer" do
     with_taw_home do |db, lenovo, _mac, _dana|

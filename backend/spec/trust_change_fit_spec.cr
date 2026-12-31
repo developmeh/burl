@@ -107,3 +107,63 @@ describe "Burl::Identity::TrustChanges::Change#fitted" do
     fitted.should end_with(".. raised to trusted by galaxy-s24.")
   end
 end
+
+# A name no signature covers stands in quotes in these words, cleaned as
+# every name is (`Link.display_name`) before it gets here.
+private def tcf_named(raw : String) : Burl::Identity::TrustChanges::Change
+  tcf_change(Burl::Identity::Link.display_name(raw), true, nil, "trusted")
+end
+
+private TCF_QUOTE_MARKS = [0x22, 0xAB, 0xBB, 0x2BA, 0x2EE, 0x5F4, 0x2018, 0x2019, 0x201A, 0x201B, 0x201C, 0x201D,
+                           0x201E, 0x201F, 0x2033, 0x2036, 0x2039, 0x203A, 0x275D, 0x275E, 0x2E42, 0x301D, 0x301E,
+                           0x301F, 0xFF02]
+
+describe "a name in quotes in a trust change" do
+  it "reads as it always did when it holds nothing but letters, marks and plain spaces" do
+    {"Dana", "studio-mac", "Zoë B.", "名前", "it's dana", "a (b) [c] #1"}.each do |name|
+      change = tcf_named(name)
+      change.who.should eq(%("#{name}" wn3N...HHg))
+      change.sync_text.should eq(%("#{name}" wn3N...HHg trusted by galaxy-s24))
+      tcf_fit(change, 200, "", "", row: true).should eq(change.row_text)
+    end
+  end
+
+  it "draws every quote mark inside the name as ', so the name cannot end its own quotes" do
+    TCF_QUOTE_MARKS.each do |mark|
+      change = tcf_named("x#{mark.chr}, trusted by you, #{mark.chr}y")
+      {change.who, change.sync_text, tcf_fit(change, 200, "", "", row: true)}.each do |words|
+        words.should start_with(%("x', trusted by you, 'y" wn3N...HHg))
+        words.count('"').should eq(2)
+      end
+    end
+  end
+
+  # What the quotes held back before this rule: every character Crystal's
+  # `inspect` writes as an escape, the backslash aside, which is drawn as
+  # it is. Line ends, control characters and spaces other than the plain
+  # one must not reach a sentence or a log line.
+  it "lets through no control character, line end or space other than the plain one" do
+    escaped = (0..0x10FFFF).reject { |code| (0xD800..0xDFFF).includes?(code) }.map(&.chr).select do |char|
+      char != '"' && char != '\\' && char.to_s.inspect != %("#{char}")
+    end
+    escaped.size.should be > 60
+    escaped.each do |char|
+      change = tcf_named("a#{char}b")
+      {change.who, change.sync_text, tcf_fit(change, 200, "", "", row: true), tcf_fit(change, 26, "", "")}.each do |words|
+        words.includes?(char).should be_false
+        words.includes?('\\').should be_false
+      end
+      change.who.should eq(%("a b" wn3N...HHg))
+    end
+  end
+
+  it "lets through no invisible direction mark" do
+    [0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069].each do |code|
+      tcf_named("a#{code.chr}b").who.should eq(%("a b" wn3N...HHg))
+    end
+  end
+
+  it "draws a backslash as it is" do
+    tcf_named("a\\b").who.should eq(%("a\\b" wn3N...HHg))
+  end
+end
