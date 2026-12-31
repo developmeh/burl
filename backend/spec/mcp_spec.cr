@@ -9178,3 +9178,15 @@ describe "Burl::MCP::Tools on a notebook not at its path" do
     end
   end
 end
+
+describe "burl_task_move's refusal for a task without subtasks" do
+  it "does not speak of a span of subtasks" do
+    with_tools do |tools, notes|
+      note = notes.create(nil, "Chores", body: "One\nTwo\n", format: Burl::Tasks::FORMAT)
+      refused = expect_raises(Burl::MCP::Tools::ToolFailure, /before_line 0 is inside the task on line 0/) do
+        tools.call("burl_task_move", args(%({"note_id":#{note.id},"line":0,"before_line":0})))
+      end
+      refused.message.not_nil!.should_not contain("with its subtasks")
+    end
+  end
+end

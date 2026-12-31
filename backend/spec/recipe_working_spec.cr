@@ -112,3 +112,30 @@ describe Burl::Recipe::Working do
     end
   end
 end
+
+# The app takes this turn: a due run whose list has ended is kept when another
+# process holds the lock, and the next frame turns it again.
+describe "a list that has ended" do
+  # Predicted: it answers at once. A turn that goes on to the channel waits for
+  # a reader that has gone, so the wait is on its own fiber with a deadline.
+  it "answers a second turn and a stop without waiting" do
+    wk_run(WK_MOVE) do |_, run, reader, recipe|
+      working = Burl::Recipe::Working.new(run, reader, recipe, WK_MOVE)
+      working.turn(1.minute).should be_true
+      answered = Channel(Bool).new(2)
+      spawn do
+        answered.send(working.turn(Time::Span.zero))
+        working.stop!
+        answered.send(true)
+      end
+      2.times do
+        select
+        when ended = answered.receive
+          ended.should be_true
+        when timeout(5.seconds)
+          fail "a list that has ended was still waited for after 5 s"
+        end
+      end
+    end
+  end
+end

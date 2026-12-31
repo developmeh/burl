@@ -768,3 +768,29 @@ describe "go on for a recipe that is not held" do
     end
   end
 end
+
+# A process that set no identity store cannot check a signature, and the name
+# alone must not stand in for it.
+describe "a signed write seen by a process with no identity store" do
+  # Predicted: unsigned, the write is this computer's; with a key named on it,
+  # there is nothing to check the key against, so it is unsure.
+  it "does not say the write was made here" do
+    saved = Burl::Attribution.identity
+    Burl::Attribution.identity = nil
+    begin
+      with_trigger_rig do |rig|
+        recipe = rig.counter("Count", rig.note("Log"))
+        rig.accept(recipe)
+        rig.by("me", Burl::Attribution.host) { rig.note("Page", "hi", under: rig.trial) }
+        # Nothing reads the signature here; the table wants one beside a key.
+        rig.db.exec("UPDATE attribution_writes SET key_fingerprint = 'SHA256:a-key', signature = x'00' " \
+                    "WHERE author = 'me'")
+        rig.check(0).should eq ["Count"]
+        writer = rig.because(recipe).first["writer"]
+        {writer["here"].as_bool, writer["unsure"].as_bool}.should eq({false, true})
+      end
+    ensure
+      Burl::Attribution.identity = saved
+    end
+  end
+end
