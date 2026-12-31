@@ -1,8 +1,11 @@
-# Plan 2623 slice 5b (ADR-0074 section 4): another program holds the lock
-# until frame 8 (`external/queue-recipe-run-after-edits.hold`), Second root
-# note is renamed, then the recipe above it is run. The run waits in the
-# queue behind the rename: when the lock frees the rename lands, then the
-# recipe runs once, and its panel is the one a click with a free lock leaves.
+# Plan 2623 slice 5b (ADR-0074 section 4) and REVIEW 3101: another program
+# holds the lock until frame 8 (`external/queue-recipe-run-after-edits.hold`),
+# Second root note is renamed, then run is pressed on the recipe above it,
+# which this computer never accepted, so burl asks first. An accept is a
+# write the queue does not keep, so the script presses accept and run at
+# frame 34, when the window is writable again and the rename has landed: the recipe runs
+# once, and its panel is the one a click with a free lock leaves. A run that
+# waits in the queue is held by write_queue_recipe_window_spec.cr.
 # Photographed at frame 40.
 mode Tree
 selected 0
