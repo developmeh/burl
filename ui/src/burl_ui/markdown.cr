@@ -1,4 +1,5 @@
 require "cmark"
+require "burl-backend/burl/cmark_doc"
 require "burl-backend/burl/source_offsets"
 
 module Burl
@@ -70,17 +71,16 @@ module Burl
     # decision. It also frees a 60 KB note's C-side AST at the end of the
     # parse rather than at the next collection.
     #
-    # The cost is that `.parse` no longer routes through
-    # `Cmark.parse_document`, so the twenty lines below duplicate its parser
-    # setup. That is deliberate and is the *whole* extent of the coupling —
-    # nothing in the vendored shard is patched, and everything called here
-    # is public API.
+    # So `.parse` does not route through `Cmark.parse_document`:
+    # `Burl::CmarkDoc.parse` does that parser setup and hands back the raw
+    # pointer. Nothing in the vendored shard is patched, and everything
+    # called is public API.
     module Markdown
       # Every GFM extension. burl renders whole note bodies, not user-
       # supplied HTML from the internet, so there is no reason to enable
       # only some of them — a table typed into a note should parse as a
       # table.
-      EXTENSIONS = Cmark::Extension::All
+      EXTENSIONS = Burl::CmarkDoc::EXTENSIONS
 
       # What a GFM table's delimiter row (`:---`, `:---:`, `---:`) says a
       # column should do with a cell narrower than the column.
@@ -319,38 +319,11 @@ module Burl
       # The C tree exists only for the duration of this call; see the module
       # comment for why that is load-bearing rather than tidy.
       def self.parse(source : String) : Node
-        root = parse_to_c(source)
+        root = Burl::CmarkDoc.parse(source)
         begin
           snapshot(root, SourceIndex.new(source))
         ensure
           Cmark::LibCmark.cmark_node_free(root)
-        end
-      end
-
-      # `Cmark.parse_document`'s body, inlined so the `cmark_node*` stays a
-      # raw pointer instead of becoming a finalizable `Cmark::Node`.
-      private def self.parse_to_c(source : String) : Cmark::LibCmark::CmarkNode*
-        allocator = Cmark::LibCmark.cmark_get_default_mem_allocator
-        parser = Cmark::LibCmark.cmark_parser_new_with_mem(Cmark::Option::None.value, allocator)
-        raise Cmark::Error.new("cmark_parser_new_with_mem returned NULL") if parser.null?
-        begin
-          EXTENSIONS.each do |extension|
-            name = extension.to_s.downcase
-            extension_p = Cmark::LibCmark.cmark_find_syntax_extension(name)
-            raise Cmark::Error.new("Invalid syntax extension `#{name}`.") if extension_p.null?
-            if Cmark::LibCmark.cmark_parser_attach_syntax_extension(parser, extension_p).zero?
-              raise Cmark::Error.new("Could not attach syntax extension `#{name}`.")
-            end
-          end
-          fed = BurlMd::Doc.spaced_returns(source)
-          Cmark::LibCmark.cmark_parser_feed(parser, fed, LibC::SizeT.new(fed.bytesize))
-          root = Cmark::LibCmark.cmark_parser_finish(parser)
-          raise Cmark::Error.new("cmark_parser_finish returned NULL") if root.null?
-          root
-        ensure
-          # Freeing the parser does not free the document it produced;
-          # `cmark_parser_finish` hands ownership of that to the caller.
-          Cmark::LibCmark.cmark_parser_free(parser)
         end
       end
 

@@ -6,16 +6,11 @@ module Burl
   # parsing a body to a raw C document, and asking a raw node what core
   # type it is.
   #
-  # ## Why this exists rather than a second copy
+  # ## Why this exists rather than a copy in each caller
   #
-  # `MarkdownTasks` had both inline, and its own comment says
-  # `parse_to_c` is *"the same inlining `ui/src/burl_ui/markdown.cr`
-  # performs, verbatim"* — a deliberate copy across a shard boundary,
-  # because `backend/` cannot require `ui/`. That argument does not
-  # reach a **second copy inside `backend/`**, which is what a heading
-  # scan would have been: the same twenty lines, in the same directory,
-  # able to drift from each other with nothing to say so. This file is
-  # those twenty lines with one home.
+  # The backend's markdown scans and the window's `Markdown.parse` all
+  # start from this parse. A copy of it could drift, with nothing to say
+  # so, and a scan would then disagree with the reading view.
   #
   # ## No `Cmark::Node` is ever constructed
   #
@@ -25,10 +20,10 @@ module Burl
   # constructing them over a large document is a crash waiting for a
   # collection. Everything here is raw and the caller owns the free.
   module CmarkDoc
-    # Every GFM extension, matching `Burl::UI::Markdown::EXTENSIONS` and
-    # `MarkdownTasks`' own constant before it moved here. A scan that
-    # attached fewer would disagree with the renderer about what the
-    # document contains, which is the one thing a parser must not do.
+    # Every GFM extension, which `Burl::UI::Markdown::EXTENSIONS` is set
+    # to. A scan that attached
+    # fewer would disagree with the renderer about what the document
+    # contains, which is the one thing a parser must not do.
     EXTENSIONS = Cmark::Extension::All
 
     # Parse `source` to a raw document. **The caller owns it** and must
