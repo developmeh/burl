@@ -69,6 +69,14 @@ fun main() {
         Given.replay(s, apply = { "error:that line has no write conflict waiting" }, shows = { Given.shows(it, "Go in June.") })
         check("the copy shows something else: not saved", s.all(), listOf(conflict.copy(refused = "that line has no write conflict waiting")))
     }
+    // Refused for another reason: Keep mine's line reads as the answer
+    // already, so the line alone cannot say it was written.
+    Given.Store(file("h")).let { s ->
+        val keep = conflict.copy(version = 0, text = "Go in April.")
+        s.add(keep)
+        Given.replay(s, apply = { "error:another program added a table" }, shows = { Given.shows(it, "Go in April.") })
+        check("Keep mine not allowed: kept as not saved", s.all(), listOf(keep.copy(refused = "another program added a table")))
+    }
     check("a line that is gone shows nothing", Given.shows(conflict, null), false)
     Given.Store(file("g")).let { s ->
         s.add(tap)

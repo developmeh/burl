@@ -101,4 +101,15 @@ describe "write conflicts on the phone (libburl's half)" do
       engine.conflicts(id).size.should eq(2)
     end
   end
+
+  it "writes nothing and keeps the line owed when the copy may not be written" do
+    pcf_phone do |engine, _path, id, lines|
+      engine.db.db.exec("CREATE TABLE intruder (x)")
+      {0, 1}.each do |version|
+        expect_raises(Burl::UnknownSchemaRefused) { engine.answer_conflict(id, lines[1], version) }
+      end
+      engine.conflicts(id).map(&.line).should eq([lines[1], lines[2]])
+      engine.lines(id)[1][1].should eq("one, mine")
+    end
+  end
 end
