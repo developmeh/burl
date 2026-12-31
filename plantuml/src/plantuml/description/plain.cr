@@ -173,17 +173,6 @@ module PlantUML::Description
       pl.titles[k].runs(x, y + (uml2 ? COMPOSITE_ICON_DROP : 0.0), w).each { |t| Render::Draw.text(items, t, fill: "#000000") }
     end
 
-    # The path's end tangent, unit length: from its last control point to
-    # its end (the one before, if those two meet).
-    private def self.tangent(ps : Array(Point)) : Point
-      e = ps[-1]
-      c = ps[-2][0] == e[0] && ps[-2][1] == e[1] ? ps[-3] : ps[-2]
-      vx, vy = e[0] - c[0], e[1] - c[1]
-      len = Math.sqrt(vx * vx + vy * vy)
-      raise Render::Refused.new("a Graphviz path with no direction at its end") if len == 0
-      {vx / len, vy / len}
-    end
-
     # The arrowhead at the path's end (`ARROW_TRIANGLE`): its tip on the
     # end, its back `HEAD_LENGTH` along the tangent, `HEAD_HALF` either
     # side. A plain link's head (12 S33) is `PLAIN_LENGTH` long and
@@ -191,7 +180,7 @@ module PlantUML::Description
     # tip. The polygon's points, closed on the tip.
     def self.head(ps : Array(Point), plain : Bool = false) : Array(Point)
       tip = ps[-1]
-      c, s = tangent(ps)
+      c, s = PlantUML.tangent(ps)
       len, half = plain ? {PLAIN_LENGTH, PLAIN_HALF} : {HEAD_LENGTH, HEAD_HALF}
       back = {tip[0] - len * c, tip[1] - len * s}
       a = {back[0] + half * s, back[1] - half * c}
@@ -205,7 +194,7 @@ module PlantUML::Description
     # along the end tangent (12 S8; measured on c4-ctx1 to ctx7, every
     # other point dot's).
     def self.trim(ps : Array(Point), plain : Bool = false) : Array(Point)
-      c, s = tangent(ps)
+      c, s = PlantUML.tangent(ps)
       by = plain ? PLAIN_NOTCH : HEAD_LENGTH
       out = ps.dup
       {-2, -1}.each { |i| out[i] = {ps[i][0] - by * c, ps[i][1] - by * s} }

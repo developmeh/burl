@@ -461,23 +461,9 @@ module PlantUML::ClassDiagram
       prims
     end
 
-    # The order Svek hands its links to dot in, as a description diagram's (12 S23):
-    # each link joins the end of the run of links already placed between the same two
-    # classes, in either direction; a link with no such partner goes last.
+    # `PlantUML.svek_order` over this diagram's links.
     def self.svek_order(links : Array(Link)) : Array(Link)
-      ordered = [] of Link
-      links.each do |l|
-        same = ->(o : Link) { (o.from == l.from && o.to == l.to) || (o.from == l.to && o.to == l.from) }
-        if i = ordered.index { |o| same.call(o) }
-          while i < ordered.size && same.call(ordered[i])
-            i += 1
-          end
-          ordered.insert(i, l)
-        else
-          ordered << l
-        end
-      end
-      ordered
+      PlantUML.svek_order(links)
     end
 
     # The invisible edges Svek adds to arrange unlinked classes, as a description
@@ -518,16 +504,6 @@ module PlantUML::ClassDiagram
       Math.atan2(vx, vy)
     end
 
-    # The path's end tangent, unit length: from its last control point to its end.
-    private def self.tangent(ps : Array(Point)) : Point
-      e = ps[-1]
-      c = ps[-2][0] == e[0] && ps[-2][1] == e[1] ? ps[-3] : ps[-2]
-      vx, vy = e[0] - c[0], e[1] - c[1]
-      len = Math.sqrt(vx * vx + vy * vy)
-      raise Render::Refused.new("a Graphviz path with no direction at its end") if len == 0
-      {vx / len, vy / len}
-    end
-
     private def self.stroke(l : Link, width : Float64? = nil) : Render::DL::Stroke
       Render::DL::Stroke.new(l.colour, width || l.width)
     end
@@ -545,7 +521,7 @@ module PlantUML::ClassDiagram
 
     private def self.decoration(d : String, ps : Array(Point), l : Link, shift : Point = {0.0, 0.0}) : Array(Render::DL::Prim)
       tip = {ps[-1][0] + shift[0], ps[-1][1] + shift[1]}
-      c, s = tangent(ps)
+      c, s = PlantUML.tangent(ps)
       at = ->(back : Float64, side : Float64) { {tip[0] - back * c + side * s, tip[1] - back * s - side * c} }
       line = stroke(l)
       case d
@@ -606,12 +582,12 @@ module PlantUML::ClassDiagram
       return State::Draw.pulled(ps, PULL[start]? || 0.0, PULL[stop]? || 0.0) if plain
       moved = ps.dup
       unless stop.empty?
-        c, s = tangent(ps)
+        c, s = PlantUML.tangent(ps)
         len = PULL[stop]? || 0.0
         {-2, -1}.each { |i| moved[i] = {moved[i][0] + shifts[1][0] - len * c, moved[i][1] + shifts[1][1] - len * s} }
       end
       unless start.empty?
-        c0, s0 = tangent(ps.reverse)
+        c0, s0 = PlantUML.tangent(ps.reverse)
         len = PULL[start]? || 0.0
         moved = move_start(moved, shifts[0][0] - len * c0, shifts[0][1] - len * s0)
       end

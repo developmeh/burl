@@ -585,7 +585,7 @@ module PlantUML::State
                 end
         drawn.each { |(x, y)| boxes << {x, y, x, y} }
         run = at_start[j] ? ps.reverse : ps
-        c, s = tangent(run)
+        c, s = PlantUML.tangent(run)
         dest = run[-1]
         tip = st.circle ? {dest[0] - RING_R * c, dest[1] - RING_R * s} : dest
         head_at(tip, c, s).each { |(x, y)| boxes << {x - 10, y, x + 10, y} } if st.head
@@ -630,21 +630,10 @@ module PlantUML::State
       Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: ink, family: skin.family) }
     end
 
-    # The path's end tangent, unit length: from its last control point to
-    # its end (the one before, if those two meet).
-    private def self.tangent(ps : Array(Point)) : Point
-      e = ps[-1]
-      c = ps[-2][0] == e[0] && ps[-2][1] == e[1] ? ps[-3] : ps[-2]
-      vx, vy = e[0] - c[0], e[1] - c[1]
-      len = Math.sqrt(vx * vx + vy * vy)
-      raise Render::Refused.new("a Graphviz path with no direction at its end") if len == 0
-      {vx / len, vy / len}
-    end
-
     # The arrowhead's tip, first wing, notch and second wing.
     def self.head(ps : Array(Point)) : {Point, Point, Point, Point}
       tip = ps[-1]
-      c, s = tangent(ps)
+      c, s = PlantUML.tangent(ps)
       back = {tip[0] - HEAD_BACK * c, tip[1] - HEAD_BACK * s}
       notch = {tip[0] - HEAD_NOTCH * c, tip[1] - HEAD_NOTCH * s}
       {tip, {back[0] + HEAD_HALF * s, back[1] - HEAD_HALF * c}, notch, {back[0] - HEAD_HALF * s, back[1] + HEAD_HALF * c}}

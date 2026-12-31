@@ -116,7 +116,7 @@ module PlantUML::State
       end
       ink = paints.try(&.arrow_ink) || INK
       run = at_start ? ps.reverse : ps
-      c, s = tangent(run)
+      c, s = PlantUML.tangent(run)
       dest = run[-1]
       tip = st.circle ? {dest[0] - RING_R * c, dest[1] - RING_R * s} : dest
       # Each end is pulled back by its decoration, in dot's own order: the
@@ -158,11 +158,11 @@ module PlantUML::State
     def self.pulled(ps : Array(Point), start : Float64, stop : Float64) : Array(Point)
       moved = ps.dup
       if stop > 0
-        c, s = tangent(ps)
+        c, s = PlantUML.tangent(ps)
         {-2, -1}.each { |i| moved[i] = {ps[i][0] - stop * c, ps[i][1] - stop * s} }
       end
       return moved unless start > 0
-      c0, s0 = tangent(ps.reverse)
+      c0, s0 = PlantUML.tangent(ps.reverse)
       dx, dy = -start * c0, -start * s0
       if moved.size > 4 && Math.hypot(dx, dy) >= Math.hypot(moved[3][0] - moved[0][0], moved[3][1] - moved[0][1])
         dx -= moved[3][0] - moved[0][0]

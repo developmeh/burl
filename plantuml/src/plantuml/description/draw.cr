@@ -204,27 +204,10 @@ module PlantUML::Description
       out
     end
 
-    # The order Svek hands its links to dot in
-    # (`CucaDiagramFileMakerSvek.addLinkNew`, `:90-114` at 149874a; 12
-    # S23). Each link, in source order, joins the end of the run of links
-    # that starts at the first one already placed between the same two
-    # entities, in either direction, hidden or not; a link with no such
-    # partner goes last. So `a->b`, `c->d`, `b->a` become `a->b`, `b->a`,
-    # `c->d`. Applying it to its own result changes nothing.
+    # `PlantUML.svek_order` over this diagram's links
+    # (`CucaDiagramFileMakerSvek.addLinkNew`, `:90-114` at 149874a).
     def self.svek_order(links : Array(Link)) : Array(Link)
-      ordered = [] of Link
-      links.each do |l|
-        same = ->(o : Link) { (o.from == l.from && o.to == l.to) || (o.from == l.to && o.to == l.from) }
-        if i = ordered.index { |o| same.call(o) }
-          while i < ordered.size && same.call(ordered[i])
-            i += 1
-          end
-          ordered.insert(i, l)
-        else
-          ordered << l
-        end
-      end
-      ordered
+      PlantUML.svek_order(links)
     end
 
     # A link's arrow as Svek reads it (`CommandLinkElement.java:294-337`,
