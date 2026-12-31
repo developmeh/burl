@@ -115,11 +115,12 @@ both "places that catch any database error, core" 0 1
 both "App's methods" 1 4
 both "App's pieces of state" 1 51
 both "methods that reach 50 or more pieces (upper limit)" 0 2
-both "...? methods that can change state (upper limit)" 0 1
 both "functions with an exact twin (4 lines or more)" 0 2
 
 printf '%s\n' "$up" | grep -qE "pieces of state .* faster than the code" \
   && ok "a count growing past the code is marked" || fail "a count growing past the code is marked"
+printf '%s\n' "$up" | grep -qF '"faster than the code": the count grew by a larger share' \
+  && ok "the mark is explained under the table" || fail "the mark is explained under the table"
 printf '%s\n' "$up" | grep -qE "^  ready\? +- +50$" \
   && ok "reach follows a call" || fail "reach follows a call"
 printf '%s\n' "$up" | grep -qF "one in ui/src/app.cr, two in backend/src/core.cr" \

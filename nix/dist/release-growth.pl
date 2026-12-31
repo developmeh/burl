@@ -7,7 +7,7 @@
 # so the working tree is not looked at and nothing is written.
 #
 # The counts are of the text, not of a parse. Calls are matched by name, so
-# the two that follow calls are upper limits.
+# the ones that follow calls are upper limits.
 use strict;
 use warnings;
 use IPC::Open2;
@@ -158,7 +158,6 @@ sub measure {
     $n{state} = keys %state;
     my $reach = reach(\%writes, \%calls);
     $n{wide} = grep { $_ >= 50 } values %$reach;
-    $n{asking} = grep { /\?$/ && $reach->{$_} > 0 } keys %$reach;
     my %copies;
     my $extra = 0;
     for my $same (keys %bodies) {
@@ -268,7 +267,6 @@ for my $row (
     ["App's methods", 'methods', 'window'],
     ["App's pieces of state", 'state', 'window'],
     ['methods that reach 50 or more pieces (upper limit)', 'wide', 'window'],
-    ['...? methods that can change state (upper limit)', 'asking', 'window'],
     ['functions with an exact twin (4 lines or more)', 'copies'],
 ) {
     my ($label, $key, $of) = @$row;
@@ -276,6 +274,7 @@ for my $row (
     my $faster = $of && $y > $x && grew($x, $y) > $code_grew{$of} ? '  faster than the code' : '';
     printf "  %-52s %9d %9d %+8d%s\n", $label, $x, $y, $y - $x, $faster;
 }
+print "\n  \"faster than the code\": the count grew by a larger share than the lines of code on its side, window or core.\n";
 
 my $now = $is->{reach};
 my @top = sort { $now->{$b} <=> $now->{$a} || $a cmp $b } keys %$now;
