@@ -3995,9 +3995,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // On the engine thread.
     private fun answer(generation: Int, note: Long, question: Int, option: Int, want: Boolean) {
+        val of = openId
         val result = answerSigner().let { (k, n) -> Engine.answer(note, question, option, want, k, k?.publicKey, n) }
         Log.i(TAG, "answer note=$note question=$question option=$option want=$want: $result")
         if (result.startsWith("ok:")) runOnUiThread {
+            // Another notebook may show by now: its page stays.
+            if (of != null && nb != of) return@runOnUiThread
             restoreScroll = web.scrollY
             web.loadUrl(PageUrl.of(result.removePrefix("ok:")))
         }
@@ -4093,7 +4096,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 val at = nb
                 runOnUiThread {
                     if (!giveTap(id, question, option, want) && taps.admit(generation))
-                        engine.execute { if (nb == at && opened) answer(generation, id, question, option, want) }
+                        engine.execute { if (opened && openId == at) answer(generation, id, question, option, want) }
                 }
                 return
             }
