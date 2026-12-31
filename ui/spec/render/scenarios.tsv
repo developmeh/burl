@@ -10296,3 +10296,6 @@ bell-trust-row-one	link-with:studio-mac,expand-all,enable-changes,remote-insert:
 bell-trust-row-untracked	link-with:studio-mac,expand-all,down,up,trust-by:studio-mac:Dana:trusted,down,up,open-bell	4	1280x800
 identity-trust-since	link-with:studio-mac,trust-by:studio-mac:Jo:trusted,trust-by:studio-mac:Cy:trusted,trust-by:studio-mac:Sam:verified,trust-seen,expand-all,down,up,trust-by:studio-mac:Dana:trusted,trust-by:studio-mac:Jo:verified,trust-by:studio-mac:Cy:none,agent-by:studio-mac:lane-a,settings,identity-machines	4	1280x800
 empty-get-list-getting	new-empty-database,empty-get,disc:lan,disc-click:0,pull-pin-fetching:13002342:66060288,get-pin:row,disc-hover:none	4	1280x800
+names-call-preview	recipe-preview,wait:1,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,recipe-name-card,frame:2	6	1280x800
+names-call-condition	recipe-preview,wait:1,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,recipe-name-card,frame:2	6	1280x800
+names-call-paused	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step,edit-body,click:500:62,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-down,editor-end,recipe-name-card,frame:2	6	1280x800
