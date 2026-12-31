@@ -4,11 +4,12 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Binding } from '../types'
 import { bandRows, type Tone } from './band'
 import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
-import { type Answer, callBurl, gate, isInTime, isOwnTool, notConnected, onAnyServer, READS, serverOf, waitOwnerOf, WRITES } from './call'
+import { callBurl, gate, isInTime, isOwnTool, notConnected, onAnyServer, READS, serverOf, waitOwnerOf, WRITES } from './call'
 import { homeDir, type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
 import { notebookPathOf, notebookTailOf, sayIfBothSet, unservedRowsOf, unservedStatusOf } from './notebook'
 import { type OwnSlot, ownSlot, readSlots, slotsDirOf } from './slots'
-import { type Count, formatClock, laneOf, nextLineOf, sliceOf, sliceRefOf, statusText } from './todo'
+import { forgetPaging, linesOf, nextOf, readLines, type TaskList } from './note-lines'
+import { type Count, formatClock, laneOf, sliceOf, sliceRefOf, statusText } from './todo'
 import {
   clearWaits,
   currentWaits,
@@ -103,62 +104,12 @@ let heldSlot: OwnSlot | null = null
 // one. A bind refused before the gate does not count: it changed nothing.
 let bindGeneration = 0
 
-type Task = { text?: string; pairs?: Record<string, string>; line?: number; done?: boolean }
-type TaskList = {
-  open: { count: number; tasks: Task[]; truncated?: boolean }
-  done: { count: number; tasks: Task[]; truncated?: boolean }
-}
-
-// The band's second row: the first open line, or null when none is open.
-// A list read with a `limit` still lists the first open line first.
-function nextOf(list: TaskList): string | null {
-  const first = list.open.tasks[0]
-
-  return list.open.count === 0 || first === undefined ? null : nextLineOf(first)
-}
-
-// The work pane's lines: open and done merged back into the note's order,
-// each shown as the band shows its next line. A list read as a first page has
-// nothing past its last task, so the lines stop there and show no gap.
-function linesOf(list: TaskList): WorkLine[] {
-  const end = Math.min(...[list.open, list.done].filter(one => one.truncated).map(one => one.tasks.at(-1)?.line ?? 0))
-
-  return [...list.open.tasks.map(task => ({ task, done: false })), ...list.done.tasks.map(task => ({ task, done: true }))]
-    .filter(({ task }) => (task.line ?? 0) <= end)
-    .sort((a, b) => (a.task.line ?? 0) - (b.task.line ?? 0))
-    .map(({ task, done }) => ({ done, text: nextLineOf(task) }))
-}
-
 // Whether the work pane is drawn now. The engine's record rather than a
 // flag of the module's, so a pane closed by hand, or one that outlived a
 // reload, reads right without a ui.close hook (board-hooks.tsx holds the
 // mod's one).
 async function isPaneUp($: EngineInterface) {
   return (await $.ui.panes()).some(pane => pane.id === WORK_PANE && pane.isPlaced)
-}
-
-// Claude Code gives a mod's call an error in words in place of an answer too
-// long for it (measured on 2.1.354: 74,388 characters arrive, 106,150 do not;
-// a person can set the limit).
-const TOO_LONG = /exceeds maximum allowed tokens/
-// How many tasks of each list a full read asks for: every one, then a first
-// page, smaller until the answer arrives.
-const PAGE_SIZES = [2000, 60, 25, 8, 1] as const
-// The note whose full read was too long, and the step it has got to, so the
-// next read does not ask for what was already too long.
-let paged: { noteId: number; step: number } | null = null
-
-// Every line of a note, open and done, or its first page. A further try is
-// sent only while there is time inside the hook (CALL_MARGIN_MS).
-async function readLines($: EngineInterface, noteId: number, deadline: number): Promise<Answer> {
-  let step = paged?.noteId === noteId ? paged.step : 0
-  for (;;) {
-    const list = await callBurl($, 'burl_task_list', { note_id: noteId, include_done: true, limit: PAGE_SIZES[step] })
-    if (list.ok || !TOO_LONG.test(list.text) || step === PAGE_SIZES.length - 1) return list
-    step += 1
-    paged = { noteId, step }
-    if (!(await isInTime($, deadline))) return list
-  }
 }
 
 async function readName($: EngineInterface) {
@@ -449,7 +400,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
     const note = tree.ok ? (tree.json as { notes: { title: string; format: string }[] }).notes[0] : undefined
     if (note === undefined || note.format !== 'todotxt') return { refusal: notTodo }
     if (!(await isInTime($, started + BIND_WAIT_MS))) return { refusal: late }
-    paged = null
+    forgetPaging()
     const list = await readLines($, noteId, started + BIND_WAIT_MS)
     if (!list.ok) return { refusal: `burl could not list note ${noteId}'s tasks. Nothing is bound.` }
 
