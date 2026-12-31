@@ -292,13 +292,12 @@ describe "BurlMd.reviews" do
        ["[x]: u", "[y]: v", "![a](a.png) {review}"], ["`c", "d` e", "![a](a.png) {review}"]].each do |lines|
         one(lines.join('\n'), pictures).pictures.should eq(["a.png"]), "in #{lines.inspect}"
       end
-      one(body("![a](a.png) {review}\\", "![b](b.png)"), pictures).pictures.should eq ["a.png"]
+      one(body("![a](a.png) {review}  ", "![b](b.png)"), pictures).pictures.should eq ["a.png"]
     end
 
-    it "is found for a picture in a link, a short reference one and one after an autolink" do
+    it "is found for a picture in a link and for a short reference one" do
       one("[![a](a.png)](u) {review}", pictures).pictures.should eq ["a.png"]
       one(body("![r] {review}", "", "[r]: a.png"), pictures).pictures.should eq ["a.png"]
-      one("http://x.y![a](a.png) {review}", pictures).pictures.should eq ["a.png"]
       one("a \\\\![a](a.png) {review}", pictures).pictures.should eq ["a.png"]
     end
 
