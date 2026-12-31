@@ -66,6 +66,11 @@ fun main() {
     check("a time reads as month, day and clock", RemarkModel.stamp("2026-11-26T21:04:00.000Z", java.time.ZoneOffset.UTC), "Nov 26, 21:04")
     check("a time that does not parse reads as stored", RemarkModel.stamp("soon", java.time.ZoneOffset.UTC), "soon")
 
+    val shown = listOf(RemarkModel.Line("l1", "as shown"))
+    check("a remark's line still reads the same", RemarkModel.asSeen(shown, "l1", "as shown"), true)
+    check("a remark's line reworded", RemarkModel.asSeen(shown, "l1", "as it was"), false)
+    check("a remark's line gone", RemarkModel.asSeen(shown, "l2", "as shown"), false)
+
     if (failures > 0) { println("$failures failures"); System.exit(1) }
     println("all ok")
 }

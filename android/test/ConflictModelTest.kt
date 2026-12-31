@@ -111,5 +111,14 @@ fun main() {
     check("a line not owed moves nothing", aimed.startAtLine("none") to aimed.at, false to lines.size - 1)
 
 
+    // The line a sheet showed, against what is owed on it now.
+    val saw = ConflictModel.Line("l1", 0, "before", "mine", listOf(ConflictModel.Version(1, "theirs", "stored", "2026-12-31T00:00:00Z")))
+    check("the same line reads as seen", ConflictModel.asSeen(saw.copy(row = 4), saw), true)
+    check("mine reworded", ConflictModel.asSeen(saw.copy(mine = "other"), saw), false)
+    check("a version reworded", ConflictModel.asSeen(saw.copy(versions = listOf(saw.versions[0].copy(text = "else"))), saw), false)
+    check("a version added", ConflictModel.asSeen(saw.copy(versions = saw.versions + saw.versions[0].copy(number = 2)), saw), false)
+    check("a kept choice of a version that still reads the same", ConflictModel.asKept(saw, 1, "theirs"), true)
+    check("a kept Keep mine over a reworded mine", ConflictModel.asKept(saw.copy(mine = "other"), 0, "mine"), false)
+
     if (failures > 0) { println("$failures failure(s)"); exitProcess(1) }
 }

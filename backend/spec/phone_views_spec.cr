@@ -360,3 +360,19 @@ describe "Burl::PhoneEngine#questions (the answer sheet, REVIEW 1588 §4 B)" do
     end
   end
 end
+
+describe "Burl::PhoneEngine#every_question" do
+  it "lists answered and stale questions too, with their words and places" do
+    with_test_db do |db|
+      body = "## Done? {single}\n\n- [x] A\n- [ ] B\n\n## Gone? {single stale}\n\n- [ ] C\n\n## Open? {multi}\n\n- [ ] D\n"
+      note = Burl::Notes.new(db.db).create(nil, "Review", body: body)
+      engine = Burl::PhoneEngine.new(db)
+      engine.questions(note.id).map(&.index).should eq([2])
+      all = engine.every_question(note.id)
+      all.map { |q| {q.index, q.title, q.choices.map(&.text)} }.should eq([
+        {0, "Done?", ["A", "B"]}, {1, "Gone?", ["C"]}, {2, "Open?", ["D"]},
+      ])
+      engine.every_question(999_999_i64).should be_empty
+    end
+  end
+end

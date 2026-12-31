@@ -446,6 +446,24 @@ fun main() {
     eq("a heading not open moves nothing", rowed.startAtLine("h9") to rowed.at, false to 1)
 
 
+    // The words a sheet showed, against what the note says now: ticks and
+    // what was filled in are not words.
+    run {
+        fun c(text: String, checked: Boolean = false, field: Boolean = false, label: String? = null) =
+            AnswerModel.Choice(text, checked, field, label)
+        val saw = AnswerModel.Open(1, "h", "Ship it? {single}", "single",
+            listOf(c("Yes"), c("No"), c("Other: ___", field = true, label = "Other: ")))
+        fun seen(now: AnswerModel.Open) = AnswerModel.asSeen(listOf(now), 1, saw.title, AnswerModel.words(saw), 3)
+        check("the same question reads as seen", seen(saw))
+        check("a tick and a filled field are not new words",
+            seen(saw.copy(choices = listOf(c("Yes", checked = true), c("No"), c("Other: later", field = true, label = "Other: ")))))
+        check("a reworded question", !seen(saw.copy(title = "Drop it? {single}")))
+        check("a reworded option", !seen(saw.copy(choices = listOf(c("No"), c("No"), saw.choices[2]))))
+        check("an option added", !seen(saw.copy(choices = saw.choices + c("Maybe"))))
+        check("the question gone", !AnswerModel.asSeen(emptyList(), 1, saw.title, AnswerModel.words(saw), 3))
+        check("a kept answer compares the one option it holds", AnswerModel.asSeen(listOf(saw), 1, "Ship it?", mapOf(1 to "No")))
+        check("a kept answer whose option reads otherwise", !AnswerModel.asSeen(listOf(saw), 1, "Ship it?", mapOf(1 to "Yes")))
+    }
     if (failures > 0) {
         println("$failures check(s) failed")
         kotlin.system.exitProcess(1)
