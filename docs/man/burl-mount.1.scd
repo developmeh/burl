@@ -94,8 +94,9 @@ keeps for a newer burl, below, has ticks left out.
 run *burl-backend upgrade* first. One *--write* mount of a notebook runs at a
 time. If a newer burl upgrades the notebook while it is mounted, a program that
 already had a file open is told its save worked, and the save is kept in the
-notebook's write log for the newer burl to take. Files can no longer be opened;
-unmount, and mount again with the newer *burl-mount*.
+notebook's write log for the newer burl to take. Files can no longer be opened,
+so an editor that opens the file again to save, as vim does, reports an error
+and still has the text; unmount, and mount again with the newer *burl-mount*.
 When the newer burl takes such a save, a note that was deleted for good
 meanwhile comes back as a new note, one for each save kept for it. For a
 program that had not read the note, a line deleted meanwhile is added back.
@@ -139,6 +140,9 @@ A save is refused, and the program gets an error, when the file is not text
 is gone, or the notebook is busy for 5 seconds or cannot be
 written. Some programs do not report the error: a redirect in a shell can fail
 without a word.
+
+A save waits while an import holds the notebook, and is refused if that lasts
+5 seconds.
 
 An archived note cannot be opened for writing: the program gets the system's
 read-only error.
