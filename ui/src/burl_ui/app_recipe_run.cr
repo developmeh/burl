@@ -553,13 +553,24 @@ module Burl
       # between, before a frame noticed (V3). Nothing was accepted; the
       # panel starts over, at its top, with "accept" dimmed.
       private def recipe_accept_unseen! : Nil
+        words = recipe_text_unseen? ? RECIPE_UNSEEN : VERB_UNSEEN
         if state = recipe_run_state
           state.accept_first = 0
           state.accept_seen = nil
           state.accept_key = nil
           state.accept_shown = nil
         end
-        say_status!("A verb note changed after you read it: read it again, then accept.")
+        say_status!(words)
+      end
+
+      VERB_UNSEEN   = "A verb note changed after you read it: read it again, then accept."
+      RECIPE_UNSEEN = "This recipe changed after you read it: read it again, then accept."
+
+      # Whether the recipe's own text reads other than the panel showed it.
+      private def recipe_text_unseen? : Bool
+        shown = recipe_run_state.try(&.accept_shown) || return false
+        note = @body_note_id.try { |id| @notes.find(id) } || return false
+        Burl::Recipe::Acceptance.new(@db.db, @notes).fingerprint(note.body)[0] != shown[0]
       end
 
       # Esc in the tree with the panel open closes it, and stops a paused
