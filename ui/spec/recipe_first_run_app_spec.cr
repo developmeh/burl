@@ -212,6 +212,32 @@ describe "REVIEW 3101: the question before a first run by hand" do
     end
   end
 
+  it "accepts nothing while another program writes the notebook, keeps the question, and takes the press again once it is done" do
+    rfr_window do |c|
+      recipe = c.notes.create(nil, "Weekly", RFR_TWO, format: "recipe")
+      c.app.rfr_open!(recipe.id)
+      c.app.rfr_act!("recipe-run")
+      c.app.rfr_read_to_end!
+      DB.open("sqlite3://#{URI.encode_path(c.db.path)}") do |other|
+        other.using_connection do |lock|
+          lock.exec "BEGIN IMMEDIATE"
+          begin
+            c.app.rfr_act!("recipe-accept-confirm")
+          ensure
+            lock.exec "ROLLBACK"
+          end
+        end
+      end
+      c.acceptance.accepted?(recipe.id).should be_false
+      c.titles.should be_empty
+      c.app.rfr_panel.should eq(Burl::UI::App::RecipePanel::Accept)
+      c.app.rfr_bar[1].should eq(["accept and run", "close"])
+      c.app.rfr_act!("recipe-accept-confirm")
+      c.acceptance.accepted?(recipe.id).should be_true
+      c.titles.should eq(["First", "Other"])
+    end
+  end
+
   it "keeps read and accept's own bar and words when read and accept opens the panel" do
     rfr_window do |c|
       c.notes.create(nil, "Old")
