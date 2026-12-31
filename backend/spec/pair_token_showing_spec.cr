@@ -32,14 +32,15 @@ private def token_show_signer(name : String) : Burl::Identity::DeviceSigner
   Burl::Identity::DeviceSigner.new(root, ->(data : Bytes) { key.sign(data) })
 end
 
-# A home with pairing on over `gate`: its host and its root's signer.
-private def with_token_show_home(gate : Burl::Serve::Gate, &)
+# A home with pairing on over `gate`: its host and its root's signer. `reading` runs each time the host reads its root,
+# which for a `POST /pair` is after the code let it in and before the request is held.
+private def with_token_show_home(gate : Burl::Serve::Gate, reading : Proc(Nil) = -> { }, &)
   with_test_db do |db|
     Burl::Notes.new(db.db).create(nil, "Start", body: "Start")
     db.save
     signer = token_show_signer("nixos")
     Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, signer.root) }
-    host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, home_root: -> { signer.root.as(Burl::Identity::Root?) }, pairing: true)
+    host = Burl::Serve::Host.new(db, gate, log: nil, router: gate.on_demand?, home_root: -> { reading.call; signer.root.as(Burl::Identity::Root?) }, pairing: true)
     spec_sign_key!(host, signer)
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
@@ -122,6 +123,34 @@ describe "a pair token is good only in the showing it was made in (plan 2542, Hi
       token_show_refused(host, me, earlier).detail.should eq(host.not_showing_sentence)
       host.pair_requests.should be_empty
 
+      ticket = Burl::Serve::Client.pair_request(host.base_url, me, token_show_checked(host, gate, home))
+      host.pair_requests.map(&.id).should eq([ticket.id])
+    end
+  end
+
+  it "holds no request for a code whose access has ended since it let the request in" do
+    gate = Burl::Serve::Gate.new(clock: TokenShowClock.new(Time.utc(2026, 12, 13, 9, 0, 0)).proc, on_demand: true)
+    ending = nil.as(Burl::Serve::Host?)
+    ended = 0
+    reading = -> do
+      if host = ending
+        ended += 1
+        host.end_code_access!
+      end
+      nil
+    end
+    with_token_show_home(gate, reading) do |host, home|
+      me = token_show_signer("laptop")
+      gate.show!
+      checked = token_show_checked(host, gate, home)
+      ending = host
+      expect_raises(Exception) { Burl::Serve::Client.pair_request(host.base_url, me, checked) }
+      ending = nil
+      ended.should be > 0
+      host.pair_requests.should be_empty
+
+      # The control: with a code shown after it, the same device's request is held.
+      gate.show!
       ticket = Burl::Serve::Client.pair_request(host.base_url, me, token_show_checked(host, gate, home))
       host.pair_requests.map(&.id).should eq([ticket.id])
     end
