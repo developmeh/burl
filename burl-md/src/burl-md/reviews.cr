@@ -43,9 +43,10 @@ module BurlMd
       getter strays = [] of String                 # pictures on no known line
 
       # Put before every picture's `![`, as the parser's own line for one is
-      # wrong after a hard break and under a link definition.
+      # wrong after a hard break and under a link definition. Not before one
+      # right after a `<`, which may open CDATA; a picture there has no line.
       def before_pictures(text : String, line : Int32) : String
-        text.gsub(/(\\*)!\[/) do |found, m|
+        text.gsub(/(?<!<)(\\*)!\[/) do |found, m|
           m[1].size.odd? ? found : "#{m[1]}#{word}p#{line}zz!["
         end
       end
@@ -133,25 +134,56 @@ module BurlMd
         next tree.before_pictures(line, i) unless c = candidates[i]?
         "#{tree.before_pictures(line.byte_slice(0, c.from), i)}#{tree.word}#{i}zz#{line.byte_slice(c.to)}"
       end
-      Doc.with_tree(Doc.spaced_returns(swapped.join('\n'))) { |root| walk(root, tree) }
-      keep_lost_pictures(lines, tree)
+      text = Doc.spaced_returns(swapped.join('\n'))
+      Doc.with_tree(text) { |root| walk(root, tree) }
+      keep_lost_pictures(lines, candidates, text, tree)
       tree
     end
 
-    # The words put in and taken out can change what cmark reads, and a
-    # picture that is shown must never go uncounted. So the note is parsed
-    # as written too, and if the two disagree about its pictures, each one
-    # it shows counts for every mark.
-    private def self.keep_lost_pictures(lines : Array(String), tree : Tree) : Nil
+    # The words put in and taken out could change what cmark reads, and a
+    # picture that is shown must never go uncounted. So the note is parsed as
+    # written too. Unless the two trees have the same shape, no picture's line
+    # is taken on trust: each one the note shows counts for every mark.
+    private def self.keep_lost_pictures(lines : Array(String), candidates : Hash(Int32, Candidate),
+                                        swapped : String, tree : Tree) : Nil
+      words = /#{tree.word}(p?)(\d+)zz/
+      # The swapped tree's strings with each word turned back.
+      restore = ->(text : String) do
+        text.gsub(words) do |_, m|
+          next "" unless m[1].empty?
+          i = m[2].to_i
+          c = candidates[i]
+          lines[i].byte_slice(c.from, c.to - c.from)
+        end
+      end
       shown = [] of String
-      Doc.with_tree(Doc.spaced_returns(lines.join('\n'))) { |root| collect_pictures(root, shown) }
-      counted = tree.strays + tree.images.values.flatten
-      tree.strays.concat(shown) unless shown.sort == counted.sort
+      as_written = [] of String
+      Doc.with_tree(Doc.spaced_returns(lines.join('\n'))) do |root|
+        shape(root, 0, as_written, shown, ->(text : String) { text })
+      end
+      as_read = [] of String
+      Doc.with_tree(swapped) { |root| shape(root, 0, as_read, [] of String, restore) }
+      return if as_read == as_written
+      tree.images.clear
+      tree.strays.clear
+      tree.strays.concat(shown)
     end
 
-    private def self.collect_pictures(p : Doc::NodeP, found : Array(String)) : Nil
-      found << String.new(Doc::Lib.cmark_node_get_url(p)) if Doc.type(p).image?
-      Doc.children(p) { |c| collect_pictures(c, found) }
+    # Every node but text, in order: its depth and type, and a destination or
+    # a literal. The pictures' destinations are collected on the way.
+    private def self.shape(p : Doc::NodeP, depth : Int32, found : Array(String), pictures : Array(String),
+                           restore : String -> String) : Nil
+      type = Doc.type(p)
+      unless type.text?
+        held = if type.link? || type.image?
+                 String.new(Doc::Lib.cmark_node_get_url(p))
+               else
+                 Doc.literal(p) || ""
+               end
+        pictures << held if type.image?
+        found << "#{depth} #{String.new(Doc::Lib.cmark_node_get_type_string(p))} #{restore.call(held)}"
+      end
+      Doc.children(p) { |c| shape(c, depth + 1, found, pictures, restore) }
     end
 
     private def self.walk(p : Doc::NodeP, tree : Tree) : Nil
