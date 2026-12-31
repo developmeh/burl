@@ -82,7 +82,7 @@ module Burl
 
       READING_AGAIN = "burl is reading the list again."
       # Under the title when the list could not be read at all.
-      UNREAD = "burl could not read what waits for your accept. It is trying again."
+      UNREAD = ToAcceptFace::UNREAD.join(" ")
 
       # A closed row's right side: "schedule · 3 lines and 1 verb note · not signed".
       def self.meta(row : Burl::ToAccept::Row, about : Burl::ToAccept::About) : String

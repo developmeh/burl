@@ -36,6 +36,11 @@ module Burl
       @to_accept_read_at : Int64? = nil
       # Show them was pressed in this opening of the popup.
       @to_accept_all = false
+      # The last read failed: the list stays as it was, and the read is asked
+      # for again by itself, no sooner than `@to_accept_retry_at`.
+      @to_accept_unread = false
+      @to_accept_retry_at = 0.0
+      TO_ACCEPT_RETRY_SECONDS = 1.0
       # The last Not now could not be written, said in the foot.
       @to_accept_failed = false
 
@@ -80,6 +85,7 @@ module Burl
         accept_page_other_notebook!
         @to_accept = nil
         @to_accept_read_at = nil
+        @to_accept_unread = false
         @to_accept_turn += 1
       end
 
@@ -106,6 +112,7 @@ module Burl
       private def to_accept_ask! : Nil
         return if @to_accept && @to_accept_read_at == @to_accept_turn
         return if @jobs.busy?(TO_ACCEPT_JOB)
+        return if @to_accept_unread && elapsed < @to_accept_retry_at
         refresh_guidance_marks_if_moved!
         db, turn, guided, today, store = @db, @to_accept_turn, @guided_notes.dup, schedule_today, to_accept_store
         book = db.notebook_id
@@ -170,15 +177,23 @@ module Burl
 
       # On the frame. An answer for a notebook that is no longer the open
       # one is dropped, and so is one asked no later than the list shown.
-      # A read that failed lists nothing: the list is a way to find notes,
-      # not a gate. When the notebook moved while the read was out and the
+      # A read that failed changes nothing that is shown: the list and the
+      # File menu's row stay as they were, the tab says so when it has no
+      # list yet, and the read is asked for again by itself. When the
+      # notebook moved while the read was out and the
       # popup is open, the next read is asked for at once.
       private def to_accept_landed!(db : Burl::Database, turn : Int64,
                                     read : {Burl::ToAccept::List, Burl::ToAccept::Visible}?) : Nil
         return unless db.same?(@db)
         shown = @to_accept_read_at
         return if @to_accept && shown && turn <= shown
-        @to_accept = read || App.to_accept_nothing
+        unless read
+          @to_accept_unread = true
+          @to_accept_retry_at = elapsed + TO_ACCEPT_RETRY_SECONDS
+          return
+        end
+        @to_accept_unread = false
+        @to_accept = read
         @to_accept_read_at = turn
         to_accept_ask! if @mode == Mode::Bell
       end
@@ -187,8 +202,15 @@ module Burl
       # line it says while a read is out and it has no row.
       private def to_accept_row_words : Array(String)
         items = to_accept_items
+        return ToAcceptFace::UNREAD.to_a if to_accept_unread?
         return [ToAcceptFace::LOOKING] if items.empty? && to_accept_looking?
         items.map { |item| item.kind.row? ? "#{item.text} #{item.word}".rstrip : item.text }
+      end
+
+      # Whether the tab has no list and its last read failed: it says so,
+      # where it would say that it is looking.
+      private def to_accept_unread? : Bool
+        @to_accept.nil? && @to_accept_unread
       end
 
       private def to_accept_items : Array(ToAcceptFace::Item)

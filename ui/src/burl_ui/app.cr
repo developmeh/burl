@@ -5902,6 +5902,7 @@ module Burl
         # dispatches anything -- so the whole frame agrees on which it is.
         poll_held_elsewhere!
         accept_page_ask! if @accept_page_failed
+        to_accept_ask! if @to_accept_unread
         # ADR-0074: then what waits in the queue lands, on the same cadence,
         # never waiting on the lock.
         drain_queue!

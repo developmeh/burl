@@ -17,6 +17,8 @@ module Burl
       EMPTY    = "Nothing waits for your accept on this computer."
       # Said while a read of what waits is out.
       LOOKING = "Looking..."
+      # In place of rows when the list could not be read at all, a line each.
+      UNREAD  = {"burl could not read what waits for your accept.", "It is trying again."}
       HINT    = "A row opens its note. You accept there, with the text on screen."
       NOT_NOW = "Not now"
       SHOW    = "Show them"

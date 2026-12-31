@@ -324,6 +324,7 @@ module Burl
       private def bell_popup_h(bell : Burl::Bell::Summary) : Int32
         rows = bell_row_ids(bell).size + bell_trust_rows
         return to_accept_popup_h if @bell_tab.to_accept? && to_accept_put_off > 0
+        return 124 if rows.zero? && @bell_tab.to_accept? && to_accept_unread?
         return (bell_untracked_changes?(bell) ? 124 : 118) if rows.zero?
         return to_accept_popup_h if @bell_tab.to_accept?
         144 + (rows - 1) * BELL_ROW_PITCH
@@ -501,6 +502,7 @@ module Burl
         elsif @bell_tab.questions?
           bell_text("No open questions.", x + 10, y + 46, 13, Palette.text)
         elsif @bell_tab.to_accept?
+          return draw_bell_to_accept_unread(x, y) if to_accept_unread?
           bell_text(to_accept_looking? ? ToAcceptFace::LOOKING : ToAcceptFace::EMPTY, x + 10, y + 46, 13, Palette.text)
         elsif @bell_tab.remarks?
           bell_text("No new remarks.", x + 10, y + 46, 13, Palette.text)
@@ -513,6 +515,13 @@ module Burl
       private def draw_bell_untracked(x : Int32, y : Int32) : Nil
         bell_text(BELL_STRIP, x + 10, y + 46, 13, Palette.text)
         bell_text(BELL_TURN_ON, x + 10, y + 66, BELL_FONT, Palette.link)
+      end
+
+      # The To accept tab with no list, after a read that failed: two lines,
+      # where the untracked Changes tab has its two.
+      private def draw_bell_to_accept_unread(x : Int32, y : Int32) : Nil
+        bell_text(ToAcceptFace::UNREAD[0], x + 10, y + 46, 13, Chrome.error)
+        bell_text(ToAcceptFace::UNREAD[1], x + 10, y + 66, BELL_FONT, Chrome.hint)
       end
 
       private def draw_bell_updates(bell : Burl::Bell::Summary, x : Int32, y : Int32, w : Int32) : Nil
