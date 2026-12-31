@@ -1194,9 +1194,10 @@ module Burl
     # stand, and nothing is written otherwise. The list's press passes
     # it from inside its own write window (`ToAccept::Press`).
     #
-    # **Reached from the CLI only.** See the module header: an agent
-    # that can accept the guidance it is about to follow has defeated
-    # the mechanism.
+    # **Reached by a person only**: the CLI, the accept box on a note and
+    # the To accept page. No tool of the MCP server calls it. See the
+    # module header: an agent that can accept the guidance it is about to
+    # follow has defeated the mechanism.
     #
     # With `shown` as a hash, the hash of the text the caller showed: when
     # the note carries another text by now, nothing is written and the
