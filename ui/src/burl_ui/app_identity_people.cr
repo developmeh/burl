@@ -116,7 +116,11 @@ module Burl
       # dialog or confirmation up, nothing pasted or typed, no level
       # picked, and no list kept.
       protected def trust_leave! : Nil
-        cancel_trust_overlay!
+        person_drop! if person_open?
+        @trust_add_open = false
+        @trust_choose_open = false
+        @trust_remove_target = nil
+        identity_say!(nil)
         @trust_paste_field.set("")
         @trust_name_field.set("")
         @trust_name_typed = false

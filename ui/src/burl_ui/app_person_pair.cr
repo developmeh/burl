@@ -160,6 +160,12 @@ module Burl
         end
         stop_person_listener!
         close_discovery! if (@person_stage.type? || @person_stage.typer?) && @mode != Mode::Serve
+        person_forget!
+      end
+
+      # What this window holds of a pairing, dropped. An answer still on its
+      # way is for an earlier generation and is left where it lands.
+      private def person_forget! : Nil
         @person_generation += 1
         @person_stage = PersonStage::None
         @person_ticket = nil
@@ -167,6 +173,26 @@ module Burl
         @person_pinned_requests = nil
         @person_pinned_address = nil
         @person_pinned_ended = false
+      end
+
+      # A pairing in progress ends when another notebook is opened, and the
+      # change of notebook waits for nothing: no request is sent, so a
+      # request made to another burl is not withdrawn and runs out there by
+      # itself (`Serve::PairRequests::LIFETIME`). The host Show a code
+      # started and the search for other burls are closed, and what a
+      # close raises is kept here and said in the log.
+      def person_drop! : Nil
+        stage = @person_stage
+        person_forget!
+        person_show_host.try(&.person_pairing=(false)) if stage.show?
+        person_quietly { stop_person_listener! }
+        person_quietly { close_discovery! } if (stage.type? || stage.typer?) && @mode != Mode::Serve
+      end
+
+      private def person_quietly(&) : Nil
+        yield
+      rescue ex
+        STDERR.puts "burl: a pairing could not be closed at a change of notebook: #{ex.class}"
       end
 
       # The person requests the card shows: pinned, or the live host's.
