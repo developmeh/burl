@@ -187,4 +187,5 @@ burl-router-mac-agent	dist
 burl-install-macos-app	ui
 burl-install-router-linux	ui
 burl-desktop-entries	ui
+burl-release-growth-selftest	dist
 burl-release-models-selftest	dist

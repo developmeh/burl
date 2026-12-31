@@ -1359,6 +1359,42 @@
           echo "release-models: every example passed, and 5 of 5 mutants were killed" > $out
         '';
 
+        # The counts `just release` prints after the tag (release-growth.pl),
+        # on a small tree whose answers are known. Each mutant blinds one
+        # count in a copy, and the selftest must go red on the example that
+        # names it.
+        burl-release-growth-selftest = pkgs.runCommand "burl-release-growth-selftest" {
+          nativeBuildInputs = [ pkgs.git pkgs.perl ];
+        } ''
+          set -euo pipefail
+          export HOME=$TMPDIR
+
+          BURL_RELEASE_GROWTH_SCRIPT=${./release-growth.pl} bash ${./release-growth-selftest.sh} > real.log 2>&1 \
+            || { cat real.log; echo "FAIL: the selftest is red against the real release-growth.pl"; exit 1; }
+          cat real.log
+
+          mutant() { # mutant NAME SED EXAMPLE
+            sed "$2" ${./release-growth.pl} > m-$1.pl
+            if cmp -s ${./release-growth.pl} m-$1.pl; then
+              echo "FAIL: mutant $1 changed nothing; its sed no longer matches the script"; exit 1
+            fi
+            rc=0
+            BURL_RELEASE_GROWTH_SCRIPT=$PWD/m-$1.pl bash ${./release-growth-selftest.sh} > m-$1.log 2>&1 || rc=$?
+            if [ "$rc" -eq 0 ] || ! grep -qxF "FAIL  $3" m-$1.log; then
+              cat m-$1.log
+              echo "FAIL: mutant $1 survived: the example '$3' did not go red"; exit 1
+            fi
+            echo "mutant $1: killed by '$3'"
+          }
+          mutant strings  '/\$line =~ s\/#\.\*\/\/;/d'          "rescue lines, window goes up"
+          mutant modifier '/|| \$code =~ \/\[^\\s;\]\\s+rescue\\b\/;/s/.*/                    ;/' "places that catch any error, window goes up"
+          mutant calls    '/\$all |= \$set{\$_}/d'              "reach follows a call"
+          mutant twins    's/next unless @at > 1;/next;/'       "functions with an exact twin (4 lines or more) goes up"
+          mutant tagged   's/(map {(.--exclude., \$_)} @at), //' "the tag before is found"
+
+          echo "release-growth: every example passed, and 5 of 5 mutants were killed" > $out
+        '';
+
         # `just release`'s darwin push (cache-darwin.sh), tested with no Mac, no network and no cachix: the
         # script is copied with its nix, cachix and curl renamed, and stubs exist under the new names only
         # (cache-darwin-selftest.sh says why). Four mutants of the script, each of which the selftest must catch

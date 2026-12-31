@@ -2254,6 +2254,11 @@ release version notes:
     if ! bash nix/dist/release-version.sh next "{{ version }}" .; then
       echo "$tag stands, but VERSION was not moved on to the next -dev: write <next>-dev to VERSION and commit it before master's next build." >&2
     fi
+    # What grew since the release before (plan 3239, GROWTH-COUNT). Shown,
+    # never a gate: the tag is written already, and a failure only says so.
+    echo
+    timeout 60 perl nix/dist/release-growth.pl . "" "$tag" \
+      || echo "release-growth: the counts did not come out; the release stands." >&2
     echo
     echo "not pushed. When you mean to publish it, master first (it holds the release commit the tag names):"
     echo "  git push origin master"
