@@ -217,4 +217,14 @@ describe "Burl::Recipe::NamePass.calls" do
       db.db.scalar("SELECT total_changes()").as(Int64).should eq before
     end
   end
+
+  it "reads a note's fields as a preview would after the lines before" do
+    body = BG_INDEX.sub("  Notes of [[Burl]]", "  Add text \"more\" to [[Alpha]]\n  Notes of [[Burl]]")
+    with_test_db do |db|
+      notes = bg_notes(db)
+      db.db.exec("UPDATE notes SET updated_at = '2020-05-05T12:00:00.000Z' WHERE title = 'Alpha'")
+      page = bg_of(bg_read(notes, body), "page")
+      page.known.fields.to_h["updated"].should eq Time.local.to_s("%Y-%m-%d")
+    end
+  end
 end

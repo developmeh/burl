@@ -70,6 +70,12 @@ private def fc_count(value : BurlRecipe::Run::Value?) : Int32
   value.as(BurlRecipe::SetValue).count
 end
 
+# FC_INDEX with a line before it that changes "Alpha", last changed long ago.
+private def fc_changed(db : Burl::Database, notes : Burl::Notes) : String
+  db.db.exec("UPDATE notes SET updated_at = '2020-05-05T12:00:00.000Z' WHERE title = 'Alpha'")
+  FC_INDEX.sub("  Notes of [[Burl]]", "  Add text \"more\" to [[Alpha]]\n  Notes of [[Burl]]")
+end
+
 describe "BurlRecipe::Run#first_calls" do
   it "gives the first call's value, though a later call finds more" do
     with_test_db do |db|
@@ -162,6 +168,16 @@ describe "BurlRecipe::Run#first_calls" do
       one = fc_of(fc_calls(fc_notes(db), body), "one")
       one.known.value.should be_nil
       one.known.reason.should eq "not run: line 3 would fail"
+    end
+  end
+
+  # The preview shows a note an earlier line changes as changed today, and
+  # the card says what the preview does.
+  it "reads a note's fields as the preview has them after the lines before" do
+    with_test_db do |db|
+      notes = fc_notes(db)
+      page = fc_of(fc_calls(notes, fc_changed(db, notes)), "page")
+      page.known.fields.to_h["updated"].should eq Time.local.to_s("%Y-%m-%d")
     end
   end
 end
