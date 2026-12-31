@@ -37,13 +37,18 @@ module BurlRecipe
       @entered = Set({Int64, Int32}).new
       @skipped_call = nil
       begin
-        plan = compile
-        sites = sites_of(plan)
-        verbs = {} of {String, Int32} => {Int64, Int32}
-        first_calls(plan, verbs, sites).map do |first|
-          count = verbs[{first.known.name, first.known.line}]?.try { |verb| sites[verb]? }
-          first.copy_with(calls: {count || 0, 0}.max)
+        found = [] of FirstCall
+        # Carried as a preview's, so that both read a note the same.
+        @host.previewing do
+          plan = compile(carry: true)
+          sites = sites_of(plan)
+          verbs = {} of {String, Int32} => {Int64, Int32}
+          found = first_calls(plan, verbs, sites).map do |first|
+            count = verbs[{first.known.name, first.known.line}]?.try { |verb| sites[verb]? }
+            first.copy_with(calls: {count || 0, 0}.max)
+          end
         end
+        found
       ensure
         @entered = nil
         @skipped_call = nil
@@ -73,9 +78,7 @@ module BurlRecipe
     end
 
     # `#first_calls` of the plan the last preview made.
-    def first_calls : Array(FirstCall)
-      first_calls(@records.compact_map(&.node))
-    end
+    getter first_calls : Array(FirstCall) = [] of FirstCall
 
     # One entry for each name a step of the note's own verbs sets, from
     # `plan`. Not by recursion: a list call's plan is as deep as its list is

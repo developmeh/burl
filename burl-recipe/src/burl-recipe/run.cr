@@ -416,9 +416,15 @@ module BurlRecipe
     # waits on rather than guessing. A call to a verb note previews the
     # note's own steps, in its own scope, and says all they would do. The
     # records keep the plan, though a run compiles its own when it starts.
+    # `#first_calls` is read here too, while a note reads as the lines
+    # before it leave it.
     def preview : Array(Foresight)
-      plan = compile(carry: true)
-      attach(@records, plan)
+      plan = [] of Plan::Node
+      @host.previewing do
+        plan = compile(carry: true)
+        attach(@records, plan)
+        @first_calls = first_calls(plan)
+      end
       plan.map { |node| sight(node) }
     end
 
