@@ -77,6 +77,8 @@ module RaylibWidgets
     getter hits : Int32 = 0
     getter misses : Int32 = 0
 
+    # `#forget!` is a second copy of these four: Crystal counts an ivar as set
+    # only when `initialize` assigns it itself, not through a call.
     def initialize
       @lines = [] of String
       @key = nil
@@ -117,6 +119,7 @@ module RaylibWidgets
     # for specs and for a future caller that has a *reason* the key
     # cannot express. If you find yourself calling it from a mutation
     # site, the key is missing a field instead.
+    # `#initialize` sets the same four.
     def forget! : Nil
       @lines = [] of String
       @key = nil

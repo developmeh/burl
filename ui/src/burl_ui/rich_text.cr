@@ -498,6 +498,9 @@ module Burl
       # side still maps exactly — and multi-cursor editing of a *richtext*
       # note is the rarest corner this feature has. Recorded as a known v1
       # gap rather than papered over.
+      #
+      # `Burl::RichSpans.diff` is a second copy, left as one because rich text
+      # is to be dropped.
       def self.diff(before : String, after : String) : {Int32, Int32, Int32}
         return {0, 0, 0} if before == after
         # Character-wise, not byte-wise: span offsets are character
