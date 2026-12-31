@@ -895,7 +895,7 @@ module Burl
     #
     # **`guidance` is absent for `body`'s reason, not by omission**
     # (#525): it is block-structured, so it merges as blocks. A field
-    # reaching `#field_of` that is not a scalar raises there, which is
+    # reaching `Conflicts.field_of` that is not a scalar raises there, which is
     # the backstop for getting this wrong.
     #
     # `attachments` is absent the same way (ADR-0055): the attachment step
@@ -3972,13 +3972,13 @@ module Burl
           next if field == "body"
           # #525, and `body`'s treatment one line up rather than a
           # new idea: a block-structured field has no scalar to write
-          # into `notes`, and `#field_of` raises on anything outside
+          # into `notes`, and `Conflicts.field_of` raises on anything outside
           # `SCALAR_FIELDS` -- which is the backstop that would have
           # caught this being forgotten.
           next if field == "guidance"
           next if field == "annotations"
           next if field == "attachments"
-          fields[field] = field_of(theirs_obj, field)
+          fields[field] = Conflicts.field_of(theirs_obj, field)
         end
         @rewrites[sid] = theirs_rows(sid) if change.fields.includes?("body")
         # Theirs changed guidance and mine did not, so theirs' rows land
@@ -4072,22 +4072,22 @@ module Burl
         colliding = [] of String
         placement = fork_placement(sid, base_obj, theirs_obj)
         SCALAR_FIELDS.each do |field|
-          mine_v = field_of(mine_obj, field)
-          theirs_v = field_of(theirs_obj, field)
+          mine_v = Conflicts.field_of(mine_obj, field)
+          theirs_v = Conflicts.field_of(theirs_obj, field)
           if placement && FORK_PLACEMENT.includes?(field)
             fields[field] = theirs_v if placement.theirs? && mine_v != theirs_v
             next
           end
           next if mine_v == theirs_v
-          base_v = base_obj.try { |b| field_of(b, field) }
-          together = field_of(mine_obj, "parent") == field_of(theirs_obj, "parent")
+          base_v = base_obj.try { |b| Conflicts.field_of(b, field) }
+          together = Conflicts.field_of(mine_obj, "parent") == Conflicts.field_of(theirs_obj, "parent")
           if side = repair_side(sid, field, base_v, mine_v, theirs_v, together)
             fields[field] = theirs_v if side.theirs? # rule:movewins
           elsif base_obj && base_v == mine_v
             fields[field] = theirs_v
           elsif base_obj && base_v == theirs_v
             # mine's edit stands, theirs never moved this field
-          elsif field == "archived" && field_of(mine_obj, "parent") == field_of(theirs_obj, "parent")
+          elsif field == "archived" && Conflicts.field_of(mine_obj, "parent") == Conflicts.field_of(theirs_obj, "parent")
             # The flag follows the note's place (D3, "The place wins"; #562),
             # and both sides put it in one place, so the two flags differ
             # only because a folder above it was archived on one side. That
@@ -5134,25 +5134,6 @@ module Burl
 
       private def insert_conflicts : Nil
         Conflicts.queue!(@conn, @import_id, conflicts)
-      end
-
-      private def field_of(note : Merkle::NoteObject, field : String) : String?
-        case field
-        when "parent"     then note.parent_stable_id
-        when "sort_key"   then note.sort_key
-        when "title"      then note.title
-        when "format"     then note.format
-        when "extension"  then note.extension
-        when "icon"       then note.icon
-        when "rich_spans" then note.rich_spans
-          # `"0"`/`"1"`, which is what the column holds and what the
-          # `UPDATE` below writes back. A `String?` map over a `Bool` field
-          # is the shape this method already is; the conversion belongs at
-          # the one place that knows the column is INTEGER.
-        when "archived" then note.archived ? "1" : "0"
-        when "deleted"  then note.deleted ? "1" : "0"
-        else                 raise Error.new("unknown scalar field #{field.inspect}")
-        end
       end
     end
   end

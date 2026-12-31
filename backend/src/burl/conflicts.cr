@@ -1211,12 +1211,10 @@ module Burl
       fields.map { |f| "#{f}: #{field_of(note, f) || "(unset)"}" }.join("\n")
     end
 
-    # Mirrors `Import#field_of`. Duplicated rather than shared because
-    # that one is private to an apply in progress and this one reads a
-    # parsed object from the store; the vocabulary they must both track
-    # is `Merkle::Diff.differing_fields`', which is where a new field
-    # would have to be added anyway.
-    private def self.field_of(note : Merkle::NoteObject, field : String) : String?
+    # A note object's scalar field as the column holds it, which for
+    # `archived` and `deleted` is "0" or "1". The vocabulary is
+    # `Merkle::Diff.differing_fields`', and `Import` reads through this too.
+    def self.field_of(note : Merkle::NoteObject, field : String) : String?
       case field
       when "parent"     then note.parent_stable_id
       when "sort_key"   then note.sort_key
