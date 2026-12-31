@@ -15,5 +15,5 @@ row 0 title Welcome
 body_text points at [[No such note]]Start here.
 links_out No such note (new)
 backlinks none
-body_drawn points at [[No such\nnote]]Start here.
+body_drawn points at\n[[No such note]]\nStart here.
 footer_save unsaved - autosave in 5s

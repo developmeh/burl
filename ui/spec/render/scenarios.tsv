@@ -2661,7 +2661,7 @@ body-word-moved	edit-body,type:alpha beta gamma,word-left,word-left,select-word-
 # rather than eyeballed or computed by hand: the pane is 210px wide and
 # wraps by a *measured* average glyph width, so where a link lands is a
 # fact about the font, not arithmetic anyone should be redoing in a
-# comment. (465, 131) is the middle of the structural view's box at
+# comment. (465, 131) was the middle of the structural view's box at
 # 400,120,130x22; (465, 175) the middle of the source view's at
 # 400,164,130x22.
 
@@ -2670,7 +2670,7 @@ body-word-moved	edit-body,type:alpha beta gamma,word-left,word-left,select-word-
 # pass that recorded nothing. The click lands on `Getting started`,
 # which `#navigate_to!` has to reveal from inside a collapsed-by-default
 # parent, and the frame is that note: one line of body, two backlinks.
-link-clicked-in-view	expand-all,down,down,down,click:481:175
+link-clicked-in-view	expand-all,down,down,down,click:481:197
 
 # The same link in the *source* view, reached by switching the note to
 # `plain` so the raw text is what is on screen (ticket #2's format

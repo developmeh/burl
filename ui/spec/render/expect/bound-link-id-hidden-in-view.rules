@@ -17,13 +17,13 @@
 # The rest is the round trip. `body_text` still holds the id after the
 # flush -- the same claim the editing frame makes, one write later,
 # which is where an implementation that re-based the stored text instead
-# of a projection would finally lose it -- and `body_lines 2` says the
+# of a projection would finally lose it -- and `body_lines 3` says the
 # structural view hides the id exactly as the source view did rather
 # than only the one this ticket happened to be tested in.
 mode Tree
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Start here.
-body_lines 2
-body_links Getting started, Getting started
+body_lines 3
+body_links Getting started
 links_out Getting started (note missing)
 format markdown
 footer_save unsaved - autosave in 5s
@@ -34,5 +34,5 @@ footer_chip nav
 # already had the behaviour, not only on the one gaining it -- if the
 # field ever stopped being computed, this goes red beside the richtext
 # one rather than leaving richtext as its only witness.
-body_links_dangling Getting started, Getting started
-body_drawn see [[Getting\nstarted]]Start here.
+body_links_dangling Getting started
+body_drawn see\n[[Getting started]]\nStart here.

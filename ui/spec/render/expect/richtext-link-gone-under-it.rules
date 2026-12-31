@@ -8,13 +8,10 @@ rows 6
 selected 4
 mode Tree
 format richtext
-# Twice, because the link wraps: the body pane is 160px wide and
-# `see [[Brand new note]]` does not fit on one visual row. `body_links`
-# records a link once per row it occupies -- 94px on row 1 at x=425 and
-# 43px on row 2 at x=400, read off this run's own manifest. A repeat
-# here is a link crossing a line, not a duplicate; the rule says so at
-# its own declaration.
-body_links Brand new note, Brand new note
+# Once: the body pane is 160px wide, `see [[Brand new note]]` does not fit
+# on one row, and the reading view moves a link's words to the next row
+# together. So the link has one box.
+body_links Brand new note
 # **The bug, asserted.** The note is gone. `@dangling_links` refreshes
 # on selection change and body flush, and `undo` is neither, so this
 # frame still believes the link resolves and draws a solid rule under
@@ -30,7 +27,7 @@ body_links Brand new note, Brand new note
 # When somebody moves the refresh onto the edit clock, this line goes
 # red. That is the intended outcome and the comment above is the
 # explanation they should find when it does.
-# **MEASURED, not predicted.** Both wrapped halves report
+# **MEASURED, not predicted.** The link's box reports
 # `"dangling": false` in this run's manifest, for a link whose note was
 # created by the picker and deleted by the `undo` two steps later. The
 # id is bound -- `[[Brand new note::01a09d48...]]` -- so it matches no
@@ -53,5 +50,5 @@ body_links_dangling none
 # unambiguously the indicator catching up rather than the link table
 # changing underneath it.
 links_out none
-body_drawn see [[Brand new\nnote]]Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
+body_drawn see\n[[Brand new note]]\nBold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
 footer_save unsaved - autosave in 5s

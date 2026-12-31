@@ -43,5 +43,5 @@ row 6 title Second root note
 row 6 depth 0
 footer_file scenario.burl - 502.1 KB - 7 notes
 links_out Brand new note
-body_drawn see [[Brand new\nnote]]Start here.
+body_drawn see\n[[Brand new note]]\nStart here.
 footer_save unsaved - autosave in 5s

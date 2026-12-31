@@ -15,5 +15,5 @@ row 0 title Welcome
 # back.
 body_text see [[Getting started]]Start here.
 links_out Getting started
-body_drawn see [[Getting\nstarted]]Start here.
+body_drawn see\n[[Getting started]]\nStart here.
 footer_save unsaved - autosave in 5s
