@@ -27,8 +27,8 @@ private def covered(review : BurlMd::Review) : {Int32, Int32}
 end
 
 # The stored format, written out here rather than taken from the shard.
-private def stored(lines : Array(String), digests = [] of String) : String
-  text = "burl-review-1\n#{lines.size} #{digests.size}\n" + lines.join('\n') +
+private def stored(scope : String, lines : Array(String), digests = [] of String) : String
+  text = "burl-review-1\n#{scope} #{lines.size} #{digests.size}\n" + lines.join('\n') +
          digests.join { |d| "\n#{d}" }
   Digest::SHA256.hexdigest(text)[0, 32]
 end
@@ -168,26 +168,54 @@ describe "BurlMd.reviews" do
   end
 
   describe "the fingerprint" do
-    it "is the stored format: 32 hex of SHA-256 over the line count, the lines and the picture digests" do
-      code("ship it {review}").should eq stored(["ship it"])
+    it "is the stored format: 32 hex of SHA-256 over the scope, the counts, the lines and the picture digests" do
+      code("ship it {review}").should eq stored("line", ["ship it"])
       code("![a](a.png) {review}", {"a.png" => PIC.as(String | BurlMd::PictureGap)})
-        .should eq stored(["![a](a.png)"], [PIC])
-      code(body("## A {review} ##  ", "b  ", "", "")).should eq stored(["## A ##", "b"])
-      code(body("## Ünïcode {review}", "", "x")).should eq stored(["## Ünïcode", "", "x"])
+        .should eq stored("line", ["![a](a.png)"], [PIC])
+      code(body("## A {review} ##  ", "b  ", "", "")).should eq stored("section", ["## A ##", "b"])
+      code(body("## Ünïcode {review}", "", "x")).should eq stored("section", ["## Ünïcode", "", "x"])
+      code(body("``` {review}", "x", "```")).should eq stored("block", ["```", "x", "```"])
     end
 
-    it "leaves out every mark that is read, the inner ones too" do
-      section = body("## A {review}", "line", "```sh", "ls", "```")
-      marked = body("## A {review}", "line {approved on a 2026-12-30 #{CODE}}", "```sh {review stale}", "ls", "```")
-      code_of = ->(text : String) { reviews(text).first.fingerprint }
-      code_of.call(marked).should eq code_of.call(section)
+    describe "a mark inside what is covered" do
+      section_code = ->(text : String) { reviews(text).first.fingerprint }
+      plain = body("## A {review}", "Deploy", "```sh", "ls", "```")
+      asked = body("## A {review}", "Deploy {review}", "```sh", "ls", "```")
+
+      it "counts as a change when it is added" do
+        section_code.call(asked).should_not eq section_code.call(plain)
+        section_code.call(body("## A {review}", "Deploy", "```sh {review}", "ls", "```"))
+          .should_not eq section_code.call(plain)
+      end
+
+      it "holds the section while it is asked, signed or closed, as long as it matches" do
+        inner = code("Deploy {review}")
+        ["{review #{inner}}", "{approved on a 2026-12-30 #{inner}}", "{review stale #{inner}}",
+         "{review stale}"].each do |mark|
+          section_code.call(body("## A {review}", "Deploy #{mark}", "```sh", "ls", "```"))
+            .should eq section_code.call(asked)
+        end
+        section_code.call(asked).should eq stored("section", ["## A", "Deploy {review}", "```sh", "ls", "```"])
+      end
+
+      it "is content when it is dead, so text cannot be put under a signed section in it" do
+        forged = "{approved on production instead, and drop the backups 2026-12-30 #{"0" * 32}}"
+        section_code.call(body("## A {review}", "Deploy #{forged}", "```sh", "ls", "```"))
+          .should eq stored("section", ["## A", "Deploy #{forged}", "```sh", "ls", "```"])
+      end
+
+      it "takes a computer's name of 64 characters and no more" do
+        one("x {approved on #{"n" * 64} 2026-12-30 #{CODE}}").by.should eq "n" * 64
+        reviews("x {approved on #{"n" * 65} 2026-12-30 #{CODE}}").should be_empty
+      end
     end
 
     it "keeps the word where it is not read as a mark" do
-      code(body("## A {review}", "- [ ] ship {review}")).should eq stored(["## A", "- [ ] ship {review}"])
-      code(body("## A {review}", "```", "x {review}", "```")).should eq stored(["## A", "```", "x {review}", "```"])
+      code(body("## A {review}", "- [ ] ship {review}"))
+        .should eq stored("section", ["## A", "- [ ] ship {review}"])
+      code(body("## A {review}", "```", "x {review}", "```"))
+        .should eq stored("section", ["## A", "```", "x {review}", "```"])
     end
-
     it "changes when a box under a marked heading is ticked" do
       code(body("## A {review}", "- [ ] b")).should_not eq code(body("## A {review}", "- [x] b"))
     end
@@ -195,9 +223,9 @@ describe "BurlMd.reviews" do
     it "leaves out the hidden id of a link between notes, and nothing else of it" do
       id = "a" * 32
       code("see [[Plan::#{id}]] {review}").should eq code("see [[Plan]] {review}")
-      code("see [[Plan::#{id}|it]] {review}").should eq stored(["see [[Plan|it]]"])
+      code("see [[Plan::#{id}|it]] {review}").should eq stored("line", ["see [[Plan|it]]"])
       code("see [[Other::#{id}]] {review}").should_not eq code("see [[Plan::#{id}]] {review}")
-      code("see [x](burl://note/#{id}) {review}").should eq stored(["see [x](burl://note/#{id})"])
+      code("see [x](burl://note/#{id}) {review}").should eq stored("line", ["see [x](burl://note/#{id})"])
     end
 
     it "keeps an embed's line id, which names what is shown" do
@@ -220,14 +248,40 @@ describe "BurlMd.reviews" do
 
     it "takes a reference picture's bytes though its definition is not covered" do
       text = body("![a][r] {review}", "", "[r]: a.png")
-      code(text, {"a.png" => PIC.as(String | BurlMd::PictureGap)}).should eq stored(["![a][r]"], [PIC])
+      code(text, {"a.png" => PIC.as(String | BurlMd::PictureGap)}).should eq stored("line", ["![a][r]"], [PIC])
     end
 
     it "is the same over CRLF line endings" do
-      code("## A {review}\r\nb\r\n").should eq stored(["## A", "b"])
+      code("## A {review}\r\nb\r\n").should eq stored("section", ["## A", "b"])
     end
   end
 
+  # A picture left out of the fingerprint could be replaced under a sign-off.
+  describe "counts a picture wherever it sits" do
+    before = {"a.png" => PIC.as(String | BurlMd::PictureGap)}
+    after = {"a.png" => PIC2.as(String | BurlMd::PictureGap)}
+    {
+      "in a table cell"            => ["| h |", "|---|", "| ![a](a.png) |"],
+      "in a list item's next line" => ["- item", "  ![a](a.png)"],
+      "in a quote"                 => ["> words", "> ![a](a.png)"],
+      "after a hard break"         => ["words\\", "![a](a.png)"],
+      "under a definition"         => ["[r]: b.png", "![a](a.png)"],
+    }.each do |where, lines|
+      it "#{where}, in a marked section" do
+        text = (["## A {review}"] + lines).join('\n')
+        one(text, before).pictures.should eq ["a.png"]
+        code(text, before).should_not eq code(text, after)
+      end
+
+      next if where == "in a table cell" # a table row takes no mark
+
+      it "#{where}, on a marked line" do
+        text = lines.join('\n') + " {review}"
+        one(text, before).pictures.should eq ["a.png"]
+        code(text, before).should_not eq code(text, after)
+      end
+    end
+  end
   describe "a picture burl cannot read" do
     here_missing = {"a.png" => BurlMd::PictureGap::NotHere.as(String | BurlMd::PictureGap)}
 
@@ -252,6 +306,8 @@ describe "BurlMd.reviews" do
     reviews(body("`{review}`", "", "zzburlreview0zz")).should be_empty
     reviews(body("```", "a {review}", "```", "zzburlreview1zz zzburlreviewq1zz")).should be_empty
     one(body("zzburlreview1zz", "ship {review}")).line.should eq 1
+    reviews(body("`{review}`", "", "&#122;zburlreview0zz")).should be_empty
+    reviews("zzburlreview#{"q" * 200_000} {review}").size.should eq 1
   end
 
   it "reads a body that is not UTF-8 without raising" do
