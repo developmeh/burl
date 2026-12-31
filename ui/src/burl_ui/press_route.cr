@@ -151,7 +151,8 @@ module Burl
                             on_search_surface : Bool = false,
                             on_remark_add : Bool = false,
                             on_footer_target : Bool = false,
-                            on_recipe_run : Bool = false) : Gesture
+                            on_recipe_run : Bool = false,
+                            on_pane_chrome : Bool = false) : Gesture
         return Gesture::ToolbarButton if left_pressed && on_toolbar
         # The RUN bar covers the text, the gutter and any card under it, so
         # it is asked before each of them. The toolbar is drawn over it and
@@ -200,6 +201,10 @@ module Burl
           # whatever had moved under it. `on_footer_target` is the footer as
           # drawn this frame, asked before the leave.
           return Gesture::LeaveAndPressFooter if on_footer_target
+          # A control outside the panes that stays where it is when the
+          # editor closes: the path row, the pairing strip. Wherever it
+          # stands, it is left and then pressed.
+          return Gesture::LeaveAndClick if on_pane_chrome
           # The drawer, before the x-band below and **because of it**
           # (#510). The band below routes a click-away that lands on
           # something and the `Leave` under it one that lands on nothing,

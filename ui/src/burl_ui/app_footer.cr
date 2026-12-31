@@ -165,11 +165,10 @@ module Burl
         KeptNotNow
       end
 
-      # The target under a press, or nil: the one list. Nav
-      # (`#tree_press_route`), the editor (`#edit_body_press`) and
-      # `#footer_target_clicked!` all ask it, so a target cannot be drawn
-      # and answered in one mode only. Each is absent on a frame that did
-      # not draw it.
+      # The footer's target under a press, or nil. The editor
+      # (`#edit_body_press`), `#footer_target_clicked!` and `#pane_chrome_at`
+      # all ask it, so a target cannot be drawn and answered in one view only.
+      # Each is absent on a frame that did not draw it.
       private def footer_target_at(px : Int32, py : Int32) : FooterTarget?
         return nil if py < footer_y
         return FooterTarget::Changes if in_footer_changes?(px, py)

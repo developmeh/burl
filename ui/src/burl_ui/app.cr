@@ -5176,10 +5176,9 @@ module Burl
         # both went somewhere *and* reselected a row underneath would
         # make the gesture do two things.
         #
-        # The footer's targets, then a recipe's RUN bar and panel (plan 430
-        # slice 3), and the row above the open note (DESK-TREENAV: inside the
-        # body pane's rectangle and not the body, `#in_body_pane?` starts
-        # below it), in one call so this router keeps its branch count.
+        # The controls outside the panes (`PaneChrome`), the row above the
+        # open note among them: inside the body pane's rectangle and not the
+        # body, `#in_body_pane?` starts below it.
         return if pane_chrome_clicked!(px, py)
         # The search drawer (#496), before every pane arm because it is
         # in none of them: the strip sits below `content_h`, where no
@@ -7309,8 +7308,8 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: !footer_target_at(mx, my).nil? || path_row_hit?(mx, my) || !link_search_hit(mx, my).nil? ||
-                            !empty_recent_hit(mx, my).nil?,
+          # Any control outside the panes, the footer's targets among them.
+          on_footer_target: left_pressed && !pane_chrome_at(mx, my).nil?,
           updates_shown: updates_shown? || to_accept_page_shown?)
       end
 

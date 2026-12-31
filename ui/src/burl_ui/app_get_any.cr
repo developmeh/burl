@@ -204,30 +204,38 @@ module Burl
         px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]
       end
 
+      # The action of the pairing strip's button under (px, py), or nil.
+      private def pairing_strip_hit(px : Int32, py : Int32) : String?
+        return unless pair_offer
+        @pairing_strip_hits.find { |r| get_hit?({r[0], r[1], r[2], r[3]}, px, py) }.try(&.[4])
+      end
+
+      # What a press on a listed row's button does, or nil.
+      private def get_row_hit(px : Int32, py : Int32) : Proc(Nil)?
+        return unless row = @get_row_hits.find { |r| get_hit?({r[0], r[1], r[2], r[3]}, px, py) }
+        url, stated = row[4], row[5]
+        -> { get_from!(url, stated) }
+      end
+
       # A press on a row's button, which the row under it does not take.
       private def get_row_click?(px : Int32, py : Int32) : Bool
-        hit = @get_row_hits.find { |r| get_hit?({r[0], r[1], r[2], r[3]}, px, py) }
-        return false unless hit
-        get_from!(hit[4], hit[5])
+        return false unless press = get_row_hit(px, py)
+        press.call
         true
       end
 
-      # The empty page's button and its list, and the pairing strip.
-      def click_get_any?(px : Int32, py : Int32) : Bool
-        if pair_offer && (hit = @pairing_strip_hits.find { |r| get_hit?({r[0], r[1], r[2], r[3]}, px, py) })
-          @actions[hit[4]].call
-          return true
+      # What a press at (px, py) does on the empty page's button or its list,
+      # or nil. A row's button is asked first: the row under it does not take
+      # the press.
+      private def empty_get_hit(px : Int32, py : Int32) : Proc(Nil)?
+        return unless @mode.tree? && empty_tree? && @db.in_memory?
+        unless get_page_listing?
+          return get_hit?(@empty_get_rect, px, py) ? -> { @actions["empty-get"].call; nil } : nil
         end
-        return false unless @mode.tree? && empty_tree? && @db.in_memory?
-        if get_page_listing?
-          return true if get_row_click?(px, py)
-          return false unless get_hit?(@get_type_rect, px, py)
-          @actions["get-type-address"].call
-        else
-          return false unless get_hit?(@empty_get_rect, px, py)
-          @actions["empty-get"].call
+        if press = get_row_hit(px, py)
+          return press
         end
-        true
+        get_hit?(@get_type_rect, px, py) ? -> { @actions["get-type-address"].call; nil } : nil
       end
 
       # The address `get-pin:` states are about.

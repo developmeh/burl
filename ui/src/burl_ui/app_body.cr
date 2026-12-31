@@ -2321,6 +2321,9 @@ module Burl
         # The footer's target as drawn this frame, before the leave moves it
         # (plan 369 slice 2; every bound reads the footer's current state).
         footer_target = left_pressed ? footer_target_at(mx, my) : nil
+        # A control outside the panes, asked of the one list nav and
+        # `#handle_click` ask.
+        chrome = left_pressed ? pane_chrome_at(mx, my) : nil
         gesture = PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes,
@@ -2342,9 +2345,9 @@ module Burl
           on_remark_add: !remark_line.nil?,
           # The bar and panel, and the buttons a recipe draws in its text: a
           # lint row's fix and an Example line's run (BARHIT-SIBLINGS).
-          on_recipe_run: left_pressed && (on_recipe_run?(mx, my) || !recipe_fix_button_at(mx, my).nil? ||
-                                          !recipe_example_button_at(mx, my).nil?),
-          on_footer_target: !footer_target.nil?)
+          on_recipe_run: chrome.try(&.recipe?) || false,
+          on_footer_target: !footer_target.nil?,
+          on_pane_chrome: !chrome.nil?)
         EditBodyPress.new(gesture, toolbar_button, gutter_block, remark_block, remark_plus, remark_line,
           footer_target)
       end

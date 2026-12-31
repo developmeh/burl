@@ -425,20 +425,3 @@ module Burl
     end
   end
 end
-
-module Burl
-  module UI
-    class App
-      # The footer's click targets, then the RUN bar and panel, then a lint
-      # reason's fix button: the arms `#handle_click` takes before any
-      # pane, joined so its router stays under the complexity limit.
-      # The To accept page covers the last three, so they take no press
-      # while it is shown.
-      private def footer_or_run_clicked!(px : Int32, py : Int32) : Bool
-        return true if footer_target_clicked!(px, py)
-        return false if to_accept_page_shown?
-        recipe_run_clicked!(px, py) || recipe_fix_clicked!(px, py) || recipe_example_button_clicked!(px, py)
-      end
-    end
-  end
-end
