@@ -44,7 +44,7 @@ module Burl
                      @interfaces : Proc(Discovery::Interfaces::Choice) = -> { Discovery::Interfaces.current },
                      @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
                      # The `burl-backend` that builds a phone's fork in a child process, as the
-                     # app's panel finds it (`Hosts.fork_exe`); nil builds it in this process.
+                     # app's panel finds it (`ForkExe.find`); nil builds it in this process.
                      @fork_exe : String? = nil,
                      # What a count of held forks reads off its own handle, which a spec replaces.
                      @count_forks : Proc(Database, Array(Fork::Held)) = ->(home : Database) { Fork.held_forks(home) },
@@ -139,19 +139,6 @@ module Burl
           database.close
           raise ex
         end
-      end
-
-      # The `burl-backend` that builds a served fork in a child process (plan 1507,
-      # BUG syncfreeze), found as the app's panel finds it: `BURL_BACKEND` when it
-      # is set, and then only that; otherwise one beside this executable, then
-      # `PATH`. nil when none is found, and the host builds in this process.
-      def self.fork_exe : String?
-        if named = ENV["BURL_BACKEND"]?.presence
-          return File.executable?(named) ? named : nil
-        end
-        beside = Process.executable_path.try { |exe| File.join(File.dirname(exe), "burl-backend") }
-        return beside if beside && File.executable?(beside)
-        Process.find_executable("burl-backend")
       end
 
       # The host key every notebook is served under.

@@ -207,7 +207,7 @@ module Burl
         proved = @send_identity
         # A child takes the snapshot when burl-backend can be found, so the
         # frame keeps drawing (SENDSNAPSHOT; `Burl::SnapshotChild`).
-        exe = fork_exe
+        exe = Burl::ForkExe.find
         @send_url = url
         @send_bytes = 0
         @send_total = @send_size

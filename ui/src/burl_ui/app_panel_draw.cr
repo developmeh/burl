@@ -1,4 +1,5 @@
 require "./app"
+require "burl-backend/burl/fork_exe"
 
 module Burl
   module UI
@@ -133,22 +134,6 @@ module Burl
         draw_send_section(left, row, text_w)
       end
 
-      # The `burl-backend` that builds a served fork in a child process
-      # (plan 1507, BUG syncfreeze): a fork build is seconds with no yield
-      # in it, and built here it held one frame for 17.3 s. `BURL_BACKEND`
-      # when it is set, and then only that: one that is not executable (say
-      # `none`) is nil, so a run can ask for the build in this process.
-      # Otherwise one beside this executable, then PATH. None found is nil,
-      # and the host builds in this process as before.
-      def fork_exe : String?
-        if named = ENV["BURL_BACKEND"]?.presence
-          return File.executable?(named) ? named : nil
-        end
-        beside = Process.executable_path.try { |exe| File.join(File.dirname(exe), "burl-backend") }
-        return beside if beside && File.executable?(beside)
-        Process.find_executable("burl-backend")
-      end
-
       # The host `#start_serving!` runs, built apart so a spec can build
       # the same one without binding `DEFAULT_PORT`. Pairing and signed
       # requests (plan 411, SLICE ID1-PAIR): this file's root, read again
@@ -170,7 +155,7 @@ module Burl
           forks_enabled: true,
           home_root: -> { link_home },
           stopped: ->(fingerprint : String) { serve_stopped_list.stopped?(fingerprint, stop_notebook) },
-          fork_exe: fork_exe)
+          fork_exe: Burl::ForkExe.find)
       end
     end
   end

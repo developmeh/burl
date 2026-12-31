@@ -369,7 +369,7 @@ module Burl
         run.answered = false
         code = pair_signed_credential(run.url)
         return sync_over!(run, SYNC_NO_SIGNATURE) unless code
-        exe = fork_exe
+        exe = Burl::ForkExe.find
         spawn { sync_send!(run, code, exe) }
       end
 
