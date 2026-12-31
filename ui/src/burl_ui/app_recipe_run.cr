@@ -541,7 +541,9 @@ module Burl
         forget_to_accept!
         accept_menu_ask!
         asked = recipe_run_state.try(&.asked)
-        recipe_close! if recipe_run_state.try(&.panel.accept?)
+        # An accept that could not be written leaves the panel as it is, for
+        # the press to be made again.
+        recipe_close! if accepted && recipe_run_state.try(&.panel.accept?)
         # The question before a run: its accept starts what was pressed.
         @actions[asked].call if accepted && asked
       end
