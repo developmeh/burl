@@ -577,3 +577,4 @@ merged	unit	model
 2026-12-31	PICKCARET the [[ dropdown opens at the caret under a bound link	Claude Sonnet 5.6
 2026-12-31	DAMAGED-BOX a todo line that is not UTF-8 shows no box	Claude Sonnet 5.6
 2026-12-31	DECORATELEAVE every panel in the Decorate list shows something	Claude Sonnet 5.6
+2026-12-31	CARRY1 a preview shows each step after the lines earlier steps changed	Claude Sonnet 5.6
