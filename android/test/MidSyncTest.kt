@@ -124,6 +124,12 @@ fun main() {
             "of != nb || readOnlyFor != null || behind()" in body(write), true)
     check("a remark is not stored when another notebook shows",
         body("saveRemark").indexOf("if (of != nb)") in 0 until body("saveRemark").indexOf("engine.execute"), true)
+    val saving = body("saveRemark")
+    check("a remark that is not stored says so",
+        saving.split("\"Remark not saved.\"").size - 1 == 2 && "cannot take a remark" !in saving, true)
+    val strip = body("paintAnswerStrip")
+    check("the strip reads the saved questions of the screen's notebook",
+        "val of = screenNb" in strip && "askedFor(it.id, of!!)" in strip && "askedFor(it.id)" !in strip, true)
     check("a kept tap lets the page be tapped again",
         bridge.split("keepTap(at,").drop(1).let { after -> after.size == 2 && after.all { "taps.release(generation)" in it.substringBefore("}") } }, true)
     for (reopen in listOf("reopenShowing", "switchTo"))
