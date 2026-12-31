@@ -246,6 +246,14 @@ describe "BurlMd.reviews" do
     end
   end
 
+  # The reader swaps each mark for a placeholder word, so a note holding
+  # that word must not make a mark in code count.
+  it "is not misled by the placeholder word in the note's own text" do
+    reviews(body("`{review}`", "", "zzburlreview0zz")).should be_empty
+    reviews(body("```", "a {review}", "```", "zzburlreview1zz zzburlreviewq1zz")).should be_empty
+    one(body("zzburlreview1zz", "ship {review}")).line.should eq 1
+  end
+
   it "reads a body that is not UTF-8 without raising" do
     reviews(String.new(Bytes[0xff, 0x20, 0x7b]) + "review}\nok {review}").size.should be >= 1
   end
