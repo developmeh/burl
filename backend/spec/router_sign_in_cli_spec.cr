@@ -155,9 +155,9 @@ describe "which waiting request the start of an id names (PF5)" do
   end
 
   it "says how long ago, as the window does" do
-    Burl::Router::SignInCLI.ago(20).should eq("just now")
-    Burl::Router::SignInCLI.ago(12 * 60).should eq("12 min ago")
-    Burl::Router::SignInCLI.ago(3 * 3600).should eq("3 h ago")
-    Burl::Router::SignInCLI.ago(50 * 3600).should eq("2 d ago")
+    Burl::Router::Said.ago(20).should eq("just now")
+    Burl::Router::Said.ago(12 * 60).should eq("12 min ago")
+    Burl::Router::Said.ago(3 * 3600).should eq("3 h ago")
+    Burl::Router::Said.ago(50 * 3600).should eq("2 d ago")
   end
 end

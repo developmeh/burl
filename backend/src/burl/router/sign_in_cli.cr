@@ -1,6 +1,7 @@
 require "json"
 require "./control"
 require "./service"
+require "./said"
 
 module Burl
   module Router
@@ -68,8 +69,8 @@ module Burl
         stdout.puts "browsers signed in"
         stdout.puts "  none" if browsers.empty?
         browsers.each do |browser|
-          seen = browser.seen_at.try { |at| "  seen #{ago(now - at)}" } || ""
-          stdout.puts "  #{browser.id}  #{address_of(browser.address)}  allowed #{ago(now - browser.allowed_at)}#{seen}"
+          seen = browser.seen_at.try { |at| "  seen #{Said.ago(now - at)}" } || ""
+          stdout.puts "  #{browser.id}  #{address_of(browser.address)}  allowed #{Said.ago(now - browser.allowed_at)}#{seen}"
         end
         0
       end
@@ -89,21 +90,7 @@ module Burl
 
       # "192.168.1.61" for "192.168.1.61:51234", "fe80::1" for "[fe80::1]:51234".
       def self.address_of(address : String) : String
-        if address.starts_with?('[') && (close = address.index(']'))
-          address[1...close]
-        elsif address.count(':') == 1
-          address.partition(':')[0]
-        else
-          address
-        end
-      end
-
-      # "just now", "12 min ago", "3 h ago", "2 d ago", as the router window says it.
-      def self.ago(seconds : Int) : String
-        return "just now" if seconds < 60
-        return "#{seconds // 60} min ago" if seconds < 3600
-        return "#{seconds // 3600} h ago" if seconds < 86400
-        "#{seconds // 86400} d ago"
+        Said.address_of(address)
       end
 
       private def self.signed_in(name : String) : Array(SignInRow)
