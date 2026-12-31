@@ -435,3 +435,40 @@ describe "a line conflict's resolution under a frame's refuse-at-once scope (pla
     end
   end
 end
+
+# What another program can do to a file this one has open. Each makes the
+# write window refuse every later write.
+private def change_under(db : Burl::Database, sql : String) : Nil
+  other = DB.open("sqlite3://#{URI.encode_path(File.expand_path(db.path))}")
+  other.exec sql
+  other.close
+end
+
+describe "answering a line conflict in a file another program changed the shape of" do
+  {
+    "another program added a table" => {"CREATE TABLE mystery_table (x)", Burl::UnknownSchemaRefused},
+    "a newer burl migrated it"      => {"PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION + 1}", Burl::NewerFormatRefused},
+  }.each do |cause, (sql, refusal)|
+    {
+      {"take theirs", Burl::WriteConflicts::Resolution::Theirs},
+      {"keep mine", Burl::WriteConflicts::Resolution::Mine},
+      {"edited", Burl::WriteConflicts::Resolution::Edited},
+    }.each do |(name, resolution)|
+      it "#{name}: writes nothing and is refused, after #{cause}" do
+        with_test_db do |db|
+          notes, id = note_with(db, "shared\ntail")
+          block = collide!(notes, id, "mine", "theirs")
+          change_under(db, sql)
+
+          expect_raises(refusal) do
+            Burl::WriteConflicts.resolve_line!(db, block, resolution, version: 1, edited_text: "typed")
+          end
+
+          notes.blocks.text_of(id).should eq("mine\ntail")
+          db.db.query_one("SELECT resolution FROM write_conflicts", as: String?).should be_nil
+          db.db.query_one("SELECT COUNT(*) FROM write_conflicts WHERE resolved_at IS NULL", as: Int64).should eq(1)
+        end
+      end
+    end
+  end
+end

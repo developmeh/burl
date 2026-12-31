@@ -176,3 +176,29 @@ describe "Take both (TAKEBOTH)" do
     Burl::UI::App.conflict_choice_action(2).should eq("line-conflict-take:2")
   end
 end
+
+class Burl::UI::App
+  def tkb_answer!(version : Int32) : Nil
+    resolve_line_conflict!(version)
+  end
+
+  def tkb_footer : String?
+    link_status_text
+  end
+end
+
+describe "a line conflict answered after another program added a table" do
+  {"Keep mine" => 0, "take theirs" => 1}.each do |name, version|
+    it "#{name} says it could not resolve, as Take both does" do
+      with_tkb_app(["theirs on the train"]) do |app, db, _|
+        other = Burl::Database.open(db.path)
+        other.db.exec "CREATE TABLE intruder (x)"
+        other.close
+        app.tkb_answer!(version)
+        app.tkb_footer.should eq("could not resolve - another program is writing")
+        app.tkb_lines.first.should eq("mine at the desk")
+        db.write_conflict_count.should eq(1)
+      end
+    end
+  end
+end
