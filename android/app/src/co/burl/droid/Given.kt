@@ -49,16 +49,22 @@ object Given {
     // Whether the copy's line already reads as this conflict answer.
     fun shows(e: Entry, lineNow: String?): Boolean = e.kind == Kind.CONFLICT && lineNow == e.text
 
+    // The engine's words for an answer to a line with nothing owed, which
+    // is what a conflict answer written twice is told (`phone_conflicts.cr`).
+    private const val NOTHING_OWED = "error:that line has no write conflict waiting"
+
     // Writes what waits. `apply` is the engine's write and its answer; an
     // entry leaves the file only after it, so a kill between the two writes
     // it again. A tap or a filled field written twice changes nothing. A
-    // conflict answer written twice is refused, and is dropped when the copy
-    // shows that same answer.
+    // conflict answer written twice is told nothing is owed, and is dropped
+    // when the copy shows that same answer. Anything else said leaves it in
+    // the list as not saved: Keep mine's line reads as the answer whether or
+    // not it was written.
     fun replay(store: Store, apply: (Entry) -> String, shows: (Entry) -> Boolean) {
         while (true) {
             val e = store.waiting().firstOrNull() ?: return
             val said = apply(e)
-            if (said.startsWith("ok:") || (e.kind == Kind.CONFLICT && shows(e))) store.remove(e)
+            if (said.startsWith("ok:") || (e.kind == Kind.CONFLICT && said == NOTHING_OWED && shows(e))) store.remove(e)
             else store.refuse(e, said.removePrefix("error:"))
         }
     }
