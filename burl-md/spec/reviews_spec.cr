@@ -329,6 +329,23 @@ describe "BurlMd.reviews" do
       reviews(text, pictures).first.pictures.should eq ["a.png"]
     end
 
+    it "is counted when a picture of the same file is read on another line instead" do
+      text = body("x <![CDATA[ ![a](a.png) ` ]]>", "![a](a.png) ` y {review}")
+      one(text, pictures).pictures.should eq ["a.png"]
+    end
+
+    it "is counted when it is written straight after a `<`" do
+      one("<![a](a.png) {review}", pictures).pictures.should eq ["a.png"]
+    end
+
+    # The net must not catch a note that only shows a picture's markdown, or
+    # the word, in code.
+    it "is not counted for a mark elsewhere because a note shows markdown in code" do
+      text = body("`{review}` `![b](b.png)`", "```", "![b](b.png) {review}", "```", "![a](a.png)", "",
+        "ship {review}")
+      one(text, pictures).pictures.should be_empty
+    end
+
     it "takes no name that opens code, HTML, an entity or an escape" do
       ["`", "<", ">", "&", "\\"].each do |mark|
         reviews("x {approved on a#{mark}b 2026-12-30 #{CODE}}").should be_empty, "took #{mark}"
