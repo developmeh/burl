@@ -43,6 +43,12 @@ module Burl
         @bell_tab = @bell.try(&.tracking) == false && !bell_trust? ? BellFace::Tab::Questions : BellFace::Tab::Changes
       end
 
+      # Decorate's frozen popup: the tab and strips the opener would set.
+      private def prepare_frozen_bell! : Nil
+        reset_bell_tab!
+        forget_cleared!
+      end
+
       # A press on the bell in the footer, open or closed (`#bell_click`,
       # `#footer_target_clicked!`).
       def bell_footer_click!(tab : BellFace::Tab) : Nil

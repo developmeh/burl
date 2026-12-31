@@ -1,0 +1,8 @@
+# Note 2987: panel.notices chosen from the list is the History of notices
+# itself, frozen.
+mode Decorate
+decorate_current panel.notices
+decorate_line panel.notices < panel - click to bind it - ] climbs - Esc closes the panel
+region_count panel.notices 1
+region_count panel.notices.rule 1
+region_count decorate.panels 0

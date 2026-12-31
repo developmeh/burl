@@ -52,6 +52,12 @@ module Burl
         @notices_panel = NoticesPanel.new(@notice_log.entries.dup, MENU_FONT_SIZE)
       end
 
+      # Decorate's frozen History: the notices said so far, as the opener
+      # takes them.
+      private def prepare_frozen_notices! : Nil
+        open_notices!
+      end
+
       # The log as the dialog would list it, newest first, each as
       # `time text`. A golden shows the dialog is drawn; this says what it
       # was drawn from.

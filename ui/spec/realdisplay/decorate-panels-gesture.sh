@@ -74,7 +74,7 @@ awk -v p="$PORT_HEX" 'NR > 1 { split($2, a, ":"); if (a[2] == p && $4 == "0A") p
 RD_RC=0
 
 # --- 1. frozen: Serve chosen from "panels >" ----------------------------
-downs=""; for _ in $(seq 1 11); do downs="$downs,decorate-panels-down"; done
+downs=""; for _ in $(seq 1 12); do downs="$downs,decorate-panels-down"; done
 export BURL_UI_SCRIPT="expand-all,down,decorate,decorate-panels$downs,decorate-panels-choose"
 rd_start
 rd_assert_hold_margin

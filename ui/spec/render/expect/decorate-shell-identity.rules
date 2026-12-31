@@ -1,0 +1,10 @@
+# Note 2987: panel.identity had a shell title and no rectangle. Its shell
+# stands in the dialog's place (440 x 600 centred in 1280 x 780, declared
+# grown by one as the kit declares a panel), with its border.
+mode Decorate
+decorate_current panel.identity
+decorate_line panel.identity < panel - click to bind it - ] climbs - Esc closes the panel
+region panel.identity 419 89 442 602
+region_count panel.identity.border 4
+region_count decorate.tag 1
+region_count decorate.panels 0

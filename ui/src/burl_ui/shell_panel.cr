@@ -28,6 +28,7 @@ module Burl
 
       getter name : String
 
+      # `strip`: an untitled shell, which declares as an offer strip does.
       def initialize(@host : Host, @name : String, @strip : Bool)
       end
 

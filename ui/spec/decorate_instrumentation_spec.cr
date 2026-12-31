@@ -27,6 +27,25 @@ class Burl::UI::App
     decorate_shell?(name) && decorate_shell_rect(name)[2] > 0
   end
 
+  # The frozen panel as the kit draws it, and the rectangle it takes.
+  def spec_frozen_kit : RaylibCompose::Panel?
+    decorate_frozen_kit_panel
+  end
+
+  # A headless app has no window: give it the harness's.
+  def spec_window! : Nil
+    @window_w = 1280
+    @window_h = 800
+  end
+
+  def spec_count_bell! : Nil
+    refresh_seen!
+  end
+
+  def spec_say(text : String) : Nil
+    @notice_log.record(text, "12:00")
+  end
+
   def spec_candidate_names : Array(String)
     decorate_candidates.map(&.name)
   end
@@ -61,13 +80,62 @@ describe "Decorate's candidates (plan 186 backlog, instrumentation regions)" do
   end
 end
 
+private def shell_rect(app, name)
+  app.spec_step("decorate")
+  app.spec_window!
+  app.spec_freeze(name)
+  panel = app.spec_frozen_kit.should be_a(Burl::UI::ShellPanel)
+  app.decorate_shell_rect(panel.name)
+end
+
 describe "Decorate's panel list" do
-  # Three older names show nothing today: taking them out would move the
-  # decorate goldens (note 2987). This list may only get shorter.
   it "offers no name that would freeze nothing" do
     with_app do |app|
+      app.spec_count_bell!
       empty = Burl::UI::App::DECORATE_PANELS.reject { |name| app.spec_shows?(name) }
-      empty.should eq(["panel.identity", "panel.bell", "panel.notices"])
+      empty.should be_empty
+    end
+  end
+
+  # Note 2987: the question before leaving a run has no panel to freeze
+  # and its title is made per run, so its shell is the grey line alone at
+  # the box's own centred rectangle.
+  it "offers the leave box, as a shell where the box is drawn" do
+    Burl::UI::App::DECORATE_PANELS.should contain("panel.leave")
+    with_app do |app|
+      shell_rect(app, "panel.leave").should eq({410, 325, 460, 150})
+    end
+  end
+
+  it "draws Identity as a shell in the dialog's place" do
+    with_app do |app|
+      shell_rect(app, "panel.identity").should eq({420, 90, 440, 600})
+    end
+  end
+
+  it "freezes the History of notices, with the notices said so far" do
+    with_app do |app|
+      app.spec_say("saved a copy")
+      app.spec_step("decorate")
+      app.spec_freeze("panel.notices")
+      panel = app.spec_frozen_kit.should be_a(Burl::UI::NoticesPanel)
+      app.spec_shows?("panel.notices").should be_true
+      panel.name.should eq("panel.notices")
+    end
+  end
+
+  it "freezes the bell's popup where the file has a count" do
+    with_app do |app|
+      app.spec_count_bell!
+      app.spec_step("decorate")
+      app.spec_freeze("panel.bell")
+      app.spec_frozen_kit.should be_a(Burl::UI::HostPanel)
+    end
+  end
+
+  it "draws the bell as a shell before the file has a count" do
+    with_app do |app|
+      shell_rect(app, "panel.bell").should eq(app.bell_popup_bounds)
     end
   end
 end

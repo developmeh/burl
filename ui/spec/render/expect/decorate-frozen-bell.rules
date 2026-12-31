@@ -1,0 +1,6 @@
+# Note 2987: panel.bell chosen from the list is the popup itself, frozen
+# as it draws when opened.
+mode Decorate
+region_count panel.bell 1
+region_count panel.bell.border 4
+region_count decorate.panels 0

@@ -1,0 +1,11 @@
+# Note 2987: the question before leaving a recipe's run, chosen from the
+# list. It has no panel to freeze and its title is made per run, so its
+# shell is the grey line alone at the box's own centred rectangle
+# (460 x 150 in 1280 x 800), with no border region.
+mode Decorate
+decorate_current panel.leave
+decorate_line panel.leave < panel - click to bind it - ] climbs - Esc closes the panel
+region panel.leave 410 325 460 150
+region_count panel.leave 1
+region_count decorate.tag 1
+region_count decorate.panels 0

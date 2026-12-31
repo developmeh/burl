@@ -123,14 +123,21 @@ module Burl
       LEAVE_H   = 150
       LEAVE_PAD =  18
 
+      # Where the box stands: centred, `h` tall. Also where Decorate draws
+      # its shell, which has a two-line box's height.
+      def leave_box_bounds(h : Int32 = LEAVE_H) : Tuple(Int32, Int32, Int32, Int32)
+        w = {LEAVE_W, @window_w - 2 * LEAVE_PAD}.min
+        {(@window_w - w) // 2, (@window_h - h) // 2, w, h}
+      end
+
       private def draw_leave_question : Nil
         Raygui.unlock
         title, stays, lost, verb = leaving_lines || return
-        w = {LEAVE_W, @window_w - 2 * LEAVE_PAD}.min
+        w = leave_box_bounds[2]
         inner = w - 2 * LEAVE_PAD
         lines = [stays] + held_forks_wrap(lost, inner)
         h = LEAVE_H + (lines.size - 2) * 18
-        x, y = (@window_w - w) // 2, (@window_h - h) // 2
+        x, y, w, h = leave_box_bounds(h)
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, file_browser_border_color)
         record_thin_outline("panel.leave", x, y, w, h)

@@ -22,7 +22,7 @@ module Burl
     #
     # ## Shells (Paul, 2026-10-07: DM10ii, DM10s)
     #
-    # Six of the names have nothing to open in an ordinary file. They
+    # Some names have nothing to open in an ordinary file. They
     # open as a **shell**: the panel's real bounds, border and title, and
     # DM10s's grey line (the coordinator, 2026-10-14: the approved frame is
     # the spec). conflicts, merge_editor, merge_preview and import_pick
@@ -44,9 +44,7 @@ module Burl
       # nothing.
       # So is `panel.puml_view` (plan 1591): with no diagram open, its shell
       # would be an empty panel.
-      # So is `panel.leave`, the question before leaving a recipe's run: it has
-      # no real panel to freeze and no shell, so it would show nothing.
-      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.shader_editor", "panel.composition", "panel.key_bindings", "panel.puml_view", "panel.proposals", "panel.leave"]
+      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.shader_editor", "panel.composition", "panel.key_bindings", "panel.puml_view", "panel.proposals"]
 
       # DM10: the list is 200 wide, its right edge 150 left of the window's,
       # its bottom on the footer; one 22 px row per name.
@@ -61,9 +59,10 @@ module Burl
       DECORATE_SHELL_LINE        = "nothing to show in this file - drawn empty to be decorated"
       DECORATE_SHELL_PAD         = 10
 
-      # The four panels drawn as shells, and the title each shell carries
-      # (DM10s's "Merge conflicts"; the other three are F-c's, pending Paul's
-      # answer on plan 186).
+      # The panels drawn as shells that carry a title, and the title
+      # (DM10s's "Merge conflicts"; the next three are F-c's, pending Paul's
+      # answer on plan 186). A shell with no entry here, as the offer strips
+      # have, is the grey line alone.
       DECORATE_SHELL_TITLES = {
         "panel.conflicts"     => "Merge conflicts",
         "panel.merge_editor"  => "Editing merge conflict",
@@ -143,6 +142,8 @@ module Burl
         when "panel.serve"        then prepare_frozen_serve!
         when "panel.file_browser" then prepare_frozen_file_browser!
         when "panel.conflicts"    then @decorate_conflicts_real = prepare_frozen_conflicts!
+        when "panel.notices"      then prepare_frozen_notices!
+        when "panel.bell"         then prepare_frozen_bell! if bell_counted?
         end
         reset_decorate_pick!
       end
@@ -270,17 +271,23 @@ module Burl
         when "panel.serve"        then kit_panel(HostPanel::Id::Serve)
         when "panel.tracing"      then kit_panel(HostPanel::Id::Tracing)
         when "panel.conflicts"    then @decorate_conflicts_real ? kit_panel(HostPanel::Id::Conflicts) : nil
+        when "panel.notices"      then @notices_panel
+        when "panel.bell"         then bell_counted? ? kit_panel(HostPanel::Id::Bell) : nil
         end
       end
 
       # Whether `name` is drawn as a shell in this file: conflicts with
-      # nothing to resolve, the other four panels always (their state exists
-      # only inside their own mode), a strip only when it is not up.
+      # nothing to resolve, the titled panels and the leave box always (their
+      # state exists only inside their own mode, and the box's only while a run
+      # is left), the bell before the file has a count, a strip only when it is
+      # not up.
       private def decorate_shell?(name : String) : Bool
         case name
         when "panel.shader_offer"   then !shader_offer_visible?
         when "panel.guidance_offer" then !guidance_offer_visible?
         when "panel.conflicts"      then !@decorate_conflicts_real
+        when "panel.bell"           then !bell_counted?
+        when "panel.leave"          then true
         else                             DECORATE_SHELL_TITLES.has_key?(name)
         end
       end
@@ -295,14 +302,17 @@ module Burl
         when "panel.held_forks"     then held_forks_bounds
         when "panel.shader_offer"   then shader_offer_bounds
         when "panel.guidance_offer" then guidance_offer_bounds
+        when "panel.identity"       then identity_panel_bounds
+        when "panel.bell"           then bell_popup_bounds
+        when "panel.leave"          then leave_box_bounds
         else                             {0, 0, 0, 0}
         end
       end
 
       # DM10s: the fill and border every floating panel has, the title, and
       # the grey line. A panel's border is recorded as its ring
-      # (`panel.<name>.border`), as the real panels' drawers record theirs; a
-      # strip has no border region, since none is named.
+      # (`panel.<name>.border`), as the real panels' drawers record theirs; an
+      # untitled shell has no border region.
       def draw_decorate_shell(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, Chrome.border)
