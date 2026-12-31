@@ -582,3 +582,4 @@ merged	unit	model
 2026-12-31	KEEPMINE a conflict answer is refused where every other write is	Claude Sonnet 5.6
 2026-12-31	MOUNTWRITE burl-mount --write saves an edited file back to its note	Claude Sonnet 5.6
 2026-12-31	SURVIVORS-1 specs for six lines the mutation run found unchecked	Claude Sonnet 5.6
+2026-12-31	ASKKEPT a kept write and a link id hold a question's ticks too	Claude Sonnet 5.6
