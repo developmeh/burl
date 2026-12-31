@@ -282,6 +282,35 @@ describe "BurlMd.reviews" do
       end
     end
   end
+  # The parser's line for a picture is not to be trusted, so each form is
+  # held to the line it is written on.
+  describe "the line a picture is on" do
+    pictures = {"a.png" => PIC.as(String | BurlMd::PictureGap), "b.png" => PIC2.as(String | BurlMd::PictureGap)}
+
+    it "is right after a hard break of either spelling, under definitions and on a third line" do
+      [["words  ", "![a](a.png) {review}"], ["one\\", "two\\", "![a](a.png) {review}"],
+       ["[x]: u", "[y]: v", "![a](a.png) {review}"], ["`c", "d` e", "![a](a.png) {review}"]].each do |lines|
+        one(lines.join('\n'), pictures).pictures.should eq(["a.png"]), "in #{lines.inspect}"
+      end
+      one(body("![a](a.png) {review}\\", "![b](b.png)"), pictures).pictures.should eq ["a.png"]
+    end
+
+    it "is found for a picture in a link, a short reference one and one after an autolink" do
+      one("[![a](a.png)](u) {review}", pictures).pictures.should eq ["a.png"]
+      one(body("![r] {review}", "", "[r]: a.png"), pictures).pictures.should eq ["a.png"]
+      one("http://x.y![a](a.png) {review}", pictures).pictures.should eq ["a.png"]
+      one("a \\\\![a](a.png) {review}", pictures).pictures.should eq ["a.png"]
+    end
+
+    it "takes no picture from an escaped or coded one" do
+      one("\\![a](a.png) `![b](b.png)` {review}", pictures).pictures.should be_empty
+    end
+
+    it "lets no picture hide in a mark's computer name" do
+      reviews("x {approved on ![a](a.png) 2026-12-30 #{CODE}}", pictures).should be_empty
+    end
+  end
+
   describe "a picture burl cannot read" do
     here_missing = {"a.png" => BurlMd::PictureGap::NotHere.as(String | BurlMd::PictureGap)}
 
