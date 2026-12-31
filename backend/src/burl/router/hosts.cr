@@ -104,7 +104,7 @@ module Burl
         begin
           notebook_id = Identity::Link.notebook_of(database.db)
           # A code here works only while someone has asked to see it (plan 2583, PF1).
-          gate = Serve::Gate.new(on_demand: true, clock: @clock)
+          gate = Serve::Gate.new(on_demand: true, clock: @clock, who: "router")
           Serve::CodeShowTrace.watch(gate)
           @phone_starts.delete(notebook.name).try { |starts| gate.phone_starts = starts }
           host = Serve::Host.new(database, gate, log: @log, host_key: @host_key,

@@ -2,6 +2,7 @@ require "json"
 require "base64"
 require "http/server"
 require "./pair_asks"
+require "../trace"
 
 module Burl
   module Serve
@@ -101,7 +102,7 @@ module Burl
       # signature verified.
       private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : {Signed, String?}
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
-        return {Signed::Refused, nil} unless nonce && @nonces.spend?(nonce)
+        return {signed_refused(SignedRequest::SIGNATURE_HEADER, "nonce"), nil} unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.statement(context.request.method, context.request.resource,
           body_sha256, @host_key.pair.fingerprint, nonce, web_server: !HomeChannel.carries?(context))
         verdict, signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
@@ -183,7 +184,7 @@ module Burl
       # upload slower than `Nonces::LIFETIME` is not refused at its end.
       private def signed_head_admit(context : HTTP::Server::Context, content_length : Int64) : {String, String} | Signed
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
-        return Signed::Refused unless nonce && @nonces.spend?(nonce)
+        return signed_refused(SignedRequest::HEAD_SIGNATURE_HEADER, "nonce") unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.head_statement(context.request.method, context.request.resource,
           content_length, @host_key.pair.fingerprint, nonce, web_server: !HomeChannel.carries?(context))
         verdict, signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER)
@@ -212,13 +213,38 @@ module Burl
       # `Refused` and nil otherwise. With identity off here there is no
       # home root, and nobody is admitted this way.
       private def signed_by(context : HTTP::Server::Context, statement : Bytes, header : String) : {Signed, String?}
-        home = @home_root.call || return {Signed::Refused, nil}
+        home = @home_root.call || return {signed_refused(header, "identity_off"), nil}
         headers = context.request.headers
         signer = SignedRequest.verified_signer(@database.db, headers[SignedRequest::SIGNER_HEADER]?,
-          headers[header]?, statement) || return {Signed::Refused, nil}
-        return {Signed::Refused, nil} unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
-        return {Signed::Stopped, signer} if @stopped.call(signer)
+          headers[header]?, statement) || return {signed_refused(header, "signature"), nil}
+        return {signed_refused(header, "not_linked"), nil} unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
+        if @stopped.call(signer)
+          signin_span(header, "signed_stopped", nil)
+          return {Signed::Stopped, signer}
+        end
+        signin_span(header, "signed_admitted", nil)
         {Signed::Admitted, signer}
+      end
+
+      # A signed request refused for `reason`, reported as one sign-in span.
+      private def signed_refused(header : String, reason : String) : Signed
+        signin_span(header, "signed_refused", reason)
+        Signed::Refused
+      end
+
+      # One signed-arm decision as a `burl.serve.signin` span, as `Gate`
+      # reports a code or a session (SIGNINSPANS, plan 411): the verdict,
+      # why a refusal was one, and which signature it was, the request's
+      # or a push's head. Never the signer's fingerprint, the nonce or
+      # the notebook (ADR-0044 §3).
+      private def signin_span(header : String, verdict : String, reason : String?) : Nil
+        attributes = Burl::OTel::Attributes{
+          "burl.signin.verdict"   => verdict,
+          "burl.signin.who"       => @gate.who,
+          "burl.signin.signature" => header == SignedRequest::HEAD_SIGNATURE_HEADER ? "head" : "request",
+        }
+        attributes["burl.signin.reason"] = reason if reason
+        Trace.tracer.span("burl.serve.signin", attributes) { }
       end
 
       private def signed_carries_body?(context : HTTP::Server::Context) : Bool

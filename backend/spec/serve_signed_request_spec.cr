@@ -345,6 +345,47 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
   # 401, so nobody but the key's holder learns it was stopped. Since FIX B3
   # (REVIEW 1628) that 401 names its kind, "unlinked", and the property is
   # that the three answers are the same answer, header and body included.
+  # SIGNINSPANS (plan 411): each signed decision is one sign-in span,
+  # with its verdict and why a refusal was one, and never the signer's
+  # fingerprint or the nonce.
+  it "reports each signed decision as a sign-in span, naming no key and no nonce" do
+    with_signed_home do |s|
+      spans = [] of Burl::OTel::Span
+      nonces = [] of String
+      Burl::Trace.with_tracer(Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { spans << span; nil })) do
+        nonce = s.nonce
+        nonces << nonce
+        headers = s.signed(s.phone, "GET", "/roots", nonce)
+        s.get("/roots", headers).status_code.should eq(200)
+        s.get("/roots", headers).status_code.should eq(401)
+        s.get("/roots", s.signed(s.stranger, "GET", "/roots", s.nonce.tap { |n| nonces << n })).status_code.should eq(401)
+        s.stopped << s.phone.fingerprint
+        s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce.tap { |n| nonces << n })).status_code.should eq(403)
+        s.stopped.clear
+        s.home_on = false
+        s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce.tap { |n| nonces << n })).status_code.should eq(401)
+        s.home_on = true
+        forged = s.signed(s.stranger, "GET", "/roots", s.nonce.tap { |n| nonces << n })
+        forged[Burl::Serve::SignedRequest::SIGNER_HEADER] = s.phone.fingerprint
+        s.get("/roots", forged).status_code.should eq(401)
+      end
+      signed = spans.select { |span| span.name == "burl.serve.signin" && span.attributes["burl.signin.verdict"].to_s.starts_with?("signed_") }
+      signed.map { |span| {span.attributes["burl.signin.verdict"], span.attributes["burl.signin.reason"]?} }.should eq([
+        {"signed_admitted", nil},
+        {"signed_refused", "nonce"},
+        {"signed_refused", "not_linked"},
+        {"signed_stopped", nil},
+        {"signed_refused", "identity_off"},
+        {"signed_refused", "signature"},
+      ])
+      signed.all? { |span| span.attributes["burl.signin.who"] == "serve" && span.attributes["burl.signin.signature"] == "request" }.should be_true
+      secrets = nonces + [s.phone.fingerprint, s.stranger.fingerprint, s.home.fingerprint]
+      spans.each do |span|
+        span.attributes.each { |_, value| secrets.each { |secret| value.to_s.should_not contain(secret) } }
+      end
+    end
+  end
+
   it "tells a stopped machine it was stopped, and nobody else" do
     with_signed_home do |s|
       s.stopped << s.phone.fingerprint
