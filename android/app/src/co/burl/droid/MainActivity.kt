@@ -1305,7 +1305,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             Log.i(TAG, "open $id to sync it: $opening")
             if (!opening.startsWith("ok:")) return@run opening
             opened = true
-            openId = id
+            nowOpen(id)
             writeGiven(id)
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile(id).path)).coerceAtLeast(0)
             syncRemarks = SyncOutcome.count(Engine.remarksWaiting(copyFile(id).path)).coerceAtLeast(0)
@@ -1454,7 +1454,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "open $showing again after another notebook's sync: $opening")
         if (!opening.startsWith("ok:")) return
         opened = true
-        openId = showing
+        nowOpen(showing)
         writeGiven(showing)
         readPaired()
         republish(showing)
@@ -2100,7 +2100,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // m5: open another notebook, and say which.
     private fun switchTo(id: String) {
-        if (id == nb && opened) { showNotebook(); return }
+        if (id == nb && opened && openId == id) { showNotebook(); return }
         // M7: a sync holds the engine. The notebook shows from its own
         // pages at once, and opens in libburl behind the sync (MidSync).
         val running = syncingId
@@ -2125,7 +2125,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     Log.i(TAG, "open $id behind the sync: $opening")
                     if (!opening.startsWith("ok:")) { show(opening); return@execute }
                     opened = true
-                    openId = id
+                    nowOpen(id)
                     writeGiven(id)
                     if (nb != id) return@execute
                     readPaired()
@@ -2143,16 +2143,21 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // Back to the notebook that is syncing: its pages, at once, as the
         // sync's own screen; the sync's end opens it as before.
         if (running != null && running == id && reader != null) { showFromPages(id, reader, readOnly = null); return }
+        // Which notebook shows is set here, at the press, so presses take
+        // effect in the order they were made.
+        saveBooks(Notebooks.switch(books, id))
+        nb = id
+        chipState = CopyAge.State.HELD
+        readOnlyFor = null
+        tree = null
+        pulledAt = null
         engine.execute {
+            // A newer press has its own turn behind this one.
+            if (nb != id) return@execute
             if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
-            saveBooks(Notebooks.switch(books, id))
-            nb = id
-            chipState = CopyAge.State.HELD
-            readOnlyFor = null
-            tree = null
-            pulledAt = null
-            if (!copyFile().exists()) { runOnUiThread { firstRun() }; return@execute }
+            if (!copyFile(id).exists()) { runOnUiThread { firstRun() }; return@execute }
             openNotebook()
+            if (nb != id) return@execute
             val n = book(id)
             val synced = CopyAge.shortAge(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault())
             runOnUiThread {
@@ -2445,17 +2450,21 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // On the engine thread: open the copy held and show it.
     private fun openNotebook(quiet: Boolean = false) {
-        val notebook = copyFile()
+        // Read once: a press may change what shows while this runs.
+        val id = nb ?: "none"
+        val notebook = copyFile(id)
         // The phone names its writes by its model: Android's own
         // hostname is "localhost".
         val opening = Engine.open(notebook.path, Build.MODEL, applicationInfo.dataDir)
         Log.i(TAG, "open ${notebook.path} as ${Build.MODEL}: $opening")
-        if (!opening.startsWith("ok:")) { show(opening); return }
+        if (!opening.startsWith("ok:")) { if (nb == id) show(opening); return }
         opened = true
         ReaderMemory.opening = null
-        writeGiven(nb ?: "none")
-        openId = nb
-        readPaired() // k1's row reads it
+        writeGiven(id)
+        nowOpen(id)
+        readPaired(id) // k1's row reads it
+        // A newer press has its own turn behind this one.
+        if (nb != id) return
         if (!quiet) publishAndShow()
         // After the pages are written: "Open the note" loads one, and nothing
         // loads over it. A quiet open leaves the screen it is on, so it has no
@@ -2504,12 +2513,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             opened = true; openId = id
             readPaired(id)
             writeGiven(id)
-            if (nb != id) return@execute
+            if (nb != id) return@execute doneOpening(id)
             val (index, wrote) = publishChanged(id)
-            if (!index.startsWith("ok:")) { show(index); return@execute }
+            if (!index.startsWith("ok:")) { doneOpening(id); show(index); return@execute }
             runOnUiThread {
                 if (nb != id) return@runOnUiThread
-                if (ReaderMemory.opening == id) ReaderMemory.opening = null
+                doneOpening(id)
                 if (wrote) reloadWhenIdle(id)
                 writeLateGiven(id)
             }
@@ -2520,7 +2529,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     private fun behindFailed(id: String, said: String) {
-        if (ReaderMemory.opening == id) ReaderMemory.opening = null
+        doneOpening(id)
         if (nb == id) show(said)
     }
 
@@ -2553,7 +2562,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun writeLateGiven(id: String) {
         if (given(id).waiting().isEmpty()) return
         engine.execute {
-            if (nb != id || !opened) return@execute
+            if (nb != id || !holds(id)) return@execute
             writeGiven(id)
             val (index, _) = publishChanged(id)
             runOnUiThread { reloadWhenIdle(id) }
@@ -2577,17 +2586,19 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     private fun publishAndShow(show: Boolean = true) {
+        val id = openId ?: return
         val held = Engine.held()
         Log.i(TAG, "held: $held")
         pulledAt = if (held.startsWith("ok:")) CopyAge.parseHeld(held.removePrefix("ok:")) else null
         val rows = Engine.tree()
         Log.i(TAG, "tree: ${rows.take(80)}")
         tree = if (rows.startsWith("ok:")) Drawer.parse(rows.removePrefix("ok:")) else null
-        val index = publishPages(nb ?: "none", held, rows)
+        val index = publishPages(id, held, rows)
         Log.i(TAG, "publish: $index")
         if (!index.startsWith("ok:")) { show(index); return }
+        if (nb != id) return
         ReaderMemory.page = index.removePrefix("ok:"); ReaderMemory.tree = tree; ReaderMemory.pulledAt = pulledAt
-        if (show) runOnUiThread { showNotebook() }
+        if (show) runOnUiThread { if (nb == id) showNotebook() }
         loadResuming(index.removePrefix("ok:"))
         pendingLink?.let { link -> pendingLink = null; route(link) }
     }
@@ -2661,6 +2672,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         pulledAt = null
         pendingLink = link
         openNotebook()
+        if (nb != id) { pendingLink = null; return }
         val n = book(id)
         val synced = CopyAge.shortAge(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault())
         runOnUiThread {
@@ -3201,7 +3213,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // Writes it on the engine thread, saved at once (PhoneEngine#remark),
     // then shows the page again with its marks.
     private fun saveRemark(note: Long, sid: String, text: String) {
+        val of = nb
         engine.execute {
+            if (!holds(of)) {
+                runOnUiThread { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_LONG).show() }
+                return@execute
+            }
             val answer = Engine.remark(note, sid, text)
             Log.i(TAG, "remark on $note: ${answer.take(80)}")
             runOnUiThread {
@@ -3209,6 +3226,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
+                if (nb != of) return@runOnUiThread
                 closeSheet()
                 restoreScroll = web.scrollY
                 web.reload()
@@ -3468,17 +3486,23 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // counts are drawn again, and the sheet moves on.
     private fun saveConflict(note: Long, steps: ConflictModel.Steps, version: Int, then: () -> Unit) {
         val c = steps.current ?: return
-        if (readOnlyFor != null || behind()) {
-            val chosen = c.versions.firstOrNull { it.number == version }
-            give(listOf(Given.Entry(Given.Kind.CONFLICT, note, tree?.row(note)?.title ?: "", ConflictModel.question(c),
-                if (chosen == null) ConflictModel.keep(c) else ConflictModel.take(chosen, c.versions.size),
-                line = c.line, version = version, text = chosen?.text ?: c.mine)))
+        val of = nb ?: return
+        val chosen = c.versions.firstOrNull { it.number == version }
+        val kept = Given.Entry(Given.Kind.CONFLICT, note, tree?.row(note)?.title ?: "", ConflictModel.question(c),
+            if (chosen == null) ConflictModel.keep(c) else ConflictModel.take(chosen, c.versions.size),
+            line = c.line, version = version, text = chosen?.text ?: c.mine)
+        val keep = {
+            give(listOf(kept), of)
             steps.saved(version)
             steps.next()
             then()
+        }
+        if (readOnlyFor != null || behind()) {
+            keep()
             return
         }
         engine.execute {
+            if (!holds(of)) { runOnUiThread { keep() }; return@execute }
             val result = answerSigner().let { (k, n) -> Engine.answerConflict(note, c.line, version, k, k?.publicKey, n) }
             Log.i(TAG, "sheet conflict note=$note line=${c.line} version=$version: ${result.take(80)}")
             if (!result.startsWith("ok:")) {
@@ -3487,11 +3511,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             }
             val page = result.removePrefix("ok:")
             val rows = Engine.tree()
-            if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
+            if (rows.startsWith("ok:") && nb == of) tree = Drawer.parse(rows.removePrefix("ok:"))
             runOnUiThread {
-                restoreScroll = web.scrollY
-                web.loadUrl(PageUrl.of(page))
-                paintCounts()
+                if (nb == of) {
+                    restoreScroll = web.scrollY
+                    web.loadUrl(PageUrl.of(page))
+                    paintCounts()
+                }
                 steps.saved(version)
                 steps.next()
                 then()
@@ -3517,14 +3543,28 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private fun behind() = MidSync.behind(ReaderMemory.opening, nb)
 
+    private fun doneOpening(id: String) {
+        if (ReaderMemory.opening == id) ReaderMemory.opening = null
+    }
+
+    // On the engine thread: `id`'s copy is the one open now.
+    private fun nowOpen(id: String) {
+        openId = id
+        doneOpening(id)
+    }
+
+    // On the engine thread: whether the copy open is `of`'s. A write made on
+    // the screen goes into that copy and no other.
+    private fun holds(of: String?) = opened && of != null && openId == of
+
     private fun given(id: String = nb ?: "none") = Given.Store(File(nbDir(id), "given"))
 
     // What the notebook's notes asked at its last publish, beside the copy:
     // the sheets read it while the engine is another notebook's.
     private fun askedFile(id: String) = File(nbDir(id), "asked")
 
-    private fun askedFor(note: Long): Given.Asked? =
-        Given.readAsked(askedFile(nb ?: "none").takeIf { it.exists() }?.readText()).firstOrNull { it.note == note }
+    private fun askedFor(note: Long, at: String = nb ?: "none"): Given.Asked? =
+        Given.readAsked(askedFile(at).takeIf { it.exists() }?.readText()).firstOrNull { it.note == note }
 
     // On the engine thread, with `id`'s copy open.
     private fun writeAsked(id: String, rows: String) {
@@ -3565,9 +3605,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // On the UI thread: keeps what was just given and shows it as given.
-    private fun give(entries: List<Given.Entry>) {
-        val store = given()
+    private fun give(entries: List<Given.Entry>, at: String = nb ?: "none") {
+        val store = given(at)
         entries.forEach(store::add)
+        if (at != nb) return
         paintGivenPage()
         paintGivenStrip()
     }
@@ -3606,15 +3647,23 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // On the UI thread: a tap on a box in a page drawn while another
     // notebook syncs. False when the page's question was not saved.
-    private fun giveTap(note: Long, question: Int, option: Int, want: Boolean): Boolean {
-        if (openOtherInSheet(note, question, option)) return true
-        val saved = askedFor(note)?.questions?.takeIf { it.isNotEmpty() } ?: return false
+    private fun giveTap(at: String, note: Long, question: Int, option: Int, want: Boolean): Boolean {
+        if (at == nb && openOtherInSheet(note, question, option)) return true
+        val saved = askedFor(note, at)?.questions?.takeIf { it.isNotEmpty() } ?: return false
         val q = EngineJson.questions(saved).firstOrNull { it.index == question } ?: return false
         val choice = q.choices.getOrNull(option) ?: return false
         if (choice.field) return false
-        give(listOf(entryFor(note, q, AnswerModel.Write.Tap(option, want))))
+        val entry = entryFor(note, q, AnswerModel.Write.Tap(option, want))
+        // The tree's title is the showing notebook's.
+        give(listOf(if (at == nb) entry else entry.copy(title = "")), at)
         return true
     }
+
+    // On the engine thread: a tap whose notebook is not the one open is kept
+    // beside its copy, and written when that copy is next opened.
+    private fun keepTap(at: String, note: Long, question: Int, option: Int, want: Boolean) =
+        given(at).add(Given.Entry(Given.Kind.TAP, note, "", "Question ${question + 1}", "Option ${option + 1}",
+            question = question, option = option, want = want))
 
     // Marks what was given on the page showing, with the line under each.
     private fun paintGivenPage() {
@@ -3870,14 +3919,20 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // runs with the sheet moved on.
     private fun saveAnswers(note: Long, steps: AnswerModel.Steps, writes: List<AnswerModel.Write>, then: () -> Unit) {
         val q = steps.current ?: return
-        if (readOnlyFor != null || behind()) {
-            give(writes.map { entryFor(note, q, it) })
+        val of = nb ?: return
+        val kept = writes.map { entryFor(note, q, it) }
+        val keep = {
+            give(kept, of)
             steps.saved(writes)
             steps.next()
             then()
+        }
+        if (readOnlyFor != null || behind()) {
+            keep()
             return
         }
         engine.execute {
+            if (!holds(of)) { runOnUiThread { keep() }; return@execute }
             var page: String? = null
             for (w in writes) {
                 val result = when (w) {
@@ -3892,10 +3947,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 page = result.removePrefix("ok:")
             }
             val rows = Engine.tree()
-            if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
+            if (rows.startsWith("ok:") && nb == of) tree = Drawer.parse(rows.removePrefix("ok:"))
             runOnUiThread {
-                page?.let { restoreScroll = web.scrollY; web.loadUrl(PageUrl.of(it)) }
-                paintCounts()
+                if (nb == of) {
+                    page?.let { restoreScroll = web.scrollY; web.loadUrl(PageUrl.of(it)) }
+                    paintCounts()
+                }
                 // Held as written, so Back shows it (REVIEW 2043 item 3).
                 steps.saved(writes)
                 steps.next()
@@ -4095,18 +4152,20 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 return
             }
             val id = note.toLongOrNull() ?: return
+            // The notebook tapped in, read once: a press may follow before the
+            // write has its turn.
+            val at = nb ?: return
             // Opening behind its pages: kept, or, for a box the last publish
             // did not save, written when the open's turn has passed.
             if (behind()) {
-                val at = nb ?: return
                 runOnUiThread {
-                    if (!giveTap(id, question, option, want) && taps.admit(generation))
+                    if (!giveTap(at, id, question, option, want) && taps.admit(generation))
                         engine.execute {
-                            if (opened && openId == at) {
+                            if (holds(at)) {
                                 // A newer press may have left this open with nothing published.
                                 publishChanged(at)
                                 answer(generation, id, question, option, want)
-                            }
+                            } else keepTap(at, id, question, option, want)
                         }
                 }
                 return
@@ -4115,7 +4174,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // copy is not open, so the answer waits (MidSync).
             readOnlyFor?.let { label ->
                 runOnUiThread {
-                    if (!giveTap(id, question, option, want)) Toast.makeText(this@MainActivity, MidSync.writesWait(label), Toast.LENGTH_LONG).show()
+                    if (!giveTap(at, id, question, option, want)) Toast.makeText(this@MainActivity, MidSync.writesWait(label), Toast.LENGTH_LONG).show()
                 }
                 return
             }
@@ -4128,7 +4187,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // choice is made there and only an answer goes on to the engine.
             runOnUiThread {
                 if (openOtherInSheet(id, question, option)) taps.release(generation)
-                else engine.execute { this@MainActivity.answer(generation, id, question, option, want) }
+                else engine.execute {
+                    if (holds(at)) this@MainActivity.answer(generation, id, question, option, want)
+                    else { keepTap(at, id, question, option, want); taps.release(generation) }
+                }
             }
         }
 
