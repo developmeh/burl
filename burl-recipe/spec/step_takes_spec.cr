@@ -9,6 +9,7 @@ private STK_BUILT_INS = [
   BurlRecipe::Signature.new("Clear due of {t: task}", "task.clear_due_one", nil, BurlRecipe::Origin::BuiltIn),
   BurlRecipe::Signature.new("Clear all {list: text}", "seen.clear_all", nil, BurlRecipe::Origin::BuiltIn),
   BurlRecipe::Signature.new("Rename {id: note} to {title: text}", "note.retitle", BurlRecipe::Kind::Note, BurlRecipe::Origin::BuiltIn),
+  BurlRecipe::Signature.new("Add a row to {n: note} from {t: task}", "rows.add_one", nil, BurlRecipe::Origin::BuiltIn),
 ]
 
 private def stk_lint(steps : String) : Array(String)
