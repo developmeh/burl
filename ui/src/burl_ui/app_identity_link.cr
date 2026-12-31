@@ -53,16 +53,22 @@ module Burl
       # The machines read last, and what they were read from: this file's
       # root, its halves and its keys. Any of the three changing (a link
       # made here, a copy drained in, identity changed) reads them again.
-      @link_machines_cache : Tuple(Tuple(String, Int64, Int64, Int64), Array(Burl::Identity::Link::Machine))? = nil
-      @link_aliases_cache : Tuple(Tuple(String, String), Array(Burl::Identity::Alias::Listed))? = nil
+      @link_machines_cache : Tuple(Tuple(String, String, Int64, Int64, Int64), Array(Burl::Identity::Link::Machine))? = nil
+      @link_aliases_cache : Tuple(Tuple(String, String, String), Array(Burl::Identity::Alias::Listed))? = nil
 
       # Forgets the machines and aliases read last, so the next frame reads them again. The one place the
       # two caches are written, for every action that changes who is linked (Link, Revoke key).
       def link_forget! : Nil
-        @link_machines_cache = nil
-        @link_aliases_cache = nil
+        link_drop_lists!
         # A machine linked or ended changes whose shaders draw (SHADER-TRUST).
         redecide_shaders!
+      end
+
+      # The two lists dropped and nothing more, for a change of notebook:
+      # the notebook's own reset decides whose shaders draw.
+      private def link_drop_lists! : Nil
+        @link_machines_cache = nil
+        @link_aliases_cache = nil
       end
 
       # The root this file signs as: its pin, else the global choice, else
@@ -93,7 +99,8 @@ module Burl
         keys = @db.db.scalar("SELECT count(*) FROM identity_keys").as(Int64)
         # A revocation changes who is linked without touching either count.
         revocations = @db.db.scalar("SELECT count(*) FROM key_revocations").as(Int64)
-        key = {home.fingerprint, halves, keys, revocations}
+        # The notebook is in the key: two notebooks can hold the same counts.
+        key = {home.fingerprint, @db.notebook_id, halves, keys, revocations}
         if (cached = @link_machines_cache) && cached[0] == key
           return cached[1]
         end
@@ -109,7 +116,7 @@ module Burl
       # kept until an identity row is added or taken away.
       def link_aliases : Array(Burl::Identity::Alias::Listed)
         home = link_home || return [] of Burl::Identity::Alias::Listed
-        key = {home.fingerprint, Burl::Identity::TrustSeen.stamp(@db.db)}
+        key = {home.fingerprint, @db.notebook_id, Burl::Identity::TrustSeen.stamp(@db.db)}
         if (cached = @link_aliases_cache) && cached[0] == key
           return cached[1]
         end

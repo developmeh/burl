@@ -22,8 +22,8 @@ module Burl
     class App
       # The people read last, and what they were read from: this file's
       # root and the trust records. Either changing reads them again.
-      @people_cache : Tuple(Tuple(String, String), Array(Burl::Identity::Trust::Person))? = nil
-      @alias_ticks_cache : Tuple(Tuple(String, String), Set(String))? = nil
+      @people_cache : Tuple(Tuple(String, String, String), Array(Burl::Identity::Trust::Person))? = nil
+      @alias_ticks_cache : Tuple(Tuple(String, String, String), Set(String))? = nil
 
       # T2: open, its two fields, which one takes keys, the level picked.
       @trust_add_open : Bool = false
@@ -41,8 +41,9 @@ module Burl
         @trust_add_open || @trust_choose_open || !@trust_remove_target.nil? || person_open?
       end
 
-      private def people_key(home : String) : Tuple(String, String)
-        {home, Burl::Identity::TrustSeen.stamp(@db.db)}
+      # The notebook is in the key: two notebooks can hold the same rows by count.
+      private def people_key(home : String) : Tuple(String, String, String)
+        {home, @db.notebook_id, Burl::Identity::TrustSeen.stamp(@db.db)}
       end
 
       # Every person this file trusts at verified or trusted, as this
@@ -77,11 +78,51 @@ module Burl
       end
 
       private def trust_forget! : Nil
-        @people_cache = nil
-        @alias_ticks_cache = nil
+        trust_drop_lists!
         # A person raised or lowered changes whose shaders draw, at once
         # (SHADER-TRUST).
         redecide_shaders!
+      end
+
+      # The two lists dropped and nothing more, as `#link_drop_lists!` is.
+      private def trust_drop_lists! : Nil
+        @people_cache = nil
+        @alias_ticks_cache = nil
+      end
+
+      TRUST_BUSY = "Not saved: the file is busy. Press it again."
+
+      # Whether the open notebook holds `fingerprint` at `level` now, the
+      # level the pressed row showed. Read at the press, so a row that is
+      # no longer what the notebook says writes nothing: the lists are read
+      # again and the dialog draws what is there.
+      private def trust_shown_still?(fingerprint : String, level : String) : Bool
+        home = link_home || return false
+        return true if Burl::Identity::Trust.level_of(@db.db, fingerprint, home.fingerprint) == level
+        trust_read_again!
+        false
+      rescue SQLite3::Exception
+        identity_say!(TRUST_BUSY)
+        false
+      end
+
+      private def trust_read_again! : Nil
+        identity_say!(nil)
+        link_drop_lists!
+        trust_drop_lists!
+      end
+
+      # The dialog's people half as a notebook leaves it: no chooser, add
+      # dialog or confirmation up, nothing pasted or typed, no level
+      # picked, and no list kept.
+      protected def trust_leave! : Nil
+        cancel_trust_overlay!
+        @trust_paste_field.set("")
+        @trust_name_field.set("")
+        @trust_name_typed = false
+        @trust_focus_name = false
+        @trust_level = "verified"
+        trust_drop_lists!
       end
 
       # ------------------------------------------------ the verbs
@@ -98,14 +139,20 @@ module Burl
       # T1 mark 2: tick or untick an agent's box, signed with this machine's
       # key. The box shows what the file says, so a refused sign leaves it.
       def toggle_alias_guidance!(fingerprint : String) : Nil
-        level = alias_ticked?(fingerprint) ? "none" : "guidance"
-        trust_sign!(fingerprint, level)
+        home = link_home || return
+        on = alias_ticked?(fingerprint)
+        held = Burl::Identity::Alias.list(@db.db, home.fingerprint).any? { |entry| entry.fingerprint == fingerprint }
+        now = held && Burl::Identity::Trust.level_of(@db.db, fingerprint, home.fingerprint) == "guidance"
+        return trust_read_again! unless held && now == on
+        trust_sign!(fingerprint, on ? "none" : "guidance")
+      rescue SQLite3::Exception
+        identity_say!(TRUST_BUSY)
       end
 
       # Trust... on a verified row: raised with no second dialog, since the
       # words were compared when the key was added (T1 mark 5).
       def trust_raise!(fingerprint : String) : Nil
-        trust_sign!(fingerprint, "trusted")
+        trust_sign!(fingerprint, "trusted") if trust_shown_still?(fingerprint, "verified")
       end
 
       # One record, signed, and the people read again. A refusal says why
@@ -125,8 +172,11 @@ module Burl
       rescue ex : Burl::Identity::Trust::Refused
         identity_say!(trust_sentence(ex.message.to_s))
         false
+      rescue ex : ArgumentError
+        identity_say!(trust_sentence(ex.message.to_s))
+        false
       rescue SQLite3::Exception
-        identity_say!("Not saved: the file is busy. Press it again.")
+        identity_say!(TRUST_BUSY)
         false
       end
 
@@ -224,7 +274,7 @@ module Burl
       # Add (T2 mark 4): one record, then the dialog closes and the row is in
       # Other people. Greyed, it does nothing.
       def trust_add_confirm! : Nil
-        return unless trust_add_ready?
+        return unless @trust_add_open && trust_add_ready?
         reading = trust_paste_reading || return
         name = trust_add_name.presence
         @trust_add_open = false if trust_sign!(reading[2], @trust_level, reading[0], name)
@@ -248,6 +298,10 @@ module Burl
         unless person
           @trust_remove_target = nil
           identity_say!(LINK_LIST_CHANGED)
+          return
+        end
+        if keep_verified && !trust_shown_still?(person.fingerprint, "trusted")
+          @trust_remove_target = nil
           return
         end
         @trust_remove_target = nil if trust_sign!(person.fingerprint, keep_verified ? "verified" : "none")

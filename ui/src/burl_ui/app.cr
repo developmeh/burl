@@ -1567,6 +1567,9 @@ module Burl
         # reset above already stops it drawing; this is what stops a
         # write landing on whatever note inherited that id.
         close_icon_picker!
+        # Nor does the identity dialog keep anything of the notebook going:
+        # its lists, a passphrase, or a press half made (`#identity_reset!`).
+        identity_reset!
         @body_editor = RaylibWidgets::TextEditor.new
         @body_base = [] of Blocks::Block
         @body_entry_text = {} of String => String

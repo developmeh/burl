@@ -130,6 +130,9 @@ module Burl
               # either one left flagged is the same bug.
               close_settings_dropdowns!
             end
+            # The identity dialog holds a passphrase while it is typed; none
+            # is held once the dialog is left.
+            identity_escaped!
             close_file_browser! if @mode == Mode::FileBrowser
             # #434. The preview holds a report and the path it is about,
             # and neither means anything once the panel is gone -- a

@@ -504,11 +504,42 @@ module Burl
         refresh_identity_agent!
       end
 
+      # Every way out of the dialog comes through here: its last step, Escape,
+      # a press beside it, and another notebook opened under it. No
+      # passphrase is held after it, neither the typed one nor the one of a
+      # key just made.
+      private def identity_leave! : Nil
+        @identity_made_pass = ""
+        @identity_pass_field.set("")
+      end
+
+      # Escape, or a press beside the dialog, while it is up.
+      private def identity_escaped! : Nil
+        identity_leave! if @mode == Mode::Identity
+      end
+
+      # The dialog as another notebook finds it: closed, on no step of the
+      # one before, with no key chosen, no name typed, no scope picked, no
+      # add, removal or end of a key begun, and no list kept. A press after
+      # the change finishes nothing that was begun in another notebook.
+      private def identity_reset! : Nil
+        identity_leave!
+        @identity_step = "key"
+        @identity_for_file = false
+        @identity_scope_file = false
+        @identity_root = nil
+        @identity_made = false
+        @identity_error = nil
+        @identity_name_field.set("")
+        trust_leave!
+        cancel_revoke!
+        link_drop_lists!
+      end
+
       # Back to the Settings panel the walkthrough was opened from, which
       # now shows the row it changed.
       private def close_identity_panel! : Nil
-        @identity_made_pass = ""
-        @identity_pass_field.set("")
+        identity_leave!
         refresh_identity_agent!
         @mode = Mode::Settings
       end
