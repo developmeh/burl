@@ -68,7 +68,7 @@ module Burl
         end
 
         # What a scenario states: {"code_uses": {"lines": [{kind, address, count, at: "14:32", today}], "more",
-        # "more_moved", "showing", "browsers", "links", "sending", "ended"}}.
+        # "more_moved", "showing", "browsers", "links", "sending", "requests", "ended"}}.
         def from_fixture!(spec : JSON::Any?, today : Time = Time.local.at_beginning_of_day) : Nil
           return unless spec
           @uses = (spec["lines"]?.try(&.as_a) || [] of JSON::Any).map_with_index do |each, i|
@@ -79,7 +79,8 @@ module Burl
           @more = Burl::JsonWhole.of(spec["more"]?) || 0
           @more_moved = Burl::JsonWhole.of(spec["more_moved"]?) || 0
           @access = CodeUseWords::Access.new(spec["showing"]?.try(&.as_bool?) || false, Burl::JsonWhole.of(spec["browsers"]?) || 0,
-            Burl::JsonWhole.of(spec["links"]?) || 0, Burl::JsonWhole.of(spec["sending"]?) || 0)
+            Burl::JsonWhole.of(spec["links"]?) || 0, Burl::JsonWhole.of(spec["sending"]?) || 0,
+            Burl::JsonWhole.of(spec["requests"]?) || 0)
           @ended = spec["ended"]?.try(&.as_bool?) || false
         end
 
@@ -89,7 +90,7 @@ module Burl
           @uses = list.lines.map { |row| CodeUseWords::Use.new(row.id, row.kind, row.address, row.count, Time.unix(row.at)) }
           @more = list.more
           @more_moved = list.more_moved
-          @access = CodeUseWords::Access.new(list.showing, list.browsers, list.links, list.sending)
+          @access = CodeUseWords::Access.new(list.showing, list.browsers, list.links, list.sending, list.requests)
         end
       end
 

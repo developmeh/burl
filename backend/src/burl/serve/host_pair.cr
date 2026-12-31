@@ -553,8 +553,8 @@ module Burl
           return refuse(context, 400, "that half is not this key's signature for #{home.fingerprint} in this notebook")
         end
         address = context.request.remote_address.try(&.to_s) || ""
-        code_still_open!(context) # rule:endpair
-        held = @pair_requests.add(root, half, address) || return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
+        held = @pair_requests.add(root, half, address, asking: -> { code_still_open!(context) }) || # rule:endpair
+               return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
         id, secret = held
         pair_asks.used!(code, root.fingerprint)
         code_did!(context, PAIR_ROUTE)

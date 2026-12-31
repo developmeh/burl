@@ -44,12 +44,13 @@ module Burl
         if list = sign_ins
           browsers = browsers.select { |nonce| list.state(nonce).try { |state| state.waiting? || state.allowed? } }
         end
-        CodeUses::Access.new(@gate.showing?, browsers.size, @import_tokens.outstanding, @code_uses.sending)
+        CodeUses::Access.new(@gate.showing?, browsers.size, @import_tokens.outstanding, @code_uses.sending, @pair_requests.waiting.size)
       end
 
       # Ends what codes opened in this notebook: the code that shows, every
-      # browser's sign-in, every link not fetched yet, and every request of
-      # theirs still being answered. A computer or phone that signs its
+      # browser's sign-in, every link not fetched yet, every pairing
+      # request that waits for Allow, and every request of theirs still being
+      # answered. A computer or phone that signs its
       # requests goes on.
       #
       # The gate first, so that nothing new is let in while the rest ends. A
@@ -58,6 +59,7 @@ module Burl
         @gate.end_access!        # rule:endfirst
         sign_ins.try(&.end_all!) # rule:endsignins
         @import_tokens.end_all!  # rule:endlinks
+        @pair_requests.end_waiting!
         @code_uses.end_answering!
         log("access by code ended")
       end

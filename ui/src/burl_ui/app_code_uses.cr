@@ -117,7 +117,7 @@ module Burl
       def code_access : CodeUseWords::Access
         return @code_access_pinned.not_nil! if @code_access_pinned
         open = @serve_host.try(&.code_access_open) || Burl::Serve::CodeUses::Access.new(sending: code_uses.sending)
-        CodeUseWords::Access.new(open.showing, open.browsers, open.links, open.sending)
+        CodeUseWords::Access.new(open.showing, open.browsers, open.links, open.sending, open.requests)
       end
 
       # The box under the code. Draws nothing, and takes no room, when no use
@@ -189,6 +189,8 @@ module Burl
       PIN_DRAWN = ["Fetched 192.168.1.77 25 14:32", "SignedIn 192.168.1.77 25 14:33"]
       # Sign-ins from two addresses.
       PIN_BROWSERS = ["Fetched 192.168.1.77 25 14:32", "SignedIn 192.168.1.77 25 14:33", "SignedIn 192.168.1.80 25 14:40"]
+      # A phone that asked to pair and waits for Allow.
+      PIN_ASKED = ["AskedToLink 192.168.1.61 25 14:31"]
       # The fullest box: four lines, one of the day before and one with a
       # count, and nine more.
       PIN_FULL = Array.new(4) { |i| "FetchedPart 192.168.1.#{61 + i} 24 20:0#{i}" } +

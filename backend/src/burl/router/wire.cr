@@ -112,8 +112,8 @@ module Burl
     # What `code-uses` answers: the lines to draw, how many are left out and
     # how many of those fetched or sent something, and what End access would
     # end now: a code that shows, and this many browsers' sign-ins, links not
-    # fetched yet and requests still being answered. The last two are nil from
-    # a service that does not say.
+    # fetched yet, requests still being answered and pairing requests that wait
+    # for Allow. `links` and `sending` are nil from a service that does not say.
     struct CodeUseList
       include JSON::Serializable
 
@@ -124,9 +124,11 @@ module Burl
       getter browsers : Int32
       getter links : Int32?
       getter sending : Int32?
+      getter requests : Int32 = 0
 
       def initialize(@lines : Array(CodeUseRow) = [] of CodeUseRow, @more : Int32 = 0, @more_moved : Int32 = 0,
-                     @showing : Bool = false, @browsers : Int32 = 0, @links : Int32? = nil, @sending : Int32? = nil)
+                     @showing : Bool = false, @browsers : Int32 = 0, @links : Int32? = nil, @sending : Int32? = nil,
+                     @requests : Int32 = 0)
       end
     end
 

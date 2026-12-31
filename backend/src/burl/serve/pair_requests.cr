@@ -72,9 +72,13 @@ module Burl
       # Holds a verified request; its id and poll secret, or nil when
       # `CAP` are already held. A second request from the same root
       # replaces the first, so one machine cannot fill the box by asking
-      # again.
-      def add(root : Identity::Root, half : Bytes, address : String, at : Time = Time.utc, kind : Kind = Kind::Machine) : {String, String}?
+      # again. `asking` runs under the lock that `#end_waiting!` takes, and
+      # raises to hold nothing: a request that came in before End access is
+      # then never held, or is removed by it.
+      def add(root : Identity::Root, half : Bytes, address : String, at : Time = Time.utc, kind : Kind = Kind::Machine,
+              asking : Proc(Nil)? = nil) : {String, String}?
         @mutex.synchronize do
+          asking.try(&.call)
           prune(at)
           @requests.reject! { |_, request| request.root.fingerprint == root.fingerprint }
           return nil if @requests.size >= CAP
@@ -105,6 +109,15 @@ module Burl
         @mutex.synchronize do
           prune(at)
           @requests.values.select { |request| request.status.waiting? && request.kind.machine? }.sort_by!(&.at)
+        end
+      end
+
+      # End access: the machines' requests that still wait go, and their
+      # askers read it as an expiry. A person's request came in with a code
+      # of its own, and an answered one is still to be read by its asker.
+      def end_waiting! : Nil
+        @mutex.synchronize do
+          @requests.reject! { |_, request| request.kind.machine? && request.status.waiting? } # rule:endwaiting
         end
       end
 

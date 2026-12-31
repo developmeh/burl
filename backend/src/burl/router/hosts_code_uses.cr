@@ -9,7 +9,7 @@ module Burl
         view = uses.view
         access = @entries[name]?.try(&.host.code_access_open) || Serve::CodeUses::Access.new(sending: uses.sending)
         rows = view.lines.map { |line| CodeUseRow.new(line.id, line.kind.to_s.underscore, line.address, line.count, line.at.to_unix) }
-        CodeUseList.new(rows, view.more, view.more_moved, access.showing, access.browsers, access.links, access.sending)
+        CodeUseList.new(rows, view.more, view.more_moved, access.showing, access.browsers, access.links, access.sending, access.requests)
       end
 
       def clear_code_uses(name : String, seen : Array({Int64, Int32})) : Nil

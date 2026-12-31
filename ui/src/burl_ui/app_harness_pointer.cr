@@ -29,13 +29,14 @@ module Burl
       # The actions that make a state up for a photograph. Only a harness
       # run has them, so nothing else can name one, and none has a key.
       HARNESS_ACTION_NAMES = {"serve-pin-asked", "serve-pin-uses", "serve-pin-uses-fetch", "serve-pin-uses-browsers",
-                              "serve-pin-uses-over", "serve-pin-uses-sending", "serve-pin-uses-full"}
+                              "serve-pin-uses-request", "serve-pin-uses-over", "serve-pin-uses-sending", "serve-pin-uses-full"}
 
       private def harness_actions
         verb_table({"serve-pin-asked"         => -> { pin_serve_asked!; nil },
                     "serve-pin-uses"          => -> { pin_code_uses!; nil },
                     "serve-pin-uses-fetch"    => -> { pin_code_uses!(PIN_DRAWN.first(1), CodeUseWords::Access.new(true)); nil },
                     "serve-pin-uses-browsers" => -> { pin_code_uses!(PIN_BROWSERS, CodeUseWords::Access.new(true, 2)); nil },
+                    "serve-pin-uses-request"  => -> { pin_code_uses!(PIN_ASKED, CodeUseWords::Access.new(true, requests: 1)); nil },
                     "serve-pin-uses-over"     => -> { pin_code_uses!(PIN_DRAWN.first(1), CodeUseWords::Access.new); nil },
                     "serve-pin-uses-sending"  => -> { pin_code_uses!(PIN_DRAWN.first(1), CodeUseWords::Access.new(sending: 1)); nil },
                     "serve-pin-uses-full"     => -> { pin_code_uses!(PIN_FULL, CodeUseWords::Access.new(true, 2)); nil }})

@@ -33,11 +33,13 @@ module Burl
       record Use, id : Int64, kind : String, address : String, count : Int32, at : Time
 
       # What End access would end, as `Serve::CodeUses::Access` says it. The
-      # last two are nil from a router's service that does not say.
-      record Access, showing : Bool = false, browsers : Int32 = 0, links : Int32? = 0, sending : Int32? = 0 do
+      # links and what is being sent are nil from a router's service that does
+      # not say.
+      record Access, showing : Bool = false, browsers : Int32 = 0, links : Int32? = 0, sending : Int32? = 0,
+        requests : Int32 = 0 do
         # Nothing, for certain: then there is no End access.
         def none? : Bool
-          !showing && browsers == 0 && links == 0 && sending == 0
+          !showing && browsers == 0 && links == 0 && sending == 0 && requests == 0
         end
       end
 
@@ -90,9 +92,16 @@ module Burl
         browsers = access.browsers
         sign_ins = "every browser sign-in #{notebook ? "for #{notebook}" : "to this notebook"}" if browsers > 0
         sign_ins = "that sign-in" if that && browsers == 1
-        parts = [access.showing ? "the code" : nil, sign_ins].compact
-        return "Not you? This ends #{parts.join(" and ")}." unless parts.empty?
+        requests = access.requests > 1 ? "every request to pair" : "the request to pair" if access.requests > 0
+        parts = [access.showing ? "the code" : nil, sign_ins, requests].compact
+        return "Not you? This ends #{listed(parts)}." unless parts.empty?
         (access.sending || 0) > 0 ? SENDING : nil
+      end
+
+      # "a", "a and b", "a, b and c".
+      private def self.listed(parts : Array(String)) : String
+        return parts.first if parts.size == 1
+        "#{parts[...-1].join(", ")} and #{parts.last}"
       end
 
       # The best `room` of `uses` to draw, oldest first, and how many more that

@@ -62,7 +62,8 @@ module Burl
       # What End access would end now: a code that shows, browsers' sign-ins
       # (one that waits for Allow too), links not fetched yet, and requests
       # still being answered.
-      record Access, showing : Bool = false, browsers : Int32 = 0, links : Int32 = 0, sending : Int32 = 0
+      record Access, showing : Bool = false, browsers : Int32 = 0, links : Int32 = 0, sending : Int32 = 0,
+        requests : Int32 = 0
 
       # The same as text, for the router's control socket: `12:3,15:1`.
       def self.seen_text(seen : Array({Int64, Int32})) : String
