@@ -70,7 +70,7 @@ fun main() {
         "openId != id" in body("readBehind"), true)
     val bridge = main.substringAfter("fun answer(generation: Int, note: String").substringBefore("\n        }\n")
     check("behind: a tap waiting its turn is written into the copy it was tapped on, whatever shows by then",
-        "openId == at" in bridge && "nb == at" !in bridge, true)
+        "holds(at)" in bridge && "nb == at" !in bridge && "openId == of" in body("holds").ifEmpty { main }, true)
     check("behind: a tap waiting its turn publishes its copy before it writes",
         bridge.indexOf("publishChanged(at)") in 0 until bridge.indexOf("answer(generation, id"), true)
     val open = body("openBehind")
@@ -80,6 +80,28 @@ fun main() {
         "nb != of" in body("answer"), true)
     check("what was kept is written without publishing an unchanged copy again",
         "Engine.publishIfChanged(" in body("writeGiven") && "Engine.publish(" !in body("writeGiven"), true)
+    // Which notebook shows is set at each press, and a write made for the screen
+    // goes into that notebook's copy or is kept beside it.
+    val switching = body("switchTo")
+    check("a press sets the notebook before the engine's turn",
+        switching.indexOf("nb = id\n") in 0 until switching.indexOf("if (nb != id) return@execute\n            if (opened)"), true)
+    val opening = body("openNotebook")
+    check("an open takes its notebook once",
+        "val id = nb ?: \"none\"" in opening && "writeGiven(id)" in opening && "nowOpen(id)" in opening && "copyFile(id)" in opening, true)
+    check("an open a newer press has passed draws nothing",
+        opening.indexOf("if (nb != id) return") in 0 until opening.indexOf("publishAndShow("), true)
+    check("a publish is of the copy that is open", "val id = openId" in body("publishAndShow"), true)
+    for (write in listOf("saveAnswers", "saveConflict", "saveRemark"))
+        check("$write writes only into the copy it was made in",
+            body(write).indexOf("holds(of)") in 0 until body(write).indexOf("Engine."), true)
+    check("a tap in the page writes only into the copy it was made in",
+        bridge.indexOf("holds(at)") >= 0 && bridge.split("holds(at)").size == 3, true)
+    check("a tap kept for later is filed under the notebook tapped in", "giveTap(at," in bridge, true)
+    val late = body("writeLateGiven")
+    check("what was tapped late is written only into its own open copy",
+        late.indexOf("!holds(id)") in 0 until late.indexOf("writeGiven(id)"), true)
+    check("an open that another notebook has passed leaves nothing opening",
+        behind.substringAfter("writeGiven(id)").substringBefore("publishChanged(id)").contains("doneOpening(id)"), true)
 
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("all ok")
