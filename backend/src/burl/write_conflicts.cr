@@ -468,38 +468,41 @@ module Burl
             nil # unreachable: refused above
           end
 
-        if resolution.edited?
-          text = edited_text || raise Error.new("Edited resolution needs edited_text")
-          # Typed by the person answering, so the line is this process's
-          # writer's, as `Conflicts.write_line!` records an edited answer
-          # (plan 2184, WC-AUTHOR). Theirs records nothing: the version it
-          # takes back is the text its writer sent, and that write recorded it.
-          WriteTransaction.open(db.db) do |conn|
-            blocks = Blocks.new(conn)
+        # One guarded window for every answer: the text, the stamps and
+        # the sweep are written together or not at all. Mine writes no
+        # text, but its stamp is a write like any other, and a notebook
+        # this binary may not write takes none of them.
+        WriteTransaction.open(db.db) do |conn|
+          blocks = Blocks.new(conn)
+          if resolution.edited?
+            text = edited_text || raise Error.new("Edited resolution needs edited_text")
+            # Typed by the person answering, so the line is this process's
+            # writer's, as `Conflicts.write_line!` records an edited answer
+            # (plan 2184, WC-AUTHOR). Theirs records nothing: the version it
+            # takes back is the text its writer sent, and that write recorded it.
             blocks.set_text(block_stable_id, text)
             spans : String? = blocks.find(block_stable_id).try(&.rich_spans)
             line = [{block_stable_id, text, spans}] of Attribution::Line
             if writer = Attribution.process
               Attribution.record_lines!(conn, writer, Notes.new_stable_id, line)
             end
-            nil
+          elsif chosen
+            blocks.set_text(block_stable_id, chosen.theirs_text)
           end
-          sync_links!(db, rows.first)
-        elsif chosen
-          Blocks.new(db.db).set_text(block_stable_id, chosen.theirs_text)
-          sync_links!(db, rows.first)
-        end
 
-        rows.each do |row|
-          stamp = (chosen && row.id != chosen.id) ? Resolution::Superseded : resolution
-          db.db.exec(<<-SQL, stamp.to_column, row.id)
-          UPDATE write_conflicts
-          SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
-          WHERE id = :id
-          SQL
-        end
+          rows.each do |row|
+            stamp = (chosen && row.id != chosen.id) ? Resolution::Superseded : resolution
+            conn.exec(<<-SQL, stamp.to_column, row.id)
+            UPDATE write_conflicts
+            SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
+            WHERE id = :id
+            SQL
+          end
 
-        sweep!(db.db)
+          sweep!(conn)
+          nil
+        end
+        sync_links!(db, rows.first) if resolution.edited? || chosen
       end
     end
 
