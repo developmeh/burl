@@ -9,11 +9,6 @@ require "../src/burl_ui/*"
 class Burl::UI::App
   getter so_launched = [] of String
 
-  # The OS opener, recorded instead of run.
-  private def launch_with_default_handler(path : String) : Nil
-    @so_launched << path
-  end
-
   def so_open!(attachment : Burl::Attachment) : Nil
     open_attachment!(attachment)
   end
@@ -31,9 +26,16 @@ private def so_app(&)
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Talks", "")
-        yield Burl::UI::App.new(notes, db), Burl::Attachments.new(db.db), note.id, dir
+        app = Burl::UI::App.new(notes, db)
+        # The OS opener, recorded instead of run.
+        Burl::UI::Platform.launcher = ->(_command : String, args : Array(String)) do
+          app.so_launched << args[0]
+          nil
+        end
+        yield app, Burl::Attachments.new(db.db), note.id, dir
       end
     ensure
+      Burl::UI::Platform.reset_launcher
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
     end
   end
