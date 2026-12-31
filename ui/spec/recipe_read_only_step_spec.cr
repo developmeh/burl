@@ -108,6 +108,22 @@ describe "Plan 430 READSTEP, a step that only reads" do
     end
   end
 
+  # A list of notes: the notes it passed over are counted after it ran as
+  # in its preview, since the words are the preview's (AC 1).
+  it "counts the notes a step passed over, after it runs as in its preview" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      box = notes.create(nil, "Box")
+      notes.create(box.id, "Todo", body: "Call", format: "todotxt")
+      notes.create(box.id, "Raw", body: "Call", format: "plain")
+      app = ro_app(db, notes, ["Notes of [[Box]] as pages", "Tasks of pages as all"])
+      gives = "gives 1 task from 2 notes: Call; 1 cannot hold tasks"
+      app.ro_preview.should contain(gives)
+      2.times { app.recipe_step! }
+      app.ro_detail.last.should eq(gives)
+    end
+  end
+
   # AC 2, frame readstep-02 A and B.
   it "says a call to a verb whose steps only read reads, in the preview and after it runs" do
     with_test_db do |db|
