@@ -1,0 +1,10 @@
+# A phone that asked to pair and waits for Allow: End access takes its request away too.
+mode Serve
+
+code_use 0 A code was used here
+code_use 1 14:31  192.168.1.61 asked to link
+code_use 2 An address does not prove which computer it was.
+code_use 3 Not you? This ends the code and the request to pair.
+code_use 4 What it fetched stays with it.
+code_use 5 End access
+code_use 6 It was me

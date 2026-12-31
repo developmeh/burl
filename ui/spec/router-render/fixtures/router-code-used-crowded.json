@@ -94,7 +94,8 @@
    "more": 9,
    "more_moved": 3,
    "showing": true,
-   "browsers": 2
+   "browsers": 2,
+   "requests": 1
   },
   "sign_refused": "Recipes belongs to key SHA256:kLvQ9mhX3bT2wYp8aN5dRfGcUe7JsZ1oHiVxM0nEqAw, and yours is SHA256:wYod2nshfFPrQm1RfatsNJz4Yh03zk81lmPCFT1y69w. Run this as the user the router runs as.",
   "error": "you have no identity for ~/notes/recipes.burl, so your agent has nothing to sign with; the service reads SHA256:homehomehomehomehomehomehomehomehomehomehom for it"

@@ -109,6 +109,30 @@ describe "router pairs and accept (ROUTER-3)" do
     requests.waiting(t0 + 2.minutes - 1.second).size.should eq(1)
     requests.waiting(t0 + 2.minutes).size.should eq(0)
   end
+
+  it "holds nothing when what it asks before that raises, and keeps the same device's earlier request" do
+    requests = Burl::Serve::PairRequests.new(Random::Secure.random_bytes(32))
+    root = Burl::Identity::Root.new("SHA256:asker", Bytes.new(32), "pixel", "")
+    first = requests.add(root, Bytes.new(64), "192.0.2.1", asking: -> { }).not_nil!
+    expect_raises(IO::Error, "ended") do
+      requests.add(root, Bytes.new(64), "192.0.2.1", asking: -> { raise IO::Error.new("ended") })
+    end
+    requests.waiting.map(&.id).should eq([first[0]])
+  end
+
+  it "takes away the machines' requests that wait, and leaves an answered one and a person's" do
+    requests = Burl::Serve::PairRequests.new(Random::Secure.random_bytes(32))
+    waits, answered, person = {"waits", "answered", "person"}.map do |name|
+      root = Burl::Identity::Root.new("SHA256:#{name}", Bytes.new(32), name, "")
+      kind = name == "person" ? Burl::Serve::PairRequests::Kind::Person : Burl::Serve::PairRequests::Kind::Machine
+      requests.add(root, Bytes.new(64), "192.0.2.1", kind: kind).not_nil!
+    end
+    requests.refuse!(answered[0])
+    requests.end_waiting!
+    requests.poll(*waits).should be_nil
+    requests.poll(*answered).not_nil!.status.refused?.should be_true
+    requests.people.map(&.id).should eq([person[0]])
+  end
 end
 
 describe "router stop and start, per notebook (ROUTER-3)" do

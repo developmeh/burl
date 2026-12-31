@@ -79,13 +79,17 @@ describe Burl::UI::CodeUseWords do
     UseWords.ends(Left.new(true, 2), that: true).should eq("Not you? This ends the code and every browser sign-in to this notebook.")
     UseWords.ends(Left.new(true, 2), "Recipes").should eq("Not you? This ends the code and every browser sign-in for Recipes.")
     UseWords.ends(Left.new(false, 1), "Recipes").should eq("Not you? This ends every browser sign-in for Recipes.")
+    UseWords.ends(Left.new(true, requests: 1)).should eq("Not you? This ends the code and the request to pair.")
+    UseWords.ends(Left.new(true, 1, requests: 2), that: true).should eq("Not you? This ends the code, that sign-in and every request to pair.")
+    UseWords.ends(Left.new(requests: 1), "Recipes").should eq("Not you? This ends the request to pair.")
     UseWords.ends(Left.new(sending: 1)).should eq("Not you? This stops what is still being sent.")
     UseWords.ends(Left.new).should eq("Not you? The code has stopped and no browser is signed in.")
   end
 
   it "has nothing left to end only when everything is known to be over" do
     Left.new.none?.should be_true
-    {Left.new(true), Left.new(browsers: 1), Left.new(links: 1), Left.new(sending: 1), Left.new(links: nil), Left.new(sending: nil)}.each do |left|
+    {Left.new(true), Left.new(browsers: 1), Left.new(links: 1), Left.new(sending: 1), Left.new(links: nil), Left.new(sending: nil),
+     Left.new(requests: 1)}.each do |left|
       {left, left.none?}.should eq({left, false})
     end
     UseWords.ends(Left.new(sending: nil)).should be_nil

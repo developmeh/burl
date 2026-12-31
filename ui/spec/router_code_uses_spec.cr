@@ -24,7 +24,7 @@ end
 private def code_uses_answer(count : Int32) : JSON::Any
   JSON.parse(%({"lines":[{"id":12,"kind":"fetched","address":"192.168.1.77","count":#{count},"at":1798209120},) +
              %({"id":15,"kind":"signed_in","address":"192.168.1.77","count":1,"at":1798209180}],) +
-             %("more":2,"more_moved":1,"showing":true,"browsers":1,"links":0,"sending":2}))
+             %("more":2,"more_moved":1,"showing":true,"browsers":1,"links":0,"sending":2,"requests":3}))
 end
 
 private NO_CODE_USES = JSON.parse(%({"lines":[],"more":0,"more_moved":0,"showing":false,"browsers":0,"links":0,"sending":0}))
@@ -42,7 +42,7 @@ describe "a router notebook's page: the notice that a code was used" do
     client.asked.should eq([{"code-uses", {"name" => "recipes"}}])
     notice = page.code_uses
     notice.uses.map { |use| {use.kind, use.count} }.should eq([{"fetched", 3}, {"signed_in", 1}])
-    {notice.more, notice.more_moved, notice.access}.should eq({2, 1, Burl::UI::CodeUseWords::Access.new(true, 1, 0, 2)})
+    {notice.more, notice.more_moved, notice.access}.should eq({2, 1, Burl::UI::CodeUseWords::Access.new(true, 1, 0, 2, 3)})
 
     notice.saw!(notice.uses, [notice.uses[0]])
     client.answer = NO_CODE_USES

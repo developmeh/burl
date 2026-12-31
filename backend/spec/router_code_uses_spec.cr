@@ -113,6 +113,16 @@ describe "a router notebook's code uses" do
     end
   end
 
+  it "takes away that notebook's requests that wait for Allow, and no other notebook's" do
+    with_pair_rig do |rig|
+      {"a", "b"}.each { |name| rig.ask(name) }
+      list = rcu(rig, "code-uses", "a")
+      list.requests.should eq(1)
+      rcu(rig, "end-code-access", "a", rcu_seen(list)).requests.should eq(0)
+      rcu(rig, "code-uses", "b").requests.should eq(1)
+    end
+  end
+
   it "says nothing for a request a linked key signed" do
     with_pair_rig do |rig|
       ticket = rig.ask("a")

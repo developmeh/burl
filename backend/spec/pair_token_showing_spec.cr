@@ -172,6 +172,26 @@ describe "a pair token is good only in the showing it was made in (plan 2542, Hi
     end
   end
 
+  it "holds no waiting request after End access, and says before it that there is one" do
+    gate = Burl::Serve::Gate.new(clock: TokenShowClock.new(Time.utc(2026, 12, 13, 9, 0, 0)).proc, on_demand: true)
+    with_token_show_home(gate) do |host, home|
+      me = token_show_signer("laptop")
+      gate.show!
+      ticket = Burl::Serve::Client.pair_request(host.base_url, me, token_show_checked(host, gate, home))
+      host.pair_requests.map(&.id).should eq([ticket.id])
+      host.code_access_open.requests.should eq(1)
+
+      host.end_code_access!
+      host.pair_requests.should be_empty
+      host.code_access_open.requests.should eq(0)
+      expect_raises(ArgumentError, "that request is gone") { host.accept_pair!(ticket.id, home) }
+      # The asker reads what it reads once its two minutes are over.
+      gone = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.pair_poll(host.base_url, ticket, me.root.fingerprint) }
+      gone.status.should eq(404)
+      gone.detail.should eq("no such pair request; it may have expired")
+    end
+  end
+
   it "keeps a plain Serve's token, whose gate is not on demand, good whatever Hide is called" do
     gate = Burl::Serve::Gate.new
     with_token_show_home(gate) do |host, home|

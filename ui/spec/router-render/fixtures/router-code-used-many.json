@@ -92,7 +92,8 @@
    "more": 9,
    "more_moved": 3,
    "showing": true,
-   "browsers": 2
+   "browsers": 2,
+   "requests": 1
   }
  }
 }

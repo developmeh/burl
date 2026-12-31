@@ -4932,6 +4932,7 @@ serve-code-used	file-menu,serve,serve-start,serve-pin-uses	4	1000x700
 serve-code-used-footer	file-menu,serve,serve-start,serve-pin-uses,escape	4	1000x700
 serve-code-used-fetch	file-menu,serve,serve-start,serve-pin-uses-fetch	4	1000x700
 serve-code-used-browsers	file-menu,serve,serve-start,serve-pin-uses-browsers	4	1000x700
+serve-code-used-request	file-menu,serve,serve-start,serve-pin-uses-request	4	1000x700
 serve-code-used-over	file-menu,serve,serve-start,serve-hide-code,serve-pin-uses-over	4	1000x700
 serve-code-used-sending	file-menu,serve,serve-start,serve-hide-code,serve-pin-uses-sending	4	1000x700
 serve-code-used-full	file-menu,serve,serve-start,serve-pin-uses-full	4	500x300
