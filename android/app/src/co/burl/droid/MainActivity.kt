@@ -292,6 +292,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private var opened: Boolean
         get() = ReaderMemory.engineOpen
         set(v) { ReaderMemory.engineOpen = v }
+    // The notebook whose copy the engine opened last; `opened` says it still is.
+    private var openId: String? = null
     // The page the WebView is showing, as of its last navigation: the
     // bridge answers only while this is part of the published notebook.
     @Volatile private var pageUrl: String? = null
@@ -1303,6 +1305,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             Log.i(TAG, "open $id to sync it: $opening")
             if (!opening.startsWith("ok:")) return@run opening
             opened = true
+            openId = id
             writeGiven(id)
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile(id).path)).coerceAtLeast(0)
             syncRemarks = SyncOutcome.count(Engine.remarksWaiting(copyFile(id).path)).coerceAtLeast(0)
@@ -1451,6 +1454,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "open $showing again after another notebook's sync: $opening")
         if (!opening.startsWith("ok:")) return
         opened = true
+        openId = showing
         writeGiven(showing)
         readPaired()
         republish(showing)
@@ -2121,6 +2125,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     Log.i(TAG, "open $id behind the sync: $opening")
                     if (!opening.startsWith("ok:")) { show(opening); return@execute }
                     opened = true
+                    openId = id
                     writeGiven(id)
                     if (nb != id) return@execute
                     readPaired()
@@ -2449,6 +2454,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         opened = true
         ReaderMemory.opening = null
         writeGiven(nb ?: "none")
+        openId = nb
         readPaired() // k1's row reads it
         if (!quiet) publishAndShow()
         // After the pages are written: "Open the note" loads one, and nothing
@@ -2496,16 +2502,21 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             Log.i(TAG, "open $id behind its pages: $opening")
             if (!opening.startsWith("ok:")) return@execute behindFailed(id, opening)
             opened = true
+            openId = id
             writeGiven(id)
             if (nb != id) return@execute
             readPaired()
-            val wrote = publishBehind(id)
+            val (index, wrote) = publishChanged(id)
+            if (!index.startsWith("ok:")) { show(index); return@execute }
             runOnUiThread {
                 if (nb != id) return@runOnUiThread
                 if (ReaderMemory.opening == id) ReaderMemory.opening = null
                 if (wrote) reloadWhenIdle(id)
                 writeLateGiven(id)
             }
+            // A turn of its own: what was asked of the engine meanwhile runs
+            // before the tree is read.
+            engine.execute { readBehind(id, index) }
         }
     }
 
@@ -2514,23 +2525,28 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (nb == id) show(said)
     }
 
-    // On the engine thread, with `id`'s copy just opened behind its pages:
-    // the tree is read again, and the pages are published only if the copy
-    // changed since they were. True when they were written.
-    private fun publishBehind(id: String): Boolean {
+    // On the engine thread, with `id`'s copy open: the pages are published
+    // only if the copy changed since they were. The index page or the
+    // error, and whether the pages were written.
+    private fun publishChanged(id: String): Pair<String, Boolean> {
+        val dir = pagesFor(id).also { it.parentFile?.mkdirs() }
+        val said = Engine.publishIfChanged(dir.path)
+        val wrote = said != "ok:"
+        val index = if (wrote) said else "ok:" + File(dir, "index.html").path
+        Log.i(TAG, "publish behind $id, wrote=$wrote: ${index.take(120)}")
+        return index to wrote
+    }
+
+    // On the engine thread: the tree, the age and the open questions of the
+    // copy behind the pages at `index`, kept for the next switch.
+    private fun readBehind(id: String, index: String) {
+        if (!opened || openId != id || nb != id) return
         val held = Engine.held()
         val rows = Engine.tree()
         if (held.startsWith("ok:")) pulledAt = CopyAge.parseHeld(held.removePrefix("ok:"))
         if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
-        var wrote = false
-        val index = publishPages(id, held, rows) { dir ->
-            val said = Engine.publishIfChanged(dir)
-            if (said == "ok:") "ok:" + File(dir, "index.html").path else { wrote = true; said }
-        }
-        Log.i(TAG, "publish behind $id, wrote=$wrote: ${index.take(120)}")
-        if (!index.startsWith("ok:")) { show(index); return false }
+        publishPages(id, held, rows) { index }
         ReaderMemory.page = index.removePrefix("ok:"); ReaderMemory.tree = tree; ReaderMemory.pulledAt = pulledAt
-        return wrote
     }
 
     // What was tapped after the open read the list, before the screen knew
@@ -2540,8 +2556,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         engine.execute {
             if (nb != id || !opened) return@execute
             writeGiven(id)
-            publishBehind(id)
+            val (index, _) = publishChanged(id)
             runOnUiThread { reloadWhenIdle(id) }
+            if (index.startsWith("ok:")) readBehind(id, index) else show(index)
         }
     }
 
@@ -3523,7 +3540,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun writeGiven(id: String) {
         val store = given(id)
         if (store.waiting().isNotEmpty()) {
-            val index = Engine.publish(pagesFor(id).also { it.parentFile?.mkdirs() }.path)
+            val index = Engine.publishIfChanged(pagesFor(id).also { it.parentFile?.mkdirs() }.path)
             if (index.startsWith("ok:")) Given.replay(store, apply = { e ->
                 val (k, n) = answerSigner()
                 val said = when (e.kind) {
