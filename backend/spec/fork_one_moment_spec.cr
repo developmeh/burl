@@ -123,6 +123,39 @@ private def om_move(home : Burl::Database, from : String, carried : String = LIN
   home.save if save
 end
 
+# A computed answer reads home once. A save lands either inside that
+# reading, between two notes, as a commit alone, or after it, whole.
+private PHONE_POINTS = {
+  "between two notes' reading" => false,
+  "after the reading"          => true,
+}
+
+private class Moment
+  class_getter? fired : Bool = false
+  class_getter? computed : Bool = false
+
+  def self.arm(after : Bool, &action : -> Nil) : Nil
+    @@fired = @@computed = false
+    once = -> do
+      unless @@fired
+        @@fired = true
+        action.call
+      end
+    end
+    Burl::Fork.on_answer_read = -> do
+      @@computed = true
+      once.call if after
+      nil
+    end
+    om_on_read(2) { once.call } unless after
+  end
+
+  def self.disarm : Nil
+    Burl::Fork.on_read = nil
+    Burl::Fork.on_answer_read = nil
+  end
+end
+
 # Between the two notes' lines, or between their files.
 private POINTS = {
   "between the notes" => {"notes", 3},
@@ -228,6 +261,7 @@ private def om_phone(from : String, carried : String = LINE, &)
             engine.close
           end
         ensure
+          Moment.disarm
           OneMoment.disarm
           host.close
           saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
@@ -270,34 +304,31 @@ end
 
 describe "a save made while a copy is being built" do
   {"First", "Second"}.each do |from|
-    POINTS.each do |where, point|
+    PHONE_POINTS.each do |where, after_reading|
       label = "moved from #{from}, #{where}"
 
       it "phone, #{label}: the copy is the notebook at one moment" do
         om_phone(from) do |home, engine, sync, _app|
           before = om_where(home)
-          OneMoment.arm(*point, home) { om_move(home, from) }
-          refused = nil
-          begin
-            sync.call
-          rescue ex
-            refused = "#{ex.class}: #{ex.message}"
-          end
-          OneMoment.disarm
-          OneMoment.raise_kept
-          OneMoment.fired?.should be_true
+          Moment.arm(after_reading) { om_move(home, from, save: after_reading) }
+          sync.call
+          Moment.disarm
+          Moment.computed?.should be_true
+          Moment.fired?.should be_true
+          om_where(home).should_not eq(before)
           got = om_where(engine.db)
-          om_say "phone #{label}: refused=#{refused || "no"} before=[#{before}] home=[#{om_where(home)}] phone=[#{got}]"
-          [before, om_where(home)].should contain(got)
+          om_say "phone #{label}: before=[#{before}] home=[#{om_where(home)}] phone=[#{got}]"
+          got.should eq(before)
         end
       end
 
       it "phone, #{label}: the next sync leaves both sides as home is" do
         om_phone(from) do |home, engine, sync, _app|
-          OneMoment.arm(*point, home) { om_move(home, from) }
+          Moment.arm(after_reading) { om_move(home, from, save: after_reading) }
           sync.call
-          OneMoment.disarm
-          OneMoment.raise_kept
+          Moment.disarm
+          Moment.fired?.should be_true
+          home.save
           after = om_where(home)
           again = sync.call
           om_say "phone #{label}: next sync pulled=#{!again.forked.nil?} home=[#{om_where(home)}] phone=[#{om_where(engine.db)}]"
@@ -347,19 +378,20 @@ describe "a save made while a copy is being built" do
     end
   end
 
-  it "phone: the sync after one the host could not answer leaves both sides as home is" do
+  it "phone: a computed answer that stops is built as a copy file, and the next sync leaves both sides as home is" do
     om_phone("First") do |home, engine, sync, _app|
-      OneMoment.arm("sqlar", 1, home) { om_move(home, "First") }
-      begin
-        sync.call
-      rescue ex : Burl::Serve::Client::Refused
-        om_say "after a 500: first sync #{ex.message}"
+      stopped = false
+      Moment.arm(true) do
+        om_move(home, "First")
+        stopped = true
+        raise "stopped here"
       end
-      OneMoment.disarm
-      OneMoment.raise_kept
+      sync.call
+      Moment.disarm
+      stopped.should be_true
       after = om_where(home)
       sync.call
-      om_say "after a 500: home=[#{om_where(home)}] phone=[#{om_where(engine.db)}]"
+      om_say "after a stop: home=[#{om_where(home)}] phone=[#{om_where(engine.db)}]"
       om_where(home).should eq(after)
       om_where(engine.db).should eq(after)
       home.db.scalar("SELECT count(*) FROM write_conflicts").should eq(0)
@@ -388,20 +420,6 @@ describe "a save made while a copy is being built" do
             fork.close
           end
         end
-      end
-    end
-
-    it "phone, moved from #{from} between two notes' reading: the phone holds one moment" do
-      om_phone(from) do |home, engine, sync, _app|
-        before = om_where(home)
-        om_on_read(2) { om_move(home, from, save: false) }
-        begin
-          sync.call
-        ensure
-          Burl::Fork.on_read = nil
-        end
-        om_where(home).should_not eq(before)
-        om_where(engine.db).should eq(before)
       end
     end
   end
