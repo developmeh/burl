@@ -1456,7 +1456,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         opened = true
         nowOpen(showing)
         writeGiven(showing)
-        readPaired()
+        readPaired(showing)
         republish(showing)
         readOnlyFor = null
     }
@@ -2128,7 +2128,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     nowOpen(id)
                     writeGiven(id)
                     if (nb != id) return@execute
-                    readPaired()
+                    readPaired(id)
                     republish(id)
                     runOnUiThread {
                         if (nb != id) return@runOnUiThread
@@ -2662,21 +2662,27 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // pendingLink, which publishAndShow routes once the copy is drawn, then
     // m5's snackbar says which notebook it opened.
     private fun openLinkIn(id: String, link: BurlLink) {
-        Log.i(TAG, "link ${link.address} is in $id, not in $nb")
-        if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
-        saveBooks(Notebooks.switch(books, id))
-        nb = id
-        chipState = CopyAge.State.HELD
-        readOnlyFor = null
-        tree = null
-        pulledAt = null
-        pendingLink = link
-        openNotebook()
-        if (nb != id) { pendingLink = null; return }
-        val n = book(id)
-        val synced = CopyAge.shortAge(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+        // Set on the UI thread, as a press sets it; the open has its own turn.
         runOnUiThread {
-            showFoot(views.snackbar(Notebooks.openedTitle(n), Notebooks.openedLine(n.home, synced), null), hideAfterMs = 4_000)
+            Log.i(TAG, "link ${link.address} is in $id, not in $nb")
+            saveBooks(Notebooks.switch(books, id))
+            nb = id
+            chipState = CopyAge.State.HELD
+            readOnlyFor = null
+            tree = null
+            pulledAt = null
+            engine.execute {
+                if (nb != id) return@execute
+                if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+                pendingLink = link
+                openNotebook()
+                if (nb != id) { pendingLink = null; return@execute }
+                val n = book(id)
+                val synced = CopyAge.shortAge(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+                runOnUiThread {
+                    showFoot(views.snackbar(Notebooks.openedTitle(n), Notebooks.openedLine(n.home, synced), null), hideAfterMs = 4_000)
+                }
+            }
         }
     }
 
@@ -3089,6 +3095,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // over the page any more: the pill is gone. The age ticks over while
     // the page shows: "just now" becomes the time.
     private fun showNotebook(strip: View? = null) {
+        // The notebook this screen, and any sheet opened on it, belongs to.
+        screenNb = nb
         val (words, ok) = if (syncingHere) CopyAge.chip("", pulledAt, CopyAge.State.SYNCING, java.time.Instant.now(),
             java.time.ZoneId.systemDefault()) else chipWords()
         val chip = screens.chip(words, ok).apply { setOnClickListener { startSync() } }
@@ -3161,9 +3169,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // Reads the note's lines and remarks on the engine thread and marks the
     // page's lines (REMARK_JS), once the page has loaded.
     private fun paintRemarks() {
+        val of = screenNb ?: return
         val row = tree?.byPage(pageUrl) ?: return
         val page = pageUrl
         engine.execute {
+            if (!holds(of)) return@execute
             val l = Engine.lines(row.id)
             val r = Engine.remarks(row.id)
             if (!l.startsWith("ok:") || !r.startsWith("ok:")) { Log.w(TAG, "remarks: ${l.take(80)} ${r.take(80)}"); return@execute }
@@ -3174,6 +3184,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             runOnUiThread {
                 if (pageUrl != page) return@runOnUiThread
                 remarkNote = row.id; pageLines = lines; pageRemarks = remarks
+                remarkOf = of
                 web.evaluateJavascript(REMARK_JS.replace("MARKS", json), null)
             }
         }
@@ -3205,15 +3216,17 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun openRemarkWrite(first: Int, last: Int, at: Int) {
         readOnlyFor?.let { Toast.makeText(this, MidSync.writesWait(it), Toast.LENGTH_LONG).show(); return }
         val note = remarkNote ?: return
+        val of = remarkOf ?: return
         val choice = RemarkModel.choice(pageLines, first, last, at)
         if (choice == null) { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_SHORT).show(); return }
-        openFullSheet(remarkScreens.write(choice) { line, text -> saveRemark(note, line.sid, text) })
+        openFullSheet(remarkScreens.write(choice) { line, text -> saveRemark(of, note, line.sid, text) })
     }
 
     // Writes it on the engine thread, saved at once (PhoneEngine#remark),
     // then shows the page again with its marks.
-    private fun saveRemark(note: Long, sid: String, text: String) {
-        val of = nb
+    private fun saveRemark(of: String, note: Long, sid: String, text: String) {
+        // The sheet stays up with the text, to be saved once its notebook shows.
+        if (of != nb) { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_LONG).show(); return }
         engine.execute {
             if (!holds(of)) {
                 runOnUiThread { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_LONG).show() }
@@ -3251,6 +3264,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // --- The answers strip (Paul, REVIEW 1908 items 1 and 2) ---
 
     private var answerStrip: Sheet? = null
+    // The notebook on screen (UI thread), and the one its page's remarks were read from.
+    private var screenNb: String? = null
+    private var remarkOf: String? = null
     private var answerPeek: LinearLayout? = null
     private var answerNote: Long? = null
     // The open strip's steps and its redraw (a field to focus, or null), so a
@@ -3356,7 +3372,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // (REVIEW 2043 item 2, B). Past the last it closes.
     private fun loadAnswerStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null, from: Given.Asked? = null) {
         val frame = notebookFrame ?: return
+        val of = screenNb ?: return
         reading(from) {
+            if (from == null && !holds(of)) return@reading
             val answer = if (from != null) "ok:" + from.questions else Engine.questions(row.id)
             if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@reading }
             val asked = EngineJson.questions(answer.removePrefix("ok:"))
@@ -3372,7 +3390,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 lateinit var show: (Int?) -> Unit
                 val onBack = { steps.back(); show(null) }
                 val onNext = { writes: List<AnswerModel.Write> ->
-                    if (writes.isEmpty()) { steps.next(); show(null) } else saveAnswers(row.id, steps, writes) { show(null) }
+                    if (writes.isEmpty()) { steps.next(); show(null) } else saveAnswers(of, row.id, steps, writes) { show(null) }
                 }
                 show = { focus ->
                     val s = opened
@@ -3415,7 +3433,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // the sheet closes.
     private fun loadConflictStrip(row: TreeModel.Row, open: Int, expand: Boolean, aimed: Aim? = null, from: Given.Asked? = null) {
         val frame = notebookFrame ?: return
+        val of = screenNb ?: return
         reading(from) {
+            if (from == null && !holds(of)) return@reading
             val answer = if (from != null) "ok:" + from.conflicts.ifEmpty { "[]" } else Engine.conflicts(row.id)
             if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@reading }
             val lines = EngineJson.conflicts(answer.removePrefix("ok:"))
@@ -3442,9 +3462,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 fun questionsOpen(): Int = tree?.row(row.id)?.open ?: open
                 fun body(focus: Int?): Sheet.Body {
                     val inner = if (onConflicts) views.conflictBody(csteps, both, { csteps.back(); show(null) }, givenWords(row.id, line = csteps.current?.line)) { v ->
-                        if (v == null) { csteps.next(); show(null) } else saveConflict(row.id, csteps, v) { show(null) }
+                        if (v == null) { csteps.next(); show(null) } else saveConflict(of, row.id, csteps, v) { show(null) }
                     } else views.answerBody(qsteps!!, { qsteps.back(); show(null) }, { writes ->
-                        if (writes.isEmpty()) { qsteps.next(); show(null) } else saveAnswers(row.id, qsteps, writes) { show(null) }
+                        if (writes.isEmpty()) { qsteps.next(); show(null) } else saveAnswers(of, row.id, qsteps, writes) { show(null) }
                     }, focus, givenWords(row.id, qsteps.current?.index))
                     return if (!both) inner else views.withTabs(views.tabs(csteps.owed, questionsOpen(), onConflicts, csteps.owedKept) { c -> onConflicts = c; show(null) }, inner)
                 }
@@ -3484,11 +3504,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // "Resolve ›" on a conflict: the pick goes to the engine (0 keeps
     // mine, N takes version N), signed as an answer is; the page and the
     // counts are drawn again, and the sheet moves on.
-    private fun saveConflict(note: Long, steps: ConflictModel.Steps, version: Int, then: () -> Unit) {
+    private fun saveConflict(of: String, note: Long, steps: ConflictModel.Steps, version: Int, then: () -> Unit) {
         val c = steps.current ?: return
-        val of = nb ?: return
         val chosen = c.versions.firstOrNull { it.number == version }
-        val kept = Given.Entry(Given.Kind.CONFLICT, note, tree?.row(note)?.title ?: "", ConflictModel.question(c),
+        val kept = Given.Entry(Given.Kind.CONFLICT, note, if (of == nb) tree?.row(note)?.title ?: "" else "", ConflictModel.question(c),
             if (chosen == null) ConflictModel.keep(c) else ConflictModel.take(chosen, c.versions.size),
             line = c.line, version = version, text = chosen?.text ?: c.mine)
         val keep = {
@@ -3497,7 +3516,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             steps.next()
             then()
         }
-        if (readOnlyFor != null || behind()) {
+        if (of != nb || readOnlyFor != null || behind()) {
             keep()
             return
         }
@@ -3917,17 +3936,17 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // order. A refusal stops there and says why, and the sheet stays on the
     // question; otherwise the page and the counts are redrawn and `then`
     // runs with the sheet moved on.
-    private fun saveAnswers(note: Long, steps: AnswerModel.Steps, writes: List<AnswerModel.Write>, then: () -> Unit) {
+    private fun saveAnswers(of: String, note: Long, steps: AnswerModel.Steps, writes: List<AnswerModel.Write>, then: () -> Unit) {
         val q = steps.current ?: return
-        val of = nb ?: return
-        val kept = writes.map { entryFor(note, q, it) }
+        // The tree's titles are the showing notebook's.
+        val kept = writes.map { entryFor(note, q, it) }.map { if (of == nb) it else it.copy(title = "") }
         val keep = {
             give(kept, of)
             steps.saved(writes)
             steps.next()
             then()
         }
-        if (readOnlyFor != null || behind()) {
+        if (of != nb || readOnlyFor != null || behind()) {
             keep()
             return
         }
@@ -4146,15 +4165,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     inner class Bridge {
         @JavascriptInterface
         fun answer(generation: Int, note: String, question: Int, option: Int, want: Boolean) {
+            // The notebook tapped in, read once: a press may follow before the
+            // write has its turn.
+            val at = nb ?: return
             val page = pageUrl
-            if (!LinkPolicy.isPage(page, pagesDir)) { // BRIDGE-GUARD
+            if (!LinkPolicy.isPage(page, pagesFor(at).path)) { // BRIDGE-GUARD
                 Log.w(TAG, "bridge refused: $page is not the published notebook")
                 return
             }
             val id = note.toLongOrNull() ?: return
-            // The notebook tapped in, read once: a press may follow before the
-            // write has its turn.
-            val at = nb ?: return
             // Opening behind its pages: kept, or, for a box the last publish
             // did not save, written when the open's turn has passed.
             if (behind()) {
@@ -4165,7 +4184,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                                 // A newer press may have left this open with nothing published.
                                 publishChanged(at)
                                 answer(generation, id, question, option, want)
-                            } else keepTap(at, id, question, option, want)
+                            } else { keepTap(at, id, question, option, want); taps.release(generation) }
                         }
                 }
                 return

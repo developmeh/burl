@@ -229,7 +229,8 @@
             --replace-fail 'web.settings.blockNetworkLoads = true // NET-BLOCK' 'web.settings.blockNetworkLoads = false // NET-BLOCK off (mutant)'
         '' + lib.optionalString (mutant == "no-defences") ''
           substituteInPlace $f \
-            --replace-fail 'if (!LinkPolicy.isPage(page, pagesDir)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)'
+            --replace-fail 'if (!LinkPolicy.isPage(page, pagesDir)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)' \
+            --replace-fail 'if (!LinkPolicy.isPage(page, pagesFor(at).path)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)'
         '' + lib.optionalString dev ''
           # The label, and no burl:// handler (the only intent-filter with
           # data): two apps answering the scheme would split Paul's links.
