@@ -61,8 +61,15 @@ fun main() {
     check("behind: what was given is written before the notebook is given up",
         behind.indexOf("writeGiven(id)") in 1 until behind.indexOf("if (nb != id) return@execute"), true)
     check("behind: the older open stops before its publish",
-        behind.indexOf("if (nb != id) return@execute") in 1 until behind.indexOf("publishBehind(id)"), true)
+        behind.indexOf("if (nb != id) return@execute") in 1 until behind.indexOf("publishChanged(id)"), true)
     check("a start writes what was kept", "writeGiven(" in body("openNotebook"), true)
+    check("behind: the tree is read in a turn after the pages, so what was asked runs first",
+        behind.indexOf("publishChanged(id)") in 1 until behind.lastIndexOf("engine.execute") &&
+            behind.lastIndexOf("engine.execute") < behind.indexOf("readBehind(id"), true)
+    check("behind: the tree is read only from the copy that is open",
+        "openId != id" in body("readBehind"), true)
+    check("what was kept is written without publishing an unchanged copy again",
+        "Engine.publishIfChanged(" in body("writeGiven") && "Engine.publish(" !in body("writeGiven"), true)
 
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("all ok")
