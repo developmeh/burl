@@ -67,9 +67,9 @@ describe "run" do
 
   it "a variable that differs at every start does not cost a baseline" do
     keyed do |w|
-      w.run([w.site("none")], env: w.env.merge({"INVOCATION_ID" => "1", "NIX_BUILD_TOP" => "/tmp/nix-shell.a"}))
+      w.run([w.site("none")], env: w.env.merge({"INVOCATION_ID" => "1", "MANAGERPID" => "2100", "NIX_BUILD_TOP" => "/tmp/nix-shell.a"}))
       w.run([w.site("none"), w.site("stillborn")], resume: true,
-        env: w.env.merge({"INVOCATION_ID" => "2", "NIX_BUILD_TOP" => "/tmp/nix-shell.b"}))
+        env: w.env.merge({"INVOCATION_ID" => "2", "MANAGERPID" => "2200", "NIX_BUILD_TOP" => "/tmp/nix-shell.b"}))
       w.baselines.should eq(1)
     end
   end
