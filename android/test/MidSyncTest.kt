@@ -68,6 +68,11 @@ fun main() {
             behind.lastIndexOf("engine.execute") < behind.indexOf("readBehind(id"), true)
     check("behind: the tree is read only from the copy that is open",
         "openId != id" in body("readBehind"), true)
+    val bridge = main.substringAfter("fun answer(generation: Int, note: String").substringBefore("\n        }\n")
+    check("behind: a tap waiting its turn is written into the copy it was tapped on, whatever shows by then",
+        "openId == at" in bridge && "nb == at" !in bridge, true)
+    check("a written answer does not draw its page over another notebook",
+        "nb != of" in body("answer"), true)
     check("what was kept is written without publishing an unchanged copy again",
         "Engine.publishIfChanged(" in body("writeGiven") && "Engine.publish(" !in body("writeGiven"), true)
 
