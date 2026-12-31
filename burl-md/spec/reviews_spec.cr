@@ -310,6 +310,36 @@ describe "BurlMd.reviews" do
     end
   end
 
+  # The parse the reader makes is of the note with words put in and taken
+  # out. Every picture the note shows as written is counted all the same.
+  describe "a picture the reader's own parse would lose" do
+    pictures = {"a.png" => PIC.as(String | BurlMd::PictureGap)}
+
+    it "is counted after inline CDATA" do
+      one("x <![CDATA[`]]> ![a](a.png) ` {review}", pictures).pictures.should eq ["a.png"]
+    end
+
+    it "is counted after a CDATA block" do
+      text = body("## A {review}", "", "<![CDATA[", "~~~", "]]>", "", "![a](a.png)")
+      one(text, pictures).pictures.should eq ["a.png"]
+    end
+
+    it "is counted beside a mark whose name opens something" do
+      text = body("## A {review}", "", "a {approved on x` y 2026-01-01 #{CODE}}", "![a](a.png) `")
+      reviews(text, pictures).first.pictures.should eq ["a.png"]
+    end
+
+    it "takes no name that opens code, HTML, an entity or an escape" do
+      ["`", "<", ">", "&", "\\"].each do |mark|
+        reviews("x {approved on a#{mark}b 2026-12-30 #{CODE}}").should be_empty, "took #{mark}"
+      end
+    end
+
+    it "reads a block's mark after a picture's opening on the same line" do
+      one(body("``` ![ {review}", "x", "```")).scope.should eq BurlMd::ReviewScope::Block
+    end
+  end
+
   describe "a picture burl cannot read" do
     here_missing = {"a.png" => BurlMd::PictureGap::NotHere.as(String | BurlMd::PictureGap)}
 
