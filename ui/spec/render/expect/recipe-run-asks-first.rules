@@ -1,0 +1,14 @@
+# REVIEW 3101, frame au-06: run on a recipe never accepted on this computer
+# asks once before it starts. The bar names what the accept goes on to and
+# what it covers, the panel says why burl asks and shows the verb note in
+# full, and nothing has run: no line carries a mark and Inbox keeps its name.
+mode Tree
+row 0 title Tidy the inbox
+recipe_run_panel accept
+recipe_run_bar first run here | accept and run, close | this recipe and 1 verb note
+recipe_run_line burl asks this once for each recipe on this computer.
+recipe_run_line What you type or paste here later does not ask again.
+recipe_run_line A change by somebody else, or by an assistant, does.
+recipe_run_line Tidy the inbox   3 lines, shown above
+recipe_run_marks none
+row 2 title Inbox

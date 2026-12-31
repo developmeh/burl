@@ -10072,6 +10072,9 @@ barhitsib-edit-barexamples	click:700:62,click:731:763	4	1280x800
 # matching query with its date words made the run's days (rl6-match-01).
 # The press in src that acts is BARHIT's -edit- scenarios, now in nav after it.
 rl6-src-03	click:700:106,click:654:763,click:613:345	4	1280x800
+# REVIEW 3101, frame au-06: run on a recipe never accepted on this computer
+# asks once before it starts, and its bar names the verb note the accept covers.
+recipe-run-asks-first	recipe-run	4	1280x800
 rl6-match-01	recipe-preview	4	1280x800
 
 # RL8 unit 7 (plan 2765; REVIEW 2793): Ctrl+Space reopens the step list on a
