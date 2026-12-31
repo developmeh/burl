@@ -112,22 +112,53 @@ module Burl
 
       # `text` in the pieces that fit `room`: broken at spaces, its indent
       # kept on every piece, and a word wider than the room broken where it
-      # stops fitting, so every character is on the page.
+      # stops fitting, so every character is on the page. An indent that
+      # leaves less than half the room is not kept: the words start at the
+      # left, since a piece of a few characters under a wide indent makes a
+      # line of the page for each of them.
       def self.wrap(text : String, room : Int32, px : Int32, measure : Measure, bold : Bool = false) : Array(String)
         return [text] if room <= 0
         lead = text[0, text.size - text.lstrip.size]
         inner = room - measure.call(lead, px, bold)
+        lead, inner = "", room if inner < room // 2
         pieces = [] of String
         words(text.lstrip, inner, px, bold, measure).each do |piece|
-          while piece.size > 1 && measure.call(piece, px, bold) > inner
-            cut = (1..piece.size).find { |n| measure.call(piece[0, n], px, bold) > inner } || piece.size
-            cut = {cut - 1, 1}.max
-            pieces << lead + piece[0, cut]
-            piece = piece[cut..]
+          if piece.size > 1 && measure.call(piece, px, bold) > inner
+            parts(piece, inner, px, bold, measure).each { |part| pieces << lead + part }
+          else
+            pieces << lead + piece
           end
-          pieces << lead + piece
         end
         pieces
+      end
+
+      # A word wider than `room` in the parts that fit it, each at least
+      # one character. The word is walked once, by index: a part is looked
+      # for from where the last one ended, in steps that double and then
+      # halve, so what is measured for a part is a few times its own
+      # length and never the rest of the word.
+      private def self.parts(word : String, room : Int32, px : Int32, bold : Bool, measure : Measure) : Array(String)
+        chars = word.chars
+        found = [] of String
+        at = 0
+        while at < chars.size
+          fits = ->(n : Int32) { measure.call(chars[at, n].join, px, bold) <= room }
+          left = chars.size - at
+          # `low` characters fit, or it is the one a part always has;
+          # `high` is past the end or does not fit.
+          low, high = 1, 2
+          while high <= left && fits.call(high)
+            low, high = high, high * 2
+          end
+          high = {high, left + 1}.min
+          while high - low > 1
+            middle = (low + high) // 2
+            fits.call(middle) ? (low = middle) : (high = middle)
+          end
+          found << chars[at, low].join
+          at += low
+        end
+        found
       end
 
       private def self.words(text : String, room : Int32, px : Int32, bold : Bool, measure : Measure) : Array(String)
