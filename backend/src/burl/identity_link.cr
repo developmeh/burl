@@ -334,6 +334,30 @@ module Burl
         clean.empty? ? "(no name)" : clean
       end
 
+      # The characters that read as a quote mark, the straight one among
+      # them: guillemets, the curly and low ones, double primes, the
+      # ornament and CJK ones, and the fullwidth one.
+      QUOTE_MARKS = Set{'"', '\u00AB', '\u00BB', '\u02BA', '\u02EE', '\u05F4', '\u2018', '\u2019', '\u201A', '\u201B',
+                        '\u201C', '\u201D', '\u201E', '\u201F', '\u2033', '\u2036', '\u2039', '\u203A', '\u275D',
+                        '\u275E', '\u2E42', '\u301D', '\u301E', '\u301F', '\uFF02'}
+
+      # A name as it stands inside quotes in a sentence: `.display_name`'s
+      # form between two straight quotes, with every quote mark inside it
+      # drawn as ' and every space other than the plain one drawn as a
+      # plain space. A name is its holder's own choice, so the quotes say
+      # where it starts and ends, and nothing in the name can end them. A
+      # name with none of these characters is drawn as it is.
+      def self.quoted_name(name : String) : String
+        shown = display_name(name).gsub do |char|
+          if QUOTE_MARKS.includes?(char)
+            '\''
+          else
+            char.whitespace? ? ' ' : char
+          end
+        end
+        %("#{shown}")
+      end
+
       # Signs this machine's half of a link with `other` **for this
       # notebook** (its id is in the statement), through
       # ssh-agent, and writes it into `db` along with this machine's

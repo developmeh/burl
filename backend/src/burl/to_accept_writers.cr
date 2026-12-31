@@ -67,7 +67,7 @@ module Burl
       # never does: a name cannot read as this computer's own line. A
       # quote inside a name is drawn as '.
       private def quoted(name : String) : String
-        %("#{Identity::Link.display_name(name).tr("\"", "'")}")
+        Identity::Link.quoted_name(name)
       end
 
       private def guidance_words(stable_id : String, hash : String) : {String, Bool}

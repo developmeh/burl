@@ -46,9 +46,9 @@ module Burl
         # `"lane-a" 1YRW...8LM (agent)`.
         def who : String
           if agent
-            quoted ? "#{name.inspect} #{key} (agent)" : "#{name} (agent)"
+            quoted ? "#{Link.quoted_name(name)} #{key} (agent)" : "#{name} (agent)"
           else
-            "#{quoted ? name.inspect : name} #{key}"
+            "#{quoted ? Link.quoted_name(name) : name} #{key}"
           end
         end
 
@@ -92,7 +92,7 @@ module Burl
         def sync_text(named : Bool = true) : String
           return row_text if agent
           return "#{name} #{what}" unless quoted
-          named ? "#{name.inspect} #{key} #{what}" : "#{key} #{what}"
+          named ? "#{Link.quoted_name(name)} #{key} #{what}" : "#{key} #{what}"
         end
 
         # The words fitted to `room`, as `measure` measures them, between
@@ -139,7 +139,7 @@ module Burl
           # nil, and what joins it to the change. Without `row` a person
           # already known has no key part, as in `#sync_text`.
           shown = kept.try { |n| fit_cut(name, n) }
-          shown = shown.try(&.inspect) if quoted
+          shown = shown.try { |cut| Link.quoted_name(cut) } if quoted
           parts = [shown]
           parts << key if quoted || (row && !agent)
           parts << "(agent)" if agent

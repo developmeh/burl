@@ -401,6 +401,28 @@ describe Burl::Identity::Link do
     end
   end
 
+  describe ".quoted_name" do
+    it "puts a plain name between two straight quotes and changes nothing in it" do
+      Burl::Identity::Link.quoted_name("pauls-mbp").should eq(%("pauls-mbp"))
+      Burl::Identity::Link.quoted_name("Zoë's mac").should eq(%("Zoë's mac"))
+      Burl::Identity::Link.quoted_name("").should eq(%("(no name)"))
+    end
+
+    it "draws every quote mark as ' and every space other than the plain one as a plain space" do
+      Burl::Identity::Link::QUOTE_MARKS.each do |mark|
+        Burl::Identity::Link.quoted_name("a#{mark}b").should eq(%("a'b"))
+      end
+      Burl::Identity::Link.quoted_name("a\u00A0b\u3000c").should eq(%("a b c"))
+    end
+
+    it "gives the same words for a name it has already cleaned" do
+      {"x\u201D y", "a\tb", "D" * 300, "a\\b"}.each do |name|
+        once = Burl::Identity::Link.quoted_name(name)
+        Burl::Identity::Link.quoted_name(once[1...-1]).should eq(once)
+      end
+    end
+  end
+
   # burl-support2's L3: half? runs for every line a linked machine wrote,
   # so a copy carrying junk rows under one pair must not cost a verify per
   # row per read.
