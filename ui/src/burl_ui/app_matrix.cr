@@ -1376,7 +1376,8 @@ module Burl
         return if gesture_refused?("move a task")
         return unless row = todo_row_at(index)
         source = @body_editor.line(row)
-        return if source.blank?
+        # A line that is not UTF-8 is no task, and keeps its bytes.
+        return if source.blank? || !source.valid_encoding?
         moved = Burl::Ike.assign(Todotxt.parse_line(source), quadrant).to_line
         return if moved == source
 

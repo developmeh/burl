@@ -818,7 +818,8 @@ module Burl
         @body_editor.line_count.times do |row|
           next unless body_row_added?(row)
           source = @body_editor.line(row)
-          next if source.blank?
+          # A line that is not UTF-8 is no task, and keeps its bytes.
+          next if source.blank? || !source.valid_encoding?
           stamped = TaskDates.stamp(Todotxt.parse_line(source), today).to_line
           next if stamped == source
           replace_body_row!(row, stamped)

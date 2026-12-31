@@ -591,7 +591,8 @@ module Burl
       end
 
       # The parsed task this section drives, or nil when the caret is on
-      # a blank line.
+      # a blank line or on one that is not UTF-8, which is no task
+      # (`Tasks.of_body`) and keeps its bytes.
       #
       # A blank line is deliberately *not* an empty task: `Todotxt.parse`
       # drops blank lines for the reading view because a row of nothing
@@ -601,7 +602,7 @@ module Burl
       def todo_line : Todotxt::TodoLine?
         return nil unless row = todo_selected_row
         source = @body_editor.line(row)
-        return nil if source.blank?
+        return nil if source.blank? || !source.valid_encoding?
         Todotxt.parse_line(source)
       end
 
@@ -2462,7 +2463,7 @@ module Burl
       private def rewrite_todo_line!(& : Todotxt::TodoLine -> Todotxt::TodoLine) : Nil
         return unless row = todo_selected_row
         source = @body_editor.line(row)
-        return if source.blank?
+        return if source.blank? || !source.valid_encoding?
         replacement = (yield Todotxt.parse_line(source)).to_line
         return if replacement == source
 
