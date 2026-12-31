@@ -595,3 +595,5 @@ merged	unit	model
 2026-12-31	READSTEP a step that only reads says so in step-through and for your own verbs	Claude Sonnet 5.6
 2026-12-31	COPIES code written twice is written once, 58 exact twins down to 18	Claude Sonnet 5.6
 2026-12-30	QUICKSWITCH a switch shows a notebook's pages at once and opens it behind them	Claude Sonnet 5.6
+2026-12-31	STEPTAKES a list where rows are taken names Rows from, and Did you mean the nearest step	Claude Opus 5.6
+2026-12-31	STEPTAKES a list where rows are taken names Rows from, and Did you mean the nearest step	Claude Sonnet 5.6
