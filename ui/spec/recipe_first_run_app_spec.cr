@@ -57,6 +57,13 @@ class Burl::UI::App
     text.each_char { |ch| ch == '\n' ? as_typed { insert_newline! } : typed_char!(ch) }
   end
 
+  # A window so low that the panel cannot show all of its lines at once.
+  def rfr_low_window! : Nil
+    @window_w = 1280
+    @window_h = 140
+    apply_pane_row!(@splitter.position)
+  end
+
   def rfr_paused? : Bool
     recipe_run_state.try(&.run.try(&.status.paused?)) || false
   end
@@ -170,6 +177,38 @@ describe "REVIEW 3101: the question before a first run by hand" do
       c.app.rfr_bar[1].should eq(["accept and run", "close"])
       c.app.rfr_head.should eq(["This recipe, or a verb note it uses, is not as you accepted it here.",
                                 "Read it to the end before it runs."])
+    end
+  end
+
+  it "accepts and runs nothing at the question's accept until the end of the panel has been on screen" do
+    rfr_window do |c|
+      recipe = c.notes.create(nil, "Weekly", RFR_TWO, format: "recipe")
+      c.app.rfr_low_window!
+      c.app.rfr_open!(recipe.id)
+      c.app.rfr_act!("recipe-run")
+      c.app.rfr_bar[2].should eq("read to the end to accept")
+      c.app.rfr_act!("recipe-accept-confirm")
+      c.acceptance.accepted?(recipe.id).should be_false
+      c.titles.should be_empty
+      c.app.rfr_panel.should eq(Burl::UI::App::RecipePanel::Accept)
+      10.times { c.app.rfr_act!("recipe-accept-page-down") }
+      c.app.rfr_bar[2].should eq("this recipe")
+      c.app.rfr_act!("recipe-accept-confirm")
+      c.acceptance.accepted?(recipe.id).should be_true
+      c.titles.should eq(["First", "Other"])
+    end
+  end
+
+  it "accepts and runs nothing at the question's accept when the recipe was rewritten after its end was on screen" do
+    rfr_window do |c|
+      recipe = c.notes.create(nil, "Weekly", RFR_TWO, format: "recipe")
+      c.app.rfr_open!(recipe.id)
+      c.app.rfr_act!("recipe-run")
+      c.app.rfr_read_to_end!
+      c.notes.set_body(recipe.id, RFR_TWO.sub("Other", "Firsts"))
+      c.app.rfr_act!("recipe-accept-confirm")
+      c.acceptance.accepted?(recipe.id).should be_false
+      c.titles.should be_empty
     end
   end
 
