@@ -24,6 +24,13 @@ class Burl::UI::App
   def ins_mode : Mode
     @mode
   end
+
+  # A pairing in the typing stage, its request made to the burl at `url`
+  # and not yet allowed here.
+  def ins_typer_at!(url : String) : Nil
+    run_script("person-pin:typer")
+    @person_url = url
+  end
 end
 
 private record InsHome, dir : String, store : Burl::Identity::Store, root : Burl::Identity::Root do
@@ -155,6 +162,30 @@ private def ins_to_new_key!(app : Burl::UI::App) : Nil
     app.ins_act("identity-choose-prev")
   end
   app.identity_focused_field.should_not be_nil
+end
+
+# Another burl at an address on this computer, as a pairing's other side:
+# one that ends every connection at once, or one that takes it and never
+# answers. Yields its address.
+private def ins_peer(silent : Bool, &)
+  server = TCPServer.new("127.0.0.1", 0)
+  held = [] of TCPSocket
+  spawn do
+    while client = server.accept?
+      if silent
+        held << client
+      else
+        client.linger = 0
+        client.close
+      end
+    end
+  end
+  begin
+    yield "http://127.0.0.1:#{server.local_address.port}"
+  ensure
+    server.close
+    held.each(&.close)
+  end
 end
 
 private def ins_stamp(path : String) : String
@@ -343,6 +374,27 @@ describe "Settings > Identity after another notebook is opened" do
         app.ins_act("identity-revoke-confirm")
         Burl::Identity::Link.ended_by(app.ins_db.db, mac).should be_nil
         app.link_listed.map { |m| {m.name, m.state.linked?} }.should eq([{"Mac", true}])
+      end
+    end
+  end
+
+  it "ends a pairing at a change of notebook without waiting for the other burl, whatever it answers" do
+    with_ins_home do |home|
+      first = ins_notebook(home, "first") { |_db| }
+      second = ins_notebook(home, "second") { |_db| }
+      third = ins_notebook(home, "third") { |_db| }
+      with_ins_app(first) do |app|
+        {false => second, true => third}.each do |silent, path|
+          ins_peer(silent) do |url|
+            app.ins_run("identity-machines")
+            app.ins_typer_at!(url)
+            app.person_stage.typer?.should be_true
+            took = Time.measure { ins_open!(app, path) }
+            took.should be < 2.seconds
+            app.person_stage.none?.should be_true
+            app.trust_overlay_open?.should be_false
+          end
+        end
       end
     end
   end
