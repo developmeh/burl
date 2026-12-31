@@ -337,8 +337,12 @@ module Burl
         # `text`, two roles, so they were already two spans. Before #173
         # both were `DARKGRAY` and this would have moved every row.
         toggle = toggle_index
-        spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? muted : Palette.marker, size,
-          action: toggle && toggle < MAX_TODO_TOGGLES ? App.todo_toggle_action(toggle) : nil)
+        # A line that is not UTF-8 is no task (`Tasks.of_body`): its words
+        # are drawn, with no box.
+        if todo.text.valid_encoding?
+          spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? muted : Palette.marker, size,
+            action: toggle && toggle < MAX_TODO_TOGGLES ? App.todo_toggle_action(toggle) : nil)
+        end
         # Not when the priority *is* a token of the sentence (#284). A
         # line `todo.sh` completed reads `x 2026-08-22 pri:A Email the
         # list`: the shard reports `priority == 'A'` and leaves `pri:A`
@@ -585,6 +589,8 @@ module Burl
         row = todo_row_at(index)
         return unless row
         source = @body_editor.line(row)
+        # No box is drawn on a damaged line, so no scripted step ticks one.
+        return unless source.valid_encoding?
         # `Time.local`, not `Time.utc`: a task ticked at 11pm is done
         # today, in the timezone of the person who ticked it.
         #
