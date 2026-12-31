@@ -138,7 +138,7 @@ module Burl
             kept << "line #{task.line} sits under line #{task.parent_line}, which is not moved, " \
                     "so moving it alone would re-parent it: #{todo.text.inspect}"
           else
-            moved << (task.line..subtree_end(tasks, task))
+            moved << (task.line..Tasks.subtree_end(tasks, task))
           end
         end
         rows = notes.blocks.of(from).map { |b| {b.stable_id.as(String?), b.text} }
@@ -149,18 +149,6 @@ module Burl
         target = [] of {String?, String} if target.all? { |(_, text)| text.empty? }
         appended = moved.flat_map(&.to_a).map { |i| {nil.as(String?), rows[i][1]} }
         Plan.new(moved, from_rows, target + appended, kept)
-      end
-
-      # The last line of `task`'s subtree: the last task below it that is
-      # deeper, before the next one at its depth or above.
-      private def subtree_end(tasks : Array(Tasks::Task), task : Tasks::Task) : Int32
-        last = task.line
-        tasks.each do |found|
-          next if found.line <= task.line
-          break if found.depth <= task.depth
-          last = found.line
-        end
-        last
       end
     end
   end

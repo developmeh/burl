@@ -670,6 +670,21 @@ module Burl
         project: project, context: context, done: done, due_before: due_before)
     end
 
+    # The last line of `task`'s subtree, its own line where nothing is
+    # indented under it. A task is a child of the nearest shallower task
+    # above it, so the subtree is contiguous and ends before the first task
+    # back at or above this one's depth (#291: read off `Task#depth`, not by
+    # measuring indents again).
+    def self.subtree_end(tasks : Array(Task), task : Task) : Int32
+      last = task.line
+      tasks.each do |found|
+        next if found.line <= task.line
+        break if found.depth <= task.depth
+        last = found.line
+      end
+      last
+    end
+
     # The parse itself, with no database in it — one body in, addressed
     # tasks out.
     #

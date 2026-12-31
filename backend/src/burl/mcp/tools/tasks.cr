@@ -1305,7 +1305,7 @@ module Burl
         tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
         task = task_at(note, line, arg_s?(args, "raw"))
         reference = task_at(note, before_line, arg_s?(args, "before_raw"), "before_raw", "before_line")
-        last = subtree_end(tasks, task)
+        last = Tasks.subtree_end(tasks, task)
 
         if before_line >= line && before_line <= last
           raise ToolFailure.new(
@@ -1392,24 +1392,6 @@ module Burl
       # already full of them.
       private def depth_phrase(depth : Int32) : String
         depth.zero? ? "at the top level" : "nested #{depth} deep"
-      end
-
-      # The last line of `task`'s subtree — its own line where nothing is
-      # indented under it.
-      #
-      # Read off `Task#depth` rather than by measuring indents again,
-      # which is #291's rule and the reason `#child_placement` was
-      # written this way first: the subtree is contiguous, because a
-      # task is a child of the nearest shallower task above it, so the
-      # first task back at or above this one's depth is where it stops.
-      private def subtree_end(tasks : Array(Tasks::Task), task : Tasks::Task) : Int32
-        last = task.line
-        tasks.each do |found|
-          next if found.line <= task.line
-          break if found.depth <= task.depth
-          last = found.line
-        end
-        last
       end
 
       # A `key:value` token inside free `text`, refused rather than
