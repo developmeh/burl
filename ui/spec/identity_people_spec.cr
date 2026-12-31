@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/write_causes"
 
 # Plan 411, REVIEW 2187, slice TRUST-DIALOG: Other people in Settings >
 # Identity, driven through the verbs the render scenarios use. This
@@ -163,6 +164,34 @@ describe "Other people in Settings > Identity (plan 411, TRUST-DIALOG)" do
     Burl::UI::TrustedShaders::ENABLED.should be_true
     with_people_app do |app, _db, _root|
       app.people_row_line("trusted").should eq("their guidance edits count as accepted; their shaders run")
+    end
+  end
+end
+
+# Plan 3242: what adding a person says when the record is not saved.
+class Burl::UI::App
+  def people_error : String?
+    @identity_error
+  end
+end
+
+describe "a person who cannot be written" do
+  it "says the file is busy, under a held lock" do
+    with_people_app do |app, db, root|
+      app.people_run("trust-paste:dana-mbp")
+      wc_holding_lock(db) { app.people_run("identity-trust-add-confirm") }
+      app.people_error.should eq("Not saved: the file is busy. Press it again.")
+      Burl::Identity::Trust.level_of(db.db, people_fingerprint("dana-mbp"), root.fingerprint).should be_nil
+    end
+  end
+
+  it "says the file is busy, after a table from outside" do
+    with_people_app do |app, db, root|
+      app.people_run("trust-paste:dana-mbp")
+      wc_add_unknown_table(db)
+      app.people_run("identity-trust-add-confirm")
+      app.people_error.should eq("Not saved: the file is busy. Press it again.")
+      Burl::Identity::Trust.level_of(db.db, people_fingerprint("dana-mbp"), root.fingerprint).should be_nil
     end
   end
 end

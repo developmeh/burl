@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/write_causes"
 # `IdentityAppSpecAgent`, a real OpenSSH agent in a scratch HOME.
 require "./identity_app_spec"
 
@@ -545,6 +546,53 @@ describe "the person picker and the row that was picked" do
       # Picked again where it is now, it is sent to there.
       app.person_pick_row!(0)
       app.person_target.should eq({"http://192.168.1.99:7373", "lenovo"})
+    end
+  end
+end
+
+# Plan 3242: what each side's Allow says when its record is not saved.
+describe "an Allow that cannot be written" do
+  {"a held lock", "a table from outside"}.each do |cause|
+    it "on the typing side says the file is busy, after #{cause}" do
+      with_ppapp do |app, agent, store, db|
+        dana = ppapp_key(agent, "dana-mbp")
+        lenovo = ppapp_key(agent, "lenovo")
+        store.update! { |c| c.global = dana }
+        with_showing(lenovo) do |host, _gate, _|
+          app.ppapp_type!(host.base_url, host.person_code.not_nil!)
+          app.person_pair!
+          if cause == "a held lock"
+            wc_holding_lock(db) { app.person_typer_allow! }
+          else
+            wc_add_unknown_table(db)
+            app.person_typer_allow!
+          end
+          app.ppapp_error.should eq("Not saved: the file is busy. Press it again.")
+          ppapp_records(db).should be_empty
+        end
+      end
+    end
+
+    it "on the showing side's card says the file is busy, after #{cause}" do
+      with_ppapp do |app, agent, store, db|
+        lenovo = ppapp_key(agent, "lenovo")
+        dana = ppapp_key(agent, "dana-mbp")
+        store.update! { |c| c.global = lenovo }
+        with_showing(lenovo, db: db, showing: false) do |host, _gate, _db|
+          app.ppapp_serve!(host)
+          app.trust_pair_show!
+          other = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+          Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, store.signer(dana), other)
+          if cause == "a held lock"
+            wc_holding_lock(db) { app.person_card_allow! }
+          else
+            wc_add_unknown_table(db)
+            app.person_card_allow!
+          end
+          app.ppapp_card_error.should eq("Not saved: the file is busy. Press it again.")
+          ppapp_records(db).should be_empty
+        end
+      end
     end
   end
 end

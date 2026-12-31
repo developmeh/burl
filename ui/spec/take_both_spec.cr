@@ -1,5 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/app_helpers"
+require "./support/write_causes"
 
 # TAKEBOTH (plan 2052, REVIEW 2242): "Take both" opens the line with mine
 # and every version sent, one per line; moving the caret out of them keeps
@@ -197,6 +199,70 @@ describe "a line conflict answered after another program added a table" do
         app.tkb_answer!(version)
         app.tkb_footer.should eq("could not resolve - another program is writing")
         app.tkb_lines.first.should eq("mine at the desk")
+        db.write_conflict_count.should eq(1)
+      end
+    end
+  end
+end
+
+# Plan 3242: what answering a line conflict says when it is not saved.
+class Burl::UI::App
+  def tkb_resolve!(version : Int32) : Nil
+    Burl::WriteTransaction.with_busy_timeout(0) { resolve_line_conflict!(version) }
+  end
+
+  def tkb_resolve_from_results!(block : String) : Nil
+    @results_card_block = block
+    Burl::WriteTransaction.with_busy_timeout(0) { answer_results_conflict!(0) }
+  end
+
+  def tkb_status : String?
+    link_status_text
+  end
+end
+
+private TKB_REFUSED = "could not resolve - another program is writing"
+
+describe "a line conflict's answer that cannot be written" do
+  {"a held lock", "a table from outside"}.each do |cause|
+    it "Keep mine says so, after #{cause}" do
+      with_tkb_app(["theirs on the train"]) do |app, db, _|
+        if cause == "a held lock"
+          wc_holding_lock(db) { app.tkb_resolve!(0) }
+        else
+          wc_add_unknown_table(db)
+          app.tkb_resolve!(0)
+        end
+        app.tkb_status.should eq(TKB_REFUSED)
+        db.write_conflict_count.should eq(1)
+      end
+    end
+
+    it "Take both, kept by leaving it, says so, after #{cause}" do
+      with_tkb_app(["theirs on the train"]) do |app, db, _|
+        app.tkb_step("line-conflict-take-both")
+        app.spec_without_queue!
+        if cause == "a held lock"
+          wc_holding_lock(db) { Burl::WriteTransaction.with_busy_timeout(0) { app.tkb_caret_to(2, 0) } }
+        else
+          wc_add_unknown_table(db)
+          app.tkb_caret_to(2, 0)
+        end
+        app.tkb_status.should eq(TKB_REFUSED)
+        db.write_conflict_count.should eq(1)
+      end
+    end
+
+    it "the card over search results says so, after #{cause}" do
+      with_tkb_app(["theirs on the train"], reading: true) do |app, db, _|
+        block = Burl::Notes.new(db.db).blocks.of(1_i64).first.stable_id
+        if cause == "a held lock"
+          wc_holding_lock(db) { app.tkb_resolve_from_results!(block) }
+        else
+          wc_add_unknown_table(db)
+          app.tkb_resolve_from_results!(block)
+        end
+        app.tkb_status.should eq(TKB_REFUSED)
         db.write_conflict_count.should eq(1)
       end
     end

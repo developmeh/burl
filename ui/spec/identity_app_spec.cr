@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/write_causes"
 
 # Plan 411 ID1-ROOT: the identity walkthrough and the save it refuses,
 # driven through the same verbs the render scenarios use, against a real
@@ -1203,6 +1204,50 @@ describe "a save refused because others can read the key file (plan 2542, ATREST
       idkw_type_and_save(app)
       app.footer_file_details.should eq(
         "not saved: your key is not in ssh-agent - run ssh-add ~/.ssh/locked_ed25519 - your text is kept")
+    end
+  end
+end
+
+# Plan 3242: what a link and a revoke say when the write is not saved.
+describe "a link or a revoke that cannot be written" do
+  {"a held lock", "a table from outside"}.each do |cause|
+    it "Link says the file is busy, after #{cause}" do
+      with_idapp do |app, agent, store, db|
+        home = idlink_key(agent, "lenovo", add: true)
+        mac = idlink_key(agent, "mac", add: true)
+        store.update! { |c| c.global = home }
+        Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+        app.idapp_step("settings")
+        app.idapp_step("identity-machines")
+        app.idapp_step("identity-link-open")
+        if cause == "a held lock"
+          wc_holding_lock(db) { app.idapp_step("link-machine:0") }
+        else
+          wc_add_unknown_table(db)
+          app.idapp_step("link-machine:0")
+        end
+        app.idapp_error.should eq("Not linked: the file is busy. Press Link again.")
+        idlink_halves(db).should eq(0)
+      end
+    end
+
+    it "Revoke key says the file is busy, after #{cause}" do
+      with_idapp do |app, agent, store, db|
+        home = idlink_key(agent, "lenovo", add: true)
+        mac = idlink_key(agent, "mac", add: true)
+        store.update! { |c| c.global = home }
+        idrevoke_link(app, store, db, home, mac)
+        app.idapp_step("identity-back")
+        app.idapp_step("revoke-machine:0")
+        if cause == "a held lock"
+          wc_holding_lock(db) { app.idapp_step("identity-revoke-confirm") }
+        else
+          wc_add_unknown_table(db)
+          app.idapp_step("identity-revoke-confirm")
+        end
+        app.idapp_error.should eq("Not revoked: the file is busy. Press Revoke key again.")
+        idrevoke_rows(db).should eq(0)
+      end
     end
   end
 end

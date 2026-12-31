@@ -1,5 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/app_helpers"
+require "./support/write_causes"
 require "./support/key_input_stub"
 
 # Plan 280, MR-PANE (note 1068): the proposal pane, driven as a person
@@ -209,5 +211,27 @@ describe "The order card's moved lines (MR-PANE, REVIEW 2332 item 2)" do
     Burl::UI::OrderMoves.moved(base, %w[Tickets Passport Charger Snacks Book]).should eq(Set{0, 1})
     Burl::UI::OrderMoves.moved(base, %w[Passport Book Tickets Charger Snacks]).should eq(Set{1})
     Burl::UI::OrderMoves.moved(base, base).should be_empty
+  end
+end
+
+# Plan 3242: what answering a proposal says when it is not saved.
+describe "a proposal's answer that cannot be written" do
+  {"a held lock", "a table from outside"}.each do |cause|
+    it "says it could not resolve, after #{cause}" do
+      pap_arrived do |app, home, _copy_path|
+        app.pap_step("open-proposals")
+        app.spec_without_queue!
+        row = app.proposal_waiting.first
+        answer = -> { Burl::WriteTransaction.with_busy_timeout(0) { app.proposal_answer!(row.id, Burl::Conflicts::Resolution::Theirs) } }
+        if cause == "a held lock"
+          wc_holding_lock(home) { answer.call }
+        else
+          wc_add_unknown_table(home)
+          answer.call
+        end
+        app.spec_status.should eq("could not resolve - another program is writing")
+        app.proposal_waiting.size.should eq(2)
+      end
+    end
   end
 end

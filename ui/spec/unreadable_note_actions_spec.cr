@@ -1,5 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/app_helpers"
+require "./support/write_causes"
 
 # Plan 280 (lane-unreadactions). A note whose live object does not parse
 # opens, and its selection names it in the footer (frame A of REVIEW note
@@ -165,6 +167,27 @@ describe "an action on a note burl cannot read" do
         app.uact_step!("action-fails:create-sibling")
         app.uact_step!("create-sibling")
         app.uact_footer_status.should eq("create-sibling failed - see stderr")
+      end
+    end
+  end
+end
+
+# Plan 3242: what taking a side of a merge conflict says when it is not saved.
+describe "a merge conflict's answer that cannot be written" do
+  {"a held lock", "a table from outside"}.each do |cause|
+    it "says it could not resolve, after #{cause}" do
+      uact_diverged do |home, dir, _alpha_id, _other_id|
+        home.import_from!(File.join(dir, "copy.burl")).conflict_count.should eq(2)
+        app = uact_app(home).spec_without_queue!
+        app.uact_step!("resolve-conflicts")
+        if cause == "a held lock"
+          wc_holding_lock(home) { app.uact_step!("conflict-take-theirs") }
+        else
+          wc_add_unknown_table(home)
+          app.uact_step!("conflict-take-theirs")
+        end
+        app.uact_footer_status.should eq("could not resolve - another program is writing")
+        home.db.scalar("SELECT COUNT(*) FROM merge_conflicts WHERE resolution IS NULL").should eq(2)
       end
     end
   end
