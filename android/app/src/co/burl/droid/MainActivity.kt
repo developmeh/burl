@@ -29,6 +29,7 @@ import java.io.File
 object Engine {
     external fun open(path: String, host: String, appDir: String): String
     external fun publish(directory: String): String
+    external fun publishIfChanged(directory: String): String
     external fun answer(note: Long, question: Int, option: Int, want: Boolean, key: PhoneKey?, raw: ByteArray?, name: String?): String
     external fun close(): String
     external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String, progress: PullProgress?, expect: String = "", hint: String = ""): String
@@ -2104,7 +2105,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // The engine saves this list after the last file of a publish.
             ?.takeIf { File(pagesFor(id).path + ".kept").exists() }
         when (MidSync.switch(running, id, reader != null)) {
-            MidSync.Switch.OPEN -> {}
+            MidSync.Switch.OPEN -> ReaderMemory.opening = null
+            MidSync.Switch.BEHIND -> { openBehind(id, reader!!); return }
             MidSync.Switch.WAIT -> {
                 val waitsFor = book(running!!).label
                 showFoot(views.snackbar(MidSync.opensAfter(book(id).label, waitsFor), "", null), hideAfterMs = 6_000)
@@ -2445,6 +2447,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "open ${notebook.path} as ${Build.MODEL}: $opening")
         if (!opening.startsWith("ok:")) { show(opening); return }
         opened = true
+        ReaderMemory.opening = null
         writeGiven(nb ?: "none")
         readPaired() // k1's row reads it
         if (!quiet) publishAndShow()
@@ -2477,6 +2480,86 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // On the engine thread. Runs after every open and every sync, which
     // replaces the copy, so the age is read again here.
     // `show` false publishes without drawing the notebook (Notebooks stays).
+    // No sync holds the engine: the pages of the last publish show at once,
+    // and the copy opens behind them. Links, the tree and pictures read files,
+    // so they work; what is answered meanwhile is kept (Given); what needs
+    // the engine stands in its line behind this open.
+    private fun openBehind(id: String, reader: MidSync.Reader) {
+        ReaderMemory.opening = id
+        remarkNote = null
+        showFromPages(id, reader, readOnly = null)
+        engine.execute {
+            // It opens even when a newer press has come, so whatever was asked
+            // of this notebook finds it open.
+            if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+            val opening = Engine.open(copyFile(id).path, Build.MODEL, applicationInfo.dataDir)
+            Log.i(TAG, "open $id behind its pages: $opening")
+            if (!opening.startsWith("ok:")) return@execute behindFailed(id, opening)
+            opened = true
+            writeGiven(id)
+            if (nb != id) return@execute
+            readPaired()
+            val wrote = publishBehind(id)
+            runOnUiThread {
+                if (nb != id) return@runOnUiThread
+                if (ReaderMemory.opening == id) ReaderMemory.opening = null
+                if (wrote) reloadWhenIdle(id)
+                writeLateGiven(id)
+            }
+        }
+    }
+
+    private fun behindFailed(id: String, said: String) {
+        if (ReaderMemory.opening == id) ReaderMemory.opening = null
+        if (nb == id) show(said)
+    }
+
+    // On the engine thread, with `id`'s copy just opened behind its pages:
+    // the tree is read again, and the pages are published only if the copy
+    // changed since they were. True when they were written.
+    private fun publishBehind(id: String): Boolean {
+        val held = Engine.held()
+        val rows = Engine.tree()
+        if (held.startsWith("ok:")) pulledAt = CopyAge.parseHeld(held.removePrefix("ok:"))
+        if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
+        var wrote = false
+        val index = publishPages(id, held, rows) { dir ->
+            val said = Engine.publishIfChanged(dir)
+            if (said == "ok:") "ok:" + File(dir, "index.html").path else { wrote = true; said }
+        }
+        Log.i(TAG, "publish behind $id, wrote=$wrote: ${index.take(120)}")
+        if (!index.startsWith("ok:")) { show(index); return false }
+        ReaderMemory.page = index.removePrefix("ok:"); ReaderMemory.tree = tree; ReaderMemory.pulledAt = pulledAt
+        return wrote
+    }
+
+    // What was tapped after the open read the list, before the screen knew
+    // the copy was open.
+    private fun writeLateGiven(id: String) {
+        if (given(id).waiting().isEmpty()) return
+        engine.execute {
+            if (nb != id || !opened) return@execute
+            writeGiven(id)
+            publishBehind(id)
+            runOnUiThread { reloadWhenIdle(id) }
+        }
+    }
+
+    // The page showing was published again: draws it at its place, waiting
+    // while something is typed.
+    private fun reloadWhenIdle(id: String) {
+        if (nb != id) return
+        val waits = MidSync.reloadWaits(
+            sheet = sheet?.closed == false,
+            raised = answerStrip?.let { !it.closed && (it.stop == SheetGeometry.Stop.HALF || it.stop == SheetGeometry.Stop.FULL) } == true,
+            field = currentFocus is android.widget.EditText,
+        )
+        if (waits) { root.postDelayed({ reloadWhenIdle(id) }, 500); return }
+        val here = android.net.Uri.parse(web.url ?: "").path
+        if (here != null && File(here).isFile) { restoreScroll = web.scrollY; web.reload() }
+        else ReaderMemory.page?.let { load(it) }
+    }
+
     private fun publishAndShow(show: Boolean = true) {
         val held = Engine.held()
         Log.i(TAG, "held: $held")
@@ -2497,9 +2580,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // own pages and, beside them, its reader file (MidSync), so the
     // notebook can be shown later while another one's sync holds the engine.
     // `held` and `rows` are Engine.held and Engine.tree as they answered.
-    private fun publishPages(id: String, held: String, rows: String): String {
+    private fun publishPages(id: String, held: String, rows: String, publish: (String) -> String = Engine::publish): String {
         val dir = pagesFor(id).also { it.parentFile?.mkdirs() }
-        val index = Engine.publish(dir.path)
+        val index = publish(dir.path)
         val reader = readerFile(id)
         if (index.startsWith("ok:") && rows.startsWith("ok:")) {
             val tmp = File(reader.path + ".tmp")
@@ -3364,7 +3447,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // counts are drawn again, and the sheet moves on.
     private fun saveConflict(note: Long, steps: ConflictModel.Steps, version: Int, then: () -> Unit) {
         val c = steps.current ?: return
-        if (readOnlyFor != null) {
+        if (readOnlyFor != null || behind()) {
             val chosen = c.versions.firstOrNull { it.number == version }
             give(listOf(Given.Entry(Given.Kind.CONFLICT, note, tree?.row(note)?.title ?: "", ConflictModel.question(c),
                 if (chosen == null) ConflictModel.keep(c) else ConflictModel.take(chosen, c.versions.size),
@@ -3410,6 +3493,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // --- What is given while another notebook syncs (Given; REVIEW 3133) ---
+
+    private fun behind() = MidSync.behind(ReaderMemory.opening, nb)
 
     private fun given(id: String = nb ?: "none") = Given.Store(File(nbDir(id), "given"))
 
@@ -3511,13 +3596,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // Marks what was given on the page showing, with the line under each.
     private fun paintGivenPage() {
-        val label = readOnlyFor ?: return
+        // While the notebook opens behind its pages the boxes are marked with no words under them.
+        val label = readOnlyFor
+        if (label == null && !behind()) return
         val row = tree?.byPage(pageUrl) ?: return
         val marks = org.json.JSONArray()
         for (e in givenFor(row.id, false))
             marks.put(org.json.JSONObject().put("q", e.question).put("o", e.option).put("want", e.want))
         if (marks.length() == 0) return
-        web.evaluateJavascript(GIVEN_JS.replace("WORDS", org.json.JSONObject.quote(Given.under(label))).replace("MARKS", marks.toString()), null)
+        web.evaluateJavascript(GIVEN_JS.replace("WORDS", org.json.JSONObject.quote(label?.let { Given.under(it) } ?: "")).replace("MARKS", marks.toString()), null)
     }
 
     // The strip's two sides, counting what was given on its note.
@@ -3761,7 +3848,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // runs with the sheet moved on.
     private fun saveAnswers(note: Long, steps: AnswerModel.Steps, writes: List<AnswerModel.Write>, then: () -> Unit) {
         val q = steps.current ?: return
-        if (readOnlyFor != null) {
+        if (readOnlyFor != null || behind()) {
             give(writes.map { entryFor(note, q, it) })
             steps.saved(writes)
             steps.next()
@@ -3983,6 +4070,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 return
             }
             val id = note.toLongOrNull() ?: return
+            // Opening behind its pages: kept, or, for a box the last publish
+            // did not save, written when the open's turn has passed.
+            if (behind()) {
+                val at = nb
+                runOnUiThread {
+                    if (!giveTap(id, question, option, want) && taps.admit(generation))
+                        engine.execute { if (nb == at && opened) answer(generation, id, question, option, want) }
+                }
+                return
+            }
             // M7: drawn from its pages while another notebook syncs; the
             // copy is not open, so the answer waits (MidSync).
             readOnlyFor?.let { label ->
@@ -4051,6 +4148,8 @@ internal object ReaderMemory {
     // M7: the label of the notebook whose sync holds the engine while the
     // one showing was drawn from its pages; null when writes can go through.
     @Volatile var readOnlyFor: String? = null
+    // The notebook shown from its pages while it opens behind them.
+    @Volatile var opening: String? = null
     // M8: the syncs asked for, one running and the rest in line.
     val queue = SyncQueue()
     // Plan 247 slice B2: the notebooks whose copies a sync grew, waiting for

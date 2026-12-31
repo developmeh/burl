@@ -289,6 +289,12 @@ fun jni_publish = "Java_co_burl_droid_Engine_publish"(env : LibJNI::JNIEnv, this
   BurlJni.answer(env) { BurlJni.engine.publish(BurlJni.from_jstring(env, directory)) }
 end
 
+# Engine.publishIfChanged(directory): as publish, but nothing is written and
+# the answer is empty when the pages there are of the copy as it stands.
+fun jni_publish_if_changed = "Java_co_burl_droid_Engine_publishIfChanged"(env : LibJNI::JNIEnv, this : Void*, directory : Void*) : Void*
+  BurlJni.answer(env) { BurlJni.engine.publish_if_changed(BurlJni.from_jstring(env, directory)) || "" }
+end
+
 # Engine.answer(note, question, option, want): answers the redrawn page's
 # path. `want` is a jboolean: the state the tap asks for.
 fun jni_answer = "Java_co_burl_droid_Engine_answer"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, want : UInt8, key : Void*, raw : Void*, name : Void*) : Void*

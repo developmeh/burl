@@ -16,8 +16,11 @@ package co.burl.droid
 // No Android types here, so the build's JVM tests run it.
 object MidSync {
     enum class Switch {
-        // No sync holds the engine: open the notebook as always.
+        // Nothing to show at once, or the notebook syncing: open as always.
         OPEN,
+        // No sync holds the engine and the notebook has pages: show them
+        // now, open it behind them.
+        BEHIND,
         // A sync holds the engine and the notebook has pages: show them now,
         // open it behind the sync.
         FROM_PAGES,
@@ -31,10 +34,19 @@ object MidSync {
     // Switching to the notebook that is syncing shows it as always: its
     // screens already know how to draw a sync in progress.
     fun switch(syncing: String?, target: String, hasPages: Boolean): Switch = when {
-        syncing == null || syncing == target -> Switch.OPEN
+        syncing == target -> Switch.OPEN
+        syncing == null -> if (hasPages) Switch.BEHIND else Switch.OPEN
         hasPages -> Switch.FROM_PAGES
         else -> Switch.WAIT
     }
+
+    // Whether the notebook showing is still opening behind its pages, so what
+    // is given in it is kept (Given) until it is open.
+    fun behind(opening: String?, showing: String?): Boolean = opening != null && opening == showing
+
+    // Drawing the page again never takes typing away: it waits for a sheet to
+    // close, the answers to be lowered and a field to be left.
+    fun reloadWaits(sheet: Boolean, raised: Boolean, field: Boolean): Boolean = sheet || raised || field
 
     // The reader file: what a notebook's last publish showed. Three parts,
     // one per line, the tree last since it is the engine's JSON as given
