@@ -75,6 +75,11 @@ in steps can leave each step in the note.
 *fsync* is a save: a program that syncs between two writes saves the text as
 it stands halfway.
 
+A program that dies while it writes can leave the part it had written as the
+note's text: *burl-mount* cannot tell a program that finished from one that was
+stopped, and saves what the file holds when it is closed. History keeps the
+text from before.
+
 burl merges a save with what changed since the program read the file. A file
 does not say which version it came from, so this is a guess from what that
 program was given; where it cannot tell, lines wait on a card for you to
