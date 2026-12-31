@@ -28,6 +28,15 @@ class Burl::UI::App
     Burl::WriteTransaction.with_busy_timeout(0) { mark_remarks_read!([line]) }
   end
 
+  def wr_load_note! : Nil
+    refresh_db_file_size
+    sync_body_to_selection!
+  end
+
+  def wr_unread_remarks : Int32
+    remark_news.unread_ids.size
+  end
+
   def wr_archive! : Nil
     Burl::WriteTransaction.with_busy_timeout(0) do
       archive_selected!
@@ -77,12 +86,19 @@ private def with_app(&)
         db.save
         app = Burl::UI::App.new(notes, db).spec_without_queue!
         app.spec_select!(note.id)
+        app.wr_load_note!
         yield app, db, notes, note
       end
     ensure
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
     end
   end
+end
+
+# A remark by somebody else, so that a list has something to clear.
+private def an_unread_remark(notes : Burl::Notes, note : Burl::Note) : Nil
+  line = notes.blocks.of(note.id).first.stable_id
+  notes.annotate(note.id, line, "unread", "someone else", "2026-08-23T14:31:00.000Z")
 end
 
 private def other_program(verb : String) : String
@@ -139,7 +155,8 @@ describe "a failed write's words, place by place (plan 3242)" do
 
   describe "clear all and its undo" do
     it "says the refusal's own message for a clear" do
-      with_app do |app, db|
+      with_app do |app, db, notes, note|
+        an_unread_remark(notes, note)
         wc_add_unknown_table(db)
         app.clear_all!(:updates, 1)
         app.spec_status.not_nil!.should start_with("could not clear: #{UNKNOWN}")
@@ -147,14 +164,16 @@ describe "a failed write's words, place by place (plan 3242)" do
     end
 
     it "says SQLite's message for a clear under a held lock" do
-      with_app do |app, db|
+      with_app do |app, db, notes, note|
+        an_unread_remark(notes, note)
         wc_holding_lock(db) { Burl::WriteTransaction.with_busy_timeout(0) { app.clear_all!(:updates, 1) } }
         app.spec_status.should eq("could not clear: database is locked")
       end
     end
 
     it "says the same two for the undo" do
-      with_app do |app, db|
+      with_app do |app, db, notes, note|
+        an_unread_remark(notes, note)
         app.clear_all!(:updates, 1)
         wc_holding_lock(db) { Burl::WriteTransaction.with_busy_timeout(0) { app.undo_clear_all! } }
         app.spec_status.should eq("could not undo the clear: database is locked")
@@ -261,12 +280,17 @@ describe "a failed write's words, place by place (plan 3242)" do
   end
 
   describe "remarks marked read" do
-    it "says nothing under a held lock" do
+    it "says nothing under a held lock, and they stay unread" do
       with_app do |app, db, notes, note|
+        an_unread_remark(notes, note)
         line = notes.blocks.of(note.id).first.stable_id
-        notes.annotate(note.id, line, "unread", "someone else", "2026-08-23T14:31:00.000Z")
+        app.wr_unread_remarks.should eq(1)
         wc_holding_lock(db) { app.wr_mark_read!(line) }
         app.spec_status.should be_nil
+        app.wr_unread_remarks.should eq(1)
+        # The control: with the lock free the same call marks them.
+        app.wr_mark_read!(line)
+        app.wr_unread_remarks.should eq(0)
       end
     end
   end
