@@ -464,7 +464,7 @@ module BurlMd
       raw = lines[line]? || return nil
       return nil unless raw.valid_encoding?
       cell = Reader::CHECKBOX.match(raw) || return nil
-      at = pairs ? pair_in(item, n, raw) : nil
+      at = pairs ? pair_in(item, n, raw, lines, line_of) : nil
       value = at.try { |(from, to)| raw[from + 4...to] }
       # The pair is cut with the gap it leaves joined to one space, and
       # nothing else in the card's words is respaced.
@@ -487,17 +487,22 @@ module BurlMd
     # wiki link, and the first one found wins. A text node's place is
     # cmark's source position (1-based byte columns, end inclusive),
     # turned into character offsets of the raw line.
-    private def self.pair_in(item : Doc::NodeP, n : Int32, raw : String) : {Int32, Int32}?
+    # With a table directly under it, that line's text has no position of
+    # cmark's own, so it is asked of `Doc.position`.
+    private def self.pair_in(item : Doc::NodeP, n : Int32, raw : String, lines : Array(String),
+                             line_of : Array(Int32)) : {Int32, Int32}?
       # Bytes until the pair is found: a column of a line that holds more
       # than ASCII is found by walking it from the start.
       wikis = raw.scan(WIKI).map { |m| {m.byte_begin(0), m.byte_end(0)} }
       found = nil
       each_text(item) do |node|
         next if found
-        next unless Doc.line(node) == n && Doc::Lib.cmark_node_get_end_line(node).to_i - 1 == n
-        from = Doc::Lib.cmark_node_get_start_column(node).to_i - 1
+        lead = Doc.lead_around(node) { |i| line_of[i]?.try { |at| lines[at]? } }
+        first, column, last, ending = Doc.position(node, lead)
+        next unless first - 1 == n && last - 1 == n
+        from = column - 1
         next if from > raw.bytesize
-        to = Math.min(Doc::Lib.cmark_node_get_end_column(node).to_i, raw.bytesize)
+        to = Math.min(ending, raw.bytesize)
         segment = raw.byte_slice(from, Math.max(to - from, 0))
         offset = 0
         while m = PAIR.match_at_byte_index(segment, offset)

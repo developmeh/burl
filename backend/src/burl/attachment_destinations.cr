@@ -124,8 +124,9 @@ module Burl
       begin
         walk(root) do |p, type|
           if type.code_block? || type.html_block? || type.paragraph?
-            first = Cmark::LibCmark.cmark_node_get_start_line(p) - 1
-            last = Cmark::LibCmark.cmark_node_get_end_line(p) - 1
+            start_line, _, end_line, _ = BurlMd::Doc.position(p, BurlMd::Doc.lead(p) { |i| lines[i]? })
+            first = start_line - 1
+            last = end_line - 1
             opening = type.paragraph?
             (first..last).each do |i|
               opening &&= DEFINITION.matches?(lines[i])
@@ -136,8 +137,8 @@ module Burl
           next unless type.link? || type.image?
           url = String.new(Cmark::LibCmark.cmark_node_get_url(p))
           next unless keep.call(url)
-          first = Cmark::LibCmark.cmark_node_get_start_line(p) - 1
-          from = node_start(body, lines, starts, first, Cmark::LibCmark.cmark_node_get_start_column(p) - 1)
+          line, column, _, _ = BurlMd::Doc.position(p, BurlMd::Doc.lead_around(p) { |i| lines[i]? })
+          from = node_start(body, lines, starts, line - 1, column - 1)
           # Bounded by the body's end, not the parser's end line, which
           # is not to be trusted for a link that spans lines: the scan stops
           # at the destination's own `)`, and `.check` reads it back. (Its

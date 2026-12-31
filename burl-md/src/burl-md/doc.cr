@@ -124,6 +124,9 @@ module BurlMd
     # A GFM table's delimiter row, its container's markers taken off.
     DELIMITER_ROW = /\A\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?\s*\z/
 
+    # A task list item's box, as the parser takes it off the item's text.
+    TASK_BOX = /\A\[[ \txX]\][ \t]+/
+
     # The line a table's header is on, counted from 0 as cmark counts
     # lines; the block answers a line's text, or nil past the last.
     # *start* is the line cmark gives the table, *columns* its width.
@@ -147,6 +150,58 @@ module BurlMd
         at += 1
       end
       start
+    end
+
+    # Where the text directly above a table is: its first and last line,
+    # counted from 0 as cmark counts lines, and *column*, the byte column
+    # its first character is on, counted from 1.
+    record Lead, line : Int32, column : Int32, last : Int32
+
+    # *p*'s own place when it is the text directly above a table, else nil.
+    # The block answers a line's text, or nil past the last.
+    #
+    # cmark-gfm gives such a paragraph no position (upstream issue 400). Its
+    # inline nodes count their line from the text's first line, and their
+    # column from where the text starts, so `.position` can add both back.
+    def self.lead(p : NodeP, & : Int32 -> String?) : Lead?
+      return nil unless Lib.cmark_node_get_start_line(p) == 0 && type(p).paragraph?
+      table = Lib.cmark_node_next(p)
+      return nil if table.null? || String.new(Lib.cmark_node_get_type_string(table)) != "table"
+      first = line(table)
+      columns = Lib.cmark_gfm_extensions_get_table_columns(table).to_i
+      header = table_header_line(first, columns) { |i| yield i }
+      text = (yield first) || return nil
+      rest = text.scrub.sub(CONTAINER, "")
+      while marker = LIST_MARKER.match(rest)
+        rest = marker.post_match
+      end
+      parent = Lib.cmark_node_parent(p)
+      if tasklist_item?(parent) && Lib.cmark_node_first_child(parent) == p
+        rest = rest.sub(TASK_BOX, "")
+      end
+      Lead.new(first, text.scrub.bytesize - rest.bytesize + 1, header - 1)
+    end
+
+    # `.lead` of the paragraph an inline node is in.
+    def self.lead_around(p : NodeP, & : Int32 -> String?) : Lead?
+      up = Lib.cmark_node_parent(p)
+      until up.null? || type(up).paragraph?
+        up = Lib.cmark_node_parent(up)
+      end
+      up.null? ? nil : lead(up) { |i| yield i }
+    end
+
+    # *p*'s start line, start column, end line and end column as cmark
+    # numbers them, from 1 with the end inclusive. *lead* is `.lead` of *p*
+    # or of the paragraph around it.
+    def self.position(p : NodeP, lead : Lead?) : {Int32, Int32, Int32, Int32}
+      sl = Lib.cmark_node_get_start_line(p).to_i
+      sc = Lib.cmark_node_get_start_column(p).to_i
+      el = Lib.cmark_node_get_end_line(p).to_i
+      ec = Lib.cmark_node_get_end_column(p).to_i
+      return {sl, sc, el, ec} unless lead
+      at = lead.line + 1
+      {at + sl, sc + lead.column, at + el, ec + lead.column}
     end
 
     # The cells GFM counts on a row: one for text with no pipe in it.

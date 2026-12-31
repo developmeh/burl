@@ -27,7 +27,7 @@ module Burl
       root = CmarkDoc.parse(source)
       begin
         index = Index.new(source)
-        walk(root, index, found)
+        walk(root, index, source.split('\n'), found)
       ensure
         Cmark::LibCmark.cmark_node_free(root)
       end
@@ -39,21 +39,20 @@ module Burl
       ranges.any? { |(a, b)| at >= a && at < b }
     end
 
-    private def self.walk(p : Cmark::LibCmark::CmarkNode*, index : Index,
-                          found : Array({Int32, Int32})) : Nil
+    # *lead* is where the paragraph around *p* is, when cmark gave it no
+    # position (`BurlMd::Doc.lead`).
+    private def self.walk(p : Cmark::LibCmark::CmarkNode*, index : Index, lines : Array(String),
+                          found : Array({Int32, Int32}), lead : BurlMd::Doc::Lead? = nil) : Nil
       type = CmarkDoc.core_type(p)
       if type.code_block? || type.code?
-        range = index.range(
-          Cmark::LibCmark.cmark_node_get_start_line(p).to_i,
-          Cmark::LibCmark.cmark_node_get_start_column(p).to_i,
-          Cmark::LibCmark.cmark_node_get_end_line(p).to_i,
-          Cmark::LibCmark.cmark_node_get_end_column(p).to_i)
+        range = index.range(*BurlMd::Doc.position(p, lead))
         found << range if range
         return
       end
+      lead = BurlMd::Doc.lead(p) { |i| lines[i]? } if type.paragraph?
       child = Cmark::LibCmark.cmark_node_first_child(p)
       until child.null?
-        walk(child, index, found)
+        walk(child, index, lines, found, lead)
         child = Cmark::LibCmark.cmark_node_next(child)
       end
     end

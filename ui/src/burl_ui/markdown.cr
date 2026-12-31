@@ -337,12 +337,16 @@ module Burl
       # returns a benign zero for the rest, but this is once per node on a
       # tree with tens of thousands of them, and `cmark_node_get_fence_info`
       # in particular returns NULL off a non-code-block.
-      private def self.snapshot(p : Cmark::LibCmark::CmarkNode*, index : SourceIndex) : Node
+      # *lead* is where the paragraph around *p* is, when cmark gave it no
+      # position (`BurlMd::Doc.lead`).
+      private def self.snapshot(p : Cmark::LibCmark::CmarkNode*, index : SourceIndex,
+                                lead : BurlMd::Doc::Lead? = nil) : Node
+        lead ||= BurlMd::Doc.lead(p) { |i| index.line?(i) }
         children = EMPTY_CHILDREN
         child_p = Cmark::LibCmark.cmark_node_first_child(p)
         until child_p.null?
           children = [] of Node if children.same?(EMPTY_CHILDREN)
-          children << snapshot(child_p, index)
+          children << snapshot(child_p, index, lead)
           child_p = Cmark::LibCmark.cmark_node_next(child_p)
         end
 
@@ -453,11 +457,7 @@ module Burl
         if type.text? || type.code? || type.code_block? || markup?(type)
           # #476's range -- see `Node#source_start`. cmark counts
           # 1-based lines and 1-based *byte* columns, end inclusive.
-          source_start, source_end = index.range(
-            Cmark::LibCmark.cmark_node_get_start_line(p).to_i,
-            Cmark::LibCmark.cmark_node_get_start_column(p).to_i,
-            Cmark::LibCmark.cmark_node_get_end_line(p).to_i,
-            Cmark::LibCmark.cmark_node_get_end_column(p).to_i)
+          source_start, source_end = index.range(*BurlMd::Doc.position(p, lead))
         end
 
         Node.new(type, literal, heading_level, list_type, list_start,
