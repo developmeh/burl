@@ -135,6 +135,36 @@ describe "REVIEW 3101: the To accept page laid out for a pane" do
     rows.map(&.text).join.should eq(name)
   end
 
+  # A word far wider than the pane is walked once: what is measured to
+  # break it stays a small multiple of its length, however long it is.
+  it "breaks a very long word into the same pieces at a cost that grows with its length" do
+    measured = 0_i64
+    counting = ->(text : String, px : Int32, bold : Bool) do
+      measured += text.size
+      TPL_MEASURE.call(text, px, bold)
+    end
+    room = 600
+    fit = (room * 20) // (13 * 9)
+    [1, fit, fit + 1, 5 * fit + 3, 20_000, 200_000].each do |size|
+      word = String.build { |io| size.times { |i| io << ('a' + i % 26) } }
+      measured = 0_i64
+      pieces = TplLayout.wrap("  " + word, room, 13, counting)
+      pieces.map(&.[2..]).join.should eq(word)
+      pieces.all?(&.starts_with?("  ")).should be_true
+      # Every piece but the last is as long as the room lets it be.
+      per = ((room - TPL_MEASURE.call("  ", 13, false)) * 20) // (13 * 9)
+      pieces[0...-1].map(&.size).uniq!.should eq(size > per ? [per + 2] : [] of Int32)
+      measured.should be < 40_i64 * (size + 2)
+    end
+  end
+
+  it "does not keep an indent that leaves less than half the room, so a line is never a character wide" do
+    deep = " " * 90 + "Rename a to b"
+    TplLayout.wrap(deep, 600, 13, TPL_MEASURE).should eq(["Rename a to b"])
+    half = " " * 40 + "Rename a to b"
+    TplLayout.wrap(half, 600, 13, TPL_MEASURE).should eq([half])
+  end
+
   it "keeps the button in the pane at every size, under the list and clear of the Show link" do
     TPL_PANES.each do |pane|
       input = tpl_input(pane, put_off: {TplFace.put_off(2), TplFace.show(2)}, also: TplFace.also(1, 3))
