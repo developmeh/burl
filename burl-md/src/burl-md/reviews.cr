@@ -7,8 +7,9 @@ module BurlMd
   # parsed, so code, comments and link definitions need no rules here.
   module Reviews
     # A computer's name is at most 64 characters, as a sender's name is, so
-    # a mark inside a signed section has room for no more than that.
-    MARK = /(?<=[ \t])\{(?:review( stale)?(?: ([0-9a-f]{32}))?|approved on ([^{}\p{Cc}]{1,64}?) (\d{4}-\d{2}-\d{2}) ([0-9a-f]{32}))\}/
+    # a mark inside a signed section has room for no more than that. No
+    # bracket, so that no picture or link can be written inside a mark.
+    MARK = /(?<=[ \t])\{(?:review( stale)?(?: ([0-9a-f]{32}))?|approved on ([^{}\[\]\p{Cc}]{1,64}?) (\d{4}-\d{2}-\d{2}) ([0-9a-f]{32}))\}/
 
     # A mark ending its line, and one before a heading's closing `##`.
     AT_END        = /#{MARK}\z/
@@ -35,9 +36,25 @@ module BurlMd
       getter word = "zzburlreview#{Random::Secure.hex(8)}n"
       getter words = Set(Int32).new # candidate lines read as words
       getter headings = [] of Heading
-      getter blocks = {} of Int32 => Int32 # a marked code block's first line to its last
-      getter rows = Set(Int32).new         # table lines
-      getter images = {} of Int32 => Array(String)
+      getter blocks = {} of Int32 => Int32         # a marked code block's first line to its last
+      getter rows = Set(Int32).new                 # table lines
+      getter images = {} of Int32 => Array(String) # a line to its pictures
+      getter strays = [] of String                 # pictures on no known line
+      # The line the last picture word named, until its picture is read.
+      property picture_line : Int32?
+
+      # Put before every picture's `![`, as the parser's own line for one is
+      # wrong after a hard break and under a link definition.
+      def before_pictures(text : String, line : Int32) : String
+        text.gsub(/(\\*)!\[/) do |found, m|
+          m[1].size.odd? ? found : "#{m[1]}#{word}p#{line}zz!["
+        end
+      end
+
+      def see_picture_word(text : String) : Nil
+        at = text.rindex("#{word}p") || return
+        @picture_line = text[(at + word.size + 1)..].to_i?(strict: false)
+      end
 
       # The candidate line *text* names, if it starts with the word.
       def line_in(text : String) : Int32?
@@ -86,7 +103,7 @@ module BurlMd
       holds = Set(Int32).new
       real.keys.reverse_each do |i|
         scope, first, last = covered(lines, tree, index, i)
-        pictures = [] of String
+        pictures = tree.strays.dup
         (first..last).each { |j| tree.images[j]?.try { |urls| pictures.concat(urls) } }
         digests = pictures.map { |url| (yield url).as(String | PictureGap) }
         texts = -> { (first..last).map { |j| covered_text(lines[j], real[j]?, j == i, holds.includes?(j)) } }
@@ -114,8 +131,8 @@ module BurlMd
     private def self.parse(lines : Array(String), candidates : Hash(Int32, Candidate)) : Tree
       tree = Tree.new
       swapped = lines.map_with_index do |line, i|
-        next line unless c = candidates[i]?
-        "#{line.byte_slice(0, c.from)}#{tree.word}#{i}zz#{line.byte_slice(c.to)}"
+        next tree.before_pictures(line, i) unless c = candidates[i]?
+        "#{tree.before_pictures(line.byte_slice(0, c.from), i)}#{tree.word}#{i}zz#{line.byte_slice(c.to)}"
       end
       Doc.with_tree(Doc.spaced_returns(swapped.join('\n'))) { |root| walk(root, tree) }
       tree
@@ -124,7 +141,10 @@ module BurlMd
     private def self.walk(p : Doc::NodeP, tree : Tree) : Nil
       case Doc.type(p)
       when .text?
-        Doc.literal(p).try { |text| tree.lines_in(text) { |i| tree.words << i } }
+        Doc.literal(p).try do |text|
+          tree.lines_in(text) { |i| tree.words << i }
+          tree.see_picture_word(text)
+        end
       when .heading?
         tree.headings << heading(p)
       when .code_block?
@@ -136,7 +156,12 @@ module BurlMd
         end
       when .image?
         url = String.new(Doc::Lib.cmark_node_get_url(p))
-        (tree.images[Doc.line(p)] ||= [] of String) << url
+        if line = tree.picture_line
+          (tree.images[line] ||= [] of String) << url
+          tree.picture_line = nil
+        else
+          tree.strays << url
+        end
       else
         if String.new(Doc::Lib.cmark_node_get_type_string(p)) == "table"
           (Doc.line(p)..Doc::Lib.cmark_node_get_end_line(p).to_i - 1).each { |i| tree.rows << i }
