@@ -574,3 +574,5 @@ merged	unit	model
 2026-12-31	RULECASES random recipes and the templates are held to the rules	Claude Sonnet 5.6
 2026-12-31	MUTARECIPE the mutation run takes the recipe language too	Claude Opus 5.6
 2026-12-30	SIGNOFFS-1	Claude Sonnet 5.6
+2026-12-31	PICKCARET the [[ dropdown opens at the caret under a bound link	Claude Sonnet 5.6
+2026-12-31	DAMAGED-BOX a todo line that is not UTF-8 shows no box	Claude Sonnet 5.6
