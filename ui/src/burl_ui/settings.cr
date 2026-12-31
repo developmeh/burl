@@ -1,5 +1,6 @@
 require "./platform"
 require "json"
+require "burl-backend/burl/trace_settings"
 
 module Burl
   module UI
@@ -713,7 +714,7 @@ module Burl
       #
       # `tracing_ca_file`'s `~` is expanded by the getter below, the way
       # `#record_recent!` expands a database path on the way in --
-      # `#expand_tilde`'s own comment says why.
+      # `Trace::Settings.expand_tilde` says why.
       property tracing_enabled : Bool = false
       property tracing_endpoint : String = ""
       property tracing_ca_file : String = ""
@@ -737,16 +738,9 @@ module Burl
       # still holds exactly what was typed and `#to_json` still writes
       # that, not the expansion.
       #
-      # `backend/src/burl/trace_settings.cr` spells this same nine-line
-      # method a second time, because it cannot see this class
-      # (`backend/` depends on neither `ui/` nor raylib) and reads the
-      # identical `settings.json` for `burl-mcp`. `ui/spec/trace_settings_spec.cr`
-      # holds the two path rules together; nothing holds these two
-      # method bodies together beyond both being nine lines copied from
-      # the same ADR-0044 §4 sentence, on `THEME_OPTIONS`'s terms for
-      # `Theme::ALL`.
+      # `burl-mcp` reads the same `settings.json` through the same expansion.
       def tracing_ca_file : String
-        self.class.expand_tilde(@tracing_ca_file)
+        Burl::Trace::Settings.expand_tilde(@tracing_ca_file)
       end
 
       # What was actually typed, before the expansion above (#563 S6b).
@@ -766,13 +760,6 @@ module Burl
       # the same one.
       def tracing_ca_file_typed : String
         @tracing_ca_file
-      end
-
-      def self.expand_tilde(path : String) : String
-        return path if path.empty?
-        return path unless path == "~" || path.starts_with?("~/")
-        home = Path.home.to_s
-        path == "~" ? home : File.join(home, path[2..])
       end
 
       # ## Pinned for this file (ADR-0040 §4, ticket #49)
