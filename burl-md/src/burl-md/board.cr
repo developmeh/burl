@@ -579,17 +579,7 @@ module BurlMd
 
     # A heading's text, markup stripped, as `Reader.text_of` reads it.
     private def self.text_of(p : Doc::NodeP) : String
-      String.build { |io| append_text(io, p) }
-    end
-
-    private def self.append_text(io : IO, p : Doc::NodeP) : Nil
-      t = Doc.type(p)
-      if t.softbreak? || t.linebreak?
-        io << ' '
-      elsif lit = Doc.literal(p)
-        io << lit
-      end
-      Doc.children(p) { |c| append_text(io, c) }
+      String.build { |io| Doc.append_text(io, p) }
     end
   end
 

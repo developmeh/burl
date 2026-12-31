@@ -82,6 +82,18 @@ module BurlMd
       end
     end
 
+    # The text under `p`, markup stripped: literals in document order, a soft
+    # or hard break as a space.
+    def self.append_text(io : IO, p : NodeP) : Nil
+      t = type(p)
+      if t.softbreak? || t.linebreak?
+        io << ' '
+      elsif lit = literal(p)
+        io << lit
+      end
+      children(p) { |c| append_text(io, c) }
+    end
+
     def self.literal(p : NodeP) : String?
       lit = Lib.cmark_node_get_literal(p)
       lit.null? ? nil : String.new(lit)
