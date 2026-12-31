@@ -579,3 +579,4 @@ merged	unit	model
 2026-12-31	DECORATELEAVE every panel in the Decorate list shows something	Claude Sonnet 5.6
 2026-12-31	CARRY1 a preview shows each step after the lines earlier steps changed	Claude Sonnet 5.6
 2026-12-31	NAMECARD-VALUES a name set inside a verb shows its value from a preview or a run	Claude Sonnet 5.6
+2026-12-31	KEEPMINE a conflict answer is refused where every other write is	Claude Sonnet 5.6
