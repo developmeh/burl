@@ -26,6 +26,14 @@ object ConflictModel {
         val kept: Boolean get() = versions.firstOrNull()?.origin == KEPT
     }
 
+    // Whether an owed line still reads as a person saw it, mine and every
+    // version; `asKept` for a kept choice, which holds the chosen words only.
+    fun asSeen(now: Line, saw: Line): Boolean =
+        now.line == saw.line && now.mine == saw.mine && now.versions.map { it.number to it.text } == saw.versions.map { it.number to it.text }
+
+    fun asKept(now: Line, version: Int, text: String): Boolean =
+        (if (version == 0) now.mine else now.versions.firstOrNull { it.number == version }?.text) == text
+
     private const val KEPT = "kept"
     private const val KEPT_WORDS = "kept in this copy"
 

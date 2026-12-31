@@ -634,9 +634,23 @@ end
 # choice's place in `choices` is their `option`.
 fun jni_questions = "Java_co_burl_droid_Engine_questions"(env : LibJNI::JNIEnv, this : Void*, note : Int64) : Void*
   BurlJni.answer(env) do
+    BurlJni.questions_json(BurlJni.engine.questions(note))
+  end
+end
+
+# Engine.everyQuestion(note): as Engine.questions, with answered and stale
+# questions too.
+fun jni_every_question = "Java_co_burl_droid_Engine_everyQuestion"(env : LibJNI::JNIEnv, this : Void*, note : Int64) : Void*
+  BurlJni.answer(env) do
+    BurlJni.questions_json(BurlJni.engine.every_question(note))
+  end
+end
+
+module BurlJni
+  def self.questions_json(list : Array(Burl::PhoneEngine::Open)) : String
     JSON.build do |json|
       json.array do
-        BurlJni.engine.questions(note).each do |q|
+        list.each do |q|
           json.object do
             json.field "index", q.index
             json.field "line", q.line_sid

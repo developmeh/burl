@@ -273,10 +273,24 @@ module Burl
       heads.compact_map do |line|
         index = found.index { |q| q.line == line } || next
         q = found[index]
-        sid = blocks[line]?.try(&.stable_id) || next
-        choices = q.items.map { |item| Choice.new(item.text, item.checked?, item.field?, item.label) }
-        Open.new(index.to_i32, sid, q.title, q.kind.to_s.downcase, choices)
+        step(q, index, blocks[line]?.try(&.stable_id))
       end
+    end
+
+    # Every question of note `note_id`, answered and stale ones too: what the
+    # app compares the words a sheet showed with before it writes.
+    def every_question(note_id : Int64) : Array(Open)
+      notes = Notes.new(@db.db)
+      note = notes.find(note_id) || return [] of Open
+      blocks = notes.blocks.of(note_id)
+      found = BurlMd.questions(note.body)
+      found.each_with_index.compact_map { |q, index| step(q, index, blocks[q.line]?.try(&.stable_id)) }.to_a
+    end
+
+    private def step(q : BurlMd::Question, index : Int32, sid : String?) : Open?
+      return unless sid
+      choices = q.items.map { |item| Choice.new(item.text, item.checked?, item.field?, item.label) }
+      Open.new(index.to_i32, sid, q.title, q.kind.to_s.downcase, choices)
     end
 
     # The titles above `note` in this copy, outermost first.

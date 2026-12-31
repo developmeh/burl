@@ -67,6 +67,19 @@ object AnswerModel {
     // grammar and not the question's words.
     fun title(t: String): String = t.replace(MARKER, "").trim()
 
+    // The words of a question, by option: ticks and a field's filled words
+    // are answers, not words.
+    fun words(q: Open): Map<Int, String> =
+        q.choices.indices.associateWith { i -> q.choices[i].let { if (it.field) it.label.orEmpty() else it.text } }
+
+    // Whether question `question` still reads as a person saw it: its title
+    // and the options in `saw`, and with `count`, no option more or less.
+    fun asSeen(now: List<Open>, question: Int, title: String, saw: Map<Int, String>, count: Int? = null): Boolean {
+        val q = now.firstOrNull { it.index == question } ?: return false
+        val words = words(q)
+        return title(q.title) == title(title) && (count == null || words.size == count) && saw.all { (i, t) -> words[i] == t }
+    }
+
     // "Question 1 of 2 · single", over the question's title.
     fun counter(at: Int, of: Int, kind: String): String = "Question ${at + 1} of $of · $kind"
 

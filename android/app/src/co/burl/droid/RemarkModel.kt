@@ -48,6 +48,9 @@ object RemarkModel {
         return Choice(block, block.indexOfFirst { it.sid == want }.coerceAtLeast(0))
     }
 
+    // Whether line `sid` still reads as a person saw it.
+    fun asSeen(now: List<Line>, sid: String, text: String): Boolean = now.any { it.sid == sid && it.text == text }
+
     fun whichLine(count: Int) = "This paragraph has $count lines; the one you selected in is picked."
 
     // What MainActivity.SELECTED_LINE_JS answers, as evaluateJavascript hands
