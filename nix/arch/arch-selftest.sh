@@ -415,6 +415,7 @@ expect 1 "rule 9 goes red on a read in a file that names none" -- \
 cat >"$work/r9-more" <<'EOF'
 backend/src/burl/bell.cr:1:  SELECT hash FROM note_hashes
 backend/src/burl/bell.cr:2:  JOIN note_hashes h ON 1
+backend/src/burl/bell.cr:3:  JOIN note_hashes h ON 2
 EOF
 expect 1 "rule 9 goes red on one read more than named" -- \
   layering_rule9_violations "$work/r9-more" "$work/out"

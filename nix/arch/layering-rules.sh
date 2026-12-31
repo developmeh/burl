@@ -572,8 +572,9 @@ layering_rule7_standing() {
 # window a stored hash may be behind until `Merkle.settle` has run, so a
 # new reader has to be looked at: does it call it first, or can it never
 # run on a write's connection? Then raise its file's number here.
-# `migrate.cr` is left out: it runs at open, in no write window.
-RULE9_READERS="bell:1 conflicts_undo:1 fork_fresh:1 import_vouch:1 \
+# `migrate.cr` is left out: it runs at open, in no write window. `bell`'s
+# second read asks only whether a note has a hash and never reads it.
+RULE9_READERS="bell:2 conflicts_undo:1 fork_fresh:1 import_vouch:1 \
 mcp/tools/recipe_run/sent_recipe:1 merkle:8 note_log:2 note_rows:3 \
 recipe/trigger_watch:1 seen:4"
 
