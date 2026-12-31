@@ -513,6 +513,13 @@ module Burl
         @mode = Mode::Settings
       end
 
+      # Whether a passphrase is held: one typed into the key step, or the
+      # one of a key just made that waits for the agent step. Never the
+      # text.
+      def identity_passphrase_held? : Bool
+        !@identity_made_pass.empty? || !@identity_pass_field.text.empty?
+      end
+
       def identity_focused_field : RaylibWidgets::LineEdit?
         return trust_focused_field if trust_overlay_open?
         case @identity_step
