@@ -335,7 +335,7 @@ module Burl
     end
 
     # Whether `q`'s characters appear in `name` in order, gaps allowed.
-    private def self.in_order?(q : String, name : String) : Bool
+    def self.in_order?(q : String, name : String) : Bool
       at = 0
       q.each_char do |char|
         found = name.index(char, at) || return false

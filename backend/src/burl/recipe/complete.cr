@@ -218,20 +218,11 @@ module Burl
         keys = {name_of(sig).downcase, sig.pattern.downcase}
         return 0 if keys.any?(&.starts_with?(q))
         return 1 if keys.any?(&.includes?(q))
-        return 2 if keys.any? { |key| in_order?(q, key) }
+        return 2 if keys.any? { |key| Verbs.in_order?(q, key) }
         words = q.split
         text = doc.map { |l, t| "#{l} #{t}" }.join(' ').downcase
         return 3 if !words.empty? && words.all? { |word| text.includes?(word) }
         nil
-      end
-
-      private def self.in_order?(q : String, key : String) : Bool
-        at = 0
-        q.each_char do |char|
-          found = key.index(char, at) || return false
-          at = found + 1
-        end
-        true
       end
 
       # The lines under the rows for `sig`: what it does, each slot's kind
