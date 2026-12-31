@@ -125,6 +125,10 @@
       # bodies at 100 and 800 KB, as a growth exponent (plan 1509; moved from two
       # specs by plan 281 LOADBOUNDS). Built from backend/, whose vendored
       # shards carry the same `cmark` (0.1.3) the ui pins.
+      # The ui files it measures require `burl-backend/...`, the ui's name for
+      # this directory, so the build links that name to it, and
+      # perf/complexity.cr loads the backend by the same name: a file reached by
+      # two paths is loaded twice.
       burl-perf-complexity = pkgs.stdenv.mkDerivation {
         pname = "burl-perf-complexity";
         version = burlVersion;
@@ -141,6 +145,7 @@
         buildPhase = ''
           cd backend
           ${vendorShards}
+          ln -s .. lib/burl-backend
           export BURL_VERSION=${burlVersion}
           crystal build ../perf/complexity.cr -o burl-perf-complexity --release
         '';

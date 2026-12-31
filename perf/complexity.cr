@@ -95,8 +95,9 @@
 # exits non-zero: an exponent of a broken parse would be a number about
 # nothing.
 # The window's markdown reader takes its tasks' boxes from the backend's
-# parser, so the backend comes first.
-require "../backend/src/burl"
+# parser, so the backend comes first. It is named as the window's files name
+# it, which perf/flake-module.nix's build makes resolve.
+require "burl-backend/burl"
 require "../ui/src/burl_ui/markdown"
 require "../ui/src/burl_ui/source_align"
 
