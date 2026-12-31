@@ -5901,6 +5901,7 @@ module Burl
         # freed, and becomes writable here, before this frame reads or
         # dispatches anything -- so the whole frame agrees on which it is.
         poll_held_elsewhere!
+        accept_page_ask! if @accept_page_failed
         # ADR-0074: then what waits in the queue lands, on the same cadence,
         # never waiting on the lock.
         drain_queue!

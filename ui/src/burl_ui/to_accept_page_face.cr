@@ -74,6 +74,16 @@ module Burl
         left.zero? ? text : "#{text} #{left.format} changed and still #{left == 1 ? "waits" : "wait"}."
       end
 
+      # What a press did when it wrote and the notebook could not be read
+      # afterwards: how many texts it wrote an accept for.
+      def self.done_unread(written : Int32) : String
+        "#{done(written)} #{READING_AGAIN}"
+      end
+
+      READING_AGAIN = "burl is reading the list again."
+      # Under the title when the list could not be read at all.
+      UNREAD = "burl could not read what waits for your accept. It is trying again."
+
       # A closed row's right side: "schedule · 3 lines and 1 verb note · not signed".
       def self.meta(row : Burl::ToAccept::Row, about : Burl::ToAccept::About) : String
         parts = [about.size, about.words]

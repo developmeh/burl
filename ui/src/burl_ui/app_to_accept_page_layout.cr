@@ -101,6 +101,8 @@ module Burl
       private def accept_page_under : {Array(String), ToAcceptPageLayout::Tone}
         if said = @accept_page_said
           {[said[0]], said[1] ? ToAcceptPageLayout::Tone::Bad : ToAcceptPageLayout::Tone::Plain}
+        elsif @accept_page.nil? && @accept_page_failed
+          {[ToAcceptPageFace::UNREAD], ToAcceptPageLayout::Tone::Bad}
         elsif @accept_page.nil?
           {[ToAcceptFace::LOOKING], ToAcceptPageLayout::Tone::Faint}
         elsif accept_page_entries.empty?

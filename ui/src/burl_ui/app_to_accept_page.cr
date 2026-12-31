@@ -46,6 +46,11 @@ module Burl
       @accept_page_changed = {} of Int64 => Burl::ToAccept::Entry?
       # What the last press or Not now said, and whether in the error ink.
       @accept_page_said : {String, Bool}? = nil
+      # The last read failed: it is asked for again by itself, no sooner than
+      # `@accept_page_retry_at`, as a held notebook is probed.
+      @accept_page_failed = false
+      @accept_page_retry_at = 0.0
+      ACCEPT_PAGE_RETRY_SECONDS = 1.0
       # Counts each change of what the list draws, for `#accept_page_layout`.
       @accept_page_version = 0_i64
 
@@ -71,6 +76,7 @@ module Burl
         @accept_page = nil
         @accept_page_turn = nil
         @accept_page_adds = true
+        @accept_page_failed = false
         @accept_page_opened.clear
         @accept_page_changed.clear
         accept_page_top_unseen!
@@ -102,9 +108,10 @@ module Burl
       # --- reading -----------------------------------------------------------
 
       # Whether a read is out: nothing read yet, or the notebook may have
-      # moved since the page was last compared with it.
+      # moved since the page was last compared with it, or the last read
+      # failed.
       def accept_page_looking? : Bool
-        @accept_page.nil? || @accept_page_turn != @to_accept_turn
+        @accept_page.nil? || @accept_page_failed || @accept_page_turn != @to_accept_turn
       end
 
       # Starts a read, off the frame, unless the page is current or a read
@@ -112,6 +119,7 @@ module Burl
       private def accept_page_ask! : Nil
         return unless @accept_page_open && accept_page_looking?
         return if @jobs.busy?(ACCEPT_PAGE_JOB)
+        return if @accept_page_failed && elapsed < @accept_page_retry_at
         refresh_guidance_marks_if_moved!
         db, turn, guided, today, store = @db, @to_accept_turn, @guided_notes.dup, schedule_today, to_accept_store
         # Whether this read may add rows goes with the read, so an earlier
@@ -160,8 +168,8 @@ module Burl
 
       # On the frame. The list is the bell's tab's too. The first read is
       # the page; a later one is compared with it (`#accept_page_merge`).
-      # A read that failed leaves the page as it was and is asked again
-      # when the notebook next moves.
+      # A read that failed leaves the page as it was, says so when nothing
+      # was read yet, and is asked again by itself.
       private def accept_page_landed!(db : Burl::Database, turn : Int64, read : AcceptPageRead?, adds : Bool) : Nil
         return unless db.same?(@db) && @accept_page_open
         @accept_page_turn = turn
@@ -169,8 +177,10 @@ module Burl
           state, fresh = read
           to_accept_landed!(db, turn, state)
           @accept_page = accept_page_merge(@accept_page, fresh, adds)
+          @accept_page_failed = false
         else
-          @accept_page ||= Burl::ToAccept::Page.new([] of Burl::ToAccept::Entry, 0, 0)
+          @accept_page_failed = true
+          @accept_page_retry_at = elapsed + ACCEPT_PAGE_RETRY_SECONDS
           @accept_page_adds ||= adds
         end
         @accept_page_version += 1
@@ -338,7 +348,17 @@ module Burl
         end
         @tail_autosaver.edited
         refresh_guidance_marks!
-        accepted = entries.select { |entry| accept_page_accepted_now?(entry) }
+        held = entries.map { |entry| accept_page_accepted_now?(entry) }
+        # The press wrote, and what the notebook holds now could not be read
+        # or shows none of it: the page says what was written and reads the
+        # list again, which takes the accepted rows off.
+        if !pressed.accepted.empty? && (held.includes?(nil) || held.none?(&.itself))
+          @accept_page_said = {ToAcceptPageFace.done_unread(pressed.accepted.size), false}
+          accept_page_to_top!
+          forget_to_accept!
+          return accept_page_ask!
+        end
+        accepted = entries.zip(held).select { |_, mine| mine }.map(&.first)
         @accept_page_said = {ToAcceptPageFace.done(accepted.size, entries.size - accepted.size), false}
         accept_page_drop!(accepted.map { |entry| to_accept_press_of(entry.row) })
         (entries - accepted).each { |entry| @accept_page_changed[to_accept_press_of(entry.row)] ||= nil }
@@ -348,11 +368,12 @@ module Burl
       end
 
       # Whether the notebook now holds this computer's accept of the text
-      # the note has now.
-      private def accept_page_accepted_now?(entry : Burl::ToAccept::Entry) : Bool
+      # the note has now, or nil when that could not be read.
+      private def accept_page_accepted_now?(entry : Burl::ToAccept::Entry) : Bool?
         accept_page_holds_accept?(entry)
-      rescue
-        false
+      rescue ex
+        STDERR.puts "burl: what was accepted could not be read: #{ex.class}"
+        nil
       end
 
       private def accept_page_holds_accept?(entry : Burl::ToAccept::Entry) : Bool
