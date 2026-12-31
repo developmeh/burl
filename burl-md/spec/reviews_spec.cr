@@ -325,7 +325,7 @@ describe "BurlMd.reviews" do
     end
 
     it "is counted beside a mark whose name opens something" do
-      text = body("## A {review}", "", "a {approved on x` y 2026-01-01 #{CODE}}", "![a](a.png) `")
+      text = body("## A {review}", "", "`a {approved on x` y 2026-01-01 #{CODE}}", "![a](a.png) `")
       reviews(text, pictures).first.pictures.should eq ["a.png"]
     end
 
