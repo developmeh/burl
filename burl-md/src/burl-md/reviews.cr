@@ -7,9 +7,10 @@ module BurlMd
   # parsed, so code, comments and link definitions need no rules here.
   module Reviews
     # A computer's name is at most 64 characters, as a sender's name is, so
-    # a mark inside a signed section has room for no more than that. No
-    # bracket, so that no picture or link can be written inside a mark.
-    MARK = /(?<=[ \t])\{(?:review( stale)?(?: ([0-9a-f]{32}))?|approved on ([^{}\[\]\p{Cc}]{1,64}?) (\d{4}-\d{2}-\d{2}) ([0-9a-f]{32}))\}/
+    # a mark inside a signed section has room for no more than that. Nothing
+    # that opens a picture, a link, code, HTML, an entity or an escape, so that
+    # a mark taken out of a line does not change how the rest reads.
+    MARK = /(?<=[ \t])\{(?:review( stale)?(?: ([0-9a-f]{32}))?|approved on ([^{}\[\]`<>&\\\p{Cc}]{1,64}?) (\d{4}-\d{2}-\d{2}) ([0-9a-f]{32}))\}/
 
     # A mark ending its line, and one before a heading's closing `##`.
     AT_END        = /#{MARK}\z/
@@ -40,8 +41,6 @@ module BurlMd
       getter rows = Set(Int32).new                 # table lines
       getter images = {} of Int32 => Array(String) # a line to its pictures
       getter strays = [] of String                 # pictures on no known line
-      # The line the last picture word named, until its picture is read.
-      property picture_line : Int32?
 
       # Put before every picture's `![`, as the parser's own line for one is
       # wrong after a hard break and under a link definition.
@@ -51,15 +50,15 @@ module BurlMd
         end
       end
 
-      def see_picture_word(text : String) : Nil
+      # The line in the picture word that ends the text before *picture*, or
+      # nil when no such text is there.
+      def picture_line(picture : Doc::NodeP) : Int32?
+        before = Doc::Lib.cmark_node_previous(picture)
+        return if before.null?
+        text = Doc.literal(before) || return
+        return unless text.ends_with?("zz")
         at = text.rindex("#{word}p") || return
-        @picture_line = text[(at + word.size + 1)..].to_i?(strict: false)
-      end
-
-      # The candidate line *text* names, if it starts with the word.
-      def line_in(text : String) : Int32?
-        at = text.index(word) || return nil
-        text[(at + word.size)..].to_i?(strict: false)
+        text[(at + word.size + 1)...-2].to_i?
       end
 
       def lines_in(text : String, & : Int32 ->) : Nil
@@ -135,30 +134,45 @@ module BurlMd
         "#{tree.before_pictures(line.byte_slice(0, c.from), i)}#{tree.word}#{i}zz#{line.byte_slice(c.to)}"
       end
       Doc.with_tree(Doc.spaced_returns(swapped.join('\n'))) { |root| walk(root, tree) }
+      keep_lost_pictures(lines, tree)
       tree
+    end
+
+    # The words put in and taken out can change what cmark reads, and a
+    # picture that is shown must never go uncounted. So the note is parsed
+    # as written too, and if the two disagree about its pictures, each one
+    # it shows counts for every mark.
+    private def self.keep_lost_pictures(lines : Array(String), tree : Tree) : Nil
+      shown = [] of String
+      Doc.with_tree(Doc.spaced_returns(lines.join('\n'))) { |root| collect_pictures(root, shown) }
+      counted = tree.strays + tree.images.values.flatten
+      tree.strays.concat(shown) unless shown.sort == counted.sort
+    end
+
+    private def self.collect_pictures(p : Doc::NodeP, found : Array(String)) : Nil
+      found << String.new(Doc::Lib.cmark_node_get_url(p)) if Doc.type(p).image?
+      Doc.children(p) { |c| collect_pictures(c, found) }
     end
 
     private def self.walk(p : Doc::NodeP, tree : Tree) : Nil
       case Doc.type(p)
       when .text?
-        Doc.literal(p).try do |text|
-          tree.lines_in(text) { |i| tree.words << i }
-          tree.see_picture_word(text)
-        end
+        Doc.literal(p).try { |text| tree.lines_in(text) { |i| tree.words << i } }
       when .heading?
         tree.headings << heading(p)
       when .code_block?
         first = Doc.line(p)
         info = Doc::Lib.cmark_node_get_fence_info(p)
-        if !info.null? && tree.line_in(String.new(info).scrub) == first
+        marks = [] of Int32
+        tree.lines_in(String.new(info).scrub) { |i| marks << i } unless info.null?
+        if marks.includes?(first)
           tree.words << first
           tree.blocks[first] = Doc::Lib.cmark_node_get_end_line(p).to_i - 1
         end
       when .image?
         url = String.new(Doc::Lib.cmark_node_get_url(p))
-        if line = tree.picture_line
+        if line = tree.picture_line(p)
           (tree.images[line] ||= [] of String) << url
-          tree.picture_line = nil
         else
           tree.strays << url
         end
