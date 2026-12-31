@@ -2501,11 +2501,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val opening = Engine.open(copyFile(id).path, Build.MODEL, applicationInfo.dataDir)
             Log.i(TAG, "open $id behind its pages: $opening")
             if (!opening.startsWith("ok:")) return@execute behindFailed(id, opening)
-            opened = true
-            openId = id
+            opened = true; openId = id
+            readPaired(id)
             writeGiven(id)
             if (nb != id) return@execute
-            readPaired()
             val (index, wrote) = publishChanged(id)
             if (!index.startsWith("ok:")) { show(index); return@execute }
             runOnUiThread {
@@ -2816,8 +2815,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // On the engine thread: the open notebook's pairing, or null; kept for
     // k1, for o6's banner (a v1 pairing), and for o7's names.
-    private fun readPaired(): org.json.JSONObject? {
-        val answer = Engine.paired(store, pairDir())
+    private fun readPaired(id: String = nb ?: "none"): org.json.JSONObject? {
+        val answer = Engine.paired(store, pairDir(id))
         val json = if (answer.startsWith("ok:") && answer.length > 3) org.json.JSONObject(answer.removePrefix("ok:")) else null
         pairedHome = json?.getString("home")
         pairedV1 = json?.optBoolean("v1", false) ?: false
@@ -4093,10 +4092,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // Opening behind its pages: kept, or, for a box the last publish
             // did not save, written when the open's turn has passed.
             if (behind()) {
-                val at = nb
+                val at = nb ?: return
                 runOnUiThread {
                     if (!giveTap(id, question, option, want) && taps.admit(generation))
-                        engine.execute { if (opened && openId == at) answer(generation, id, question, option, want) }
+                        engine.execute {
+                            if (opened && openId == at) {
+                                // A newer press may have left this open with nothing published.
+                                publishChanged(at)
+                                answer(generation, id, question, option, want)
+                            }
+                        }
                 }
                 return
             }
