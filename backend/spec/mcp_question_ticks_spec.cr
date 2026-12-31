@@ -477,3 +477,74 @@ describe "an option that starts Other: and words" do
     end
   end
 end
+
+# A tool reads the note while its question is open, the person ticks Yes,
+# a newer burl upgrades the file, and the tool writes from its old read.
+private def with_old_read(&)
+  with_newer do |tools, notes, db|
+    note = notes.create(nil, "Asks", "Top\n\n#{OPEN_ASK}")
+    base = hash_of(tools, note.id)
+    ids = ids_of(notes, note.id)
+    notes.set_body(note.id, "Top\n\n#{TICKED_ASK}")
+    upgrade_under(db)
+    yield tools, db, note, base, ids
+  end
+end
+
+describe "a kept write from a read the person has answered since" do
+  {
+    {"rewords the heading", 2, "## Delete the backups? {single}"},
+    {"rewords another option", 5, "- [ ] Delete the backups"},
+    {"removes the marker", 2, "## Ship it?"},
+    {"writes a line between the heading and the options", 3, "Delete the backups first."},
+  }.each do |(what, at, text)|
+    it "is not kept when it #{what}" do
+      with_old_read do |tools, db, note, base, ids|
+        not_kept(db, protocol_call(tools, "burl_note_set_line",
+          {id: note.id, stable_id: ids[at], text: text, base: base}))
+      end
+    end
+  end
+end
+
+describe "a link id added under a tick" do
+  it "is not allowed when the words name another note" do
+    with_ticks do |tools, notes|
+      notes.create(nil, "Plan", "p")
+      other = notes.create(nil, "Other plan", "p")
+      note = notes.create(nil, "Asks", "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No")
+      notes.set_body(note.id, "## Ship it? {single}\n\n- [x] Yes, per [[Plan]]\n- [ ] No")
+      args = {id: note.id, stable_id: ids_of(notes, note.id)[2],
+              text: "- [x] Yes, per [[Plan::#{other.stable_id}]]", base: hash_of(tools, note.id)}
+      not_allowed(notes) { tick_call(tools, "burl_note_set_line", args) }
+    end
+  end
+
+  it "leaves a rename of a note a ticked option already links to allowed" do
+    with_linked do |tools, notes, note, plan, _other|
+      tick_call(tools, "burl_note_rename", {id: plan.id, title: "Road"})
+      notes.find(plan.id).not_nil!.title.should eq("Road")
+      body_of(notes, note.id).should contain("- [x] Yes, per [[")
+    end
+  end
+end
+
+describe "a restore from Deleted of an answered question" do
+  it "brings it back with its tick" do
+    with_ticks do |tools, notes|
+      note = notes.create(nil, "Asks", TICKED_ASK)
+      Burl::Deleted.trash!(notes, note.id)
+      tick_call(tools, "burl_note_restore", {id: note.id})
+      body_of(notes, note.id).should eq(TICKED_ASK)
+    end
+  end
+
+  it "is kept for a newer burl" do
+    with_newer do |tools, notes, db|
+      note = notes.create(nil, "Asks", TICKED_ASK)
+      Burl::Deleted.trash!(notes, note.id)
+      upgrade_under(db)
+      kept(db, protocol_call(tools, "burl_note_restore", {id: note.id}))
+    end
+  end
+end
