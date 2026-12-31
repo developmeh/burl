@@ -127,13 +127,15 @@ module Burl
         adds = @accept_page_adds
         @accept_page_adds = false
         book, all = db.notebook_id, @to_accept_all
+        # A read asked again after one that failed says nothing more of it.
+        said = @accept_page_failed
         if db.in_memory?
-          read = App.accept_page_read_guarded { App.accept_page_read(db.db, guided, today, book, store, all) }
+          read = App.accept_page_read_guarded(said) { App.accept_page_read(db.db, guided, today, book, store, all) }
           return accept_page_landed!(db, turn, read, adds)
         end
         path = db.path
         @jobs.submit(ACCEPT_PAGE_JOB) do
-          read = App.accept_page_read_guarded do
+          read = App.accept_page_read_guarded(said) do
             reader = Burl::Database.open_reader(path)
             begin
               App.accept_page_read(reader.db, guided, today, book, store, all)
@@ -149,10 +151,10 @@ module Burl
 
       alias AcceptPageRead = { {Burl::ToAccept::List, Burl::ToAccept::Visible}, Burl::ToAccept::Page }
 
-      def self.accept_page_read_guarded(&) : AcceptPageRead?
+      def self.accept_page_read_guarded(said : Bool = false, &) : AcceptPageRead?
         yield
       rescue ex
-        STDERR.puts "burl: the texts to accept could not be read: #{ex.class}"
+        STDERR.puts "burl: the texts to accept could not be read: #{ex.class}" unless said
         nil
       end
 
