@@ -1,6 +1,7 @@
 require "raylib-cr/raygui"
 require "./app"
 require "./footer"
+require "./held_fork_size"
 
 module Burl
   module UI
@@ -271,25 +272,15 @@ module Burl
 
       def held_fork_holds_line(fork : Burl::Fork::Listed, newest : Bool) : String
         size = @held_sizes[fork.copy_id]?
-        line = size ? "holds #{held_fork_size(size)}" : "holds: #{HELD_FORKS_COUNTING}"
+        line = size ? "holds #{UI.held_fork_size(size)}" : "holds: #{HELD_FORKS_COUNTING}"
         newest ? "#{line} · #{HELD_FORKS_NEWEST}" : line
       end
 
       def held_fork_question(fork : Burl::Fork::Listed) : String
         size = @held_sizes[fork.copy_id]?
-        frees = size ? "It frees #{held_fork_size(size)} here." : "It frees the space only this fork uses here."
+        frees = size ? "It frees #{UI.held_fork_size(size)} here." : "It frees the space only this fork uses here."
         "#{frees} If a phone still holds this copy, its next Sync " \
         "still sends its answers home and pulls a new fork. Forgetting cannot be undone."
-      end
-
-      private def held_fork_size(bytes : Int64) : String
-        if bytes < 1024
-          "#{bytes} B"
-        elsif bytes < 1024 * 1024
-          "#{(bytes / 1024.0).round.to_i} KB"
-        else
-          "#{(bytes / (1024.0 * 1024)).round(1)} MB"
-        end
       end
 
       # --- geometry --------------------------------------------------------

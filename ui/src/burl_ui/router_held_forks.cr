@@ -1,4 +1,5 @@
 require "./jobs"
+require "./held_fork_size"
 
 module Burl
   module UI
@@ -176,15 +177,8 @@ module Burl
           false
         end
 
-        # "293 B", "5 KB", "5.2 MB": what the app's panel says a fork holds.
         def self.size_text(bytes : Int64) : String
-          if bytes < 1024
-            "#{bytes} B"
-          elsif bytes < 1024 * 1024
-            "#{(bytes / 1024.0).round.to_i} KB"
-          else
-            "#{(bytes / (1024.0 * 1024)).round(1)} MB"
-          end
+          UI.held_fork_size(bytes)
         end
 
         private def confirmed : HeldCard?
