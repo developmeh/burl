@@ -64,7 +64,7 @@ module Burl
 
       def run : Nil
         @protocol.list_changed_lines.each { |line| send(line) } if @list_changed
-        wanted = Channel(Nil).new
+        wanted = Channel(Bool).new
         lines = Channel(String?).new
         read_when_asked(wanted, lines)
         while line = next_line(wanted, lines)
@@ -115,7 +115,7 @@ module Burl
       # Reads a line each time one is asked for, and never ahead of that: a
       # swap hands `@reader.rest` to the next build, so a line this fiber
       # held and `#run` had not taken would be lost.
-      private def read_when_asked(wanted : Channel(Nil), lines : Channel(String?)) : Nil
+      private def read_when_asked(wanted : Channel(Bool), lines : Channel(String?)) : Nil
         spawn(name: "burl-mcp stdin") do
           while wanted.receive?
             line = begin
@@ -129,8 +129,8 @@ module Burl
       end
 
       # The next request line, or nil at the end of input or on a stop.
-      private def next_line(wanted : Channel(Nil), lines : Channel(String?)) : String?
-        wanted.send(nil)
+      private def next_line(wanted : Channel(Bool), lines : Channel(String?)) : String?
+        wanted.send(true)
         select
         when line = lines.receive
           line
