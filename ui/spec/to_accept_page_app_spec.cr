@@ -105,6 +105,33 @@ class Burl::UI::App
   end
 end
 
+# The two reads the page makes, each made to fail while its switch is on.
+class Burl::UI::App
+  class_property tpa_read_fails = false
+  class_property tpa_count_fails = false
+
+  def self.accept_page_read(db, guided : Set(Int64), today : String, book : String,
+                            store : Burl::ToAccept::NotNow, all : Bool) : AcceptPageRead
+    raise "tpa: the list cannot be read" if tpa_read_fails
+    previous_def
+  end
+
+  private def accept_page_holds_accept?(entry : Burl::ToAccept::Entry) : Bool
+    raise "tpa: the accepts cannot be read" if App.tpa_count_fails
+    previous_def
+  end
+
+  def tpa_under : Array(String)
+    accept_page_under[0]
+  end
+
+  # A second has gone by since a read failed.
+  def tpa_retry_due! : Nil
+    @accept_page_retry_at = 0.0
+    tpa_settle!
+  end
+end
+
 private TPA_SCHEDULED = "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]"
 private TPA_TRIGGERED = "Recipe: r\n  Trigger: the notes under [[Inbox]] change\n  Archive [[Inbox]]"
 private TPA_GUIDANCE  = Burl::ToAccept::Kind::Guidance
@@ -254,6 +281,61 @@ describe "REVIEW 3101: the To accept page" do
       c.app.tpa_press!(TpaTarget::Accept)
       c.guidance_accepted?(c.work).should be_false
       c.app.tpa_said.should eq("Nothing was accepted on this computer. 1 changed and still waits.")
+    end
+  end
+
+  it "says the list could not be read when its first read fails, and reads it again by itself" do
+    tpa_app do |c|
+      Burl::UI::App.tpa_read_fails = true
+      begin
+        c.app.tpa_open!
+        c.app.tpa_under.should eq(["burl could not read what waits for your accept. It is trying again."])
+        c.app.tpa_rows.should be_empty
+        c.app.tpa_button.should be_nil
+        c.app.accept_page_looking?.should be_true
+        c.app.tpa_retry_due!
+        c.app.tpa_under.should eq(["burl could not read what waits for your accept. It is trying again."])
+      ensure
+        Burl::UI::App.tpa_read_fails = false
+      end
+      c.app.tpa_retry_due!
+      c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy | schedule · 3 lines · not signed"])
+      c.app.tpa_button.should eq("Accept these 2")
+      c.accepts.should eq(0)
+    end
+  end
+
+  it "keeps the list it has when a later read fails, and reads it again by itself" do
+    tpa_app do |c|
+      c.app.tpa_open!
+      Burl::UI::App.tpa_read_fails = true
+      begin
+        c.guidance.set(c.work.id, ["Push at once."])
+        c.app.tpa_moved!
+        c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy | schedule · 3 lines · not signed"])
+      ensure
+        Burl::UI::App.tpa_read_fails = false
+      end
+      c.app.tpa_retry_due!
+      c.app.tpa_rows.should eq(["Work | changed while this list was open. Open it to read it again.",
+                                "Tidy | schedule · 3 lines · not signed"])
+    end
+  end
+
+  it "says what the press wrote when the notebook cannot be read after it, and never that nothing was accepted" do
+    tpa_app do |c|
+      c.app.tpa_open!
+      Burl::UI::App.tpa_count_fails = true
+      begin
+        c.app.tpa_press!(TpaTarget::Accept)
+      ensure
+        Burl::UI::App.tpa_count_fails = false
+      end
+      c.guidance_accepted?(c.work).should be_true
+      c.recipe_accepted?(c.tidy).should be_true
+      c.app.tpa_said.should eq("2 accepted on this computer. burl is reading the list again.")
+      c.app.tpa_rows.should be_empty
+      c.app.tpa_button.should be_nil
     end
   end
 
