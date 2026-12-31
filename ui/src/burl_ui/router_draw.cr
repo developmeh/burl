@@ -7,6 +7,7 @@ require "./router_form"
 require "./router_start"
 require "./router_panels"
 require "./router_pairs_draw"
+require "./router_shapes"
 
 module Burl
   module UI
@@ -28,6 +29,8 @@ module Burl
       # slice 1); "Copy address" and "Start the service now" stay greyed
       # until the slices that give them something to do.
       module Draw
+        extend Shapes
+
         MARGIN       =  24
         BAR_H        =  28
         STATUS_H     =  24
@@ -246,16 +249,6 @@ module Burl
 
         private def self.text(face : Raylib::Font, text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color) : Nil
           Raylib.draw_text_ex(face, text, Raylib::Vector2.new(x: x.to_f32, y: y.to_f32), size.to_f32, 1_f32, color)
-        end
-
-        # A one-pixel box outline as four rectangles, which is what burl-ui's
-        # `App#draw_thin_outline` is and why: a rotated or line primitive is
-        # not pixel-exact across drivers (`ui/gl-primitive-check.sh`).
-        private def self.outline(x : Int32, y : Int32, w : Int32, h : Int32, color : Raylib::Color) : Nil
-          Raylib.draw_rectangle(x, y, w, 1, color)
-          Raylib.draw_rectangle(x, y + h - 1, w, 1, color)
-          Raylib.draw_rectangle(x, y, 1, h, color)
-          Raylib.draw_rectangle(x + w - 1, y, 1, h, color)
         end
 
         private def self.width_of(face : Raylib::Font, text : String, size : Int32) : Int32

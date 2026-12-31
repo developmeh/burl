@@ -5,6 +5,7 @@ require "./router_pairs"
 require "./router_status"
 require "./router_code_uses"
 require "./router_page_view"
+require "./router_shapes"
 
 module Burl
   module UI
@@ -62,8 +63,10 @@ module Burl
       # One notebook's pairings page and the confirmation to remove a link (plan 1629, ROUTER-5 and ROUTER-8;
       # frames router-4s and router-7 on REVIEW 1696 and REVIEW 1633). A pure function of the page and the window's
       # size, like `Draw.frame`: nothing here reads input or the service, so a render scenario states a page and
-      # gets a frame. The helpers are small copies of `Draw`'s own, which are private to it.
+      # gets a frame. `Shapes` it shares with `Draw`; its other helpers are its own, like `Draw`'s but private to each.
       module PairsDraw
+        extend Shapes
+
         MARGIN    =  24
         BAR_H     =  28
         STATUS_H  =  24
@@ -442,15 +445,6 @@ module Burl
 
         private def self.text(face : Raylib::Font, text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color) : Nil
           Raylib.draw_text_ex(face, text, Raylib::Vector2.new(x: x.to_f32, y: y.to_f32), size.to_f32, 1_f32, color)
-        end
-
-        # A one-pixel outline as four rectangles, as `Draw` draws them (a line primitive is not pixel-exact
-        # across drivers, `ui/gl-primitive-check.sh`).
-        private def self.outline(x : Int32, y : Int32, w : Int32, h : Int32, color : Raylib::Color) : Nil
-          Raylib.draw_rectangle(x, y, w, 1, color)
-          Raylib.draw_rectangle(x, y + h - 1, w, 1, color)
-          Raylib.draw_rectangle(x, y, 1, h, color)
-          Raylib.draw_rectangle(x + w - 1, y, 1, h, color)
         end
 
         private def self.width_of(face : Raylib::Font, text : String, size : Int32) : Int32
