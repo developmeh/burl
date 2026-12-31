@@ -1629,7 +1629,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             showOutcome(OutcomeSummary.synced(nb ?: "none", openLabel(), o.sentAnswers, o.conflicts, changes.size),
                 views.snackbar(SyncWords.snackTitle(home, clock), line,
                     if (changes.isEmpty() && o.trust.isEmpty() && !o.trustUnread) null else { { openEntry(at) } },
-                    more),
+                    more).also { entryNotice = at to it },
                 8_000, frame = when {
                     onList -> listFrame
                     // The not-here screen is up, so the notice goes over it.
@@ -3687,12 +3687,17 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         opened.open()
     }
 
+    // The bar a sync ended with, and that sync's time: opening its details,
+    // by the bar's "See what" or any other way, closes the bar.
+    private var entryNotice: Pair<Long, View>? = null
+
     // The entry written at `at`: the sheet over the notebook, as the
     // snackbar's "See what" and the result notification open it.
     private fun openEntry(at: Long) {
         val e = SyncLog.find(logFile(), at) ?: return
         val frame = notebookFrame ?: return
         showEntrySheet(frame, e)
+        entryNotice?.let { (of, bar) -> if (of == at && footView === bar) clearFoot() }
     }
 
     // The conflict list behind the bar's button (conflict-list-a.svg).
