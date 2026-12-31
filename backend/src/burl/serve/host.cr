@@ -674,7 +674,7 @@ module Burl
         (context.request.headers.get?("Cookie") || [] of String).any? do |header|
           found = nil
           HTTP::Cookie::Parser.parse_cookies(header) do |cookie|
-            found ||= cookie.value if cookie.name == name && sign_in_allowed?(cookie.value) && @gate.valid_session?(cookie.value, peer_of(context))
+            found ||= cookie.value if cookie.name == name && @gate.valid_session?(cookie.value, peer_of(context), allowed: sign_in_allowed?(cookie.value))
           end
           found.try { |token| context.response.cookies << session_cookie(token) }
           !found.nil?
@@ -727,6 +727,7 @@ module Burl
                      else              false
                      end
           by_code!(context, let_in) if admitted
+          @gate.decided(link_verdict(bearer, admitted))
           return {admitted ? Admission::Admitted : Admission::Denied, nil}
         end
         if session_valid?(context)
@@ -737,7 +738,7 @@ module Burl
           # Outside a push this arm covers the empty body only, so a signed
           # request that carries one is refused rather than its body taken
           # unsigned (a POST /fork reads only its query, which is signed).
-          return {Admission::Denied, nil} if signed_carries_body?(context)
+          return {carries_body, nil} if signed_carries_body?(context)
           verdict, signer = signed_admit(context, SignedRequest::EMPTY_BODY)
           case verdict
           in Signed::Admitted then return {Admission::Admitted, signer}
@@ -753,6 +754,16 @@ module Burl
                   end
         by_code!(context, let_in) if verdict.admitted? # rule:usecode
         {verdict, nil}
+      end
+
+      private def link_verdict(bearer : String, admitted : Bool) : String
+        return "link_admitted" if admitted
+        @import_tokens.expired?(bearer) ? "link_expired" : "link_refused"
+      end
+
+      private def carries_body : Admission
+        signed_refused(SignedRequest::SIGNATURE_HEADER, "body")
+        Admission::Denied
       end
 
       # `GET /` (#437): the one route with something to say to a client

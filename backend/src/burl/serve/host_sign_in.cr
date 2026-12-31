@@ -35,7 +35,7 @@ module Burl
           HTTP::Cookie::Parser.parse_cookies(header) do |cookie|
             next unless cookie.name == name
             state = list.state(cookie.value.partition('.')[0])
-            return state if state && !state.allowed? && @gate.valid_session?(cookie.value, peer_of(context))
+            return state if state && !state.allowed? && @gate.valid_session?(cookie.value, peer_of(context), quiet: true)
           end
         end
         nil
@@ -67,13 +67,18 @@ module Burl
         code_still_open!(context)
         token = @gate.mint_session(passing: @person_pairing, from: peer_of(context), outlasts: true, let_in: let_in)
         address = context.request.remote_address.try(&.to_s) || ""
-        entry = list.wait!(token.partition('.')[0], address) || return serve_session_refusal(context, 429, SIGN_IN_FULL)
+        entry = list.wait!(token.partition('.')[0], address) || return refuse_sign_in_full(context)
         context.burl_code_use.try(&.did!(CodeUses::Kind::AskedToSignIn))
         context.response.cookies << session_cookie(token)
         context.response.content_type = "text/html; charset=utf-8"
         context.response.headers["Cache-Control"] = "no-store"
         context.response.print(Web.sign_in_waiting_page(mount_name, System.hostname, entry.words, @mount))
         log("200 /session -> sign-in #{entry.id} waits for Allow")
+      end
+
+      private def refuse_sign_in_full(context : HTTP::Server::Context) : Nil
+        @gate.decided("sign_in_full")
+        serve_session_refusal(context, 429, SIGN_IN_FULL)
       end
 
       private def sign_in_entry(context : HTTP::Server::Context) : SignIns::Entry?

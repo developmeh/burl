@@ -12,6 +12,7 @@ module Burl
       # body is still on it. False when there is nothing to answer.
       private def turned_away_other_page?(context : HTTP::Server::Context, path : String) : Bool
         return false if !OWN_PAGE_ROUTES.includes?(path) || self.class.own_page?(context.request.headers)
+        @gate.decided("other_page")
         context.response.headers["Connection"] = "close"
         if path == Web::SESSION_ROUTE
           serve_session_refusal(context, 403, NOT_OWN_PAGE)

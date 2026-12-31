@@ -131,15 +131,25 @@ module Burl
       # still be right (Paul, REVIEW 2858 item 2). It crossed the network
       # unencrypted, so somebody else may have read it. A burl sends one code
       # with each request of a pull, so what it sends does not use it up.
-      def admit(code : String?, at : Time = @clock.call, use_up : Bool = false) : Verdict
+      #
+      # `shows_a_code` is asked about a code this gate admits: true when the
+      # caller turns it away as the one Show a code shows, which the span
+      # then says.
+      #
+      # `quiet` is for a caller that turns the request away whatever the
+      # answer and reports that itself: the code is judged, counted and used
+      # up the same, with no span here.
+      def admit(code : String?, at : Time = @clock.call, use_up : Bool = false,
+                shows_a_code : Proc(Bool)? = nil, quiet : Bool = false) : Verdict
         step = Totp.counter_at(at)
         if @on_demand && code && !showing?
           verdict = not_showing!
-          report("code_not_showing", {} of String => Int64)
+          report("code_not_showing", {} of String => Int64) unless quiet
           return verdict
         end
         verdict, name, failures = decide(code, step, use_up, at)
-        report(name, {"burl.signin.failures" => failures.to_i64})
+        name = "code_for_show_a_code" if verdict.admitted? && shows_a_code.try(&.call)
+        report(name, {"burl.signin.failures" => failures.to_i64}) unless quiet
         verdict
       end
 
@@ -248,6 +258,8 @@ module Burl
         if count
           report("session_started", {"burl.signin.sessions_held" => count.to_i64,
                                      "burl.signin.idle_limit_s"  => @session_idle.total_seconds.to_i64})
+        else
+          report("session_access_ended", {} of String => Int64)
         end
         "#{nonce}.#{session_mac(nonce)}"
       end
@@ -273,19 +285,24 @@ module Burl
       # no attempt and burns no step, on the same reasoning `Totp.valid?`
       # already applies to a *correct* code -- the client that holds a
       # cookie already paid for it once, at the code prompt.
-      def valid_session?(token : String?, from : String = "") : Bool
-        name, idle = session_verdict(token, from)
+      #
+      # `allowed` is false for a router's sign-in that nobody allowed: the
+      # answer is no, and the visit does not count. `quiet` is a second look
+      # at a cookie whose decision is already reported.
+      def valid_session?(token : String?, from : String = "", allowed : Bool = true, quiet : Bool = false) : Bool
+        name, idle = session_verdict(token, from, allowed)
+        name = "session_not_allowed" if name == "session_held" && !allowed
         numbers = {"burl.signin.idle_limit_s" => @session_idle.total_seconds.to_i64}
         # How idle the session was, when the gate knew it: the number the
         # limit decided on.
         numbers["burl.signin.idle_s"] = idle.total_seconds.to_i64 if idle # rule:signinidle
-        report(name, numbers)
+        report(name, numbers) unless quiet
         name == "session_held"
       end
 
       # `#valid_session?`'s verdict, as its span names it, and how long
       # the session had been idle when the gate knew it.
-      private def session_verdict(token : String?, from : String) : {String, Time::Span?}
+      private def session_verdict(token : String?, from : String, visit : Bool) : {String, Time::Span?}
         return {"session_missing", nil} unless token
         nonce, sep, mac = token.partition('.')
         return {"session_forged", nil} if sep.empty? || nonce.empty? || mac.empty?
@@ -303,7 +320,7 @@ module Burl
             @session_seen.delete(nonce)
             return {now - seen > @session_idle ? "session_expired" : "session_showing_ended", now - seen}
           end
-          @session_seen[nonce] = now
+          @session_seen[nonce] = now if visit
           {"session_held", now - seen}
         end
       end
@@ -312,6 +329,12 @@ module Burl
       # the spec that checks idle ones are dropped.
       def sessions_held : Int32
         @mutex.synchronize { @session_seen.size }
+      end
+
+      # A decision a host takes around this gate, as the same span. Never
+      # call it holding a lock.
+      def decided(verdict : String) : Nil
+        report(verdict, {} of String => Int64)
       end
 
       # One sign-in decision as a `burl.serve.signin` span (SIGNINSPANS,

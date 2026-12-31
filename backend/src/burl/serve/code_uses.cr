@@ -223,7 +223,9 @@ module Burl
 
       @told = false
 
-      def initialize(@uses : CodeUses, @address : String, @ended : Proc(Bool))
+      # `@cut_off` is called once, when this request's reply is dropped because
+      # access ended. Under no lock: a reply is written under none.
+      def initialize(@uses : CodeUses, @address : String, @ended : Proc(Bool), @cut_off : Proc(Nil) = -> { })
         @uses.note!(CodeUses::Kind::Connected, @address)
         @uses.answering!(self)
       end
@@ -244,6 +246,10 @@ module Burl
       # It was answered, or it failed.
       def over! : Nil
         @uses.over!(self)
+      end
+
+      def cut_off! : Nil
+        @cut_off.call
       end
 
       def still_open! : Nil
@@ -294,6 +300,7 @@ module Burl
         private def drop : Nil
           return if @cut
           @cut = true
+          @use.cut_off!
           @response.burl_raw_io.close
         end
 

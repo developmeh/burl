@@ -24,12 +24,15 @@ module Burl
 
       # Whether a request that came unencrypted was turned away here, its
       # answer written. A code or an import link's token that came with it
-      # is used up, because whoever was on the way could read it.
+      # is used up, because whoever was on the way could read it. The one span
+      # is the turning away: nothing of what was carried or whether it was
+      # right.
       private def turned_away_in_clear?(context : HTTP::Server::Context, path : String) : Bool
         return false if HomeChannel.carries?(context) || own_web_server?(context) # rule:clearaway
         return false unless asked_by_a_burl?(context, path)
-        context.request.headers[CODE_HEADER]?.try { |code| serve_code_verdict(code, use_up: true) } # rule:clearcode
+        context.request.headers[CODE_HEADER]?.try { |code| serve_code_verdict(code, use_up: true, quiet: true) } # rule:clearcode
         bearer_token(context).try { |token| @import_tokens.spend?(token) }
+        signed_refused(SignedRequest::SIGNATURE_HEADER, "too_old")
         refuse(context, 426, ASKER_TOO_OLD % host_name)
         true
       end

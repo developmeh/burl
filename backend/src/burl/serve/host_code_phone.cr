@@ -54,7 +54,9 @@ module Burl
 
       private def serve_phone_code(context : HTTP::Server::Context) : Nil
         unless HomeChannel.carries?(context)
-          return refuse(context, 403, CODE_VIA_WEB_SERVER) if context.request.headers.has_key?(VIA_HTTPS_HEADER)
+          via_web = context.request.headers.has_key?(VIA_HTTPS_HEADER)
+          signed_refused(SignedRequest::SIGNATURE_HEADER, via_web ? "web_server" : "too_old")
+          return refuse(context, 403, CODE_VIA_WEB_SERVER) if via_web
           return refuse(context, 426, ASKER_TOO_OLD % host_name)
         end
         signer = code_signer(context) || return
@@ -69,7 +71,9 @@ module Burl
       # The linked, not stopped key that signed this request, or nil once the
       # refusal is written.
       private def code_signer(context : HTTP::Server::Context) : String?
-        if !context.request.headers.has_key?(SignedRequest::SIGNER_HEADER) || signed_carries_body?(context)
+        unsigned = !context.request.headers.has_key?(SignedRequest::SIGNER_HEADER)
+        if unsigned || signed_carries_body?(context)
+          signed_refused(SignedRequest::SIGNATURE_HEADER, unsigned ? "unsigned" : "body")
           refuse_unlinked(context)
           return nil
         end

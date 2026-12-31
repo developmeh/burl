@@ -72,7 +72,7 @@ module Burl
         context.burl_code_use || begin
           address = context.request.remote_address
           from = address.is_a?(Socket::IPAddress) ? address.address : "an unknown address"
-          use = CodeUse.new(@code_uses, from, -> { @gate.access_number != let_in })
+          use = CodeUse.new(@code_uses, from, -> { @gate.access_number != let_in }, -> { @gate.decided("access_ended") })
           context.response.output = CodeUse::Output.new(context.response, context.response.output, use)
           context.burl_code_use = use
         end

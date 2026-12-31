@@ -408,6 +408,7 @@ module Burl
       # otherwise the refusal has been written.
       private def pair_refused?(context : HTTP::Server::Context) : Bool
         unless @pairing
+          @gate.decided("pairing_no_window")
           refuse(context, 409, PAIR_HEADLESS)
           return true
         end
@@ -507,18 +508,22 @@ module Burl
           # A token does not pass `#serve_code_verdict`, so a host that
           # serves nothing but Show a code says so here as well.
           if @pairing_only
+            @gate.decided("serve_code_off")
             refuse(context, 409, PAIRING_ONLY)
             return nil
           end
           unless @pairing
+            @gate.decided("pairing_no_window")
             refuse(context, 409, PAIR_HEADLESS)
             return nil
           end
           unless (now = @gate.showing_now) && showing == now
+            @gate.decided("token_showing_ended")
             refuse_not_showing(context)
             return nil
           end
           by_code!(context, let_in)
+          @gate.decided("token_admitted")
           return code
         end
         return nil if pair_refused?(context)
@@ -526,8 +531,14 @@ module Burl
       end
 
       private def refuse_code_used(context : HTTP::Server::Context) : Nil
+        @gate.decided("code_taken")
         context.response.headers[REFUSAL_HEADER] = REFUSED_CODE_USED
         refuse(context, 401, PAIR_CODE_USED)
+      end
+
+      private def refuse_token_for_person(context : HTTP::Server::Context) : Nil
+        @gate.decided("token_not_for_person")
+        refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}")
       end
 
       PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
@@ -552,7 +563,7 @@ module Burl
         return refuse(context, 413, "a pair request over #{MAX_PAIR_BYTES} bytes is refused") if body.bytesize > MAX_PAIR_BYTES
         if person_body?(body)
           # A person's request is admitted by the code Show a code shows, through its gate, never by a machine's token.
-          return refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}") if context.request.headers.has_key?(PAIR_ASK_HEADER)
+          return refuse_token_for_person(context) if context.request.headers.has_key?(PAIR_ASK_HEADER)
           return serve_person_request(context, body)
         end
         code = pair_post_code(context) || return

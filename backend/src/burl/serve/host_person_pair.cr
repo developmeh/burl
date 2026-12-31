@@ -100,13 +100,20 @@ module Burl
       # now, which is never Serve's to take, so every other answer is
       # Serve's gate's own. The code is compared, not admitted, so Serve's
       # traffic spends none of the person gate's attempts.
-      private def serve_code_verdict(code : String?, use_up : Bool = false) : Gate::Verdict
-        return Gate::Verdict::Denied if @pairing_only
-        verdict = @gate.admit(code, use_up: use_up)
-        return verdict unless verdict.admitted? && code
-        person = showing_person_gate
-        return verdict unless person && Totp.valid?(person.secret, code, at: person.clock.call)
-        Gate::Verdict::Denied
+      private def serve_code_verdict(code : String?, use_up : Bool = false, quiet : Bool = false) : Gate::Verdict
+        if @pairing_only
+          @gate.decided("serve_code_off") unless quiet
+          return Gate::Verdict::Denied
+        end
+        persons = false
+        verdict = @gate.admit(code, use_up: use_up, quiet: quiet,
+          shows_a_code: -> { persons = shown_by_show_a_code?(code) })
+        persons ? Gate::Verdict::Denied : verdict
+      end
+
+      private def shown_by_show_a_code?(code : String?) : Bool
+        return false unless code && (person = showing_person_gate)
+        Totp.valid?(person.secret, code, at: person.clock.call)
       end
 
       # A `pairing_only?` host's refusal of any route but `/pair` and
@@ -114,6 +121,7 @@ module Burl
       private def pairing_only_refused?(context : HTTP::Server::Context, path : String) : Bool
         return false unless @pairing_only
         return false if path == PAIR_ROUTE || path.starts_with?(PAIR_PREFIX)
+        @gate.decided("serve_code_off")
         refuse(context, 409, PAIRING_ONLY)
         true
       end
@@ -243,6 +251,7 @@ module Burl
       # says them. True when a refusal was written.
       private def person_refused?(context : HTTP::Server::Context) : Bool
         unless @person_pairing && (gate = @person_gate)
+          @gate.decided("code_not_showing")
           context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
           refuse(context, 409, PERSON_NOT_SHOWING)
           return true
