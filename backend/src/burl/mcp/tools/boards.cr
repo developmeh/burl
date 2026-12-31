@@ -85,7 +85,7 @@ module Burl
       end
 
       private def board_move(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_board_move", args)
         board_note!(note_id)
         card_id = arg_s(args, "card")
         column = arg_s(args, "column")

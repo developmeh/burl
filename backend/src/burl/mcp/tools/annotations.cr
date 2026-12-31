@@ -41,7 +41,7 @@ module Burl
       end
 
       private def annotation_add(args : JSON::Any) : String
-        note_id = arg_i64(args, "id")
+        note_id = written_note("burl_annotation_add", args)
         line = arg_s(args, "line_stable_id")
         text = arg_s(args, "text")
         fetch(note_id)
@@ -59,9 +59,9 @@ module Burl
       # check, by Paul's ruling. A remark already in the state asked for
       # is answered unchanged and nothing is written (`Annotations#act`).
       # The archived refusal ran before dispatch, by the remark's note
-      # (`archived_target`); the one in `#act` is the backstop.
+      # (`#written_notes`); the one in `#act` is the backstop.
       private def annotation_act(args : JSON::Any, removed : Bool) : String
-        stable_id = arg_s(args, "stable_id")
+        stable_id = remark_arg(args) || raise ToolFailure.new("Missing required argument: stable_id")
         row = begin
           removed ? @notes.remove_annotation(stable_id) : @notes.restore_annotation(stable_id)
         rescue ex : Annotations::Error

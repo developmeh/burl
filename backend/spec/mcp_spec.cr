@@ -7155,7 +7155,7 @@ describe Burl::MCP::Tools do
     end
 
     it "keeps both writers in MUTATING, and both out of the archived-note rule" do
-      # `archived_target` raises for a `MUTATING` name it has no arm
+      # `#written_note` refuses a `MUTATING` name it has no arm
       # for, so this is not decoration: a write tool added without an
       # arm is a write tool the archived refusal cannot see, and the
       # red arrives here rather than in somebody's notebook.
@@ -8418,7 +8418,7 @@ describe Burl::MCP::Tools do
     # somebody took. The two decoration writers are exempt for the
     # sharpest version of that reason: a decoration is a property of
     # the FILE (ADR-0024 SS10 D1), so there is no note whose archived
-    # state could have a say, and `archived_target` answers nil for
+    # state could have a say, and `#written_notes` names none for
     # both.
     it "refuses every mutating tool that names it" do
       with_test_db do |db|

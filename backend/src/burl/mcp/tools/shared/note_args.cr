@@ -1,6 +1,54 @@
 module Burl
   module MCP
     class Tools
+      # The note a write tool writes to. The guard that refuses a write to
+      # a note that is put away and the tool itself both ask this, so the
+      # two cannot read different arguments. A tool it does not know is
+      # refused.
+      private def written_note(tool : String, args : JSON::Any) : Int64
+        case tool
+        when "burl_note_set_line", "burl_note_append" then id_arg(args)
+        when "burl_attachment_add"                    then note_arg(args)
+        when "burl_note_set_body", "burl_note_insert_lines", "burl_note_replace_lines",
+             "burl_note_set_format", "burl_note_delete", "burl_note_move",
+             "burl_guidance_write", "burl_annotation_add"
+          arg_i64(args, "id")
+        when "burl_attachment_delete", "burl_task_complete", "burl_task_create",
+             "burl_task_edit", "burl_task_delete", "burl_task_move",
+             "burl_question_ask", "burl_question_stale", "burl_table_set_cell",
+             "burl_table_add_row", "burl_board_move"
+          arg_i64(args, "note_id")
+        else
+          raise ToolFailure.new("#{tool} writes and names no note to check, so it is rejected: a fault in burl-mcp.")
+        end
+      end
+
+      # The note a new or moved note goes under, when it names one.
+      private def parent_arg(args : JSON::Any) : Int64?
+        arg_i64?(args, "parent_id")
+      end
+
+      # The remark an annotation tool is about.
+      private def remark_arg(args : JSON::Any) : String?
+        arg_s?(args, "stable_id")
+      end
+
+      # The one of `keys` that is given, with its name. Two with different
+      # values are refused, naming both; the same value twice is one.
+      private def one_named(args : JSON::Any, keys : Tuple, what : String,
+                            show : Bool = true) : {String, JSON::Any}?
+        given = keys.compact_map do |key|
+          value = args[key]?
+          {key, value} unless value.nil? || value.raw.nil?
+        end
+        first = given.first? || return
+        if other = given.find { |_, value| value.raw != first[1].raw }
+          values = show ? " (#{first[1].raw} and #{other[1].raw})" : ""
+          raise ToolFailure.new("#{first[0]} and #{other[0]} name different #{what}#{values}; pass one of them")
+        end
+        first
+      end
+
       # The note a tool is about, from `note_id` or from `id` (MCP-SHAPES-2,
       # plan 2270). Agents called burl_attachment_list, burl_attachment_add
       # and burl_question_answers with `id`, usually as a string of digits,
@@ -41,17 +89,18 @@ module Burl
         given = {"id", "note_id", "note"}.compact_map do |key| # rule:idalias
           whole_number_arg(args, key, "id").try { |value| {key, value} }
         end
-        if given.map(&.[1]).uniq!.size > 1
-          first, second = given[0], given[1]
+        first = given.first? || raise ToolFailure.new(ID_REQUIRED)
+        if second = given.find { |_, value| value != first[1] }
           raise ToolFailure.new("#{first[0]} and #{second[0]} name different notes (#{first[1]} and #{second[1]}); pass one of them")
         end
-        given.first?.try(&.[1]) || raise ToolFailure.new(ID_REQUIRED)
+        first[1]
       end
 
       # The text a write adds, also taken as `body` (burl_note_append was
       # called with `body`, burl_note_set_body's name, 10 times).
       private def text_arg(args : JSON::Any) : String
-        arg_s?(args, "text") || arg_s?(args, "body") || # rule:bodyalias
+        given = one_named(args, {"text", "body"}, "texts", show: false) # rule:bodyalias
+        given.try { |name, _| arg_s?(args, name) } ||
           raise ToolFailure.new("text is required: the text to write. body is taken as the same thing.")
       end
 
@@ -62,9 +111,8 @@ module Burl
       STABLE_ID_SOURCES = "get it from burl_note_read's blocks, or burl_note_grep's stable_id for a line that matches"
 
       private def stable_id_arg(args : JSON::Any) : String
-        {"stable_id", "line_id", "line"}.each do |key| # rule:linealias
-          value = args[key]?
-          next if value.nil? || value.raw.nil?
+        if given = one_named(args, {"stable_id", "line_id", "line"}, "lines") # rule:linealias
+          key, value = given
           if value.as_i64? || value.as_s?.try { |s| s.size < 10 && s.to_i64? }
             raise ToolFailure.new("stable_id takes a line's stable_id, not its number: #{STABLE_ID_SOURCES}.")
           end
@@ -77,7 +125,8 @@ module Burl
       # burl_attachment_add's file, from `path` or `file_path`, the name
       # agents also reached for.
       private def path_arg(args : JSON::Any) : String
-        arg_s?(args, "path") || arg_s?(args, "file_path") ||
+        given = one_named(args, {"path", "file_path"}, "files")
+        given.try { |name, _| arg_s?(args, name) } ||
           raise ToolFailure.new("path is required: the file's absolute path, on the machine running burl-mcp. " \
                                 "file_path is taken as the same thing.")
       end

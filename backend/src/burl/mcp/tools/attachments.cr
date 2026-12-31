@@ -63,7 +63,7 @@ module Burl
       # threshold it stats the file and records the path without ever
       # reading it, which is the whole point of that tier.
       private def attachment_add(args : JSON::Any) : String
-        note_id = note_arg(args)
+        note_id = written_note("burl_attachment_add", args)
         fetch(note_id)
         path = path_arg(args)
         mime = arg_s?(args, "mime")
@@ -163,7 +163,7 @@ module Burl
       # the name is ambiguous, and a description that says the word
       # irreversible where a model reads it before calling.
       private def attachment_delete(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_attachment_delete", args)
         fetch(note_id)
         filename = arg_s(args, "filename")
         kind = arg_s?(args, "kind")

@@ -579,42 +579,39 @@ module Burl
       # is raised on once, below. Every handler returns a `String`, so a
       # tool can never answer `nil` for a reason of its own.
 
-      # The note a mutating call would write to, or `nil` for one that
-      # writes no note at all (#538).
+      # The notes a mutating call would write to, none for one that
+      # writes no note (#538).
       #
-      # **Exhaustive over `MUTATING` on purpose, and it raises rather
-      # than returning `nil` for a name it does not know.** A write tool
-      # added without a line here is a write tool the archived refusal
-      # cannot see, and the failure mode of a permissive default is the
-      # worst available: an archived note quietly editable through
-      # exactly one tool. `mcp_spec` drives the same set, so the red
-      # arrives in the suite rather than in somebody's notebook.
+      # **Exhaustive over `MUTATING` on purpose.** The tools that name no
+      # note are listed below by name; for every other one `#written_note`
+      # finds the note or refuses the call, so a write tool it does not
+      # know is rejected and not let through.
       #
       # `burl_note_create` resolves its target through a *parent*, which
       # is the part worth reading twice: creating a note under an
       # archived one changes what the archived note contains, and a
       # guard that only looked at `id` would let it through.
       #
-      # `burl_note_restore` answers `nil` here. Its payload carries each
+      # `burl_note_restore` names none here. Its payload carries each
       # row's parent inside `notes`, not as an argument, so a
       # `parent_id` read here was never there. `Notes#restore_subtree`
       # refuses a live row put back inside the Archive, inside the write
       # window (plan 280).
       #
       # `burl_shader_set`, `burl_shader_delete`, `burl_view_create`,
-      # `burl_binding_set` and `burl_binding_delete` answer `nil`
+      # `burl_binding_set` and `burl_binding_delete` name none
       # because they genuinely name no note -- the first two write the
       # `shaders` table, the last two the `bindings` table, and keeping
       # a view makes a new root note. They are listed rather than
       # defaulted, so that remains a decision somebody took.
       #
       # **A decoration is a property of the file and not of any note,
-      # which is what makes that `nil` correct rather than convenient**
+      # which is what makes naming none correct rather than convenient**
       # (ADR-0024 §10 D1). There is no note whose archived state could
       # have a say: binding `divider` is not a write to anything in
       # `notes`, and an archived note is no more or less decorated than
       # it was.
-      private def archived_target(name : String, args : JSON::Any) : Int64?
+      private def written_notes(name : String, args : JSON::Any) : Array(Int64)
         # A verb names its guarded parameter in its spec, or says why it
         # has none (`Verbs::Spec#guards_reason`; `verbs_spec` refuses a
         # writing verb with neither). note.archive is the one with a
@@ -623,48 +620,24 @@ module Burl
         # with the read-only refusal below, which would be true and
         # unhelpful.
         if verb = Burl::Verbs.by_tool(name)
-          return verb.verb_spec.guards.try { |key| arg_i64?(args, key) }
+          key = verb.verb_spec.guards
+          return key ? [arg_i64(args, key)] : [] of Int64
         end
         case name
         when "burl_note_create"
-          arg_i64?(args, "parent_id")
-        when "burl_note_restore"
-          nil
-        when "burl_note_move"
-          # Either end: an archived note may not be moved (only a person
-          # un-archives), and nothing may be moved into one.
-          arg_i64?(args, "id") || arg_i64?(args, "parent_id")
-          # #525: guidance is a write to the note, so an archived note
-          # refuses it like any other write. An archived note is
-          # read-only; guidance that governs agents is not an exception
-          # to that, and being able to add instructions to a note nobody
-          # may edit is the wrong way round.
-        when "burl_guidance_write"
-          arg_i64?(args, "id")
-        when "burl_note_set_body", "burl_note_set_line", "burl_note_append",
-             "burl_note_insert_lines", "burl_note_replace_lines",
-             "burl_note_set_format", "burl_note_delete",
-             "burl_annotation_add"
-          arg_i64?(args, "id")
-        when "burl_attachment_add", "burl_attachment_delete",
-             "burl_task_complete", "burl_task_create", "burl_task_edit",
-             "burl_task_delete", "burl_task_move", "burl_question_ask", "burl_question_stale",
-             "burl_table_set_cell", "burl_table_add_row", "burl_board_move"
-          arg_i64?(args, "note_id")
+          [parent_arg(args)].compact
         when "burl_annotation_remove", "burl_annotation_restore"
           # Names a remark, not a note. Its note is read off the rows, as
           # `#refuse_if_archived` reads the flag, adding no `Notes` read.
-          # An unknown remark gives nil, and the handler refuses it.
-          arg_s?(args, "stable_id").try do |sid|
-            Annotations.note_id_of(@db.db, sid)
-          end
-        when "burl_shader_set", "burl_shader_delete", "burl_view_create",
-             "burl_binding_set", "burl_binding_delete"
-          nil
+          # An unknown remark gives none, and the handler refuses it.
+          [remark_arg(args).try { |sid| Annotations.note_id_of(@db.db, sid) }].compact
+        when "burl_note_restore", "burl_shader_set", "burl_shader_delete",
+             "burl_view_create", "burl_binding_set", "burl_binding_delete"
+          [] of Int64
         else
-          raise ToolFailure.new(
-            "#{name} is in MUTATING and has no archived_target arm -- a write tool " \
-            "the archived rejection cannot see. Add one before shipping it.")
+          # A move's destination is refused by `Notes#move`, which knows
+          # the Archive section too.
+          [written_note(name, args)]
         end
       end
 
@@ -688,9 +661,9 @@ module Burl
       # green-but-meaningless that way before this was narrowed.
       private def refuse_if_archived(name : String, args : JSON::Any) : Nil
         return unless MUTATING.includes?(name)
-        id = archived_target(name, args)
-        return if id.nil?
-        put_away_words(id).try { |words| raise ToolFailure.new(words) }
+        written_notes(name, args).each do |id|
+          put_away_words(id).try { |words| raise ToolFailure.new(words) }
+        end
       end
 
       # The words a write is refused with for a note that is archived or in

@@ -122,7 +122,7 @@ module Burl
       end
 
       private def note_create(args : JSON::Any) : String
-        parent_id = arg_i64?(args, "parent_id")
+        parent_id = parent_arg(args)
         fetch(parent_id) if parent_id
         format = arg_s?(args, "format") || "markdown"
         check_format(format)
@@ -175,7 +175,7 @@ module Burl
       # for why an MCP caller needs a narrower rule than the editor
       # `Blocks#merge_buffer` was written for.
       private def note_set_body(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = written_note("burl_note_set_body", args)
         fetch(id)
 
         body = arg_s?(args, "body")
@@ -334,7 +334,7 @@ module Burl
       # so an id this note does not carry is the whole thing being
       # wrong, and guessing which line was meant is not available.
       private def note_set_line(args : JSON::Any) : String
-        id = id_arg(args)
+        id = written_note("burl_note_set_line", args)
         fetch(id)
         stable_id = stable_id_arg(args)
         text = arg_s(args, "text")
@@ -464,7 +464,7 @@ module Burl
       # as `after` is. A heading that is missing or ambiguous is refused
       # before anything is written (`#resolve_section`).
       private def note_insert_lines(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = written_note("burl_note_insert_lines", args)
         note = fetch(id)
         after = arg_s?(args, "after")
         under = arg_s?(args, "under")
@@ -503,7 +503,7 @@ module Burl
       # first replacements was the alternative, and it would have Diff3'd
       # a stranger's edit into text the caller wrote to replace it.
       private def note_replace_lines(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = written_note("burl_note_replace_lines", args)
         fetch(id)
         from = arg_s(args, "from")
         to = arg_s(args, "to")
@@ -597,16 +597,16 @@ module Burl
       # `Blocks#append_paragraph` now, together with the argument for
       # why it is the same rule and not merely a similar one.
       private def note_append(args : JSON::Any) : String
-        id = id_arg(args)
+        id = written_note("burl_note_append", args)
         fetch(id)
         @notes.append_body(id, text_arg(args))
         write_result(fetch(id))
       end
 
       private def note_move(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = written_note("burl_note_move", args)
         fetch(id)
-        parent_id = arg_i64?(args, "parent_id")
+        parent_id = parent_arg(args)
         fetch(parent_id) if parent_id
 
         # `sort_key` is computed through the same two helpers the UI's
@@ -666,7 +666,7 @@ module Burl
       end
 
       private def note_set_format(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = written_note("burl_note_set_format", args)
         fetch(id)
         format = arg_s(args, "format")
         check_format(format)
@@ -715,7 +715,7 @@ module Burl
       # refused before dispatch (`#refuse_if_archived`); the section
       # itself is refused here, by `Deleted.trash!`'s own check.
       private def note_delete(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = written_note("burl_note_delete", args)
         note = fetch(id)
         if Deleted.section?(note)
           raise ToolFailure.new("note #{id} is the Deleted section. Only a person empties it, " \

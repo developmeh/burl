@@ -260,7 +260,7 @@ module Burl
       # a checkbox item is prose, so a pair appended there would be words
       # the listing could never read back as a pair.
       private def task_complete(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_task_complete", args)
         line = arg_i32?(args, "line")
         raise ToolFailure.new("Missing required argument: line") if line.nil?
         # Defaulted here rather than in the schema so that a client that
@@ -563,7 +563,7 @@ module Burl
       # line N+1 moved to line N. `#created_lines` pairs each line with the
       # id it had, and the new line with none, as `#task_delete` does.
       private def task_create(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_task_create", args)
         text = arg_s(args, "text")
         if text.blank?
           raise ToolFailure.new(
@@ -839,7 +839,7 @@ module Burl
       # line byte-identically writes nothing — there is no reason to
       # re-mint block identities for a line that did not change.
       private def task_edit(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_task_edit", args)
         line = arg_i32?(args, "line")
         raise ToolFailure.new("Missing required argument: line") if line.nil?
 
@@ -1136,7 +1136,7 @@ module Burl
       # a task"), so this tool refuses the format rather than guessing
       # at a block boundary while deleting.
       private def task_delete(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_task_delete", args)
         line = arg_i32?(args, "line")
         raise ToolFailure.new("Missing required argument: line") if line.nil?
 
@@ -1281,7 +1281,7 @@ module Burl
       # through `#merge_task_lines`: identity travels with the line, and
       # the base under it is the version this call read (#373).
       private def task_move(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_task_move", args)
         line = arg_i32?(args, "line")
         raise ToolFailure.new("Missing required argument: line") if line.nil?
         before_line = arg_i32?(args, "before_line")

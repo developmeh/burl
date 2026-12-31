@@ -673,7 +673,7 @@ module Burl
       # A write of the text already there writes nothing and moves no
       # hash, so acceptance stands (`Guidance#set`).
       private def guidance_write(args : JSON::Any) : String
-        note = fetch(arg_i64(args, "id"))
+        note = fetch(written_note("burl_guidance_write", args))
         lines = args["lines"]?.try(&.as_a?).try(&.map(&.as_s)) ||
                 raise ToolFailure.new("guidance_write needs `lines`, an array of strings")
         guidance = Guidance.new(@db.db)

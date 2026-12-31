@@ -28,7 +28,7 @@ module Burl
   module MCP
     class Tools
       private def question_ask(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_question_ask", args)
         note = fetch(note_id)
         unless note.format == "markdown"
           raise ToolFailure.new("note #{note_id} is a #{note.format} note: a question is markdown, " \
@@ -122,7 +122,7 @@ module Burl
       # included, so a heading where an answer and the word met in a drain
       # can be cleaned up (coordinator, ruling (c)).
       private def question_stale(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_question_stale", args)
         stable_id = arg_s(args, "stable_id")
         stale = arg_b?(args, "stale")
         stale = true if stale.nil?

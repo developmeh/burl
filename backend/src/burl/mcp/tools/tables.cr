@@ -97,7 +97,7 @@ module Burl
       end
 
       private def table_set_cell(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_table_set_cell", args)
         markdown_note!(note_id)
         row_id = arg_s(args, "row")
         column = table_column(args)
@@ -122,7 +122,7 @@ module Burl
       end
 
       private def table_add_row(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = written_note("burl_table_add_row", args)
         markdown_note!(note_id)
         which = arg_i64(args, "table").to_i
         cells = arg_strings?(args, "cells") || raise ToolFailure.new("burl_table_add_row needs cells, an array of strings, one per column.")

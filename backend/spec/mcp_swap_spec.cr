@@ -410,7 +410,7 @@ describe Burl::MCP::Tools do
     {false => Burl::MCP::Tools::NewerOutcome::Clean, true => Burl::MCP::Tools::NewerOutcome::Committed}.each do |commit_first, outcome|
       msw_setup(MswRefusingTools) do |_db, _notes, tools, _protocol|
         tools.as(MswRefusingTools).commit_first = commit_first
-        expect_raises(Burl::NewerFormatRefused) { tools.call("burl_annotation_add", JSON.parse("{}")) }
+        expect_raises(Burl::NewerFormatRefused) { tools.call("burl_annotation_add", JSON.parse(%({"id": 1}))) }
         tools.take_newer_outcome.should eq(outcome)
         tools.take_newer_outcome.should be_nil
       end
