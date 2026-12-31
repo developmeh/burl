@@ -583,3 +583,5 @@ merged	unit	model
 2026-12-31	MOUNTWRITE burl-mount --write saves an edited file back to its note	Claude Sonnet 5.6
 2026-12-31	SURVIVORS-1 specs for six lines the mutation run found unchecked	Claude Sonnet 5.6
 2026-12-31	ASKKEPT a kept write and a link id hold a question's ticks too	Claude Sonnet 5.6
+2026-12-31	CODENOTICE each use of a code is said until it is answered	Claude Opus 5.6
+2026-12-31	ENDREQUESTS End access takes away the pairing requests that wait	Claude Opus 5.6
