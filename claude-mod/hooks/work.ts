@@ -152,6 +152,10 @@ export function workRows(input: WorkInput, cells: number): WorkRun[][] {
       rows.push([{ text: 'o ', tone: 'lane' }, { text: first ?? '', tone: 'text' }])
       for (const row of more) rows.push([{ text: `  ${row}`, tone: 'text' }])
     }
+    // A note read as a first page: a list that ends without a word reads as
+    // the whole list. The app's words for it (app_embed.cr).
+    const unshown = count.total - lines.length
+    if (unshown > 0) rows.push([{ text: cut(`${unshown} more line${unshown === 1 ? '' : 's'}`, cells), tone: 'dim' }])
   }
   rows.push(...waitSection(input.waits ?? [], cells, input.owner), rule, [{ text: cut(FOOTER, cells), tone: 'dim' }])
 

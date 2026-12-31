@@ -174,7 +174,9 @@ unbinds. A note titled `TODO release-1.2 (2026-11-06)` is shown as
 the first line still open. It is hidden while the work pane is open.
 
 **`/burl-work`** opens the work pane beside the chat: the notebook, the
-note's parent, and every line of the note, done ones ticked. When a
+note's parent, and every line of the note, done ones ticked; a note too
+long for Claude Code to hand the mod whole shows its first lines, under
+the count of the whole note. When a
 session binds a note, the mod opens the pane by itself. A pane the mod
 opens is drawn at 110 columns or wider once someone has typed
 `/burl-work`. Closing the pane by hand takes that back until `/burl-work`

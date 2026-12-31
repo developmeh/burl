@@ -24,6 +24,9 @@ type Note = {
   // The note's lines in order, for the work pane. When set, they give
   // burl_task_list its counts and rows in place of `open` and `done`.
   lines?: { text: string; done: boolean }[]
+  // The most `limit` whose answer Claude Code passes on: a longer one comes
+  // back as its refusal in words, as the engine does it.
+  fits?: number
 }
 
 // burl_task_list's answer from a note's `lines`: each list's count, and its
@@ -35,8 +38,12 @@ function listOf(lines: { text: string; done: boolean }[], args: Record<string, u
   const done = rows.filter(row => row.done)
 
   return {
-    open: { count: open.length, tasks: open.slice(0, limit) },
-    done: { count: done.length, tasks: args.include_done === true ? done.slice(0, limit) : [] },
+    open: { count: open.length, tasks: open.slice(0, limit), truncated: limit < open.length },
+    done: {
+      count: done.length,
+      tasks: args.include_done === true ? done.slice(0, limit) : [],
+      truncated: args.include_done === true ? limit < done.length : done.length > 0,
+    },
   }
 }
 
@@ -67,6 +74,10 @@ function stubBurl(on: On, notes: Record<number, Note>) {
     const note = notes[id]
     if (note === undefined) {
       return { value: { content: [{ type: 'text', text: `No note with id ${id}` }], isError: true } }
+    }
+    if (e.tool === 'burl_task_list' && note.fits !== undefined && Number(e.args.limit) > note.fits) {
+      const text = 'Error: result (2,316,551 characters across 1 line) exceeds maximum allowed tokens. Output has been saved to /x'
+      return { value: { content: [{ type: 'text', text }], isError: false } }
     }
     const first = { text: note.next ?? 'An open line', pairs: note.worktree ? { worktree: note.worktree } : {} }
     const json =
@@ -1379,4 +1390,43 @@ test('a file the search found that is not a notebook is named alone', async ($, 
   await clock.advance(10_000)
 
   expect(engine.last()).toBe('~/code/project.burl is not a burl notebook')
+})
+
+// A note whose every line is more than Claude Code passes to a mod was
+// refused as one burl could not list (note 1357, 2026-12-30).
+test('a note too long to list whole binds on a first page, and the next full read asks for that page', async ($, on) => {
+  mock.clock(on, { now: START })
+  const lines = Array.from({ length: 100 }, (_, at) => ({ text: `line ${at}`, done: at % 10 === 0 }))
+  const burl = stubBurl(on, { 70: { title: 'TODO lane-long', format: 'todotxt', open: 0, done: 0, lines, fits: 30 } })
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const bound = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 70 })
+
+  expect(JSON.stringify(bound)).toContain('10/100 done')
+  const limits = () => burl.sent.filter(call => call.tool === 'burl_task_list').map(call => call.args.limit)
+  expect(limits()).toEqual([2000, 60, 25])
+})
+// The pane stops where the open list's page does, so a ticked line past it is
+// not drawn over a gap; and a read with the pane up asks for that page at once.
+test('the pane of a note too long to list whole shows its first page, with no gap', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const lines = Array.from({ length: 100 }, (_, at) => ({ text: `line ${at}`, done: at % 10 === 0 }))
+  const burl = stubBurl(on, { 70: { title: 'TODO lane-long', format: 'todotxt', open: 0, done: 0, lines, fits: 30 } })
+  const engine = stubEngine(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 70 })
+
+  await openWork($, engine)
+  const drawn = (await workPane($, 50)).join('\n')
+  expect(drawn).toContain('line 27')
+  expect(drawn).not.toContain('line 30')
+  // Lines 0 to 27 are drawn, and the pane says how many are not.
+  expect(drawn).toContain('72 more lines')
+
+  const before = burl.sent.length
+  await endTurn($, clock)
+  const asked = burl.sent.slice(before).filter(call => call.tool === 'burl_task_list').map(call => call.args.limit)
+  expect(asked).toEqual([25])
 })
