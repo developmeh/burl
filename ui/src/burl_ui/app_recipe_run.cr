@@ -515,7 +515,8 @@ module Burl
       # about (`#recipe_must_read`), until the accept panel is open and
       # the end of what it accepts has been on screen (F3, Paul: "accept is dimmed and refused until the
       # end has been drawn once"): what it accepts is everything the panel
-      # lists, so none of it may be accepted unseen.
+      # lists, so none of it may be accepted unseen. The question before a
+      # run holds every recipe to that (REVIEW 3101).
       def recipe_accept_confirm! : Nil
         id = @body_note_id || return
         return unless recipe_run_bar?
@@ -524,8 +525,11 @@ module Burl
         end
         flush_body! if @body_autosaver.dirty?
         shown = nil
-        if why = recipe_must_read(id)
-          return say_status!(why) unless recipe_run_state.try(&.panel.accept?)
+        why = recipe_must_read(id)
+        # The question before a run is read to its end whatever the recipe
+        # holds, and its accept takes only the text that was shown.
+        if why || recipe_run_state.try(&.asked)
+          return say_status!(why || "Open read and accept first.") unless recipe_run_state.try(&.panel.accept?)
           shown = recipe_run_state.try(&.accept_shown)
           return say_status!("Read to the end to accept: scroll the panel down.") unless recipe_accept_end_seen? && shown
         end
