@@ -1,4 +1,5 @@
 require "json"
+require "./sets"
 
 module BurlRecipe
   # Splits one line into tokens: `[[links]]`, "quoted" values, inline JSON
@@ -77,7 +78,7 @@ module BurlRecipe
     private def self.json(chars : Array(Char), at : Int32) : Token
       stop = json_end(chars, at)
       text = part(chars, at, stop || chars.size)
-      Token.new(TokenKind::Json, text, at, stop || chars.size, closed: !stop.nil? && parses?(text))
+      Token.new(TokenKind::Json, text, at, stop || chars.size, closed: !stop.nil? && Sets.parses?(text))
     end
 
     private def self.json_end(chars : Array(Char), at : Int32) : Int32?
@@ -105,13 +106,6 @@ module BurlRecipe
         end
       end
       nil
-    end
-
-    private def self.parses?(text : String) : Bool
-      JSON.parse(text)
-      true
-    rescue JSON::ParseException
-      false
     end
   end
 end
