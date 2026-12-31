@@ -533,3 +533,16 @@ describe Burl::UI::CrashReport do
     end
   end
 end
+
+describe "Burl::UI::CrashReport, when the handle was opened" do
+  it "says the time it knows" do
+    md = Burl::UI::CrashReport.render(raised, sample_context(connection: sample_connection))
+    md.should contain "| handle opened | 2026-09-16 09:30:00 "
+  end
+
+  it "says unknown for a time it does not know" do
+    blank = Burl::UI::CrashReport::Connection.new(unreadable: %w[data_version])
+    md = Burl::UI::CrashReport.render(raised, sample_context(connection: blank))
+    md.should contain "| handle opened | unknown |"
+  end
+end

@@ -732,3 +732,10 @@ describe Burl::UI::Footer do
     end
   end
 end
+
+describe "Burl::UI::Footer.truncate at the exact width" do
+  it "leaves a text exactly as wide as its room alone" do
+    # Three letters at 6 each.
+    Burl::UI::Footer.truncate("abc", 18) { |s| s.size * 6 }.should eq("abc")
+  end
+end

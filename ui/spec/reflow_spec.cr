@@ -561,3 +561,15 @@ describe Burl::UI::Reflow do
     MD
   end
 end
+
+describe "Burl::UI::Reflow, a heading with no blank line above it" do
+  it "is not joined onto the paragraph above" do
+    source = "body text\n## A heading"
+    Burl::UI::Reflow.unwrap(source).should eq(source)
+  end
+
+  it "is not joined onto the list item above" do
+    source = "- item\n## A heading"
+    Burl::UI::Reflow.unwrap(source).should eq(source)
+  end
+end
