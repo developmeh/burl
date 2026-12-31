@@ -137,15 +137,9 @@ module Burl
         end
       end
 
-      # The copy deleted, subtree and all, which is what it added.
+      # The copy is what it added.
       def undo(notes : Notes, undo : JSON::Any) : Nil
-        Verbs.check!(notes, undo)
-        # nil when the run found the note already made and wrote nothing.
-        made = undo["data"]["made"].as_i64? || return
-        notes.atomically do
-          notes.delete(made) if notes.find(made)
-          notes.unbind!(Verbs.bindings_of(undo["data"]["bindings"]?))
-        end
+        Verbs.unmake(notes, undo)
       end
 
       def preview(notes : Notes, args : Args) : Preview

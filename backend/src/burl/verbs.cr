@@ -243,6 +243,19 @@ module Burl
       end
     end
 
+    # Undoes a run that made a note: the note is deleted, subtree and all,
+    # then the links it bound wait for its title again, in that order, as
+    # note.retitle's do.
+    def self.unmake(notes : Notes, undo : JSON::Any) : Nil
+      check!(notes, undo)
+      # nil when the run found the note already made and wrote nothing.
+      made = undo["data"]["made"].as_i64? || return
+      notes.atomically do
+        notes.delete(made) if notes.find(made)
+        notes.unbind!(bindings_of(undo["data"]["bindings"]?))
+      end
+    end
+
     # A note as an undo's refusal names it to a person: its title, or that
     # it is gone, and never its number.
     def self.title_for_undo(notes : Notes, id : Int64) : String

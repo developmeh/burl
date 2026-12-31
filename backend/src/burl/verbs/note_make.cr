@@ -96,15 +96,9 @@ module Burl
         done.not_nil!
       end
 
-      # The note deleted, which is what it added, then the links it bound
-      # waiting for its title again: in that order, as note.retitle's are.
+      # The note is what it added.
       def undo(notes : Notes, undo : JSON::Any) : Nil
-        Verbs.check!(notes, undo)
-        made = undo["data"]["made"].as_i64? || return
-        notes.atomically do
-          notes.delete(made) if notes.find(made)
-          notes.unbind!(Verbs.bindings_of(undo["data"]["bindings"]?))
-        end
+        Verbs.unmake(notes, undo)
       end
 
       def preview(notes : Notes, args : Args) : Preview
