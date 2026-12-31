@@ -1,4 +1,5 @@
 require "cmark"
+require "burl-backend/burl/source_offsets"
 
 module Burl
   module UI
@@ -506,36 +507,13 @@ module Burl
       # walks from the first byte, once per offset, which made a long
       # non-ASCII note quadratic to open (#574).
       private struct SourceIndex
-        def initialize(@source : String)
-          @ascii = @source.ascii_only?
-          @line_bytes = [0]
-          @source.each_byte.with_index { |b, i| @line_bytes << i + 1 if b == '\n'.ord }
-          @char_at_byte = @ascii ? [] of Int32 : char_at_byte(@source)
-        end
+        include Burl::SourceOffsets
 
         # The 0-based line *n* of the source, without its newline.
         def line(n : Int32) : String
           from = @line_bytes[n]? || return ""
           upto = @line_bytes[n + 1]?.try(&.pred) || @source.bytesize
           @source.byte_slice(from, upto - from)
-        end
-
-        # For each byte index, the index of the character starting there,
-        # or -1 inside a character; `bytesize` maps to `size`. Exactly
-        # `byte_index_to_char_index`'s answers, `nil` as -1: `Char::Reader`
-        # steps the same positions that method walks, invalid bytes
-        # included.
-        private def char_at_byte(source : String) : Array(Int32)
-          table = Array(Int32).new(source.bytesize + 1, -1)
-          reader = Char::Reader.new(source)
-          index = 0
-          while reader.has_next?
-            table[reader.pos] = index
-            index += 1
-            reader.next_char
-          end
-          table[source.bytesize] = index
-          table
         end
 
         # A half-open character range, or {-1, -1} when cmark has no

@@ -1,5 +1,6 @@
 require "cmark"
 require "./cmark_doc"
+require "./source_offsets"
 
 module Burl
   # Where the code is in a markdown body: every fenced or indented code
@@ -63,35 +64,12 @@ module Burl
     # require: an end column can name the last byte of a multi-byte
     # character, so it steps back to the character's first byte.
     #
-    # Now the same construction as `SourceIndex` too: a byte-to-character
-    # table made once, in place of `String#byte_index_to_char_index`, which
-    # walks from the start of a non-ASCII string on every call. This ran it
-    # twice per code node, and on a 101 KB non-ASCII note that was 54 ms of
-    # every save's ZIP tail (plan 1509, 2026-11-18).
+    # Both look bytes up in `SourceOffsets`' table rather than call
+    # `String#byte_index_to_char_index`, which walks from the start of a
+    # non-ASCII string on every call: twice per code node, 54 ms of a save's
+    # ZIP tail on a 101 KB non-ASCII note (plan 1509, 2026-11-18).
     private struct Index
-      def initialize(@source : String)
-        @ascii = @source.ascii_only?
-        @line_bytes = [0]
-        @source.each_byte.with_index { |b, i| @line_bytes << i + 1 if b == '\n'.ord }
-        @char_at_byte = @ascii ? [] of Int32 : char_at_byte(@source)
-      end
-
-      # For each byte index, the index of the character starting there, or
-      # -1 inside a character; `bytesize` maps to `size`. Exactly
-      # `byte_index_to_char_index`'s answers, `nil` as -1: `Char::Reader`
-      # steps the same positions that method walks, invalid bytes included.
-      private def char_at_byte(source : String) : Array(Int32)
-        table = Array(Int32).new(source.bytesize + 1, -1)
-        reader = Char::Reader.new(source)
-        index = 0
-        while reader.has_next?
-          table[reader.pos] = index
-          index += 1
-          reader.next_char
-        end
-        table[source.bytesize] = index
-        table
-      end
+      include SourceOffsets
 
       def range(start_line : Int32, start_col : Int32, end_line : Int32, end_col : Int32) : {Int32, Int32}?
         a = offset(start_line, start_col)
