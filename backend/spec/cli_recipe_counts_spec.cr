@@ -76,6 +76,19 @@ describe "burl-backend recipe-counts" do
     end
   end
 
+  it "says the delete failed, and exits nonzero, when the counts stay" do
+    with_notebook do |path, id|
+      Counts.new.add(id, {"whole: " + steps(0) => Counts::Delta.new(runs: 1)}, "2026-12-25")
+      File.chmod(Counts.default_dir, 0o500)
+      begin
+        cli("recipe-counts", path, "--delete").should eq({Burl::CLI::REFUSED, "", "Could not delete the counts for this notebook: Permission denied\n"})
+      ensure
+        File.chmod(Counts.default_dir, 0o700)
+      end
+      Counts.new.read(id).state.counted?.should be_true
+    end
+  end
+
   it "says when the counts cannot be read, and still deletes them" do
     with_notebook do |path, id|
       Dir.mkdir_p(Counts.default_dir)
