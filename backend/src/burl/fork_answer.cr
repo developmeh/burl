@@ -30,6 +30,10 @@ module Burl
       end
     end
 
+    # For specs only: called once a computed answer's reading has ended,
+    # before anything is worked out from it. Nil outside specs.
+    class_property on_answer_read : Proc(Nil)? = nil
+
     # `objects` come children before parents, each one `root` reaches.
     record Answer, copy_id : String, root : String, note_count : Int32, guidance : String,
       objects : Array(Merkle::Blob), notes : Array(SyncExchange::NoteRow),
@@ -65,6 +69,7 @@ module Burl
           read = read_rows(reader, note_id, choices, Time.instant + read_limit)
           {read, answer_identity(reader, read, peer_format)}
         end
+        on_answer_read.try(&.call)
         compute(rows, identity, choices, copy_id, minted)
       ensure
         reader.close
