@@ -30,6 +30,8 @@ private DELETED  = /is in Deleted: it is read-only.*burl_note_restore with its i
 # One argument of a tool and the other names its description gives it.
 private record Argument, names : Array(String), integer : Bool
 
+# Other names are found only where a description ends "(or a, b)". A name the
+# code takes and the tool list does not write that way is not covered here.
 private def arguments_of(definition : Burl::MCP::Tools::Definition) : Array(Argument)
   properties = JSON.parse(definition.input_schema)["properties"]?.try(&.as_h) || {} of String => JSON::Any
   properties.compact_map do |key, property|
