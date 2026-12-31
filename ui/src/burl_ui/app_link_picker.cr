@@ -661,7 +661,8 @@ module Burl
       #
       # The same three calls `#draw_body_pane`'s own caret loop makes --
       # `wrapped_lines`, `visual_index_of`, and `#prefix_width` of the
-      # line's prefix -- because a dropdown anchored by any other
+      # line's prefix, all over the drawn buffer (`#body_layout`), where a
+      # bound link's id is hidden -- because a dropdown anchored by any other
       # arithmetic would drift away from the caret it is completing,
       # which is the exact bug this codebase already had to find by hand
       # once for clicks (`App#visual_column_for_pixel`).
@@ -672,9 +673,10 @@ module Burl
       # regular face's width would sit several pixels to the left of the
       # caret it belongs to.
       private def link_picker_caret_pixel : Tuple(Int32, Int32)?
-        wrapped = @body_editor.wrapped_lines(@body_wrap)
-        cursor = @body_editor.cursor
-        return nil unless visual = @body_editor.visual_index_of(cursor, wrapped)
+        layout = body_layout
+        wrapped = layout.wrapped_lines(@body_wrap)
+        cursor = display_pos(@body_editor.cursor)
+        return nil unless visual = layout.visual_index_of(cursor, wrapped)
         return nil unless wl = wrapped[visual]?
         # `visual` is a wrapped index; where it is drawn is a visual row,
         # which a card slot above the caret moves (plan 185 S2b).
