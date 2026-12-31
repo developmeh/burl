@@ -3226,10 +3226,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // then shows the page again with its marks.
     private fun saveRemark(of: String, note: Long, sid: String, text: String) {
         // The sheet stays up with the text, to be saved once its notebook shows.
-        if (of != nb) { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_LONG).show(); return }
+        if (of != nb) { Toast.makeText(this, "Remark not saved.", Toast.LENGTH_LONG).show(); return }
         engine.execute {
             if (!holds(of)) {
-                runOnUiThread { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_LONG).show() }
+                runOnUiThread { Toast.makeText(this, "Remark not saved.", Toast.LENGTH_LONG).show() }
                 return@execute
             }
             val answer = Engine.remark(note, sid, text)
@@ -3294,7 +3294,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // questions cannot be read or answered yet. The strip shows grayed
         // and says when; the open behind the sync draws the real one.
         readOnlyFor?.let { label ->
-            val saved = row?.takeIf { open > 0 || owed > 0 }?.let { askedFor(it.id) }
+            val of = screenNb
+            val saved = row?.takeIf { of != null && (open > 0 || owed > 0) }?.let { askedFor(it.id, of!!) }
             if (row != null && saved != null) {
                 if (answerStrip?.takeIf { !it.closed } != null && answerNote == row.id && stripFromAsked) return paintGivenStrip()
                 dropAnswerStrip()
