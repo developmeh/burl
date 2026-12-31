@@ -13,8 +13,6 @@ module BurlMd
 
     TASK = /\A[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\](?:[ \t]|\z)/
 
-    private SENTINEL = /zzburlreview(\d+)zz/
-
     private record Candidate, match : Regex::MatchData, closer : Bool do
       def from : Int32
         match.byte_begin(0)
@@ -29,11 +27,26 @@ module BurlMd
 
     # What one parse says about the body.
     private class Tree
+      # A word the body does not hold, which stands for a mark in the parse.
+      getter word : String
       getter words = Set(Int32).new # candidate lines read as words
       getter headings = [] of Heading
       getter blocks = {} of Int32 => Int32 # a marked code block's first line to its last
       getter rows = Set(Int32).new         # table lines
       getter images = [] of {Int32, String}
+
+      def initialize(@word)
+      end
+
+      # The candidate line *text* names, if it holds the word.
+      def line_in(text : String) : Int32?
+        at = text.index(word) || return nil
+        text[(at + word.size)..].to_i?(strict: false)
+      end
+
+      def lines_in(text : String, & : Int32 ->) : Nil
+        text.split(word).skip(1).each { |rest| rest.to_i?(strict: false).try { |i| yield i } }
+      end
     end
 
     # *line* without a mark that ends it, and the spaces before the mark.
@@ -74,11 +87,15 @@ module BurlMd
     end
 
     private def self.parse(lines : Array(String), candidates : Hash(Int32, Candidate)) : Tree
+      word = "zzburlreview"
+      while lines.any?(&.includes?(word))
+        word += "q"
+      end
       swapped = lines.map_with_index do |line, i|
         next line unless c = candidates[i]?
-        "#{line.byte_slice(0, c.from)}zzburlreview#{i}zz#{line.byte_slice(c.to)}"
+        "#{line.byte_slice(0, c.from)}#{word}#{i}zz#{line.byte_slice(c.to)}"
       end
-      tree = Tree.new
+      tree = Tree.new(word)
       Doc.with_tree(Doc.spaced_returns(swapped.join('\n'))) { |root| walk(root, tree) }
       tree
     end
@@ -86,13 +103,13 @@ module BurlMd
     private def self.walk(p : Doc::NodeP, tree : Tree) : Nil
       case Doc.type(p)
       when .text?
-        Doc.literal(p).try &.scan(SENTINEL) { |m| m[1].to_i?.try { |i| tree.words << i } }
+        Doc.literal(p).try { |text| tree.lines_in(text) { |i| tree.words << i } }
       when .heading?
         tree.headings << heading(p)
       when .code_block?
         first = Doc.line(p)
         info = Doc::Lib.cmark_node_get_fence_info(p)
-        if !info.null? && SENTINEL.match(String.new(info).scrub).try(&.[1].to_i?) == first
+        if !info.null? && tree.line_in(String.new(info).scrub) == first
           tree.words << first
           tree.blocks[first] = Doc::Lib.cmark_node_get_end_line(p).to_i - 1
         end
