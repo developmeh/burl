@@ -32,6 +32,20 @@ class Burl::UI::App
     @jobs.drain(10.seconds)
   end
 
+  # The names pass once the text has rested, then the read of the first
+  # calls, which starts when that pass has landed.
+  def nc_read! : Nil
+    recipe_names_tick!(0.0)
+    recipe_names_tick!(Burl::UI::NamePassClock::PAUSE)
+    @jobs.drain(10.seconds)
+    recipe_names_tick!(0.0)
+    @jobs.drain(10.seconds)
+  end
+
+  def nc_reading? : Bool
+    @jobs.busy?(CALLS_JOB)
+  end
+
   def nc_accept! : Nil
     recipe_accept!
     recipe_accept_confirm!
@@ -133,6 +147,92 @@ describe "the card of a name set inside a verb" do
       app.nc_card(NC_KIDS).should eq NC_CARD + ["from this run"]
       app.run_script("recipe-undo-run")
       app.nc_card(NC_KIDS).should eq NC_UNREAD
+    end
+  end
+end
+
+describe "the card of a name set inside a verb, with no preview" do
+  it "shows the first call's value once the background has read it" do
+    with_test_db do |db|
+      app, _ = nc_app(db)
+      app.nc_read!
+      card = app.nc_card(NC_KIDS)
+      card[...-1].should eq NC_CARD
+      card.last.should start_with "read just now, "
+    end
+  end
+
+  it "shows the preview's value over the one read in the background" do
+    with_test_db do |db|
+      app, _ = nc_app(db)
+      app.nc_read!
+      app.nc_preview!
+      app.nc_card(NC_KIDS).last.should start_with "from the preview, "
+    end
+  end
+
+  it "says the value is from before until it is read again" do
+    with_test_db do |db|
+      app, notes = nc_app(db)
+      app.nc_read!
+      notes.create(nil, "Another")
+      app.nc_card(NC_KIDS).last.should eq "from before your last change"
+      app.nc_read!
+      app.nc_card(NC_KIDS).last.should start_with "read just now, "
+    end
+  end
+
+  it "says why when the conditions would skip the run" do
+    with_test_db do |db|
+      app, _ = nc_app(db, NC_BODY.sub("devlog\n", "devlog\n  Only if [[Burl]] has 9 open tasks\n"))
+      app.nc_read!
+      app.nc_card(NC_KIDS).should eq ["kids  notes, set on line 10", "not run: the condition on line 2 is not met"]
+    end
+  end
+
+  it "starts no read for a recipe with no name inside a verb" do
+    with_test_db do |db|
+      app, _ = nc_app(db, "Recipe: R\n  Notes of [[Burl]] as entries\n")
+      app.recipe_names_tick!(0.0)
+      app.recipe_names_tick!(Burl::UI::NamePassClock::PAUSE)
+      app.@jobs.drain(10.seconds)
+      app.recipe_names_tick!(0.0)
+      app.nc_reading?.should be_false
+    end
+  end
+
+  it "leaves the notebook's folder as it was, byte for byte" do
+    dir = File.tempname("burl-calls")
+    Dir.mkdir(dir)
+    begin
+      path = File.join(dir, "n.burl")
+      db = Burl::Database.create(path)
+      notes = Burl::Notes.new(db.db)
+      burl = notes.create(nil, "Burl")
+      notes.create(burl.id, "Index")
+      notes.create(burl.id, "Alpha")
+      recipe = notes.create(nil, "R", NC_BODY, format: "recipe").id
+      db.save
+      db.close
+      bytes = -> { Dir.children(dir).sort!.map { |name| {name, File.read(File.join(dir, name))} } }
+      before = bytes.call
+      clock = Burl::UI::NamePassClock(Burl::UI::App::NamesKey).new
+      read = Burl::UI::App.recipe_calls_job(path, NC_BODY, "recipe", recipe, Time.utc(2026, 8, 23), clock)
+      read.as(Burl::Recipe::NamePass::Calls).calls.should_not be_empty
+      bytes.call.should eq before
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "gives way once the text it was started for has changed" do
+    with_test_db do |db|
+      clock = Burl::UI::NamePassClock(Burl::UI::App::NamesKey).new
+      clock.tick({1_i64, 1_u64, 0_i64, 0_i64}, 0.0, quiet: true, running: false)
+      clock.tick({1_i64, 1_u64, 0_i64, 0_i64}, 1.0, quiet: true, running: false).should be_true
+      clock.tick({1_i64, 2_u64, 0_i64, 0_i64}, 0.0, quiet: true, running: false)
+      read = Burl::UI::App.recipe_calls_job(db.path, NC_BODY, "recipe", 1_i64, Time.utc(2026, 8, 23), clock)
+      read.should eq Burl::UI::App::NamesEnd::GaveWay
     end
   end
 end
