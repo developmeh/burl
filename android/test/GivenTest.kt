@@ -101,6 +101,9 @@ fun main() {
     val opens = app.indices.filter { "Engine.open(" in app[it] }
     check("there are opens to hold", opens.isNotEmpty(), true)
     check("every open writes what was given", opens.filterNot { at -> app.subList(at, minOf(at + 6, app.size)).any { "writeGiven(" in it } }.map { it + 1 }, emptyList<Int>())
+    check("what was kept is signed as its own notebook's pairing says",
+        app.joinToString("\n").substringAfter("private fun writeGiven(").substringBefore("\n    }\n")
+            .let { "answerSigner(keptPairing(id)" in it && "answerSigner()" !in it }, true)
     fun body(head: String): String {
         val at = app.indexOfFirst { head in it }
         if (at < 0) return ""
