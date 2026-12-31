@@ -369,6 +369,34 @@ module Burl
         state = recipe_run_state || return
         state.rows_open = !state.rows_open
       end
+
+      # What a reading step gives, `value`, in its preview and in
+      # step-through once it ran: "gives 3 tasks: Buy stamps +home, Call
+      # plumber +home, Read a book +fun", "gives 0 files", or a row's first
+      # cell. A call to a verb whose steps only read hands back no value, so
+      # it "only reads" (REVIEW 2848; frame readstep-02). Nil for a step that
+      # may write, which says its changes.
+      private def recipe_gives_text(step : Burl::Recipe::Run::Step, value : Burl::Recipe::Run::Value?,
+                                    passed : Burl::Recipe::Run::Passed? = nil) : String?
+        return nil unless step.only_reads?
+        case value
+        when BurlRecipe::SetValue
+          # Notes a list held that the step passed over are counted, so none
+          # is left out in silence.
+          from = passed.try { |skip| " from #{skip.notes} notes" }
+          over = passed.try { |skip| "; #{skip.over} cannot hold #{skip.what}" }
+          return "gives #{value.noun}#{from}#{over}" if value.count.zero?
+          more = value.count > RECIPE_GIVES_SHOWN ? ", ..." : ""
+          "gives #{value.noun}#{from}: #{value.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}#{over}"
+        when BurlRecipe::Row  then "gives a row: #{value.key}"
+        when BurlRecipe::Task then "gives a task: #{value.text}"
+        when String           then "gives #{value}"
+        else                       "only reads"
+        end
+      end
+
+      # How many of a reading step's items its preview names.
+      RECIPE_GIVES_SHOWN = 3
     end
   end
 end
