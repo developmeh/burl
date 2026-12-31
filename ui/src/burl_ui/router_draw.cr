@@ -251,10 +251,6 @@ module Burl
           Raylib.draw_text_ex(face, text, Raylib::Vector2.new(x: x.to_f32, y: y.to_f32), size.to_f32, 1_f32, color)
         end
 
-        private def self.width_of(face : Raylib::Font, text : String, size : Int32) : Int32
-          Raylib.measure_text_ex(face, text, size.to_f32, 1_f32).x.to_i
-        end
-
         private def self.title_bar(width : Int32, faces : Faces) : Nil
           Raylib.draw_rectangle(0, 0, width, BAR_H, Chrome.control)
           Raylib.draw_rectangle(0, BAR_H, width, 1, Chrome.rule)
@@ -414,23 +410,6 @@ module Burl
           return unless focused
           offset = width_of(faces.mono, edit.text[edit.view_start, edit.caret - edit.view_start], 13)
           Raylib.draw_rectangle(x + 8 + offset, y + 5, 1, h - 10, Chrome.ink)
-        end
-
-        # `text` broken into lines no wider than `max` pixels, at spaces.
-        private def self.wrap(text : String, max : Int32, face : Raylib::Font, size : Int32) : Array(String)
-          lines = [] of String
-          current = ""
-          text.split(' ').each do |word|
-            candidate = current.empty? ? word : "#{current} #{word}"
-            if width_of(face, candidate, size) > max && !current.empty?
-              lines << current
-              current = word
-            else
-              current = candidate
-            end
-          end
-          lines << current unless current.empty?
-          lines
         end
 
         private def self.primary_button(button : RaylibWidgets::Button, faces : Faces) : Nil

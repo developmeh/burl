@@ -447,10 +447,6 @@ module Burl
           Raylib.draw_text_ex(face, text, Raylib::Vector2.new(x: x.to_f32, y: y.to_f32), size.to_f32, 1_f32, color)
         end
 
-        private def self.width_of(face : Raylib::Font, text : String, size : Int32) : Int32
-          Raylib.measure_text_ex(face, text, size.to_f32, 1_f32).x.to_i
-        end
-
         private def self.pill(label : String, color : Raylib::Color, x : Int32, y : Int32, faces : Faces) : Nil
           w = width_of(faces.regular, label, 13) + 20
           outline(x, y, w, 22, color)
@@ -469,22 +465,6 @@ module Burl
           Raylib.draw_rectangle(x, y, w, h, Chrome.accent)
           outline(x, y, w, h, Chrome.border)
           text(faces.regular, label, x + 14, y + (h - 14) // 2, 14, Chrome.ink)
-        end
-
-        private def self.wrap(text : String, max : Int32, face : Raylib::Font, size : Int32) : Array(String)
-          lines = [] of String
-          current = ""
-          text.split(' ').each do |word|
-            candidate = current.empty? ? word : "#{current} #{word}"
-            if width_of(face, candidate, size) > max && !current.empty?
-              lines << current
-              current = word
-            else
-              current = candidate
-            end
-          end
-          lines << current unless current.empty?
-          lines
         end
       end
     end
