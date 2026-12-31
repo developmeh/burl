@@ -3,6 +3,6 @@ Recipe: r
   Add text to [[Log]]:
 --- todo.txt Log
 --- mark 2
-No verb reads this step. Did you mean "Add rows to {n: note} from {t: tasks}"?
+No verb reads this step. Did you mean "Add text {t: text} to {n: note}"?
 --- mark 2
 Put a table or a """ text block under this step, indented deeper, or remove the : at its end
