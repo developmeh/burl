@@ -64,6 +64,10 @@ class Burl::UI::App
     apply_pane_row!(@splitter.position)
   end
 
+  def rfr_status : String?
+    @link_status
+  end
+
   def rfr_paused? : Bool
     recipe_run_state.try(&.run.try(&.status.paused?)) || false
   end
@@ -209,6 +213,19 @@ describe "REVIEW 3101: the question before a first run by hand" do
       c.app.rfr_act!("recipe-accept-confirm")
       c.acceptance.accepted?(recipe.id).should be_false
       c.titles.should be_empty
+    end
+  end
+
+  it "says it was the recipe that changed when its own text was rewritten after it was read" do
+    rfr_window do |c|
+      recipe = c.notes.create(nil, "Weekly", RFR_TWO, format: "recipe")
+      c.app.rfr_open!(recipe.id)
+      c.app.rfr_act!("recipe-run")
+      c.app.rfr_read_to_end!
+      c.notes.set_body(recipe.id, RFR_TWO.sub("Other", "Firsts"))
+      c.app.rfr_act!("recipe-accept-confirm")
+      c.acceptance.accepted?(recipe.id).should be_false
+      c.app.rfr_status.should eq("This recipe changed after you read it: read it again, then accept.")
     end
   end
 
