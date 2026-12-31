@@ -714,7 +714,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 // screen's foot instead of closing, shows the page undimmed above it, and
 // opens full again on a tap or a drag up (SheetGeometry.release).
 @SuppressLint("ClickableViewAccessibility")
-class Sheet(private val a: Activity, private val s: Screens, private val host: FrameLayout,
+class Sheet(private val a: Activity, private val s: Screens, private var host: FrameLayout,
             content: View, private val halfStop: Boolean = true, private val startFull: Boolean = false,
             private val peek: View? = null, foot: View? = null, head: View? = null, private val onClosed: () -> Unit) {
     // What a sheet shows: its content and, for some, a foot pinned below it
@@ -819,6 +819,20 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     // a rotation, the sheet was thrown away with it and this never came up.
     private val resize = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
         if (!closed && stop != SheetGeometry.Stop.CLOSED && bottom - top != oldBottom - oldTop) host.post { if (!closed) settle(stop) }
+    }
+
+    // The screen was drawn again: the same sheet, at the stop it was at, on
+    // the new frame.
+    fun moveTo(to: FrameLayout) {
+        if (closed || to === host) return
+        host.removeOnLayoutChangeListener(resize)
+        host.removeView(scrim)
+        host.removeView(panel)
+        host = to
+        host.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        host.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            .apply { topMargin = top() })
+        host.addOnLayoutChangeListener(resize)
     }
 
     // Opens it at full height, from the strip (the ? list's Answer).

@@ -114,6 +114,8 @@ object Engine {
 class MainActivity : Activity(), SyncRunner.Viewer {
     companion object {
         const val TAG = "burl-engine"
+        // The engine's words for a write whose note reads otherwise now.
+        private const val CHANGED = "the note changed under the answer"
         // Where the one copy lived before DROID-MULTI: pulled from home
         // (SLICE DROID-PULL), or put there with `adb shell run-as` for a
         // test. The first start of this build moves it to notebooks/nb1/.
@@ -3097,6 +3099,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // the page shows: "just now" becomes the time.
     private fun showNotebook(strip: View? = null) {
         // The notebook this screen, and any sheet opened on it, belongs to.
+        // Drawn again for the same one, an open sheet stands, with what is
+        // picked and typed in it.
+        val redrawn = screenNb == nb && notebookFrame?.let { it.parent === root } == true
+        val standingStrip = answerStrip?.takeIf { redrawn && !it.closed && sheetUp(it) }
+        val standingSheet = sheet?.takeIf { redrawn && !it.closed }
         screenNb = nb
         val (words, ok) = if (syncingHere) CopyAge.chip("", pulledAt, CopyAge.State.SYNCING, java.time.Instant.now(),
             java.time.ZoneId.systemDefault()) else chipWords()
@@ -3132,9 +3139,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         frame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         notebookFrame = frame
         drawerView = null
-        sheet = null
-        answerStrip = null
-        answerNote = null
+        sheet = standingSheet
+        answerStrip = standingStrip
+        if (standingStrip == null) answerNote = null
+        standingStrip?.let { it.moveTo(frame); setStripSpace(it.peekHeight) }
+        standingSheet?.moveTo(frame)
         carryFoot(frame)
         // Back goes note -> tree -> out of the app (Paul, 2026-11-19, on
         // note 1564: "Note → tree → exit").
@@ -3220,12 +3229,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val of = remarkOf ?: return
         val choice = RemarkModel.choice(pageLines, first, last, at)
         if (choice == null) { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_SHORT).show(); return }
-        openFullSheet(remarkScreens.write(choice) { line, text -> saveRemark(of, note, line.sid, text) })
+        openFullSheet(remarkScreens.write(choice) { line, text -> saveRemark(of, note, line, text) })
     }
 
     // Writes it on the engine thread, saved at once (PhoneEngine#remark),
     // then shows the page again with its marks.
-    private fun saveRemark(of: String, note: Long, sid: String, text: String) {
+    private fun saveRemark(of: String, note: Long, on: RemarkModel.Line, text: String) {
         // The sheet stays up with the text, to be saved once its notebook shows.
         if (of != nb) { Toast.makeText(this, "Remark not saved.", Toast.LENGTH_LONG).show(); return }
         engine.execute {
@@ -3233,7 +3242,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 runOnUiThread { Toast.makeText(this, "Remark not saved.", Toast.LENGTH_LONG).show() }
                 return@execute
             }
-            val answer = Engine.remark(note, sid, text)
+            val now = Engine.lines(note).takeIf { it.startsWith("ok:") }
+                ?.let { EngineJson.lines(it.removePrefix("ok:")) }.orEmpty()
+            if (!RemarkModel.asSeen(now, on.sid, on.text)) {
+                runOnUiThread { Toast.makeText(this, "Remark not saved.", Toast.LENGTH_LONG).show() }
+                return@execute
+            }
+            val answer = Engine.remark(note, on.sid, text)
             Log.i(TAG, "remark on $note: ${answer.take(80)}")
             runOnUiThread {
                 if (!answer.startsWith("ok:")) {
@@ -3291,6 +3306,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val owed = row?.conflicts ?: 0
         waitingStrip?.let { (it.parent as? ViewGroup)?.removeView(it) }
         waitingStrip = null
+        // A sheet that is up on this note stands, whatever the note says now:
+        // what it writes is compared with the note then.
+        if (aim == null && answerStrip?.let { !it.closed && sheetUp(it) && answerNote == row?.id } == true) {
+            if (readOnlyFor == null) stripFromAsked = false else paintGivenStrip()
+            return
+        }
         // p9b: drawn from its pages while another notebook syncs, the note's
         // questions cannot be read or answered yet. The strip shows grayed
         // and says when; the open behind the sync draws the real one.
@@ -3524,6 +3545,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
         engine.execute {
             if (!holds(of)) { runOnUiThread { keep() }; return@execute }
+            val owed = owedOn(note, c.line)
+            if (owed != null && !ConflictModel.asSeen(owed, c)) {
+                runOnUiThread { notWritten(of, listOf(kept)) }
+                return@execute
+            }
             val result = answerSigner().let { (k, n) -> Engine.answerConflict(note, c.line, version, k, k?.publicKey, n) }
             Log.i(TAG, "sheet conflict note=$note line=${c.line} version=$version: ${result.take(80)}")
             if (!result.startsWith("ok:")) {
@@ -3609,7 +3635,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // Its own notebook's: `pairedHome` may still be another's here.
             if (index.startsWith("ok:")) Given.replay(store, apply = { e ->
                 val (k, n) = answerSigner(keptPairing(id)?.getString("home"))
-                val said = when (e.kind) {
+                val said = if (!keptAsSeen(e)) "error:$CHANGED" else when (e.kind) {
                     Given.Kind.TAP -> Engine.answer(e.note, e.question, e.option, e.want, k, k?.publicKey, n)
                     Given.Kind.FILL -> Engine.answerText(e.note, e.question, e.option, e.text, k, k?.publicKey, n)
                     Given.Kind.CONFLICT -> Engine.answerConflict(e.note, e.line, e.version, k, k?.publicKey, n)
@@ -3623,6 +3649,33 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             else Log.w(TAG, "given: not written, ${index.take(120)}")
         }
         if (store.all().any { it.refused != null }) runOnUiThread { tellNotSaved(id) }
+    }
+
+    // On the engine thread: the conflict owed on `line` of `note`, or null.
+    private fun owedOn(note: Long, line: String): ConflictModel.Line? =
+        Engine.conflicts(note).takeIf { it.startsWith("ok:") }
+            ?.let { EngineJson.conflicts(it.removePrefix("ok:")) }?.firstOrNull { it.line == line }
+
+    // On the engine thread: whether a kept answer's words are still the
+    // note's. A tap kept by its numbers alone holds no words to compare.
+    private fun keptAsSeen(e: Given.Entry): Boolean {
+        if (e.kind == Given.Kind.CONFLICT) return owedOn(e.note, e.line)?.let { ConflictModel.asKept(it, e.version, e.text) } != false
+        if (e.asked == "Question ${e.question + 1}" && e.answer == "Option ${e.option + 1}") return true
+        val now = Engine.everyQuestion(e.note).takeIf { it.startsWith("ok:") }
+            ?.let { EngineJson.questions(it.removePrefix("ok:")) }.orEmpty()
+        val words = if (e.kind == Given.Kind.TAP) mapOf(e.option to e.answer.removePrefix("Unticked: ")) else emptyMap()
+        return AnswerModel.asSeen(now, e.question, e.asked, words)
+    }
+
+    // On the UI thread: a sheet's write that was not made, the note's words
+    // being other than the sheet showed. It goes to the not-saved screen.
+    private fun notWritten(of: String, kept: List<Given.Entry>) {
+        val store = given(of)
+        kept.forEach { store.add(it.copy(refused = CHANGED)) }
+        if (of != nb) return
+        dropAnswerStrip()
+        paintCounts()
+        tellNotSaved(of)
     }
 
     // On the UI thread: keeps what was just given and shows it as given.
@@ -3954,6 +4007,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
         engine.execute {
             if (!holds(of)) { runOnUiThread { keep() }; return@execute }
+            val now = Engine.everyQuestion(note).takeIf { it.startsWith("ok:") }
+                ?.let { EngineJson.questions(it.removePrefix("ok:")) }.orEmpty()
+            if (!AnswerModel.asSeen(now, q.index, q.title, AnswerModel.words(q), q.choices.size)) {
+                runOnUiThread { notWritten(of, kept) }
+                return@execute
+            }
             var page: String? = null
             for (w in writes) {
                 val result = when (w) {
