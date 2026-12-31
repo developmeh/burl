@@ -953,8 +953,8 @@ module Burl
       # Every failure here is an ordinary state rather than an error:
       # #93 says so and this method already behaved that way before it
       # had a second caller -- an absent attachment says so in the
-      # footer, and a missing handler is `#launch_with_default_handler`'s
-      # problem and prints rather than raising.
+      # footer, and so does an opener that will not start
+      # (`#launch_with_default_handler`).
       private def open_attachment!(attachment : Burl::Attachment) : Nil
         if attachment.absent?
           @link_status = Footer.attachment_absent(attachment.filename)
@@ -1054,7 +1054,9 @@ module Burl
       # picked in burl's own browser. Passing an attachment through a
       # URL-scheme check would refuse every one of them.
       private def launch_with_default_handler(path : String) : Nil
-        Platform.open_path(path)
+        return if Platform.open_path(path)
+        @link_status = Footer.attachment_not_opened(File.basename(path))
+        @link_status_frame = @frame
       end
 
       # Detaches an attachment and refreshes the list.

@@ -716,6 +716,11 @@ module Burl
         %(could not open "#{filename}"#{SEPARATOR}#{path} is not there)
       end
 
+      # `could not open "talk.pdf"`: the desktop's opener did not start.
+      def self.attachment_not_opened(filename : String) : String
+        %(could not open "#{filename}")
+      end
+
       # `not opening "talk.pdf" - its path was chosen on pauls-mbp:
       # /home/me/.local/bin/talk.pdf` (D2, ADR-0055 section 3): a shortcut
       # a drain brought in, whose path another machine chose. `machine`
