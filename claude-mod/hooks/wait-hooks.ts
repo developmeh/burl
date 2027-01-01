@@ -196,11 +196,11 @@ export async function waitOn(
   }
   const { noteId, got } = answer.value
   if (got.kind === 'unreachable') {
-    return { deny: notConnected(server, 'Nothing is waiting.') }
+    return { deny: notConnected(server) }
   }
   if (noteId === null) {
-    if (got.kind === 'missing') return { deny: 'No note has that stable id; nothing is waiting.' }
-    if (got.kind === 'none') return { deny: 'That note has no question that can still be answered; nothing is waiting.' }
+    if (got.kind === 'missing') return { deny: '(ERROR) Provided stable id for note does not exist.' }
+    if (got.kind === 'none') return { deny: 'Provided stable id for note has no remaining open answerables; nothing is waiting.' }
     return { deny: 'That note has no question that link names; nothing is waiting.' }
   }
   if (got.kind === 'archived') return { deny: `Note ${noteId} has no question that can still be answered; nothing is waiting.` }
@@ -276,7 +276,7 @@ export async function waitOff($: EngineInterface, args: { wait?: unknown }, afte
       }
       const got = answer.value
       if (!('noteId' in got)) {
-        if (got.kind === 'unreachable') return { deny: notConnected(server, 'Nothing removed.') }
+        if (got.kind === 'unreachable') return { deny: notConnected(server) }
         return { deny: `No wait is named ${JSON.stringify(name)}. ${said(waits, await waitOwnerOf($))}` }
       }
       noteId = got.noteId

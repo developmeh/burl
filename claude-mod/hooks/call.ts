@@ -65,9 +65,8 @@ export const gate = new OneInFlight()
 // once it is connected", and 13 of them were the same call again, which no
 // retry fixes. Only reconnecting the server in /mcp does, so the refusal
 // names the server as /mcp lists it, and leaves the engine's text out.
-// `nothing` says what did not happen.
-export function notConnected(server: string, nothing: string): string {
-  return `The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as ${server}. ${nothing}`
+export function notConnected(server: string): string {
+  return `(ERROR) The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as ${server}.`
 }
 
 export type Answer =

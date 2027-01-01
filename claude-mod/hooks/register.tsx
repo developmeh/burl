@@ -395,7 +395,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
     generation = ++bindGeneration
     const tree = await callBurl($, 'burl_tree', { id: noteId, depth: 0 })
     if (!tree.ok && tree.isUnreachable) {
-      return { refusal: notConnected(server, 'Nothing is bound.') }
+      return { refusal: notConnected(server) }
     }
     const note = tree.ok ? (tree.json as { notes: { title: string; format: string }[] }).notes[0] : undefined
     if (note === undefined || note.format !== 'todotxt') return { refusal: notTodo }

@@ -36,8 +36,8 @@ run 'older is stale' 's/return order !== null \&\& order < 0/return order !== nu
 # shellcheck disable=SC2016
 run 'bind_todo says the server was not reached' 's#reconnect it with /mcp, then retry#try again once it is connected#' call.ts
 # shellcheck disable=SC2016
-run 'bind_todo says the server was not reached' 's#refusal: notConnected(server, '"'"'Nothing is bound.'"'"')#refusal: `${server} could not be reached. Nothing is bound.`#' register.tsx
+run 'bind_todo says the server was not reached' 's#refusal: notConnected(server)#refusal: `${server} could not be reached.`#' register.tsx
 # shellcheck disable=SC2016
-run 'say to reconnect it with /mcp' 's#deny: notConnected(server, '"'"'Nothing is waiting.'"'"')#deny: `${server} could not be reached. Nothing is waiting.`#' wait-hooks.ts
+run 'say to reconnect it with /mcp' 's#deny: notConnected(server)#deny: `${server} could not be reached.`#' wait-hooks.ts
 echo "$killed mutants killed, $missed not"
 [ "$missed" = 0 ]
