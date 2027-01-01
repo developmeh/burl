@@ -126,7 +126,9 @@ fun main() {
         body("saveRemark").indexOf("if (of != nb)") in 0 until body("saveRemark").indexOf("engine.execute"), true)
     val saving = body("saveRemark")
     check("a remark that is not stored says so",
-        saving.split("\"Remark not saved.\"").size - 1 == 3 && "cannot take a remark" !in saving, true)
+        saving.split("\"Remark not saved.\"").size - 1 == 2 && "cannot take a remark" !in saving, true)
+    check("a remark on a line that has changed says that",
+        saving.indexOf("\"Remark not saved: this line has changed.\"") > saving.indexOf("RemarkModel.asSeen("), true)
     val strip = body("paintAnswerStrip")
     check("the strip reads the saved questions of the screen's notebook",
         "val of = screenNb" in strip && "askedFor(it.id, of!!)" in strip && "askedFor(it.id)" !in strip, true)
