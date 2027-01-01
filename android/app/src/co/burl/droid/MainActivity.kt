@@ -4017,6 +4017,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val q = steps.current ?: return
         // The tree's titles are the showing notebook's.
         val kept = writes.map { entryFor(note, q, it) }.map { if (of == nb) it else it.copy(title = "") }
+        if (q.words.isEmpty()) {
+            notWritten(of, kept, "")
+            return
+        }
         val keep = {
             give(kept, of)
             steps.saved(writes)
