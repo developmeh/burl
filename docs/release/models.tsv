@@ -606,3 +606,4 @@ merged	unit	model
 2027-01-01	PHONE-REMARK-TOAST a remark the phone could not store says so, and the answers strip reads the notebook on screen	Claude Sonnet 5.6
 2027-01-01	PHONE-OPEN-SHEET an open answer sheet on the phone stays up through a sync and writes only to the words it showed	Claude Sonnet 5.6
 2027-01-01	TABLE-POSITIONS text right above a table keeps its place for remarks, boards, links and copies	Claude Sonnet 5.6
+2027-01-01	CONFLICT-ROWS a notebook that cannot be written still opens, and a send over a moved file ends cleanly	Claude Sonnet 5.6
