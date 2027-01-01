@@ -284,12 +284,12 @@ module Burl
              else
                kept = mine[version - 1]? || raise Refused.new("that line was not sent a version #{version}")
                row = notes.blocks.of(note_id).index { |b| b.stable_id == line } ||
-                     raise Refused.new("the note changed under the answer")
+                     raise Refused.new("The note changed before your answer was saved.")
                questions = BurlMd.questions(note.body)
                asked = questions.index { |q| q.items.any? { |i| i.line == row } } ||
-                       raise Refused.new("the note changed under the answer")
+                       raise Refused.new("The note changed before your answer was saved.")
                option = questions[asked].items.index! { |i| i.line == row }
-               raise Refused.new("the note changed under the answer") unless questions[asked].items[option].text == kept.option
+               raise Refused.new("The note changed before your answer was saved.") unless questions[asked].items[option].text == kept.option
                if typed = kept.typed
                  answer_text(note_id, asked, option, typed, signer)
                else

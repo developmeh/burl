@@ -263,7 +263,7 @@ module Burl
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       body = note.body
       found = BurlMd.questions(body)[question]? || raise Refused.new("that question is no longer on this note")
-      raise Refused.new("the note changed under the answer") if words && words != QuestionWords.digest(note.stable_id, found)
+      raise Refused.new("The note changed before your answer was saved.") if words && words != QuestionWords.digest(note.stable_id, found)
       raise Refused.new("this question is closed") if found.state.stale?
       item = found.items[option]? || raise Refused.new("that option is no longer on this question")
       edits = yield body, found, item
@@ -271,7 +271,7 @@ module Burl
         blocks = notes.blocks.of(note_id)
         lines = blocks.map { |b| {b.stable_id.as(String?), b.text} }
         edits.each do |edit|
-          raise Refused.new("the note changed under the answer") unless lines[edit.line]?.try(&.[1]) == edit.before
+          raise Refused.new("The note changed before your answer was saved.") unless lines[edit.line]?.try(&.[1]) == edit.before
           lines[edit.line] = {lines[edit.line][0], edit.after}
         end
         previous = Attribution.device_signer

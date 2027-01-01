@@ -115,7 +115,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     companion object {
         const val TAG = "burl-engine"
         // The engine's words for a write whose note reads otherwise now.
-        private const val CHANGED = "the note changed under the answer"
+        private const val CHANGED = "The note changed before your answer was saved."
         // Where the one copy lived before DROID-MULTI: pulled from home
         // (SLICE DROID-PULL), or put there with `adb shell run-as` for a
         // test. The first start of this build moves it to notebooks/nb1/.
