@@ -618,3 +618,4 @@ merged	unit	model
 2027-01-01	SYNC-NO-FORK home works out a phone's sync answer from its rows, without writing a copy of the notebook	Claude Sonnet 5.6
 2027-01-01	PHONE-QUESTION-WORDS an answer given on the phone is written only while its question reads as it was shown, and a remark on a changed line says so	Claude Sonnet 5.6
 2027-01-01	FAILED-LOOKUP the Claude mod says when a note could not be looked up, and when it does not exist	Claude Sonnet 5.6
+2027-01-01	PHONE-QUESTION-TEXT the text between a question and its options counts as the question too, when an answer comes from the phone	Claude Sonnet 5.6
