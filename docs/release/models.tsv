@@ -598,3 +598,4 @@ merged	unit	model
 2026-12-31	STEPTAKES a list where rows are taken names Rows from, and Did you mean the nearest step	Claude Opus 5.6
 2026-12-31	STEPTAKES a list where rows are taken names Rows from, and Did you mean the nearest step	Claude Sonnet 5.6
 2026-12-31	TABLE-UNDER-TEXT a table right under a line of text leaves that line alone	Claude Sonnet 5.6
+2026-12-31	PAIR-STRIP-NAV the pairing strip, the empty page and the path row take a press in every view	Claude Sonnet 5.6
