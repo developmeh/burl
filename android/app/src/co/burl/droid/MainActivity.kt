@@ -3758,6 +3758,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // On the engine thread: a tap whose notebook is not the one open is kept
     // beside its copy, and written when that copy is next opened.
+    private fun keepTap(at: String, tap: Given.Entry) = given(at).add(tap)
+
     private fun keepTap(at: String, note: Long, question: Int, option: Int, want: Boolean, words: String) =
         given(at).add(tapEntry(at, note, question, option, want, words))
 
@@ -4310,7 +4312,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     val seen = tapEntry(at, id, question, option, want, words)
                     engine.execute {
                         if (holds(at)) this@MainActivity.answer(generation, id, question, option, want, words, seen)
-                        else { given(at).add(seen); taps.release(generation) }
+                        else { keepTap(at, seen); taps.release(generation) }
                     }
                 }
             }
