@@ -200,3 +200,10 @@ describe "the lines between and under a question's options" do
     qw_digest(qw_under("today", "")).should_not eq(plain)
   end
 end
+
+describe "a line under one of a question's options" do
+  it "digests by the option it is under" do
+    under_first = qw_digest("## Go? {single}\n\n- [ ] Yes\n  today\n- [ ] No\n")
+    qw_digest("## Go? {single}\n\n- [ ] Yes\n- [ ] No\n  today\n").should_not eq(under_first)
+  end
+end
