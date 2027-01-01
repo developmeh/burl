@@ -263,7 +263,7 @@ module Burl
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       body = note.body
       found = BurlMd.questions(body)[question]? || raise Refused.new("that question is no longer on this note")
-      raise Refused.new("the note changed under the answer") if words && words != QuestionWords.digest(found)
+      raise Refused.new("the note changed under the answer") if words && words != QuestionWords.digest(note.stable_id, found)
       raise Refused.new("this question is closed") if found.state.stale?
       item = found.items[option]? || raise Refused.new("that option is no longer on this question")
       edits = yield body, found, item

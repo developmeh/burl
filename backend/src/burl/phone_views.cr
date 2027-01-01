@@ -274,7 +274,7 @@ module Burl
       heads.compact_map do |line|
         index = found.index { |q| q.line == line } || next
         q = found[index]
-        step(q, index, blocks[line]?.try(&.stable_id))
+        step(note.stable_id, q, index, blocks[line]?.try(&.stable_id))
       end
     end
 
@@ -285,13 +285,13 @@ module Burl
       note = notes.find(note_id) || return [] of Open
       blocks = notes.blocks.of(note_id)
       found = BurlMd.questions(note.body)
-      found.each_with_index.compact_map { |q, index| step(q, index, blocks[q.line]?.try(&.stable_id)) }.to_a
+      found.each_with_index.compact_map { |q, index| step(note.stable_id, q, index, blocks[q.line]?.try(&.stable_id)) }.to_a
     end
 
-    private def step(q : BurlMd::Question, index : Int32, sid : String?) : Open?
+    private def step(note : String, q : BurlMd::Question, index : Int32, sid : String?) : Open?
       return unless sid
       choices = q.items.map { |item| Choice.new(item.text, item.checked?, item.field?, item.label) }
-      Open.new(index.to_i32, sid, q.title, q.kind.to_s.downcase, choices, QuestionWords.digest(q))
+      Open.new(index.to_i32, sid, q.title, q.kind.to_s.downcase, choices, QuestionWords.digest(note, q))
     end
 
     # The titles above `note` in this copy, outermost first.

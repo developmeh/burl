@@ -765,7 +765,7 @@ module Burl
         options |= Cmark::Option::Sourcepos if site.answerable
         anchors = [] of String
         # From the note as written: the link targets below are rewritten.
-        words = site.answerable ? BurlMd.questions(note.body).map { |q| QuestionWords.digest(q) } : nil
+        words = site.answerable ? BurlMd.questions(note.body).map { |q| QuestionWords.digest(note.stable_id, q) } : nil
         body = map_attachments(note.body, note.id, site)
         body, cards, marks, origin = question_cards(body, note.id, site, words)
         links = code_link_marks(body, site)
