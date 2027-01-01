@@ -22,6 +22,8 @@ module Burl
       question.items.each do |item|
         label = item.label || item.filled_label
         parts << (label ? "field" : "choice") << (label || item.text)
+        # A question's only item reads as a field; unticked, its text is words.
+        parts << item.text if item.filled_label == "" && !item.checked?
       end
       framed = String.build { |io| parts.each { |part| io << part.bytesize << ':' << part } }
       Digest::SHA256.hexdigest(framed)[0, 32]
