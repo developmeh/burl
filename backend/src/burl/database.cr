@@ -1451,10 +1451,6 @@ module Burl
       yield ex
     end
 
-    def save_committed : Nil
-      save_committed { }
-    end
-
     def unflushed? : Bool
       return false unless File.exists?(@path)
       wal = "#{@path}-wal"

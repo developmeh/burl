@@ -387,7 +387,7 @@ module Burl
         report(rest[0], rest[1], stdout, rest.size == 3)
       when "merge"
         return usage(stderr) unless rebuild_args?(rest)
-        merge(rest[0], rest[1], stdout, rest.size == 3)
+        merge(rest[0], rest[1], stdout, stderr, rest.size == 3)
       when "proposals"
         return usage(stderr) unless rest.size == 1
         proposals(rest[0], stdout)
@@ -828,7 +828,8 @@ module Burl
     end
 
     # Do the drain.
-    private def self.merge(path : String, copy : String, stdout : IO, rebuild : Bool = false) : Int32
+    private def self.merge(path : String, copy : String, stdout : IO, stderr : IO,
+                           rebuild : Bool = false) : Int32
       require_notebook_file!(copy)
       with_database(path) do |db|
         result = merge_import(db, copy, rebuild, stdout)
@@ -838,7 +839,7 @@ module Burl
         stdout.puts "kept #{kept} of home's root(s) as history" if kept > 0
 
         if result.nothing_to_do
-          db.save_committed if kept > 0
+          save_written(db, stderr) if kept > 0
           # The friendly non-event, and `OK` rather than `REFUSED`: a
           # nightly `merge` of a copy nobody touched has done exactly what
           # it was asked to, and a script that treated this as failure
@@ -850,7 +851,7 @@ module Burl
         # Only run records arrived (plan 430 slice 6): no tree moved, so
         # there is no import to name, but they landed and are saved.
         unless result.import_id
-          db.save_committed
+          save_written(db, stderr)
           stdout.puts "merged #{copy} into #{path}"
           stdout.puts "#{result.runs_carried} run record(s)"
           next OK
@@ -865,7 +866,7 @@ module Burl
         # the self-contained file ADR-0010 promises. Same argument
         # `Burl::MCP::Tools`' `MUTATING` list makes, with one more reason
         # behind it: a CLI has no next frame to fix it in.
-        db.save_committed
+        save_written(db, stderr)
 
         stdout.puts "merged #{copy} into #{path}"
         stdout.puts "import #{result.import_id}"
@@ -1087,7 +1088,7 @@ module Burl
           stderr.puts "no published copy #{copy_id} — burl-backend copies #{path} lists them"
           next REFUSED
         end
-        db.save_committed
+        save_written(db, stderr)
         stdout.puts "forgot #{copy_id}; nothing here holds its fork tree, " \
                     "and draining that copy is not allowed once this database moves on"
         OK
@@ -1188,7 +1189,7 @@ module Burl
           stderr.puts ex.reason
           next REFUSED
         end
-        db.save_committed
+        save_written(db, stderr)
         stdout.puts "undid the answer to conflict #{row_id}; it waits again"
         CONFLICTS
       end
@@ -1205,7 +1206,7 @@ module Burl
           stderr.puts ex.reason
           next REFUSED
         end
-        db.save_committed
+        save_written(db, stderr)
         stdout.puts "undid proposal #{id}; its copy's next arrival asks again"
         OK
       end
@@ -1234,7 +1235,7 @@ module Burl
         # and note fields — so it owes the file the same save `merge`
         # does. Including the `mine` case, which writes no note text but
         # does stamp the queue row and can retire two pins.
-        db.save_committed
+        save_written(db, stderr)
         stdout.puts "resolved conflict #{row_id} as #{resolution.to_column}"
         remaining = db.pending_conflict_count
         if remaining.zero?
@@ -1281,9 +1282,9 @@ module Burl
         guidance = Guidance.new(db.db)
         case verb
         when "accept"
-          guidance_accept(db, guidance, note, stdout)
+          guidance_accept(db, guidance, note, stdout, stderr)
         when "unaccept", "stop", "unstop", "enable", "disable"
-          guidance_change(db, guidance, note, verb, stdout)
+          guidance_change(db, guidance, note, verb, stdout, stderr)
         when "show"
           guidance_show(guidance, note, path, stdout)
         else
@@ -1400,7 +1401,7 @@ module Burl
         with_database(path) do |db|
           notes = Notes.new(db.db)
           done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes), Recipe::Schedule::TableRunLog.new(db.db), now)
-          db.save_committed
+          save_written(db, stderr)
           stdout.print Recipe::Schedule.render_done(done, notes)
         end
       end
@@ -2331,7 +2332,7 @@ module Burl
       positional, opts = options(argv, %w[list])
       list = boolean(opts, "list") == true
       if positional.size == 2 && positional[1] == "sign-again"
-        guidance_sign_again(positional[0], list, stdout)
+        guidance_sign_again(positional[0], list, stdout, stderr)
       elsif positional.size == 3 && !list
         guidance_verb(positional[0], positional[1], positional[2], stdout, stderr)
       else
@@ -2412,7 +2413,7 @@ module Burl
         report.already.each { |h| stdout.puts "present #{TerminalText.line(h.name_hint)} (nothing to do)" }
         report.unavailable.each { |h| stdout.puts "absent  #{TerminalText.line(h.name_hint)} -- that host does not have it" }
 
-        db.save_committed unless report.filled.empty?
+        save_written(db, stderr) unless report.filled.empty?
 
         stdout.puts "#{report.filled.size} filled, #{report.unavailable.size} still absent"
         OK
@@ -2556,7 +2557,7 @@ module Burl
       with_database(path) do |db|
         note = resolve_note(Notes.new(db.db), note_arg)
         result = Fork.write!(db, note.id, destination, choices)
-        db.save_committed
+        save_written(db, stderr)
         report.call(note, result)
         OK
       end

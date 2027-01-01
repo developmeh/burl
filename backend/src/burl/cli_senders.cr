@@ -10,6 +10,15 @@ module Burl
     SENDERS_USAGE = "senders takes PATH, or PATH name SENDER NAME, PATH (trust|untrust|primary) SENDER, " \
                     "or PATH policy SENDER (guarded|sender-wins|home-wins|primary)"
 
+    # The line for a person where a verb's write is committed and the save
+    # after it was refused.
+    SAVE_LEFT = "The change is saved. If you copy this file before the next save, copy the -wal file beside it too."
+
+    # The save after a verb's committed write (`Database#save_committed`).
+    private def self.save_written(db : Database, stderr : IO) : Nil
+      db.save_committed { stderr.puts SAVE_LEFT }
+    end
+
     # The words a verb takes after SENDER.
     SENDERS_VERBS = {"name" => 1, "trust" => 0, "untrust" => 0, "primary" => 0, "policy" => 1}
 
@@ -28,7 +37,7 @@ module Burl
           stderr.puts ex.message
           next REFUSED
         end
-        db.save_committed
+        save_written(db, stderr)
         stdout.puts said
         OK
       end

@@ -14,7 +14,7 @@ module Burl
     # Every run of this binary writes as a person (`Attribution.person!`),
     # so the terminal is the only thing here that asks who is typing. It
     # does not stop a process that makes its own terminal.
-    private def self.guidance_sign_again(path : String, list_only : Bool, stdout : IO) : Nil
+    private def self.guidance_sign_again(path : String, list_only : Bool, stdout : IO, stderr : IO) : Nil
       with_guidance_db(path, list_only ? "show" : "sign-again") do |db|
         guidance = Guidance.new(db.db)
         entries = guidance.sign_again_list
@@ -22,14 +22,14 @@ module Burl
         own = entries.count(&.kind.own?)
         stdout.puts "#{sign_again_count(own, "note")}, #{sign_again_count(own, "signature")}."
         next if list_only
-        signed = own.zero? ? 0 : sign_again_run(db, guidance, entries, own, stdout)
+        signed = own.zero? ? 0 : sign_again_run(db, guidance, entries, own, stdout, stderr)
         stdout.puts sign_again_total(signed, entries)
       end
     end
 
     # Asks, signs, and answers how many notes were signed.
     private def self.sign_again_run(db : Database, guidance : Guidance, entries : Array(Guidance::SignAgain::Entry),
-                                    own : Int32, stdout : IO) : Int32
+                                    own : Int32, stdout : IO, stderr : IO) : Int32
       writer = Attribution.process || raise Guidance::SignAgain::Refused.new("only a person signs guidance again.")
       guidance.sign_again_blocker(writer).try { |why| raise Guidance::SignAgain::Refused.new(why) }
       stdout.flush
@@ -41,7 +41,7 @@ module Burl
         signed += 1 if done
         stdout.puts done ? "signed #{sign_again_title(entry)}" : "left #{sign_again_title(entry)}: it changed after it was listed"
       end
-      db.save_committed
+      save_written(db, stderr)
       return signed unless stopped
       stdout.puts "Signed #{signed} of #{own}. Run it again to sign the rest."
       raise Guidance::SignAgain::Refused.new(stopped)

@@ -104,17 +104,17 @@ module Burl
       " (#{level})" if level.in?("verified", "trusted") # rule:guideclilevel
     end
 
-    private def self.guidance_accept(db : Database, guidance : Guidance, note : Note, stdout : IO) : Nil
+    private def self.guidance_accept(db : Database, guidance : Guidance, note : Note, stdout : IO, stderr : IO) : Nil
       title = guidance_clean(note.title)
       if object = guidance.object_for(note.id)
-        guidance_accept_text(db, guidance, note, object.hash, stdout)
+        guidance_accept_text(db, guidance, note, object.hash, stdout, stderr)
         return
       end
       # Raises for a note this build cannot read; records nothing here,
       # since there is no stored text.
       guidance.accept!(note.id)
       if removed = guidance.removed(note.id)
-        guidance_accept_removal(db, guidance, note, removed, stdout)
+        guidance_accept_removal(db, guidance, note, removed, stdout, stderr)
       elsif guidance.of(note.id).empty?
         stdout.puts "#{note.title.inspect} carries no guidance; nothing to accept"
       else
@@ -122,7 +122,8 @@ module Burl
       end
     end
 
-    private def self.guidance_accept_text(db : Database, guidance : Guidance, note : Note, hash : String, stdout : IO) : Nil
+    private def self.guidance_accept_text(db : Database, guidance : Guidance, note : Note, hash : String,
+                                          stdout : IO, stderr : IO) : Nil
       title = guidance_clean(note.title)
       # A stored text whose lines cannot be read is not accepted: the press
       # would record text the terminal could not print.
@@ -143,12 +144,12 @@ module Burl
         raise GuidanceRefused.new("#{title}'s guidance changed while it was on screen, so nothing was accepted. Run it again.")
       end
       guidance.accept!(note.id)
-      db.save_committed
+      save_written(db, stderr)
       stdout.puts "accepted #{note.title.inspect}'s guidance (#{short})#{suffix}"
     end
 
     private def self.guidance_accept_removal(db : Database, guidance : Guidance, note : Note,
-                                             removed : Guidance::Removed, stdout : IO) : Nil
+                                             removed : Guidance::Removed, stdout : IO, stderr : IO) : Nil
       root = guidance_root(db, "accept")
       by = removed.writer.try { |w| " by #{guidance_clean(w.name)}" }
       lines = removed.lines
@@ -157,7 +158,7 @@ module Burl
       guidance_word!("accept", "Type accept to accept the removal on #{root.name}: ", stdout)
       suffix = guidance_prove!(db, root, "accept", "#{note.stable_id} removed")
       raise GuidanceRefused.new("nothing was accepted.") unless guidance.accept_removal!(note.id)
-      db.save_committed
+      save_written(db, stderr)
       stdout.puts "accepted the removal of #{note.title.inspect}'s guidance#{suffix}"
     end
 
@@ -198,14 +199,15 @@ module Burl
       end
     end
 
-    private def self.guidance_change(db : Database, guidance : Guidance, note : Note, verb : String, stdout : IO) : Nil
+    private def self.guidance_change(db : Database, guidance : Guidance, note : Note, verb : String,
+                                     stdout : IO, stderr : IO) : Nil
       root = guidance_root(db, verb)
       first, prompt = guidance_change_words(verb, guidance_clean(note.title), root.name)
       stdout.puts first
       guidance_word!(verb, prompt, stdout)
       suffix = guidance_prove!(db, root, verb, note.stable_id)
       said = guidance_change_write(db, guidance, note, verb)
-      db.save_committed
+      save_written(db, stderr)
       stdout.puts "#{said}#{suffix}"
     end
   end
