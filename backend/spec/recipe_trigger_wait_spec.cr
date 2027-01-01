@@ -30,6 +30,16 @@ private class PaceRig
     @trial = @notes.create(nil, "Trial", "")
   end
 
+  # From now on `event` on the run rows is refused, until `#allow_rows`.
+  def refuse_rows(event : String) : Nil
+    @db.exec "CREATE TEMP TRIGGER pace_refuse BEFORE #{event} ON recipe_runs " \
+             "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+  end
+
+  def allow_rows : Nil
+    @db.exec "DROP TRIGGER pace_refuse"
+  end
+
   # What a new process has: nothing but the file and the state folder.
   def restart : Nil
     @notes = Burl::Notes.new(@db)
@@ -434,6 +444,32 @@ describe "the history of runs in quick succession" do
       rig.restart
       rig.check(200)
       rig.check(300)
+      rig.counts(recipe).should eq [1, 1]
+    end
+  end
+
+  it "keeps a group whose row is refused, and writes it at a later check" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0, 10])
+      rig.refuse_rows("INSERT")
+      rig.check(200).should be_empty
+      rig.open(recipe).should eq [1]
+      rig.allow_rows
+      rig.check(300)
+      rig.counts(recipe).should eq [1, 1]
+      rig.open(recipe).should be_empty
+    end
+  end
+
+  it "goes on where the delete of a grouped run's row is refused, and deletes it later" do
+    with_pace_rig do |rig|
+      recipe, _, page = pace_counter(rig)
+      pace_runs(rig, page, [0])
+      rig.refuse_rows("DELETE")
+      pace_runs(rig, page, [10]).should eq ["Count"]
+      rig.allow_rows
+      rig.check(200)
       rig.counts(recipe).should eq [1, 1]
     end
   end
