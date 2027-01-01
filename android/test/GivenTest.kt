@@ -60,6 +60,41 @@ fun main() {
         check("discarded, it is gone", s.all(), emptyList<Entry>())
     }
 
+
+    // Taps and filled fields are kept in a second file, which an earlier app
+    // neither reads nor writes; conflict answers stay in the first.
+    Given.Store(file("two/given2"), file("two/given")).let { s ->
+        s.add(tap.copy(words = "d1")); s.add(conflict)
+        check("a tap is in the second file", Given.Store(file("two/given2")).all(), listOf(tap.copy(words = "d1")))
+        check("a conflict answer is in the first", Given.Store(file("two/given")).all(), listOf(conflict))
+        check("the digest is read again", s.all().first { it.kind == Kind.TAP }.words, "d1")
+    }
+
+    // What the first file already holds is written first; a new answer to
+    // the same box takes the old one out of it.
+    Given.Store(file("order/given")).let { it.add(tap); it.add(fill) }
+    Given.Store(file("order/given2"), file("order/given")).let { s ->
+        check("an old entry is read from the first file", s.all(), listOf(tap, fill))
+        s.add(tap.copy(want = false, words = "d2"))
+        check("the same box again leaves one, in the second file", s.all(), listOf(fill, tap.copy(want = false, words = "d2")))
+        check("and none for it in the first", Given.Store(file("order/given")).all(), listOf(fill))
+        val written = mutableListOf<Entry>()
+        Given.replay(s, apply = { written += it; "ok:page" }, shows = { false })
+        check("the first file's entries, then the second's", written, listOf(fill, tap.copy(want = false, words = "d2")))
+        check("both files are empty once written", s.all(), emptyList<Entry>())
+    }
+
+    // Refused and discarded where they lie; no reason is a refusal too.
+    Given.Store(file("none2/given")).let { it.add(tap) }
+    Given.Store(file("none2/given2"), file("none2/given")).let { s ->
+        s.add(fill.copy(words = "d3"))
+        Given.replay(s, apply = { "error:" }, shows = { false })
+        check("both stay, refused with no reason", s.all().map { it.refused }, listOf<String?>("", ""))
+        check("and neither waits", s.waiting(), emptyList<Entry>())
+        s.remove(s.all()[0]); s.remove(s.all()[0])
+        check("discarded from either file", s.all(), emptyList<Entry>())
+    }
+
     // A conflict answer replayed after it was written.
     Given.Store(file("f")).let { s ->
         s.add(conflict)
