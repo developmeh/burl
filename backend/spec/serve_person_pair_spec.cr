@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/serve"
+require "./support/holding_read"
 
 # Plan 411, PAIR-PERSON (REVIEW 2187, frames trust-p2 to trust-p4): adding
 # a person by pairing on the same network. lenovo shows a code; dana-mbp
@@ -293,5 +294,43 @@ describe "Discovery::Advert's pair=person (plan 411, PAIR-PERSON)" do
     showing.txt_strings.map { |s| String.new(s) }.should contain("pair=person")
     showing.at("10.0.0.1").pairing?.should be_true
     Burl::Discovery::Advert.decode_txt(showing.txt_strings)["pair"]?.should eq("person")
+  end
+end
+
+describe "an Allow whose record is committed and whose save is then refused" do
+  it "is answered as allowed, and a second press writes nothing" do
+    with_person_pair do |host, gate, home, _theirs, lenovo, dana|
+      ticket = person_ask(host, gate, dana)
+      id = host.person_requests.first.id
+      holding_read(home.path) do
+        Burl::WriteTransaction.with_busy_timeout(0) { host.allow_person!(id, lenovo, "trusted") }
+      end
+      Burl::Serve::Client.person_poll(host.base_url, ticket).should eq("accepted")
+      person_records(home).should eq([{lenovo.fingerprint, dana.fingerprint, "trusted"}])
+      host.allow_person!(id, lenovo, "trusted")
+      person_records(home).size.should eq(1)
+    end
+  end
+
+  it "is not counted when the record itself is refused" do
+    with_person_pair do |host, gate, home, _theirs, lenovo, dana|
+      ticket = person_ask(host, gate, dana)
+      id = host.person_requests.first.id
+      other = Burl::Database.open(home.path)
+      begin
+        other.db.exec "BEGIN IMMEDIATE"
+        begin
+          expect_raises(Burl::WriteRefused) do
+            Burl::WriteTransaction.with_busy_timeout(0) { host.allow_person!(id, lenovo, "trusted") }
+          end
+        ensure
+          other.db.exec "ROLLBACK"
+        end
+      ensure
+        other.close
+      end
+      Burl::Serve::Client.person_poll(host.base_url, ticket).should eq("waiting")
+      person_records(home).should be_empty
+    end
   end
 end

@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/write_causes"
 require "../src/burl_ui/*"
 # `IdentityAppSpecAgent`, a real OpenSSH agent in a scratch HOME.
 require "./identity_app_spec"
@@ -1432,6 +1433,24 @@ describe "Pull and Send where the paired computer's key differs, or a web server
         app.web_server_warning.should eq("The web server at 127.0.0.1 can read and change what passes.")
         app.pairapp_fields!("https://127.0.0.1", "482913")
         app.web_server_warning.should eq("The web server at 127.0.0.1 can read and change what passes, the code included.")
+      end
+    end
+  end
+end
+
+describe "an Accept whose link is written and whose save is then refused" do
+  it "answers the request as accepted, with no failure on the panel" do
+    with_pairapp do |app, agent, store, db|
+      home = pairapp_key(agent, "nixos")
+      phone = pairapp_key(agent, "pauls-pixel")
+      store.update! { |c| c.global = home }
+      with_pairapp_request(app, store, db, phone) do |host|
+        wc_holding_read(db) { app.pair_accept_first! }
+        app.pairapp_error.should be_nil
+        host.pair_requests.should be_empty
+        Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
+        app.link_machines.map(&.name).should eq(["pauls-pixel"])
+        app.spec_save_owed?.should be_true
       end
     end
   end

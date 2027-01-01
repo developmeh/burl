@@ -596,3 +596,25 @@ describe "an Allow that cannot be written" do
     end
   end
 end
+
+describe "an Allow whose record is written and whose save is then refused" do
+  it "shows no failure on the card, and Settings > Identity lists the person" do
+    with_ppapp do |app, agent, store, db|
+      lenovo = ppapp_key(agent, "lenovo")
+      dana = ppapp_key(agent, "dana-mbp")
+      store.update! { |c| c.global = lenovo }
+      with_showing(lenovo, db: db, showing: false) do |host, _gate, _db|
+        app.ppapp_serve!(host)
+        app.trust_pair_show!
+        other = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, store.signer(dana), other)
+        app.trust_people.should be_empty
+        wc_holding_read(db) { app.person_card_allow! }
+        app.ppapp_card_error.should be_nil
+        ppapp_records(db).map { |record| record[1] }.should eq([dana.fingerprint])
+        app.trust_people.map(&.fingerprint).should eq([dana.fingerprint])
+        app.spec_save_owed?.should be_true
+      end
+    end
+  end
+end

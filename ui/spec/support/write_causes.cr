@@ -20,3 +20,29 @@ def wc_add_unknown_table(db : Burl::Database) : Nil
   other.db.exec "CREATE TABLE intruder (x)"
   other.close
 end
+
+# Another connection reads the file for the block's length: a write still
+# commits, and the checkpoint that a save ends with is refused.
+def wc_holding_read(db : Burl::Database, &)
+  other = Burl::Database.open(db.path)
+  begin
+    other.db.using_connection do |conn|
+      conn.exec "BEGIN"
+      begin
+        conn.query_one("SELECT count(*) FROM notes", as: Int64)
+        yield
+      ensure
+        conn.exec "COMMIT"
+      end
+    end
+  ensure
+    other.close
+  end
+end
+
+# Whether the tail autosave is armed: the next save is its own.
+class Burl::UI::App
+  def spec_save_owed? : Bool
+    @tail_autosaver.dirty?
+  end
+end

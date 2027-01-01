@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl/router"
 require "./support/router_pair_rig"
+require "./support/holding_read"
 
 # Plan 1629, SLICE ROUTER-3: a phone pairs with one notebook of a router,
 # headless. `router pairs` lists the waiting requests, `router accept`
@@ -190,6 +191,20 @@ describe "router stop and start, per notebook (ROUTER-3)" do
       status, _, err = rig.cli("stop", "nope", rig.phone.fingerprint)
       status.should eq(1)
       err.should contain("nope")
+    end
+  end
+end
+
+describe "router accept when the save after the link is refused" do
+  it "answers as any accept does: the link is written", tags: "busy_wait" do
+    with_pair_rig do |rig|
+      ticket = rig.ask("a")
+      holding_read(rig.paths["a"]) do
+        status, printed, err = rig.cli("accept", ticket.id)
+        {status, err}.should eq({0, ""})
+        printed.should contain("accepted")
+      end
+      rig.signed_roots("a").should eq({200, nil})
     end
   end
 end

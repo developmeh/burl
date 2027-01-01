@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl/phone_pair"
 require "../src/burl/router"
+require "./support/holding_read"
 
 # Plan 2583, PF8: the asker sends nothing until a person has typed one of
 # home's words, read off home's own screen. Every home here is a
@@ -170,7 +171,7 @@ private def pproof_home(&)
     spawn { host.listen }
     Fiber.yield
     begin
-      yield host, gate, signer
+      yield host, gate, signer, db
     ensure
       host.close
     end
@@ -374,5 +375,48 @@ describe Burl::Serve::PairAsks do
     asks.used?("482913", "SHA256:a", at).should be_false
     asks.used?("482913", "SHA256:b", at).should be_true
     asks.used?("482913", "SHA256:b", at + Burl::Serve::PairAsks::USED_FOR).should be_false
+  end
+end
+
+# The desk asker's request, waiting on `host`: its ticket's id and key.
+private def pproof_waiting(host : Burl::Serve::Host, gate : Burl::Serve::Gate, home : Burl::Identity::DeviceSigner)
+  me = pproof_signer("laptop")
+  identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code)
+  met = Burl::Serve::Client.pair_home(host.base_url, gate.code, met: OnChannel.met(host.base_url))
+  checked = met.confirm(pproof_word(met, home.root)).not_nil!
+  {me, Burl::Serve::Client.pair_request(host.base_url, me, checked, identity.public_key)}
+end
+
+private def pproof_halves(db : Burl::Database) : Int64
+  db.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64)
+end
+
+describe "a machine's pairing or ended key that is committed and whose save is then refused" do
+  it "answers the request as accepted: the link is written" do
+    pproof_env do |_app|
+      pproof_home do |host, gate, home, db|
+        me, ticket = pproof_waiting(host, gate, home)
+        holding_read(db.path) do
+          Burl::WriteTransaction.with_busy_timeout(0) { host.accept_pair!(ticket.id, home) }
+        end
+        Burl::Serve::Client.pair_poll(host.base_url, ticket, me.root.fingerprint).status.should eq("accepted")
+        pproof_halves(db).should eq(2)
+      end
+    end
+  end
+
+  it "answers that the key is ended: the revocation is written" do
+    pproof_env do |_app|
+      pproof_home do |host, gate, home, db|
+        me, ticket = pproof_waiting(host, gate, home)
+        host.accept_pair!(ticket.id, home)
+        notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
+        signature = home.sign(Burl::Identity::Link.revocation_statement(notebook, home.root.fingerprint, me.root.fingerprint))
+        holding_read(db.path) do
+          Burl::WriteTransaction.with_busy_timeout(0) { host.revoke_key!(me.root.fingerprint, signature).should eq(1) }
+        end
+        Burl::Identity::Link.revoked?(db.db, me.root.fingerprint).should be_true
+      end
+    end
   end
 end
