@@ -153,12 +153,12 @@ fun main() {
         turn(name).indexOf(check).let { it >= 0 && it < turn(name).indexOf(write) }
     // Pages saved by an earlier app can be on the screen: a switch shows them
     // before the publish behind them. Their taps carry no digest.
-    val bridge = main.substringAfter("inner class Bridge {").substringAfter("fun answer(").substringBefore("\n        }\n")
-    val none = bridge.substringAfter("if (words.isEmpty()) {", "").substringBefore("\n            }")
+    val pageTap = main.substringAfter("inner class Bridge {").substringAfter("fun answer(").substringBefore("\n        }\n")
+    val noDigest = pageTap.substringAfter("if (words.isEmpty()) {", "").substringBefore("\n            }")
     check("a tap with no digest is listed as not saved, with no reason, and goes no further",
-        "notWritten(at, listOf(tapEntry(" in none && "\"\")" in none && "return" in none, true)
+        "notWritten(at, listOf(tapEntry(" in noDigest && "\"\")" in noDigest && "return" in noDigest, true)
     check("and that is decided before anything can write it",
-        bridge.indexOf("if (words.isEmpty())") < bridge.indexOf("if (behind())"), true)
+        pageTap.indexOf("if (words.isEmpty())") < pageTap.indexOf("if (behind())"), true)
     check("an answer is compared before it is written",
         before("saveAnswers", "AnswerModel.asSeen(", "Engine.answer(") && "Engine.everyQuestion(note)" in turn("saveAnswers"), true)
     check("a conflict is compared before it is written",
