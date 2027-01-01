@@ -611,3 +611,4 @@ merged	unit	model
 2027-01-01	WRITE-REASON the identity places ask one method why a write failed, and say what they said before	Claude Sonnet 5.6
 2027-01-01	ACCEPT-SAVED an Accept in Serve answers with what was written, and the window reads its computers and people again	Claude Sonnet 5.6
 2027-01-01	QUOTED-NAMES a name in quotes reads plainly on the To accept page and in a trust change, and a read that cannot start says so	Claude Mythos 5.2
+2027-01-01	DAMAGED-LOCAL-BYTES contents looked up by digest come only from a whole copy	Claude Sonnet 5.6
