@@ -1127,7 +1127,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id. Also accepted as note_id or note."}}}
+               "id":{"type":"integer","description":"Note id. Also as note_id or note."}}}
             JSON
         ),
         Definition.new(
@@ -1165,7 +1165,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id. Also accepted as note_id or note."},
+               "id":{"type":"integer","description":"Note id. Also as note_id or note."},
                "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"\\"ids\\" (default) is the line ids, \\"full\\" adds each line's text, false omits blocks"},
                "after":{"type":"string","description":"The next from the previous page, unchanged; omit for the first page"},
                "limit":{"type":"integer","description":"At most this many lines per page, 1-#{MAX_CHANGE_LIMIT}; a page may be shorter"},
@@ -1195,7 +1195,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id. Also accepted as note_id or note."},
+               "id":{"type":"integer","description":"Note id. Also as note_id or note."},
                "note_id":{},"note":{},
                "pattern":{"type":"string","description":"The text to find, as written; a regular expression only when regex is true"},
                "context":{"type":"integer","description":"Lines shown above and below each match, 0-#{MAX_GREP_CONTEXT}, default 2"},
@@ -1365,8 +1365,8 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id. Also accepted as note_id or note."},
-               "stable_id":{"type":"string","description":"The id of the line to replace, from burl_note_read's blocks field for this note. Also accepted as line_id or line."},
+               "id":{"type":"integer","description":"Note id. Also as note_id or note."},
+               "stable_id":{"type":"string","description":"The id of the line to replace, from burl_note_read's blocks field. Also as line_id or line."},
                "text":{"type":"string","description":"This line's new text. One line — no newlines."},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version this edit was made against — the write is merged with concurrent writes. Exactly one of base or force is required."},
                "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force is required."}},
@@ -1447,8 +1447,8 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id. Also accepted as note_id or note."},
-               "text":{"type":"string","description":"Text to add at the end of the note. Also accepted as body."}}}
+               "id":{"type":"integer","description":"Note id. Also as note_id or note."},
+               "text":{"type":"string","description":"Text to add at the end of the note. Also as body."}}}
             JSON
         ),
         Definition.new(
@@ -1529,7 +1529,7 @@ module Burl
                        "whichever database it was exported from.",
           input_schema: <<-JSON
             {"type":"object",
-             "properties":{"note_id":{"type":"integer","description":"Note whose attachments to list. Also accepted as id."},"id":{}}}
+             "properties":{"note_id":{"type":"integer","description":"Note whose attachments to list. Also as id."},"id":{}}}
             JSON
         ),
         Definition.new(
@@ -1547,8 +1547,8 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "note_id":{"type":"integer","description":"Note to attach the file to. Also accepted as id."},"id":{},
-               "path":{"type":"string","description":"Path to the file, on the machine running burl-mcp. Also accepted as file_path."},"file_path":{},
+               "note_id":{"type":"integer","description":"Note to attach the file to. Also as id."},"id":{},
+               "path":{"type":"string","description":"Path to the file, on the machine running burl-mcp. Also as file_path."},"file_path":{},
                "filename":{"type":"string","description":"Name to store it under; defaults to the file's own basename"},
                "mime":{"type":"string","description":"Mime type, e.g. image/png; omit if unknown"},
                "link_threshold_mb":{"type":"integer","description":"Files larger than this many MiB are linked instead of copied in; 1-64, default 50"}}}
@@ -2117,7 +2117,7 @@ module Burl
                        "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
-             "properties":{"note_id":{"type":"integer","description":"Note whose questions to read. Also accepted as id."},"id":{}}}
+             "properties":{"note_id":{"type":"integer","description":"Note whose questions to read. Also as id."},"id":{}}}
             JSON
         ),
         # Plan 1303, slice 2: closing a question nobody will answer.
