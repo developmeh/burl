@@ -11,6 +11,7 @@ require "./attachment_destinations"
 require "./export_name"
 require "./joiners"
 require "./html_export_questions"
+require "./question_words"
 require "./html_export_todo"
 require "./html_export_page"
 require "./html_export_names"
@@ -763,8 +764,10 @@ module Burl
         # mapped back through them (html_export_sourcepos_spec).
         options |= Cmark::Option::Sourcepos if site.answerable
         anchors = [] of String
+        # From the note as written: the link targets below are rewritten.
+        words = site.answerable ? BurlMd.questions(note.body).map { |q| QuestionWords.digest(q) } : nil
         body = map_attachments(note.body, note.id, site)
-        body, cards, marks, origin = question_cards(body, note.id, site)
+        body, cards, marks, origin = question_cards(body, note.id, site, words)
         links = code_link_marks(body, site)
         markdown = markdown_with_links(body, site, anchors, links, citations)
         html = Cmark.gfm_to_html(markdown, options)

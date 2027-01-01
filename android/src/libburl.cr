@@ -656,6 +656,7 @@ module BurlJni
             json.field "line", q.line_sid
             json.field "title", q.title
             json.field "kind", q.kind
+            json.field "words", q.words
             json.field "choices" do
               json.array do
                 q.choices.each do |c|

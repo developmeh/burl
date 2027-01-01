@@ -10,6 +10,7 @@ require "./phone_kept_answers"
 require "./identity_trust_changes"
 require "./phone_trust_line"
 require "./phone_publish"
+require "./question_words"
 
 lib LibSQLite3
   # The folder SQLite makes its temporary files in, read again each time it
@@ -183,8 +184,8 @@ module Burl
     # tap, here as in burl-ui: `BurlMd.answer` makes no edit for a tap on
     # the chosen option, and another option is how the choice changes.
     def answer(note_id : Int64, question : Int32, option : Int32, want : Bool = true,
-               signer : Identity::Signs? = nil) : String
-      write_answer(note_id, question, option, signer) do |body, found, item|
+               signer : Identity::Signs? = nil, words : String? = nil) : String
+      write_answer(note_id, question, option, signer, words) do |body, found, item|
         next [] of BurlMd::Edit if item.checked? == want
         begin
           BurlMd.answer(body, found, option)
@@ -202,8 +203,8 @@ module Burl
     # refused in `BurlMd`'s words, and nothing is written. Returns the
     # page's path, as `#answer` does.
     def answer_text(note_id : Int64, question : Int32, option : Int32, text : String,
-                    signer : Identity::Signs? = nil) : String
-      write_answer(note_id, question, option, signer) do |body, found, _item|
+                    signer : Identity::Signs? = nil, words : String? = nil) : String
+      write_answer(note_id, question, option, signer, words) do |body, found, _item|
         begin
           BurlMd.answer(body, found, option, text)
         rescue ex : BurlMd::Error
@@ -255,12 +256,14 @@ module Burl
     # is set for this write only, since on the phone it reaches the
     # Keystore through a JNI call that ends with this one.
     private def write_answer(note_id : Int64, question : Int32, option : Int32, signer : Identity::Signs?,
+                             words : String?,
                              & : String, BurlMd::Question, BurlMd::Item -> Array(BurlMd::Edit)) : String
       published_dir
       notes = Notes.new(@db.db)
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       body = note.body
       found = BurlMd.questions(body)[question]? || raise Refused.new("that question is no longer on this note")
+      raise Refused.new("the note changed under the answer") if words && words != QuestionWords.digest(found)
       raise Refused.new("this question is closed") if found.state.stale?
       item = found.items[option]? || raise Refused.new("that option is no longer on this question")
       edits = yield body, found, item

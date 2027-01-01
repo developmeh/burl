@@ -258,7 +258,8 @@ module Burl
     # One open question of a note, as the answer sheet steps through them:
     # `index` is its place among the note's questions, which `#answer` and
     # `#answer_text` take; `line_sid` its heading's line id.
-    record Open, index : Int32, line_sid : String, title : String, kind : String, choices : Array(Choice)
+    record Open, index : Int32, line_sid : String, title : String, kind : String, choices : Array(Choice),
+      words : String
 
     # The open questions of note `note_id`, in body order: those the bell
     # counts open, so "Answer N" and the sheet agree with the bell. Empty
@@ -290,7 +291,7 @@ module Burl
     private def step(q : BurlMd::Question, index : Int32, sid : String?) : Open?
       return unless sid
       choices = q.items.map { |item| Choice.new(item.text, item.checked?, item.field?, item.label) }
-      Open.new(index.to_i32, sid, q.title, q.kind.to_s.downcase, choices)
+      Open.new(index.to_i32, sid, q.title, q.kind.to_s.downcase, choices, QuestionWords.digest(q))
     end
 
     # The titles above `note` in this copy, outermost first.

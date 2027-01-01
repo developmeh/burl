@@ -74,7 +74,7 @@ module Burl
     # numbers. The last is each output line's line in `markdown` (0-based),
     # since a sentinel takes more lines than it replaces: the phone's page
     # names source lines through it (`.remap_sourcepos`, slice REMARKS).
-    def self.question_cards(markdown : String, note_id : Int64, site : Site) : {String, Array(QuestionCard), QuestionMarks?, Array(Int32)?}
+    def self.question_cards(markdown : String, note_id : Int64, site : Site, words : Array(String)? = nil) : {String, Array(QuestionCard), QuestionMarks?, Array(Int32)?}
       cards = [] of QuestionCard
       lines = markdown.split('\n')
       heads = {} of Int32 => Int32
@@ -83,7 +83,7 @@ module Burl
         next unless span = card_span(lines, question)
         heads[question.line] = cards.size
         lists[span[0]] = {span[1], cards.size}
-        cards << question_card(question, ordinal, note_id, site)
+        cards << question_card(question, ordinal, note_id, site, words.try(&.[ordinal]?))
       end
       return {markdown, cards, nil, nil} if cards.empty?
       marks = question_marks(pulled_in(markdown, site))
@@ -132,11 +132,13 @@ module Burl
     # chose. Positions, not line numbers: `map_attachments` rewrites link
     # targets before this runs, and an ordinal cannot move under that.
     # The desktop's publish never sets it, so its pages are unchanged.
-    private def self.question_card(question : BurlMd::Question, ordinal : Int32, note_id : Int64, site : Site) : QuestionCard
+    private def self.question_card(question : BurlMd::Question, ordinal : Int32, note_id : Int64, site : Site,
+                                   words : String?) : QuestionCard
       level = question.level.clamp(1, 6)
       head = String.build do |io|
         io << "<section class=\"burl-question\""
         io << " data-burl-note=\"" << note_id << "\" data-burl-question=\"" << ordinal << "\"" if site.answerable
+        io << " data-burl-words=\"" << words << "\"" if words
         io << ">\n"
         io << "<h" << level << ">" << inline_html(question.title, note_id, site)
         io << "<span class=\"burl-question-kind\">" << HTML.escape(question_tag(question)) << "</span>"
