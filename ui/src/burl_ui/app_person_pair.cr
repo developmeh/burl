@@ -232,6 +232,7 @@ module Burl
           host.allow_person!(request.id, identity_store.signer(home), @person_card_level)
         end
         trust_forget!
+        owe_refused_save!
       rescue ex : Burl::Identity::SignRefused
         @person_card_error = sign_refusal_line(ex) || ex.message
       rescue ex : Burl::Identity::Trust::Refused
@@ -240,6 +241,13 @@ module Burl
         @person_card_error = ex.message
       rescue ex : SQLite3::Exception
         @person_card_error = Burl::UI.identity_write_words(Burl::UI.write_reason(ex), "Not saved: the file is busy. Press it again.")
+      end
+
+      # The host saves what it writes for this window. Where that save was
+      # refused, the record is in the file's log only, so the tail autosave
+      # is armed: the footer says so, and a later frame saves.
+      private def owe_refused_save! : Nil
+        @tail_autosaver.edited if @db.unflushed?
       end
 
       # P2's Reject: the request goes, nothing is written, and the asker

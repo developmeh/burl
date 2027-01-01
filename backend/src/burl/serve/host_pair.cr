@@ -358,10 +358,20 @@ module Burl
           written = Identity::Link.store_revocation!(conn, home.fingerprint, key, signature).to_i
         end
         if written > 0
-          @database.save
+          save_committed
           log("key revoked: #{key}")
         end
         written
+      end
+
+      # The save after a write that is already committed. A refused save does
+      # not undo the write, so it does not change the answer: the write is in
+      # the file's log, and the file's tail is left to the next save. Only
+      # what a save refuses with is taken; a fault in it still raises.
+      private def save_committed : Nil
+        @database.save
+      rescue ex : SQLite3::Exception | Database::NotFoundError | IO::Error
+        log("written, and the file's save is left to the next one: #{ex.message}")
       end
 
       # The block is given the statement home signs and answers with home's
@@ -397,7 +407,7 @@ module Burl
             Identity::Link.store_half!(conn, signer_fp, signed_fp, signature)
           end
         end
-        @database.save
+        save_committed
         @pair_requests.accepted!(id, home, half)
         log("pair #{id[0, 8]} accepted: #{asker.fingerprint}")
       end

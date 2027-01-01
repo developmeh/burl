@@ -229,7 +229,7 @@ module Burl
         asker = request.root
         Identity::Trust.record!(@database.db, signer, asker.fingerprint, level,
           key: asker.public_key, name: asker.name)
-        @database.save
+        save_committed
         @pair_requests.person_allowed!(id)
         log("person #{id[0, 8]} allowed at #{level}: #{asker.fingerprint}")
       end
