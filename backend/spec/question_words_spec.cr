@@ -8,7 +8,7 @@ require "../src/burl/phone_engine"
 # prefixed `qw_`.
 
 private def qw_digest(body : String, note : String = "a" * 32) : String
-  Burl::QuestionWords.digest(note, BurlMd.questions(body).first)
+  Burl::QuestionWords.digest(note, body, BurlMd.questions(body).first)
 end
 
 private def qw_ask(*options : String, title = "Ship it?", kind = "single") : String
@@ -139,6 +139,44 @@ describe "an answer given with the digest of the words it was given under" do
         engine.answer(id, 0, 0, words: words)
       end
       notes.find(id).not_nil!.body.should eq(body)
+    end
+  end
+end
+
+private def qw_prose(*lines : String) : String
+  "## Pay it? {single}\n\n#{lines.join("\n")}\n\n- [ ] Yes\n- [ ] No\n"
+end
+
+describe "the lines between a question's heading and its options" do
+  it "are part of the digest" do
+    qw_digest(qw_prose("The bill is 100.")).should_not eq(qw_digest(qw_prose("The bill is 1000.")))
+    qw_digest(qw_prose("The bill is 100.", "Paid in May.")).should_not eq(qw_digest(qw_prose("The bill is 100.")))
+    qw_digest(qw_prose("The bill is 100.")).should_not eq(qw_digest("## Pay it? {single}\n\n- [ ] Yes\n- [ ] No\n"))
+  end
+
+  it "are compared without blank lines and spaces at a line's end" do
+    plain = qw_digest(qw_prose("The bill is 100.", "Paid in May."))
+    qw_digest(qw_prose("", "The bill is 100.  ", "", "", "Paid in May.\t")).should eq(plain)
+  end
+
+  it "keep what is at a line's start" do
+    qw_digest(qw_prose("- one", "  - two")).should_not eq(qw_digest(qw_prose("- one", "- two")))
+  end
+
+  it "stop an answer once they are reworded" do
+    qw_note(qw_prose("The bill is 100.")) do |engine, notes, id, _|
+      words = engine.questions(id).first.words
+      notes.set_body(id, qw_prose("The bill is 1000."))
+      expect_raises(Burl::PhoneEngine::Refused, "The note changed before your answer was saved.") do
+        engine.answer(id, 0, 0, words: words)
+      end
+      notes.find(id).not_nil!.body.should eq(qw_prose("The bill is 1000."))
+    end
+  end
+
+  it "are the same digest on the page as in the engine, with a link in them" do
+    qw_note(qw_prose("See [[Linked]].")) do |engine, _, id, dir|
+      qw_on_page(dir).should eq(engine.questions(id).map(&.words))
     end
   end
 end
