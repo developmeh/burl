@@ -14,6 +14,17 @@ const FLEET_ENV = { BURL_MCP_SERVER: 'burl-burl', BURL_OWNER: 'Paul' }
 const PID = 4242
 const SEATS = `${HOME}/.claude/burl-mod/seats`
 const Q = (n: number) => `${String(n).padStart(2, '0')}a1aaf232787e6b8d517a3169f2932a`.slice(0, 32)
+test('a link whose note is found and holds no such question is refused, by stable id or by number', async ($, on) => {
+  const { engine } = await bound($, on)
+
+  const byStableId = await waitOn($, { question: `burl://note/${SID(1135)}#${Q(9)}` })
+  const byNumber = await waitOn($, { question: `burl://note/1135#${Q(9)}` })
+
+  expect(byStableId.deny).toBe('(ERROR) Provided stable id for note is not an open answerable.')
+  expect(byNumber.deny).toBe('Note 1135 has no question that link names; nothing is waiting.')
+  expect(engine.seat()?.waits ?? []).toEqual([])
+})
+
 // A note's own stable id, as burl_note_read's `link` names it.
 const SID = (n: number) => `${String(n).padStart(4, '0')}b1aaf232787e6b8d517a3169f2932a`.slice(0, 32)
 
