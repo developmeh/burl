@@ -109,7 +109,7 @@ end
 # `#write_answer` handed an edit made against a line the note no longer has.
 class Burl::PhoneEngine
   def pka_stale_edit(note_id : Int64) : String
-    write_answer(note_id, 0, 0, nil) { [BurlMd::Edit.new(2, "- [ ] Maybe", "- [x] Maybe")] }
+    write_answer(note_id, 0, 0, nil, nil) { [BurlMd::Edit.new(2, "- [ ] Maybe", "- [x] Maybe")] }
   end
 end
 
