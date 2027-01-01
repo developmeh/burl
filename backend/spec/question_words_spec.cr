@@ -66,6 +66,11 @@ describe "Burl::QuestionWords.digest" do
     qw_digest("## Ship it? {single}\n\n- [x] Yes\n- [ ] Other: ___\n").should eq(open)
     qw_digest("## Ship it? {single}\n\n- [ ] Yes\n- [x] Other: later\n").should eq(open)
   end
+
+  it "is the same once a bare field, alone under its question, is filled" do
+    open = qw_digest("## When? {single}\n\n- [ ] ___\n")
+    qw_digest("## When? {single}\n\n- [x] 2026-10-12 morning\n").should eq(open)
+  end
 end
 
 describe "the digest on the phone's pages" do
