@@ -82,7 +82,7 @@ describe "the digest on the phone's pages" do
       Burl::Notes.new(db.db).create(nil, "Asks", body: qw_ask("Yes", "No"))
       db.save
       with_scratch_path(".export") do |dir|
-        db.update_html(File.join(dir, "out"), "Export")
+        db.export_html(File.join(dir, "out"), title: "Export")
         qw_pages(dir).should contain("burl-question")
         qw_pages(dir).should_not contain("data-burl-words")
       end
