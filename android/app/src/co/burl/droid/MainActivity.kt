@@ -4158,7 +4158,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // On the engine thread.
-    private fun answer(generation: Int, note: Long, question: Int, option: Int, want: Boolean, words: String) {
+    private fun answer(generation: Int, note: Long, question: Int, option: Int, want: Boolean, words: String,
+                       seen: Given.Entry? = null) {
         val of = openId
         val result = answerSigner().let { (k, n) -> Engine.answer(note, question, option, want, k, k?.publicKey, n, words) }
         Log.i(TAG, "answer note=$note question=$question option=$option want=$want: $result")
@@ -4172,7 +4173,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // Nothing reloads, so this page may answer again.
             taps.release(generation)
             val said = result.removePrefix("error:")
-            val lost = if (said == CHANGED && of != null) tapEntry(of, note, question, option, want, words) else null
+            val lost = if (said == CHANGED && of != null) seen ?: tapEntry(of, note, question, option, want, words) else null
             runOnUiThread {
                 if (lost != null) notWritten(of!!, listOf(lost))
                 else Toast.makeText(this, AnswerModel.pageRefusal(said), Toast.LENGTH_LONG).show()
@@ -4300,9 +4301,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // choice is made there and only an answer goes on to the engine.
             runOnUiThread {
                 if (openOtherInSheet(id, question, option)) taps.release(generation)
-                else engine.execute {
-                    if (holds(at)) this@MainActivity.answer(generation, id, question, option, want, words)
-                    else { keepTap(at, id, question, option, want, words); taps.release(generation) }
+                else {
+                    // Taken now: a sync this tap waits behind may reword the question.
+                    val seen = tapEntry(at, id, question, option, want, words)
+                    engine.execute {
+                        if (holds(at)) this@MainActivity.answer(generation, id, question, option, want, words, seen)
+                        else { given(at).add(seen); taps.release(generation) }
+                    }
                 }
             }
         }
