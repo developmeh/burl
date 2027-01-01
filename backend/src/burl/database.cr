@@ -1025,11 +1025,14 @@ module Burl
     # Closes the write conflicts an older build left open after their
     # line came to say the incoming text (`WriteConflicts.settle!`, plan
     # 2052 CONFLICTSAME). Reads first, so an open with nothing to close
-    # writes nothing. A busy file is left for the next open: this is
-    # housekeeping, and it must not stop a notebook from opening.
+    # writes nothing. A file this build may not write, or a busy one, is left
+    # for a later open: this is housekeeping, and it must not stop a notebook
+    # from opening.
     private def self.settle_write_conflicts(database : Database) : Nil
       return unless WriteConflicts.settleable?(database.db)
-      WriteConflicts.settle!(database.db)
+      # rule:opensettle
+      WriteTransaction.open(database.db) { |conn| WriteConflicts.settle!(conn) }
+    rescue NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | QueueAhead | WriteRefused
     rescue exception : SQLite3::Exception
       raise exception unless exception.code == SQLITE_BUSY
     end

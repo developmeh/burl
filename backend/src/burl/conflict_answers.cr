@@ -180,8 +180,15 @@ module Burl
 
     # Home has them: the answered rows up to `covered` go. A copy keeps
     # only what is still owed, which a pull refreshes (P2).
+    #
+    # A copy this build may not write keeps them: they are sent again with
+    # the next send, and home leaves an answer it already has. The send
+    # itself is done, so nothing is raised.
     def self.confirm_answers!(db : DB::Database, covered : Int64) : Nil
-      db.exec "DELETE FROM write_conflicts WHERE #{ANSWERED} AND id <= ?", covered
+      WriteTransaction.open(db) do |conn|
+        conn.exec "DELETE FROM write_conflicts WHERE #{ANSWERED} AND id <= ?", covered # rule:answerscheck
+      end
+    rescue NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | QueueAhead | WriteRefused
     end
   end
 end
