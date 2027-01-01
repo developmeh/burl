@@ -147,14 +147,16 @@ describe "a name in quotes in a trust change" do
       char != '"' && char != '\\' && char.to_s.inspect != %("#{char}")
     end
     escaped.size.should be > 60
-    escaped.each do |char|
+    wrong = escaped.reject do |char|
       change = tcf_named("a#{char}b")
-      {change.who, change.sync_text, tcf_fit(change, 200, "", "", row: true), tcf_fit(change, 26, "", "")}.each do |words|
-        words.includes?(char).should be_false
-        words.includes?('\\').should be_false
-      end
-      change.who.should eq(%("a b" wn3N...HHg))
+      shown = {change.who, change.sync_text, tcf_fit(change, 200, "", "", row: true), tcf_fit(change, 26, "", "")}
+      # A joiner between two letters it does not join is left out of a
+      # name, as everywhere a name is drawn; the rest become a plain space.
+      between = char.in?('\u200C', '\u200D') ? "" : " "
+      shown.none? { |words| words.includes?(char) || words.includes?('\\') } &&
+        change.who == %("a#{between}b" wn3N...HHg)
     end
+    wrong.map { |char| "U+%04X" % char.ord }.should be_empty
   end
 
   it "lets through no invisible direction mark" do
