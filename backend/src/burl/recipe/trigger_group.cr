@@ -144,7 +144,7 @@ module Burl
       private def self.close(log : RunLog, recipe_stable_id : String, entry : Seen::Entry, kind : String,
                              device : String) : Nil
         group = entry.groups[kind]? || return
-        log.group!(recipe_stable_id, group.first_key, device, kind, group.ran_at, group.hash, group.detail)
+        return unless log.group!(recipe_stable_id, group.first_key, device, kind, group.ran_at, group.hash, group.detail)
         entry.groups.delete(kind)
       end
 
@@ -155,7 +155,7 @@ module Burl
         entries.each do |id, entry|
           entry.groups.keys.each do |kind|
             group = entry.groups[kind]
-            log.counted!(id, group.last_key, device)
+            next unless log.counted!(id, group.last_key, device)
             close(log, id, entry, kind, device) if group.over?(now.to_unix_ms)
           end
         end

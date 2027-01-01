@@ -80,11 +80,12 @@ module Burl
         # Gives an occurrence back: takes this log's own claim away, so it is
         # due again. A finished record stays.
         def release!(recipe_stable_id : String, scheduled_for : String, device : String) : Nil
-          detail = @db.query_one?("SELECT detail FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
-            recipe_stable_id, scheduled_for, device, as: String)
-          return unless detail && own_claim?(detail)
-          @db.exec("DELETE FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
-            recipe_stable_id, scheduled_for, device)
+          WriteTransaction.open(@db) do |conn|
+            detail = detail_of(conn, recipe_stable_id, scheduled_for, device)
+            next unless detail && own_claim?(detail)
+            conn.exec("DELETE FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+              recipe_stable_id, scheduled_for, device)
+          end
         end
 
         # How many steps the claim on an occurrence says wrote, or 0.

@@ -551,9 +551,11 @@ module Burl
       # as its change already counts as seen.
       private def release_due!(log : Burl::Recipe::Schedule::TableRunLog) : Nil
         key = @due_pass.started.try(&.waiting_key)
+        # Told first: a refused release must not lose the change.
+        if key && key[1].starts_with?(Burl::Recipe::Schedule::TRIGGERED)
+          Burl::Recipe::Trigger.again!(trigger_seen, key[0])
+        end
         @due_pass.release!(log)
-        return unless key && key[1].starts_with?(Burl::Recipe::Schedule::TRIGGERED)
-        Burl::Recipe::Trigger.again!(trigger_seen, key[0])
       end
 
       private def recipe_leave_due!(work : RecipeWork) : Nil

@@ -22,19 +22,34 @@ module Burl
         end
 
         # Deletes a run's own row, once a group counts it. A group's row,
-        # which has a count, stays.
-        def counted!(recipe_stable_id : String, scheduled_for : String, device : String) : Nil
-          held = row(recipe_stable_id, scheduled_for, device) || return
-          return if RunDetail.read(held[2]).has_key?("count")
-          @db.exec("DELETE FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
-            recipe_stable_id, scheduled_for, device)
+        # which has a count, stays. False where the write is refused: the
+        # row is left for a later check, and the caller's goes on.
+        def counted!(recipe_stable_id : String, scheduled_for : String, device : String) : Bool
+          held = row(recipe_stable_id, scheduled_for, device)
+          return true if !held || RunDetail.read(held[2]).has_key?("count")
+          WriteTransaction.open(@db) do |conn|
+            conn.exec("DELETE FROM recipe_runs WHERE recipe_stable_id = ? AND scheduled_for = ? AND device = ?",
+              recipe_stable_id, scheduled_for, device)
+          end
+          true
+        rescue ex : SQLite3::Exception
+          Log.warn(exception: ex) { "a grouped run's own row is left for a later check" }
+          false
         end
 
+        # Writes a group's row. False where the write is refused, so the
+        # caller keeps the group.
         def group!(recipe_stable_id : String, scheduled_for : String, device : String, outcome : String,
-                   ran_at : String, hash : String, detail : String) : Nil
-          @db.exec("INSERT OR IGNORE INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
-                   "VALUES (?, ?, ?, ?, ?, ?, ?)", recipe_stable_id, scheduled_for, device, outcome, ran_at,
-            hash.empty? ? Bytes.empty : Merkle.bin(hash), detail)
+                   ran_at : String, hash : String, detail : String) : Bool
+          WriteTransaction.open(@db) do |conn|
+            conn.exec("INSERT OR IGNORE INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
+                      "VALUES (?, ?, ?, ?, ?, ?, ?)", recipe_stable_id, scheduled_for, device, outcome, ran_at,
+              hash.empty? ? Bytes.empty : Merkle.bin(hash), detail)
+          end
+          true
+        rescue ex : SQLite3::Exception
+          Log.warn(exception: ex) { "a group of runs is not yet written" }
+          false
         end
 
         # Adds to a finished row what its run was started for.
