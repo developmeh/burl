@@ -180,3 +180,10 @@ describe "the lines between a question's heading and its options" do
     end
   end
 end
+
+describe "the words of a question's only option" do
+  it "are part of the digest while it is not ticked" do
+    one = qw_digest("## Go? {single}\n\n- [ ] Ship it\n")
+    qw_digest("## Go? {single}\n\n- [ ] Delete it\n").should_not eq(one)
+  end
+end
