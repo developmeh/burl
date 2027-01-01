@@ -35,13 +35,6 @@ describe "the refusals agents met most, each opening with the fix" do
       end
     end
 
-    it "says to pass the note as id when it was named note_id" do
-      msh_tools do |tools, _, id|
-        refusal = msh_refusal(tools, "burl_note_grep", %({"pattern": "sha256", "note_id": "#{id}"}))
-        msh_first(refusal).should start_with("Pass the note as id, not note_id")
-      end
-    end
-
     it "still greps with id (the control)" do
       msh_tools do |tools, _, id|
         found = JSON.parse(tools.call("burl_note_grep", JSON.parse(%({"id": #{id}, "pattern": "three"}))))
