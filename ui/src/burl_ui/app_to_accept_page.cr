@@ -46,6 +46,9 @@ module Burl
       @accept_page_changed = {} of Int64 => Burl::ToAccept::Entry?
       # What the last press or Not now said, and whether in the error ink.
       @accept_page_said : {String, Bool}? = nil
+      # How many texts the last press wrote, while what it said ends with
+      # "burl is reading the list again."; nil otherwise.
+      @accept_page_wrote : Int32? = nil
       # The last read failed: it is asked for again by itself, no sooner than
       # `@accept_page_retry_at`, as a held notebook is probed.
       @accept_page_failed = false
@@ -122,15 +125,16 @@ module Burl
         return if @accept_page_failed && elapsed < @accept_page_retry_at
         refresh_guidance_marks_if_moved!
         db, turn, guided, today, store = @db, @to_accept_turn, @guided_notes.dup, schedule_today, to_accept_store
+        book, all = db.notebook_id, @to_accept_all
         # Whether this read may add rows goes with the read, so an earlier
         # one that lands after Show adds none and does not take Show back.
+        # It is taken from the page only once the read is on its way.
         adds = @accept_page_adds
-        @accept_page_adds = false
-        book, all = db.notebook_id, @to_accept_all
         # A read asked again after one that failed says nothing more of it.
         said = @accept_page_failed
         if db.in_memory?
           read = App.accept_page_read_guarded(said) { App.accept_page_read(db.db, guided, today, book, store, all) }
+          @accept_page_adds = false
           return accept_page_landed!(db, turn, read, adds)
         end
         path = db.path
@@ -145,8 +149,18 @@ module Burl
           end
           -> { accept_page_landed!(db, turn, read, adds) }
         end
+        @accept_page_adds = false
       rescue ex
-        App.to_accept_log.puts "burl: the texts to accept could not be asked for: #{ex.class}"
+        accept_page_not_started!(ex)
+      end
+
+      # A read that could not be started is a read that failed: said once,
+      # and asked again by itself after its second.
+      private def accept_page_not_started!(ex : Exception) : Nil
+        App.to_accept_log.puts "burl: the texts to accept could not be asked for: #{ex.class}" unless @accept_page_failed
+        @accept_page_failed = true
+        @accept_page_retry_at = elapsed + ACCEPT_PAGE_RETRY_SECONDS
+        @accept_page_version += 1
       end
 
       alias AcceptPageRead = { {Burl::ToAccept::List, Burl::ToAccept::Visible}, Burl::ToAccept::Page }
@@ -179,6 +193,7 @@ module Burl
           state, fresh = read
           to_accept_landed!(db, turn, state)
           @accept_page = accept_page_merge(@accept_page, fresh, adds)
+          accept_page_read_again!
           @accept_page_failed = false
         else
           @accept_page_failed = true
@@ -188,6 +203,16 @@ module Burl
         @accept_page_version += 1
         accept_page_clamp!
         accept_page_ask!
+      end
+
+      # The list has been read after a press that could not count what it
+      # wrote: what the press said stays, without "burl is reading the list
+      # again.", unless something else was said since.
+      private def accept_page_read_again! : Nil
+        wrote = @accept_page_wrote || return
+        @accept_page_wrote = nil
+        return unless @accept_page_said == {ToAcceptPageFace.done_unread(wrote), false}
+        @accept_page_said = {ToAcceptPageFace.done(wrote), false}
       end
 
       # `fresh` as the page keeps it. A text the page already has stays as
@@ -356,6 +381,7 @@ module Burl
         # list again, which takes the accepted rows off.
         if !pressed.accepted.empty? && (held.includes?(nil) || held.none?(&.itself))
           @accept_page_said = {ToAcceptPageFace.done_unread(pressed.accepted.size), false}
+          @accept_page_wrote = pressed.accepted.size
           accept_page_to_top!
           forget_to_accept!
           return accept_page_ask!

@@ -118,17 +118,23 @@ module Burl
         refresh_guidance_marks_if_moved!
         db, turn, guided, today, store = @db, @to_accept_turn, @guided_notes.dup, schedule_today, to_accept_store
         book = db.notebook_id
+        # A read asked again after one that failed says nothing more of it.
+        said = @to_accept_unread
         if db.in_memory?
-          read = App.to_accept_read_guarded { App.to_accept_read(db.db, guided, today, book, store) }
+          read = App.to_accept_read_guarded(said) { App.to_accept_read(db.db, guided, today, book, store) }
           return to_accept_landed!(db, turn, read)
         end
         path = db.path
         @jobs.submit(TO_ACCEPT_JOB) do
-          read = App.to_accept_job(path, guided, today, book, store)
+          read = App.to_accept_job(path, guided, today, book, store, said)
           -> { to_accept_landed!(db, turn, read) }
         end
       rescue ex
-        App.to_accept_log.puts "burl: what waits for an accept could not be asked for: #{ex.class}"
+        # A read that could not be started is a read that failed: said once,
+        # and asked again by itself after its second.
+        App.to_accept_log.puts "burl: what waits for an accept could not be asked for: #{ex.class}" unless @to_accept_unread
+        @to_accept_unread = true
+        @to_accept_retry_at = elapsed + TO_ACCEPT_RETRY_SECONDS
       end
 
       # The work, off the frame, on a read-only handle of its own (ADR-0050
@@ -136,8 +142,9 @@ module Burl
       # what it reads is the file, and the values copied in when it was
       # asked. Nil when the read failed, which is said once in the log.
       def self.to_accept_job(path : String, guided : Set(Int64), today : String, book : String,
-                             store : Burl::ToAccept::NotNow) : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
-        to_accept_read_guarded do
+                             store : Burl::ToAccept::NotNow,
+                             said : Bool = false) : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
+        to_accept_read_guarded(said) do
           reader = Burl::Database.open_reader(path)
           begin
             to_accept_read(reader.db, guided, today, book, store)
@@ -147,10 +154,10 @@ module Burl
         end
       end
 
-      def self.to_accept_read_guarded(&) : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
+      def self.to_accept_read_guarded(said : Bool = false, &) : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
         yield
       rescue ex
-        App.to_accept_log.puts "burl: what waits for an accept could not be listed: #{ex.class}"
+        App.to_accept_log.puts "burl: what waits for an accept could not be listed: #{ex.class}" unless said
         nil
       end
 
