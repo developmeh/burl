@@ -1043,7 +1043,7 @@ module Burl
       return false unless SortTwins.any?(database.db)
       WriteTransaction.open(database.db) { |conn| SortTwins.repair!(conn) } # rule:openrepair
       true
-    rescue NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused
+    rescue NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | WriteRefused
       false
     rescue exception : SQLite3::Exception
       raise exception unless exception.code == SQLITE_BUSY
