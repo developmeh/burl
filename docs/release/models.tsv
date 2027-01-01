@@ -608,3 +608,4 @@ merged	unit	model
 2027-01-01	TABLE-POSITIONS text right above a table keeps its place for remarks, boards, links and copies	Claude Sonnet 5.6
 2027-01-01	CONFLICT-ROWS a notebook that cannot be written still opens, and a send over a moved file ends cleanly	Claude Sonnet 5.6
 2027-01-01	ONE-COPY-EACH the search for the burl-backend that builds a fork, and the router window's outline and text wrap, are each in one place	Claude Sonnet 5.6
+2027-01-01	WRITE-REASON the identity places ask one method why a write failed, and say what they said before	Claude Sonnet 5.6
