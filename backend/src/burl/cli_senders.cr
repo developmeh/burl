@@ -23,7 +23,7 @@ module Burl
         next senders_list(db, stdout) if rest.size == 1
         begin
           sender = Senders.find(db.db, rest[2])
-          said = db.db.using_connection { |conn| senders_set(conn, verb.not_nil!, sender.token, rest[3]?) }
+          said = WriteTransaction.open(db.db) { |conn| senders_set(conn, verb.not_nil!, sender.token, rest[3]?) }
         rescue ex : Senders::Unknown | Senders::NotAllowed
           stderr.puts ex.message
           next REFUSED
