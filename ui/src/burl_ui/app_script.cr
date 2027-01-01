@@ -762,7 +762,7 @@ module Burl
         elsif step.starts_with?("identity-bang-hover:")
           # "identity-bang-hover:this" or ":others" -- the pointer rests on that red !
           # for every frame after (REVIEW 1692): a script cannot move the mouse.
-          @identity_bang_forced = step[20..] == "others" ? :others : :this
+          script_identity_bang_hover!(step[20..])
         elsif step.starts_with?("mouse-at:")
           # "mouse-at:x:y" -- raylib's own pointer at (x, y) for every frame
           # after, "mouse-at:off" back to none (plan 285 HARNESSPOINTER).

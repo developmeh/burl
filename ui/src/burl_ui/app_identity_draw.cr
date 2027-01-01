@@ -109,6 +109,12 @@ module Burl
       # Set by the script step `identity-bang-hover:`, which stands in for the pointer.
       @identity_bang_forced : Symbol? = nil
 
+      # "identity-bang-hover:this" or ":others": the pointer rests on that red !
+      # for every frame after.
+      def script_identity_bang_hover!(which : String) : Nil
+        @identity_bang_forced = which == "others" ? :others : :this
+      end
+
       @identity_bang_hover : Tuple(IdentityBang, Int32, Int32)? = nil
 
       # The popup of the ! the pointer is on, after every row so nothing is
