@@ -208,7 +208,13 @@ export async function waitOn(
   const list = got.list
   const bound = new Set((await currentWaits($)).flatMap(wait => (wait.kind === 'question' ? [wait.stableId] : [])))
   const named = list.questions.filter(q => q.stable_id && (parsed.stableId === null || q.stable_id === parsed.stableId))
-  if (named.length === 0) return { deny: `Note ${noteId} has no question that link names; nothing is waiting.` }
+  if (named.length === 0) {
+    return {
+      deny: 'noteStableId' in parsed
+        ? '(ERROR) Provided stable id for note is not an open answerable.'
+        : `Note ${noteId} has no question that link names; nothing is waiting.`,
+    }
+  }
   const open = named.filter(q => !closed(q))
   if (open.length === 0) {
     if (parsed.stableId === null) {
