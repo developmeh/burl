@@ -616,3 +616,4 @@ merged	unit	model
 2027-01-01	CODEQL-WORDS the CodeQL pages and recipes no longer talk about the CLI's license, and a check that looked for it is gone	Claude Sonnet 5.6
 2027-01-01	TOOL-WORDS each notebook tool says the other names it takes for a note, a line or a question	Claude Sonnet 5.6
 2027-01-01	SYNC-NO-FORK home works out a phone's sync answer from its rows, without writing a copy of the notebook	Claude Sonnet 5.6
+2027-01-01	PHONE-QUESTION-WORDS an answer given on the phone is written only while its question reads as it was shown, and a remark on a changed line says so	Claude Sonnet 5.6
