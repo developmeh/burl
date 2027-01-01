@@ -600,3 +600,4 @@ merged	unit	model
 2026-12-31	TABLE-UNDER-TEXT a table right under a line of text leaves that line alone	Claude Sonnet 5.6
 2026-12-31	PAIR-STRIP-NAV the pairing strip, the empty page and the path row take a press in every view	Claude Sonnet 5.6
 2026-12-31	IDENTITY-SWITCH Settings > Identity follows the open notebook, and opening one ends a pairing in progress	Claude Mythos 5.2
+2026-12-31	DAMAGED-MOVE-ORDER a merge goes on over a damaged moved file whichever note comes first	Claude Sonnet 5.6
