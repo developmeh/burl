@@ -355,8 +355,12 @@ module Burl
         wheel = Raylib.get_mouse_wheel_move
         @body_scroll.scroll(-(wheel * 3).to_i) unless wheel == 0
         return unless Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
-        mx = Raylib.get_mouse_x
-        my = Raylib.get_mouse_y
+        line_conflict_press!(Raylib.get_mouse_x, Raylib.get_mouse_y)
+      end
+
+      # A press while a line's card is open: a version of it, or a press off
+      # the card, which closes it.
+      private def line_conflict_press!(mx : Int32, my : Int32) : Nil
         if choice = conflict_choice_at(mx, my)
           @actions[App.conflict_choice_action(choice.version)].call
           return

@@ -119,6 +119,10 @@ module Burl
           settings_press!(px, py)
         elsif @mode == Mode::Serve
           serve_scripted_click(px, py)
+        elsif @mode == Mode::Proposals
+          proposal_click!(px, py)
+        elsif @mode == Mode::LineConflict
+          line_conflict_press!(px, py)
         elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
               !@panes.tree.contains?(px, py)
           nil

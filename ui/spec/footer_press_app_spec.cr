@@ -97,6 +97,15 @@ class Burl::UI::App
     {x + w // 2, y + h // 2}
   end
 
+  def fpa_database : Burl::Database
+    @db
+  end
+
+  # What was written past the app, read as a frame would read it.
+  def fpa_reload! : Nil
+    reload_from_disk!
+  end
+
   def fpa_mode : Mode
     @mode
   end
@@ -165,6 +174,158 @@ describe "a press on the footer's targets" do
         app.fpa_press!(x + 50, y)
         app.fpa_ran.should be_empty
       end
+    end
+  end
+end
+
+# FOOTER-PRESS (plan 3279): a view that fills the panes leaves the footer in
+# sight, so a press on it acts from there. Each press goes through
+# `#scripted_click`, which hands it to the method the view's update hands a
+# real press to.
+class Burl::UI::App
+  def fpa_type!(text : String) : Nil
+    @body_editor.insert_text(text)
+    @body_autosaver.edited
+  end
+
+  def fpa_name!(index : Int32, text : String) : Nil
+    proposal_select!(index)
+    proposal_name_start!
+    proposal_name_field.set(text, select_all: false)
+  end
+
+  def fpa_naming : {Int32, Bool, String}
+    {@proposal_index, proposal_naming?, proposal_name_field.text}
+  end
+
+  def fpa_line_conflicts : Int32
+    Burl::WriteConflicts.pending_for_block(@db, @notes.blocks.of(@tree.items.first.id).first.stable_id).size
+  end
+end
+
+# The targets that show nothing under the view, which stays open for them.
+private FPA_KEEPS_VIEW = {"sync", "keptnotnow"}
+
+# Two arrivals waiting, each from a copy of its own.
+private def fpa_proposals_app(&)
+  previous = ENV["BURL_UI_SETTINGS"]?
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    fpa_app do |app|
+      home = app.fpa_database
+      notes = Burl::Notes.new(home.db)
+      alpha = notes.create(nil, "Alpha", body: "one\ntwo")
+      {0, 1}.each do |line|
+        home.save
+        path = File.join(dir, "copy#{line}.burl")
+        home.publish_copy_to(path)
+        copy = Burl::Database.open(path)
+        there = Burl::Blocks.new(copy.db)
+        there.set_text(there.of(alpha.id)[line].stable_id, "the copy's #{line}")
+        copy.save
+        copy.close
+        notes.blocks.set_text(notes.blocks.of(alpha.id)[line].stable_id, "home's #{line}")
+        home.save
+        app.preview_copy!(path)
+        app.apply_merge_preview!
+      end
+      app.open_proposals!
+      yield app
+    end
+  ensure
+    previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+  end
+end
+
+# A second writer's version of "Active"'s line waiting, with its card open
+# from nav, or from the editor with `typed` not yet written.
+private def fpa_line_conflict_app(typed : String? = nil, &)
+  fpa_app do |app|
+    notes = Burl::Notes.new(app.fpa_database.db)
+    note = notes.all.find!(&.title.== "Active")
+    editor, base = Burl::UI::BodyBlocks.load(notes, note.id, note.body)
+    editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, editor.line(0).size))
+    editor.insert_text(" here")
+    notes.blocks.set_text(base[0].stable_id, "text there")
+    Burl::UI::BodyBlocks.flush!(notes, note.id, editor, base).conflicts.should eq 1
+    app.fpa_reload!
+    if typed
+      app.fpa_enter!("edit-body")
+      app.fpa_type!(typed)
+    end
+    app.open_line_conflict!(base[0].stable_id)
+    app.fpa_mode.should eq Burl::UI::App::Mode::LineConflict
+    yield app, notes, note
+  end
+end
+
+describe "a press on the footer's targets with Proposals open" do
+  (Burl::UI::App::FPA_VERBS.keys - ["proposals"]).each do |target|
+    verb = Burl::UI::App::FPA_VERBS[target]
+    it "runs #{verb} once" do
+      fpa_proposals_app do |app|
+        app.fpa_show_targets!
+        app.fpa_offer! if target.starts_with?("kept")
+        app.fpa_press!(*app.fpa_point(target))
+        app.fpa_kept! if target.starts_with?("kept")
+        app.fpa_ran.should eq [verb]
+        expected = FPA_KEEPS_VIEW.includes?(target) ? Burl::UI::App::Mode::Proposals : Burl::UI::App::Mode::Tree
+        app.fpa_mode.should eq expected unless target == "keptopen"
+      end
+    end
+  end
+
+  it "keeps the view, its selection and a half-typed name for a press on its own link" do
+    fpa_proposals_app do |app|
+      app.fpa_name!(1, "the other ma")
+      app.fpa_show_targets!
+      app.fpa_press!(*app.fpa_point("proposals"))
+      app.fpa_ran.should be_empty
+      app.fpa_mode.should eq Burl::UI::App::Mode::Proposals
+      app.fpa_naming.should eq({1, true, "the other ma"})
+    end
+  end
+
+  it "keeps a half-typed name on its sender over a press that leaves the view" do
+    fpa_proposals_app do |app|
+      app.fpa_name!(1, "the other ma")
+      app.fpa_show_targets!
+      app.fpa_press!(*app.fpa_point("changes"))
+      app.fpa_mode.should eq Burl::UI::App::Mode::Tree
+      app.open_proposals!
+      app.fpa_naming.should eq({1, true, "the other ma"})
+    end
+  end
+
+  it "opens the menu from its button" do
+    fpa_proposals_app do |app|
+      app.footer_menu_pressed
+      app.fpa_mode.should eq Burl::UI::App::Mode::FileMenu
+    end
+  end
+end
+
+describe "a press on the footer's targets with a line's conflict open" do
+  Burl::UI::App::FPA_VERBS.each do |target, verb|
+    it "closes the card, runs #{verb} once and leaves the conflict waiting" do
+      fpa_line_conflict_app do |app, _notes, _note|
+        app.fpa_show_targets!
+        app.fpa_offer! if target.starts_with?("kept")
+        app.fpa_press!(*app.fpa_point(target))
+        app.fpa_kept! if target.starts_with?("kept")
+        app.fpa_ran.should eq [verb]
+        app.fpa_mode.should_not eq Burl::UI::App::Mode::LineConflict
+        app.fpa_line_conflicts.should eq 1 unless target == "keptopen"
+      end
+    end
+  end
+
+  it "writes what was typed before the card opened" do
+    fpa_line_conflict_app(typed: " and typed") do |app, notes, note|
+      app.fpa_show_targets!
+      app.fpa_press!(*app.fpa_point("sync"))
+      app.fpa_ran.should eq ["sync"]
+      notes.all.find!(&.id.== note.id).body.should contain "and typed"
     end
   end
 end
