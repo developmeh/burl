@@ -19,6 +19,7 @@ module Burl
     # The mark beside a row is a square, filled when picked: the frames
     # draw a round dot, and `checks.burl-gl-primitives` refuses circles,
     # which draw differently into a compositing FBO than into the window.
+    @[Part("window")]
     class App
       # A clause's row, and each further line of a head that wraps.
       CLAUSE_ROW  = 24

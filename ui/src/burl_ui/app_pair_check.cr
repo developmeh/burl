@@ -15,6 +15,7 @@ module Burl
     #
     # Every ivar here is written only here; `app_pair.cr` reaches them
     # through the methods below.
+    @[Part("window")]
     class App
       PAIR_WORD_W  = 200
       PAIR_STOPPED = "Pairing stopped. Only the code was sent."

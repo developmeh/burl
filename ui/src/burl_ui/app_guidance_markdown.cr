@@ -30,6 +30,7 @@ module Burl
     # **Links are text** (ADR-0045 decision 7): a link's label is drawn
     # and nothing is recorded to click, for the inversion argument
     # `#draw_guidance_section` gives.
+    @[Part("window")]
     class App
       # Indent for a block quote and for a code block's lines, in pixels.
       GUIDANCE_BLOCK_INDENT = 12

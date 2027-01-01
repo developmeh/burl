@@ -28,6 +28,7 @@ module Burl
     # a bar shows where it lands, so they are drawn over the grid after it
     # (`#draw_table_column_drag`), as the row drag's are; the line under
     # the table changes only when the slot does, so it is laid out with it.
+    @[Part("window")]
     class App
       # A viewed table's header, as the layout pass drew it: the grid line
       # it starts on and the note line it came from (0-based).

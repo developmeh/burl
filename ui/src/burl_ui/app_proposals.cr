@@ -10,6 +10,7 @@ module Burl
     # one proposal can change what another asks (ADR-0054, *Several open
     # proposals*). Between answers it is a snapshot, for `#open_conflicts!`'s
     # reason: a list re-read every frame renumbers under the pointer.
+    @[Part("window")]
     class App
       @proposals = [] of Burl::Proposals::Entry
       @proposal_index = 0

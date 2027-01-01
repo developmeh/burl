@@ -52,6 +52,7 @@ module Burl
     # context inside its own `rescue`, so a report with no context at
     # all still gets written. The exception is what somebody is waiting
     # for; the state around it is a bonus.
+    @[Part("window")]
     class App
       def crash_context : CrashReport::Context
         CrashReport::Context.new(

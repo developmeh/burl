@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Getting a whole notebook from another computer: the file, to a path
       # chosen beforehand, then opened here, at the linked note when a link

@@ -2,6 +2,7 @@ require "./tree_tooltip"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The tree row tooltip (plan 285, BUG TOOLTIP; burl.burl note 813,
       # Revision 1): which row's title is showing, and where this frame

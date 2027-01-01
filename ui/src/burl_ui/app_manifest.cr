@@ -11,6 +11,7 @@ module Burl
     # reopens `App` for the same reason `app_draw.cr` does: everything
     # here is state `#draw` just finished computing for the frame that
     # was actually photographed.
+    @[Part("window")]
     class App
       # Writes a JSON record of what `#draw` actually drew for the
       # captured frame: every row's text, depth, marker and selection

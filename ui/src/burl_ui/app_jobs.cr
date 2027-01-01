@@ -5,6 +5,7 @@ module Burl
   module UI
     # The app's one `Jobs` (plan 196 S3, ADR-0051), and the frame's one
     # place for their results.
+    @[Part("window")]
     class App
       # Owned here for the reason `@textures` is: its lifetime is the
       # app's. Nothing submits to it yet; export is its first consumer,

@@ -21,6 +21,7 @@ module Burl
     # profiles and the normalisation, has never heard of raylib, and is
     # specced without a window; this file knows what a pixel is and which
     # note is selected.
+    @[Part("window")]
     class App
       # --- the surface ---------------------------------------------------
       #

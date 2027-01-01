@@ -6,6 +6,7 @@ module Burl
     # The To accept page's geometry (REVIEW 3101): the pane and the page's
     # words handed to `ToAcceptPageLayout`, and what a press can land on.
     # Every rectangle is computed, never kept from a draw.
+    @[Part("window")]
     class App
       ACCEPT_PAGE_TEXT_PX   = ToAcceptPageLayout::TEXT_PX
       ACCEPT_PAGE_META_PX   = ToAcceptPageLayout::META_PX

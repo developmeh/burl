@@ -38,6 +38,7 @@ module Burl
     #   - `MENU_FONT_SIZE` stays in `app.cr`: it is the app's fixed
     #     chrome size, used by the popup menus, the context menu and the
     #     rich-text toolbar as much as by this panel.
+    @[Part("window")]
     class App
       # Settings panel (docs/design/0001-ui-overview.md's font-size gap,
       # closed this session): a fixed spot over the tree pane, and since

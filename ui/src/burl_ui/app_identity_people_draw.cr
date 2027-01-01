@@ -14,6 +14,7 @@ module Burl
     # (mark 1), each alias's box (mark 2), and the three boxes over the
     # dialog: P1's chooser, T2's Add a person's key and T3's confirmation.
     # The verbs are `app_identity_people.cr`.
+    @[Part("identity")]
     class App
       PEOPLE_BLUE      = Raylib::Color.new(r: 0x1f, g: 0x5f, b: 0x99, a: 0xff)
       PEOPLE_BLUE_BG   = Raylib::Color.new(r: 0xe3, g: 0xef, b: 0xfa, a: 0xff)

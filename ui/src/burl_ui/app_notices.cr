@@ -18,6 +18,7 @@ module Burl
     # changes, so one said twice is two entries and one that stays up for
     # its whole time is one. A hover hint is not a notice: hints are not set
     # through either field.
+    @[Part("window")]
     class App
       @notice_log = NoticeLog.new
       @notices_panel = NoticesPanel.new(([] of NoticeLog::Entry), MENU_FONT_SIZE)

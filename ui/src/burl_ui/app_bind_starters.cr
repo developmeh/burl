@@ -7,6 +7,7 @@ module Burl
     # 2026-11-26) and the two halves of its drawing: the list, and the
     # buttons with their hint line. Split out of `app_decorate.cr`, which the
     # starter rows would have taken past its file-length limit.
+    @[Part("window")]
     class App
       # The starter shaders the panel offers under its label.
       @bind_starters = [] of String

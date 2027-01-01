@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # CARETBOUNCE C3 (plan 285, note 1523): when an outside write adds or
       # removes rows above the caret, the view keeps the caret's line where

@@ -73,6 +73,7 @@ module Burl
     # yield point -- so this one records the count **and yields**. The
     # hook earns its keep twice: it is how the footer knows, and it is
     # how the frame gets back.
+    @[Part("window")]
     class App
       # 440, matching `SERVE_PANEL_MAX_W` rather than the preview's 520,
       # and found by driving the real binary rather than by the golden.

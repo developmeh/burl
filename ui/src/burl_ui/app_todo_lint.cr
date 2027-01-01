@@ -13,6 +13,7 @@ module Burl
     # an `under` span pinned into the gutter, and the reason rows are lines
     # with no `src`, which the reading caret and a click already pass over
     # (app_read_caret.cr). Nothing here is drawn in the Tasks aggregate.
+    @[Part("window")]
     class App
       # What the marks were computed from: the note, the commit count, and
       # the very text object (held, so its identity cannot be reused). This

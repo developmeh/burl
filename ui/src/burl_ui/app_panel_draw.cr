@@ -3,6 +3,7 @@ require "burl-backend/burl/fork_exe"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # A row's tags, right to left from `right`; returns their words and
       # where the space left of them ends.

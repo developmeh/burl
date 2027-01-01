@@ -6,6 +6,7 @@ require "./app_read_bands"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # #476: a caret and a selection in the *reading* view.
       #

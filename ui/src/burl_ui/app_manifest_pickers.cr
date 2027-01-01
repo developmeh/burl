@@ -7,6 +7,7 @@ module Burl
     # dictionary, the link, file and icon pickers, the merge preview and
     # the popup menus. Split out of `app_manifest.cr`, which keeps the
     # call list that fixes the manifest's key order -- see there.
+    @[Part("window")]
     class App
       private def manifest_pickers(j : JSON::Builder) : Nil
         # The personal dictionary panel's model-side ground truth

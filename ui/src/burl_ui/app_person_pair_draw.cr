@@ -10,6 +10,7 @@ module Burl
     # side that shows a code, P3 the side that types it, P4 the typing side
     # comparing words. Drawn inside `#draw_trust_overlay`'s box. The verbs
     # are `app_person_pair.cr`.
+    @[Part("identity")]
     class App
       PERSON_CODE_SIZE = 34
       PERSON_CARD_BG   = Raylib::Color.new(r: 0xff, g: 0xf4, b: 0xdc, a: 0xff)

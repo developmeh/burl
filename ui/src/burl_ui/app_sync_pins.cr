@@ -2,6 +2,7 @@ require "./app_sync"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The computer a scenario pinned: no scenario has one to pair with.
       @sync_pinned : Burl::Serve::SyncRecord::Entry? = nil

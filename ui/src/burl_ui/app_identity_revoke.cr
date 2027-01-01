@@ -16,6 +16,7 @@ module Burl
     # machine's row is gone (`#link_listed` lists linked and pending ones
     # only), and the only trace is on the machine whose own key was ended
     # (frame r4).
+    @[Part("identity")]
     class App
       REVOKE_BOX_TOP   = 110
       REVOKE_BOX_H     = 330

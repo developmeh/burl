@@ -82,6 +82,7 @@ module Burl
     # object per line), and make a merge with another copy noisy for no
     # gain at all -- the pair already says which quadrant a line is in,
     # and this file reads it.
+    @[Part("window")]
     class App
       # `notes.view`'s value for this view. One place, because the
       # column, the toggle and the manifest field all have to agree

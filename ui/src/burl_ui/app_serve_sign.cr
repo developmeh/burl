@@ -22,6 +22,7 @@ module Burl
     # wait on an agent's confirm, a card's touch or a keychain. The job's
     # work reads only what the press copied for it, and its result reaches
     # the panel through the proc the frame runs.
+    @[Part("window")]
     class App
       SIGN_KEY_JOB = "sign-key"
 

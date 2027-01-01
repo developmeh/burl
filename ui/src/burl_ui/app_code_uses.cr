@@ -8,6 +8,7 @@ module Burl
     # The notice that a code was used, in the Serve panel under the code and
     # in the footer while the panel is closed (Paul, REVIEW 3026 item 4,
     # drawings 7 and 8). It stays until a person answers it, after Stop too.
+    @[Part("window")]
     class App
       CODE_USE_BUTTON_W = 130
 

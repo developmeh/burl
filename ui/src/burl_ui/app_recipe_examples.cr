@@ -17,6 +17,7 @@ module Burl
     #
     # Results live in memory, one set per recipe note, as runs do, and
     # outlive the panel being closed.
+    @[Part("window")]
     class App
       # One example's result: its header line, its name, and how it ran.
       record RecipeExampleShown, line : Int32, name : String, result : Burl::Recipe::ExampleRun::Result do
@@ -259,6 +260,7 @@ end
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       RUN_EXAMPLE = "run example"
 

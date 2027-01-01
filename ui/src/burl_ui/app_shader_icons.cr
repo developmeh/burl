@@ -23,6 +23,7 @@ module Burl
     # reaching past it would be a renderer that had quietly reintroduced
     # the vulnerability §5 exists for. It would look like it worked,
     # because it would.
+    @[Part("window")]
     class App
       # Every shader *this* file carries, name => GLSL, refreshed by
       # `#refresh_shader_trust!` on every database swap — and, since

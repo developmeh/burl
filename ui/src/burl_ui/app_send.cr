@@ -28,6 +28,7 @@ module Burl
     # fetch or a Send runs, the other button is greyed, and a new check
     # retires the other gesture's answer, because both read the same
     # fields.
+    @[Part("window")]
     class App
       # A refusal names the host, gives its sentence, says whether anything
       # was sent and what to do. At 420px send-refused takes three lines and

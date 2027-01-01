@@ -20,6 +20,7 @@ module Burl
     # it travels with the note, and joins the grid as the chosen tile
     # (pic-4): a still as its copy scaled to fit 512 by 512 (`PictureStill`),
     # a GIF as it is.
+    @[Part("window")]
     class App
       # The tile's press: the browser, over the panel.
       def open_picture_browser! : Nil

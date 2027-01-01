@@ -12,6 +12,7 @@ module Burl
     # rest, as a link (`show all`, `hide`) or a hint. Lines whose ink is
     # `:cells` or `:cells_hint` are table rows, their tab-separated cells
     # set in columns as wide as the widest cell above or below them.
+    @[Part("window")]
     class App
       # How many row labels a closed set shows before ", ...".
       SET_LABELS = 3

@@ -39,6 +39,7 @@ module Burl
     # drawer, which is open while it exists, and a second editable copy
     # of one string would be two places to type it and one of them
     # wrong.
+    @[Part("window")]
     class App
       # The view's query as a real editable field. One `LineEdit`, so the
       # caret, the selection and Ctrl+A/C/X/V come from the same router

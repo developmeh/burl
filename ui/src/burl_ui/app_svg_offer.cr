@@ -5,6 +5,7 @@ require "./svg_refs"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 418 slice 1b, frames 1b-1 to 1b-5 (approved by Paul,
       # 2026-10-14): an SVG just attached names pictures by path, and

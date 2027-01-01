@@ -7,6 +7,7 @@ module Burl
     # `#draw_animation_stop_dropdown`, drawn after every row), and the cost
     # line (`AnimationCost`). Their own file and one arm in
     # `#draw_settings_row`, which was at its complexity limit.
+    @[Part("window")]
     class App
       private def draw_animation_settings_row(row : Int32) : Nil
         case row

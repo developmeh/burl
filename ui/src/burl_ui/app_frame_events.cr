@@ -32,6 +32,7 @@ module Burl
     #   near-zero samples of opens that did no work.
     #
     # Each is taken once, by the loop's close of the frame, and cleared.
+    @[Part("window")]
     class App
       # The last `FrameRing::CAPACITY` frames. `ui.cr` fills it; the
       # frame and composition views read it.

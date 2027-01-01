@@ -22,6 +22,7 @@ module Burl
     # **The trust gate is the same one.** `#icon_shader` answers nil for an
     # untrusted file, a missing shader or one that will not build, and then
     # nothing draws. A stamp never brings code: it names a shader by name.
+    @[Part("window")]
     class App
       @stamp_clock = StampClock.new
       # The duration each shader's source declares, by shader name, with the

@@ -18,6 +18,7 @@ module Burl
     # a line the note no longer has (the reading caret would otherwise
     # select text the note does not have, and Ctrl+F found nothing here).
     # Editing, or src, turns it off (`App#changes_view?`).
+    @[Part("window")]
     class App
       # The row's tint runs from 12 px left of the text to the pane's right
       # edge, and its bar is the pane's first three pixels: x 404 and

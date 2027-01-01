@@ -15,6 +15,7 @@ module Burl
     # the x counted as part of it so the pointer can travel to it. Nothing
     # shows while the panel is open, while a drag is going, or for a sticker
     # off the page.
+    @[Part("window")]
     class App
       STAMP_X_SIZE  = 14
       STAMP_HOVER   = Raylib::Color.new(r: 0x2F, g: 0x7F, b: 0xE8, a: 0xFF)

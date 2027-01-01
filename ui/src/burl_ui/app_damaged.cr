@@ -73,6 +73,7 @@ module Burl
     # failing latches as any read does (Paul, REVIEW 2791 item 1).
     # Any frame with no failed read starts the two seconds again (item 2,
     # "A: Any clean frame, as today").
+    @[Part("window")]
     class App
       NOT_DAMAGE_CODES = {5, 6, 9}
 

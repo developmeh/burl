@@ -15,6 +15,7 @@ module Burl
     # mode would have changed. While it is open it has the keyboard
     # (`#host_mode_update` asks it first), and Esc gives the keyboard back
     # to exactly what had it, because nothing else moved.
+    @[Part("window")]
     class App
       # F1: 36 px across the middle column, and the note moves down under
       # it rather than being covered. The scroll arithmetic counts whole

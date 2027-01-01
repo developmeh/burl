@@ -12,6 +12,7 @@ module Burl
     # does. A fix is written as one edit, so Ctrl+Z takes the whole of it
     # back, as it takes back a clicked answer; and like any edit it
     # un-accepts the recipe (item 4).
+    @[Part("window")]
     class App
       # The space between a reason's last word and its fix button, and
       # the button's padding either side of its word.

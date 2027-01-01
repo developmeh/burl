@@ -7,6 +7,7 @@ module Burl
     # extension and section rows, rich-text presses, copying its
     # reference. Two of `#build_actions`' tables; see `app_actions.cr`
     # for how they are merged.
+    @[Part("window")]
     class App
       private def picker_actions : Hash(String, Proc(Nil))
         verb_table({

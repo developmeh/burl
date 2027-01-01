@@ -77,6 +77,7 @@ module Burl
     # (backlink), `↪` (link out) and `⌄` (the column header's collapse
     # chevron) are not in it, so each would draw as `?`. The
     # substitutions are stated one by one below.
+    @[Part("window")]
     class App
       # Fixed, and off the right edge of the window -- no `Splitter`, no
       # second draggable divider (this is v1 of the column, and the plan

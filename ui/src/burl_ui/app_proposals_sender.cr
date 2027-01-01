@@ -8,6 +8,7 @@ module Burl
     # (proposal-sender-first), and the sender's settings in place of the
     # items (proposal-sender-settings, -trusted). Only a person trusts a
     # sender, one at a time (2367 Q1). The data is `Burl::Senders`.
+    @[Part("window")]
     class App
       # Every sender this notebook knows, by token, read with the list.
       @proposal_senders = {} of String => Burl::Senders::Sender

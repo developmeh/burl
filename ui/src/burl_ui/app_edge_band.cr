@@ -61,6 +61,7 @@ module Burl
     # version against the last read. Only a bound, trusted edge compiles or
     # draws anything, and with no shader declaring reach the panes' pass
     # is one empty-list test each, so the frame is today's.
+    @[Part("window")]
     class App
       # Every binding the open file carries, region => shader name, read
       # again only when the file has changed (`@db_data_version` and

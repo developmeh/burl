@@ -5,6 +5,7 @@ module Burl
     # frames, and REVIEW 2332's order card, held note, superseded-v2 and
     # superseded-closed. Reads only: every write is a method of
     # `app_proposals.cr`, so its ivars keep one writer.
+    @[Part("window")]
     class App
       PROPOSAL_TITLE_H  =  23
       PROPOSAL_LIST_W   = 186

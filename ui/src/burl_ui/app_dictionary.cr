@@ -75,6 +75,7 @@ module Burl
     # deliberately no chord: Ctrl/Cmd+F and Ctrl/Cmd+T earned theirs by
     # being reached many times in a sitting, and this is a panel somebody
     # opens on the day they mistype something into it.
+    @[Part("window")]
     class App
       # The header line (`DICTIONARY - 7`), one row tall, where the
       # tree's first row would be -- the same slot `FIND_HEADER_H` and

@@ -80,6 +80,7 @@ module Burl
     # Preserving a hand-aligned table's column padding when a cell grows
     # is #214 and is deliberately not attempted here -- see
     # `BurlMd::TableSource.replace`.
+    @[Part("window")]
     class App
       # How many of a note's table cells get a caret. See the file
       # header; this is `MAX_TODO_TOGGLES`' argument applied to a second

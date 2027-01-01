@@ -29,6 +29,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       @keymap = Keys::Keymap.default
       @key_input : Keys::KeyInput? = nil

@@ -31,6 +31,7 @@ module Burl
     # with the switch on, a todo.txt list reserves markdown's 16 px gutter
     # whether or not the note changed (`#seen_gutter?`), so its text does
     # not move from one note to the next.
+    @[Part("window")]
     class App
       # The switch, read back on every refresh rather than per frame.
       @seen_on = false

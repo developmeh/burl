@@ -52,6 +52,7 @@ module Burl
     # It does not build mDNS/discovery, phase 2's reintegration UI, or a
     # phone client -- all explicitly out of scope for #394, per #323's
     # own comment thread and ADR-0034 §8.
+    @[Part("window")]
     class App
       SERVE_PANEL_MAX_W = 440
       # 600 since the list of burls on this network sits under the pull

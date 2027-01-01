@@ -7,6 +7,7 @@ module Burl
     # first row of STEPS, and the right column says what it found in plain
     # words: "Skipped: Inbox has 0 open tasks, not 1." A skipped run writes
     # nothing, so it has nothing to undo and no override.
+    @[Part("window")]
     class App
       # The condition's line as a person reads it, trimmed: a link a run
       # bound to its note (`[[Inbox::<id>]]`) shows without the id, as the

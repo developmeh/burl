@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The history panel (plan 285 HV2, REVIEW 2138): the CONTEXT
       # column's other side. Its header is a switch, `CONTEXT | HISTORY`

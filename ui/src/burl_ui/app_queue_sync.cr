@@ -14,6 +14,7 @@ module Burl
     # while one runs, appends wait for the next. Letting go of the queue
     # syncs once more: on a job when the window goes on to another
     # notebook, and at once when it closes, with nothing more to draw.
+    @[Part("window")]
     class App
       QUEUE_SYNC_JOB = Jobs::SYNC
 

@@ -25,6 +25,7 @@ module Burl
     # so does a new note, which can be typed into, renamed, moved, given a
     # child or deleted before it lands (slice 2b, `WriteQueue::Waiting`).
     # A gesture the queue keeps is not added to undo until slice 6.
+    @[Part("window")]
     class App
       # How long one frame may spend landing waiting changes (ADR-0074
       # section 3).

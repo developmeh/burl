@@ -22,6 +22,7 @@ module Burl
     #
     # Like `app_send.cr` it opens no door into the serve tree:
     # `app_serve.cr` requires it.
+    @[Part("window")]
     class App
       PAIR_NEEDS_IDENTITY = "Pair needs identity: Settings > Identity"
       PAIR_POLL_EVERY     = 1.second

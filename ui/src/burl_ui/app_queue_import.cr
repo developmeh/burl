@@ -3,6 +3,7 @@ require "./app_merge_preview"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # **Import from a copy waits behind the edits before it** (plan 2623
       # slice 5b, ADR-0074 section 4, Paul's Q3). Applied while changes wait

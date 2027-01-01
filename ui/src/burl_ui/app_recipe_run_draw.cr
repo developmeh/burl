@@ -8,6 +8,7 @@ module Burl
     # the bar as its header. The recipe's own lines carry the run's marks
     # in the gutter: green for a step done, blue with a band for the next,
     # red with a band for the one that failed.
+    @[Part("window")]
     class App
       RUN_BAR_H      =  32
       RUN_PANEL_H    = 450
@@ -410,6 +411,7 @@ require "./app_recipe_verb_clauses"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The mark on note line `line` by name, for the manifest.
       def recipe_run_mark_name(line : Int32) : String?

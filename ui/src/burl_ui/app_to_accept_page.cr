@@ -30,6 +30,7 @@ module Burl
     #
     # Every rectangle is computed, never kept from a draw, for the bell's
     # reason: a script's `click:` runs before the first frame.
+    @[Part("window")]
     class App
       ACCEPT_PAGE_JOB = "to-accept-page"
 

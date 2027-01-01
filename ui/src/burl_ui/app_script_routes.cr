@@ -7,6 +7,7 @@ module Burl
     # `drag:`, `drag-hover:` and the matrix drags. Moved out of
     # app_script.cr, which they held over burl-shape's 500 lines
     # (2026-11-29).
+    @[Part("window")]
     class App
       # Refuses a `drag:` pickup a real press would not lift (plan 285,
       # CLICKROUTE): off the tree pane, on the nav tree's bar, or on a row's

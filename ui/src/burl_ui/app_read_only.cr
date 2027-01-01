@@ -42,6 +42,7 @@ module Burl
     # control and see it do nothing but flash, which is slightly worse
     # than a greyed control that never invited the click. That is the
     # price of not maintaining the list.
+    @[Part("window")]
     class App
       # How long the banner stays in its "you just tried to edit"
       # wording after a refusal, on `#elapsed`'s clock.

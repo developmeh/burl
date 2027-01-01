@@ -91,6 +91,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       RECIPE_PREVIEW_JOB = "recipe-preview"
 

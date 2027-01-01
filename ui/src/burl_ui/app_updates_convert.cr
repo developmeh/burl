@@ -24,6 +24,7 @@ module Burl
     # the first match (a person who types has chosen to pick); "+ New todo
     # note..." makes a todo.txt note titled "Todo" beside the question's
     # note, and converts into it.
+    @[Part("window")]
     class App
       UCONV_PICKER_W       = 380
       UCONV_PICKER_ROWS    =   3

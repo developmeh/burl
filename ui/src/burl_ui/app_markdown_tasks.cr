@@ -70,6 +70,7 @@ module Burl
     # `TODO` here: `app_markdown.cr` has no todo.txt dependency, cmark's
     # item text is not line-addressed, and #286 already declined once to
     # hide burl's own dates from a view.
+    @[Part("window")]
     class App
       # Which task each checkbox line of the note on screen is (#522),
       # armed by `#markdown_lines` and live only for as long as the

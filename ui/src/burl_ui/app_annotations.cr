@@ -30,6 +30,7 @@ module Burl
     # This file draws the source editor's marks. A markdown note's reading
     # view draws a blue triangle instead, and the same cards, from
     # app_reading_remarks.cr (SLICE NAVREMARKS, REVIEW 1340).
+    @[Part("window")]
     class App
       # The remark bar's x within the gutter: its right edge, so the
       # conflict bar and digit keep the left half (frame A3).

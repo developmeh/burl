@@ -49,6 +49,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       # Where `#refusal_line` writes the status a host answered with.
       @refusal_log : IO = STDERR

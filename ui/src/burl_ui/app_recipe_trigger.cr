@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       @trigger_seen : Burl::Recipe::Trigger::Seen? = nil
       @trigger_seen_of : String? = nil

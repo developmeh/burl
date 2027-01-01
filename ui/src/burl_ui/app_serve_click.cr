@@ -9,6 +9,7 @@ module Burl
     # release edge in `#update_serve` and keeps the panel's state, so that
     # file stays under the 500-line shape limit. Writes no ivar of its own:
     # the focus moves through `#pull_focus_clicked!`.
+    @[Part("window")]
     class App
       # A click on the address or the code field gives it the keyboard, as
       # a click does in the Tracing panel's two fields: otherwise the code

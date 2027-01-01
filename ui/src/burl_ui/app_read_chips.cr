@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- a reading selection across an attachment chip (plan 285, CHIPSELECT)
       #

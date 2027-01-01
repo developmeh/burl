@@ -5,6 +5,7 @@ require "./tree_autoscroll"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- the nav tree's scrollbar (plan 285, SLICE TREEBAR) -----------
       #

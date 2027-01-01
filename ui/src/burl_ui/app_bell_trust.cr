@@ -15,6 +15,7 @@ module Burl
     # - Clear all neither clears nor counts it: only Identity does, by
     #   drawing the change.
     # - A press on it opens Identity.
+    @[Part("window")]
     class App
       BELL_NO_NOTES = "No notes changed since you looked"
 

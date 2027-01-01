@@ -36,6 +36,7 @@ module Burl
     # item in an inventory to be browsed; it is a question with two
     # answers, and the honest surface for a queue of those is the next
     # one, with a count so the size of the job is never hidden.
+    @[Part("window")]
     class App
       CONFLICT_MAX_W   = 520
       CONFLICT_MAX_H   = 330

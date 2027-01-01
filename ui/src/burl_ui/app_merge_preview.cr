@@ -44,6 +44,7 @@ module Burl
     # named, the drain's and then the preview's (`#divergence_note`);
     # and a declined reorder is said after Apply however the preview
     # counted it (#376).
+    @[Part("window")]
     class App
       # 440, not 520: in an 800x450 window a 520-wide panel spans
       # x 340..860 and the CONTEXT column starts at 830, so it overlapped

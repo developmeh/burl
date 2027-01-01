@@ -5,6 +5,7 @@ require "./name_pass_clock"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Everything the window keeps about recipes from one frame to the next.
       #

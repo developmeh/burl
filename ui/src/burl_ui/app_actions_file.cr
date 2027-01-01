@@ -7,6 +7,7 @@ module Burl
     # conflict resolver and merge editor, exports, and quit. Three of
     # `#build_actions`' tables; see `app_actions.cr` for how they are
     # merged.
+    @[Part("window")]
     class App
       private def file_actions : Hash(String, Proc(Nil))
         verb_table({

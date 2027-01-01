@@ -49,6 +49,7 @@ module Burl
     # somebody else wrote may act on your behalf -- so they get the same
     # affordance in the same place, and the safe answer sits under the
     # reflex for the same reason.
+    @[Part("window")]
     class App
       # The section's chrome. Fixed, not derived from `ROW_HEIGHT` or
       # the document font, for `FOOTER_H`'s reason: this is chrome, and

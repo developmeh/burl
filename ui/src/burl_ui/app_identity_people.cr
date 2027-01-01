@@ -20,6 +20,7 @@ module Burl
     # with this machine's key, through ssh-agent, as Link and Revoke do. A
     # refused signature writes nothing and says why where the frames put
     # it. Who is trusted is read from the file, never kept.
+    @[Part("identity")]
     class App
       # The people read last, and what they were read from: this file's
       # root and the trust records. Either changing reads them again.

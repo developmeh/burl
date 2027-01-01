@@ -9,6 +9,7 @@ module Burl
     # text, nested by depth, the one changed since this machine accepted
     # marked in amber; then the built-ins it calls, dimmed, since they are
     # part of burl and nothing about them is accepted.
+    @[Part("window")]
     class App
       # The bar while the accept panel is open.
       def recipe_accept_bar : {String, Array({String, String}), String}

@@ -7,6 +7,7 @@ module Burl
     # One walk that the drawing, the arrow keys, a click and the caret all
     # read, remembered because the height asks for it every frame.
     # `app_guidance.cr` draws and scrolls the box.
+    @[Part("window")]
     class App
       # What the section shows while it is being edited: the buffer, not
       # the database.

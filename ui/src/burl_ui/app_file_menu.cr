@@ -63,6 +63,7 @@ module Burl
     # `"file-menu"` gets a second caller and nothing else here changes --
     # the dropdown itself is already position-independent
     # (`PopupMenu#open_at`).
+    @[Part("window")]
     class App
       # The width the File menu takes while Alt is held and its chord
       # column shows; without Alt it is `FILE_MENU_WIDTH`. Set when the
@@ -2773,6 +2774,7 @@ end
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The composition view (plan 186, REVIEW 1532 RV4, `app_composition.cr`),
       # opened here beside the other panels this file opens, because this

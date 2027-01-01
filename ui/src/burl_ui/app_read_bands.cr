@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- bands for many ranges at once (plan 285, BUG READSEL) -----------
       #

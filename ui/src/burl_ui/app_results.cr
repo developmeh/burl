@@ -39,6 +39,7 @@ module Burl
     # box for each, for the reason HANDOFF records about
     # `draw_rectangle_lines`". Raised as a visible difference from the
     # reference rather than absorbed.
+    @[Part("window")]
     class App
       # The gap between the gutter column and the text column.
       RESULTS_GUTTER_GAP = 8

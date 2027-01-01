@@ -29,6 +29,7 @@ module Burl
     #
     # An embed (`![[...]]`) is left alone: a split one is a citation, and
     # app_citations.cr already pairs it.
+    @[Part("window")]
     class App
       # One link cmark split: from `cut` in node `first`'s literal to
       # `resume` in node `last`'s, `from`...`to` in the source.

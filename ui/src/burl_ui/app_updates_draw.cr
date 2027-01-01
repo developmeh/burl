@@ -5,6 +5,7 @@ module Burl
   module UI
     # The Updates view drawn, and its '← Updates' link (plan 369 slice 3).
     # What is drawn, and where a press lands, is `app_updates.cr`'s.
+    @[Part("window")]
     class App
       # Text at an SVG baseline, as the frames place it (`#bell_text`).
       private def updates_text(text : String, x : Int32, baseline : Int32, size : Int32,

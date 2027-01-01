@@ -8,6 +8,7 @@ module Burl
     # before it. `#draw_tree_row_content` (app_draw.cr) calls in here;
     # the setting is toggled by `"note-ids-toggle"`, which Ctrl/Cmd+J and
     # the File menu's "Show note ids" row both dispatch.
+    @[Part("window")]
     class App
       # A tree row's note id as drawn: its text, its rectangle, which ink
       # it took (`"hint"`, or `"row"` on the selection band), and

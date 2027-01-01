@@ -6,6 +6,7 @@ module Burl
     # CHANGE say them (moved out of app_recipe_run_panel.cr in plan 430, RL8
     # unit 4b2, when burl's own steps that are no list began adding up
     # their bodies' lines).
+    @[Part("window")]
     class App
       # A step's predicted changes, in words, one line each. A file that
       # leaves one note and arrives at another is one move, not two

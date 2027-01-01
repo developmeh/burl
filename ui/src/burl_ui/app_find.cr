@@ -49,6 +49,7 @@ module Burl
     #     its second destination.
     #   - `app_draw.cr` keeps `#draw`'s composition, which chooses
     #     between the tree rows and this panel.
+    @[Part("window")]
     class App
       # Find-as-you-type (docs/design/mockups.html rev 2, frame 4): while
       # `Mode::Find` is up, the outline column's *contents* are replaced

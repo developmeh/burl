@@ -6,6 +6,7 @@ module Burl
     # window has it (Paul, REVIEW 2894): a line typed or changed here is the
     # person's, and any other is drawn as waiting, with a button that runs it.
     # What a record says and when it counts is `Recipe::TodoLines`'.
+    @[Part("window")]
     class App
       TODO_RUN_WORD = "run"
 

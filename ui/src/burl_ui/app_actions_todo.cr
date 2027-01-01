@@ -6,6 +6,7 @@ module Burl
     # context tags, due dates, key:value pairs and the ike quadrants. One
     # of `#build_actions`' tables; see `app_actions.cr` for how they are
     # merged.
+    @[Part("window")]
     class App
       private def todo_actions : Hash(String, Proc(Nil))
         verb_table({

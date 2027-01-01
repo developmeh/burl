@@ -89,6 +89,7 @@ module Burl
     #     the worst of both. `Todotxt.parse` drops blank lines for the
     #     reading view; here a blank line is not a task and the section
     #     says so.
+    @[Part("window")]
     class App
       # Which of the two tag rows something is about (#183). A pair of
       # roles rather than a boolean, because `kind.project?` reads at the

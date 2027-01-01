@@ -48,6 +48,7 @@ module Burl
     # `xdg-open` handoff burl has had since attachments landed rather
     # than a viewer this project would have had to write (ADR-0019,
     # rejected).
+    @[Part("window")]
     class App
       # A texture to paint inside a span's `SpanBox`, and enough to say
       # what happened when there isn't one.

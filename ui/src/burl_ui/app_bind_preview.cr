@@ -26,6 +26,7 @@ module Burl
     #
     # Dormant with `ShaderFeature::ENABLED` false: every method here answers
     # "no preview" and no pixel or line of text moves.
+    @[Part("window")]
     class App
       BIND_NOT_TRUSTED = "not trusted - preview off"
 

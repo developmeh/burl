@@ -19,6 +19,7 @@ module Burl
     # predicate `app_manifest.cr`'s `body` region uses). Ctrl+F's bar takes
     # the same strip while it is open, so the row gives way to it and the
     # two never share the top.
+    @[Part("window")]
     class App
       PATH_ROW_H         = ROW_HEIGHT
       PATH_ROW_TEXT_SIZE = 14

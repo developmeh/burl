@@ -6,6 +6,7 @@ module Burl
     # tree's structure, undo, rename, the clipboard, the text field's and
     # the body's word and line motions. One of `#build_actions`' tables;
     # see `app_actions.cr` for how they are merged.
+    @[Part("window")]
     class App
       private def editing_actions : Hash(String, Proc(Nil))
         verb_table({

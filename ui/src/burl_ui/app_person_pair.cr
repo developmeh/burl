@@ -19,6 +19,7 @@ module Burl
     # words (P2, P4). Each side picks its own level and presses its own
     # Allow, which writes that side's trust record only, signed with its
     # own key. Nothing here ever writes a link half.
+    @[Part("identity")]
     class App
       enum PersonStage
         None

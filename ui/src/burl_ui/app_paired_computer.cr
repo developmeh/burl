@@ -9,6 +9,7 @@ module Burl
     # paired with it or not, and whether a signed sync with it has finished.
     # The Serve panel's rows, the line under its code field, Pull, Send and
     # Pair all ask here, so they agree.
+    @[Part("window")]
     class App
       # A computer the open notebook is paired with, at the address the sync
       # record has for it. `key` is the new key kept for that address, under

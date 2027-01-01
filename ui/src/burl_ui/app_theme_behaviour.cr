@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- the Behaviour page of Edit theme (plan 285, SLICE TREEBAR (b)) --
       #

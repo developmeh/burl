@@ -10,6 +10,7 @@ module Burl
     # open note: the view is drawn from the text read once out of the
     # example's notebook, which is opened read-only and closed at once, so
     # nothing here can write to it or to this notebook.
+    @[Part("window")]
     class App
       # The note being read: its title, format and body, the example that
       # left it, and when that example ran.

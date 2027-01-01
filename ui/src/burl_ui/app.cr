@@ -14,6 +14,7 @@ require "raylib-widgets/double_click"
 require "raylib-widgets/key_repeat"
 require "raylib-widgets/hold_to_drag"
 require "raylib-compose/raylib_adapter"
+require "./part"
 require "./layout"
 require "./clay_render"
 require "./edit_controller"
@@ -60,6 +61,7 @@ module Burl
     # `#update_mode_answer` (`app_kit.cr`). `ui.cr` requires these files,
     # opens the window and runs the frame loop.
     # Why: docs/design/app/header-and-mode.md#app-file-map
+    @[Part("window")]
     class App
       # `Tree` and `EditBody` are not "body hidden" and "body shown" --
       # that reading is what made the body pane a hidden mode nobody

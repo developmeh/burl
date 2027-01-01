@@ -19,6 +19,7 @@ module Burl
     # `RecipeRunState`), drawn by this file when the open note is a verb
     # note. Its lines reach the manifest as a recipe preview's do, so the
     # render rules read them with `recipe_run_line`.
+    @[Part("window")]
     class App
       # Whether the open note is a verb note, which shows the VERB bar
       # where a recipe shows RUN.

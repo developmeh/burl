@@ -7,6 +7,7 @@ module Burl
     # text as written, every line of it, and the press that accepts that
     # text and no other. `app_guidance.cr` draws and scrolls the box;
     # `app_guidance_markdown.cr` draws a text that is in force, formatted.
+    @[Part("window")]
     class App
       # The box's heading while its text waits, and the one a narrow pane
       # has room for.

@@ -22,6 +22,7 @@ module Burl
     # undone at the end of `#update` (`@mode = Mode::Tree if ...`), and a
     # rename never starts (`#begin_rename!`). Everything else reaches the
     # database and is refused there.
+    @[Part("window")]
     class App
       # How often a held file asks whether the lock has freed, on
       # `#elapsed`'s clock. `Database.write_lock_free?` costs about a

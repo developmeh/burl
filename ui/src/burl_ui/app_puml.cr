@@ -14,6 +14,7 @@ module Burl
     #
     # A fence the shard would not draw, or one whose drawing crashed or
     # ran out of time, is laid out as code, as every fence was before.
+    @[Part("window")]
     class App
       # How far a diagram's boxes sit from the page, toward the text (REVIEW
       # 2161 K).

@@ -19,6 +19,7 @@ module Burl
     # writes nothing (`Recipe::NamePass`). `NamePassClock` says when. Names
     # set inside a verb are read by a second job once that pass has landed
     # (REVIEW 3201), so the recipe's own names never wait on it.
+    @[Part("window")]
     class App
       NAMES_JOB = "recipe-names"
       CALLS_JOB = "recipe-calls"

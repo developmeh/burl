@@ -3,6 +3,7 @@ require "./tree_tooltip"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The changes view's author card (plan 411, ID1-NAMES; 1104's "The
       # hover hook in the changes view"): resting the pointer on a changed

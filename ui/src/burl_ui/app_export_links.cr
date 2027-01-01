@@ -24,6 +24,7 @@ module Burl
     #
     # Named actions for all three, so a scenario reaches every state
     # without a key the script cannot press -- `build_actions`' rule.
+    @[Part("window")]
     class App
       BROWSE_FOCUS_NAME  = "name"
       BROWSE_FOCUS_LINKS = "links"

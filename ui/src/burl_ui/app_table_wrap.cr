@@ -8,6 +8,7 @@ module Burl
     # that file stays under the 500-line gate; the other callers of
     # `#wrap_source_rows` (remark editor, guidance, question field) reach
     # it through the same `App`.
+    @[Part("window")]
     class App
       # Greedy word wrap over a *plain string*, reported as character
       # ranges rather than as spans (#213).

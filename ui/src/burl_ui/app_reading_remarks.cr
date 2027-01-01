@@ -44,6 +44,7 @@ module Burl
     # What changes per frame -- the triangles' direction, a hover, the
     # remove and undo controls, the editor's text -- is drawn over those
     # rows by `#draw_reading_remarks_under` and `#draw_reading_remarks_over`.
+    @[Part("window")]
     class App
       # The triangle's left edge in the gutter: the right half, where the
       # source editor's amber bar sits (frame A3's split), 1px clear of the

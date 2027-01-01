@@ -6,6 +6,7 @@ module Burl
     # in REVIEW 2367 (proposal-sender-first, proposal-sender-settings,
     # proposal-sender-settings-trusted). Every change goes through the
     # actions, so a scenario can take the same steps.
+    @[Part("window")]
     class App
       # The four policies the settings offer, with the words beside each.
       PROPOSAL_POLICIES = {

@@ -59,6 +59,7 @@ module Burl
     # the frame. Plan 418's slice 2 runs the parse in a child process.
     #
     # **Every write to these ivars is in this file** (`checks.burl-seams`).
+    @[Part("window")]
     class App
       IMAGE_STATE_DRAWING = "drawing"
 

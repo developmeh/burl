@@ -33,6 +33,7 @@ module Burl
     # line under the board are laid out with the board, since they change
     # only with the slot; the ghost and the old place follow the pointer,
     # so they are drawn over the grid.
+    @[Part("window")]
     class App
       enum BoardDragKind
         Card

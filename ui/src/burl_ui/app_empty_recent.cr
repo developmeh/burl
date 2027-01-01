@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The recent notebooks under the hints of the window with no file
       # (REVIEW 2026-12-28, note 3130): the rows of Open recent, a press

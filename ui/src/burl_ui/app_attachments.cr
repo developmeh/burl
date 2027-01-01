@@ -82,6 +82,7 @@ module Burl
     #     A left-click while anything is armed only disarms, so the
     #     gesture that opens a file can never be the gesture that deletes
     #     one.
+    @[Part("window")]
     class App
       # One attachment row as it was actually drawn: which attachment it
       # is, the text that reached the framebuffer (truncated), and the

@@ -20,6 +20,7 @@ module Burl
     # Nothing here transforms text. `reflow.cr` does all of that, has
     # never heard of raylib, and is specced exhaustively without a
     # window; this file knows what a pixel is and which buffer is open.
+    @[Part("window")]
     class App
       # --- the surface ---------------------------------------------------
       #

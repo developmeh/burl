@@ -8,6 +8,7 @@ module Burl
     # under it, and one sentence when the pointer rests on it. Which dates
     # those are is `Burl::BadDates`' answer in both views. The changes view,
     # the matrix, the calendar and the Tasks list draw none.
+    @[Part("window")]
     class App
       # A marked date and the line it is on: the task's place among the
       # drawn note's tasks in the reading view, the buffer row in the editor.

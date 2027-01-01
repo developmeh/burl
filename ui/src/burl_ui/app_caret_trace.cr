@@ -3,6 +3,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # BUG CARETBOUNCE (plan 285, note 1496; Paul, 2026-11-18: "the caret
       # is also rather bouncy between nav and src when there are a lot of

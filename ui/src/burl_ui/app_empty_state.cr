@@ -40,6 +40,7 @@ module Burl
     # drawing its glyph also happens to be the more honest thing on a
     # screen whose entire job is telling a first-time user which key to
     # press.
+    @[Part("window")]
     class App
       # What a never-written database is *called*, and where it would go
       # if it were saved.

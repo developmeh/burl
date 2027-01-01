@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Get notebook from any computer that serves one (REVIEW 2026-12-27,
       # note 3100): from a row of the Computers list, from a typed address,

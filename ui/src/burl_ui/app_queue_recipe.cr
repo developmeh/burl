@@ -3,6 +3,7 @@ require "./app_recipe_run"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # **A run by hand and the write lock** (plan 2623 slice 5b, R1, R2 and
       # R9). A run's steps are never entries of the window's queue: one kept

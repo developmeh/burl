@@ -33,6 +33,7 @@ module Burl
     #
     # Runs live in memory, one per recipe note, and do not survive a
     # restart (burl-coordinator, 2026-11-18, D2).
+    @[Part("window")]
     class App
       enum RecipePanel
         None

@@ -7,6 +7,7 @@ module Burl
     # is a dropdown on Wrap at's raygui contract (`#draw_wrap_dropdown`),
     # drawn after every row so its open list covers the rows below it, and
     # like Wrap at it edits the file's pin while the file pins it.
+    @[Part("window")]
     class App
       @ground_contrast_dropdown_open = false
 

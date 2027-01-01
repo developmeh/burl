@@ -36,6 +36,7 @@ module Burl
     #
     # Every rectangle is computed, never kept from a draw, for the bell's
     # reason: a script's `click:` runs before the first frame.
+    @[Part("window")]
     class App
       @updates_open = false
       @updates_window = Burl::Updates::Window::Looked

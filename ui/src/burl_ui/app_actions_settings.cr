@@ -7,6 +7,7 @@ module Burl
     # pinned values, autosave, spellcheck, shader trust, guidance, wrap,
     # theme, reflow, sizes and scroll. One of `#build_actions`' tables;
     # see `app_actions.cr` for how they are merged.
+    @[Part("window")]
     class App
       private def settings_actions : Hash(String, Proc(Nil))
         verb_table({

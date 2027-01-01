@@ -14,6 +14,7 @@ module Burl
     # choices are the note's. Its rows are emitted by the results producer
     # under the hit, for `app_reading_remarks.cr`'s reason, and its choices
     # are drawn over them each frame.
+    @[Part("window")]
     class App
       # The hit whose card is unfolded: its note and its line.
       @results_card_at : {Int64, Int32}? = nil

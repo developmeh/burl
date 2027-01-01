@@ -7,6 +7,7 @@ module Burl
     # one of the pickers: the shader offer, the overlay claim, and both
     # conflict queues. Split out of `app_manifest.cr`, which keeps the
     # call list that fixes the manifest's key order -- see there.
+    @[Part("window")]
     class App
       private def manifest_shaders(j : JSON::Builder) : Nil
         # The shader-trust boundary's model side (ADR-0023 §5, ticket

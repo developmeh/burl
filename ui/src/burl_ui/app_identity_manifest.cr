@@ -4,6 +4,7 @@ module Burl
   module UI
     # The identity rows and dialog in the manifest. Split from
     # `app_identity.cr` for size.
+    @[Part("identity")]
     class App
       # What a rule reads (`identity <key> <value>`): the two rows' state
       # always, and the walkthrough's while it is open.

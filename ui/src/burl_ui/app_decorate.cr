@@ -42,6 +42,7 @@ module Burl
     # a tie. It reads `#frame_regions` as the last frame drew them --
     # what you pick is what you saw -- less Decorate's own outline and
     # tag, which are chrome about the pick and never its target.
+    @[Part("window")]
     class App
       # The shader editor's way in and out of its mode (plan 186 slice 10),
       # here with the rest of Decorate's mode changes, so `@mode` keeps the
@@ -367,9 +368,7 @@ module Burl
         end
         return if bind_reach_press!(mx, my)
         row = (my - (y + 56)) // BIND_ROW_H
-        if selection = bind_selection_at_slot(row)
-          @bind_selected = selection
-        end
+        bind_selection_at_slot(row).try { |selection| @bind_selected = selection }
       end
 
       private def inside?(rect : Tuple(Int32, Int32, Int32, Int32), px : Int32, py : Int32) : Bool

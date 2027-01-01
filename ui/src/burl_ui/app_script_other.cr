@@ -14,6 +14,7 @@ module Burl
     # the script, after the steps that put it in the recent list. These
     # are steps rather than actions, so no person can reach them, and
     # the lock is SQLite's own -- the open meets a real `SQLITE_BUSY`.
+    @[Part("window")]
     class App
       # **Every write to this ivar is in this file** (`checks.burl-seams`).
       #

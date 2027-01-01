@@ -23,6 +23,7 @@ module Burl
     #   Its place is apart from the row's own, so a press on the row never
     #   puts it off. Show them, in the foot, lists the rows put off until
     #   the popup opens again.
+    @[Part("window")]
     class App
       TO_ACCEPT_JOB = "to-accept"
 

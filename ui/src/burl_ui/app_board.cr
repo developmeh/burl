@@ -23,6 +23,7 @@ module Burl
     # in a code span is the card's words, "with that text as written").
     # A click on its `[ ]` ticks it, through the task toggle every other
     # markdown checkbox uses. The drags are app_board_drag.cr's.
+    @[Part("window")]
     class App
       # The lane geometry the frames were drawn with
       # (`make-board-frames.pl` on review 1079): a column's width, the

@@ -29,6 +29,7 @@ module Burl
     # past a scroll, and let go over the budget (`PictureBudget`). A picture
     # not in the file (a sync that has not brought it, a deleted attachment)
     # draws the sticker without it, and is looked for again a little later.
+    @[Part("window")]
     class App
       record PictureTexture, texture : Raylib::Texture2D, columns : Int32, cell_w : Int32, cell_h : Int32,
         delays : Array(Float64)

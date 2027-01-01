@@ -9,6 +9,7 @@ module Burl
     # Alt+Left and Alt+Right between a row's keys. Enter waits for one press
     # (KB4); the press is refused by name (KB5) or accepted and stored as
     # yours (KB6). Delete, or the row's button, puts the row's defaults back.
+    @[Part("window")]
     class App
       # The key a row is waiting to change: the action and its old chord,
       # or nil for an action with no key.

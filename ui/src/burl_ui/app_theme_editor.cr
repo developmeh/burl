@@ -77,6 +77,7 @@ module Burl
     # `theme-slot-reset`/`theme-reset-all` through `@actions`, and the
     # keyboard reaches all of it. What raygui owns is one square of
     # pixels that produces a value.
+    @[Part("window")]
     class App
       # The panel, at the settings panel's own x and width -- inheriting
       # that constant's argument whole, including the correction #174

@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 285, BUG UNDOCLEAR: an outside write used to throw away the
       # whole undo stack, so with agents writing every few seconds Ctrl+Z

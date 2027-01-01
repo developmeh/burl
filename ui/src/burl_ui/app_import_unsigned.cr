@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # A copy whose lines do not match its own record, in the window (plan
       # 2542, REBUILDWAY; DESIGN 2689, frames 1, 2 and 4). File > Import from

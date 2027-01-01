@@ -34,6 +34,7 @@ module Burl
     # so that the manifest cannot disagree with the pixels about what the
     # footer *says*. `@drawn_regions` is the same promise about where
     # things *are*.
+    @[Part("window")]
     class App
       # Rectangles recorded by the draw pass for the current frame.
       #

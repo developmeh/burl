@@ -68,6 +68,7 @@ module Burl
     # harness can still reach them; the chords were driven by hand with
     # xdotool against the real binary, which is the only thing that
     # ever could have checked them.
+    @[Part("window")]
     class App
       # Which field owns the keyboard this frame, or `nil` for a mode
       # that has no hand-built field in it.

@@ -8,6 +8,7 @@ module Burl
     # REVIEW 1751): where it comes from, how a row draws it, and how the
     # manifest reports it. Split out of `app_draw.cr` and
     # `app_manifest_pickers.cr`, which are at their line limits.
+    @[Part("window")]
     class App
       # The least space between a label and the chord at its row's right
       # edge.

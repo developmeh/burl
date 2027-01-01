@@ -6,6 +6,7 @@ module Burl
     # The window's due check in two parts (`Recipe::DueList`): what is due is
     # read off the frame, on a read-only handle of its own, and lands one run
     # a frame, the window reading what a run wrote on the frame after it.
+    @[Part("window")]
     class App
       DUE_JOB = Jobs::DUE
 

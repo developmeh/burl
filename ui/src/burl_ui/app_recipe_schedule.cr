@@ -9,6 +9,7 @@ module Burl
     # records each run in `recipe_runs`, and the RUN bar says where the
     # schedule stands. The closed-app route is `burl-backend recipes
     # run-due`, which is the same function.
+    @[Part("window")]
     class App
       # The minute the due-check last ran for, as a stamp. Unset until it
       # has run, so the first frame runs it.

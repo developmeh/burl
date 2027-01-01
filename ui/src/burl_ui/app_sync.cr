@@ -36,6 +36,7 @@ module Burl
     # One line for every failure and one for a sync that was half done
     # (Paul, 2026-12-22). The Serve panel says the cause, in the words Pull
     # and Send have for it.
+    @[Part("window")]
     class App
       SYNC_LABEL       = "Sync"
       SYNC_LABEL_AGAIN = "Sync !"

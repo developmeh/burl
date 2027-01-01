@@ -11,6 +11,7 @@ module Burl
     # The frame loop's order holds it: a click asks for the list, the frame is
     # drawn and swapped, `#recipe_frame_shown!` says so, and the next
     # `#update_guarded` starts the list before it takes any input.
+    @[Part("window")]
     class App
       # A list call that waits for its frame: the recipe's note, and whether
       # the run goes on after it. `shown` once the frame was on screen.

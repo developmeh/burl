@@ -15,6 +15,7 @@ module Burl
     #
     # Drawn by the host, as the bell is, in the conflict blue of the
     # gutter mark. A press opens the Conflicts view (S7, below).
+    @[Part("window")]
     class App
       CONFLICT_CHIP_PAD = 6
 

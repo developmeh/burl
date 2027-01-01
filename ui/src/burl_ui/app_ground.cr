@@ -44,6 +44,7 @@ module Burl
     # enabled, `#icon_shader` answers nil and the pane keeps its plain
     # fill. A ground that reads no clock is recorded as still, so
     # `AnimationGate` forces no redraw for it and a kept frame is shown.
+    @[Part("window")]
     class App
       # Paints `region`'s ground into `rect`, when a trusted shader that
       # paints a ground is bound to it.

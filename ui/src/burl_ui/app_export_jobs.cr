@@ -10,6 +10,7 @@ module Burl
     # role (S3-3); a second export queues behind the first (S3-6) and
     # still runs if the first fails, with that failure kept in front of it
     # until it lands (S3-7); quitting waits for every export (S3-5).
+    @[Part("window")]
     class App
       # What an export needs, copied at submit so the work off the frame
       # touches nothing the frame owns (ADR-0051's one hazard).

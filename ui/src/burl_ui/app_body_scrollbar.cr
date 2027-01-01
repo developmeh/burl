@@ -22,6 +22,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       # --- the note pane's scrollbar (plan 285, Paul 2026-10-15) --------
       #

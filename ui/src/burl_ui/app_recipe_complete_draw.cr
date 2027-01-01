@@ -8,6 +8,7 @@ module Burl
     # on the right where the verb comes from; under them a rule and the
     # selected verb's doc, then a muted line of keys. The box's colours are
     # the link picker's, which the frames sampled.
+    @[Part("window")]
     class App
       # The frames' SLOT ink, #1D4E89.
       RC_SLOT_INK = Raylib::Color.new(r: 0x1D_u8, g: 0x4E_u8, b: 0x89_u8, a: 255_u8)

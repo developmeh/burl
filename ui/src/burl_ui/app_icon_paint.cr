@@ -82,6 +82,7 @@ module Burl
     # Queuing also gets the layering right for free: an icon quad drawn
     # after every row's band and title lands *over* the selection
     # highlight, which is where it belongs.
+    @[Part("window")]
     class App
       # One queued icon quad, and everything the uniforms need. Built
       # per visible row per frame into a reused array, so the frame path

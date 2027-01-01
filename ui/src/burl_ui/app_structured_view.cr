@@ -47,6 +47,7 @@ module Burl
     #     colour the *editing* view's raw source through
     #     `SyntaxHighlighter`, a different mechanism from the producers'
     #     AST/parse-based layout, even though both end in coloured runs.
+    @[Part("window")]
     class App
       # A filled rectangle drawn where a span's glyphs would have gone,
       # instead of them. `dy`, `w` and `h` are relative to the span's

@@ -27,6 +27,7 @@ module Burl
     # raylib-free spec can reach. See that file for what it's built from
     # and why a missing build artifact degrades instead of failing the
     # compile.
+    @[Part("window")]
     class App
       # Rebuilt fresh every time the "help" action opens the panel
       # (`app_actions_modes.cr`) -- see `Mode::Help`'s own comment for

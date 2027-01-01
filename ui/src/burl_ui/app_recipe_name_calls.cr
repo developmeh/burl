@@ -6,6 +6,7 @@ module Burl
     # the first call that sets it (REVIEW 3201): as the run that was started
     # has it, else as the last preview read it, else as it was read in the
     # background. A run that was undone is no run.
+    @[Part("window")]
     class App
       # What the read of the first calls gave, for which note and text, and
       # at what time.

@@ -40,6 +40,7 @@ module Burl
     # mode-gated overlay like every other one rather than something that
     # had to be drawn or explicitly discarded every single frame to keep
     # `nk_begin`'s re-entrancy assert happy.
+    @[Part("window")]
     class App
       # Entry order follows myBase's own outline menu: create above
       # destroy, sibling before child.

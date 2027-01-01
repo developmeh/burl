@@ -50,6 +50,7 @@ module Burl
     # `TracingStatus.line`, which is a pure function in a raylib-free
     # file precisely so a spec can reach the states no scripted frame
     # can.
+    @[Part("window")]
     class App
       # `SERVE_PANEL_MAX_W`'s 440, and for its reason rather than by
       # imitation: `app_pull.cr` records a 520-wide panel overlapping the

@@ -14,6 +14,7 @@ module Burl
     # (`app_held_open.cr`): the `read-only` chip, the editor's doors shut
     # by `#editor_refused?`, and a refused gesture ignored silently, with
     # the footer as the whole explanation.
+    @[Part("window")]
     class App
       # **Every write to these ivars is in this file** (`checks.burl-seams`).
       #

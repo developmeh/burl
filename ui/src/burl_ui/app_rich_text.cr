@@ -28,6 +28,7 @@ module Burl
     # of those is `rich_text.cr`, which has never heard of raylib and is
     # specced exhaustively without a window; this file is the part that
     # knows what a pixel is.
+    @[Part("window")]
     class App
       # --- the toolbar ------------------------------------------------
       #

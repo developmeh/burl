@@ -9,6 +9,7 @@ module Burl
     # rt-settings-cannot. The timer itself is `Burl::RecipeTimer`; this row
     # does what `burl-backend recipes timer on|off PATH` does and says what
     # happened in the footer, in the same words.
+    @[Part("window")]
     class App
       # A stand-in for the computer's timer under the render harness, so a
       # scenario that presses the button never touches the machine's

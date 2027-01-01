@@ -28,6 +28,7 @@ module Burl
     # decided without measuring, but it never places and never draws.
     # `#append_table`'s `x` offsets are relative to the line, and the
     # engine is what turns them into screen coordinates.
+    @[Part("window")]
     class App
       # --- read-only structural rendering (Item 3b) -------------------
       #

@@ -16,6 +16,7 @@ module Burl
     # The slider opens at the binding's own reach when the selection is the
     # shader the region is bound to, and at the selected shader's own reach
     # otherwise. Moving it previews on the edge at once (`#reach_for`).
+    @[Part("window")]
     class App
       # The value Left, Right or the mouse moved the slider to, and the pick
       # and selection it was moved on. Any other pick or selection opens the

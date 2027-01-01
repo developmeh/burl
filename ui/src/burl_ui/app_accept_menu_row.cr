@@ -18,6 +18,7 @@ module Burl
     #   there; a row that should come or go does so at the next opening.
     #   So the row can be there with nothing left, and the page it opens
     #   then says that nothing waits.
+    @[Part("window")]
     class App
       ACCEPT_MENU_ACTION = "open-to-accept"
       ACCEPT_MENU_NOTE   = "Assistants and recipes wait"

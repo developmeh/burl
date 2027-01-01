@@ -46,6 +46,7 @@ module Burl
     # `(none)` at the top of the column would cost every section under it
     # 44 real pixels to say something the column can already be read for.
     # A session that never searches never sees it.
+    @[Part("window")]
     class App
       SEARCHES_LABEL = "SEARCHES"
       FILTERS_LABEL  = "FILTERS"

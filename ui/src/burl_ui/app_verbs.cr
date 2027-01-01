@@ -85,6 +85,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       # Runs a `verb:` step, or answers false for any other step.
       private def run_verb_step?(step : String) : Bool

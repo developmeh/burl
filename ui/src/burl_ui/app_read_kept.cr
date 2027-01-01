@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 285 D1 (note 1496; Paul's rulings on REVIEW 1539): the reading
       # caret Escape leaves behind, drawn dimmed where the editor's caret

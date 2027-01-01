@@ -5,6 +5,7 @@ module Burl
     # Leaving the guidance editor when something else wants the window, and
     # keeping its text when no leave can write it (plan 285,
     # GUIDEHIDESTRAND). `app_guidance.cr` opens the box and writes it.
+    @[Part("window")]
     class App
       # True when the guidance editor is not open, or has just been left;
       # false when the leave was refused, and then the caller does nothing

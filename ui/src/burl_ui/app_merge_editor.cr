@@ -62,6 +62,7 @@ module Burl
     # before there was an implementation to check it against, which is
     # also why `#resolution_offsets` below says out loud that it has
     # never been diffed against `compose_partial`'s own bookkeeping.
+    @[Part("window")]
     class App
       # The live editor, non-nil only while `Mode::MergeEditor` is open --
       # same "snapshot rather than a query per frame" reasoning

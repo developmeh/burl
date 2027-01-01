@@ -37,6 +37,7 @@ module Burl
     #   - `app_file_menu.cr` keeps `#update_file_menu`: the menu the
     #     footer's button opens is the File menu's own concern; the
     #     button here only dispatches `"file-menu"`/`"escape"` by name.
+    @[Part("window")]
     class App
       # The footer bar (docs/design/mockups.html rev 2, frame 1): one
       # strip across the bottom of the window carrying the system menu,

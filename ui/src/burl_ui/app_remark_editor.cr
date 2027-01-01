@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 185 S2d's core: typing a remark under a line (frames C3 and
       # C5, approved 2026-10-04). The card it sits in is S2c's

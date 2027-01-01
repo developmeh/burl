@@ -3,6 +3,7 @@ module Burl
     # What Pull and Send say about the computer at the typed address beside
     # its answer: the warning at an `https://` address, and the way on at a
     # changed key (plan 2622, CH7 and CH8).
+    @[Part("window")]
     class App
       # The warning drawn last, for the address, the code field's state and
       # the notebook it was worked out for. It reads files and the database,

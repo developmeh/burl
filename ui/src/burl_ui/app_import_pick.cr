@@ -21,6 +21,7 @@ module Burl
     # The transitions (open, browse, cancel) are in `app_file_menu.cr`
     # beside the browser they hand off to; this file draws the panel,
     # reads its keys, and is the only writer of the selection.
+    @[Part("window")]
     class App
       IMPORT_PICK_BROWSE = "Browse..."
       IMPORT_PICK_EMPTY  = "no recent notebooks"

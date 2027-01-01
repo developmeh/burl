@@ -31,6 +31,7 @@ module Burl
     # a property of the file: a strip that is up is already drawn and is
     # frozen as it is; one that is not up is drawn as a shell at the
     # rectangle it would take.
+    @[Part("window")]
     class App
       # What the list offers, in the region registry's order (DM10's):
       # `panel`, then every `panel.<name>` with no sub-part. `panel.bind` is

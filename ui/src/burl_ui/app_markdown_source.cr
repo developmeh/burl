@@ -13,6 +13,7 @@ module Burl
     # `checks.burl-shape`'s "a source file is under 500 non-comment
     # lines". It is the part of the producer that is about *source
     # offsets* rather than about markdown, and it writes no state.
+    @[Part("window")]
     class App
       # Gives the spans `spans[first..]` -- everything one text or code
       # node just produced -- the source offset of each character (#476).

@@ -14,6 +14,7 @@ module Burl
     # line no verb reads is in none of it, so CALLS lists only calls that
     # resolve and the body's lint mark is what says a step is broken
     # (item 3).
+    @[Part("window")]
     class App
       @verb_reads = [] of Burl::Recipe::StepRead
       # The verb-note words of each body row, in buffer columns: row =>

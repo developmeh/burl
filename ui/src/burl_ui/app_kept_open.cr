@@ -16,6 +16,7 @@ module Burl
     # What is offered is a kept file with a `.ask` file beside it
     # (`Recovered.ask!`). It is written with the copy and removed once the
     # same window saves the text.
+    @[Part("window")]
     class App
       # The copies to offer, oldest first; nil until first asked for.
       @kept_offers : Array(Recovered::Ask)? = nil

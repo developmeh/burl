@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # What started the action now running: `key:<Key>` for a key row,
       # `menu:context` for a context-menu row, `views:x` for a view's

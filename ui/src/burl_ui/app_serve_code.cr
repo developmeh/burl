@@ -6,6 +6,7 @@ module Burl
     # The code's half of the running Serve panel (REVIEW 2939): the code and
     # Hide while one shows, else Show a code and, after a request from the
     # network, who asked.
+    @[Part("window")]
     class App
       SERVE_SHOW_W     = 130
       SERVE_HIDE_W     = 100

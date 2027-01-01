@@ -46,6 +46,7 @@ module Burl
     # note would move every CONTEXT frame for an answer that is the same
     # empty one on almost all of them. Directly after LINKS OUT (A7),
     # and so above CITATIONS.
+    @[Part("window")]
     class App
       CONTEXT_ANNOTATIONS_LABEL = "ANNOTATIONS"
       ANNOTATION_ORPHAN_PREFIX  = "(line deleted) "

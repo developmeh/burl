@@ -9,6 +9,7 @@ module Burl
     # and each item read-only, and after it the call's changes are listed
     # under it, or the item it failed at, or the one undo that took it all
     # back.
+    @[Part("window")]
     class App
       # How many items step into's read-only view lists before show all,
       # the first with the list clause's steps under it (frame rl8-10).

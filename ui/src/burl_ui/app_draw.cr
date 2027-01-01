@@ -24,6 +24,7 @@ module Burl
     # by `app_markdown.cr` and `app_todotxt.cr`),
     # `app_settings.cr` (the settings panel), `app_footer.cr` (the
     # footer bar), `app_rich_text.cr` (the rich-text toolbar).
+    @[Part("window")]
     class App
       # A 1px outline, built out of four filled rectangles rather than
       # out of `Raylib.draw_rectangle_lines` (#326).

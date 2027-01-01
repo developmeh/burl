@@ -10,6 +10,7 @@ module Burl
     # live table (`KeyBindings.groups`), filtered as you type and by the
     # All, Reading, Editing and Dialogs chips. Changing a key (KB4 to KB6,
     # slice 3-3) is app_key_bindings_change.cr.
+    @[Part("window")]
     class App
       KB_MAX_W   = 880
       KB_MAX_H   = 700

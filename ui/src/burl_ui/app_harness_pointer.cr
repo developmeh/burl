@@ -12,6 +12,7 @@ module Burl
     # harness run pins it at the top of every frame, before input is read:
     # at `mouse-at:x:y` when a step set one, else off the window, so no
     # frame hovers anything by accident.
+    @[Part("window")]
     class App
       # Off the window: no surface is under it.
       HARNESS_POINTER_OFF = {-1, -1}

@@ -144,6 +144,7 @@ module Burl
     # `backend/src` and `ui/src` still returns nothing. A start time is
     # the boundary: anything in this file that needed one would have
     # left the half of the ticket it belongs to.
+    @[Part("window")]
     class App
       # `notes.view`'s value for this view, beside `MATRIX_VIEW`. One
       # place, because the column, the menu entry and the manifest field

@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # **An export waits behind the edits before it** (plan 2623 slice 5a,
       # ADR-0074 section 4, frame q2-4). Clicked while changes wait in the

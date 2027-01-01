@@ -61,6 +61,7 @@ module Burl
     # #126's rule from the tree (`#title_pen_x` is shared by
     # `#draw_rows` and `#handle_tree_click`) applied here, and it is what
     # stops a gutter from putting every click one column off.
+    @[Part("window")]
     class App
       # The gutter's width in pixels when it is there at all: the 3px mark
       # at its left edge, and the card's triangle in its right half.

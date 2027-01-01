@@ -15,6 +15,7 @@ module Burl
     # (`Burl::WriteQueue#changes_waiting`), and the name is read from the
     # lock list on the probe's cadence, not every frame
     # (`Burl::LockHolder`).
+    @[Part("window")]
     class App
       # How long changes wait before the footer counts them (frame q2-1).
       QUEUE_COUNT_AFTER_SECONDS = 2.0

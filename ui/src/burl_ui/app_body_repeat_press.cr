@@ -19,6 +19,7 @@ module Burl
     # while the buffer is unchanged, so a press after typing never lands in
     # text that moved. A press is a person pointing at the same thing
     # twice; what they pointed at the first time is the answer.
+    @[Part("window")]
     class App
       BODY_PRESS_SLOP = 3
 

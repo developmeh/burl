@@ -42,6 +42,7 @@ module Burl
     # bell anchors to `FooterSurface.chips_left`, the arithmetic the
     # footer's own draw uses, and the popup's targets come from
     # `#bell_targets`, which the draw reads too.
+    @[Part("window")]
     class App
       # What the bell counts, from the last refresh; nil before the first.
       @bell : Burl::Bell::Summary? = nil

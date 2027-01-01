@@ -13,6 +13,7 @@ module Burl
     # The keys dispatch named actions, `popup-down` and the rest, because
     # `BURL_UI_SCRIPT` presses no keys: a scenario drives the same action
     # a key does.
+    @[Part("window")]
     class App
       # The menu the keys act on, or nil when none of the four is open. A
       # context submenu comes before its parent because it is drawn on top

@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The holds a script opens with, set before anything is asked for on
       # the script's behalf, so a scenario can draw the window while the

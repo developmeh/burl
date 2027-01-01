@@ -20,6 +20,7 @@ module Burl
     #
     # Times are UI-thread time from the gate's records. GPU time is not
     # measured, and the panel says so.
+    @[Part("window")]
     class App
       COMP_W           = 436
       COMP_Y           = 150

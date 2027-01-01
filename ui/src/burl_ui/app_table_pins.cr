@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # What the places of a recipe's steps remember, written as the body is
       # saved: a table's name is pinned to its heading's line id (plan 430,

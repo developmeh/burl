@@ -14,6 +14,7 @@ module Burl
     # the buttons are its own. This file adds only what the frame adds:
     # the boxes, their counts, the sentence naming the notes, and what
     # Fork does.
+    @[Part("window")]
     class App
       FORK_ROW_H     =  26
       FORK_LABEL_H   =  18

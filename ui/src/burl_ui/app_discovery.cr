@@ -21,6 +21,7 @@ module Burl
     # "last answered 1 min ago") is measured against the snapshot's
     # `taken_at`, never the clock, so a golden drawn from a fake listing
     # reads the same on every run.
+    @[Part("window")]
     class App
       DISC_HEADER_H         = 30
       DISC_BUTTON_W         = 96

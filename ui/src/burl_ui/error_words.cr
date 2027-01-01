@@ -116,6 +116,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       # `ErrorWords.said` for the panel. Where the window's sentence is not
       # the error's own, the log keeps what it was.

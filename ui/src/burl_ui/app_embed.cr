@@ -93,6 +93,7 @@ module Burl
     # still resolves. Only an OPEN box is live: the ruling says
     # "completes", and whether unticking is allowed is not ruled, so a
     # done box stays drawn and inert (frame Q4).
+    @[Part("window")]
     class App
       EMBED_RULE_W      =  3
       EMBED_PAD         =  8

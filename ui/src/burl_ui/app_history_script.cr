@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Script steps that give a render scenario a history to show (plan
       # 285 HV2). Each writes through the same `Notes` calls the app's

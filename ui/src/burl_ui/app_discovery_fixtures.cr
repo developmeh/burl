@@ -148,6 +148,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       # The list's script steps. True when `step` was one of them.
       #

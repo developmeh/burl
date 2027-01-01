@@ -10,6 +10,7 @@ module Burl
     # REVIEW 1097's j1 frames and REVIEW 1163's redraws place it. Split from
     # it for size; the state it draws is written there, and only the hit
     # rects and the press-swallow flag are written here.
+    @[Part("identity")]
     class App
       @identity_press_swallowed : Bool = false
       # This frame's option and scope rows, for the next frame's clicks,

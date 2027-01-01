@@ -21,6 +21,7 @@ module Burl
     # The box takes the saved-views band's place, and `#views_band_h` says
     # so, which is how the rows below it, a click on one and the scroll
     # math all move down by the box without knowing it is there.
+    @[Part("window")]
     class App
       # The box (26 px at 6 px in, from REVIEW 1751's frame) and the gap
       # under it.

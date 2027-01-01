@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # What an entry of the history panel does (plan 285 HV2, REVIEW
       # 2138): clicking it shows its version in the reading view, read

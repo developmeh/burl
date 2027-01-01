@@ -24,6 +24,7 @@ module Burl
     # `[[` too, so the link picker stays shut (auto-slot draws this list
     # after `[[`, not the picker). The one hook is `#sync_recipe_complete!`
     # at the end of an editing frame.
+    @[Part("window")]
     class App
       enum RecipeCompleteStage
         Step

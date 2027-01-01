@@ -5,6 +5,7 @@ module Burl
     # Actions behind find, the tasks list and the search drawer. One of
     # `#build_actions`' tables; see `app_actions.cr` for how they are
     # merged.
+    @[Part("window")]
     class App
       private def find_actions : Hash(String, Proc(Nil))
         verb_table({

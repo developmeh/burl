@@ -24,6 +24,7 @@ module Burl
     # how many rows they add up.
     #
     # `table_totals.cr` decides what a total says, and has the spec.
+    @[Part("window")]
     class App
       # The total, Σ or left-out line under the pointer, by its action,
       # and a script's pin of it. The pin wins, since a script cannot

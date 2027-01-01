@@ -8,6 +8,7 @@ module Burl
     # log's lines, the panel's drawing, its mode line and its manifest.
     # Split from app_shader_editor.cr, which keeps every write to the
     # editor's state, so this file only reads it (`burl-shape`, `burl-seams`).
+    @[Part("window")]
     class App
       # --- the log's words ------------------------------------------------
 

@@ -9,6 +9,7 @@ module Burl
     # to Today", "added to Moved", "already in Today". A call to a verb
     # whose steps act on the tasks, such as ADR-0064's Move and log, lists
     # each task once with every step's words under it.
+    @[Part("window")]
     class App
       # The words under CHANGES when the step had no tasks to act on.
       TASKS_NONE = "No new tasks."
@@ -149,6 +150,7 @@ end
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Where each set binding's show or hide link was drawn this frame,
       # with the binding's name, for a click (plan 430 RL5, frame rl5-01 v2).

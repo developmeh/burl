@@ -2,6 +2,7 @@ require "./typed_buffer"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # What a person's key or click may put into the note: typing, paste, and
       # a pick from the editor's own lists (note 2979, condition a). Only

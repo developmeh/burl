@@ -18,6 +18,7 @@ module Burl
     # was, so the draw order, the region order and the exhaustive
     # `case @mode` arms are unchanged. What moved is that the four
     # answers now come from one declaration, the panel.
+    @[Part("window")]
     class App
       # The space a panel is placed in: the window's width and
       # `content_h`, which is what `help_panel_bounds` measured against

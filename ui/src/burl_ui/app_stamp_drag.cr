@@ -23,6 +23,7 @@ module Burl
     #
     # A recipe's run is not asked (ruling b). Place, and Enter, pin the chosen
     # sticker in the middle of the visible page (ruling d).
+    @[Part("window")]
     class App
       STAMP_DASH = 5
 

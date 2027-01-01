@@ -55,6 +55,7 @@ module Burl
     # nothing; it follows the order the entries used to have.
     # `ui/action-names-check.sh` follows these `actions.merge!` lines,
     # so a table has to be merged here before its keys count as defined.
+    @[Part("window")]
     class App
       # Named UI actions.
       #

@@ -23,6 +23,7 @@ module Burl
     # target is: in the layout they would relay the note every frame. The
     # handle and the line under the table change only when the hovered
     # row or the drop slot does, so they are laid out with the table.
+    @[Part("window")]
     class App
       # Where one viewed table's rows were laid out, recorded by the pass
       # that drew them, for the drag to turn a pointer into a slot and to

@@ -15,6 +15,7 @@ module Burl
     # The card takes no input but its "open" line: a click elsewhere still
     # reaches the text under it, and a key, a click or the wheel hides it,
     # by the tree tooltip's rule (`TreeTooltip::Hover`).
+    @[Part("window")]
     class App
       # One card: a heading over the steps ("Nearest step:"), each step as
       # `{phrase, where it is from, doc lines}`, muted lines under them,

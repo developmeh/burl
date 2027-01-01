@@ -19,6 +19,7 @@ module Burl
     # `table_view.cr` decides which rows draw and in what order, and has
     # the spec; `app_markdown.cr`'s `#append_table` draws them; this file
     # holds the state, the actions and the keys.
+    @[Part("window")]
     class App
       # How many of a note's tables get the line's controls, by their
       # index in `Markdown.tables` order. A bound for the named actions, on

@@ -20,6 +20,7 @@ module Burl
     #   nothing is kept.
     # - The footer says what a read found once, and again when a later
     #   read finds something else or the notebook is opened again.
+    @[Part("identity")]
     class App
       TRUST_SINCE_JOB = "trust-since"
 

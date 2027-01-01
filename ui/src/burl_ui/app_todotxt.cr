@@ -34,6 +34,7 @@ module Burl
     # gone, which is why 41 call sites across this tree needed no edit.
     # `ui/` reaches it transitively through `burl-backend` and does not
     # declare it.
+    @[Part("window")]
     class App
       # **This view names no colour of its own** (#173). It had six
       # constants until then -- `TODO_TEXT`, `TODO_DONE`, `TODO_BOX`,

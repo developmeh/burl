@@ -18,6 +18,7 @@ module Burl
     # The issues are `Burl::Recipe.lint`'s, the same ones
     # `burl_recipe_lint` answers with, so the app and an agent see one
     # list.
+    @[Part("window")]
     class App
       # review 1483's ERR, #C0392B.
       LINT_INK   = Raylib::Color.new(r: 0xC0_u8, g: 0x39_u8, b: 0x2B_u8, a: 255_u8)

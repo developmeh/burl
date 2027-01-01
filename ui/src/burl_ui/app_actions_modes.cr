@@ -19,6 +19,7 @@ module Burl
     # writer file to a shared ivar, and the ratchet reads that as new
     # coupling. It is the split of #build_actions (2026-09-23) keeping
     # the seam count where it was.
+    @[Part("window")]
     class App
       private def mode_actions : Hash(String, Proc(Nil))
         verb_table({

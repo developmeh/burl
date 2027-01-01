@@ -19,6 +19,7 @@ module Burl
     # answers they have (`#save_refusal?`). An error while a notebook switch
     # is half done still ends the process, because the text on screen may
     # belong to the other notebook.
+    @[Part("window")]
     class App
       enum SaveFailure
         Full

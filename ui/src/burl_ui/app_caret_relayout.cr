@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 285 N1 (note 1523, part two): when the open note is laid out
       # again without being reloaded, the caret's line stays at its height

@@ -19,6 +19,7 @@ module Burl
     # is no moment to name, only "something landed". Fibers and finished
     # jobs call `#async_changed!`, and `#repaint_hint?` asks
     # `#async_repaint_hint?` until a redraw has shown it.
+    @[Part("window")]
     class App
       @redraw_due_at : Float64? = nil
       @redraw_due_frame : Int32? = nil

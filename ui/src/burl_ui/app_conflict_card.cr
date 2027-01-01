@@ -23,6 +23,7 @@ module Burl
     # The rows come from one builder, `#conflict_card_lines`, so a second
     # view that lays the card out (plan 2052 S2b, the reading view) offers
     # the same words and the same choices.
+    @[Part("window")]
     class App
       # One answer on a card: the card row it sits on, the version it
       # takes (0 for mine) and its label.

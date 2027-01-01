@@ -4,6 +4,7 @@ require "./sticker_shaders"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 1857 DECOR-STARTERS: copies burl's own starter shader `name`
       # (`StarterShaders::ALL`) into this file's `shaders` table, as the

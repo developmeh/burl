@@ -15,6 +15,7 @@ module Burl
     # `Settings#on_refused`, and every caller gets the line without being
     # touched. It is said in the footer's error ink, as a refused write is
     # (`#say_refusal!`), and repeats with each refused save, as ruled.
+    @[Part("window")]
     class App
       SETTINGS_REFUSED_PREFIX = "settings not saved - "
 

@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- scrolling a board sideways -------------------------------------------
       #

@@ -74,6 +74,7 @@ module Burl
     # not a contiguous slice. If this is split later it wants its own
     # ticket and its own argument about where the geometry lives, not a
     # rider on a file move.
+    @[Part("window")]
     class App
       # What each `RaylibWidgets::SyntaxHighlighter` token kind is drawn
       # in. The mapping lives *here*, on the raylib side, and not in the

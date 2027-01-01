@@ -28,6 +28,7 @@ module Burl
     # The removal is the backend's (`Notes#remove_annotation`), so it
     # travels; what lives here is the session's view of it -- which undo
     # rows are showing -- and none of that is written anywhere.
+    @[Part("window")]
     class App
       REMARK_REMOVE       = "remove"
       REMARK_REMOVED      = "remark removed - "

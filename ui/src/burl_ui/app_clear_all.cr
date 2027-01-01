@@ -16,6 +16,7 @@ module Burl
     # ruling), and its undo the verb's, kept here in memory only (the same
     # ruling): every mark the clear replaced goes back, even over a look
     # taken since (Paul, 2026-11-18).
+    @[Part("window")]
     class App
       enum ClearPlace
         BellChanges

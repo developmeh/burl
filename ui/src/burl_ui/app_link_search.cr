@@ -24,6 +24,7 @@ module Burl
       end
     end
 
+    @[Part("window")]
     class App
       # Paul's drawings, approved 2026-12-23.
       LINK_NOT_HERE       = "The linked note is not in your notebooks."

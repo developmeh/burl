@@ -7,6 +7,7 @@ module Burl
     # its links, images and chips landed, and the caret, selection and
     # view state behind them. Split out of `app_manifest.cr`, which keeps
     # the call list that fixes the manifest's key order -- see there.
+    @[Part("window")]
     class App
       # `body_text` as it stood on the photographed frame, recorded by
       # `ui.cr` as it takes the screenshot. Nil until then.

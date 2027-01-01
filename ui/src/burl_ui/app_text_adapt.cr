@@ -32,6 +32,7 @@ module Burl
     # top-left lies in a surface takes the last one: a panel's own ground
     # when it has one, nothing when it is a plain panel over a pane's
     # ground.
+    @[Part("window")]
     class App
       record GroundSurface, x : Int32, y : Int32, w : Int32, h : Int32, region : String?
 

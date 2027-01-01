@@ -56,6 +56,7 @@ module Burl
     # find hit reveals a note in the tree, a picker row rewrites the text
     # under the caret -- and sharing those would have meant a callback per
     # difference and no code saved.
+    @[Part("window")]
     class App
       # How long the query must sit still before it is re-run.
       #

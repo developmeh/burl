@@ -29,6 +29,7 @@ module Burl
     # The keyboard runs through the body's shared input core
     # (`#update_editor_input`), as the remark editor's does: every
     # `input_*` arm in app_body.cr names `Mode::ShaderEdit`.
+    @[Part("window")]
     class App
       SHADER_EDITOR_GUTTER =  44
       SHADER_EDITOR_ROW_H  =  20

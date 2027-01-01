@@ -10,6 +10,7 @@ module Burl
     # the pieces of text the reading view keeps, and draws and finds them
     # by those marks. A recipe line that would not run has no mark here,
     # and a whole step no card, as ruled when the marks were built.
+    @[Part("window")]
     class App
       # A run of a verb's words and where a click on it leads.
       record VerbWords, target : VerbTarget

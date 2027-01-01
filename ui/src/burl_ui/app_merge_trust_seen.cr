@@ -17,6 +17,7 @@ module Burl
     #   and the footer and the bell go on saying it.
     # - Only Apply in this window does it. A sync, a queued import, the
     #   terminal and `burl_merge_report` keep nothing.
+    @[Part("window")]
     class App
       # The copy the window shows, and the trust changes it drew for it.
       @merge_trust_drawn : {String, Array(Burl::Identity::TrustChanges::Change)}? = nil

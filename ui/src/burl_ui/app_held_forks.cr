@@ -5,6 +5,7 @@ require "./held_fork_size"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 280, ORPHANFORKS (REVIEW 1589; Paul, 2026-11-22: "B. But call
       # it Held Forks", the row spelled "Held forks...", and frames 04 to 06

@@ -29,6 +29,7 @@ module Burl
     # *contents* vary but whose length is bounded. `MAX_SPELL_SUGGESTIONS`
     # of them are registered, always, and the menu shows however many
     # hunspell actually returned.
+    @[Part("window")]
     class App
       # How many of hunspell's suggestions are offered. It returns a
       # dozen for a bad enough typo and ranks them, so this is a menu

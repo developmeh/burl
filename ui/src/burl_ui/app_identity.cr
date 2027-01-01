@@ -27,6 +27,7 @@ module Burl
     #
     # The private half never passes through burl: a new key is written by
     # ssh-keygen and added by ssh-add, which read it themselves.
+    @[Part("identity")]
     class App
       IDENTITY_TITLE_H  =  26
       IDENTITY_PAD      =  10

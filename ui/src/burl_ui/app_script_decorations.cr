@@ -6,6 +6,7 @@ require "./app_shader_trust_script"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The decoration steps: shaders opened and installed for a scenario,
       # stickers placed, and the composition, animation and frame-view

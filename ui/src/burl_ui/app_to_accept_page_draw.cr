@@ -6,6 +6,7 @@ module Burl
     # The To accept page drawn (REVIEW 3101, frames au-03 to au-07). Where
     # each word goes is `ToAcceptPageLayout`'s, and where a press lands is
     # `app_to_accept_page_layout.cr`'s.
+    @[Part("window")]
     class App
       # The band that warns about texts of an unknown writer, and its ink:
       # one yellow in every theme, as the frames draw it.

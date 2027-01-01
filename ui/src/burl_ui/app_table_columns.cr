@@ -21,6 +21,7 @@ module Burl
     # body editor's entries through nothing, only the tree's history and
     # `#undo_last_answer!`, so the edit is also remembered as the newest
     # one (`#write_question_edits!`) and that same Ctrl+Z takes it back.
+    @[Part("window")]
     class App
       # What a new column's name starts as; a number is added until no
       # header already has it.

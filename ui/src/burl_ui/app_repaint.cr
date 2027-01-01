@@ -19,6 +19,7 @@ module Burl
     # every mutation marking the frame dirty at the point it happens --
     # is the follow-up, and it is the part that needs an audit rather
     # than a guess.
+    @[Part("window")]
     class App
       # True when this frame carries a change no input generated.
       #

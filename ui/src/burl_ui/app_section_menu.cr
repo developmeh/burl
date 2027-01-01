@@ -46,6 +46,7 @@ module Burl
     # than something encoded in the action name. That is the tree menu's
     # own shape -- its entries say `Delete`, not `delete note 7` -- and
     # it keeps the table at four entries instead of four per section.
+    @[Part("window")]
     class App
       # The section this menu was opened for, or nil when it is closed.
       #

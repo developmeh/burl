@@ -3,6 +3,7 @@ require "./shader_gate"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # SHADER-TRUST's script steps (plan 411, REVIEW 2247), true when `step`
       # was one. Steps, not actions, so no person can reach them:

@@ -25,6 +25,7 @@ module Burl
     # It is one `ROW_HEIGHT` row, not the 24px the frames drew, so it
     # enters `#body_text_top` and `#body_visible_rows` as a whole row like
     # every other block above the text.
+    @[Part("window")]
     class App
       CONFLICT_NOTICE_TEXT_SIZE = 14
       CONFLICT_NOTICE_BTN_W     = 20

@@ -6,6 +6,7 @@ module Burl
     # one, and ssh-add does not load one, so where a key cannot sign for
     # that reason, every place that says why says it in one sentence, and
     # the command it offers is chmod. Split from `app_identity.cr` for size.
+    @[Part("identity")]
     class App
       private def identity_wide_said(path : String) : String
         "Others can read #{tilde(path)}, so burl is not allowed to sign with it."

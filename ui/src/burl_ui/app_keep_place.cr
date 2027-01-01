@@ -2,6 +2,7 @@ require "./tree_keep_place"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- keeping the nav tree's place under another writer (plan 285,
       # BUG TREEJUMP, REVIEW notes 1505 and 1514) ------------------------

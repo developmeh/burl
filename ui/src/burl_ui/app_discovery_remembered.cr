@@ -5,6 +5,7 @@ module Burl
   module UI
     # What the Serve panel's list says of a computer this notebook syncs
     # with (plan 411, SLICE SERVELAST).
+    @[Part("window")]
     class App
       # The computers listed before anything answers: the Serve panel's
       # alone. Type their code lists what is on the network.

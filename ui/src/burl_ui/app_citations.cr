@@ -48,6 +48,7 @@ module Burl
     # slice-1 card with its number in the header, and is not selectable,
     # so the reading caret skips the whole foot (decision D) -- nothing in
     # it has a `src`. Hover on a marker names the source in the footer.
+    @[Part("window")]
     class App
       # `cite:<n>` names, registered up front for `MAX_TODO_TOGGLES`'
       # reason: an action is a name, and the table is built before any body

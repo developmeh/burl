@@ -7,6 +7,7 @@ module Burl
     # counts, the settings panel and the find, tasks and search
     # surfaces. Split out of `app_manifest.cr`, which keeps the call
     # list that fixes the manifest's key order -- see there.
+    @[Part("window")]
     class App
       private def session_file_manifest_line : String
         info = File.info?(@db.path)

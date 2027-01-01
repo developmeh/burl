@@ -61,6 +61,7 @@ module Burl
     # is why it is unreachable now. #516 asked for a fixture carrying a
     # shader so the offer could be photographed, and was deferred because
     # only the second of those is what stops it.
+    @[Part("window")]
     class App
       # The strip's height. Tall enough for a 14px line of text with a
       # button around it and its own top border; deliberately not

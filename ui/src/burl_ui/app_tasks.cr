@@ -84,6 +84,7 @@ module Burl
     # and a click on a tag token inside a listed task. There is still no
     # named action per tag, for `build_actions`' reason (an open set that
     # grows as people type), so the table keeps its stepping verbs.
+    @[Part("window")]
     class App
       # The header's title row, one row tall, at the top of the pane.
       TASKS_HEADER_H = ROW_HEIGHT

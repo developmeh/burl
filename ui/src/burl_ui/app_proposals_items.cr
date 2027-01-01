@@ -6,6 +6,7 @@ module Burl
     # 1068): the clean box, what was decided, what waits, and what applied.
     # Reads only, as `app_proposals_draw.cr`; a button calls a method of
     # `app_proposals.cr`.
+    @[Part("window")]
     class App
       PROPOSAL_MOVED_INK   = Raylib::Color.new(r: 26, g: 95, b: 180, a: 255)
       PROPOSAL_ORDER_LINES = 20

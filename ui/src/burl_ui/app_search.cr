@@ -78,6 +78,7 @@ module Burl
     # was chosen for in the first place. The picker opens *upward*, over
     # the pane, in its own declared rectangle (`drawer.picker`), because
     # the field it serves is at the bottom of the window.
+    @[Part("window")]
     class App
       # The rows the strip always has, whatever the query holds: the
       # toggles with `Find`, then `in:`. Everything below them is a
@@ -1746,6 +1747,7 @@ end
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- smart views (#500) ---------------------------------------------
       #

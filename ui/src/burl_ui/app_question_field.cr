@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 308, slice 3: the short-answer field's editor -- opening a
       # field, its key and draft, the commit, and its keys. Split from

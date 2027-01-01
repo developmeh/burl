@@ -66,6 +66,7 @@ module Burl
     # `burl://` link is the one case that needs none of that: burl
     # resolves it itself, against its own open file, and the allowlist
     # stays two entries long.
+    @[Part("window")]
     class App
       # Follow `url` if it is one of ours. Returns whether it was.
       #

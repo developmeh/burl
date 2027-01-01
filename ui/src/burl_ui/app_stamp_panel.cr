@@ -28,6 +28,7 @@ module Burl
     # Like Ctrl+F's bar the panel is a state laid over the tree, not a mode:
     # while it is open it has the keyboard (`#host_mode_update` asks it
     # first), and a press outside it closes it and still reaches the note.
+    @[Part("window")]
     class App
       STAMP_BUTTON       = "+ stamp"
       STAMP_TEXT         = 13

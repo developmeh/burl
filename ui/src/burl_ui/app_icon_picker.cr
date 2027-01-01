@@ -48,6 +48,7 @@ module Burl
     # compile cache, #122 paints. Landing the writer before the painter is
     # what lets #122 be about painting rather than about also inventing a
     # namespace.
+    @[Part("window")]
     class App
       # The panel's fixed box in the tree pane. Fixed rather than
       # anchored at the pointer, unlike the context menu it is opened

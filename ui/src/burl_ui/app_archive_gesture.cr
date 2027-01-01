@@ -40,6 +40,7 @@ module Burl
     # back out. That state persists until somebody moves it back, and it
     # arrives from one click on a row one place from `Delete`. It counts
     # no dropped versions: an archive drops none.
+    @[Part("window")]
     class App
       # The note the question is currently about, or nil.
       #

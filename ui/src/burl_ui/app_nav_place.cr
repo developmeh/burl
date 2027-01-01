@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # --- Alt+Left out of a same-note follow (plan 188's backlog (b)) ---
       #

@@ -1,5 +1,6 @@
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The controls drawn over or beside the panes, which belong to no pane.
       # Nav (`#tree_press_route`), the editor (`#edit_body_press`) and

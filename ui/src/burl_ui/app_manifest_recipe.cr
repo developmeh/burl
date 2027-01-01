@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 430 slice 2: a recipe's lint marks as the body pane holds
       # them, and the completer (app_recipe_complete.cr). Each mark is

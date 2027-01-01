@@ -15,6 +15,7 @@ module Burl
     # here. They reach the app as a changed `shaders` table, and
     # `#refresh_shader_trust_if_changed!` (app_shader_offer.cr) sees a
     # digest the store does not hold and revokes, as it always has.
+    @[Part("window")]
     class App
       # Writes `source` as shader `name` (creating it when the file has
       # none by that name), then carries the file's trust to the new

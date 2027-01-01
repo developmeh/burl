@@ -17,6 +17,7 @@ module Burl
     # held then too, it says so whenever they land.
     #
     # Every wait runs on `#elapsed`, the frame's clock.
+    @[Part("window")]
     class App
       QUEUE_CLOSE_WAIT_SECONDS = 5.0
       QUEUE_CLOSE_KEPT_SECONDS = 2.0

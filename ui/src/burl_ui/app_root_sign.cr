@@ -12,6 +12,7 @@ module Burl
     # the frame keeps drawing. Closing the notebook, and a send home, sign
     # straight away. Every way it can fail is a root left unsigned, and the
     # copy then comes home under its lineage token, as before.
+    @[Part("window")]
     class App
       ROOT_SIGN_IDLE = 4.seconds
 

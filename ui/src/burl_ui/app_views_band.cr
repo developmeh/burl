@@ -36,6 +36,7 @@ module Burl
     # That is also why deleting a view needs no bookkeeping here beyond
     # the deletion: `#seed_smart_views!` already drops a reference whose
     # view id has gone.
+    @[Part("window")]
     class App
       # Session-only, like `@collapsed_sections` (#493, D5): which views
       # are expanded is a property of this window, not of the file. It is

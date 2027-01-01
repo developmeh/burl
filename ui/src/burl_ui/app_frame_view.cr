@@ -16,6 +16,7 @@ module Burl
     #
     # It is the region `frame_view`, emitted after the tree tooltip in
     # draw order, because it is drawn there.
+    @[Part("window")]
     class App
       FRAME_VIEW_W        = 256
       FRAME_VIEW_H        = 118
@@ -162,6 +163,7 @@ end
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # RV3's link to the composition view (REVIEW 1532 RV4), at the view's
       # top right. The one part of the frame view that takes a click.

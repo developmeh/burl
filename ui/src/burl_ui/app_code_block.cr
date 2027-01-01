@@ -12,6 +12,7 @@ module Burl
     # non-comment lines", which `app_markdown.cr` would otherwise cross,
     # and because the chrome is one decision (frames L10 and L10b on note
     # 254) that the layout of markdown is not.
+    @[Part("window")]
     class App
       # The code block's header row (Open line 348): one `ROW_HEIGHT` row
       # above the code, empty but for a chip at its right end, naming the

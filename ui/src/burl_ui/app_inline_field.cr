@@ -2,6 +2,7 @@ require "./app"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # The four fields that open inside the reading view and take its keys
       # (plan 1501 slice 2c2): a table cell, a question's short-answer field,

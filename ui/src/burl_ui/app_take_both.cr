@@ -33,6 +33,7 @@ module Burl
     # The state is this file's alone (`checks.burl-seams`); the mode is
     # entered through the `edit-body` action and `#open_note_in_editor!`,
     # which own their `@mode` writes.
+    @[Part("window")]
     class App
       # The choice on a card's first row, as `ConflictChoiceRow#version`
       # carries it: not a version, since it takes them all.

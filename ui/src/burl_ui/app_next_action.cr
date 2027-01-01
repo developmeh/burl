@@ -4,6 +4,7 @@ require "./app_unseen_target"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Accel+] and Accel+[ (plan 1501, NEXTACTION; keys ruled
       # 2026-11-18). They take the caret to the next or previous open

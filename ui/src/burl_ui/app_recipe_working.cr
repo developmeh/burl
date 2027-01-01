@@ -6,6 +6,7 @@ module Burl
     # A list that only changes lines is worked out off the window (note 2897
     # unit 4): a share of each frame, on a read-only handle, while the window
     # draws and takes input. What it made lands on the window when it ends.
+    @[Part("window")]
     class App
       class RecipeWork
         getter note : Int64

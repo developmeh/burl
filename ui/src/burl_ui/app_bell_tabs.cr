@@ -20,6 +20,7 @@ module Burl
     #   switch from inside the popup.
     #
     # `@bell_tab` is written here only; `app_bell.cr` draws from it.
+    @[Part("window")]
     class App
       @bell_tab = BellFace::Tab::Changes
 

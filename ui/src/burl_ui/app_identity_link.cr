@@ -25,6 +25,7 @@ module Burl
     # halves each time the file's halves or keys change. The one write is
     # pressing Link, which signs this machine's half through ssh-agent
     # (`Link.sign_half!`); the other machine's half arrives with its copy.
+    @[Part("identity")]
     class App
       LINK_ROW_H        = 48
       LINK_ALIAS_ROW_H  = 24

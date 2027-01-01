@@ -3,6 +3,7 @@ require "./unseen_target"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Whether the view shows the caret on `line` (0-based, a body line)
       # after a jump there. Always in the editor, whose draw follows its

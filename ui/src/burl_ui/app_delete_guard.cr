@@ -20,6 +20,7 @@ module Burl
     # `x`. `"delete"` arms and `"delete-confirm"` answers, and
     # `"delete-confirm"` does nothing unless a question is up, so no script
     # can delete through it without the question having been drawn.
+    @[Part("window")]
     class App
       # The note the question is about, or nil. An id rather than a row,
       # for `@armed_archive`'s reason: a row index re-points when anything

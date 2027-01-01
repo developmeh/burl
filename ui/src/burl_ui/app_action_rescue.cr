@@ -25,6 +25,7 @@ module Burl
     # Outside an action nothing changed. An error raised by `#update`'s own
     # work (layout, drawing, polling) still reaches ui.cr's `at_exit`,
     # which writes the crash report and ends the process.
+    @[Part("window")]
     class App
       # The refusals ui.cr's frame loop and `run_scripted` answer, each with
       # its own footer line. The guard passes them through untouched so

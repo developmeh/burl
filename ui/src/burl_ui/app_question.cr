@@ -5,6 +5,7 @@ require "./question_tag"
 
 module Burl
   module UI
+    @[Part("window")]
     class App
       # Plan 308, slice 3: a question's controls in the reading view.
       #

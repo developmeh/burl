@@ -6,6 +6,7 @@ module Burl
     # run-again), and a run's steps beside the bindings after the last
     # step and that step's change (run-step-*-ruled, run-stopped,
     # run-failed). Text is the chrome font, as the frames draw it.
+    @[Part("window")]
     class App
       # A preview's lines, each `{indent, text, ink}`, a link as it reads.
       def recipe_preview_lines(state : RecipeRunState) : Array({Int32, String, Symbol})

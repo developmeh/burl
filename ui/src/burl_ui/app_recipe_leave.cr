@@ -11,6 +11,7 @@ module Burl
     # Nothing traps a signal, so a kill ends the process whatever is up. What
     # quitting keeps is written before the question is drawn, so a session
     # that ends behind the box loses no text.
+    @[Part("window")]
     class App
       # What was asked for, held while the box is up.
       record LeaveQuestion, verb : String, what : String, title : String, lost : String, go : Proc(Nil)
