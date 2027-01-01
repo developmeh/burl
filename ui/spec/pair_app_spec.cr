@@ -1455,3 +1455,29 @@ describe "an Accept whose link is written and whose save is then refused" do
     end
   end
 end
+
+# How often whose shaders draw has been decided again.
+class Burl::UI::App
+  getter spec_redecided : Int32 = 0
+
+  def redecide_shaders! : Nil
+    @spec_redecided += 1
+    previous_def
+  end
+end
+
+describe "an Accept on home's Serve panel" do
+  it "decides again whose shaders draw: the accepted machine is linked now" do
+    with_pairapp do |app, agent, store, db|
+      home = pairapp_key(agent, "nixos")
+      phone = pairapp_key(agent, "pauls-pixel")
+      store.update! { |c| c.global = home }
+      with_pairapp_request(app, store, db, phone) do |_host|
+        before = app.spec_redecided
+        app.pair_accept_first!
+        app.pairapp_error.should be_nil
+        (app.spec_redecided - before).should be > 0
+      end
+    end
+  end
+end
