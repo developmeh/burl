@@ -132,6 +132,49 @@ class Burl::UI::App
   end
 end
 
+# A read that cannot be started: the notebook does not say its id while
+# the switch is on.
+class Burl::Database
+  class_property tpa_no_id = false
+
+  def notebook_id : String
+    raise "tpa: the notebook does not say its id" if Database.tpa_no_id
+    previous_def
+  end
+end
+
+class Burl::UI::App
+  # Asks as the page's draw does while no read can be started; `due` when a
+  # second has gone by since a read failed.
+  def tpa_settle_unstartable!(due : Bool = false) : Nil
+    @accept_page_retry_at = 0.0 if due
+    Burl::Database.tpa_no_id = true
+    begin
+      tpa_settle!
+    ensure
+      Burl::Database.tpa_no_id = false
+    end
+  end
+
+  # The notebook moved, with nothing asked yet.
+  def tpa_moved_only! : Nil
+    refresh_seen!
+    refresh_guidance_marks!
+  end
+end
+
+# What the reads said in the log while the block ran, a line each.
+private def tpa_logged(&) : Array(String)
+  log = IO::Memory.new
+  Burl::UI::App.to_accept_log = log
+  begin
+    yield
+  ensure
+    Burl::UI::App.to_accept_log = STDERR
+  end
+  log.to_s.lines
+end
+
 private TPA_SCHEDULED = "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]"
 private TPA_TRIGGERED = "Recipe: r\n  Trigger: the notes under [[Inbox]] change\n  Archive [[Inbox]]"
 private TPA_GUIDANCE  = Burl::ToAccept::Kind::Guidance
@@ -325,17 +368,74 @@ describe "REVIEW 3101: the To accept page" do
   it "says what the press wrote when the notebook cannot be read after it, and never that nothing was accepted" do
     tpa_app do |c|
       c.app.tpa_open!
-      Burl::UI::App.tpa_count_fails = true
-      begin
-        c.app.tpa_press!(TpaTarget::Accept)
-      ensure
-        Burl::UI::App.tpa_count_fails = false
+      tpa_logged do
+        Burl::UI::App.tpa_count_fails = true
+        Burl::UI::App.tpa_read_fails = true
+        begin
+          c.app.tpa_press!(TpaTarget::Accept)
+        ensure
+          Burl::UI::App.tpa_count_fails = false
+          Burl::UI::App.tpa_read_fails = false
+        end
       end
       c.guidance_accepted?(c.work).should be_true
       c.recipe_accepted?(c.tidy).should be_true
       c.app.tpa_said.should eq("2 accepted on this computer. burl is reading the list again.")
+      c.app.tpa_retry_due!
+      c.app.tpa_said.should eq("2 accepted on this computer.")
       c.app.tpa_rows.should be_empty
       c.app.tpa_button.should be_nil
+    end
+  end
+
+  it "adds the waiting texts at the first read that lands, when one before it could not be started" do
+    tpa_app do |c|
+      tpa_logged do
+        Burl::UI::App.tpa_read_fails = true
+        begin
+          c.app.tpa_open!
+        ensure
+          Burl::UI::App.tpa_read_fails = false
+        end
+        c.app.tpa_settle_unstartable!(due: true)
+        c.app.tpa_retry_due!
+      end
+      c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy | schedule · 3 lines · not signed"])
+      c.app.tpa_under.should_not eq([Burl::UI::ToAcceptFace::EMPTY])
+      c.app.tpa_button.should eq("Accept these 2")
+    end
+  end
+
+  it "waits its second after a read that could not be started, and says it once" do
+    tpa_app do |c|
+      c.app.tpa_open!
+      c.guidance.set(c.work.id, ["Push at once."])
+      c.app.tpa_moved_only!
+      lines = tpa_logged do
+        c.app.tpa_settle_unstartable!
+        c.app.tpa_settle!
+      end
+      lines.size.should eq(1)
+      c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy | schedule · 3 lines · not signed"])
+      c.app.accept_page_looking?.should be_true
+      c.app.tpa_retry_due!
+      c.app.tpa_rows.should eq(["Work | changed while this list was open. Open it to read it again.",
+                                "Tidy | schedule · 3 lines · not signed"])
+    end
+  end
+
+  it "says the list could not be read when its first read cannot be started, and reads it again by itself" do
+    tpa_app do |c|
+      c.app.tpa_moved_only!
+      Burl::Database.tpa_no_id = true
+      begin
+        tpa_logged { c.app.tpa_open! }.size.should eq(1)
+        c.app.tpa_under.should eq(["burl could not read what waits for your accept. It is trying again."])
+      ensure
+        Burl::Database.tpa_no_id = false
+      end
+      c.app.tpa_retry_due!
+      c.app.tpa_rows.should eq(["Work | 2 lines · not signed", "Tidy | schedule · 3 lines · not signed"])
     end
   end
 

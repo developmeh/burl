@@ -119,6 +119,50 @@ class Burl::UI::App
   end
 end
 
+# A read that cannot be started (the notebook does not say its id), and one
+# that fails, each while its switch is on.
+class Burl::Database
+  class_property bta_no_id = false
+
+  def notebook_id : String
+    raise "bta: the notebook does not say its id" if Database.bta_no_id
+    previous_def
+  end
+end
+
+class Burl::UI::App
+  class_property bta_read_fails = false
+
+  def self.to_accept_read(db, guided : Set(Int64), today : String, book : String,
+                          store : Burl::ToAccept::NotNow) : {Burl::ToAccept::List, Burl::ToAccept::Visible}
+    raise "bta: the list cannot be read" if bta_read_fails
+    previous_def
+  end
+
+  # Asks as the popup's draw does, three frames of it, while no read can be
+  # started.
+  def bta_settle_unstartable! : Nil
+    Burl::Database.bta_no_id = true
+    begin
+      3.times { bta_settle! }
+    ensure
+      Burl::Database.bta_no_id = false
+    end
+  end
+end
+
+# What the reads said in the log while the block ran, a line each.
+private def bta_logged(&) : Array(String)
+  log = IO::Memory.new
+  Burl::UI::App.to_accept_log = log
+  begin
+    yield
+  ensure
+    Burl::UI::App.to_accept_log = STDERR
+  end
+  log.to_s.lines
+end
+
 private BTA_SCHEDULED = "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]"
 private BTA_BY_HAND   = "Recipe: r\n  Archive [[Inbox]]"
 
@@ -458,6 +502,46 @@ describe "the To accept tab's list, read off the frame" do
       app.bta_retry_due!
       app.to_accept_count.should eq(1)
       app.bta_words.should eq(["RECIPES THAT START BY THEMSELVES", "Tidy schedule"])
+    end
+  end
+
+  it "waits its second after a read that could not be started, and says it once" do
+    bta_app do |app, notes, _db, _tidy|
+      app.bta_open_tab!
+      app.to_accept_count.should eq(1)
+      notes.create(nil, "Sweep", body: BTA_SCHEDULED, format: "recipe")
+      app.bta_refresh_only!
+      lines = bta_logged do
+        app.bta_settle_unstartable!
+        app.bta_settle!
+      end
+      lines.size.should eq(1)
+      app.to_accept_count.should eq(1)
+      app.to_accept_looking?.should be_true
+      app.bta_retry_due!
+      app.to_accept_count.should eq(2)
+    end
+  end
+
+  it "says a read that keeps failing once, and reads again by itself" do
+    bta_app do |app, notes, _db, _tidy|
+      app.bta_open_tab!
+      notes.create(nil, "Sweep", body: BTA_SCHEDULED, format: "recipe")
+      app.bta_refresh_only!
+      lines = bta_logged do
+        Burl::UI::App.bta_read_fails = true
+        begin
+          app.bta_settle!
+          app.bta_retry_due!
+          app.bta_retry_due!
+        ensure
+          Burl::UI::App.bta_read_fails = false
+        end
+      end
+      lines.size.should eq(1)
+      app.to_accept_count.should eq(1)
+      app.bta_retry_due!
+      app.to_accept_count.should eq(2)
     end
   end
 
