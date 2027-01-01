@@ -615,3 +615,4 @@ merged	unit	model
 2027-01-01	MOD-TEXTS the Claude mod's answers about a wait and a server that is not connected, reworded	Claude Sonnet 5.6
 2027-01-01	CODEQL-WORDS the CodeQL pages and recipes no longer talk about the CLI's license, and a check that looked for it is gone	Claude Sonnet 5.6
 2027-01-01	TOOL-WORDS each notebook tool says the other names it takes for a note, a line or a question	Claude Sonnet 5.6
+2027-01-01	SYNC-NO-FORK home works out a phone's sync answer from its rows, without writing a copy of the notebook	Claude Sonnet 5.6
