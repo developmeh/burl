@@ -66,6 +66,14 @@ module Burl
         redecide_shaders!
       end
 
+      # A write that links, and `#link_forget!` after it: also where it raises,
+      # which may come after the link was written.
+      private def forgetting_link(&) : Nil
+        yield
+      ensure
+        link_forget!
+      end
+
       # The two lists dropped and nothing more, for a change of notebook:
       # the notebook's own reset decides whose shaders draw.
       private def link_drop_lists! : Nil

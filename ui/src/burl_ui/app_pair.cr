@@ -318,8 +318,7 @@ module Burl
           return
         end
         @pair_error = nil
-        host.accept_pair!(id, identity_store.signer(me), statement: !@jobs.busy?(SIGN_KEY_JOB))
-        link_forget!
+        forgetting_link { host.accept_pair!(id, identity_store.signer(me), statement: !@jobs.busy?(SIGN_KEY_JOB)) }
         owe_refused_save!
       rescue ex : Burl::Identity::SignRefused | ArgumentError
         @pair_error = ex.message

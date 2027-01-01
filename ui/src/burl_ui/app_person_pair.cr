@@ -229,10 +229,14 @@ module Burl
         request = person_card || return
         host = person_show_host || return
         home = link_home || return (@person_card_error = PAIR_NEEDS_IDENTITY)
-        Burl::WriteTransaction.with_busy_timeout(0) do
-          host.allow_person!(request.id, identity_store.signer(home), @person_card_level)
+        begin
+          Burl::WriteTransaction.with_busy_timeout(0) do
+            host.allow_person!(request.id, identity_store.signer(home), @person_card_level)
+          end
+        ensure
+          # A raise may come after the record was written.
+          trust_forget!
         end
-        trust_forget!
         owe_refused_save!
       rescue ex : Burl::Identity::SignRefused
         @person_card_error = sign_refusal_line(ex) || ex.message
