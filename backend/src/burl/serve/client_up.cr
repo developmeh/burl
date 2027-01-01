@@ -116,7 +116,7 @@ module Burl
                                     proved : Identity? = nil) : Nil
         target = "#{at(base_url, Host::SYNC_UP_FILE_ROUTE)}?digest=#{digest}"
         size = bytes.size.to_i64
-        sha = code.is_a?(Signed) ? OpenSSL::Digest.new("SHA256").update(bytes).final.hexstring : SignedRequest::EMPTY_BODY
+        sha = code.is_a?(Signed) ? digest : SignedRequest::EMPTY_BODY
         request_headers, expected = headers(base_url, code, "POST", target, expected_at(base_url, code, proved),
           body_sha256: sha, content_length: size)
         request_headers["Content-Type"] = "application/octet-stream"

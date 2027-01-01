@@ -124,15 +124,14 @@ module Burl
     end
 
     # The bytes a file row named, wherever home holds them now. Read with
-    # no transaction held, so they are checked against the row's hash.
+    # no transaction held: a row that changed since has no whole copy left.
     private def self.bytes_of(home : Database, file : ReadFile) : Bytes
       found = begin
         Attachments.local_bytes(home.db, file.hash)
       rescue SQLite3::Exception | DB::Error
         nil
       end
-      raise Changed.new unless found && Attachments.content_digest(found) == file.hash
-      found
+      found || raise Changed.new
     end
 
     # One note's row, its lines and its live remarks, with every stable id
@@ -183,7 +182,7 @@ module Burl
         next if files.empty?
         WriteTransaction.open(fork.db) do |conn|
           to = Attachments.new(conn)
-          files.each { |file| to.insert_unhashed(conn, fork_id, file.filename, bytes_of(home, file), file.mime) }
+          files.each { |file| to.insert_unhashed(conn, fork_id, file.filename, bytes_of(home, file), file.mime, digest: file.hash) }
         end
       end
     end

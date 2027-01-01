@@ -251,10 +251,11 @@ module Burl
         live = Live.new("", tree.live, [] of WireObject, tree.notes, tree.retired, tree.identity)
         Checkout.revert!(dest, PULLED_LIVE, DeviceId.current) do |conn|
           bytes = ->(hash : String) do
-            found = local_bytes(source, hash) || Attachments.local_bytes(conn, hash) || fetch.call(hash) # rule:lazybytes
-            got = Attachments.content_digest(found)
-            raise Error.new("attachment #{hash} arrived as #{got}") unless got == hash
-            found
+            found = local_bytes(source, hash) || Attachments.local_bytes(conn, hash) # rule:lazybytes
+            found || fetch.call(hash).tap do |fetched|
+              got = Attachments.content_digest(fetched)
+              raise Error.new("attachment #{hash} arrived as #{got}") unless got == hash
+            end
           end
           Import.refuse_outside_ids!(conn) # rule:pullids
           match_attachments!(conn, live, bytes)

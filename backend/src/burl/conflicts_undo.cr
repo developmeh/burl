@@ -286,7 +286,7 @@ module Burl
         .select { |r| r.filename == name && !r.kind.shortcut? }
       paired = rows.size > 1
       held = paired ? (rows.find { |r| r.digest == over } || Import.shown_mine(rows, [] of String)) : rows.find(&.present)
-      outgoing = held.try { |r| r.digest if r.present }.try { |d| Attachments.local_bytes(conn, d) }
+      outgoing = held.try { |r| r.digest if r.present }.try { |d| Attachments.outgoing_bytes(conn, d) }
       if paired && held
         if held.kind.sqlar?
           Attachments.drop_sqlar!(conn, held.key)

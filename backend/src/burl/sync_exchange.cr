@@ -394,7 +394,7 @@ module Burl
         row.attachments.each do |a|
           key = {a.filename, a.mime, a.content_hash}
           next if kept.includes?(key)
-          attachments.insert_unhashed(conn, id, a.filename, bytes.call(a.content_hash), a.mime, large.call(key))
+          attachments.insert_unhashed(conn, id, a.filename, bytes.call(a.content_hash), a.mime, large.call(key), a.content_hash)
           kept << key
         end
       end

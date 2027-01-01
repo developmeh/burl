@@ -183,7 +183,7 @@ module Burl
         return size_raw
       end
       bytes = local_bytes(from, digest)
-      return unless bytes && content_digest(bytes) == digest
+      return unless bytes
       bytes.size.to_i64 if fill_row(conn, file_id, bytes)
     end
 
@@ -298,6 +298,40 @@ module Burl
     # caller may remove a row on nil, so every other error is raised.
     def sqlar_readable?(name : String) : Bytes?
       sqlar_bytes?(name)
+    rescue Compress::Zlib::Error | Compress::Deflate::Error | IO::Error | Refused
+      nil
+    end
+
+    # The contents with digest `hash`, wherever they are attached: an
+    # embedded row, then a chunked file. A copy that does not unpack, or is
+    # not what `hash` names, is passed over; nil when none is whole. What is
+    # answered has been hashed, so a caller need not hash it again.
+    def self.local_bytes(conn, hash : String) : Bytes?
+      reader = new(conn)
+      conn.query_all("SELECT name FROM sqlar WHERE content_hash = ?", hash, as: String).each do |name|
+        bytes = reader.sqlar_readable?(name)
+        return bytes if bytes && content_digest(bytes) == hash
+      end
+      id = conn.query_one?("SELECT id FROM files WHERE content_hash = ? LIMIT 1", hash, as: Int64)
+      bytes = id && file_readable?(conn, id)
+      bytes if bytes && content_digest(bytes) == hash
+    end
+
+    # The first copy of digest `hash` as it unpacks, for the copy kept of a
+    # file an answer replaces. A copy that does not unpack raises, so the
+    # answer stops and removes nothing.
+    def self.outgoing_bytes(conn, hash : String) : Bytes?
+      if name = conn.query_one?("SELECT name FROM sqlar WHERE content_hash = ? LIMIT 1", hash, as: String)
+        return new(conn).sqlar_bytes?(name)
+      end
+      id = conn.query_one?("SELECT id FROM files WHERE content_hash = ? LIMIT 1", hash, as: Int64)
+      id && file_bytes?(conn, id)
+    end
+
+    # `.file_bytes?`, and nil too for chunks that cannot be unpacked, as
+    # `#sqlar_readable?` has it.
+    private def self.file_readable?(conn, file_id : Int64) : Bytes?
+      file_bytes?(conn, file_id)
     rescue Compress::Zlib::Error | Compress::Deflate::Error | IO::Error | Refused
       nil
     end

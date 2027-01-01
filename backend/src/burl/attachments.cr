@@ -323,12 +323,15 @@ module Burl
     # `#replace` can put it in the same window as its delete, and a drain
     # or the conflict resolver can write on the window they hold
     # (ADR-0055).
-    def self.insert_sqlar(conn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
+    # `digest`, when given, is stored as these bytes' SHA-256 without being
+    # checked: the caller must have hashed these very bytes.
+    def self.insert_sqlar(conn, note_id : Int64, filename : String, bytes : Bytes, mime : String?,
+                          digest : String? = nil) : Attachment
       compressed = Attachments.deflate(bytes)
       data = compressed.size < bytes.size ? compressed : bytes
       # ADR-0042: minted here, from the bytes in hand, rather than
       # computed later from `data`.
-      content_hash = Attachments.content_digest(bytes)
+      content_hash = digest || Attachments.content_digest(bytes)
       conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
         INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
         VALUES (:name, :note_id, :filename, :mime_type, :sz, COALESCE(:data, X''), :content_hash)
@@ -376,20 +379,23 @@ module Burl
     # 912,762 of its 975,573 edge rows (plan 247, FORKCLOSURE, measured on a
     # copy of burl.burl). No `ReadOnly` check either: the fork's rows are
     # its own, archived or not.
+    # `digest`, when given, is stored as these bytes' SHA-256 without being
+    # checked: the caller must have hashed these very bytes.
     def insert_unhashed(conn : DB::Connection, note_id : Int64, filename : String, bytes : Bytes,
-                        mime : String? = nil, large : Bool = false) : Attachment
+                        mime : String? = nil, large : Bool = false, digest : String? = nil) : Attachment
       Attachments.check_filename!(filename)
       if !large && bytes.size <= SQLAR_MAX_BYTES
-        Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
+        Attachments.insert_sqlar(conn, note_id, filename, bytes, mime, digest)
       else
-        insert_chunked(conn, note_id, filename, bytes, mime)
+        insert_chunked(conn, note_id, filename, bytes, mime, digest)
       end
     end
 
     # `#add_chunked`'s writes, on a connection already inside a window, so
     # `#replace` can put them in the same window as its delete.
-    private def insert_chunked(cnn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
-      file_id, _, stored_mime, size_raw = Attachments.store_file(cnn, filename, bytes, mime)
+    private def insert_chunked(cnn, note_id : Int64, filename : String, bytes : Bytes, mime : String?,
+                               digest : String? = nil) : Attachment
+      file_id, _, stored_mime, size_raw = Attachments.store_file(cnn, filename, bytes, mime, digest)
 
       # `RETURNING created_at` only: SQLite forbids subqueries in a
       # RETURNING clause, so the mime/size half of the row -- which lives
@@ -414,8 +420,11 @@ module Burl
     #
     # A row already here without its bytes is filled: what is returned
     # must hold them, since the caller may delete the copy it passed in.
-    def self.store_file(cnn, filename : String, bytes : Bytes, mime : String?) : {Int64, String, String?, Int64}
-      hash = Digest::SHA256.hexdigest(bytes)
+    # `digest`, when given, is stored as these bytes' SHA-256 without being
+    # checked: the caller must have hashed these very bytes.
+    def self.store_file(cnn, filename : String, bytes : Bytes, mime : String?,
+                        digest : String? = nil) : {Int64, String, String?, Int64}
+      hash = digest || Digest::SHA256.hexdigest(bytes)
 
       existing = cnn.query_one?(
         "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
@@ -979,20 +988,6 @@ module Burl
       else
         yield row.stored
       end
-    end
-
-    # The bytes of any attachment in this file whose content hash is
-    # `hash`, wherever it is attached: a tier-1 row first, then a chunked
-    # file. Nil when no row holds them. Both the diff sync's switch and a
-    # revert's attachments pass look for bytes this way.
-    def self.local_bytes(conn, hash : String) : Bytes?
-      if name = conn.query_one?("SELECT name FROM sqlar WHERE content_hash = ? LIMIT 1", hash, as: String)
-        return Attachments.new(conn).sqlar_bytes?(name)
-      end
-      if file_id = conn.query_one?("SELECT id FROM files WHERE content_hash = ? LIMIT 1", hash, as: Int64)
-        return Attachments.file_bytes?(conn, file_id)
-      end
-      nil
     end
 
     # A tier-1 blob by name, whole, or nil if the row has since gone.
