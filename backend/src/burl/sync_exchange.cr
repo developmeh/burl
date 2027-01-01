@@ -277,8 +277,10 @@ module Burl
 
     def self.pending!(db : Database, peer : String, scope : String, sync_id : String,
                       names : Enumerable(String)) : Nil
-      SyncPeers.forget_like!(db.db, peer, "#{PENDING}%:#{scope}")
-      record!(db, peer, "#{PENDING}#{sync_id}:#{scope}", sync_id, names)
+      WriteTransaction.open(db.db) do |conn|
+        SyncPeers.forget_like!(conn, peer, "#{PENDING}%:#{scope}")
+        SyncPeers.record!(conn, peer, "#{PENDING}#{sync_id}:#{scope}", sync_id, names)
+      end
     end
 
     # The peer applied the payload sent as `sync_id`: its roots join the
@@ -286,8 +288,11 @@ module Burl
     def self.confirm!(db : Database, peer : String, scope : String, sync_id : String) : Bool
       pending = "#{PENDING}#{sync_id}:#{scope}"
       return false unless SyncPeers.holds?(db.db, peer, pending)
-      record!(db, peer, scope, sync_id, recorded_roots(db, peer, pending))
-      SyncPeers.forget!(db.db, peer, pending)
+      names = recorded_roots(db, peer, pending)
+      WriteTransaction.open(db.db) do |conn|
+        SyncPeers.record!(conn, peer, scope, sync_id, names)
+        SyncPeers.forget!(conn, peer, pending)
+      end
       true
     end
 
