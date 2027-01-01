@@ -194,6 +194,11 @@ module BurlJni
   # `signer`, or nil when the app passed no key: an answer written before
   # this phone is paired is not signed (AC 3; Paul, REVIEW 1512 item 2a:
   # "After that it signs each sync").
+  # The digest a question was shown with, or nil when the app passed none.
+  def self.words?(env : LibJNI::JNIEnv, words : Void*) : String?
+    words.null? ? nil : from_jstring(env, words)
+  end
+
   def self.signer?(env : LibJNI::JNIEnv, key : Void*, raw : Void*, name : Void*) : Burl::Identity::DeviceSigner?
     return nil if key.null? || raw.null? || name.null?
     signer(env, key, raw, name)
@@ -297,8 +302,8 @@ end
 
 # Engine.answer(note, question, option, want): answers the redrawn page's
 # path. `want` is a jboolean: the state the tap asks for.
-fun jni_answer = "Java_co_burl_droid_Engine_answer"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, want : UInt8, key : Void*, raw : Void*, name : Void*) : Void*
-  BurlJni.answer(env) { BurlJni.engine.answer(note, question, option, want != 0, signer: BurlJni.signer?(env, key, raw, name)) }
+fun jni_answer = "Java_co_burl_droid_Engine_answer"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, want : UInt8, key : Void*, raw : Void*, name : Void*, words : Void*) : Void*
+  BurlJni.answer(env) { BurlJni.engine.answer(note, question, option, want != 0, signer: BurlJni.signer?(env, key, raw, name), words: BurlJni.words?(env, words)) }
 end
 
 # Engine.close(): saves and closes the copy.
@@ -623,8 +628,8 @@ end
 # Engine.answerText(note, question, option, text): fills a short-answer
 # field ("Other: ___") with `text`, as the answer sheet's Other field does
 # (REVIEW 1588 §4 B), and answers the page's path as Engine.answer does.
-fun jni_answer_text = "Java_co_burl_droid_Engine_answerText"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, text : Void*, key : Void*, raw : Void*, name : Void*) : Void*
-  BurlJni.answer(env) { BurlJni.engine.answer_text(note, question, option, BurlJni.from_jstring(env, text), signer: BurlJni.signer?(env, key, raw, name)) }
+fun jni_answer_text = "Java_co_burl_droid_Engine_answerText"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, text : Void*, key : Void*, raw : Void*, name : Void*, words : Void*) : Void*
+  BurlJni.answer(env) { BurlJni.engine.answer_text(note, question, option, BurlJni.from_jstring(env, text), signer: BurlJni.signer?(env, key, raw, name), words: BurlJni.words?(env, words)) }
 end
 
 # Engine.questions(note): note `note`'s open questions, for the answer

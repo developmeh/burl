@@ -13,36 +13,53 @@ object Given {
     enum class Kind { TAP, FILL, CONFLICT }
 
     // `asked` and `answer` are the words shown if it cannot be written.
+    // `words` is the digest of the question's note and words as they were
+    // given under.
     // `text` is a filled field's text, or, for a conflict, the line as the
     // chosen version has it. `refused` is why the engine would not write it.
     data class Entry(val kind: Kind, val note: Long, val title: String, val asked: String, val answer: String,
                      val question: Int = 0, val option: Int = 0, val want: Boolean = true, val text: String = "",
-                     val line: String = "", val version: Int = 0, val refused: String? = null)
+                     val line: String = "", val version: Int = 0, val refused: String? = null, val words: String = "")
 
     private fun sameTarget(a: Entry, b: Entry): Boolean =
         a.note == b.note && (a.kind == Kind.CONFLICT) == (b.kind == Kind.CONFLICT) &&
             if (a.kind == Kind.CONFLICT) a.line == b.line else a.question == b.question && a.option == b.option
 
     // One notebook's list. Every change is written to the file before it
-    // returns: Android can end the app at any moment.
-    class Store(private val file: File) {
-        @Synchronized fun all(): List<Entry> =
-            if (file.exists()) file.readLines().mapNotNull(::parse) else emptyList()
+    // returns: Android can end the app at any moment. With `old`, taps and
+    // filled fields are kept in `file` and conflict answers in `old`, whose
+    // entries come first: an earlier app reads and writes only that one, and
+    // would write a tap by its numbers alone.
+    class Store(private val file: File, private val old: File? = null) {
+        @Synchronized fun all(): List<Entry> = (old?.let(::read) ?: emptyList()) + read(file)
 
         fun waiting(): List<Entry> = all().filter { it.refused == null }
 
-        @Synchronized fun add(e: Entry) = put(all().filterNot { sameTarget(it, e) } + e)
+        @Synchronized fun add(e: Entry) {
+            val home = home(e)
+            listOfNotNull(old, file).forEach { f ->
+                val rest = read(f).filterNot { sameTarget(it, e) }
+                put(f, if (f == home) rest + e else rest)
+            }
+        }
 
-        @Synchronized fun remove(e: Entry) = put(all().filterNot { it == e })
+        @Synchronized fun remove(e: Entry) = each { list -> list.filterNot { it == e } }
 
-        @Synchronized fun refuse(e: Entry, said: String) = put(all().map { if (it == e) it.copy(refused = said) else it })
+        @Synchronized fun refuse(e: Entry, said: String) = each { list -> list.map { if (it == e) it.copy(refused = said) else it } }
 
-        private fun put(list: List<Entry>) {
-            if (list.isEmpty()) { file.delete(); return }
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
+        private fun home(e: Entry): File = if (e.kind == Kind.CONFLICT) old ?: file else file
+
+        private fun each(change: (List<Entry>) -> List<Entry>) = listOfNotNull(old, file).forEach { put(it, change(read(it))) }
+
+        private fun read(f: File): List<Entry> = if (f.exists()) f.readLines().mapNotNull(::parse) else emptyList()
+
+        private fun put(f: File, list: List<Entry>) {
+            if (list == read(f)) return
+            if (list.isEmpty()) { f.delete(); return }
+            f.parentFile?.mkdirs()
+            val tmp = File(f.path + ".tmp")
             tmp.writeText(list.joinToString("") { line(it) + "\n" })
-            if (!tmp.renameTo(file)) throw java.io.IOException("could not write ${file.path}")
+            if (!tmp.renameTo(f)) throw java.io.IOException("could not write ${f.path}")
         }
     }
 
@@ -98,12 +115,12 @@ object Given {
 
     private fun line(e: Entry): String = listOf(e.kind.name, e.note.toString(), e.title, e.asked, e.answer,
         e.question.toString(), e.option.toString(), e.want.toString(), e.text, e.line, e.version.toString(),
-        if (e.refused == null) "" else "!" + e.refused).joinToString("\t", transform = ::escape)
+        if (e.refused == null) "" else "!" + e.refused, e.words).joinToString("\t", transform = ::escape)
 
     private fun parse(line: String): Entry? = runCatching {
         val f = line.split('\t').map(::unescape)
         Entry(Kind.valueOf(f[0]), f[1].toLong(), f[2], f[3], f[4], f[5].toInt(), f[6].toInt(), f[7].toBoolean(),
-            f[8], f[9], f[10].toInt(), if (f[11].isEmpty()) null else f[11].substring(1))
+            f[8], f[9], f[10].toInt(), if (f[11].isEmpty()) null else f[11].substring(1), f.getOrElse(12) { "" })
     }.getOrNull()
 
     private fun escape(s: String): String = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")

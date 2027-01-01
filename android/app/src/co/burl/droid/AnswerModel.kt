@@ -15,7 +15,9 @@ object AnswerModel {
 
     // One open question: `index` is what Engine.answer takes as its
     // question, `line` its heading's line id.
-    data class Open(val index: Int, val line: String, val title: String, val kind: String, val choices: List<Choice>) {
+    // `words` is the digest of the question's note and words, from the engine.
+    data class Open(val index: Int, val line: String, val title: String, val kind: String, val choices: List<Choice>,
+                    val words: String = "") {
         val multi: Boolean get() = kind == "multi"
     }
 

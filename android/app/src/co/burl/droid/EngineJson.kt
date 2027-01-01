@@ -32,7 +32,7 @@ object EngineJson {
             val o = arr.getJSONObject(i)
             val cs = o.getJSONArray("choices")
             AnswerModel.Open(o.getInt("index"), o.getString("line"), o.getString("title"), o.getString("kind"),
-                (0 until cs.length()).map { j -> choice(cs.getJSONObject(j)) })
+                (0 until cs.length()).map { j -> choice(cs.getJSONObject(j)) }, o.optString("words", ""))
         }
     }
 
