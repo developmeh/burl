@@ -95,6 +95,15 @@ describe "Burl::Fork.accept!" do
     end
   end
 
+  it "refuses a copy id that is not 32 hex characters" do
+    fc_home do |home, top|
+      answer = Burl::Fork.answer(home, top.id)
+      ["", "a" * 31, "a" * 33, "g" * 32, "A" * 32, "#{"a" * 32}\n"].each do |id|
+        fc_refused(home, answer.copy_with(copy_id: id), top.id)
+      end
+    end
+  end
+
   it "refuses a note the copy does not take" do
     fc_home do |home, _|
       plan = fc_id(home, "Plan")
@@ -319,5 +328,64 @@ describe "/sync with no fork file" do
     end
     log.to_s.should_not contain("not computed")
     built.should eq(0)
+  end
+
+  # The child here gives an answer with such a copy id, and knows no option of
+  # any other call, so the file is built in this process.
+  it "builds the file when the answer's copy id is not 32 hex characters" do
+    saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
+             Burl::Attribution::HOST_ENV_VAR}.map { |v| {v, ENV[v]?} }
+    previous = Burl::Attribution.process
+    log = IO::Memory.new
+    built = 0
+    begin
+      with_scratch_path(".app") do |app|
+        Burl::PhoneEngine.home!(app)
+        fc_home do |home, top|
+          with_scratch_path(".spool") do |spool|
+            with_scratch_path(".sh") do |exe|
+              with_scratch_path(".answer") do |sent|
+                Dir.mkdir_p(spool)
+                File.write(exe, "#!/bin/sh\ncase \"$*\" in *--answer=*) exec cat '#{sent}';; esac\necho 'burl-backend: unknown option' >&2\nexit 64\n")
+                File.chmod(exe, 0o755)
+                gate = Burl::Serve::Gate.new
+                host = Burl::Serve::Host.new(home, gate, spool: spool, log: log, host_key: Burl::Serve::HostKey.generate,
+                  receive_enabled: true, forks_enabled: true, fork_exe: exe)
+                host.sync_enabled = true
+                host.bind("127.0.0.1", 0)
+                spawn { host.listen }
+                Fiber.yield
+                begin
+                  path = File.join(app, "phone.burl")
+                  Burl::PhoneEngine.pull_first(host.base_url, gate.code, top.stable_id, path)
+                  engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+                  begin
+                    Burl::Fork.on_create = ->(_conn : DB::Connection) { built += 1; nil }
+                    fc_notes(home).set_body(fc_id(home, "Deep"), "changed at home")
+                    home.save
+                    answer = Burl::Fork.answer(home, top.id).copy_with(copy_id: "not a copy id")
+                    File.write(sent, fc_bytes(answer))
+                    engine.sync(host.base_url, gate.code, top.stable_id)
+                    engine.db.db.query_one("SELECT body FROM notes WHERE title = 'Deep'", as: String).should eq("changed at home")
+                    Burl::Copies.published?(home.db, "not a copy id").should be_false
+                    home.merkle.root_named("fork:not a copy id").should be_nil
+                  ensure
+                    engine.close
+                  end
+                ensure
+                  host.close
+                end
+              end
+            end
+          end
+        end
+      end
+    ensure
+      Burl::Fork.on_create = nil
+      saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+      Burl::Attribution.process = previous
+    end
+    log.to_s.should contain("not computed")
+    built.should eq(1)
   end
 end
