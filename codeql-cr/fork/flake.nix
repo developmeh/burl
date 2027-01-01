@@ -93,8 +93,8 @@
         installPhase = "touch $out";
       };
 
-      # The CodeQL CLI is unfree and may not be redistributed, so only the
-      # dev shell has it, from a package set that allows that one package.
+      # Only the dev shell has the CodeQL CLI, from a package set that
+      # allows that one package.
       codeqlPkgs = import nixpkgs {
         inherit system;
         config.allowUnfreePredicate = p: lib.getName p == "codeql";

@@ -123,8 +123,8 @@ Two more things section 4 and section 6 show:
 
 ## Checked without CodeQL
 
-The CodeQL CLI is unfree and may not be redistributed, so nothing here
-that needs it is a flake check. What can be checked without it is:
+Nothing here that needs the CodeQL CLI is a flake check. What can be
+checked without it is:
 
 - `checks.codeql-cr-demo-app` builds the app and runs `app-check.sh`:
   every bug in the table above can be exploited, and every safe variant

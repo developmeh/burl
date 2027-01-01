@@ -3,13 +3,7 @@
 #
 # This is burl's first GitHub Actions workflow. The canonical CI is on
 # builds.sr.ht (.builds/release.yml) and stays there. The queries need the
-# CodeQL CLI, which no nix check may use, so they run here.
-#
-# GitHub's CodeQL CLI terms allow generating databases in CI only for an
-# open-source codebase "hosted and maintained on GitHub.com". burl is MIT
-# and mirrored at github.com/developmeh/burl. Asked whether to run CodeQL
-# there under those terms, Paul answered "Yes, run it on GitHub"
-# (2026-12-13).
+# CodeQL CLI, which no nix check has, so they run here.
 #
 # Per source tree (backend, ui):
 #   1. fetch the CodeQL CLI release zip and check its sha256
@@ -76,9 +70,8 @@ jobs:
       # of it can be killed for memory on a hosted runner
       # (.builds/release.yml). ninjapanzer-builds is public to read. It is
       # written only by a push to master, the schedule or a manual run,
-      # never by a pull request. The nixpkgs CodeQL CLI is unfree and may
-      # not be redistributed, so pushFilter keeps it out even if a later
-      # change builds it here.
+      # never by a pull request. pushFilter keeps the nixpkgs CodeQL CLI
+      # out of it, even if a later change builds the CLI here.
       - name: Cachix
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:

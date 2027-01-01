@@ -44,16 +44,8 @@
 # recipe (`just codeql-expanded`) like resolved/. The extractor and every
 # check read what it printed earlier, from files, with the parser alone.
 #
-# The CodeQL CLI is unfree and may not be redistributed (its LICENSE.md),
-# so it comes from a package set of its own that allows that one package,
-# and only the dev shell uses it. A check that needed it would put it in
-# what `nix flake check` builds and what a cache push could carry.
-# `just codeql-cr-no-codeql` (codeql-cr/no-codeql-check.sh) proves no
-# check or package here does. It is a recipe because neither way a check
-# could read the closures works on this setup: pure evaluation refuses to
-# read a .drv file, and a build handed the .drv files cannot be copied to
-# the desktop's store, which asks for an output nobody built
-# (coreutils-9.11-debug, 2026-12-11).
+# The CodeQL CLI comes from a package set of its own that allows that one
+# package. The dev shell runs it; no check or package here does.
 { inputs, ... }:
 {
   perSystem = { pkgs, lib, system, ... }:

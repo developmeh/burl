@@ -8,12 +8,6 @@
 # This workflow puts them back, plus Kotlin, which default setup never
 # scanned.
 #
-# GitHub's CodeQL CLI terms allow generating databases in CI only for an
-# open-source codebase "hosted and maintained on GitHub.com". burl is MIT
-# and mirrored at github.com/developmeh/burl. Asked whether to run CodeQL
-# there under those terms, Paul answered "Yes, run it on GitHub"
-# (2026-12-13).
-#
 # One job per language. Build modes, each tried with `codeql database
 # create` on 2026-12-13:
 #   actions, javascript-typescript, python: none, the only mode their

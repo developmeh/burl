@@ -10,10 +10,10 @@ installed with Nix.
 
 - **x86-64 Linux and Nix with flakes.** The extractor is one program that
   Nix builds, and it finds its libraries in the Nix store.
-- **The CodeQL CLI on your `PATH`.** It is not in this pack and may not be
-  redistributed, so you get it from GitHub. Its `LICENSE.md` says which
-  code you may analyze with it; read that before you run it on code that
-  is not open source. Every command below was run with CLI 2.25.6.
+- **The CodeQL CLI on your `PATH`.** It is not in this pack, so you get it
+  from GitHub. Its `LICENSE.md` says which code you may analyze with it;
+  read that before you run it on code that is not open source. Every
+  command below was run with CLI 2.25.6.
 - **A Crystal project.** It does not have to build, and Crystal does not
   have to be installed: the extractor carries the compiler's parser and
   reads each `.cr` file by itself.

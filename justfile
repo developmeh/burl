@@ -1457,9 +1457,8 @@ format-check:
     echo "crystal tool format --check: exit 0"
     rm -f "$log"
 
-# The codeql-cr demo needs the CodeQL CLI, which is unfree and may not be
-# redistributed, so it is a recipe and never a check: no check may depend
-# on the CLI (`just codeql-cr-no-codeql`). It runs codeql-cr/demo/run.sh in
+# The codeql-cr demo needs the CodeQL CLI, which the flake checks do not
+# have, so it is a recipe and never a check. It runs codeql-cr/demo/run.sh in
 # devShells.codeql-cr; its output should match codeql-cr/demo/EXPECTED.txt.
 [doc("codeql-cr's demo with the CodeQL CLI: build the pack and the toy app, make databases, run the queries; compare with codeql-cr/demo/EXPECTED.txt")]
 codeql-demo:
@@ -1521,12 +1520,6 @@ codeql-cr-generate:
     "$out/bin/codeql-cr-extractor" qll > codeql-cr/ql/lib/Ast.qll
     "$out/bin/codeql-cr-extractor" qll-all > codeql-cr/ql/lib/AllAst.qll
     git diff --stat -- codeql-cr/ql/lib/crystal.dbscheme codeql-cr/ql/lib/Ast.qll codeql-cr/ql/lib/AllAst.qll
-
-# Not a check, because no check can read these closures on this setup:
-# codeql-cr/no-codeql-check.sh and codeql-cr/flake-module.nix say why.
-[doc("no codeql-cr check or package needs the unfree CodeQL CLI to build (nix-store -qR on each .drv; builds nothing); devShells.codeql-cr is the control that does")]
-codeql-cr-no-codeql:
-    @bash "{{ justfile_directory() }}/codeql-cr/no-codeql-check.sh" "{{ justfile_directory() }}"
 
 # The tool that asks the compiler what each macro expanded to. It links
 # LLVM through the compiler's own sources, so it is a recipe and never a

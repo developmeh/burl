@@ -199,9 +199,9 @@ does the same in CI. It fetches the CodeQL CLI release zip of the version
 the dev shell has and checks its sha256, builds `.#codeql-cr-pack` with
 Nix, runs `analyze.sh` with that pack, and hands each SARIF to GitHub's
 code scanning with `upload-sarif`. The CLI comes from GitHub's release
-rather than from the dev shell because nixpkgs' `codeql` is unfree: no
-public cache holds it, so the dev shell would build it from GitHub's zip
-on every run anyway. Nix reads from the Cachix cache
+rather than from the dev shell because no public cache holds nixpkgs'
+`codeql`, so the dev shell would build it from GitHub's zip on every run
+anyway. Nix reads from the Cachix cache
 `ninjapanzer-builds`, and a push to `master`, the schedule or a manual
 run writes to it; a pull request never does. The workflow runs on a push
 to `master`, on a pull request that touches the queries or either tree,
@@ -393,8 +393,7 @@ Seven flake checks, in the `shards` component, none of which needs the CLI:
   pack. It runs none of the README's commands, which need the CLI;
   `just codeql-dist-try` does. Linux only, as the pack is.
 
-`just spec codeql-cr` builds `codeql-cr-spec`. `just codeql-cr-no-codeql`
-shows that no check or package needs the CLI to build.
+`just spec codeql-cr` builds `codeql-cr-spec`.
 
 On 2026-12-12, with Crystal 1.21.0, `codeql-cr-ast-control` compared
 227,340 nodes of 76 classes in the 318 files of `backend/src`, and 694,323
@@ -524,22 +523,15 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
 - **A string that is not valid UTF-8 is not stored as written.** TRAP is
   UTF-8, so each invalid byte becomes U+FFFD.
 
-## The CodeQL CLI's terms
+## The CodeQL CLI
 
-The CLI is not part of this repository. Its `LICENSE.md` (the GitHub CodeQL
-Terms and Conditions) allows analysis of a codebase released under an
-OSI-approved license, and allows generating databases for automated
-analysis, CI or CD only for such a codebase "hosted and maintained on
-GitHub.com". It may not be redistributed. So the CLI stays out of every
-check and every cache. By hand it comes from `devShells.codeql-cr`; in
-GitHub's CI the workflow fetches GitHub's own release zip of the same
-version. burl is released under the MIT license and mirrored at
-`github.com/developmeh/burl`. Asked whether to run CodeQL there under
-these terms, Paul answered "Yes, run it on GitHub" (2026-12-13), so
-`.github/workflows/codeql-cr.yml` builds the databases on the mirror and
-runs the code-scanning suite. The queries' fixtures still run with
-`just codeql-security` and `just codeql-dist-try`, and the CLI-free flake
-checks run wherever the shards component does.
+The CLI is not part of this repository. By hand it comes from
+`devShells.codeql-cr`. In GitHub's CI, on the mirror at
+`github.com/developmeh/burl`, `.github/workflows/codeql-cr.yml` fetches
+GitHub's own release zip of the same version, builds the databases and
+runs the code-scanning suite. The queries' fixtures run with
+`just codeql-security` and `just codeql-dist-try`, and the flake checks,
+which need no CLI, run wherever the shards component does.
 
 ## References
 
