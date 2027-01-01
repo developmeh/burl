@@ -4,6 +4,7 @@ require "burl-backend/burl/identity_trust"
 require "burl-backend/burl/identity_trust_seen"
 require "burl-backend/burl/identity_device_signer"
 require "./app"
+require "./write_reason"
 require "./person_pairing"
 require "./trusted_shaders"
 
@@ -179,8 +180,8 @@ module Burl
       rescue ex : ArgumentError
         identity_say!(trust_sentence(ex.message.to_s))
         false
-      rescue SQLite3::Exception
-        identity_say!(TRUST_BUSY)
+      rescue ex : SQLite3::Exception
+        identity_say!(Burl::UI.identity_write_words(Burl::UI.write_reason(ex), TRUST_BUSY))
         false
       end
 

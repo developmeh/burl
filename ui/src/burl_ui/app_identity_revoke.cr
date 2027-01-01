@@ -3,6 +3,7 @@ require "raylib-cr/raygui"
 require "burl-backend/burl/identity_device_signer"
 require "burl-backend/burl/identity_link"
 require "./app"
+require "./write_reason"
 require "./footer"
 
 module Burl
@@ -92,8 +93,8 @@ module Burl
         identity_say!(sign_refusal_line(ex) || ex.message)
       rescue ex : ArgumentError
         identity_say!(ex.message)
-      rescue SQLite3::Exception
-        identity_say!("Not revoked: the file is busy. Press Revoke key again.")
+      rescue ex : SQLite3::Exception
+        identity_say!(Burl::UI.identity_write_words(Burl::UI.write_reason(ex), "Not revoked: the file is busy. Press Revoke key again."))
       end
 
       # Who ended this machine's key, by name, or nil when it stands

@@ -1,6 +1,7 @@
 require "burl-backend/burl/identity_trust"
 require "burl-backend/burl/serve/client"
 require "./app"
+require "./write_reason"
 require "./person_pairing"
 
 module Burl
@@ -237,8 +238,8 @@ module Burl
         @person_card_error = person_sentence(ex.message.to_s)
       rescue ex : ArgumentError
         @person_card_error = ex.message
-      rescue SQLite3::Exception
-        @person_card_error = "Not saved: the file is busy. Press it again."
+      rescue ex : SQLite3::Exception
+        @person_card_error = Burl::UI.identity_write_words(Burl::UI.write_reason(ex), "Not saved: the file is busy. Press it again.")
       end
 
       # P2's Reject: the request goes, nothing is written, and the asker
@@ -443,8 +444,8 @@ module Burl
         @person_error = sign_refusal_line(ex) || ex.message
       rescue ex : Burl::Identity::Trust::Refused
         @person_error = person_sentence(ex.message.to_s)
-      rescue SQLite3::Exception
-        @person_error = "Not saved: the file is busy. Press it again."
+      rescue ex : SQLite3::Exception
+        @person_error = Burl::UI.identity_write_words(Burl::UI.write_reason(ex), "Not saved: the file is busy. Press it again.")
       end
 
       private def withdraw_person_request! : Nil

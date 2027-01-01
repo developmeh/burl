@@ -4,6 +4,7 @@ require "burl-backend/burl/identity_alias"
 require "burl-backend/burl/identity_trust_seen"
 require "burl-backend/burl/identity_words"
 require "./app"
+require "./write_reason"
 require "./footer"
 
 module Burl
@@ -260,8 +261,8 @@ module Burl
         identity_say!(sign_refusal_line(ex) || ex.message)
       rescue ex : ArgumentError
         identity_say!(ex.message)
-      rescue SQLite3::Exception
-        identity_say!("Not linked: the file is busy. Press Link again.")
+      rescue ex : SQLite3::Exception
+        identity_say!(Burl::UI.identity_write_words(Burl::UI.write_reason(ex), "Not linked: the file is busy. Press Link again."))
       end
 
       # ------------------------------------------------ the Settings row
