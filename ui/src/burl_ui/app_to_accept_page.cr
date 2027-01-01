@@ -146,7 +146,7 @@ module Burl
           -> { accept_page_landed!(db, turn, read, adds) }
         end
       rescue ex
-        STDERR.puts "burl: the texts to accept could not be asked for: #{ex.class}"
+        App.to_accept_log.puts "burl: the texts to accept could not be asked for: #{ex.class}"
       end
 
       alias AcceptPageRead = { {Burl::ToAccept::List, Burl::ToAccept::Visible}, Burl::ToAccept::Page }
@@ -154,7 +154,7 @@ module Burl
       def self.accept_page_read_guarded(said : Bool = false, &) : AcceptPageRead?
         yield
       rescue ex
-        STDERR.puts "burl: the texts to accept could not be read: #{ex.class}" unless said
+        App.to_accept_log.puts "burl: the texts to accept could not be read: #{ex.class}" unless said
         nil
       end
 
@@ -374,7 +374,7 @@ module Burl
       private def accept_page_accepted_now?(entry : Burl::ToAccept::Entry) : Bool?
         accept_page_holds_accept?(entry)
       rescue ex
-        STDERR.puts "burl: what was accepted could not be read: #{ex.class}"
+        App.to_accept_log.puts "burl: what was accepted could not be read: #{ex.class}"
         nil
       end
 

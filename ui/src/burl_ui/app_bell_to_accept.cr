@@ -43,6 +43,8 @@ module Burl
       TO_ACCEPT_RETRY_SECONDS = 1.0
       # The last Not now could not be written, said in the foot.
       @to_accept_failed = false
+      # Where a read that failed is said, once per failure: stderr.
+      class_property to_accept_log : IO = STDERR
 
       def to_accept_list : Burl::ToAccept::List
         state = to_accept_state
@@ -126,7 +128,7 @@ module Burl
           -> { to_accept_landed!(db, turn, read) }
         end
       rescue ex
-        STDERR.puts "burl: what waits for an accept could not be asked for: #{ex.class}"
+        App.to_accept_log.puts "burl: what waits for an accept could not be asked for: #{ex.class}"
       end
 
       # The work, off the frame, on a read-only handle of its own (ADR-0050
@@ -148,7 +150,7 @@ module Burl
       def self.to_accept_read_guarded(&) : {Burl::ToAccept::List, Burl::ToAccept::Visible}?
         yield
       rescue ex
-        STDERR.puts "burl: what waits for an accept could not be listed: #{ex.class}"
+        App.to_accept_log.puts "burl: what waits for an accept could not be listed: #{ex.class}"
         nil
       end
 
