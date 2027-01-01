@@ -293,16 +293,25 @@ module Burl
       end
     end
 
+    # `#sqlar_bytes?`, and nil too for contents that cannot be unpacked: a
+    # stream that is not deflate, is cut short, or runs past its size. A
+    # caller may remove a row on nil, so every other error is raised.
+    def sqlar_readable?(name : String) : Bytes?
+      sqlar_bytes?(name)
+    rescue Compress::Zlib::Error | Compress::Deflate::Error | IO::Error | Refused
+      nil
+    end
+
     # Writes embedded file `name`'s bytes into the `files` row with its
     # digest, when that row has no chunks, whatever size it states. Reads
-    # the bytes only then.
+    # the bytes only then. Contents that cannot be unpacked fill nothing.
     private def self.fill_from_sqlar!(conn : DB::Connection, name : String) : Nil
       digest = sqlar_digest(conn, name)
       return unless digest
       file_id = conn.query_one?("SELECT id FROM files WHERE content_hash = :h", digest, as: Int64)
       return unless file_id
       return if chunks?(conn, file_id)
-      bytes = new(conn).sqlar_bytes?(name)
+      bytes = new(conn).sqlar_readable?(name)
       fill_row(conn, file_id, bytes) if bytes && content_digest(bytes) == digest
     end
 
