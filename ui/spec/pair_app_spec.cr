@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/before_save"
 require "./support/write_causes"
 require "../src/burl_ui/*"
 # `IdentityAppSpecAgent`, a real OpenSSH agent in a scratch HOME.
@@ -1456,16 +1457,6 @@ describe "an Accept whose link is written and whose save is then refused" do
   end
 end
 
-# How often whose shaders draw has been decided again.
-class Burl::UI::App
-  getter spec_redecided : Int32 = 0
-
-  def redecide_shaders! : Nil
-    @spec_redecided += 1
-    previous_def
-  end
-end
-
 describe "an Accept on home's Serve panel" do
   it "decides again whose shaders draw: the accepted machine is linked now" do
     with_pairapp do |app, agent, store, db|
@@ -1476,6 +1467,23 @@ describe "an Accept on home's Serve panel" do
         before = app.spec_redecided
         app.pair_accept_first!
         app.pairapp_error.should be_nil
+        (app.spec_redecided - before).should be > 0
+      end
+    end
+  end
+end
+
+describe "an Accept whose file went away before the save" do
+  it "raises, and decides again whose shaders draw" do
+    with_pairapp do |app, agent, store, db|
+      home = pairapp_key(agent, "nixos")
+      phone = pairapp_key(agent, "pauls-pixel")
+      store.update! { |c| c.global = home }
+      with_pairapp_request(app, store, db, phone) do |_host|
+        before = app.spec_redecided
+        with_file_gone_at_save(db.path) do
+          expect_raises(Burl::PathEmptyRefused) { app.pair_accept_first! }
+        end
         (app.spec_redecided - before).should be > 0
       end
     end

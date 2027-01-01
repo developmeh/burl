@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/serve"
+require "./support/before_save"
 require "./support/holding_read"
 
 # Plan 411, PAIR-PERSON (REVIEW 2187, frames trust-p2 to trust-p4): adding
@@ -309,6 +310,17 @@ describe "an Allow whose record is committed and whose save is then refused" do
       person_records(home).should eq([{lenovo.fingerprint, dana.fingerprint, "trusted"}])
       host.allow_person!(id, lenovo, "trusted")
       person_records(home).size.should eq(1)
+    end
+  end
+
+  it "is not answered as allowed where the file went away before the save" do
+    with_person_pair do |host, gate, home, _theirs, lenovo, dana|
+      ticket = person_ask(host, gate, dana)
+      id = host.person_requests.first.id
+      with_file_gone_at_save(home.path) do
+        expect_raises(Burl::PathEmptyRefused) { host.allow_person!(id, lenovo, "trusted") }
+      end
+      Burl::Serve::Client.person_poll(host.base_url, ticket).should eq("waiting")
     end
   end
 

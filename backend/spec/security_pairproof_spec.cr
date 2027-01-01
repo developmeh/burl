@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl/phone_pair"
 require "../src/burl/router"
+require "./support/before_save"
 require "./support/holding_read"
 
 # Plan 2583, PF8: the asker sends nothing until a person has typed one of
@@ -401,6 +402,23 @@ describe "a machine's pairing or ended key that is committed and whose save is t
         end
         Burl::Serve::Client.pair_poll(host.base_url, ticket, me.root.fingerprint).status.should eq("accepted")
         pproof_halves(db).should eq(2)
+      end
+    end
+  end
+
+  it "answers neither as done where the file went away before the save" do
+    pproof_env do |_app|
+      pproof_home do |host, gate, home, db|
+        me, ticket = pproof_waiting(host, gate, home)
+        with_file_gone_at_save(db.path) do
+          expect_raises(Burl::PathEmptyRefused) { host.accept_pair!(ticket.id, home) }
+        end
+        Burl::Serve::Client.pair_poll(host.base_url, ticket, me.root.fingerprint).status.should_not eq("accepted")
+        notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
+        signature = home.sign(Burl::Identity::Link.revocation_statement(notebook, home.root.fingerprint, me.root.fingerprint))
+        with_file_gone_at_save(db.path) do
+          expect_raises(Burl::PathEmptyRefused) { host.revoke_key!(me.root.fingerprint, signature) }
+        end
       end
     end
   end

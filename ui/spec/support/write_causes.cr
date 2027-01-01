@@ -46,3 +46,13 @@ class Burl::UI::App
     @tail_autosaver.dirty?
   end
 end
+
+# How often whose shaders draw has been decided again.
+class Burl::UI::App
+  getter spec_redecided : Int32 = 0
+
+  def redecide_shaders! : Nil
+    @spec_redecided += 1
+    previous_def
+  end
+end

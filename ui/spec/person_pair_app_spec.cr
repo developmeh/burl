@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/before_save"
 require "../src/burl_ui/*"
 require "./support/write_causes"
 # `IdentityAppSpecAgent`, a real OpenSSH agent in a scratch HOME.
@@ -614,6 +615,26 @@ describe "an Allow whose record is written and whose save is then refused" do
         ppapp_records(db).map { |record| record[1] }.should eq([dana.fingerprint])
         app.trust_people.map(&.fingerprint).should eq([dana.fingerprint])
         app.spec_save_owed?.should be_true
+      end
+    end
+  end
+end
+
+describe "an Allow whose file went away before the save" do
+  it "says on the card that it is not saved, and decides again whose shaders draw" do
+    with_ppapp do |app, agent, store, db|
+      lenovo = ppapp_key(agent, "lenovo")
+      dana = ppapp_key(agent, "dana-mbp")
+      store.update! { |c| c.global = lenovo }
+      with_showing(lenovo, db: db, showing: false) do |host, _gate, _db|
+        app.ppapp_serve!(host)
+        app.trust_pair_show!
+        other = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, store.signer(dana), other)
+        before = app.spec_redecided
+        with_file_gone_at_save(db.path) { app.person_card_allow! }
+        app.ppapp_card_error.should_not be_nil
+        (app.spec_redecided - before).should be > 0
       end
     end
   end
