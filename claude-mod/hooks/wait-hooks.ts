@@ -36,6 +36,9 @@ const WAIT_MS = 5_000
 // A reason longer than this is cut: it is a line on a status board, not a
 // note.
 const REASON_CELLS = 200
+// A read that failed says nothing about the note or the wait, so neither is
+// said.
+const NOT_LOOKED_UP = '(ERROR) The note could not be looked up. Try again.'
 // How much of a question's title wait_on's answer repeats.
 const TITLE_CELLS = 60
 
@@ -201,10 +204,11 @@ export async function waitOn(
   if (noteId === null) {
     if (got.kind === 'missing') return { deny: '(ERROR) Provided stable id for note does not exist.' }
     if (got.kind === 'none') return { deny: 'Provided stable id for note has no remaining open answerables; nothing is waiting.' }
-    return { deny: 'That note has no question that link names; nothing is waiting.' }
+    return { deny: NOT_LOOKED_UP }
   }
   if (got.kind === 'archived') return { deny: `Note ${noteId} has no question that can still be answered; nothing is waiting.` }
-  if (got.kind !== 'list') return { deny: `Note ${noteId} has no question that link names; nothing is waiting.` }
+  if (got.kind === 'gone') return { deny: `(ERROR) Note ${noteId} does not exist.` }
+  if (got.kind !== 'list') return { deny: NOT_LOOKED_UP }
   const list = got.list
   const bound = new Set((await currentWaits($)).flatMap(wait => (wait.kind === 'question' ? [wait.stableId] : [])))
   const named = list.questions.filter(q => q.stable_id && (parsed.stableId === null || q.stable_id === parsed.stableId))
@@ -283,6 +287,7 @@ export async function waitOff($: EngineInterface, args: { wait?: unknown }, afte
       const got = answer.value
       if (!('noteId' in got)) {
         if (got.kind === 'unreachable') return { deny: notConnected(server) }
+        if (got.kind === 'failed') return { deny: NOT_LOOKED_UP }
         return { deny: `No wait is named ${JSON.stringify(name)}. ${said(waits, await waitOwnerOf($))}` }
       }
       noteId = got.noteId
