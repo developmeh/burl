@@ -108,6 +108,23 @@ private def turned_away(sink : SigninSink, host : Burl::Serve::Host, path : Stri
   sink.spans.first.attributes.has_key?("burl.signin.failures").should be_false
 end
 
+# A machine that can sign its half of a pair.
+private def asker(name : String) : Burl::Identity::DeviceSigner
+  key = OpenSSL::PKey::Ed25519.generate
+  raw = key.raw_public_key
+  root = Burl::Identity::Root.new(Burl::Identity.fingerprint(raw), raw, name, "")
+  Burl::Identity::DeviceSigner.new(root, ->(data : Bytes) { key.sign(data) })
+end
+
+# `me`'s `POST /pair` with the code itself and no token, for the home that
+# `home` describes (`GET /pair`'s answer).
+private def post_pair(host : Burl::Serve::Host, code : String, me : Burl::Identity::DeviceSigner, home : JSON::Any) : Int32
+  half = me.sign(Burl::Identity::Link.statement(home["notebook"].as_s, me.root.fingerprint, home["fingerprint"].as_s))
+  body = {root: {fingerprint: me.root.fingerprint, public_key: Base64.strict_encode(me.root.public_key), name: me.root.name},
+          half: Base64.strict_encode(half)}.to_json
+  OnChannel.post("#{host.base_url}/pair", headers: code_header(code), body: body).status_code
+end
+
 private def fake_root : Burl::Identity::Root
   key = Random::Secure.random_bytes(32)
   Burl::Identity::Root.new(Burl::Identity.fingerprint(key), key, "home", "")
@@ -192,6 +209,30 @@ describe "Serve's sign-in spans (SIGNINSPANS), around the gate" do
         gate.hide!
         gate.show!
         sink.during { post_token(host, token).should eq(401) }.should eq(["token_showing_ended"])
+      end
+    end
+  end
+
+  it "says a second machine with a code another's request used was turned away as that" do
+    with_signin_sink do |sink|
+      with_refusal_host(sink, home: fake_root) do |host, gate, _|
+        code = gate.code
+        home = JSON.parse(OnChannel.get("#{host.base_url}/pair", headers: code_header(code)).body)
+        post_pair(host, code, asker("laptop"), home).should eq(202)
+        # The gate admits the code, and the request it came with is turned away.
+        sink.during { post_pair(host, code, asker("desk"), home).should eq(401) }
+          .should eq(["code_admitted", "code_taken"])
+      end
+    end
+  end
+
+  it "says a person's request that came with a machine's token was turned away as that" do
+    with_signin_sink do |sink|
+      with_refusal_host(sink, home: fake_root) do |host, _, _|
+        headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => "a-token"}
+        sink.during do
+          OnChannel.post("#{host.base_url}/pair", headers: headers, body: %({"kind": "person"})).status_code.should eq(401)
+        end.should eq(["token_not_for_person"])
       end
     end
   end
