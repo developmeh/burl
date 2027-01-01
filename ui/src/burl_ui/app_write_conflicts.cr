@@ -361,6 +361,11 @@ module Burl
       # A press while a line's card is open: a version of it, or a press off
       # the card, which closes it.
       private def line_conflict_press!(mx : Int32, my : Int32) : Nil
+        on_footer = view_footer_pressed?(mx, my) do
+          close_line_conflict!
+          true
+        end
+        return if on_footer
         if choice = conflict_choice_at(mx, my)
           @actions[App.conflict_choice_action(choice.version)].call
           return

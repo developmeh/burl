@@ -215,6 +215,23 @@ module Burl
         true
       end
 
+      # The footer's targets for a view that fills the panes, which takes its
+      # own presses: Proposals and a line's conflict card. The block gets the
+      # target first, closes the view for one that shows something under it,
+      # and answers false for one to leave alone. True when the press was on
+      # a target. A view that goes back to the editor leaves it for the target
+      # as a press from the editor does.
+      private def view_footer_pressed?(px : Int32, py : Int32, & : FooterTarget -> Bool) : Bool
+        target = footer_target_at(px, py) || return false
+        return true unless yield target
+        if @mode == Mode::EditBody
+          leave_body_editor_for_footer!(target, px)
+        else
+          press_footer_target!(target, footer_bell_tab_at(px))
+        end
+        true
+      end
+
       # `BURL_UI_CLOCK` pins what the `saved HH:MM` indicator prints, the
       # same testability pattern `BURL_UI_SETTINGS`/`SCREENSHOT`/
       # `MANIFEST`/`SCRIPT` already use -- and this one is not optional

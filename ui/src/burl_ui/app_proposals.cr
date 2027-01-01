@@ -70,7 +70,8 @@ module Burl
         @file_menu.close
         @proposal_notice = nil
         refresh_proposals!
-        @proposal_index = @proposals.index { |e| e.state == "open" } || 0
+        # A name half typed stays on the sender it is being typed for.
+        @proposal_index = @proposals.index { |e| e.state == "open" } || 0 unless proposal_naming?
         load_proposal_detail!
         @mode = Mode::Proposals
       end
@@ -259,8 +260,17 @@ module Burl
       end
 
       # A click on the pane's title cross closes it; on a list row,
-      # selects it. The buttons are raygui's, answered while drawing.
+      # selects it; on the footer, does what the footer does. The buttons are
+      # raygui's, answered while drawing.
       def proposal_click!(mx : Int32, my : Int32) : Nil
+        on_footer = view_footer_pressed?(mx, my) do |target|
+          # The link to this view leaves it as it is.
+          next false if target.proposals?
+          # Sync and "Not now" show nothing under the view.
+          close_proposals! unless target.sync? || target.kept_not_now?
+          true
+        end
+        return if on_footer
         inside = ->(r : Raylib::Rectangle) { mx >= r.x && mx < r.x + r.width && my >= r.y && my < r.y + r.height }
         return close_proposals! if inside.call(proposal_close_bounds)
         @proposals.each_index do |i|
