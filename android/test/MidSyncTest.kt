@@ -159,8 +159,8 @@ fun main() {
         "notWritten(at, listOf(tapEntry(" in noDigest && "\"\")" in noDigest && "return" in noDigest, true)
     check("and that is decided before anything can write it",
         pageTap.indexOf("if (words.isEmpty())") < pageTap.indexOf("if (behind())"), true)
-    // A tap that waits behind a sync: the sync may reword its question, so the
-    // words are taken when the tap is made, and a refusal is shown, not toasted.
+    // A tap that waits behind a sync: its words are taken when the tap is
+    // made, and a refusal is shown, not toasted.
     val queued = pageTap.substringAfterLast("runOnUiThread {")
     check("a queued tap takes its question's words before it waits",
         queued.indexOf("val seen = tapEntry(") in 0 until queued.indexOf("engine.execute {"), true)
@@ -168,6 +168,14 @@ fun main() {
     val written = main.substringAfter("private fun answer(generation: Int").substringBefore("\n    }\n")
     check("refused for the digest, it goes to the not-saved screen",
         "if (said == CHANGED" in written && "notWritten(of!!, listOf(lost))" in written, true)
+    // Questions saved by an earlier app carry no digest, and a sheet can open
+    // from them before a publish has rewritten the file.
+    val sheet = body("saveAnswers")
+    val bare = sheet.substringAfter("if (q.words.isEmpty()) {", "").substringBefore("\n        }")
+    check("a sheet with no digest is listed as not saved, with no reason, and goes no further",
+        "notWritten(of, kept, \"\")" in bare && "return" in bare, true)
+    check("and that is decided before the answer is kept or written",
+        sheet.indexOf("if (q.words.isEmpty())").let { it >= 0 && it < sheet.indexOf("if (of != nb") }, true)
     check("an answer is compared before it is written",
         before("saveAnswers", "AnswerModel.asSeen(", "Engine.answer(") && "Engine.everyQuestion(note)" in turn("saveAnswers"), true)
     check("a conflict is compared before it is written",
