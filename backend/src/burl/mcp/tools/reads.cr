@@ -862,7 +862,7 @@ module Burl
       # `hash` is the version these ids belong to, so a following write
       # can pass it as `base`.
       private def note_grep(args : JSON::Any) : String
-        note = fetch(arg_i64?(args, "id") || raise ToolFailure.new(grep_without_id(args)))
+        note = fetch(grep_note_arg(args))
         matcher = grep_matcher(args)
         context = arg_i32?(args, "context") || 2
         unless 0 <= context <= MAX_GREP_CONTEXT
@@ -882,16 +882,18 @@ module Burl
         grep_result(note, hash, blocks, matches.size, hunks, next_id)
       end
 
-      # burl_note_grep's refusal with no id, whose first sentence is the call
-      # to make (plan 2270, MCP-SHAPES-1: 35 refusals in 28 sessions). Agents
-      # read it as a notebook-wide search, or named the note as note_id.
-      private def grep_without_id(args : JSON::Any) : String
-        if args["note_id"]?
-          "Pass the note as id, not note_id: burl_note_grep takes {\"id\": <note number>, \"pattern\": ...}."
-        else
-          "To search the whole notebook, use burl_search (or burl_search_query to filter); " \
-          "burl_note_grep finds lines in one note and needs its id."
+      # The note burl_note_grep reads, by any name `#id_arg` takes. With
+      # none, the refusal's first sentence is the call to make (plan 2270,
+      # MCP-SHAPES-1: 35 refusals in 28 sessions): agents read this tool as
+      # a notebook-wide search.
+      GREP_WITHOUT_A_NOTE = "To search the whole notebook, use burl_search (or burl_search_query to filter); " \
+                            "burl_note_grep finds lines in one note and needs its id."
+
+      private def grep_note_arg(args : JSON::Any) : Int64
+        unless {"id", "note_id", "note"}.any? { |key| args[key]?.try(&.raw) }
+          raise ToolFailure.new(GREP_WITHOUT_A_NOTE)
         end
+        id_arg(args)
       end
 
       # Plain text by default; `regex: true` compiles the pattern, and a

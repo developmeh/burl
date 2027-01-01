@@ -272,9 +272,9 @@ module Burl
             "one entry per line, and pass stable_id null for a line you are adding. " \
             "This write was NOT applied: with a base, body would give each line its id " \
             "by position, and a base older than the version your body came from moves " \
-            "every line's id after the first difference. To replace the note wholesale " \
-            "with body, pass force: true instead of base, so a line that already has " \
-            "text keeps it and yours is filed for the owner to pick.") # rule:bodyfixfirst
+            "every line's id after the first difference. To send body without a base, " \
+            "pass force: true instead. That does not overwrite: a line that already " \
+            "has text keeps it, and yours is filed for the owner to pick.") # rule:bodyfixfirst
         end
         base_blocks =
           begin

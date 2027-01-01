@@ -119,7 +119,7 @@ module Burl
           return value.as_s? || raise ToolFailure.new("stable_id must be a string: #{key} was #{value.to_json}")
         end
         raise ToolFailure.new("stable_id is required: the line's id; #{STABLE_ID_SOURCES}. " \
-                              "line_id is taken as the same thing.")
+                              "line_id and line are taken as the same thing.")
       end
 
       # burl_attachment_add's file, from `path` or `file_path`, the name
