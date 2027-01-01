@@ -74,4 +74,14 @@ echo "  $(cut -d' ' -f1 "$work/multi" | sort -u | wc -l) ivar(s) written by more
 
 arch_rule "app state is written in one file" "$work/multi"
 
+# Every opening of class App names its part, and a part keeps its state.
+grep -rlE '^[[:space:]]*class App([[:space:]]|$)' ui/src --include='*.cr' | sort >"$work/opening"
+arch_population "files opening class App" "$work/opening"
+seam_parts "$work/opening" "$work/faults" "$work/owned"
+arch_population "pieces of state that a part owns" "$work/owned"
+if [ -s "$work/faults" ]; then
+  seam_parts_report "$work/faults" >&2
+  arch_rc=1
+fi
+
 exit "$arch_rc"

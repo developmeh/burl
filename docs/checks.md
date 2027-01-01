@@ -203,7 +203,7 @@ machine, because every outside service is stubbed.
 | `burl-lint` | No `ameba` finding in the source trees. One finding fails it. | Fix the finding, or add an exemption with its reason to `.ameba.yml`. |
 | `burl-shape` | No new source file over 500 non-comment lines, and no new branching method over 60 lines. Files already over are listed in a baseline. | `a source file is under 500 non-comment lines -- N NEW violation(s)`. Split the file or the method. |
 | `burl-layering` | The layering rules, such as: the backend never requires the UI or raylib. Existing violations are listed in a baseline. | `N NEW violation(s)` under the rule's name. |
-| `burl-seams` | No new field of the app's main object is written from more than one file. | A change added shared mutable state between two UI files. |
+| `burl-seams` | No new field of the app's main object is written from more than one file. Each `class App` says which part of App it belongs to, and a part's state is named only in that part's files. | A change added shared mutable state between two UI files, left a `class App` without its `@[Part(...)]` line, or used a part's state from outside it. The message names the file and line, and what to do. |
 | `burl-spec-clash` | No two spec files of one suite define the same method. In the shared spec binary the last one loaded would win. | Move the helper both files use into one file, or rename one. |
 | `burl-spec-clash-selftest` | `burl-spec-clash` follows Crystal's rules for when two definitions are the same method. | `burl-spec-clash` would miss a clash or report a false one. |
 | `burl-arch-selftest` | The layering, seam, shape and unreachable rules each find a planted violation and stay silent on a clean fixture. | One of those checks went blind. |

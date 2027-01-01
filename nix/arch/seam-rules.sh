@@ -101,3 +101,126 @@ seam_map() {
     END { for (i in rc) printf "%d\t%d\t%s\twrites:%s\treads:%s\n", wc[i] + 0, rc[i], i, w[i], r[i] }
   ' "$writes" "$reads" | sort -rn -k1,1 -k2,2 >"$out"
 }
+
+# ## Which part of App a file belongs to
+#
+# Each `class App` carries `@[Part("name")]` on the line above it. A part
+# owns the state its files declare: written in the class body, outside any
+# method. A file of another part may not name that state. `window` is the
+# code that is in no part yet, and its state stays open to every file.
+#
+# This reads names in formatted source: a declaration is an ivar indented
+# one step inside its `class App`, and comment lines are dropped. Two
+# parts that use one name inside a small type of their own read as one
+# name; `just codeql-parts` tells them apart.
+SEAM_PARTS="window identity"
+
+# `seam_parts <files> <faults> <owned>` writes one fault per line, tab
+# separated, to <faults> and one `part @ivar` per owned piece of state to
+# <owned>. The faults:
+#   unmarked  file line         an opening of class App with no mark
+#   unknown   file line name    a mark that names no part in SEAM_PARTS
+#   mixed     file line name    a second name in one file
+#   outside   file line @ivar owner
+#   undeclared file line @ivar part   named only in a part, declared nowhere
+seam_parts() {
+  local files="$1" faults="$2" owned="$3"
+  : >"$faults"
+  : >"$owned"
+  local -a list
+  mapfile -t list <"$files"
+  awk -v parts="$SEAM_PARTS" -v owned="$owned" '
+    BEGIN { n = split(parts, p, " "); for (i = 1; i <= n; i++) known[p[i]] = 1; OFS = "\t" }
+    FNR == 1 { prev = ""; inapp = 0; part = "window" }
+    /^[ \t]*#/ { prev = $0; next }
+    /^[ \t]*class App([ \t]|$)/ {
+      match($0, /^ */); indent = RLENGTH; inapp = 1
+      if (match(prev, /^[ \t]*@\[Part\("[^"]*"\)\][ \t]*$/)) {
+        part = prev; sub(/^[^"]*"/, "", part); sub(/".*$/, "", part)
+        if (!(part in known)) print "unknown", FILENAME, FNR - 1, part
+        else if ((FILENAME in of) && of[FILENAME] != part) print "mixed", FILENAME, FNR - 1, part
+        else of[FILENAME] = part
+      } else {
+        print "unmarked", FILENAME, FNR
+        part = "window"
+      }
+      prev = $0; next
+    }
+    inapp {
+      match($0, /^ */)
+      if (RLENGTH == indent && $0 ~ /^ *end([ \t]|$)/) inapp = 0
+      else if (RLENGTH == indent + 2 && $0 ~ /^ *@[a-z_][a-z0-9_]*[ \t]*(:|=([^=]|$))/) {
+        name = $0; sub(/^ */, "", name); sub(/[^@a-z0-9_].*$/, "", name)
+        declared[part, name] = 1
+        if (part != "window") owner[name] = part
+      }
+    }
+    {
+      rest = $0; before = ""
+      while (match(rest, /@[a-z_][a-z0-9_]*/)) {
+        name = substr(rest, RSTART, RLENGTH)
+        if (RSTART > 1) before = substr(rest, RSTART - 1, 1)
+        if (before !~ /[A-Za-z0-9_@]/) { uses++; ufile[uses] = FILENAME; uline[uses] = FNR; uname[uses] = name }
+        before = substr(rest, RSTART + RLENGTH - 1, 1)
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      prev = $0
+    }
+    END {
+      for (key in declared) {
+        split(key, k, SUBSEP)
+        if (k[1] != "window") print k[1] " " k[2] >owned
+        anywhere[k[2]] = 1
+      }
+      for (i = 1; i <= uses; i++) {
+        q = (ufile[i] in of) ? of[ufile[i]] : "window"
+        if (q == "window") open[uname[i]] = 1
+      }
+      for (i = 1; i <= uses; i++) {
+        name = uname[i]
+        q = (ufile[i] in of) ? of[ufile[i]] : "window"
+        if ((name in owner) && !((q, name) in declared) && !seen[ufile[i], uline[i], name]++)
+          print "outside", ufile[i], uline[i], name, owner[name]
+        else if (q != "window" && !(name in anywhere) && !(name in open) && !told[name]++)
+          print "undeclared", ufile[i], uline[i], name, q
+      }
+    }
+  ' "${list[@]}" >"$faults"
+}
+
+# What the check prints: every fault of one run, and what mends it.
+seam_parts_report() {
+  local faults="$1" unmarked wholly n
+
+  unmarked=$(awk -F'\t' '$1 == "unmarked" { print $2 }' "$faults" | sort -u)
+  wholly=""
+  for f in $unmarked; do
+    grep -q '^[[:space:]]*@\[Part(' "$f" || wholly="$wholly $f"
+  done
+  if [ -n "$wholly" ]; then
+    n=$(wc -w <<<"$wholly")
+    if [ "$n" -eq 1 ]; then
+      echo "burl-seams: 1 file does not say which part owns it:"
+    else
+      echo "burl-seams: $n files do not say which part owns them:"
+    fi
+    printf '    %s\n' $wholly
+    echo "  If it belongs to no part yet, run:"
+    printf '    %s%s\n' "sed -i 's/^\\( *\\)class App\$/\\1@[Part(\"window\")]\\n&/'" "$wholly"
+  fi
+  awk -F'\t' -v wholly="$wholly " -v parts="$SEAM_PARTS" '
+    function head(kind, text) { if (!said[kind]++) print "burl-seams: " text }
+    $1 == "unmarked" && !index(wholly, " " $2 " ") { a[++na] = "    " $2 ":" $3 }
+    $1 == "unknown" { b[++nb] = "    " $2 ":" $3 ": " $4 }
+    $1 == "mixed" { c[++nc] = "    " $2 ":" $3 ": " $4 }
+    $1 == "outside" { d[++nd] = "    " $2 ":" $3 ": " $4 " belongs to " $5 }
+    $1 == "undeclared" { e[++ne] = "    " $2 ":" $3 ": " $4 " in " $5 }
+    END {
+      if (na) { print "burl-seams: class App opened with no part above it:"; for (i = 1; i <= na; i++) print a[i]; print "  Write the same @[Part(...)] line as the other opening of the file." }
+      if (nb) { print "burl-seams: no part has this name (the parts are " parts "):"; for (i = 1; i <= nb; i++) print b[i] }
+      if (nc) { print "burl-seams: a file names two parts:"; for (i = 1; i <= nc; i++) print c[i]; print "  Give one file one part." }
+      if (nd) { print "burl-seams: state used from outside the part that owns it:"; for (i = 1; i <= nd; i++) print d[i]; print "  Call a method of that part instead." }
+      if (ne) { print "burl-seams: new state of a part that none of its files declares:"; for (i = 1; i <= ne; i++) print e[i]; print "  Declare it in the class body of a file of that part." }
+    }
+  ' "$faults"
+}

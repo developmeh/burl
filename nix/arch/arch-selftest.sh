@@ -1519,5 +1519,92 @@ if ! vendored_backend_matches "$work/vb" >/dev/null 2>&1; then
   echo "arch-selftest: FAIL -- an absent vendored backend was treated as a mismatch" >&2
   failures=$((failures + 1))
 fi
+
+# --- the part rule: which part of App a file belongs to -------------------
+#
+# Each failing case has a fixture of its own, so it fails for its own
+# reason. The whole fault line is compared, file and line included.
+parts_case() {
+  local name="$1" want="$2" got
+  shift 2
+  checked=$((checked + 1))
+  printf '%s\n' "$@" >"$work/part/files"
+  (cd "$work/part" && seam_parts files faults owned)
+  got=$(tr '\t' ' ' <"$work/part/faults")
+  if [ "$got" != "$want" ]; then
+    echo "arch-selftest: FAIL -- parts: $name: expected '$want', got '$got'" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+mkdir -p "$work/part"
+cat >"$work/part/identity.cr" <<'CR'
+module Burl
+  @[Part("identity")]
+  class App
+    @trust : String = "verified"
+
+    def trust_word : String
+      @trust
+    end
+  end
+end
+CR
+cat >"$work/part/window.cr" <<'CR'
+module Burl
+  @[Part("window")]
+  class App
+    @mode : Int32 = 0
+
+    def redraw : Nil
+      @mode += 1
+    end
+  end
+end
+CR
+parts_case "two files that keep to themselves pass" "" identity.cr window.cr
+
+printf '  class App\n  end\n' >"$work/part/bare.cr"
+parts_case "a file with no mark" "unmarked bare.cr 1" bare.cr
+
+printf '  @[Part("identty")]\n  class App\n  end\n' >"$work/part/typo.cr"
+parts_case "a name nobody knows" "unknown typo.cr 1 identty" typo.cr
+
+printf '  @[Part("window")]\n  class App\n  end\n\n  class App\n  end\n' >"$work/part/twice.cr"
+parts_case "the second opening has no mark" "unmarked twice.cr 5" twice.cr
+
+printf '  @[Part("window")]\n  class App\n    def word\n      @trust\n    end\n  end\n' >"$work/part/reads.cr"
+parts_case "a window file reads a part's state" "outside reads.cr 4 @trust identity" identity.cr reads.cr
+
+printf '  @[Part("window")]\n  class App\n    def drop\n      @trust = ""\n    end\n  end\n' >"$work/part/writes.cr"
+parts_case "a window file writes a part's state" "outside writes.cr 4 @trust identity" identity.cr writes.cr
+
+printf '  @[Part("identity")]\n  class App\n    def word\n      @trust\n    end\n  end\n' >"$work/part/sibling.cr"
+parts_case "another file of the same part may use it" "" identity.cr sibling.cr
+
+printf '  @[Part("identity")]\n  class App\n    def leave\n      @mode = 1\n    end\n  end\n' >"$work/part/uses.cr"
+parts_case "a part may use the window's state" "" window.cr uses.cr
+
+printf '  @[Part("window")]\n  class App\n    # @trust is identity'\''s.\n  end\n' >"$work/part/comment.cr"
+parts_case "a comment line may name a part's state" "" identity.cr comment.cr
+
+printf '  @[Part("identity")]\n  class App\n    def keep\n      @fresh = 1\n    end\n  end\n' >"$work/part/fresh.cr"
+parts_case "new state no file of the part declares" "undeclared fresh.cr 4 @fresh identity" window.cr fresh.cr
+
+# One part using another's, with a second part named for the case.
+printf '  @[Part("remarks")]\n  class App\n    def word\n      @trust\n    end\n  end\n' >"$work/part/other.cr"
+SEAM_PARTS="window identity remarks" parts_case "another part reads a part's state" "outside other.cr 4 @trust identity" identity.cr other.cr
+
+# What the check prints for an unmarked file: the command it offers mends it.
+checked=$((checked + 1))
+cp "$work/part/bare.cr" "$work/part/mend.cr"
+printf 'mend.cr\n' >"$work/part/files"
+mend=$(cd "$work/part" && seam_parts files faults owned && seam_parts_report faults | sed -n 's/^    \(sed -i .*\)$/\1/p')
+(cd "$work/part" && eval "$mend" && seam_parts files faults owned)
+if [ -z "$mend" ] || [ -s "$work/part/faults" ]; then
+  echo "arch-selftest: FAIL -- parts: the printed command did not mend an unmarked file: '$mend'" >&2
+  failures=$((failures + 1))
+fi
+
 echo "arch-selftest: $checked case(s), $failures failure(s)"
 [ "$failures" -eq 0 ] || exit 1
