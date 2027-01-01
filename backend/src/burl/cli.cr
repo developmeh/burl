@@ -838,7 +838,7 @@ module Burl
         stdout.puts "kept #{kept} of home's root(s) as history" if kept > 0
 
         if result.nothing_to_do
-          db.save if kept > 0
+          db.save_committed if kept > 0
           # The friendly non-event, and `OK` rather than `REFUSED`: a
           # nightly `merge` of a copy nobody touched has done exactly what
           # it was asked to, and a script that treated this as failure
@@ -850,7 +850,7 @@ module Burl
         # Only run records arrived (plan 430 slice 6): no tree moved, so
         # there is no import to name, but they landed and are saved.
         unless result.import_id
-          db.save
+          db.save_committed
           stdout.puts "merged #{copy} into #{path}"
           stdout.puts "#{result.runs_carried} run record(s)"
           next OK
@@ -865,7 +865,7 @@ module Burl
         # the self-contained file ADR-0010 promises. Same argument
         # `Burl::MCP::Tools`' `MUTATING` list makes, with one more reason
         # behind it: a CLI has no next frame to fix it in.
-        db.save
+        db.save_committed
 
         stdout.puts "merged #{copy} into #{path}"
         stdout.puts "import #{result.import_id}"
@@ -1087,7 +1087,7 @@ module Burl
           stderr.puts "no published copy #{copy_id} — burl-backend copies #{path} lists them"
           next REFUSED
         end
-        db.save
+        db.save_committed
         stdout.puts "forgot #{copy_id}; nothing here holds its fork tree, " \
                     "and draining that copy is not allowed once this database moves on"
         OK
@@ -1188,7 +1188,7 @@ module Burl
           stderr.puts ex.reason
           next REFUSED
         end
-        db.save
+        db.save_committed
         stdout.puts "undid the answer to conflict #{row_id}; it waits again"
         CONFLICTS
       end
@@ -1205,7 +1205,7 @@ module Burl
           stderr.puts ex.reason
           next REFUSED
         end
-        db.save
+        db.save_committed
         stdout.puts "undid proposal #{id}; its copy's next arrival asks again"
         OK
       end
@@ -1234,7 +1234,7 @@ module Burl
         # and note fields — so it owes the file the same save `merge`
         # does. Including the `mine` case, which writes no note text but
         # does stamp the queue row and can retire two pins.
-        db.save
+        db.save_committed
         stdout.puts "resolved conflict #{row_id} as #{resolution.to_column}"
         remaining = db.pending_conflict_count
         if remaining.zero?
@@ -1400,7 +1400,7 @@ module Burl
         with_database(path) do |db|
           notes = Notes.new(db.db)
           done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes), Recipe::Schedule::TableRunLog.new(db.db), now)
-          db.save
+          db.save_committed
           stdout.print Recipe::Schedule.render_done(done, notes)
         end
       end
@@ -2412,7 +2412,7 @@ module Burl
         report.already.each { |h| stdout.puts "present #{TerminalText.line(h.name_hint)} (nothing to do)" }
         report.unavailable.each { |h| stdout.puts "absent  #{TerminalText.line(h.name_hint)} -- that host does not have it" }
 
-        db.save unless report.filled.empty?
+        db.save_committed unless report.filled.empty?
 
         stdout.puts "#{report.filled.size} filled, #{report.unavailable.size} still absent"
         OK
@@ -2556,7 +2556,7 @@ module Burl
       with_database(path) do |db|
         note = resolve_note(Notes.new(db.db), note_arg)
         result = Fork.write!(db, note.id, destination, choices)
-        db.save
+        db.save_committed
         report.call(note, result)
         OK
       end

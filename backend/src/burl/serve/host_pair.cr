@@ -364,17 +364,11 @@ module Burl
         written
       end
 
-      # The save after a write that is already committed. It raises where a
-      # reopen may not find the record: the file was replaced or moved away,
-      # judged damaged, or no longer held. Any other SQLite or IO refusal
-      # leaves the commit in the file's log, so it does not change the
-      # answer: the file's tail is left to the next save.
+      # `Database#save_committed`, saying in the log what it left.
       private def save_committed : Nil
-        @database.save
-      rescue ex : ReplacedRefused | PathEmptyRefused | DamagedRefused | NoFileHeldError
-        raise ex
-      rescue ex : SQLite3::Exception | IO::Error
-        log("written, and the file's save is left to the next one: #{ex.message}")
+        @database.save_committed do |ex|
+          log("written, and the file's save is left to the next one: #{ex.message}")
+        end
       end
 
       # The block is given the statement home signs and answers with home's

@@ -28,7 +28,7 @@ module Burl
           stderr.puts ex.message
           next REFUSED
         end
-        db.save
+        db.save_committed
         stdout.puts said
         OK
       end

@@ -1437,6 +1437,24 @@ module Burl
     # Cheap on purpose — one `stat`, no tail build, no query — because
     # the callers ask it at close and swap time where a wrong answer
     # costs a file and a right one costs nothing.
+    # The save after a write that is already committed. It raises where a
+    # reopen may not find the write: the file was replaced or moved away,
+    # judged damaged, or no longer held. Any other SQLite or IO refusal
+    # leaves the commit in the file's log, so it does not change what the
+    # caller reports: the block is told, and the file's tail is left to the
+    # next save.
+    def save_committed(& : Exception ->) : Nil
+      save
+    rescue ex : ReplacedRefused | PathEmptyRefused | DamagedRefused | NoFileHeldError
+      raise ex
+    rescue ex : SQLite3::Exception | IO::Error
+      yield ex
+    end
+
+    def save_committed : Nil
+      save_committed { }
+    end
+
     def unflushed? : Bool
       return false unless File.exists?(@path)
       wal = "#{@path}-wal"

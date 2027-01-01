@@ -143,7 +143,7 @@ module Burl
         raise GuidanceRefused.new("#{title}'s guidance changed while it was on screen, so nothing was accepted. Run it again.")
       end
       guidance.accept!(note.id)
-      db.save
+      db.save_committed
       stdout.puts "accepted #{note.title.inspect}'s guidance (#{short})#{suffix}"
     end
 
@@ -157,7 +157,7 @@ module Burl
       guidance_word!("accept", "Type accept to accept the removal on #{root.name}: ", stdout)
       suffix = guidance_prove!(db, root, "accept", "#{note.stable_id} removed")
       raise GuidanceRefused.new("nothing was accepted.") unless guidance.accept_removal!(note.id)
-      db.save
+      db.save_committed
       stdout.puts "accepted the removal of #{note.title.inspect}'s guidance#{suffix}"
     end
 
@@ -205,7 +205,7 @@ module Burl
       guidance_word!(verb, prompt, stdout)
       suffix = guidance_prove!(db, root, verb, note.stable_id)
       said = guidance_change_write(db, guidance, note, verb)
-      db.save
+      db.save_committed
       stdout.puts "#{said}#{suffix}"
     end
   end

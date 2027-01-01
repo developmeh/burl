@@ -41,7 +41,7 @@ module Burl
         signed += 1 if done
         stdout.puts done ? "signed #{sign_again_title(entry)}" : "left #{sign_again_title(entry)}: it changed after it was listed"
       end
-      db.save
+      db.save_committed
       return signed unless stopped
       stdout.puts "Signed #{signed} of #{own}. Run it again to sign the rest."
       raise Guidance::SignAgain::Refused.new(stopped)
