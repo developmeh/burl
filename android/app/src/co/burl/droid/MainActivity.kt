@@ -3247,7 +3247,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val now = Engine.lines(note).takeIf { it.startsWith("ok:") }
                 ?.let { EngineJson.lines(it.removePrefix("ok:")) }.orEmpty()
             if (!RemarkModel.asSeen(now, on.sid, on.text)) {
-                runOnUiThread { Toast.makeText(this, "Remark not saved.", Toast.LENGTH_LONG).show() }
+                runOnUiThread { Toast.makeText(this, "Remark not saved: this line has changed.", Toast.LENGTH_LONG).show() }
                 return@execute
             }
             val answer = Engine.remark(note, on.sid, text)
