@@ -427,7 +427,7 @@ test('bind_todo says the server was not reached, rather than that the note is mi
 
   // Plan 2270 SEAT-BIND: the fix first, said once, and no blind "try again".
   expect(refused.deny).toBe(
-    'The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl. Nothing is bound.',
+    '(ERROR) The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl.',
   )
   expect(refused.deny).not.toContain('There is no note')
 })

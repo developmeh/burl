@@ -272,8 +272,8 @@ test('a stable id no note has, and a note with no question, are refused, and not
   const empty = await waitOn($, { question: `burl://note/${SID(1144)}` })
   const answered = await waitOn($, { question: `burl://note/${SID(1135)}#${Q(2)}` })
 
-  expect(missing.deny).toBe('No note has that stable id; nothing is waiting.')
-  expect(empty.deny).toBe('That note has no question that can still be answered; nothing is waiting.')
+  expect(missing.deny).toBe('(ERROR) Provided stable id for note does not exist.')
+  expect(empty.deny).toBe('Provided stable id for note has no remaining open answerables; nothing is waiting.')
   expect(answered.deny).toBe('That question is answered already; nothing is waiting.')
   expect(engine.seat()?.waits ?? []).toEqual([])
   expect(engine.last()).toBe('lane-scratch 1/3 0s')
@@ -290,10 +290,10 @@ test('wait_on and wait_off with the burl MCP not connected say to reconnect it w
   const off = await waitOff($, `burl://note/${SID(1135)}`)
 
   expect(on2.deny).toBe(
-    'The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl. Nothing is waiting.',
+    '(ERROR) The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl.',
   )
   expect(off.deny).toBe(
-    'The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl. Nothing removed.',
+    '(ERROR) The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl.',
   )
   expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w1'])
 })
