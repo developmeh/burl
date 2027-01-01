@@ -620,3 +620,4 @@ merged	unit	model
 2027-01-01	FAILED-LOOKUP the Claude mod says when a note could not be looked up, and when it does not exist	Claude Sonnet 5.6
 2027-01-01	PHONE-QUESTION-TEXT the text between a question and its options counts as the question too, when an answer comes from the phone	Claude Sonnet 5.6
 2027-01-01	APP-PARTS each file of the window's App class says which part it belongs to, and a part's state is named only in its own files	Claude Sonnet 5.6
+2027-01-01	FOOTER-PRESS the bottom bar takes a press with Proposals or a line's conflict open	Claude Sonnet 5.6
