@@ -115,10 +115,10 @@ describe "an answer given with the digest of the words it was given under" do
       words = engine.questions(id).first.words
       changed = qw_ask("Yes, delete it", "Other: ___")
       notes.set_body(id, changed)
-      expect_raises(Burl::PhoneEngine::Refused, "the note changed under the answer") do
+      expect_raises(Burl::PhoneEngine::Refused, "The note changed before your answer was saved.") do
         engine.answer(id, 0, 0, words: words)
       end
-      expect_raises(Burl::PhoneEngine::Refused, "the note changed under the answer") do
+      expect_raises(Burl::PhoneEngine::Refused, "The note changed before your answer was saved.") do
         engine.answer_text(id, 0, 1, "later", words: words)
       end
       notes.find(id).not_nil!.body.should eq(changed)
@@ -130,7 +130,7 @@ describe "an answer given with the digest of the words it was given under" do
     qw_note(body) do |engine, notes, id, _|
       words = engine.questions(id).first.words
       engine.db.db.exec("UPDATE notes SET stable_id = ? WHERE id = ?", "b" * 32, id)
-      expect_raises(Burl::PhoneEngine::Refused, "the note changed under the answer") do
+      expect_raises(Burl::PhoneEngine::Refused, "The note changed before your answer was saved.") do
         engine.answer(id, 0, 0, words: words)
       end
       notes.find(id).not_nil!.body.should eq(body)

@@ -117,7 +117,7 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
   it "refuses an edit made against a line the note no longer has" do
     pka_copy do |copy|
       pka_open(copy) do |engine, id|
-        expect_raises(Burl::PhoneEngine::Refused, /changed under the answer/) { engine.pka_stale_edit(id) }
+        expect_raises(Burl::PhoneEngine::Refused, /The note changed before your answer was saved\./) { engine.pka_stale_edit(id) }
         engine.lines(id)[2][1].should eq("- [ ] Yes")
       end
     end
@@ -235,7 +235,7 @@ describe "an answer a 1.85 phone kept in its copy's write log" do
         changed = notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
         changed[2] = {changed[2][0], "- [ ] Yes, on Monday"}
         notes.set_body_lines(id, changed)
-        expect_raises(Burl::PhoneEngine::Refused, /changed under the answer/) { pka_take(engine, id, 2) }
+        expect_raises(Burl::PhoneEngine::Refused, /The note changed before your answer was saved\./) { pka_take(engine, id, 2) }
         engine.lines(id)[2][1].should eq("- [ ] Yes, on Monday")
         engine.conflicts(id).size.should eq(1)
       end
