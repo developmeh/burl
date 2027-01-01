@@ -351,8 +351,23 @@ test('an answered question, a missing heading and a missing note are refused wit
 
   expect(answered.deny).toBe('That question is answered already; nothing is waiting.')
   expect(heading.deny).toBe('Note 1135 has no question that link names; nothing is waiting.')
-  expect(missing.deny).toBe('Note 999999 has no question that link names; nothing is waiting.')
+  expect(missing.deny).toBe('(ERROR) Note 999999 does not exist.')
   expect(engine.last()).toBe('lane-scratch 1/3 0s')
+})
+
+test('a note that could not be looked up is said so, by number and by stable id', async ($, on) => {
+  const { burl, engine } = await bound($, on)
+  const looked = '(ERROR) The note could not be looked up. Try again.'
+
+  burl.failWith('Busy', 'burl_question_answers')
+  expect((await waitOn($, { question: `burl://note/1135#${Q(1)}` })).deny).toBe(looked)
+  expect((await waitOn($, { question: `burl://note/${SID(1135)}` })).deny).toBe(looked)
+  burl.failWith('Busy', 'burl_search_query')
+  expect((await waitOn($, { question: `burl://note/${SID(1135)}` })).deny).toBe(looked)
+  burl.failWith('Busy', 'burl_ancestors')
+  expect((await waitOn($, { question: `burl://note/${SID(1135)}` })).deny).toBe(looked)
+  expect((await waitOff($, `burl://note/${SID(1135)}`)).deny).toBe(looked)
+  expect(engine.seat()?.waits ?? []).toEqual([])
 })
 
 test('wait_on with no todo note bound is refused', async ($, on) => {
