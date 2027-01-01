@@ -185,6 +185,25 @@ describe "Burl::ToAccept::Writers (REVIEW 3101)" do
     end
   end
 
+  # A private-use character is whatever the font makes of it, so it is
+  # drawn as a plain space. At the end of a name the space stays, so the
+  # name does not read as the shorter one.
+  it "draws a private-use character as a plain space, also at the end of a name" do
+    with_taw_home do |db, lenovo, _mac, _dana|
+      short, long, inside = TawKey.new("ana"), TawKey.new("ana\uE000"), TawKey.new("a\u{F0000}b\u{10FFFD}c")
+      Burl::WriteTransaction.open(db.db) do |conn|
+        {short, long, inside}.each { |machine| Burl::Identity.record_root!(conn, machine.root) }
+      end
+      notes = {taw_note(db, "Plans"), taw_note(db, "Roadmap"), taw_note(db, "Ideas")}
+      {short, long, inside}.each_with_index { |machine, i| taw_person_write(db, machine, notes[i], ["A line."]) }
+      taw_as(lenovo) do
+        taw_about(db, notes[0]).words.should eq("signed as \"ana\", not somebody you trust")
+        taw_about(db, notes[1]).words.should eq("signed as \"ana \", not somebody you trust")
+        taw_about(db, notes[2]).words.should eq("signed as \"a b c\", not somebody you trust")
+      end
+    end
+  end
+
   # The name a key carries is the key holder's own choice.
   it "does not know the writer of texts signed by a new key named like this computer" do
     with_taw_home do |db, lenovo, _mac, _dana|
