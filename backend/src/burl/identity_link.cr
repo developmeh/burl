@@ -343,7 +343,8 @@ module Burl
 
       # A name as it stands inside quotes in a sentence: `.display_name`'s
       # form between two straight quotes, with every quote mark inside it
-      # drawn as ' and every space other than the plain one drawn as a
+      # drawn as ' and every space other than the plain one, and every
+      # private-use character, which a font may draw as anything, drawn as a
       # plain space. A name is its holder's own choice, so the quotes say
       # where it starts and ends, and nothing in the name can end them. A
       # name with none of these characters is drawn as it is.
@@ -352,10 +353,14 @@ module Burl
           if QUOTE_MARKS.includes?(char)
             '\''
           else
-            char.whitespace? ? ' ' : char
+            char.whitespace? || private_use?(char) ? ' ' : char
           end
         end
         %("#{shown}")
+      end
+
+      private def self.private_use?(char : Char) : Bool
+        (0xE000..0xF8FF).includes?(char.ord) || char.ord >= 0xF0000
       end
 
       # Signs this machine's half of a link with `other` **for this
