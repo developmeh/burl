@@ -1,13 +1,14 @@
 require "./spec_helper"
 require "../src/burl/phone_engine"
 
-# Each question on the phone's pages carries a digest of its words, the
+# Each question on the phone's pages carries a digest of its note's stable id
+# and its words, the
 # engine's questions carry the same one, and an answer given with a digest
 # is written only while the question's words still have it. Helpers are
 # prefixed `qw_`.
 
-private def qw_digest(body : String) : String
-  Burl::QuestionWords.digest(BurlMd.questions(body).first)
+private def qw_digest(body : String, note : String = "a" * 32) : String
+  Burl::QuestionWords.digest(note, BurlMd.questions(body).first)
 end
 
 private def qw_ask(*options : String, title = "Ship it?", kind = "single") : String
@@ -40,6 +41,10 @@ describe "Burl::QuestionWords.digest" do
   it "is 32 hex characters, the same for the same words" do
     qw_digest(qw_ask("Yes", "No")).should match(/\A[0-9a-f]{32}\z/)
     qw_digest(qw_ask("Yes", "No")).should eq(qw_digest("intro\n\n" + qw_ask("Yes", "No")))
+  end
+
+  it "differs with the note the question is on" do
+    qw_digest(qw_ask("Yes", "No"), "b" * 32).should_not eq(qw_digest(qw_ask("Yes", "No")))
   end
 
   it "differs with the title, the kind, an option's words, their order, their number and where one ends" do
@@ -117,6 +122,18 @@ describe "an answer given with the digest of the words it was given under" do
         engine.answer_text(id, 0, 1, "later", words: words)
       end
       notes.find(id).not_nil!.body.should eq(changed)
+    end
+  end
+
+  it "is not written once the number names another note with the identical question" do
+    body = qw_ask("Yes", "Other: ___")
+    qw_note(body) do |engine, notes, id, _|
+      words = engine.questions(id).first.words
+      engine.db.db.exec("UPDATE notes SET stable_id = ? WHERE id = ?", "b" * 32, id)
+      expect_raises(Burl::PhoneEngine::Refused, "the note changed under the answer") do
+        engine.answer(id, 0, 0, words: words)
+      end
+      notes.find(id).not_nil!.body.should eq(body)
     end
   end
 end
