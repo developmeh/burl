@@ -28,8 +28,7 @@ object Given {
     // One notebook's list. Every change is written to the file before it
     // returns: Android can end the app at any moment. With `old`, taps and
     // filled fields are kept in `file` and conflict answers in `old`, whose
-    // entries come first: an earlier app reads and writes only that one, and
-    // would write a tap by its numbers alone.
+    // entries come first: an earlier app reads and writes only that one.
     class Store(private val file: File, private val old: File? = null) {
         @Synchronized fun all(): List<Entry> = (old?.let(::read) ?: emptyList()) + read(file)
 

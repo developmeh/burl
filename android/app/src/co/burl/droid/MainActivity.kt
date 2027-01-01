@@ -4306,7 +4306,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             runOnUiThread {
                 if (openOtherInSheet(id, question, option)) taps.release(generation)
                 else {
-                    // Taken now: a sync this tap waits behind may reword the question.
+                    // Taken now, at the tap.
                     val seen = tapEntry(at, id, question, option, want, words)
                     engine.execute {
                         if (holds(at)) this@MainActivity.answer(generation, id, question, option, want, words, seen)
