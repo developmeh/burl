@@ -187,3 +187,16 @@ describe "the words of a question's only option" do
     qw_digest("## Go? {single}\n\n- [ ] Delete it\n").should_not eq(one)
   end
 end
+
+private def qw_under(first : String, last : String) : String
+  "## Go? {single}\n\n- [ ] Yes\n  #{first}\n- [ ] No\n#{last}"
+end
+
+describe "the lines between and under a question's options" do
+  it "are part of the digest" do
+    plain = qw_digest(qw_under("today", "  - and tell Ann\n"))
+    qw_digest(qw_under("tomorrow", "  - and tell Ann\n")).should_not eq(plain)
+    qw_digest(qw_under("today", "  - and tell Bo\n")).should_not eq(plain)
+    qw_digest(qw_under("today", "")).should_not eq(plain)
+  end
+end
