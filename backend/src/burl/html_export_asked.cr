@@ -10,7 +10,8 @@ module Burl
   module HtmlExport
     # The files that draw a page. They read no clock, environment or file.
     DRAWING_FILES = %w[html_export.cr html_export_asked.cr html_export_furniture.cr
-      html_export_names.cr html_export_page.cr html_export_questions.cr html_export_todo.cr
+      html_export_names.cr html_export_page.cr html_export_questions.cr html_export_table_lead.cr
+      html_export_todo.cr
       attachment_destinations.cr bad_dates.cr citations.cr export_name.cr joiners.cr
       link_identity.cr markdown_code.cr note.cr wiki_links.cr]
 
