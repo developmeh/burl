@@ -21,6 +21,7 @@ module Burl
     # are stored. Raises, having written nothing, otherwise.
     def self.accept!(home : Database, answer : Answer, note_id : Int64, choices : Choices = SERVED_CHOICES,
                      reason : String? = nil, holder : String? = nil) : Nil
+      raise NotAsChosen.new("the copy id is not 32 hex characters") unless answer.copy_id.matches?(/\A[0-9a-f]{32}\z/)
       tree = answer.tree
       WriteTransaction.open(home.db) do |conn|
         reached = check(tree, answer.root, allowed(home, note_id, choices))
