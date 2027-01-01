@@ -1477,6 +1477,12 @@ codeql-ast-query:
 codeql-security:
     @bash "{{ justfile_directory() }}/codeql-cr/demo/security.sh"
 
+# Needs the CLI, so a recipe and never a check. The rows are a list to
+# read, not a gate.
+[doc("which part of App uses which, with the CodeQL CLI: the query on its fixture against the .expected file beside it, then over ui/src; PARTS_WORK=<dir> keeps the rows")]
+codeql-parts:
+    @bash "{{ justfile_directory() }}/codeql-cr/burl-parts/run.sh"
+
 # Needs the CLI, so a recipe and never a check. checks.codeql-cr-dist
 # reads the same README without it and runs none of its commands.
 [doc("codeql-cr's README for others, followed as written with the CodeQL CLI: build codeql-cr-dist, run every command of codeql-cr/dist/README.md in an empty directory outside the repository, compare the files it shows; TRY_WORK=<dir> keeps the log")]

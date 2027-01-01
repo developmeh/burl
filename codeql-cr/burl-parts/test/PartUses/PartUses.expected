@@ -1,0 +1,11 @@
+| calls | identity | window | redraw | test.cr | 18 |
+| calls | window | identity | trust_word | test.cr | 45 |
+| calls | window | identity | trust_word | test.cr | 54 |
+| calls | window | identity | trust_word | test.cr | 55 |
+| calls | window | identity | trust_word | test.cr | 56 |
+| calls | window | identity | trust_word | test.cr | 57 |
+| calls | window | identity | trust_word | test.cr | 58 |
+| calls | window | identity | trusted | test.cr | 53 |
+| reads | window | identity | @trust | test.cr | 37 |
+| writes | identity | window | @mode | test.cr | 17 |
+| writes | window | identity | @trust | test.cr | 41 |
