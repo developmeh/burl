@@ -116,7 +116,7 @@ module Burl
       # out of it by a sentinel at column 0, splitting the list (Q2).
       return nil unless lines[question.line]?.try(&.starts_with?('#'))
       item_lines = question.items.map(&.line).to_set
-      first, last = question.items.first.line, question.items.last.line
+      first, last = QuestionWords.list_start(question), question.items.last.line
       (first...last).each do |i|
         return nil unless item_lines.includes?(i) || lines[i].strip.empty?
       end
