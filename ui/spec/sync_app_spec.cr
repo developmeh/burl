@@ -89,6 +89,30 @@ class Burl::UI::App
   def syn_close_panel! : Nil
     @actions["escape"].call
   end
+
+  # A real press on the footer's Sync, in a window of a real size.
+  def syn_press_sync! : Nil
+    @window_w = 1280
+    @window_h = 800
+    apply_pane_row!(INITIAL_TREE_PANE_WIDTH)
+    forget_sync_target!
+    x, y, w, h = footer_sync_bounds || raise "Sync is not on the footer"
+    scripted_click(x + w // 2, y + h // 2)
+  end
+end
+
+# An arrival waiting in `pair`'s window: a copy of its notebook wrote Plan's
+# first line, and so did the window's own.
+private def syn_arrival!(pair : SynPair) : Nil
+  path = File.join(pair.dir, "arrival.burl")
+  pair.db.save
+  pair.db.publish_copy_to(path)
+  copy = Burl::Database.open(path)
+  syn_type(copy, 0, "the copy's first")
+  copy.close
+  syn_type(pair.db, 0, "this one's first")
+  pair.app.preview_copy!(path)
+  pair.app.apply_merge_preview!
 end
 
 # The queue file's own sync runs at once.
@@ -413,6 +437,22 @@ describe "Sync in the footer (plan 411, SYNCBUTTON)" do
       pair.app.syn_close_panel!
       pair.app.syn_finish!.should contain("1 change came in, 0 sent")
       syn_body(pair.db).should eq("first, from home\nshared\nlast")
+    end
+  end
+
+  it "runs to its end from a press on the footer's Sync with Proposals open" do
+    syn_pair do |pair|
+      pair.paired!
+      syn_arrival!(pair)
+      syn_type(pair.home, 2, "last, from home")
+      pair.app.open_proposals!
+      pair.app.syn_mode.should eq(Burl::UI::App::Mode::Proposals) # the fixture fired
+      pair.app.syn_press_sync!
+      pair.app.sync_running?.should be_true
+      # No other press: frames alone carry it to its end.
+      pair.app.syn_finish!
+      syn_body(pair.db).should eq("this one's first\nshared\nlast, from home")
+      pair.app.syn_mode.should eq(Burl::UI::App::Mode::Tree)
     end
   end
 end

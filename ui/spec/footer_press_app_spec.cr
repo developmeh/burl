@@ -203,8 +203,8 @@ class Burl::UI::App
   end
 end
 
-# The targets that show nothing under the view, which stays open for them.
-private FPA_KEEPS_VIEW = {"sync", "keptnotnow"}
+# The target that shows and starts nothing under the view, which stays open.
+private FPA_KEEPS_VIEW = {"keptnotnow"}
 
 # Two arrivals waiting, each from a copy of its own.
 private def fpa_proposals_app(&)
