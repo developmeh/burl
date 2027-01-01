@@ -266,8 +266,10 @@ module Burl
         on_footer = view_footer_pressed?(mx, my) do |target|
           # The link to this view leaves it as it is.
           next false if target.proposals?
-          # Sync and "Not now" show nothing under the view.
-          close_proposals! unless target.sync? || target.kept_not_now?
+          # "Not now" shows and starts nothing. Every other target's work is
+          # seen under the view, and a sync's merge waits while a view is open
+          # (`#sync_merge_due?`).
+          close_proposals! unless target.kept_not_now?
           true
         end
         return if on_footer
