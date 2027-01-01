@@ -151,6 +151,14 @@ fun main() {
     fun turn(name: String) = body(name).substringAfter("engine.execute {")
     fun before(name: String, check: String, write: String) =
         turn(name).indexOf(check).let { it >= 0 && it < turn(name).indexOf(write) }
+    // Pages saved by an earlier app can be on the screen: a switch shows them
+    // before the publish behind them. Their taps carry no digest.
+    val bridge = main.substringAfter("inner class Bridge {").substringAfter("fun answer(").substringBefore("\n        }\n")
+    val none = bridge.substringAfter("if (words.isEmpty()) {", "").substringBefore("\n            }")
+    check("a tap with no digest is listed as not saved, with no reason, and goes no further",
+        "notWritten(at, listOf(tapEntry(" in none && "\"\")" in none && "return" in none, true)
+    check("and that is decided before anything can write it",
+        bridge.indexOf("if (words.isEmpty())") < bridge.indexOf("if (behind())"), true)
     check("an answer is compared before it is written",
         before("saveAnswers", "AnswerModel.asSeen(", "Engine.answer(") && "Engine.everyQuestion(note)" in turn("saveAnswers"), true)
     check("a conflict is compared before it is written",
