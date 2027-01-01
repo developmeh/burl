@@ -3,10 +3,11 @@ require "./support/before_save"
 require "../src/burl/cli"
 
 # A verb whose write is committed reports it done, though the save after
-# it is refused: the save is left to the next one. A save that may have
-# lost the write is still refused.
+# it is refused: the save is left to the next one, and one line on stderr
+# says so. A save that may have lost the write is still refused.
 
 private SAW_SENDER = "SHA256:laptop"
+private SAW_LEFT   = "The change is saved. If you copy this file before the next save, copy the -wal file beside it too.\n"
 
 private def saw_refuse_the_save(path : String) : Nil
   Burl::Database.spec_save_at = path
@@ -51,7 +52,7 @@ describe "a verb whose write is committed and whose save is then refused" do
     saw_file do |db, _copy|
       saw_refuse_the_save(db.path)
       code, said, err = saw_run(["senders", db.path, "name", SAW_SENDER[0, 10], "my laptop"])
-      {code, err}.should eq({Burl::CLI::OK, ""})
+      {code, err}.should eq({Burl::CLI::OK, SAW_LEFT})
       said.should contain("is named my laptop")
       Burl::Senders.alias_of(db.db, SAW_SENDER).should eq("my laptop")
     end
@@ -62,7 +63,7 @@ describe "a verb whose write is committed and whose save is then refused" do
       id = db.db.query_one("SELECT copy_id FROM published_copies", as: String)
       saw_refuse_the_save(db.path)
       code, said, err = saw_run(["forget", db.path, id])
-      {code, err}.should eq({Burl::CLI::OK, ""})
+      {code, err}.should eq({Burl::CLI::OK, SAW_LEFT})
       said.should contain("forgot #{id}")
     end
   end
@@ -72,7 +73,7 @@ describe "a verb whose write is committed and whose save is then refused" do
       saw_contest(db, copy)
       saw_refuse_the_save(db.path)
       code, said, err = saw_run(["merge", db.path, copy])
-      err.should eq("")
+      err.should eq(SAW_LEFT)
       code.should_not eq(Burl::CLI::REFUSED)
       said.should contain("merged #{copy}")
     end
@@ -83,9 +84,16 @@ describe "a verb whose write is committed and whose save is then refused" do
       with_scratch_path do |fork|
         note = Burl::Notes.new(db.db).all.find! { |each| each.title == "Alpha" }
         saw_refuse_the_save(db.path)
-        code, _, err = saw_run(["fork", db.path, note.stable_id, fork, "--stamp=false"])
-        {code, err}.should eq({Burl::CLI::OK, ""})
+        code, _, err = saw_run(["fork", db.path, note.stable_id, fork])
+        {code, err}.should eq({Burl::CLI::OK, SAW_LEFT})
       end
+    end
+  end
+
+  it "says nothing on stderr where the save goes through" do
+    saw_file do |db, _copy|
+      code, _, err = saw_run(["senders", db.path, "name", SAW_SENDER[0, 10], "my laptop"])
+      {code, err}.should eq({Burl::CLI::OK, ""})
     end
   end
 
@@ -102,11 +110,12 @@ end
 
 # The verbs above are the ones set up cheaply; this holds the rest to the
 # same save. The one bare save left reports the refusal in its own words
-# (`guidance repair`).
+# (`guidance repair`); `save_written` is the only caller of
+# `save_committed`, and it says the line.
 describe "the command line's saves after a write" do
-  it "are all the save that keeps a committed write's answer" do
+  it "are all the save that keeps a committed write's answer and says what it left" do
     bare = Dir.glob("#{__DIR__}/../src/burl/cli*.cr").flat_map do |file|
-      File.read_lines(file).select(&.matches?(/^\s*db\.save\b/)).map { File.basename(file) }
+      File.read_lines(file).select(&.matches?(/^\s*db\.save(_committed)?(\s+(if|unless)\b.*)?$/)).map { File.basename(file) }
     end
     bare.should eq(["cli.cr"])
   end
