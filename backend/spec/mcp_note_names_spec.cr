@@ -30,15 +30,29 @@ private DELETED  = /is in Deleted: it is read-only.*burl_note_restore with its i
 # One argument of a tool and the other names its description gives it.
 private record Argument, names : Array(String), integer : Bool
 
-# Other names are found only where a description ends "(or a, b)". A name the
-# code takes and the tool list does not write that way is not covered here.
+# Other names are found only where a description ends "Also as a, b or c.".
+# `unsaid` below holds that every name the code takes for a note is written so.
 private def arguments_of(definition : Burl::MCP::Tools::Definition) : Array(Argument)
   properties = JSON.parse(definition.input_schema)["properties"]?.try(&.as_h) || {} of String => JSON::Any
   properties.compact_map do |key, property|
     type = property["type"]? || next
     types = type.as_a?.try(&.map(&.as_s)) || [type.as_s]
-    others = property["description"]?.try(&.as_s.match(/\(or ([a-z_]+(?:, [a-z_]+)*)\)\z/)).try(&.[1].split(", "))
+    others = property["description"]?.try(&.as_s.match(/Also as ([a-z_]+(?:(?:, | or )[a-z_]+)*)\.\z/)).try(&.[1].split(/, | or /))
     Argument.new([key] + (others || [] of String), types.includes?("integer"))
+  end
+end
+
+# The names a write tool takes for its note that its text does not say: a
+# name is taken when two different notes under it and the first name are
+# refused as two.
+private def unsaid(tools : Burl::MCP::Tools, definition : Burl::MCP::Tools::Definition,
+                   one : Int64, other : Int64) : Array(String)
+  argument = note_arguments(definition).find { |each| {"id", "note_id"}.includes?(each.names.first) }
+  return [] of String unless argument
+  first = argument.names.first
+  ({"id", "note_id", "note"}.to_a - argument.names).select do |name|
+    next false if name == first
+    refused(tools, definition.name, {first => one, name => other}).to_s.includes?("pass one of them")
   end
 end
 
@@ -89,6 +103,24 @@ describe "a write tool's note, under every name the tool list gives it" do
       names["burl_note_append"].should eq(["id", "note_id", "note"])
       names["burl_note_set_line"].should eq(["id", "note_id", "note"])
       names["burl_attachment_add"].should eq(["note_id", "id"])
+    end
+  end
+
+  it "says every name it takes for the note" do
+    with_note_tools do |tools, notes, _|
+      one = notes.create(nil, "One", body: "a").id
+      other = notes.create(nil, "Other", body: "b").id
+      missing = write_tools(tools).compact_map do |definition|
+        names = unsaid(tools, definition, one, other)
+        {definition.name, names} unless names.empty?
+      end
+      missing.should eq([] of {String, Array(String)})
+
+      # Planted: the same tool with the sentence taken out of its text.
+      append = write_tools(tools).find! { |definition| definition.name == "burl_note_append" }
+      silent = Burl::MCP::Tools::Definition.new(append.name, append.title, append.description,
+        append.input_schema.gsub(" Also as note_id or note.", ""))
+      unsaid(tools, silent, one, other).should eq(["note_id", "note"])
     end
   end
 

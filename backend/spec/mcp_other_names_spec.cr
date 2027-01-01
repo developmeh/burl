@@ -29,18 +29,18 @@ end
 
 describe "the other names the schemas give an argument" do
   {
-    {"burl_guidance_read", "id", "Note id. Also accepted as note_id or note."},
-    {"burl_note_read", "id", "Note id. Also accepted as note_id or note."},
-    {"burl_note_set_line", "id", "Note id. Also accepted as note_id or note."},
-    {"burl_note_append", "id", "Note id. Also accepted as note_id or note."},
-    {"burl_note_grep", "id", "Note id. Also accepted as note_id or note."},
+    {"burl_guidance_read", "id", "Note id. Also as note_id or note."},
+    {"burl_note_read", "id", "Note id. Also as note_id or note."},
+    {"burl_note_set_line", "id", "Note id. Also as note_id or note."},
+    {"burl_note_append", "id", "Note id. Also as note_id or note."},
+    {"burl_note_grep", "id", "Note id. Also as note_id or note."},
     {"burl_note_set_line", "stable_id",
-     "The id of the line to replace, from burl_note_read's blocks field for this note. Also accepted as line_id or line."},
-    {"burl_note_append", "text", "Text to add at the end of the note. Also accepted as body."},
-    {"burl_attachment_list", "note_id", "Note whose attachments to list. Also accepted as id."},
-    {"burl_attachment_add", "note_id", "Note to attach the file to. Also accepted as id."},
-    {"burl_attachment_add", "path", "Path to the file, on the machine running burl-mcp. Also accepted as file_path."},
-    {"burl_question_answers", "note_id", "Note whose questions to read. Also accepted as id."},
+     "The id of the line to replace, from burl_note_read's blocks field. Also as line_id or line."},
+    {"burl_note_append", "text", "Text to add at the end of the note. Also as body."},
+    {"burl_attachment_list", "note_id", "Note whose attachments to list. Also as id."},
+    {"burl_attachment_add", "note_id", "Note to attach the file to. Also as id."},
+    {"burl_attachment_add", "path", "Path to the file, on the machine running burl-mcp. Also as file_path."},
+    {"burl_question_answers", "note_id", "Note whose questions to read. Also as id."},
   }.each do |(tool, name, words)|
     it "says #{tool}'s #{name}" do
       tw_property(tool, name).should eq(words)
