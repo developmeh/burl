@@ -602,3 +602,4 @@ merged	unit	model
 2026-12-31	IDENTITY-SWITCH Settings > Identity follows the open notebook, and opening one ends a pairing in progress	Claude Mythos 5.2
 2026-12-31	DAMAGED-MOVE-ORDER a merge goes on over a damaged moved file whichever note comes first	Claude Sonnet 5.6
 2027-01-01	MUTA-BASELINE a mutation run uses its kept baseline again and confirms a kill that rests on one	Claude Opus 5.6
+2027-01-01	AGENT-TOOLS the notebook tools take the names agents use and say what to call, and each sign-in is one span	Claude Sonnet 5.6
