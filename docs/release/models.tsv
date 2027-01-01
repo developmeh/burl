@@ -603,3 +603,5 @@ merged	unit	model
 2026-12-31	DAMAGED-MOVE-ORDER a merge goes on over a damaged moved file whichever note comes first	Claude Sonnet 5.6
 2027-01-01	MUTA-BASELINE a mutation run uses its kept baseline again and confirms a kill that rests on one	Claude Opus 5.6
 2027-01-01	AGENT-TOOLS the notebook tools take the names agents use and say what to call, and each sign-in is one span	Claude Sonnet 5.6
+2027-01-01	PHONE-REMARK-TOAST a remark the phone could not store says so, and the answers strip reads the notebook on screen	Claude Sonnet 5.6
+2027-01-01	PHONE-OPEN-SHEET an open answer sheet on the phone stays up through a sync and writes only to the words it showed	Claude Sonnet 5.6
